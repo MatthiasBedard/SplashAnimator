@@ -109,8 +109,8 @@ export type EditorGesture = {
       nodeBox?: { sets: Record<string, number[]>; mode: SelectionMode; context: string };
       nodeSets?: Record<string, number[]>;
       nodeRestore?: {sets:Record<string,number[]>;selected:string[];owner:string;pick:{index:number;part:'anchor'|'in'|'out'}|null};
-      strokeFilter?: { distance: number; amount: number; optimize: boolean; contactMode?: 'normal' | 'behind' };
-      pencilFilter?: {mode:'ink'|'smooth'|'straight';smoothing:number;optimize:boolean};
+      strokeFilter?: { distance: number; amount: number; optimize: boolean; contactMode?: 'normal' | 'behind'; viewScale: number };
+      pencilFilter?: {mode:'ink'|'smooth'|'straight';smoothing:number;optimize:boolean;viewScale:number};
       penAnchorOffset?: Point;
       strokeAxis?: 'x' | 'y';
       bitmapPart?: BitmapHandle;

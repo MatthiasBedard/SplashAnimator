@@ -4,6 +4,7 @@ import { fitPencilStroke } from './pencil-fit';
 import { prepareShapeDrawing, prepareWorkerShapeDrawing } from './shape-drawing';
 import { optimizeNewStroke } from './stroke-optimize';
 import { smoothPencilStroke } from './pencil';
+import { prepareStrokeViewSpace, strokeViewScale } from './stroke-view-space';
 
 export type PencilDrawing = {
   stroke: Vector;
@@ -12,6 +13,8 @@ export type PencilDrawing = {
   smoothing?: number;
   optimize?: boolean;
   symbol?: boolean;
+  /** Screen pixels per document unit while the stroke was drawn. */
+  viewScale?: number;
 };
 
 type PencilPreparation = {
@@ -46,6 +49,7 @@ export function prepareWorkerPencilDrawing(shapes: Vector[], request: PencilDraw
 function preparePencilArtwork(shapes: Vector[], request: PencilDrawing,
   prepareShape: typeof prepareShapeDrawing): PencilPreparation {
   const { stroke, mode, merge, smoothing = 50, optimize = false, symbol = false } = request;
+  const viewScale = strokeViewScale(request.viewScale);
   if (
     typeof smoothing !== 'number' ||
     !Number.isFinite(smoothing) ||
@@ -66,12 +70,16 @@ function preparePencilArtwork(shapes: Vector[], request: PencilDrawing,
     throw Error('Invalid incoming Pencil stroke.');
   let shape = clone(stroke);
   shape.fillEnabled = false;
+  // Simplify and Optimize allowances follow the zoom the stroke was drawn at.
+  const view = prepareStrokeViewSpace(shape, viewScale);
+  shape = view.work;
   if (mode === 'smooth' && shape.points.length > 1)
     shape = symbol ? smoothPencilStroke(shape) : fitPencilStroke(shape, smoothing);
   if (mode === 'straight' && shape.points.length > 1)
     shape.points = [shape.points[0], shape.points.at(-1)!];
   if (shape.kind === 'path') normalizeVector(shape);
   if (optimize) shape = optimizeNewStroke(shape);
+  shape = view.toDocument(shape);
   if (![shape.x, shape.y, shape.width, shape.height].every(Number.isFinite))
     throw Error('Pencil finishing exceeds finite geometry.');
   if (merge) shape.drawingMode = 'merge';

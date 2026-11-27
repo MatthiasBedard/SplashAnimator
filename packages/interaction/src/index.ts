@@ -75,13 +75,13 @@ export class BrushSamples extends Array<Point> {
 /** Endpoint samples bypass movement filtering. Capture shares the document
  * point capacity rather than imposing a lower freehand cutoff. False means a
  * distinct sample would exceed that capacity; never commit a truncated gesture. */
-export function appendSample(points: Point[], sample: Point, endpoint = false): boolean {
+export function appendSample(points: Point[], sample: Point, endpoint = false, minimumDistance = 0.2): boolean {
   const last = points.at(-1);
   if (
     last &&
     (endpoint
       ? last.x === sample.x && last.y === sample.y
-      : Math.hypot(last.x - sample.x, last.y - sample.y) < 0.2) &&
+      : Math.hypot(last.x - sample.x, last.y - sample.y) < minimumDistance) &&
     Math.abs((last.pressure ?? 1) - (sample.pressure ?? 1)) < 0.01 &&
     last.tiltX === sample.tiltX &&
     last.tiltY === sample.tiltY &&
@@ -107,6 +107,20 @@ export function stabilizeSample(
     length = Math.hypot(dx, dy),
     t = length > distance ? (length - distance) / length : 0;
   return { ...sample, x: previous.x + dx * t, y: previous.y + dy * t };
+}
+
+/** Stabilize by a distance in screen pixels. `viewScale` is screen pixels per document unit. */
+export function stabilizeViewSample(
+  previous: Point | undefined,
+  sample: Point,
+  distance: number,
+  viewScale: number,
+): Point {
+  if (!Number.isFinite(viewScale) || viewScale <= 0) throw new Error('Invalid stabilization view scale');
+  if (viewScale === 1 || !previous || !distance) return stabilizeSample(previous, sample, distance);
+  const view = (p: Point) => ({ ...p, x: p.x * viewScale, y: p.y * viewScale });
+  const steady = stabilizeSample(view(previous), view(sample), distance);
+  return { ...steady, x: steady.x / viewScale, y: steady.y / viewScale };
 }
 
 /** Keep a viewport point fixed when changing zoom in a centered document view. */

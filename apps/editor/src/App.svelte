@@ -1612,7 +1612,7 @@
     tools,
     appendSample,
     BrushSamples,
-    stabilizeSample,
+    stabilizeViewSample,
     zoomPan,
     type Tool,
   } from '../../../packages/interaction/src';
@@ -2305,7 +2305,7 @@
     previewEngine = $state('Loading');
   let clipboard: Vector[] = [],
     gesture: EditorGesture | null = null;
-  type QueuedBrush = { kind: 'brush'; stroke: Vector; amount: number; optimize: boolean; mode: BrushPaintMode; objects: boolean; selected: string[]; removeCoveredStrokes: boolean };
+  type QueuedBrush = { kind: 'brush'; stroke: Vector; amount: number; optimize: boolean; mode: BrushPaintMode; objects: boolean; selected: string[]; removeCoveredStrokes: boolean; viewScale: number };
   const drawingWorker = createDrawingWorkerPreparation();
   const brushSignatureSources = new WeakSet<Project>();
   // A recent, bounded before-image can be decoded after reactive release
@@ -3928,7 +3928,7 @@
     const input = merge && !splitLayer ? keyAt(before.layers.find(l => l.id === owner.layer)!, frame).shapes : [];
     const incoming = !splitLayer && groupScope.length ? { ...job.shape, groups: [...groupScope] } : job.shape;
     const result = await pencilInWorker(input, incoming, job.mode, merge, job.smoothing, job.optimize,
-      undefined, drawingWorker.take());
+      undefined, drawingWorker.take(), job.viewScale);
     if (!drawingJobCurrent(owner, revision, stamp)) return false;
     if (result.shape.width + result.shape.height <= 2) {
       status = 'Pencil stroke too short.';
@@ -4262,7 +4262,7 @@
     // Keep the old roots on the editor side and insert at the captured stack slot.
     const { shapes: result, retainedOverlap, damage, unchangedRoots } = await brushInWorker(independent ? [] : input, {
       brush, amount: job.amount, optimize: job.optimize, merge, mode, at: independent ? 0 : at,
-      removeCoveredStrokes: job.removeCoveredStrokes,
+      removeCoveredStrokes: job.removeCoveredStrokes, viewScale: job.viewScale,
       selected: job.selected,
       ...(clipsArtwork ? { eligible: input.filter((s) => inScope(s, drawingScope) &&
         (s.groups?.length ?? 0) === drawingScope.length).map((s) => s.id) } : {}),
@@ -4967,8 +4967,8 @@
     if (s.closed && noShapeStroke) s.strokeWidth = 0;
     enqueueDrawing({ kind: 'shape', shape: s, smoothPen: penSmoothing, removeCoveredStrokes });
   }
-  function recordGestureSample(points: Point[], sample: Point, endpoint = false) {
-    if (appendSample(points, sample, endpoint)) return true;
+  function recordGestureSample(points: Point[], sample: Point, endpoint = false, minimumDistance?: number) {
+    if (appendSample(points, sample, endpoint, minimumDistance)) return true;
     cancelGesture();
     status = 'Gesture exceeds the document point capacity; no partial gesture was committed.';
     return false;
@@ -6577,7 +6577,7 @@
       last: p,
       kind: 'draw',
       basePan: pan,
-      ...(kind === 'path' ? {pencilFilter:{mode:pencilMode,smoothing:pencilMode==='smooth'?pencilSmoothing:50,optimize:pencilOptimize}} : {}),
+      ...(kind === 'path' ? {pencilFilter:{mode:pencilMode,smoothing:pencilMode==='smooth'?pencilSmoothing:50,optimize:pencilOptimize,viewScale:zoom}} : {}),
       ...(kind === 'brush'
         ? {
             strokeFilter: {
@@ -6585,6 +6585,7 @@
               amount: Math.max(0, Math.min(2, (Number(brushSmoothing) || 0) / 100)),
               optimize: contactMode ? false : brushOptimize,
               contactMode,
+              viewScale: zoom,
             },
           }
         : {}),
@@ -6956,12 +6957,17 @@
             if (g.strokeAxis === 'x') local.y = 0;
             else if (g.strokeAxis === 'y') local.x = 0;
           } else g.strokeAxis = undefined;
+          // Stabilization and sample spacing are screen distances, so they
+          // filter the same hand movement at every zoom.
+          const viewScale = g.strokeFilter?.viewScale ?? g.pencilFilter?.viewScale ?? zoom;
           if (
             !recordGestureSample(
               draft.points,
               g.strokeFilter
-                ? stabilizeSample(draft.points.at(-1), local, g.strokeFilter.distance)
+                ? stabilizeViewSample(draft.points.at(-1), local, g.strokeFilter.distance, viewScale)
                 : local,
+              false,
+              0.2 / viewScale,
             )
           )
             return;
@@ -7205,7 +7211,7 @@
           return;
       }
       if (draft.kind === 'path') {
-        const incoming = clone(draft), options = g.pencilFilter ?? {mode:pencilMode,smoothing:pencilSmoothing,optimize:pencilOptimize};
+        const incoming = clone(draft), options = g.pencilFilter ?? {mode:pencilMode,smoothing:pencilSmoothing,optimize:pencilOptimize,viewScale:zoom};
         gesture = null;
         stageDispatch.release();
         enqueueDrawing({ kind: 'pencil', shape: incoming, ...options, objects: pencilObjects });
@@ -7214,10 +7220,10 @@
       }
       if (draft.kind === 'brush') {
         const stroke = clone(draft);
-        const { amount = 0, optimize = false, contactMode } = g.strokeFilter ?? {};
+        const { amount = 0, optimize = false, contactMode, viewScale = zoom } = g.strokeFilter ?? {};
         gesture = null;
         stageDispatch.release();
-        enqueueDrawing({ kind: 'brush', stroke, amount, optimize, mode: contactMode ?? brushPaintMode, objects: !!contactMode || brushObjects, selected: [...selected], removeCoveredStrokes });
+        enqueueDrawing({ kind: 'brush', stroke, amount, optimize, mode: contactMode ?? brushPaintMode, objects: !!contactMode || brushObjects, selected: [...selected], removeCoveredStrokes, viewScale });
         draft = null;
         return;
       }

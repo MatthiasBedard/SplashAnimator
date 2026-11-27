@@ -1433,7 +1433,10 @@ for (const lead of [false,true]) test(
       (x-box.x)*c.width/box.width,(y-box.y)*c.height/box.height,1,1,
     ).data];
   },{x:x+dx,y:y+dy});
-  await expect.poll(()=>pixel(0,0)).toEqual([255,255,255,255]);
+  // The pinhole is a few screen pixels wide at 2000%. Its curved edge may
+  // antialias the centre pixel slightly while the hole stays open.
+  const open = async () => (await pixel(0,0)).every((channel,i)=>i===3 ? channel===255 : channel>=240);
+  await expect.poll(open).toBe(true);
   await expect.poll(()=>pixel(0,radius)).toEqual([109,94,252,255]);
   if (lead) await expect.poll(()=>pixel(-520,-radius)).toEqual([109,94,252,255]);
   await page.mouse.click(x,y);
@@ -1442,7 +1445,7 @@ for (const lead of [false,true]) test(
   await expect.poll(()=>pixel(0,0)).toEqual([109,94,252,255]);
   await canvas.press('Control+z');
   await expect.poll(read).toEqual([stroke]);
-  await expect.poll(()=>pixel(0,0)).toEqual([255,255,255,255]);
+  await expect.poll(open).toBe(true);
   await canvas.press('Control+z');
   await expect.poll(read).toEqual([]);
 });

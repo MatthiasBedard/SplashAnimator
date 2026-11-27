@@ -142,6 +142,7 @@ export async function pencilInWorker(
   optimize?: boolean,
   symbol?: boolean,
   preparedWorker?: Worker,
+  viewScale?: number,
 ): Promise<ReturnType<typeof preparePencilDrawing>> {
   const expectedId = stroke.id;
   const result = await geometryRequest<PencilWorkerReply>({
@@ -154,6 +155,7 @@ export async function pencilInWorker(
       ...(smoothing === undefined ? {} : { smoothing }),
       ...(optimize === undefined ? {} : { optimize }),
       ...(symbol === undefined ? {} : { symbol }),
+      ...(viewScale === undefined ? {} : { viewScale }),
     },
   }, undefined, preparedWorker);
   if (result?.shape?.id !== expectedId) throw Error('Geometry worker returned invalid Pencil artwork.');

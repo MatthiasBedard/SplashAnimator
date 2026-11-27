@@ -132,6 +132,69 @@ export function interpolateTwist(a: number, b: number, t: number) {
   return (((a + delta * t) % 360) + 360) % 360;
 }
 
+/** Each sample stands for its share of the path, so uneven sampling does not
+ * pull the result toward densely sampled stretches. Work relative to the
+ * centre sample to avoid cancellation at large translated coordinates. */
+function gaussianSampleWeight(points: Point[], distances: number[], i: number, j: number, sigma: number) {
+  const cell = (distances[Math.min(j + 1, points.length - 1)] - distances[Math.max(0, j - 1)]) / 2;
+  return Math.exp(-0.5 * ((distances[j] - distances[i]) / sigma) ** 2) * cell;
+}
+
+/** A nib only a pixel or two wide in the view cannot hide pointer steps in its
+ * outline, and the outline fit cannot move either edge past the other. Steady
+ * the path itself with the distance-weighted Gaussian scale of Pencil Smooth,
+ * but move no sample farther than pointer jitter, so small loops and turns
+ * keep their shape. Each sample keeps its own pressure and tilt, the contacts
+ * stay in place, and the effect fades out between two and four view pixels of
+ * nib width. Units are view pixels. */
+export function steadyNarrowBrushSamples(points: Point[], width: number, amount: number): Point[] {
+  if (!Number.isFinite(amount) || amount < 0 || amount > 10)
+    throw new Error('Invalid brush smoothing');
+  if (!Number.isFinite(width) || width < 0) throw new Error('Invalid brush width');
+  const fade = Math.max(0, Math.min(1, (4 - width) / 2));
+  const strength = Math.min(4, amount / 0.5);
+  const sigma = 6 * strength * fade, maximumShift = 1.5 * strength;
+  if (!(sigma > 0) || points.length < 3) return points;
+  const distances = [0];
+  for (let i = 1; i < points.length; i++)
+    distances.push(distances[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
+  if (!Number.isFinite(distances.at(-1))) return points;
+  const total = distances.at(-1)!;
+  let work = 0;
+  const steadied: Point[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    // Narrow the kernel toward each contact so it stays symmetric. A one-sided
+    // window would pull the stroke's first and last stretches into a hook.
+    const local = Math.min(sigma, distances[i] / 3, (total - distances[i]) / 3);
+    if (i === 0 || i === points.length - 1 || !(local > 1e-9)) {
+      steadied.push({ ...p });
+      continue;
+    }
+    const reach = 3 * local;
+    let x = 0, y = 0, weights = 0;
+    for (let j = i; j >= 0 && distances[i] - distances[j] <= reach; j--) {
+      // A pathological sample density keeps the light neighbor pass alone.
+      if (++work > 4000000) return points;
+      const weight = gaussianSampleWeight(points, distances, i, j, local);
+      x += (points[j].x - p.x) * weight;
+      y += (points[j].y - p.y) * weight;
+      weights += weight;
+    }
+    for (let j = i + 1; j < points.length && distances[j] - distances[i] <= reach; j++) {
+      if (++work > 4000000) return points;
+      const weight = gaussianSampleWeight(points, distances, i, j, local);
+      x += (points[j].x - p.x) * weight;
+      y += (points[j].y - p.y) * weight;
+      weights += weight;
+    }
+    const dx = weights > 0 ? x / weights : 0, dy = weights > 0 ? y / weights : 0;
+    const shift = Math.hypot(dx, dy), limit = shift > maximumShift ? maximumShift / shift : 1;
+    steadied.push({ ...p, x: p.x + dx * limit, y: p.y + dy * limit });
+  }
+  return steadied;
+}
+
 export function smoothBrushSamples(points: Point[], amount: number): Point[] {
   if (!Number.isFinite(amount) || amount < 0 || amount > 10)
     throw new Error('Invalid brush smoothing');

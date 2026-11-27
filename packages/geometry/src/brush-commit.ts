@@ -1,6 +1,6 @@
 import { clone, type BezierNode, type Vector } from '@splash/document';
 import { normalizeVector } from './drawing';
-import { brushNib, smoothBrushSamples } from './pressure';
+import { brushNib, smoothBrushSamples, steadyNarrowBrushSamples } from './pressure';
 import {
   connectedMergeIndices,
   mergeControlBounds,
@@ -25,6 +25,7 @@ import { STANDARD_COMPOUND_SAMPLE_LIMIT } from './compound-fit';
 import { PAINT_GRID_STEP, UnresolvedPaintContour } from './paint-clipping';
 import { splitCubic } from './curve-fit';
 import { planarMergeLayer } from './planar-merge';
+import { brushOutlineScale, prepareStrokeViewSpace, strokeViewScale } from './stroke-view-space';
 
 export type BrushCommit = {
   brush: Vector;
@@ -37,6 +38,8 @@ export type BrushCommit = {
   symbol?: boolean;
   optimize?: boolean;
   removeCoveredStrokes?: boolean;
+  /** Screen pixels per document unit while the stroke was drawn. */
+  viewScale?: number;
 };
 
 /** Worker-only transaction: finish the new paint before it ever meets old paint. */
@@ -86,6 +89,11 @@ function prepareBrushArtwork(
     throw new Error('Invalid brush opacity');
   let brush = clone(request.brush);
   if (brush.kind !== 'brush') throw new Error('Expected a brush stroke.');
+  const viewScale = request.symbol ? 1 : strokeViewScale(request.viewScale);
+  // Smooth and fit the drawn path at the precision it was drawn on screen.
+  // The standalone symbol brush keeps its fixed sample filter in local units.
+  const path = prepareStrokeViewSpace(brush, viewScale);
+  brush = path.work;
   if (request.symbol) {
     brush = drawnSymbolBrush(
       brush.id,
@@ -97,12 +105,22 @@ function prepareBrushArtwork(
     );
     if (opacity !== undefined) brush.opacity = opacity;
   } else {
-    brush.points = smoothBrushSamples(brush.points, request.amount);
+    brush.points = steadyNarrowBrushSamples(smoothBrushSamples(brush.points, request.amount),
+      Math.abs(brush.strokeWidth), request.amount);
     normalizeVector(brush);
   }
   if (!request.merge && optimize) brush = optimizeNewStroke(brush);
-  const centerline = request.merge && optimize && request.mode === 'normal'
+  let centerline = request.merge && optimize && request.mode === 'normal'
     ? fitBrushCenterline(brush, request.amount) : undefined;
+  // Finish the outline at the view's precision as well, unless the brush is
+  // thinner than a view pixel. Its local samples share the path's origin.
+  const view = prepareStrokeViewSpace(path.toDocument(brush),
+    request.symbol ? 1 : brushOutlineScale(viewScale, request.brush.strokeWidth));
+  if (view.scale !== path.scale) {
+    const factor = view.scale / path.scale;
+    centerline = centerline?.map(point => ({ ...point, x: point.x * factor, y: point.y * factor }));
+  }
+  brush = view.work;
   let fittedFootprint: Vector[] | undefined;
   if (centerline) {
     try {
@@ -155,9 +173,10 @@ function prepareBrushArtwork(
   }
   mark?.('footprint');
   const placement = {mark, displayPadding, retainRoots, detached, optimize};
+  const placed = view.toDocument(brush);
   if (certified && sourceSweep) {
     try {
-      const result = prepareBrushPlacement(shapes, request, brush, [certified], placement);
+      const result = prepareBrushPlacement(shapes, request, placed, [view.toDocument(certified)], placement);
       if (!result.retainedOverlap) return result;
     } catch (cause) {
       if (!(cause instanceof NarrowArrangementFaceError || cause instanceof PaintCurveLossError ||
@@ -166,7 +185,7 @@ function prepareBrushArtwork(
     // Reuse the witness that admitted the fit if placement needs a retry.
     footprint = finish(sourceSweep);
   }
-  return prepareBrushPlacement(shapes, request, brush, footprint, placement);
+  return prepareBrushPlacement(shapes, request, placed, footprint.map(view.toDocument), placement);
 }
 
 function storeFittedBrushRing(ring: BezierNode[]): BezierNode[] {
