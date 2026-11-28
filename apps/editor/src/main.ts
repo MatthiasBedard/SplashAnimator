@@ -1,13 +1,16 @@
 import { showSplashScreenEvent, showStartup } from './SplashScreen/display';
+import { writable, type Readable } from 'svelte/store';
 import { license } from './license.svelte';
 import { desktop } from './storage';
 import { checkDesktopUpdate, desktopUpdate } from './desktop-update';
+import { followDesktopTheme, initializeDesktopTheme } from './desktop-themes';
+import { followWebTheme, initializeWebTheme } from './web-themes';
 
 const app = document.getElementById('app')!;
 const startup = document.getElementById('startup-screen')!;
 const splashShell = startup.cloneNode(false) as HTMLElement;
 
-function presentDesktopSplashMenu(host: HTMLElement) {
+function presentDesktopSplashMenu(host: HTMLElement, updateReady: Readable<boolean>, openUpdate: () => void) {
   host.classList.add('desktop-startup-screen');
   // The editor is inert, but the window controls are available beside the dialog.
   host.removeAttribute('aria-modal');
@@ -18,7 +21,7 @@ function presentDesktopSplashMenu(host: HTMLElement) {
   void Promise.all([import('svelte'), import('./SplashScreen/DesktopSplashMenu.svelte')])
     .then(([{ mount, unmount }, { default: Menu }]) => {
       if (!menu.isConnected) return;
-      const instance = mount(Menu, { target: menu });
+      const instance = mount(Menu, { target: menu, props: { updateReady, openUpdate } });
       dispose = () => void unmount(instance);
     })
     .catch((error) => console.error('Unable to show desktop window controls', error));
@@ -32,7 +35,12 @@ function presentDesktopSplashMenu(host: HTMLElement) {
 function presentSplash(host: HTMLElement, returnFocus: string) {
   app.inert = true;
   app.setAttribute('aria-hidden', 'true');
-  const closeMenu = desktop ? presentDesktopSplashMenu(host) : undefined;
+  const updateReady = writable(false);
+  let dismiss: (() => void) | undefined;
+  const closeMenu = desktop ? presentDesktopSplashMenu(host, updateReady, () => {
+    dismiss?.();
+    app.querySelector<HTMLButtonElement>('[data-update-available]')?.click();
+  }) : undefined;
   const splash = showStartup(host);
   const unsubscribeUpdate = desktop ? desktopUpdate.subscribe(({ installed, release }) => {
     splash.updateVersion(installed, release?.ticket ? release.latest ?? undefined : undefined);
@@ -40,7 +48,6 @@ function presentSplash(host: HTMLElement, returnFocus: string) {
   if (desktop) void checkDesktopUpdate();
   const events = new AbortController();
   const capture = { capture: true, signal: events.signal };
-  let dismiss: (() => void) | undefined;
   const containShortcut = (event: Event) => event.stopImmediatePropagation();
   window.addEventListener('keyup', containShortcut, capture);
   window.addEventListener('paste', containShortcut, capture);
@@ -66,6 +73,7 @@ function presentSplash(host: HTMLElement, returnFocus: string) {
         app.querySelector<HTMLElement>(returnFocus)?.focus({ preventScroll: true });
       };
       splash.ready(dismiss, license.claims);
+      updateReady.set(true);
     },
     failed() {
       unsubscribeUpdate?.();
@@ -79,6 +87,7 @@ async function boot() {
   try {
     const [{ startEditor }] = await Promise.all([import('./start-editor'), license.initialize()]);
     await startEditor(app);
+    await (desktop ? initializeDesktopTheme() : initializeWebTheme()).catch(console.warn);
     launchSplash.ready();
     window.addEventListener(showSplashScreenEvent, () => {
       if (document.getElementById(splashShell.id)) return;
@@ -104,7 +113,9 @@ if (panelSession) {
     import('svelte'),
     import('./FloatingScriptPanel.svelte'),
     import('./style.css'),
-  ]).then(([{ mount }, { default: Panel }]) =>
-    mount(Panel, { target: app, props: { session: panelSession } }),
-  );
+  ]).then(([{ mount }, { default: Panel }]) => {
+    mount(Panel, { target: app, props: { session: panelSession } });
+    if (desktop) followDesktopTheme();
+    else followWebTheme();
+  });
 } else void boot();

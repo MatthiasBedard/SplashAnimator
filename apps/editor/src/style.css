@@ -125,6 +125,18 @@ kbd {
 .primary-button:hover {
   background: var(--brand-hover);
 }
+.menubar .update-available {
+  flex-shrink: 0;
+  margin-right: 6px;
+  padding: 3px 8px;
+  border-color: #a6420a;
+  background: #a6420a;
+  color: #fff;
+  font-weight: 650;
+}
+.menubar .update-available:hover:enabled {
+  background: #893609;
+}
 .menubar {
   height: var(--application-menu-height, 30px);
   min-height: var(--application-menu-height, 30px);
@@ -1022,7 +1034,11 @@ dialog.script-preview-dialog::backdrop,
 }
 .dialog p {
   line-height: 1.7;
-  color: #a6adbf;
+}
+/* Use dialog-muted for secondary copy outside the usual prose elements. */
+.dialog :where(p:not([role='alert']), small, dt, dd),
+.dialog-muted {
+  color: var(--accent-muted);
 }
 .eyebrow {
   font-size: 9px;
@@ -1254,7 +1270,6 @@ dd {
 }
 .export-options small {
   line-height: 1.5;
-  color: #bbc0ce;
 }
 
 .layer-row.mask-layer .layer-name { color: #82d6de; }
