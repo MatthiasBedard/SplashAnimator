@@ -154,3 +154,34 @@ for (const edit of ['move', 'scale'] as const)
     expect(results[0].equals(initial!)).toBe(false);
     expect(results[1].equals(results[0])).toBe(true);
   });
+
+// A partial selection shows the same dashed paint border and cage in both Selection
+// layers modes, and the unedited split shows no seam.
+for (const lasso of [true, false])
+test(`a partial ${lasso ? 'lasso' : 'marquee'} selection looks the same in both Selection layers modes`, async ({ page }) => {
+  const p = twoLayers();
+  p.layers = [p.layers[0]];
+  const shots: Buffer[] = [];
+  let unselected: Buffer | undefined;
+  for (const cross of [false, true]) {
+    const f = await open(page, p);
+    if (!cross) await page.getByLabel('Selection layers', { exact: true }).selectOption('active');
+    if (lasso) await page.getByLabel('Selection gesture', { exact: true }).selectOption('lasso');
+    const [x, y] = f.at(0, 0), clip = { x, y, width: 400, height: 280 };
+    unselected ??= await page.screenshot({ clip });
+    await page.mouse.move(...f.at(20, 20));
+    await page.mouse.down();
+    for (const [px, py] of lasso ? [[60, 20], [100, 20], [140, 20], [100, 140], [60, 260], [20, 260], [20, 140]] as const : [[100, 100]] as const)
+      await page.mouse.move(...f.at(px, py), { steps: 3 });
+    await page.mouse.up();
+    if (cross) await expect(across(page, 1)).toBeVisible();
+    else await expect(page.getByText('Paint region ready: copy, cut or move.', { exact: true })).toBeVisible();
+    await page.mouse.move(...f.at(390, 270));
+    await expect(page.locator('main.editor')).not.toHaveAttribute('inert', '');
+    await page.waitForTimeout(400);
+    shots.push(await page.screenshot({ clip }));
+    await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+  }
+  expect(shots[0].equals(unselected!)).toBe(false);
+  expect(shots[1].equals(shots[0])).toBe(true);
+});
