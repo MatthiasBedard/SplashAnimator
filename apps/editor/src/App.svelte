@@ -2007,8 +2007,13 @@
       activeLayer.drawingMode,
     ]);
   }
+  // A polygon outline also ends when the tool or the Selection layers mode changes. Paint
+  // regions keep the plain lasso context, so they survive a switch to the Selection tool.
+  function polygonLassoContext() {
+    return JSON.stringify([lassoContext(), tool, crossLayerMode]);
+  }
   $effect(() => {
-    if (polygonLasso.length && polygonContext !== lassoContext()) polygonLasso = [];
+    if (polygonLasso.length && polygonContext !== polygonLassoContext()) polygonLasso = [];
   });
   let paintSelectionJob:AbortController|undefined;
   onDestroy(()=>paintSelectionJob?.abort());
@@ -2066,9 +2071,30 @@
     lassoTransformReady=true;
   }
 
+  // A polygon outline, from the Lasso tool's Polygon mode or the Selection tool's Polygon
+  // gesture, selects like a freehand lasso once it is closed. Across visible layers it takes
+  // the same path as a cross-layer lasso.
   function finishPolygonLasso() {
-    if (polygonContext === lassoContext()) selectLasso(polygonLasso);
+    const points = polygonLasso;
     polygonLasso = [];
+    if (polygonContext !== polygonLassoContext()) return;
+    if (tool === 'select' && crossLayerMode) void selectCrossRegion(points, lassoSelectionMode);
+    else selectLasso(points);
+  }
+  /** Adds a polygon corner, or closes the outline when the click returns to its first corner. */
+  function placePolygonCorner(p: Point) {
+    if (polygonLasso.length >= 3 && Math.hypot(p.x - polygonLasso[0].x, p.y - polygonLasso[0].y) < 9 / zoom) {
+      finishPolygonLasso();
+      return;
+    }
+    if (!polygonLasso.length) {
+      polygonContext = polygonLassoContext();
+      if (tool === 'select') status = 'Click to add corners. Finish on the first corner, with a double-click or with Enter. Escape cancels.';
+    }
+    recordGestureSample(polygonLasso, p, true);
+  }
+  function selectionModeFor(e: { shiftKey: boolean; altKey: boolean }, base: SelectionMode = 'replace'): SelectionMode {
+    return e.shiftKey && e.altKey ? 'intersect' : e.altKey ? 'subtract' : e.shiftKey ? 'add' : base;
   }
   let penDraft = $state<Vector | null>(null);
   let penSource = $state<EditorPenSource | null>(null);
@@ -2435,7 +2461,7 @@
   const paintRegionPath=$derived.by(()=>{const path=new Path2D();for(const polygon of paintRegion)for(const ring of polygon){ring.forEach(([x,y],i)=>i?path.lineTo(x,y):path.moveTo(x,y));path.closePath();}return path;});
   const paintDisplayOperation=$derived.by(()=>regionTransformOperation??(pendingRegionMove&&regionFeedbackCurrent(pendingRegionMove)?displayedDropTransform??[1,0,0,1,displayedDropOffset.x,displayedDropOffset.y] as Matrix:gesture?.kind==='region-move'?[1,0,0,1,regionDragOffset.x,regionDragOffset.y] as Matrix:null));
   const paintDisplayFrame=$derived(paintTransformBase?(paintDisplayOperation?{basis:multiply(paintDisplayOperation,paintTransformBase.basis),box:paintTransformBase.box}:paintTransformBase):null);
-  const canTransformSelection=$derived(!stageText&&(tool==='select'||(tool==='lasso'&&(!!paintRegion.length||(lassoTransformReady&&!!selected.length))&&!polygonLasso.length)));
+  const canTransformSelection=$derived(!stageText&&((tool==='select'&&!polygonLasso.length)||(tool==='lasso'&&(!!paintRegion.length||(lassoTransformReady&&!!selected.length))&&!polygonLasso.length)));
   const canDragTransformSelection=$derived(canTransformSelection&&(tool!=='lasso'||dragPaintRegion||selectionMode==='replace'));
   const selectionBounds = $derived.by(() => {
     if(ordinaryPreview){const points=['nw','ne','se','sw'].map(n=>mapPoint(ordinaryPreview!.operation,framePoint(ordinaryPreview!.frame,n)));return {left:Math.min(...points.map(p=>p.x)),top:Math.min(...points.map(p=>p.y)),right:Math.max(...points.map(p=>p.x)),bottom:Math.max(...points.map(p=>p.y))};}
@@ -6239,6 +6265,12 @@
     if(!stageDispatch.capture(e.pointerId))return;
     if (temporarySelect) temporarySelectionPointer = e.pointerId;
     let p = point(e);
+    // Once a Polygon selection is under way, every press places its next corner, even over
+    // artwork or the transform cage.
+    if (selectionPolygon && !temporarySelect && polygonLasso.length) {
+      placePolygonCorner(p);
+      return;
+    }
     const rangeGesture = multiFrame && tool === 'select';
     const before = rangeGesture || (drawingInput && !penSource) ? project
       : tool === 'select' ? JSON.parse(projectRenderSignature) as Project : clone(project);
@@ -6319,6 +6351,11 @@
             !crossPick.every(id => multiSelection?.includes(id))) {
           multiSelection = [];
           if (restoreCrossPaintSplit()) crossPick = pickAcross();
+        }
+        if (crossLayerMode && selectionPolygon && !temporarySelect && crossPick && !crossPick.length) {
+          lassoSelectionMode = selectionModeFor(e);
+          placePolygonCorner(p);
+          return;
         }
         if (multiPick && (crossPick ? !crossPick.length : multiPickForm !== 'point')) {
           const form = crossLayerMode && multiPickForm === 'lasso' ? 'lasso' : crossLayerMode ? 'box' : multiPickForm as 'box' | 'lasso';
@@ -6685,16 +6722,14 @@
           error = String(cause);
         }
       } else {
+        lassoSelectionMode = selectionModeFor(e);
+        // The Selection tool's Gesture choice applies to the active layer too. A Polygon keeps
+        // the current selection until its outline is finished.
+        if (selectionPolygon && !temporarySelect) {
+          placePolygonCorner(p);
+          return;
+        }
         if (!e.shiftKey) selected = [];
-        lassoSelectionMode =
-          e.shiftKey && e.altKey
-            ? 'intersect'
-            : e.altKey
-              ? 'subtract'
-              : e.shiftKey
-                ? 'add'
-                : 'replace';
-        // The Selection tool's Gesture choice applies to the active layer too.
         if (tool === 'select' && !temporarySelect && selectionGesture === 'lasso') {
           lasso = [p];
           gesture = { before, start: p, last: p, kind: 'lasso', basePan: pan };
@@ -6723,25 +6758,9 @@
         }
         return;
       }
-      if (!polygonLasso.length)
-        lassoSelectionMode =
-          e.shiftKey && e.altKey
-            ? 'intersect'
-            : e.altKey
-              ? 'subtract'
-              : e.shiftKey
-                ? 'add'
-                : selectionMode;
+      if (!polygonLasso.length) lassoSelectionMode = selectionModeFor(e, selectionMode);
       if (lassoMode === 'polygon') {
-        if (
-          polygonLasso.length >= 3 &&
-          Math.hypot(p.x - polygonLasso[0].x, p.y - polygonLasso[0].y) < 9 / zoom
-        ) {
-          finishPolygonLasso();
-        } else {
-          if (!polygonLasso.length) polygonContext = lassoContext();
-          recordGestureSample(polygonLasso, p, true);
-        }
+        placePolygonCorner(p);
         return;
       }
       lasso = [p];
@@ -6872,7 +6891,7 @@
     if (tool === 'pen') rawPenHover = p;
     if (tool === 'pen' && !gesture && !penDraft && !temporarySelectionCursor && snapObjects) snapPenPosition(p, e.altKey, true);
     hover = tool === 'pen' && penDraft && !gesture ? snapPenPosition(p, e.altKey) : p;
-    if(!gesture)selectionTransformHover=crossLayerMode?(tool==='select'&&multiHandles&&!playing?crossTransformHit(ordinaryTransformPoint(e,sampleRect),ordinaryTransformView(sampleRect),e.ctrlKey||e.metaKey):null):canDragTransformSelection&&!multiFrame&&!activeLayer.locked&&activeLayer.visible&&ordinaryTransformFrame?ordinaryTransformHit(ordinaryTransformPoint(e,sampleRect),ordinaryTransformView(sampleRect),e.ctrlKey||e.metaKey):null;
+    if(!gesture)selectionTransformHover=crossLayerMode?(tool==='select'&&multiHandles&&!playing&&!polygonLasso.length?crossTransformHit(ordinaryTransformPoint(e,sampleRect),ordinaryTransformView(sampleRect),e.ctrlKey||e.metaKey):null):canDragTransformSelection&&!multiFrame&&!activeLayer.locked&&activeLayer.visible&&ordinaryTransformFrame?ordinaryTransformHit(ordinaryTransformPoint(e,sampleRect),ordinaryTransformView(sampleRect),e.ctrlKey||e.metaKey):null;
     if (!gesture || e.pointerId !== stageDispatch.pointer) return;
     const g = gesture;
     if (g.kind === 'bitmap' || g.kind === 'gradient' || g.kind === 'node' || g.kind === 'edge' || g.kind === 'brush-width')
@@ -9673,7 +9692,7 @@
       if(enabled){validateLiveGraphicData(project);validateProject(project);currentLayerKeys(project,frame);if(groupScope.length)throw Error('Exit group isolation before selecting across layers.');}
       if(gesture)cancelGesture();
       const kept=enabled===crossLayerMode?null:enabled?activeSelectionAcrossLayers():crossSelectionOnOneLayer();
-      crossLayerPolicy++;crossLayerMode=enabled;multiFrame=enabled;multiPick=enabled;multiHandles=enabled;multiSelection=[];multiPickForm=selectionGesture;selected=[];paintRegion=[];tool='select';error='';
+      crossLayerPolicy++;crossLayerMode=enabled;multiFrame=enabled;multiPick=enabled;multiHandles=enabled;multiSelection=[];multiPickForm=crossDragForm(selectionGesture);selected=[];paintRegion=[];tool='select';error='';
       if(kept)keepSelectionAcrossModes(kept);
     }catch(cause){if(!quiet)error=String(cause);}
   }
@@ -9716,11 +9735,17 @@
   });
   function crossLayerIds(source=project){return currentLayerKeys(source,frame).flatMap(t=>t.keys[0].shapes.map(s=>multiFrameId(t.layer.id,t.keys[0].frame,s.id)));}
   // One Gesture choice serves both Selection layers modes.
-  let selectionGesture=$state<'box'|'lasso'>(initialPreferences.selectionGesture);
+  type SelectionGesture='box'|'lasso'|'polygon';
+  let selectionGesture=$state<SelectionGesture>(initialPreferences.selectionGesture);
+  /** The Selection tool places a polygon outline click by click. */
+  const selectionPolygon=$derived(tool==='select'&&selectionGesture==='polygon');
+  /** The cross-layer drag form for a gesture. A Polygon is placed by clicks, not dragged. */
+  function crossDragForm(value:SelectionGesture){return value==='box'?'box':'lasso';}
   function chooseSelectionGesture(value:string){
     if(gesture)cancelGesture();
-    selectionGesture=value==='lasso'?'lasso':'box';
-    if(crossLayerMode){crossLayerPolicy++;multiPickForm=selectionGesture;}
+    polygonLasso=[];
+    selectionGesture=value==='lasso'||value==='polygon'?value:'box';
+    if(crossLayerMode){crossLayerPolicy++;multiPickForm=crossDragForm(selectionGesture);}
   }
   function selectAllOnActiveLayer(){if(activeLayer.locked||!activeLayer.visible)return;if(gesture)cancelGesture();selected=expandSelection(shapes,shapes.filter(s=>inScope(s,groupScope)).map(s=>s.id),groupScope);paintRegion=[];}
   function clearActiveSelection(){if(gesture)cancelGesture();selected=[];paintRegion=[];}
@@ -16550,7 +16575,10 @@
       <div class="drawing-options" role="group" aria-label="Active drawing tool options">
         {#if tool === 'select'}
           <label>Selection layers<select aria-label="Selection layers" title="Select current exposures on the active layer or visible unlocked layers. Masks and tween artwork retain their existing editors." value={crossLayerMode?'visible':'active'} disabled={busy||playing||!!preview||sampledStageMode||!!liveCurveConfig} onchange={e=>{chooseSelectionLayers(e.currentTarget.value==='visible');e.currentTarget.value=crossLayerMode?'visible':'active';}}><option value="active">Active layer</option><option value="visible">Visible unlocked layers</option></select></label>
-          <label>Gesture<select aria-label="Selection gesture" title="Drag from empty space to select. Press on artwork to select and move it." value={selectionGesture} onchange={e=>chooseSelectionGesture(e.currentTarget.value)}><option value="box">Marquee</option><option value="lasso">Lasso</option></select></label>
+          <label>Gesture<select aria-label="Selection gesture" title="Drag from empty space to select, or for Polygon click corners from empty space and finish on the first corner, with a double-click or with Enter. Press on artwork to select and move it." value={selectionGesture} onchange={e=>chooseSelectionGesture(e.currentTarget.value)}><option value="box">Marquee</option><option value="lasso">Lasso</option><option value="polygon">Polygon</option></select></label>
+          {#if selectionPolygon && polygonLasso.length}
+            <button disabled={polygonLasso.length < 3} onclick={finishPolygonLasso}>Finish polygon</button><button onclick={()=>{polygonLasso=[];}}>Cancel polygon</button>
+          {/if}
           {#if crossLayerMode}
             <button onclick={()=>setCrossLayerSelection(crossLayerIds())}>Select all visible artwork</button><button onclick={()=>setCrossLayerSelection([])}>Clear cross-layer selection</button>
             <span role="status">{multiSelection?.length??crossLayerIds().length} cross-layer members selected</span>
@@ -16858,6 +16886,10 @@
           onblur={()=>{spaceHand=false;temporarySelectionHeld=false;if(canvasPanButtons===1)endCanvasPan();}}
           ondblclick={(e) => {
             if(canvasResize||temporaryHand||canvasPanButtons)return;
+            // A double-click finishes a polygon outline, in the Lasso tool and the Selection tool.
+            // A double-click on the first corner closes the outline with its first click; the
+            // single corner its second click started is dropped, keeping the new selection.
+            if(polygonLasso.length){if(polygonLasso.length>=3)finishPolygonLasso();else polygonLasso=[];return;}
             if(!liveCurveConfig&&!sampledStageMode&&!liveInputBlocked()&&tool==='select'&&primary?.kind==='text'&&selected.length===1&&directMember(primary)){beginStageText(primary,point(e as unknown as PointerEvent));return;}
             if(pickConnectedStrokes(e))return;
             if(pickCrossConnected(e))return;

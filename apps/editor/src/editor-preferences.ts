@@ -33,7 +33,7 @@ export const editorPreferenceDefaults = {
   removeCoveredStrokes: true,
   // The Selection tool's layer scope and drag gesture stay as last chosen.
   selectionLayers: 'active' as 'active' | 'visible',
-  selectionGesture: 'box' as 'box' | 'lasso',
+  selectionGesture: 'box' as 'box' | 'lasso' | 'polygon',
   // Saved preferences without this marker were written while the default was off for a while;
   // they drop that value once.
   paintCoversLines: true as const,
@@ -71,7 +71,7 @@ export function normalizeEditorPreferences(value: unknown): EditorPreferences {
     brushOptimize: enabled('brushOptimize'), pencilSmoothing: number('pencilSmoothing', 0, 200),
     pencilOptimize: enabled('pencilOptimize'), removeCoveredStrokes: enabled('removeCoveredStrokes'),
     selectionLayers: data.selectionLayers === 'visible' ? 'visible' : 'active',
-    selectionGesture: data.selectionGesture === 'lasso' ? 'lasso' : 'box',
+    selectionGesture: data.selectionGesture === 'lasso' || data.selectionGesture === 'polygon' ? data.selectionGesture : 'box',
     paintCoversLines: true,
   };
 }

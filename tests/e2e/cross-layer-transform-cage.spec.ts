@@ -110,7 +110,7 @@ test('a visible-layers selection always uses free transform', async ({ page }) =
 test('visible-layers selection offers marquee and lasso, and pressing on artwork selects and moves it', async ({ page }) => {
   const cross = await open(page, true);
   const gesture = page.getByLabel('Selection gesture', { exact: true });
-  await expect(gesture.locator('option')).toHaveText(['Marquee', 'Lasso']);
+  await expect(gesture.locator('option')).toHaveText(['Marquee', 'Lasso', 'Polygon']);
   await expect(gesture).toHaveValue('box');
   await page.getByRole('button', { name: 'Clear cross-layer selection', exact: true }).click();
   await expect(page.getByText('0 cross-layer members selected', { exact: true })).toBeVisible();
@@ -134,7 +134,7 @@ test('visible-layers selection offers marquee and lasso, and pressing on artwork
 test('active-layer selection offers the same gesture and selection options', async ({ page }) => {
   const active = await open(page, false);
   const gesture = page.getByLabel('Selection gesture', { exact: true });
-  await expect(gesture.locator('option')).toHaveText(['Marquee', 'Lasso']);
+  await expect(gesture.locator('option')).toHaveText(['Marquee', 'Lasso', 'Polygon']);
   await expect(page.getByText('2 selected on layer', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Clear selection', exact: true }).click();
   await expect(page.getByText('0 selected on layer', { exact: true })).toBeVisible();
