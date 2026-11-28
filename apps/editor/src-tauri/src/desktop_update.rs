@@ -1,4 +1,5 @@
-use serde::Serialize;
+use semver::Version;
+use serde::{Deserialize, Serialize};
 use std::{
     sync::{Arc, Mutex},
     time::Duration,
@@ -9,7 +10,7 @@ use tauri::{
     utils::{config::BundleType, platform::bundle_type},
     AppHandle, State, Url, WebviewWindow,
 };
-use tauri_plugin_updater::{Update, UpdaterExt};
+use tauri_plugin_updater::{Error as UpdaterError, Update, UpdaterExt};
 use uuid::Uuid;
 
 #[derive(Default)]
@@ -54,11 +55,132 @@ fn https_endpoint(value: &str) -> Option<Url> {
     .then_some(url)
 }
 
+fn github_repository(feed: &Url) -> Option<(&str, &str)> {
+    if feed.host_str() != Some("github.com") || feed.port().is_some() || feed.query().is_some() {
+        return None;
+    }
+    let segments: Vec<_> = feed.path_segments()?.collect();
+    match segments.as_slice() {
+        [owner, repo, "releases", "latest", "download", "latest.json"]
+            if [owner, repo].iter().all(|part| {
+                !part.is_empty()
+                    && part
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+            }) =>
+        {
+            Some((owner, repo))
+        }
+        _ => None,
+    }
+}
+
+#[derive(Deserialize)]
+struct GitHubRelease {
+    tag_name: String,
+    prerelease: bool,
+    draft: bool,
+    assets: Vec<ReleaseAsset>,
+}
+
+#[derive(Deserialize)]
+struct ReleaseAsset {
+    name: String,
+    state: String,
+}
+
+fn latest_prerelease(releases: Vec<GitHubRelease>) -> Option<(Version, String)> {
+    releases
+        .into_iter()
+        .filter(|release| {
+            release.prerelease
+                && !release.draft
+                && release
+                    .assets
+                    .iter()
+                    .any(|asset| asset.name == "latest.json" && asset.state == "uploaded")
+        })
+        .filter_map(|release| {
+            let tag = &release.tag_name;
+            let version = Version::parse(tag.strip_prefix('v').unwrap_or(tag)).ok()?;
+            Some((version, release.tag_name))
+        })
+        .max_by(|(left, _), (right, _)| left.cmp_precedence(right))
+}
+
+fn newer_than(version: &Version, previous: Option<&Version>) -> bool {
+    previous.is_none_or(|previous| version.cmp_precedence(previous).is_gt())
+}
+
+async fn discover_prerelease(owner: &str, repo: &str) -> crate::Result<Option<(Version, Url)>> {
+    let client = reqwest::Client::builder()
+        .https_only(true)
+        .user_agent("Splash-Animator-Updater")
+        .timeout(Duration::from_secs(12))
+        .build()
+        .map_err(|_| "Could not check GitHub prereleases.")?;
+    let api = format!("https://api.github.com/repos/{owner}/{repo}/releases");
+    let mut newest: Option<(Version, String)> = None;
+    for page in 1.. {
+        let response = client
+            .get(format!("{api}?per_page=100&page={page}"))
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(|_| "Could not check GitHub prereleases. Try again in a moment.")?;
+        let releases: Vec<GitHubRelease> = response
+            .json()
+            .await
+            .map_err(|_| "GitHub returned invalid prerelease information.")?;
+        let last_page = releases.len() < 100;
+        if let Some(candidate) = latest_prerelease(releases) {
+            if newer_than(&candidate.0, newest.as_ref().map(|(version, _)| version)) {
+                newest = Some(candidate);
+            }
+        }
+        if last_page {
+            break;
+        }
+    }
+    Ok(newest.map(|(version, tag)| {
+        let mut endpoint = Url::parse("https://github.com").expect("valid GitHub origin");
+        endpoint
+            .path_segments_mut()
+            .expect("GitHub URL has a path")
+            .extend([owner, repo, "releases", "download", &tag, "latest.json"]);
+        (version, endpoint)
+    }))
+}
+
+async fn check_feed(
+    app: &AppHandle,
+    key: &str,
+    endpoint: Url,
+) -> Result<(Option<Version>, Option<Update>), UpdaterError> {
+    let latest = Arc::new(Mutex::new(None));
+    let observed = Arc::clone(&latest);
+    let updater = app
+        .updater_builder()
+        .pubkey(key)
+        .endpoints(vec![endpoint])?
+        .timeout(Duration::from_secs(12))
+        .configure_client(|client| client.https_only(true))
+        .version_comparator(move |installed, release| {
+            *observed.lock().unwrap() = Some(release.version.clone());
+            release.version.cmp_precedence(&installed).is_gt()
+        })
+        .build()?;
+    let update = updater.check().await?;
+    let version = latest.lock().unwrap().take();
+    Ok((version, update))
+}
+
 #[tauri::command]
 pub async fn desktop_update_check(
     app: AppHandle,
     window: WebviewWindow,
     state: State<'_, DesktopUpdates>,
+    include_prereleases: bool,
 ) -> crate::Result<ReleaseCheck> {
     authorize(&window)?;
     let mut slot = state
@@ -90,26 +212,33 @@ pub async fn desktop_update_check(
     let endpoint = https_endpoint(feed.trim())
         .filter(|_| !key.trim().is_empty())
         .ok_or("This build has invalid update settings.")?;
-    let latest = Arc::new(Mutex::new(None));
-    let observed = Arc::clone(&latest);
-    let check = app
-        .updater_builder()
-        .pubkey(key.trim())
-        .endpoints(vec![endpoint])
-        .map_err(|_| "This build has an invalid update feed.")?
-        .timeout(Duration::from_secs(12))
-        .configure_client(|client| client.https_only(true))
-        .version_comparator(move |installed, release| {
-            *observed.lock().unwrap() = Some(release.version.to_string());
-            release.version > installed
-        })
-        .build()
-        .map_err(|_| "Automatic updates are unavailable for this installation.")?;
-    let update = check
-        .check()
-        .await
-        .map_err(|_| "Could not check the release feed. Try again in a moment.")?;
-    result.latest = latest.lock().unwrap().take();
+    let github = if include_prereleases {
+        github_repository(&endpoint)
+    } else {
+        None
+    };
+    let key = key.trim();
+    let (mut latest, mut update) = match check_feed(&app, key, endpoint.clone()).await {
+        Ok(stable) => stable,
+        // The public stable feed can be missing until the first stable release.
+        Err(UpdaterError::ReleaseNotFound) if github.is_some() => (None, None),
+        Err(_) => return Err("Could not check the release feed. Try again in a moment.".into()),
+    };
+    if let Some((owner, repo)) = github {
+        if let Some((version, feed)) = discover_prerelease(owner, repo).await? {
+            if newer_than(&version, latest.as_ref()) {
+                let (announced, preview) = check_feed(&app, key, feed)
+                    .await
+                    .map_err(|_| "Could not check the prerelease feed. Try again in a moment.")?;
+                if announced.as_ref() != Some(&version) {
+                    return Err("The prerelease manifest does not match its GitHub tag.".into());
+                }
+                latest = announced;
+                update = preview;
+            }
+        }
+    }
+    result.latest = latest.map(|version| version.to_string());
     if let Some(mut update) = update {
         if https_endpoint(update.download_url.as_str()).is_none() {
             return Err("The release feed returned an invalid download URL.".into());
@@ -196,7 +325,8 @@ pub async fn desktop_update_install(
 
 #[cfg(test)]
 mod tests {
-    use super::https_endpoint;
+    use super::{github_repository, https_endpoint, latest_prerelease, newer_than};
+    use semver::Version;
 
     #[test]
     fn base_config_requires_version_bound_signatures() {
@@ -225,5 +355,49 @@ mod tests {
         ] {
             assert!(https_endpoint(invalid).is_none(), "{invalid}");
         }
+    }
+
+    #[test]
+    fn prerelease_discovery_requires_a_canonical_github_feed() {
+        let feed =
+            https_endpoint("https://github.com/Owner/Editor/releases/latest/download/latest.json")
+                .unwrap();
+        assert_eq!(github_repository(&feed), Some(("Owner", "Editor")));
+        let unrelated =
+            https_endpoint("https://example.com/Owner/Editor/releases/latest/download/latest.json")
+                .unwrap();
+        assert_eq!(github_repository(&unrelated), None);
+    }
+
+    #[test]
+    fn preview_selection_uses_semver_and_keeps_stable_on_a_tie() {
+        let release = |tag, draft, prerelease, asset, state| {
+            serde_json::json!({
+                "tag_name": tag, "draft": draft, "prerelease": prerelease,
+                "assets": [{"name": asset, "state": state}]
+            })
+        };
+        let releases = serde_json::from_value(serde_json::json!([
+            release("v2.0.0-beta.9", false, true, "latest.json", "uploaded"),
+            release("v2.0.0-beta.10", false, true, "latest.json", "uploaded"),
+            release("v2.0.0-beta.11", false, true, "latest.json", "new"),
+            release("v2.0.0-beta.12", true, true, "latest.json", "uploaded"),
+            release("v2.0.0-beta.13", false, true, "setup.exe", "uploaded"),
+            release("v5.0.0", false, false, "latest.json", "uploaded"),
+            release("preview", false, true, "latest.json", "uploaded")
+        ]))
+        .unwrap();
+        let (preview, tag) = latest_prerelease(releases).unwrap();
+        assert_eq!(tag, "v2.0.0-beta.10");
+        assert!(newer_than(&preview, None));
+        assert!(newer_than(
+            &preview,
+            Some(&Version::parse("1.9.9").unwrap())
+        ));
+        assert!(!newer_than(
+            &preview,
+            Some(&Version::parse("2.0.0").unwrap())
+        ));
+        assert!(!newer_than(&preview, Some(&preview)));
     }
 }

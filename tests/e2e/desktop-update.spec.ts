@@ -3,16 +3,22 @@ import { expect, test } from './editor-test';
 
 test.use({ keepStartupScreen: true });
 
-async function mockUpdater(page: Page, mode: 'available' | 'retry' | 'unconfigured' | 'current' = 'available') {
+async function mockUpdater(page: Page, mode: 'available' | 'retry' | 'unconfigured' | 'current' | 'channels' = 'available') {
   await page.addInitScript(mode => {
     const commands: string[] = [];
     const callbacks = new Map<number, (message: unknown) => void>();
     const release = { installed: '1.2.0', latest: '1.3.0', ticket: 'release-ticket', unavailable: null };
+    const preview = { ...release, latest: '1.4.0-beta.2', ticket: 'preview-ticket' };
+    const channels: boolean[] = [];
+    const tickets: string[] = [];
+    let current = release;
     let checks = 0;
     let completeDownload: (() => void) | undefined;
     let completeFirstCheck: (() => void) | undefined;
     Object.assign(window, {
       updateCommands: commands,
+      updateChannels: channels,
+      updateTickets: tickets,
       completeDownload: () => completeDownload?.(),
       completeFirstCheck: () => completeFirstCheck?.(),
     });
@@ -24,10 +30,11 @@ async function mockUpdater(page: Page, mode: 'available' | 'retry' | 'unconfigur
         return id;
       },
       unregisterCallback: (id: number) => callbacks.delete(id),
-      async invoke(command: string, args?: { ticket: string; progress?: { id: number } }) {
+      async invoke(command: string, args?: { ticket?: string; progress?: { id: number }; includePrereleases?: boolean }) {
         if (!command.startsWith('desktop_update_')) return null;
         commands.push(command);
         if (command === 'desktop_update_check') {
+          channels.push(args?.includePrereleases === true);
           checks++;
           if (mode === 'retry' && checks === 1) throw 'Could not check the release feed. Try again in a moment.';
           if (mode === 'unconfigured') {
@@ -37,9 +44,11 @@ async function mockUpdater(page: Page, mode: 'available' | 'retry' | 'unconfigur
           if (mode === 'available' && checks === 1) {
             await new Promise<void>(resolve => { completeFirstCheck = resolve; });
           }
-          return release;
+          current = mode === 'channels' && args?.includePrereleases ? preview : release;
+          return current;
         }
-        if (args?.ticket !== release.ticket) throw 'Unexpected update ticket';
+        if (args?.ticket !== current.ticket) throw 'Unexpected update ticket';
+        tickets.push(args.ticket);
         if (command === 'desktop_update_download') {
           callbacks.get(args.progress!.id)?.({ index: 0, message: { received: 50, total: 100 } });
           await new Promise<void>(resolve => { completeDownload = resolve; });
@@ -49,6 +58,37 @@ async function mockUpdater(page: Page, mode: 'available' | 'retry' | 'unconfigur
     });
   }, mode);
 }
+
+test('prerelease subscription rechecks immediately, persists, and uses the chosen update ticket', async ({ page }) => {
+  await mockUpdater(page, 'channels');
+  await page.goto('/');
+  await openEditor(page);
+  let dialog = await openUpdate(page);
+  const subscription = () => dialog.getByRole('checkbox', { name: 'Subscribe to prereleases' });
+  await expect(dialog.getByTestId('latest-version')).toHaveText('1.3.0');
+  await expect(subscription()).not.toBeChecked();
+  await subscription().check();
+  await expect(dialog.getByTestId('latest-version')).toHaveText('1.4.0-beta.2');
+  await subscription().uncheck();
+  await expect(dialog.getByTestId('latest-version')).toHaveText('1.3.0');
+  await subscription().check();
+  await expect(dialog.getByTestId('latest-version')).toHaveText('1.4.0-beta.2');
+  const checks = () => page.evaluate(() => Reflect.get(window, 'updateChannels') as boolean[]);
+  expect((await checks()).slice(-3)).toEqual([true, false, true]);
+
+  await page.reload();
+  await openEditor(page);
+  dialog = await openUpdate(page);
+  await expect(dialog.getByTestId('latest-version')).toHaveText('1.4.0-beta.2');
+  await expect(subscription()).toBeChecked();
+  expect((await checks())[0]).toBe(true);
+  await dialog.getByRole('button', { name: 'Download and install' }).click();
+  await expect(dialog.getByRole('progressbar')).toHaveAttribute('value', '50');
+  await expect(subscription()).toBeDisabled();
+  await page.evaluate(() => Reflect.get(window, 'completeDownload')());
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'updateTickets')))
+    .toEqual(['preview-ticket', 'preview-ticket']);
+});
 
 const commands = (page: Page) => page.evaluate(() => Reflect.get(window, 'updateCommands') as string[]);
 const openEditor = (page: Page) => page.getByRole('button', { name: 'Open editor', exact: true }).click();

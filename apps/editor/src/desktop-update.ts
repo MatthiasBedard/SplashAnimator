@@ -10,6 +10,7 @@ type ReleaseCheck = {
 
 type UpdateStatus = {
   installed: string;
+  includePrereleases: boolean;
   release?: ReleaseCheck;
   checking: boolean;
   error?: string;
@@ -17,21 +18,36 @@ type UpdateStatus = {
 
 export type DownloadProgress = { received: number; total: number | null };
 
-const status = writable<UpdateStatus>({ installed: version, checking: false });
+const preferenceKey = 'splash-update-prereleases';
+function readPrereleasePreference() {
+  try { return localStorage.getItem(preferenceKey) === 'true'; }
+  catch { return false; }
+}
+let includePrereleases = readPrereleasePreference();
+const status = writable<UpdateStatus>({ installed: version, checking: false, includePrereleases });
 export const desktopUpdate = { subscribe: status.subscribe };
 let pendingCheck: Promise<void> | undefined;
 
 export function checkDesktopUpdate() {
   if (pendingCheck) return pendingCheck;
-  status.update(previous => ({ installed: previous.installed, release: previous.release, checking: true }));
+  status.update(previous => ({ ...previous, checking: true, error: undefined }));
   pendingCheck = import('@tauri-apps/api/core')
-    .then(({ invoke }) => invoke<ReleaseCheck>('desktop_update_check'))
-    .then(release => status.set({ installed: release.installed, release, checking: false }))
+    .then(({ invoke }) => invoke<ReleaseCheck>('desktop_update_check', { includePrereleases }))
+    .then(release => status.set({ installed: release.installed, release, checking: false, includePrereleases }))
     .catch(cause => status.update(({ installed }) => ({
-      installed, checking: false, error: updateError(cause),
+      installed, checking: false, includePrereleases, error: updateError(cause),
     })))
     .finally(() => { pendingCheck = undefined; });
   return pendingCheck;
+}
+
+export function setPrereleaseSubscription(value: boolean) {
+  if (pendingCheck || value === includePrereleases) return;
+  includePrereleases = value;
+  try { localStorage.setItem(preferenceKey, String(value)); }
+  catch { /* The selection still applies for the current session. */ }
+  status.update(({ installed }) => ({ installed, checking: false, includePrereleases }));
+  void checkDesktopUpdate();
 }
 
 export async function downloadDesktopUpdate(ticket: string, onprogress: (value: DownloadProgress) => void) {
