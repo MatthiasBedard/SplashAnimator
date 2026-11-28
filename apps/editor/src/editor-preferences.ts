@@ -31,6 +31,9 @@ export const editorPreferenceDefaults = {
   pencilOptimize: true,
   // New paint in Merge Drawing removes the parts of earlier lines it covers.
   removeCoveredStrokes: true,
+  // The Selection tool's layer scope and drag gesture stay as last chosen.
+  selectionLayers: 'active' as 'active' | 'visible',
+  selectionGesture: 'box' as 'box' | 'lasso',
   // Saved preferences without this marker were written while the default was off for a while;
   // they drop that value once.
   paintCoversLines: true as const,
@@ -67,6 +70,8 @@ export function normalizeEditorPreferences(value: unknown): EditorPreferences {
     stabilization: number('stabilization', 0, 100), brushSmoothing: number('brushSmoothing', 0, 200),
     brushOptimize: enabled('brushOptimize'), pencilSmoothing: number('pencilSmoothing', 0, 200),
     pencilOptimize: enabled('pencilOptimize'), removeCoveredStrokes: enabled('removeCoveredStrokes'),
+    selectionLayers: data.selectionLayers === 'visible' ? 'visible' : 'active',
+    selectionGesture: data.selectionGesture === 'lasso' ? 'lasso' : 'box',
     paintCoversLines: true,
   };
 }

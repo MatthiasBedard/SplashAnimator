@@ -189,7 +189,7 @@ async function setup(page: Page, merge: boolean | 'both' = false, overlap = fals
     await page.mouse.up();
   };
   const pick = async (form: 'box' | 'lasso' = 'box', count = 2) => {
-    await page.getByLabel('Cross-layer selection gesture', { exact: true }).selectOption(form);
+    await page.getByLabel('Selection gesture', { exact: true }).selectOption(form);
     if (form === 'box') await drag({ x: 20, y: 50 }, { x: 280, y: 140 });
     else {
       const a = await pos(20, 50);
@@ -209,7 +209,6 @@ async function setup(page: Page, merge: boolean | 'both' = false, overlap = fals
     await expect(
       page.getByText(`${count} cross-layer members selected`, { exact: true }),
     ).toBeVisible();
-    await page.getByLabel('Cross-layer selection gesture', { exact: true }).selectOption('point');
   };
   return { p, canvas, read, pos, pixel, drag, pick, errors };
 }
@@ -445,7 +444,7 @@ test('cross-layer drag picks only the visible part of a clipped rectangle', asyn
   await expect(page.getByText('1 cross-layer members selected', { exact: true })).toBeVisible();
   const empty = await f.pos(145, 140);
   await page.mouse.click(empty.x, empty.y);
-  await page.getByLabel('Cross-layer selection gesture', { exact: true }).selectOption('box');
+  await page.getByLabel('Selection gesture', { exact: true }).selectOption('box');
   await f.drag({ x: 125, y: 65 }, { x: 145, y: 115 });
   await expect(page.getByText('0 cross-layer members selected', { exact: true })).toBeVisible();
   await f.drag({ x: 108, y: 65 }, { x: 125, y: 115 });
@@ -487,7 +486,7 @@ test('cross-layer drag respects the visible footprint and hole of a clipped poly
   await expect(page.getByText('1 cross-layer members selected', { exact: true })).toBeVisible();
   const empty = await f.pos(145, 140);
   await page.mouse.click(empty.x, empty.y);
-  await page.getByLabel('Cross-layer selection gesture', { exact: true }).selectOption('box');
+  await page.getByLabel('Selection gesture', { exact: true }).selectOption('box');
   await f.drag({ x: 108, y: 72 }, { x: 125, y: 110 });
   await expect(page.getByText('1 cross-layer members selected', { exact: true })).toBeVisible();
   await f.pick('box', 3);
@@ -527,7 +526,7 @@ test('cross-layer drag retains a partially clipped ellipse as editable curved ar
   await expect(page.getByText('1 cross-layer members selected', { exact: true })).toBeVisible();
   const empty = await f.pos(147, 140);
   await page.mouse.click(empty.x, empty.y);
-  await page.getByLabel('Cross-layer selection gesture', { exact: true }).selectOption('box');
+  await page.getByLabel('Selection gesture', { exact: true }).selectOption('box');
   await f.drag({ x: 108, y: 68 }, { x: 126, y: 112 });
   await expect(page.getByText('1 cross-layer members selected', { exact: true })).toBeVisible();
   await f.pick('box', 3);
@@ -826,9 +825,9 @@ for (const mode of ['source', 'restored-policy'] as const)
               ).click();
             else {
               const field = document.querySelector(
-                'select[aria-label="Cross-layer selection gesture"]',
+                'select[aria-label="Selection gesture"]',
               ) as HTMLSelectElement;
-              for (const v of ['box', 'point']) {
+              for (const v of ['lasso', 'box']) {
                 field.value = v;
                 field.dispatchEvent(new Event('change', { bubbles: true }));
               }
@@ -848,8 +847,8 @@ for (const mode of ['source', 'restored-policy'] as const)
       await expect.poll(f.read).toEqual(f.p);
     } else {
       expect(await f.read()).toEqual(f.p);
-      await expect(page.getByLabel('Cross-layer selection gesture', { exact: true })).toHaveValue(
-        'point',
+      await expect(page.getByLabel('Selection gesture', { exact: true })).toHaveValue(
+        'box',
       );
       await f.canvas.focus();
       await page.keyboard.press('ArrowRight');
@@ -1039,95 +1038,69 @@ test('cross-layer Delete rebuilds only the affected masked Merge Drawing compone
   expect(f.errors).toEqual([]);
 });
 
-test('mixed merged and object cross-layer movement keeps release paint visible and publishes once with retained picks', async ({
+test('mixed merged and object cross-layer movement places paint on release and cuts it once on deselection', async ({
   page,
 }) => {
   await holdCrossLayerWorkers(page);
   const f = await setup(page, true);
   await f.pick();
+  // As on the active layer, release places the merged paint without cutting anything.
   await f.drag({ x: 60, y: 90 }, { x: 80, y: 100 });
-  await expect.poll(() => pendingGeometry(page)).toBe(1);
-  expect(await f.read()).toEqual(f.p);
-  await expect.poll(() => f.pixel(95, 115)).toEqual([255, 0, 0, 255]);
-  await expect.poll(() => f.pixel(205, 115)).toEqual([0, 0, 255, 255]);
-  await expect.poll(() => f.pixel(165, 75)).toEqual([255, 255, 255, 255]);
-  expect(await f.canvas.evaluate((n) => n.hasPointerCapture(1))).toBe(false);
-  await releaseLayer(page);
-  await expect(
-    page.getByRole('button', { name: 'Cancel cross-layer edit', exact: true }),
-  ).toBeDisabled();
-  const expected = structuredClone(f.p);
-  expected.layers[0].keys[0].shapes[0].x += 20;
-  expected.layers[0].keys[0].shapes[0].y += 10;
-  expected.layers[1].keys[0].shapes = (await outputs(page))[0].artwork;
-  await expect.poll(f.read).toEqual(expected);
+  const placed = structuredClone(f.p);
+  for (const layer of placed.layers.slice(0, 2)) {
+    layer.keys[0].shapes[0].x += 20;
+    layer.keys[0].shapes[0].y += 10;
+  }
+  await expect.poll(f.read).toEqual(placed);
+  expect(await pendingGeometry(page)).toBe(0);
   await expect(page.getByText('2 cross-layer members selected', { exact: true })).toBeVisible();
   await f.canvas.focus();
   await page.keyboard.press('ArrowRight');
+  const nudged = structuredClone(placed);
+  for (const layer of nudged.layers.slice(0, 2)) layer.keys[0].shapes[0].x++;
+  await expect.poll(f.read).toEqual(nudged);
+  expect(await pendingGeometry(page)).toBe(0);
+  // Deselection resolves the held Merge Drawing paint once.
+  await page.getByRole('button', { name: 'Clear cross-layer selection', exact: true }).click();
   await releaseLayer(page);
-  await expect.poll(async () => (await outputs(page)).length).toBe(2);
-  await expect(
-    page.getByRole('button', { name: 'Cancel cross-layer edit', exact: true }),
-  ).toBeDisabled();
-  const second = structuredClone(expected);
-  second.layers[0].keys[0].shapes[0].x++;
-  second.layers[1].keys[0].shapes = (await outputs(page))[1].artwork;
-  await expect.poll(f.read).toEqual(second);
+  await expect.poll(() => pendingGeometry(page)).toBe(0);
+  await expect.poll(f.read).not.toEqual(nudged);
+  const settled = await f.read();
+  expect(settled.layers[0]).toEqual(nudged.layers[0]);
+  expect(settled.layers.slice(2)).toEqual(f.p.layers.slice(2));
+  await expect.poll(() => f.pixel(185, 85)).toEqual([0, 0, 255, 255]);
+  await f.canvas.focus();
   await page.keyboard.press('Control+z');
-  await expect.poll(f.read).toEqual(expected);
+  await expect.poll(f.read).toEqual(placed);
   await page.keyboard.press('Control+z');
   await expect.poll(f.read).toEqual(f.p);
-  await page.keyboard.press('Control+Shift+z');
-  await page.keyboard.press('Control+Shift+z');
-  await expect.poll(f.read).toEqual(second);
   expect(f.errors).toEqual([]);
 });
-test('two merged tracks reconstruct overlap sequentially and remap the selected visible paint atomically', async ({
+test('two merged tracks hold their overlap until deselection and resolve it in one history step', async ({
   page,
 }) => {
   await holdCrossLayerWorkers(page);
   const f = await setup(page, 'both', true);
   await selectedPair(page, f);
   await f.drag({ x: 60, y: 90 }, { x: 80, y: 100 });
-  await releaseLayer(page);
-  await expect.poll(async () => (await outputs(page)).length).toBe(1);
-  await expect.poll(() => pendingGeometry(page)).toBe(1);
-  expect(await f.read()).toEqual(f.p);
+  const placed = await f.read();
+  expect(placed).not.toEqual(f.p);
+  expect(await pendingGeometry(page)).toBe(0);
   await expect.poll(() => f.pixel(70, 100)).toEqual([255, 0, 0, 255]);
+  await page.getByRole('button', { name: 'Clear cross-layer selection', exact: true }).click();
   await releaseLayer(page);
-  await expect(
-    page.getByRole('button', { name: 'Cancel cross-layer edit', exact: true }),
-  ).toBeDisabled();
-  const result = await outputs(page),
-    expected = structuredClone(f.p);
-  expected.layers[0].keys[0].shapes = result[0].artwork;
-  expected.layers[1].keys[0].shapes = result[1].artwork;
-  await expect.poll(f.read).toEqual(expected);
-  const selected = result[0].artwork.filter((s) => result[0].selected.includes(s.id));
-  expect(selected.length).toBeGreaterThan(0);
-  expect(selected.every((s) => s.fill === '#ff0000')).toBe(true);
+  await releaseLayer(page);
+  await expect.poll(async () => (await outputs(page)).length).toBe(2);
+  await expect.poll(() => pendingGeometry(page)).toBe(0);
+  await expect.poll(f.read).not.toEqual(placed);
+  const settled = await f.read();
+  expect(settled.layers.slice(2)).toEqual(f.p.layers.slice(2));
+  expect(settled.layers[0].keys[1]).toEqual(f.p.layers[0].keys[1]);
   await expect.poll(() => f.pixel(90, 90)).toEqual([255, 0, 0, 255]);
+  // Both layers' cuts belong to the move's Undo step.
   await f.canvas.focus();
-  await page.keyboard.press('ArrowRight');
-  await releaseLayer(page);
-  await expect.poll(() => pendingGeometry(page)).toBe(1);
-  await releaseLayer(page);
-  await expect(
-    page.getByRole('button', { name: 'Cancel cross-layer edit', exact: true }),
-  ).toBeDisabled();
-  const moved = await f.read();
-  expect(moved.layers.slice(2)).toEqual(f.p.layers.slice(2));
-  expect(moved.layers[0].keys[1]).toEqual(f.p.layers[0].keys[1]);
-  const later = (await outputs(page))[2];
-  expect(later.selected.length).toBeGreaterThan(0);
-  const before = selected.map(objectBounds),
-    after = later.artwork.filter((s) => later.selected.includes(s.id)).map(objectBounds);
-  expect(Math.min(...after.map((b) => b.left))).toBeCloseTo(
-    Math.min(...before.map((b) => b.left)) + 1,
-    9,
-  );
   await page.keyboard.press('Control+z');
-  await expect.poll(f.read).toEqual(expected);
+  await expect.poll(f.read).toEqual(f.p);
   expect(f.errors).toEqual([]);
 });
 test('merged cross-layer scale and Delete retain protected artwork and one-step document history', async ({
@@ -1138,10 +1111,8 @@ test('merged cross-layer scale and Delete retain protected artwork and one-step 
   await f.pick();
   await f.drag({ x: 200, y: 110 }, { x: 240, y: 130 });
   await expect.poll(() => f.pixel(230, 120)).toEqual([0, 0, 255, 255]);
-  await releaseLayer(page);
-  await expect(
-    page.getByRole('button', { name: 'Cancel cross-layer edit', exact: true }),
-  ).toBeDisabled();
+  // The scale places the paint; nothing is cut while it stays selected.
+  expect(await pendingGeometry(page)).toBe(0);
   const scaled = await f.read();
   expect(scaled.layers[1].keys[0].shapes.map(objectBounds)).toEqual([
     { left: 190, top: 70, right: 240, bottom: 130 },
@@ -1164,6 +1135,7 @@ test('merged cross-layer scale and Delete retain protected artwork and one-step 
   await expect.poll(f.read).toEqual(f.p);
   expect(f.errors).toEqual([]);
 });
+// Delete still resolves merged paint across layers immediately, so it owns the cancellable job.
 for (const way of ['Escape', 'button', 'failure', 'policy', 'view'] as const)
   test(`pending cross-layer paint ${way} restores original drawing and permits a fresh edit`, async ({
     page,
@@ -1171,17 +1143,17 @@ for (const way of ['Escape', 'button', 'failure', 'policy', 'view'] as const)
     await holdCrossLayerWorkers(page);
     const f = await setup(page, true);
     await f.pick();
-    await f.drag({ x: 60, y: 90 }, { x: 80, y: 100 });
+    await f.canvas.focus();
+    await page.keyboard.press('Delete');
     await expect.poll(() => pendingGeometry(page)).toBe(1);
-    await expect.poll(() => f.pixel(95, 115)).toEqual([255, 0, 0, 255]);
     if (way === 'Escape') await page.keyboard.press('Escape');
     if (way === 'button')
       await page.getByRole('button', { name: 'Cancel cross-layer edit', exact: true }).click();
     if (way === 'failure') await releaseGeometry(page, true);
     if (way === 'policy')
-      await page.getByLabel('Cross-layer selection gesture', { exact: true }).evaluate((el) => {
+      await page.getByLabel('Selection gesture', { exact: true }).evaluate((el) => {
         const s = el as HTMLSelectElement;
-        for (const value of ['box', 'point']) {
+        for (const value of ['lasso', 'box']) {
           s.value = value;
           s.dispatchEvent(new Event('change', { bubbles: true }));
         }
@@ -1198,15 +1170,11 @@ for (const way of ['Escape', 'button', 'failure', 'policy', 'view'] as const)
     if (way === 'view')
       await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
     await expect.poll(() => f.pixel(45, 75)).toEqual([255, 0, 0, 255]);
-    await releaseGeometry(page);
+    if (way !== 'failure') await releaseGeometry(page);
     await f.canvas.focus();
     await page.keyboard.press('ArrowRight');
-    await releaseLayer(page);
-    await expect(
-      page.getByRole('button', { name: 'Cancel cross-layer edit', exact: true }),
-    ).toBeDisabled();
+    await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes[0].x).toBe(41);
     const out = await f.read();
-    expect(out.layers[0].keys[0].shapes[0].x).toBe(41);
     expect(out.layers.slice(2)).toEqual(f.p.layers.slice(2));
     expect(f.errors).toEqual([]);
   });
@@ -1217,7 +1185,7 @@ test('failure on the second merged layer never publishes the completed first lay
   const f = await setup(page, 'both');
   await f.pick();
   await f.canvas.focus();
-  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Delete');
   await releaseLayer(page);
   await expect.poll(() => pendingGeometry(page)).toBe(1);
   expect(await f.read()).toEqual(f.p);
@@ -1232,7 +1200,7 @@ test('failure on the second merged layer never publishes the completed first lay
     () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
   );
   await f.canvas.focus();
-  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Delete');
   await releaseLayer(page);
   await expect.poll(() => pendingGeometry(page)).toBe(1);
   await releaseLayer(page);
@@ -1272,9 +1240,9 @@ for (const mode of ['policy', 'source'] as const)
           document.documentElement.dataset.crossMergeLateHook = 'yes';
           if (mode === 'policy') {
             const field = document.querySelector(
-              'select[aria-label="Cross-layer selection gesture"]',
+              'select[aria-label="Selection gesture"]',
             ) as HTMLSelectElement;
-            for (const v of ['box', 'point']) {
+            for (const v of ['lasso', 'box']) {
               field.value = v;
               field.dispatchEvent(new Event('change', { bubbles: true }));
             }
@@ -1558,9 +1526,9 @@ for (const mode of ['policy', 'source'] as const)
           document.documentElement.dataset.crossClipboardLate = 'yes';
           if (mode === 'policy') {
             const field = document.querySelector(
-              'select[aria-label="Cross-layer selection gesture"]',
+              'select[aria-label="Selection gesture"]',
             ) as HTMLSelectElement;
-            for (const v of ['box', 'point']) {
+            for (const v of ['lasso', 'box']) {
               field.value = v;
               field.dispatchEvent(new Event('change', { bubbles: true }));
             }

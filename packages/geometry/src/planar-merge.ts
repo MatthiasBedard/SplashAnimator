@@ -164,7 +164,10 @@ export function planarMergeLayer(
   const kept = new Set(taken.filter((i) => !changed.has(i)));
   taken = taken.filter((i) => !kept.has(i));
   // A new shape nothing else meets goes in exactly as it was drawn, not through the map.
-  const alone = new Set(order.filter((i, k) => seeds.has(i) && merged.isolated[k]));
+  // A filled and outlined shape still separates into its fill and its line, so each can be
+  // selected on its own, as when its outline is lifted over the paint.
+  const alone = new Set(order.filter((i, k) => seeds.has(i) && merged.isolated[k] &&
+    !(hasVectorFill(shapes[i]) && strokes(shapes[i]))));
   const named = new Set<number>();
   const pieces: Vector[] = [], sources: number[] = [], contributors: number[][] = [];
   const emit = (piece: Piece, fill: boolean, direct = false) => {

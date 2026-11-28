@@ -18,7 +18,8 @@ import {
   combineSelection,
   type SelectionMode,
 } from '../../../packages/geometry/src/lasso';
-import { transformVectors, type Matrix } from '../../../packages/geometry/src/affine';
+import { type Matrix } from '../../../packages/geometry/src/affine';
+import { transformSelectionVectors } from '../../../packages/geometry/src/stroke-transform';
 import { connectedMergeIndices, mergeControlBounds, mergeDrawingComponent } from '../../../packages/geometry/src/merge';
 import { containsPoint, worldPaths } from '../../../packages/geometry/src/drawing';
 import { evenOddPaint, intersectPaint, nonzeroPaint } from '../../../packages/geometry/src/paint-clipping';
@@ -261,7 +262,8 @@ export function selectCurrentLayers(
 }
 export type CrossLayerChange =
   | { kind: 'move'; x: number; y: number }
-  | { kind: 'transform'; matrix: Matrix }
+  /** `strokeMatrix` keeps editable ink widths, as in an active-layer scale or skew. */
+  | { kind: 'transform'; matrix: Matrix; strokeMatrix?: Matrix }
   | { kind: 'delete' };
 /** Render-only proposals replace original layer/key paths immutably, including
  * aliased original key/shape storage. Proposed scenes never supply pick identity. */
@@ -341,14 +343,16 @@ export function previewCurrentLayerChange(
       if (![s.x, s.y].every(Number.isFinite)) throw Error('Movement exceeds finite geometry.');
     }
   } else if (request.kind === 'transform') {
-    if (request.matrix.length !== 6 || request.matrix.some((n) => !Number.isFinite(n)))
+    if ([request.matrix, request.strokeMatrix ?? request.matrix].some(matrix =>
+      matrix.length !== 6 || matrix.some((n) => !Number.isFinite(n))))
       throw Error('Choose a finite transform.');
-    transformVectors(moved, request.matrix);
+    transformSelectionVectors(moved, request.matrix, request.strokeMatrix);
   } else if (request.kind !== 'delete') throw Error('Choose a supported selection edit.');
   for (const layer of layers) {
     const target = targets.get(layer.id);
     const mask = target?.mask;
-    if (foregroundMove && target?.ids.size && request.kind === 'move' && (request.x || request.y) && layer.drawingMode === 'merge')
+    if (foregroundMove && target?.ids.size && layer.drawingMode === 'merge' &&
+        (request.kind === 'transform' || (request.kind === 'move' && (request.x || request.y))))
       keyAt(layer, frame).shapes.sort((a, b) => Number(target.ids.has(a.id)) - Number(target.ids.has(b.id)));
     if (!target?.ids.size || !mask) continue;
     const shapes = keyAt(layer, frame).shapes;
@@ -420,6 +424,44 @@ export function prepareCurrentLayerChange(
   if (selectionTrajectoryStamp(project) !== signature)
     throw Error('Original cross-layer source changed during preparation.');
   return candidate;
+}
+
+/** As on the active layer, a move or transform on Merge Drawing layers places the selected
+ * artwork above its layer without cutting anything. Each affected layer resolves the overlap
+ * once the selection is released. Masked Merge Drawing layers keep their immediate rebuild,
+ * which protects the paint hidden beneath the mask. */
+export function prepareDeferredCurrentLayerChange(
+  project: Project,
+  frame: number,
+  selection: string[],
+  change: Extract<CrossLayerChange, { kind: 'move' | 'transform' }>,
+) {
+  validateLiveGraphicData(project);
+  validateProject(project);
+  validateLiveGraphicData(selection);
+  validateLiveGraphicData(change);
+  const requested = new Set(selection), masked = crossLayerMaskTracks(project);
+  const held = currentLayerKeys(project, frame).flatMap(({ layer, keys: [key] }) => {
+    if (layer.drawingMode !== 'merge') return [];
+    const ids = expandSelection(key.shapes,
+      key.shapes.filter((s) => requested.has(multiFrameId(layer.id, key.frame, s.id))).map((s) => s.id), []);
+    if (!ids.length) return [];
+    const chosen = new Set(ids);
+    return [{ layerId: layer.id, ids, original: structuredClone(key.shapes.filter((s) => chosen.has(s.id))) }];
+  });
+  if (!held.length || held.some(({ layerId }) => masked.has(layerId))) return null;
+  const signature = selectionTrajectoryStamp(project),
+    request = structuredClone(change),
+    original = structuredClone(project);
+  if (selectionTrajectoryStamp(original) !== signature)
+    throw Error('Original cross-layer snapshot changed during cloning.');
+  const candidate = previewCurrentLayerChange(original, frame, [...selection], request, undefined, true, true);
+  validateProject(candidate);
+  prepareEndpointEdits(original, candidate, frame, request);
+  validateLiveGraphicData(project);
+  if (selectionTrajectoryStamp(project) !== signature)
+    throw Error('Original cross-layer source changed during preparation.');
+  return { project: candidate, held };
 }
 
 export type CrossLayerRebuilder = (
