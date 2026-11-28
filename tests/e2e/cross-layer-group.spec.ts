@@ -158,7 +158,7 @@ async function setup(
       return { x: b.x + b.width / 2 - 200 + x, y: b.y + b.height / 2 - 140 + y };
     };
   async function pick() {
-    await page.getByLabel('Cross-layer selection gesture', { exact: true }).selectOption('box');
+    await page.getByLabel('Selection gesture', { exact: true }).selectOption('box');
     const a = await pos(20, 50),
       b = await pos(280, 140);
     await page.mouse.move(a.x, a.y);
@@ -166,7 +166,6 @@ async function setup(
     await page.mouse.move(b.x, b.y, { steps: 3 });
     await page.mouse.up();
     await expect(page.getByText('2 cross-layer members selected', { exact: true })).toBeVisible();
-    await page.getByLabel('Cross-layer selection gesture', { exact: true }).selectOption('point');
   }
   const dialog = page.getByRole('dialog', { name: 'Group artwork across layers', exact: true });
   async function open(entry: 'keyboard' | 'menu' | 'context' = 'keyboard') {

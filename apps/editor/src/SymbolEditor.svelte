@@ -48,7 +48,7 @@
   } from '../../../packages/document/src';
   import { expandSymbols, symbolInstance } from '../../../packages/geometry/src/symbols';
   import { containsPoint } from '../../../packages/geometry/src/drawing';
-  import { BrushSamples, stabilizeSample } from '../../../packages/interaction/src';
+  import { BrushSamples, stabilizeViewSample } from '../../../packages/interaction/src';
   import { editorCoalescedEvents, editorPointer, sampleEditorPointer } from './editor-pointer';
   import { brushContactOpacity } from '../../../packages/geometry/src/pressure';
   import BrushContactOpacity from './BrushContactOpacity.svelte';
@@ -1357,7 +1357,7 @@
               brush: job.stroke, amount: job.amount, optimize: job.optimize, merge: !job.objects,
               removeCoveredStrokes: job.removeCoveredStrokes,
               mode: job.mode, selected: [job.selected], at: job.mode === 'behind' ? 0 : eligible.length,
-              symbol: !embedded,
+              symbol: !embedded, viewScale: job.view.scale,
             }, brushWorker.take());
             result = [...before.artwork.slice(0, start), ...prepared.shapes];
             retainedOverlap = !!prepared.retainedOverlap;
@@ -1365,7 +1365,7 @@
             const merge = embedded && !job.objects;
             const start = merge ? symbolBrushMergeStart(before.artwork) : before.artwork.length;
             const prepared = await pencilInWorker(merge ? before.artwork.slice(start) : [], job.stroke,
-              job.mode === 'raw' ? 'ink' : job.mode, merge, job.amount, job.optimize, !embedded);
+              job.mode === 'raw' ? 'ink' : job.mode, merge, job.amount, job.optimize, !embedded, undefined, job.view.scale);
             if (Math.hypot(prepared.shape.width, prepared.shape.height) * job.view.scale < 2) result = before.artwork;
             else {
               result = [...before.artwork.slice(0, start), ...(merge ? prepared.shapes : [prepared.shape])];
@@ -1465,7 +1465,7 @@
           else q.x = drag.x;
         } else drag.axis = undefined;
         if (drag.kind === 'brush' && event.type !== 'pointerup')
-          q = stabilizeSample(last, q, drag.stabilization);
+          q = stabilizeViewSample(last, q, drag.stabilization, drag.view.scale);
         if (
           (event.type === 'pointerup'
             ? q.x === last.x && q.y === last.y

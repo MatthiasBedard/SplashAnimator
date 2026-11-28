@@ -73,6 +73,7 @@
       pressureSize, minimumSize, brushResponse, tiltNib, twistNib, brushScreenSize, brushSize,
       pressureOpacity, contactOpacityMinimum, contactOpacityResponse,
       stabilization, brushSmoothing, brushOptimize, pencilSmoothing, pencilOptimize, removeCoveredStrokes,
+      selectionLayers, selectionGesture,
     });
   }
   setContext(EDITOR_PREFERENCES_CONTEXT, currentEditorPreferences);
@@ -1154,7 +1155,7 @@
   import {captureStaticSymbolSimplifyContext} from './symbol-simplify-context';
   import {captureNewStaticSymbolSimplifyContext,captureNewFrameSymbolSimplifyContext} from './new-symbol-simplify-context';
   import {assertSymbolSimplifyDetached} from '../../../packages/geometry/src/symbol-simplify-owner';
-  import {currentLayerKeys,currentLayerPointTracks,currentLayerMembers,selectCurrentLayers,previewCurrentLayerChange,prepareCurrentLayerChange,prepareMergedCurrentLayerChange,type CrossLayerChange} from './cross-layer-selection';
+  import {currentLayerKeys,currentLayerPointTracks,currentLayerMembers,selectCurrentLayers,previewCurrentLayerChange,prepareCurrentLayerChange,prepareMergedCurrentLayerChange,prepareDeferredCurrentLayerChange,type CrossLayerChange} from './cross-layer-selection';
   import {copyCurrentLayers,pasteCurrentLayers,type CrossLayerClipboard} from './cross-layer-clipboard';
   import CrossLayerGroup from './CrossLayerGroup.svelte';
   import {prepareCurrentLayerGroup,type CrossLayerGroupCommand} from './cross-layer-group';
@@ -1615,7 +1616,7 @@
     tools,
     appendSample,
     BrushSamples,
-    stabilizeSample,
+    stabilizeViewSample,
     zoomPan,
     type Tool,
   } from '../../../packages/interaction/src';
@@ -2316,7 +2317,7 @@
     previewEngine = $state('Loading');
   let clipboard: Vector[] = [],
     gesture: EditorGesture | null = null;
-  type QueuedBrush = { kind: 'brush'; stroke: Vector; amount: number; optimize: boolean; mode: BrushPaintMode; objects: boolean; selected: string[]; removeCoveredStrokes: boolean };
+  type QueuedBrush = { kind: 'brush'; stroke: Vector; amount: number; optimize: boolean; mode: BrushPaintMode; objects: boolean; selected: string[]; removeCoveredStrokes: boolean; viewScale: number };
   const drawingWorker = createDrawingWorkerPreparation();
   const brushSignatureSources = new WeakSet<Project>();
   // A recent, bounded before-image can be decoded after reactive release
@@ -2412,6 +2413,25 @@
     if(paintTransformState?.selection===paintRegion)return paintTransformState.frame;
     const box=paintRegionBounds(paintRegion);return box?{basis:[1,0,0,1,0,0] as Matrix,box}:null;
   });
+  /** The world-space outline of each shape, appended to `path`. */
+  function worldOutlinePath(members:Iterable<Vector>,path=new Path2D()){
+    for(const shape of members)for(const c of pathCommands(shape)){
+      if(c[0]==='Z'){path.closePath();continue;}
+      const p=worldPoint(shape,{x:c[1],y:c[2]});
+      if(c[0]==='M')path.moveTo(p.x,p.y);else if(c[0]==='L')path.lineTo(p.x,p.y);
+      else if(c[0]==='C'){const q=worldPoint(shape,{x:c[3],y:c[4]}),r=worldPoint(shape,{x:c[5],y:c[6]});path.bezierCurveTo(p.x,p.y,q.x,q.y,r.x,r.y);}
+    }
+    return path;
+  }
+  /** Selected Merge Drawing paint shows its outline: solid for picked objects and dashed for
+   * paint taken by a marquee or lasso, in both Selection layers modes. */
+  function strokeSelectedPaint(target:CanvasRenderingContext2D,members:Iterable<Vector>,region=false){
+    target.save();
+    target.strokeStyle=region?'#b9a5ff':'#877aff';target.lineWidth=1/zoom;
+    if(region)target.setLineDash([4/zoom,3/zoom]);
+    for(const shape of members)target.stroke(worldOutlinePath([shape]));
+    target.restore();
+  }
   const paintRegionPath=$derived.by(()=>{const path=new Path2D();for(const polygon of paintRegion)for(const ring of polygon){ring.forEach(([x,y],i)=>i?path.lineTo(x,y):path.moveTo(x,y));path.closePath();}return path;});
   const paintDisplayOperation=$derived.by(()=>regionTransformOperation??(pendingRegionMove&&regionFeedbackCurrent(pendingRegionMove)?displayedDropTransform??[1,0,0,1,displayedDropOffset.x,displayedDropOffset.y] as Matrix:gesture?.kind==='region-move'?[1,0,0,1,regionDragOffset.x,regionDragOffset.y] as Matrix:null));
   const paintDisplayFrame=$derived(paintTransformBase?(paintDisplayOperation?{basis:multiply(paintDisplayOperation,paintTransformBase.basis),box:paintTransformBase.box}:paintTransformBase):null);
@@ -2441,19 +2461,25 @@
     return {...frame,basis:multiply(camera.matrix,frame.basis)};
   }
   function ordinaryTransformPoint(e:MouseEvent,r=canvas.getBoundingClientRect()){return inversePoint(camera.matrix,viewportPoint(e,r));}
+  /** Hits a selection cage, through the stage camera when the view is deformed. Both
+   * Selection layers modes use this. */
+  function hitTransformCage(frame:TransformFrame,pivot:Point,p:Point,view:{x:number;y:number},mode:TransformMode){
+    return hitSelectionTransform(deformedStageView?projectedTransformFrame(frame):frame,
+      deformedStageView?mapPoint(camera.matrix,pivot):pivot,deformedStageView?mapPoint(camera.matrix,p):p,view,mode);
+  }
+  /** A thin open stroke can coincide with its authoring-box edge. Its painted body stays
+   * movable; explicit handles, the Rotate and skew mode and Ctrl-skew still own the hit. */
+  function thinLineOnCageEdge(picked:TransformHit|null,p:Point,mode:TransformMode,forceSkew:boolean,members:()=>Vector[]){
+    return picked?.kind==='skew'&&mode==='free'&&!forceSkew&&members().some(s=>s.fillEnabled===false&&!s.closed&&hit(s,p,0));
+  }
   function ordinaryTransformHit(p:Point,view:{x:number;y:number},forceSkew=false){
     const frame=ordinaryTransformFrame;
-    const picked=frame?hitSelectionTransform(
-      deformedStageView?projectedTransformFrame(frame):frame,
-      deformedStageView?mapPoint(camera.matrix,selectionPivot):selectionPivot,
-      deformedStageView?mapPoint(camera.matrix,p):p,view,selectionTransformMode):null;
+    const picked=frame?hitTransformCage(frame,selectionPivot,p,view,selectionTransformMode):null;
     // The painted width of a retained run can extend beyond its original lasso.
     if((picked?.kind==='rotate'||picked?.kind==='skew')&&selectionTransformMode==='free'&&!forceSkew&&
       paintRegion.length&&!regionContains(paintRegion,p)&&retainedRegionInkHit(p))return null;
     if(picked?.kind==='skew'&&frame&&paintRegion.length&&selectionTransformMode==='free'&&!forceSkew){const q=inversePoint(frame.basis,p);if(q.x>frame.box.left&&q.x<frame.box.right&&q.y>frame.box.top&&q.y<frame.box.bottom&&regionContains(paintRegion,p))return null;}
-    // A thin open stroke can coincide with its authoring-box edge. Keep its
-    // painted body movable; explicit handles/mode and Ctrl-skew still own hits.
-    if(picked?.kind==='skew'&&selectionTransformMode==='free'&&!forceSkew&&!paintRegion.length&&shapes.some(s=>selected.includes(s.id)&&s.fillEnabled===false&&!s.closed&&hit(s,p,0)))return null;
+    if(!paintRegion.length&&thinLineOnCageEdge(picked,p,selectionTransformMode,forceSkew,()=>shapes.filter(s=>selected.includes(s.id))))return null;
     return picked;
   }
   const nodeChoiceStamp=$derived(JSON.stringify([nodeOwner,nodeIndices,nodeSelection,acrossNodeSets]));
@@ -2462,6 +2488,27 @@
   let ordinaryKeyCache:{context:string;rect:string;key:string}|undefined;
   function ordinaryTransformKey(){const r=canvas.getBoundingClientRect(),rect=JSON.stringify([r.left,r.top,r.width,r.height]),context=ordinaryTransformContext;if(ordinaryKeyCache?.context===context&&ordinaryKeyCache.rect===rect)return ordinaryKeyCache.key;const key=context+rect;ordinaryKeyCache={context,rect,key};return key;}
   function chooseSelectionTransformMode(mode:TransformMode){if(gesture)cancelGesture();selectionTransformMode=mode;selectionTransformPolicy++;selectionTransformHover=null;tool='select';menu='';}
+  // The cross-layer cage follows the displayed members, so it moves and poses
+  // with the live preview exactly like the active-layer cage. It is always a
+  // free transform cage.
+  function crossTransformFrame():TransformFrame|null{
+    if(!crossLayerMode||!multiHandles)return null;
+    try{return selectionTransformFrame(multiFrameMembers(crossLayerDisplaySource(project),multiLayers,rangeStart,rangeEnd,multiSelection));}catch{return null;}
+  }
+  function crossTransformHit(p:Point,view:{x:number;y:number},forceSkew=false){
+    const frame=crossTransformFrame();if(!frame)return null;
+    const picked=hitTransformCage(frame,{x:multiPivotX,y:multiPivotY},p,view,'free');
+    try{if(thinLineOnCageEdge(picked,p,'free',forceSkew,()=>multiFrameMembers(project,multiLayers,rangeStart,rangeEnd,multiSelection)))return null;}catch{return null;}
+    return picked;
+  }
+  function crossTransformChange(matrix:Matrix,hit?:TransformHit):CrossLayerChange{
+    return keepsFreeTransformStroke(hit)?{kind:'transform',matrix,strokeMatrix:originalStrokeBasis}:{kind:'transform',matrix};
+  }
+  const crossTransformCursor=$derived.by(()=>{
+    if(!crossLayerMode||!selectionTransformHover)return '';
+    const frame=crossTransformFrame();if(!frame)return '';
+    return selectionTransformCursor(selectionTransformHover,uniformUprightView?frame:projectedTransformFrame(frame),canvas?ordinaryTransformView():{x:zoom,y:zoom});
+  });
   const ordinaryTransformCursor=$derived.by(()=>{
     if(!canTransformSelection||activeLayer.locked||!activeLayer.visible||!selectionTransformHover||!ordinaryTransformFrame)return '';
     const frame=uniformUprightView?ordinaryTransformFrame:projectedTransformFrame(ordinaryTransformFrame);
@@ -3939,7 +3986,7 @@
     const input = merge && !splitLayer ? keyAt(before.layers.find(l => l.id === owner.layer)!, frame).shapes : [];
     const incoming = !splitLayer && groupScope.length ? { ...job.shape, groups: [...groupScope] } : job.shape;
     const result = await pencilInWorker(input, incoming, job.mode, merge, job.smoothing, job.optimize,
-      undefined, drawingWorker.take());
+      undefined, drawingWorker.take(), job.viewScale);
     if (!drawingJobCurrent(owner, revision, stamp)) return false;
     if (result.shape.width + result.shape.height <= 2) {
       status = 'Pencil stroke too short.';
@@ -3980,6 +4027,10 @@
     project: Project; history: History; layer: Project['layers'][number]; key: ReturnType<typeof keyAt>;
     frame: number; scope: string[]; revision: number; selection: FloatingPaintSelection;
     vacatedInk: Vector[];
+    /** Held by a Visible unlocked layers selection rather than the active-layer selection. */
+    cross?: true;
+    /** Cuts held by one cross-layer edit share its Undo step, whichever layer finishes first. */
+    batch?: { revision: number };
   };
   let floatingPaintDrops = $state.raw<FloatingPaintDrop[]>([]);
   function paintDropPieces(selection: FloatingPaintSelection) {
@@ -3999,6 +4050,17 @@
     const ids = new Set(b);
     return a.every(id => ids.has(id));
   }
+  /** The ink a held drop puts back on deselection. A re-grab keeps the first pre-move dividers
+   * recorded by earlier releases of the same selection, since intermediate poses cut nothing,
+   * and adds this release's editable paint, limited to `moving` when given. */
+  function vacatedPaint(previous: FloatingPaintDrop[], original: Vector[], moving?: ReadonlySet<string>) {
+    const vacatedInk = new SvelteMap(previous.flatMap(drop => drop.vacatedInk.map(shape => [shape.id, shape] as const)));
+    for (const shape of original) {
+      if ((!moving || moving.has(shape.id)) && !vacatedInk.has(shape.id) && isEditableInk(shape) && shape.drawingMode !== 'object')
+        vacatedInk.set(shape.id, clone(shape));
+    }
+    return [...vacatedInk.values()];
+  }
   function holdPaintDrop(selection: FloatingPaintSelection, original: Vector[] = []) {
     const key = keyAt(activeLayer, frame);
     const moved = selection.kind === 'region' ? selection.moved : selection.selected;
@@ -4015,17 +4077,11 @@
       const earlierEdits = previous.flatMap(drop => drop.selection.kind === 'node-edit' ? drop.selection.edited : []);
       selection = { ...selection, edited: [...new Set([...earlierEdits, ...selection.edited])] };
     }
-    const movingIds = new Set(paintDropPieces(selection));
-    const vacatedInk = new SvelteMap(previous.flatMap(drop => drop.vacatedInk.map(shape => [shape.id,shape] as const)));
-    // Re-grabs own the first pre-move divider. Intermediate poses did not cut paint.
-    for (const shape of original) {
-      if (movingIds.has(shape.id) && !vacatedInk.has(shape.id) && isEditableInk(shape) && shape.drawingMode !== 'object')
-        vacatedInk.set(shape.id,clone(shape));
-    }
+    const vacatedInk = vacatedPaint(previous, original, new Set(paintDropPieces(selection)));
     // Releasing the same selection again replaces its pending destination.
     floatingPaintDrops = [...floatingPaintDrops.filter(drop => !previous.includes(drop)), {
       project, history, layer: activeLayer, key, frame, scope: [...groupScope], revision: historyTick,
-      selection, vacatedInk: [...vacatedInk.values()],
+      selection, vacatedInk,
     }];
   }
   function holdNodePaintDrop(original: Vector[], affected?: ReadonlySet<string>, directReshape = false) {
@@ -4046,11 +4102,34 @@
       holdPaintDrop({ kind: 'node-edit', selected: [...selected], edited });
   }
   function paintDropStillSelected(drop: FloatingPaintDrop) {
+    if (drop.cross) {
+      if (!crossLayerMode || drop.frame !== frame || !multiSelection || drop.selection.kind !== 'objects') return false;
+      const picked = multiSelection.flatMap(id => {
+        const [layer, at, shape] = JSON.parse(id) as [string, number, string];
+        return layer === drop.layer.id && at === drop.key.frame ? [shape] : [];
+      });
+      return samePaintIds(drop.selection.selected, picked);
+    }
     return drop.layer === activeLayer && drop.frame === frame &&
       drop.scope.length === groupScope.length && drop.scope.every((id, index) => id === groupScope[index]) &&
       (drop.selection.kind === 'region' ? drop.selection.region === paintRegion
         : drop.selection.kind === 'node-edit' ? tool === 'subselect' && drop.selection.selected.some(id => selected.includes(id))
         : samePaintIds(drop.selection.selected, selected));
+  }
+  /** A cross-layer move or transform holds one deferred cut per Merge Drawing layer. A later
+   * release of the same selection replaces it and keeps the first pre-move dividers. */
+  function holdCrossPaintDrops(held: { layerId: string; ids: string[]; original: Vector[] }[], source: Project) {
+    const batch = { revision: historyTick };
+    for (const { layerId: id, ids, original } of held) {
+      const layer = project.layers.find(l => l.id === id);
+      if (!layer || layer.drawingMode !== 'merge') continue;
+      const key = keyAt(layer, frame);
+      const previous = floatingPaintDrops.filter(drop => drop.cross && drop.project === source && drop.layer.id === id);
+      floatingPaintDrops = [...floatingPaintDrops.filter(drop => !previous.includes(drop)), {
+        project, history, layer, key, frame, scope: [], revision: historyTick,
+        selection: { kind: 'objects', selected: [...ids] }, vacatedInk: vacatedPaint(previous, original), cross: true, batch,
+      }];
+    }
   }
   function finishPaintSelectionBefore(continueEditing: () => void) {
     const source = project, owner = history;
@@ -4132,13 +4211,18 @@
       if (artwork.length !== candidates.length || artwork.some((shape, index) => shape !== candidates[index])) {
         validateRetainedDrawing(layer, key, artwork);
         if (!current()) return;
-        const before = drop.revision !== revision || layer.motionSpans?.length || layer.liveMotionSpans?.length
+        const sameStep = drop.revision === revision || drop.batch?.revision === revision;
+        const before = !sameStep || layer.motionSpans?.length || layer.liveMotionSpans?.length
           ? new HistoryCapture<Project>(stamp) : undefined;
         const retainSelection = keepSelection && paintDropStillSelected(drop);
         const sets = nodeEdit && tool === 'subselect' && activeLayer === layer && keyAt(layer, frame) === key
           ? activeAnchorSets() : undefined;
         key.shapes = artwork;
         if (before) refreshEndpointEdits(before.snapshot, project);
+        if (drop.cross && crossLayerMode && multiSelection) {
+          const known = new Set(crossLayerIds());
+          if (multiSelection.some(id => !known.has(id))) multiSelection = multiSelection.filter(id => known.has(id));
+        }
         if (activeLayer === layer && keyAt(layer, frame) === key && selected.length) {
           const ids = new Set(artwork.map(shape => shape.id));
           if (sets && originals) {
@@ -4163,9 +4247,10 @@
             }))];
           } else if (selected.some(id => !ids.has(id))) selected = selected.filter(id => ids.has(id));
         }
-        if (drop.revision === revision) {
+        if (sameStep) {
           // Keep finalization in the latest move or curve edit's Undo step.
           historyTick++;
+          if (drop.batch) drop.batch.revision = historyTick;
           dirty = true;
           persistRecovery(projectRenderSignature);
           if (keepSelection) status = 'Apply curve edits';
@@ -4273,7 +4358,7 @@
     // Keep the old roots on the editor side and insert at the captured stack slot.
     const { shapes: result, retainedOverlap, damage, unchangedRoots } = await brushInWorker(independent ? [] : input, {
       brush, amount: job.amount, optimize: job.optimize, merge, mode, at: independent ? 0 : at,
-      removeCoveredStrokes: job.removeCoveredStrokes,
+      removeCoveredStrokes: job.removeCoveredStrokes, viewScale: job.viewScale,
       selected: job.selected,
       ...(clipsArtwork ? { eligible: input.filter((s) => inScope(s, drawingScope) &&
         (s.groups?.length ?? 0) === drawingScope.length).map((s) => s.id) } : {}),
@@ -4978,8 +5063,8 @@
     if (s.closed && noShapeStroke) s.strokeWidth = 0;
     enqueueDrawing({ kind: 'shape', shape: s, smoothPen: penSmoothing, removeCoveredStrokes });
   }
-  function recordGestureSample(points: Point[], sample: Point, endpoint = false) {
-    if (appendSample(points, sample, endpoint)) return true;
+  function recordGestureSample(points: Point[], sample: Point, endpoint = false, minimumDistance?: number) {
+    if (appendSample(points, sample, endpoint, minimumDistance)) return true;
     cancelGesture();
     status = 'Gesture exceeds the document point capacity; no partial gesture was committed.';
     return false;
@@ -5131,6 +5216,22 @@
   }
   let connectedSelectionJob:AbortController|null=null;
   onDestroy(()=>{connectedSelectionJob?.abort();connectedSelectionJob=null;});
+  // What a selection job depends on. A job records it before it waits for a worker, and gives
+  // up if any of it has changed by the time the worker answers. `signature` adds a check of
+  // the document's content when the project object alone is not enough.
+  function selectionJobContext(signature?:()=>string){
+    const across=crossLayerMode,stamp=()=>JSON.stringify(across?[crossLayerPolicy,crossLayerView(),multiSelection]:[layerId,groupScope,selected]);
+    const source=project,revision=historyTick,at=frame,scope=stamp(),content=signature?.();
+    return ()=>project===source&&historyTick===revision&&frame===at&&tool==='select'&&crossLayerMode===across&&
+      multiFrame===across&&stamp()===scope&&signature?.()===content;
+  }
+  /** A double-click on this part of a line selects the lines joined to it. */
+  function connectsByStroke(shape:Vector,p:Point){
+    return shape.kind!=='brush'&&shape.kind!=='text'&&shape.kind!=='symbol'&&!!shape.strokeWidth&&hitPart(shape,p,4/zoom)==='stroke';
+  }
+  function connectedPickBlocked(e:MouseEvent){
+    return e.button!==0||tool!=='select'||busy||gesture||playing||preview||canvasPanButtons||liveCurveConfig||sampledStageMode||liveInputBlocked();
+  }
   function pickConnectedPaint(e:MouseEvent){
     if(e.button!==0||busy||gesture||playing||preview||multiFrame||liveInputBlocked())return;
     const point=stagePointer(e),picked=stagePick(point,true,0,false);
@@ -5138,26 +5239,57 @@
     void selectConnectedArtwork(picked.shape.id);
   }
   function pickConnectedStrokes(e:MouseEvent):boolean{
-    if(e.button!==0||tool!=='select'||busy||gesture||playing||preview||multiFrame||canvasPanButtons||liveCurveConfig||sampledStageMode||liveInputBlocked()||activeLayer.locked||!activeLayer.visible)return false;
+    if(connectedPickBlocked(e)||multiFrame||activeLayer.locked||!activeLayer.visible)return false;
     const p=stagePointer(e),found=topShape(p);
-    if(!found||!directMember(found)||found.kind==='brush'||found.kind==='text'||found.kind==='symbol'||!found.strokeWidth||hitPart(found,p,4/zoom)!=='stroke')return false;
+    if(!found||!directMember(found)||!connectsByStroke(found,p))return false;
     void selectConnectedArtwork(found.id,p);return true;
   }
-  async function selectConnectedArtwork(seed:string,strokePoint?:Point){
-    const label=strokePoint?'line':'paint',pieces=strokePoint?'lines':'paint pieces';
-    const original=project,revision=historyTick,at=frame,track=layerId,scope=JSON.stringify(groupScope),selection=JSON.stringify(selected),signature=JSON.stringify(project),job=new AbortController();
-    connectedSelectionJob=job;busy=true;status=`Finding connected ${pieces}…`;
+  // Across visible layers, double-clicking selects connected artwork on the clicked layer just
+  // as on the active layer: a Merge Drawing fill takes the lines that touch it, and a line takes
+  // the lines joined to it.
+  function pickCrossConnected(e:MouseEvent):boolean{
+    if(!crossLayerMode||!multiFrame||modal||connectedPickBlocked(e))return false;
+    const p=stagePointer(e);
+    let found:{track:ReturnType<typeof currentLayerPointTracks>[number];shape:Vector}|undefined;
     try{
-      validateLiveGraphicData(original);validateProject(original);
-      const current=()=>{job.signal.throwIfAborted();if(connectedSelectionJob!==job||project!==original||historyTick!==revision||frame!==at||layerId!==track||JSON.stringify(groupScope)!==scope||JSON.stringify(selected)!==selection||tool!=='select'||multiFrame||JSON.stringify(project)!==signature)throw Error(`Connected ${label} selection changed.`);};
-      const members=shapes.filter(directMember),allowed=new Set(members.map(s=>s.id));
+      for(const track of [...currentLayerPointTracks(currentLayerKeys(project,frame),p)].sort((a,b)=>b.order-a.order)){
+        const shape=[...track.keys[0].shapes].reverse().find(s=>(!track.pointIds||track.pointIds.has(s.id))&&hit(s,p,4/zoom));
+        if(shape){found={track,shape};break;}
+      }
+    }catch{return false;}
+    if(!found||found.shape.groups?.length)return false;
+    const {track:{layer,keys:[key]},shape}=found;
+    const stroke=connectsByStroke(shape,p);
+    if(!stroke&&!(layer.drawingMode==='merge'&&hitPart(shape,p,0)==='fill'))return false;
+    void selectConnected(shape.id,stroke?p:undefined,key.shapes.filter(s=>!s.groups?.length),()=>key.shapes.map(s=>clone(s)),
+      ids=>setCrossLayerSelection(ids.map(id=>multiFrameId(layer.id,key.frame,id))));
+    return true;
+  }
+  function selectConnectedArtwork(seed:string,strokePoint?:Point){
+    return selectConnected(seed,strokePoint,shapes.filter(directMember),
+      ()=>shapes.filter(s=>inScope(s,groupScope)).map(s=>({...clone(s),...(directMember(s)?{groups:undefined}:{})})),
+      ids=>{selected=ids;paintRegion=[];nodeSelection=null;nodeIndices=[];acrossNodeSets={};},()=>JSON.stringify(project));
+  }
+  /** Selects the artwork connected to `seed` on one layer. A fill takes the lines touching it;
+   * with `strokePoint`, a line takes the lines joined to it. Both Selection layers modes use
+   * this and differ only in the artwork they offer and where the result goes. */
+  async function selectConnected(seed:string,strokePoint:Point|undefined,members:Vector[],strokeShapes:()=>Vector[],
+      apply:(ids:string[])=>void,signature?:()=>string){
+    const label=strokePoint?'line':'paint',pieces=strokePoint?'lines':'paint pieces',unchanged=selectionJobContext(signature),job=new AbortController();
+    connectedSelectionJob?.abort();connectedSelectionJob=job;busy=true;status=`Finding connected ${pieces}…`;
+    try{
+      validateLiveGraphicData(project);validateProject(project);
+      const current=()=>{job.signal.throwIfAborted();if(connectedSelectionJob!==job||!unchanged())throw Error(`Connected ${label} selection changed.`);};
+      const allowed=new Set(members.map(s=>s.id));
       current();
       const result=strokePoint
-        ?await connectedStrokesInWorker(shapes.filter(s=>inScope(s,groupScope)).map(s=>({...clone(s),...(directMember(s)?{groups:undefined}:{})})),seed,strokePoint,4/zoom,job.signal)
+        ?await connectedStrokesInWorker(strokeShapes(),seed,strokePoint,4/zoom,job.signal)
         :await connectedPaintInWorker(clone(members),seed,job.signal);
       current();
       if(!result.includes(seed)||new Set(result).size!==result.length||result.some(id=>!allowed.has(id)))throw Error(`Connected ${label} ownership changed.`);
-      selected=result;paintRegion=[];nodeSelection=null;nodeIndices=[];acrossNodeSets={};error='';status=`Selected ${result.length} connected ${pieces}`;
+      error='';status=`Selected ${result.length} connected ${pieces}`;
+      connectedSelectionJob=null;busy=false;
+      apply(result);
     }catch(cause){if(connectedSelectionJob===job){if(job.signal.aborted)status=`Connected ${label} selection cancelled.`;else error=String(cause);}}
     finally{if(connectedSelectionJob===job){connectedSelectionJob=null;busy=false;}}
   }
@@ -6112,7 +6244,36 @@
       : tool === 'select' ? JSON.parse(projectRenderSignature) as Project : clone(project);
     if (multiFrame && tool === 'select') {
       try {
-        if (multiHandles) {
+        // Cross-layer selections use the active layer's transform cage and handles.
+        if (crossLayerMode && multiHandles) {
+          const pickup = ordinaryTransformPoint(e), frame = crossTransformFrame(), box = multiBounds();
+          let handle = frame ? crossTransformHit(pickup, ordinaryTransformView(), e.ctrlKey || e.metaKey) : null;
+          if (handle?.kind === 'scale' && handle.handle.length === 1 && (e.ctrlKey || e.metaKey)) handle = { ...handle, kind: 'skew' };
+          if (handle && frame && box) {
+            multiContext = {
+              layers: [...multiLayers],
+              start: rangeStart,
+              end: rangeEnd,
+              signature: JSON.stringify(project),
+              selection: JSON.stringify(multiSelection),
+              cross:{source:project,revision:historyTick,policy:crossLayerPolicy,view:crossLayerView()},
+            };
+            multiOperation = null;
+            selectionTransformHover = handle;
+            gesture = {
+              before, start: pickup, last: pickup, kind: 'multi-transform', basePan: pan,
+              transform: {
+                handle: handle.kind === 'pivot' ? 'pivot' : handle.kind === 'rotate' ? 'rotate' : handle.handle,
+                bounds: box,
+                pivot: { x: multiPivotX, y: multiPivotY },
+                originals: handle.kind === 'pivot' ? [] : clone(multiFrameMembers(project, multiLayers, rangeStart, rangeEnd, multiSelection)),
+                free: { frame: clone(frame), hit: handle, key: '' },
+              },
+            };
+            return;
+          }
+        }
+        if (multiHandles && !crossLayerMode) {
           const box = multiBounds();
           const handle =
             box && rangeHandles(box).find((h) => Math.hypot(h.x - p.x, h.y - p.y) < 8 / zoom);
@@ -6144,7 +6305,23 @@
             return;
           }
         }
-        if (multiPick && multiPickForm !== 'point') {
+        // Across layers, pressing on artwork selects and moves it like the active
+        // layer. Empty space starts the chosen marquee or lasso.
+        const pickAcross = () => crossLayerMode && multiPick
+          ? pickMultiFrameGroup(currentLayerPointTracks(currentLayerKeys(project, rangeStart), p),
+              (shape, track) => (!track.pointIds || track.pointIds.has(shape.id)) && hit(shape, p, 4 / zoom),
+              multiSelection, e.altKey)
+          : undefined;
+        let crossPick = pickAcross();
+        // Picking other artwork drops a partial paint selection, so the click takes the
+        // complete original drawing, as on the active layer.
+        if (crossPick?.length && !e.shiftKey && !e.altKey && liveCrossPaintSplit() &&
+            !crossPick.every(id => multiSelection?.includes(id))) {
+          multiSelection = [];
+          if (restoreCrossPaintSplit()) crossPick = pickAcross();
+        }
+        if (multiPick && (crossPick ? !crossPick.length : multiPickForm !== 'point')) {
+          const form = crossLayerMode && multiPickForm === 'lasso' ? 'lasso' : crossLayerMode ? 'box' : multiPickForm as 'box' | 'lasso';
           multiContext = {
             layers: [...multiLayers],
             start: rangeStart,
@@ -6160,7 +6337,7 @@
             kind: 'multi-select',
             basePan: pan,
             multiSelect: {
-              form: multiPickForm,
+              form,
               mode:
                 e.shiftKey && e.altKey
                   ? 'intersect'
@@ -6171,12 +6348,12 @@
                       : 'replace',
             },
           };
-          if (multiPickForm === 'box') marquee = { a: p, b: p };
+          if (form === 'box') marquee = { a: p, b: p };
           else lasso = [p];
           return;
         }
         if (multiPick) {
-          const picked = pickMultiFrameGroup<
+          const picked = crossPick ?? pickMultiFrameGroup<
             ReturnType<typeof legacyMultiFrameKeys>[number] & { pointIds?: Set<string> }
           >(
             crossLayerMode
@@ -6517,8 +6694,14 @@
               : e.shiftKey
                 ? 'add'
                 : 'replace';
-        marquee = { a: p, b: p };
-        gesture = { before, start: p, last: p, kind: 'marquee', basePan: pan };
+        // The Selection tool's Gesture choice applies to the active layer too.
+        if (tool === 'select' && !temporarySelect && selectionGesture === 'lasso') {
+          lasso = [p];
+          gesture = { before, start: p, last: p, kind: 'lasso', basePan: pan };
+        } else {
+          marquee = { a: p, b: p };
+          gesture = { before, start: p, last: p, kind: 'marquee', basePan: pan };
+        }
       }
       return;
     }
@@ -6664,7 +6847,7 @@
       last: p,
       kind: 'draw',
       basePan: pan,
-      ...(kind === 'path' ? {pencilFilter:{mode:pencilMode,smoothing:pencilMode==='smooth'?pencilSmoothing:50,optimize:pencilOptimize}} : {}),
+      ...(kind === 'path' ? {pencilFilter:{mode:pencilMode,smoothing:pencilMode==='smooth'?pencilSmoothing:50,optimize:pencilOptimize,viewScale:zoom}} : {}),
       ...(kind === 'brush'
         ? {
             strokeFilter: {
@@ -6672,6 +6855,7 @@
               amount: Math.max(0, Math.min(2, (Number(brushSmoothing) || 0) / 100)),
               optimize: contactMode ? false : brushOptimize,
               contactMode,
+              viewScale: zoom,
             },
           }
         : {}),
@@ -6688,7 +6872,7 @@
     if (tool === 'pen') rawPenHover = p;
     if (tool === 'pen' && !gesture && !penDraft && !temporarySelectionCursor && snapObjects) snapPenPosition(p, e.altKey, true);
     hover = tool === 'pen' && penDraft && !gesture ? snapPenPosition(p, e.altKey) : p;
-    if(!gesture)selectionTransformHover=canDragTransformSelection&&!multiFrame&&!activeLayer.locked&&activeLayer.visible&&ordinaryTransformFrame?ordinaryTransformHit(ordinaryTransformPoint(e,sampleRect),ordinaryTransformView(sampleRect),e.ctrlKey||e.metaKey):null;
+    if(!gesture)selectionTransformHover=crossLayerMode?(tool==='select'&&multiHandles&&!playing?crossTransformHit(ordinaryTransformPoint(e,sampleRect),ordinaryTransformView(sampleRect),e.ctrlKey||e.metaKey):null):canDragTransformSelection&&!multiFrame&&!activeLayer.locked&&activeLayer.visible&&ordinaryTransformFrame?ordinaryTransformHit(ordinaryTransformPoint(e,sampleRect),ordinaryTransformView(sampleRect),e.ctrlKey||e.metaKey):null;
     if (!gesture || e.pointerId !== stageDispatch.pointer) return;
     const g = gesture;
     if (g.kind === 'bitmap' || g.kind === 'gradient' || g.kind === 'node' || g.kind === 'edge' || g.kind === 'brush-width')
@@ -6722,6 +6906,29 @@
         const junctionEdits = g.strokeJunctions?.prepare({x:operation[4],y:operation[5]});
         ordinaryPreview={...owner,operation,junctionEdits:junctionEdits&&new Map(junctionEdits.map(s=>[s.id,s]))};
       }catch(cause){cancelGesture();error=String(cause);}return;
+    }
+    if (g.kind === 'multi-transform' && g.transform?.free) {
+      const t = g.transform, f = t.free!, pointer = ordinaryTransformPoint(e, sampleRect);
+      try {
+        if (f.hit.kind === 'pivot') {
+          const target = pointer.x === g.start.x && pointer.y === g.start.y ? t.pivot
+            : snapPosition({ x: t.pivot.x + pointer.x - g.start.x, y: t.pivot.y + pointer.y - g.start.y }, e.altKey);
+          multiPivotX = target.x;
+          multiPivotY = target.y;
+          return;
+        }
+        const { operation, degrees } = previewSelectionTransform(f.frame, f.hit, t.pivot, g.start, pointer, e);
+        if (operation.some((value, i) => value !== [1, 0, 0, 1, 0, 0][i])) {
+          for (const original of t.originals) transformedMatrix(original, operation);
+          multiOperation = operation;
+        } else multiOperation = null;
+        status = f.hit.kind === 'rotate' ? `Rotate selection · ${(degrees ?? 0).toFixed(1)}°`
+          : f.hit.kind === 'skew' ? 'Skew selection' : 'Scale selection';
+      } catch (cause) {
+        multiOperation = null;
+        status = String(cause);
+      }
+      return;
     }
     if (g.kind === 'multi-transform' && g.transform) {
       snapLines = {};
@@ -7062,12 +7269,17 @@
             if (g.strokeAxis === 'x') local.y = 0;
             else if (g.strokeAxis === 'y') local.x = 0;
           } else g.strokeAxis = undefined;
+          // Stabilization and sample spacing are screen distances, so they
+          // filter the same hand movement at every zoom.
+          const viewScale = g.strokeFilter?.viewScale ?? g.pencilFilter?.viewScale ?? zoom;
           if (
             !recordGestureSample(
               draft.points,
               g.strokeFilter
-                ? stabilizeSample(draft.points.at(-1), local, g.strokeFilter.distance)
+                ? stabilizeViewSample(draft.points.at(-1), local, g.strokeFilter.distance, viewScale)
                 : local,
+              false,
+              0.2 / viewScale,
             )
           )
             return;
@@ -7218,6 +7430,7 @@
         return;
       }
       try {
+        if (crossLayerMode) { void selectCrossRegion(ring, g.multiSelect!.mode); return; }
         multiSelection = selectMultiFrames(
           project,
           multiLayers,
@@ -7227,7 +7440,6 @@
           multiSelection,
           g.multiSelect!.mode,
         );
-        if(crossLayerMode)centerMultiPivot();
       } catch (e) {
         error = String(e);
       }
@@ -7258,7 +7470,7 @@
         return;
       }
       if (g.kind === 'multi-transform') {
-        if(crossLayerMode){if(operation)publishCrossLayerChange({kind:'transform',matrix:operation},context);return;}
+        if(crossLayerMode){if(operation)publishCrossLayerChange(crossTransformChange(operation,g.transform?.free?.hit),context);return;}
         if (operation)
           edit(
             'Transform multi-frame artwork',
@@ -7322,7 +7534,7 @@
           return;
       }
       if (draft.kind === 'path') {
-        const incoming = clone(draft), options = g.pencilFilter ?? {mode:pencilMode,smoothing:pencilSmoothing,optimize:pencilOptimize};
+        const incoming = clone(draft), options = g.pencilFilter ?? {mode:pencilMode,smoothing:pencilSmoothing,optimize:pencilOptimize,viewScale:zoom};
         gesture = null;
         stageDispatch.release();
         enqueueDrawing({ kind: 'pencil', shape: incoming, ...options, objects: pencilObjects });
@@ -7331,10 +7543,10 @@
       }
       if (draft.kind === 'brush') {
         const stroke = clone(draft);
-        const { amount = 0, optimize = false, contactMode } = g.strokeFilter ?? {};
+        const { amount = 0, optimize = false, contactMode, viewScale = zoom } = g.strokeFilter ?? {};
         gesture = null;
         stageDispatch.release();
-        enqueueDrawing({ kind: 'brush', stroke, amount, optimize, mode: contactMode ?? brushPaintMode, objects: !!contactMode || brushObjects, selected: [...selected], removeCoveredStrokes });
+        enqueueDrawing({ kind: 'brush', stroke, amount, optimize, mode: contactMode ?? brushPaintMode, objects: !!contactMode || brushObjects, selected: [...selected], removeCoveredStrokes, viewScale });
         draft = null;
         return;
       }
@@ -7433,8 +7645,9 @@
       changed(g.before, 'Move tween endpoint artwork');
       return;
     }
-    const movingFloatingPaint = g.kind === 'resize' &&
-      floatingPaintDrops.some(drop => drop.project === project && paintDropStillSelected(drop));
+    // Free transforms on Merge Drawing hold their cut until deselection, like moves.
+    const movingFloatingPaint = g.kind === 'resize' && (!!g.transform?.free ||
+      floatingPaintDrops.some(drop => drop.project === project && paintDropStillSelected(drop)));
     if ((g.kind === 'move' || movingFloatingPaint) && selected.length && activeLayer.drawingMode === 'merge') {
       if (JSON.stringify(g.before) === projectRenderSignature) return;
       const pivot = g.kind === 'resize' && g.transform?.handle === 'pivot';
@@ -9444,16 +9657,210 @@
   onDestroy(()=>crossLayerJob?.controller.abort());
   $effect(()=>{const job=crossLayerJob;if(job&&!job.valid())cancelCrossLayerChange();});
   function crossLayerView(){const r=canvas.getBoundingClientRect();return JSON.stringify([camera.matrix,viewWidth,viewHeight,r.left,r.top,r.width,r.height]);}
-  function changeCrossLayerMode(enabled:boolean){
-    if(busy||playing||preview||modal||timelineDrag||penDraft||pendingDrawingJobs||sampledStageMode||liveCurveConfig||symbolEditing)return;
+  // The chosen Selection layers mode is remembered. Leaving the Selection tool, isolating a
+  // group or editing a symbol suspends Visible unlocked layers mode, and it resumes afterwards.
+  let selectionLayers=$state<'active'|'visible'>(initialPreferences.selectionLayers);
+  function crossLayerModeBlocked(){return busy||playing||preview||modal||timelineDrag||penDraft||pendingDrawingJobs||sampledStageMode||liveCurveConfig||symbolEditing;}
+  function chooseSelectionLayers(enabled:boolean){
+    if(crossLayerModeBlocked())return;
+    if(enabled&&groupScope.length){error='Exit group isolation before selecting across layers.';return;}
+    selectionLayers=enabled?'visible':'active';
+    changeCrossLayerMode(enabled);
+  }
+  function changeCrossLayerMode(enabled:boolean,quiet=false){
+    if(crossLayerModeBlocked())return;
     try{
       if(enabled){validateLiveGraphicData(project);validateProject(project);currentLayerKeys(project,frame);if(groupScope.length)throw Error('Exit group isolation before selecting across layers.');}
-      if(gesture)cancelGesture();crossLayerPolicy++;crossLayerMode=enabled;multiFrame=enabled;multiPick=enabled;multiHandles=enabled;multiSelection=[];multiPickForm='point';selected=[];paintRegion=[];tool='select';error='';
-    }catch(cause){error=String(cause);}
+      if(gesture)cancelGesture();
+      const kept=enabled===crossLayerMode?null:enabled?activeSelectionAcrossLayers():crossSelectionOnOneLayer();
+      crossLayerPolicy++;crossLayerMode=enabled;multiFrame=enabled;multiPick=enabled;multiHandles=enabled;multiSelection=[];multiPickForm=selectionGesture;selected=[];paintRegion=[];tool='select';error='';
+      if(kept)keepSelectionAcrossModes(kept);
+    }catch(cause){if(!quiet)error=String(cause);}
   }
+  type KeptSelection={layer:(typeof project.layers)[number];at:number;ids:string[];drops:FloatingPaintDrop[]};
+  /** The active layer's object selection, if Visible unlocked layers mode can hold all of it. */
+  function activeSelectionAcrossLayers():KeptSelection|null{
+    if(!selected.length||paintRegion.length||nodeSelection||groupScope.length)return null;
+    const layer=activeLayer,at=keyAt(layer,frame).frame,known=new Set(crossLayerIds());
+    if(!selected.every(id=>known.has(multiFrameId(layer.id,at,id))))return null;
+    const drops=floatingPaintDrops.filter(drop=>!drop.cross&&drop.project===project&&drop.selection.kind==='objects'&&!drop.scope.length&&paintDropStillSelected(drop));
+    return {layer,at,ids:[...selected],drops};
+  }
+  /** A Visible unlocked layers selection that lies entirely on one layer. */
+  function crossSelectionOnOneLayer():KeptSelection|null{
+    const ids=multiSelection??[];
+    if(!ids.length)return null;
+    const parsed=ids.map(id=>JSON.parse(id) as [string,number,string]);
+    const [layerKey,at]=parsed[0];
+    if(parsed.some(([l,f])=>l!==layerKey||f!==at))return null;
+    const layer=project.layers.find(l=>l.id===layerKey);
+    if(!layer||layer.locked||!layer.visible||keyAt(layer,frame).frame!==at)return null;
+    const drops=floatingPaintDrops.filter(drop=>drop.cross&&drop.project===project&&drop.layer===layer&&paintDropStillSelected(drop));
+    return {layer,at,ids:parsed.map(([,,shape])=>shape),drops};
+  }
+  // Runs in the same update as the mode change, so a held Merge Drawing cut moves with the
+  // selection instead of being applied by the switch.
+  function keepSelectionAcrossModes(kept:KeptSelection){
+    const moved=new Set(kept.drops);
+    floatingPaintDrops=floatingPaintDrops.map(drop=>{
+      if(!moved.has(drop))return drop;
+      if(crossLayerMode)return {...drop,cross:true};
+      const rest={...drop};delete rest.cross;delete rest.batch;return rest;
+    });
+    if(crossLayerMode){multiSelection=kept.ids.map(id=>multiFrameId(kept.layer.id,kept.at,id));multiSelectionScope=currentMultiSelectionScope();centerMultiPivot();}
+    else{layerId=kept.layer.id;selected=kept.ids;}
+  }
+  $effect(()=>{
+    if(selectionLayers!=='visible'||crossLayerMode||multiFrame||tool!=='select'||groupScope.length||crossLayerModeBlocked()||gesture)return;
+    untrack(()=>changeCrossLayerMode(true,true));
+  });
   function crossLayerIds(source=project){return currentLayerKeys(source,frame).flatMap(t=>t.keys[0].shapes.map(s=>multiFrameId(t.layer.id,t.keys[0].frame,s.id)));}
-  function chooseCrossLayerGesture(value:'point'|'box'|'lasso'){if(gesture)cancelGesture();crossLayerPolicy++;multiPickForm=value;}
+  // One Gesture choice serves both Selection layers modes.
+  let selectionGesture=$state<'box'|'lasso'>(initialPreferences.selectionGesture);
+  function chooseSelectionGesture(value:string){
+    if(gesture)cancelGesture();
+    selectionGesture=value==='lasso'?'lasso':'box';
+    if(crossLayerMode){crossLayerPolicy++;multiPickForm=selectionGesture;}
+  }
+  function selectAllOnActiveLayer(){if(activeLayer.locked||!activeLayer.visible)return;if(gesture)cancelGesture();selected=expandSelection(shapes,shapes.filter(s=>inScope(s,groupScope)).map(s=>s.id),groupScope);paintRegion=[];}
+  function clearActiveSelection(){if(gesture)cancelGesture();selected=[];paintRegion=[];}
   function setCrossLayerSelection(ids:string[]){crossLayerPolicy++;multiSelection=ids;centerMultiPivot();}
+  // A marquee or lasso across visible layers selects part of Merge Drawing paint, as on the
+  // active layer. Each crossed Merge Drawing layer is split along the selection so its inside
+  // pieces are ordinary members that move, transform and cut through the cross-layer edits.
+  // The split changes no pixels and takes no Undo step: deselecting before an edit restores
+  // the original drawing, and an edit's Undo returns to it.
+  type CrossPaintSplit={original:Project;split:Project;revision:number;signature:string;
+    masks:Map<string,PaintRegion>;omitted:Map<string,string[]>;created:Set<string>};
+  let crossPaintSplit=$state.raw<CrossPaintSplit|null>(null);
+  function liveCrossPaintSplit(){
+    const split=crossPaintSplit;
+    return split&&project===split.split&&historyTick===split.revision&&projectRenderSignature===split.signature?split:null;
+  }
+  function crossPaintSplitInUse(split:CrossPaintSplit){
+    if(crossLayerMode)return (multiSelection??crossLayerIds()).some(id=>split.created.has((JSON.parse(id) as [string,number,string])[2]));
+    return selected.some(id=>split.created.has(id));
+  }
+  /** Puts the unsplit drawing back once nothing selected depends on the split. */
+  function restoreCrossPaintSplit(){
+    const split=liveCrossPaintSplit();
+    if(!split){crossPaintSplit=null;return false;}
+    if(crossPaintSplitInUse(split)||floatingPaintDrops.some(drop=>drop.project===project))return false;
+    project=split.original;crossPaintSplit=null;
+    if(crossLayerMode)multiSelectionScope=currentMultiSelectionScope();
+    return true;
+  }
+  $effect(()=>{
+    if(!crossPaintSplit)return;
+    void [project,historyTick,projectRenderSignature,multiSelection,selected,crossLayerMode,floatingPaintDrops];
+    if(busy||gesture)return;
+    untrack(()=>restoreCrossPaintSplit());
+  });
+  let crossRegionJob:AbortController|null=null;
+  // Members taken by a cross-layer marquee or lasso on Merge Drawing layers, drawn with the
+  // dashed paint-region border as on the active layer.
+  let crossRegionMembers=$state.raw<string[]>([]);
+  /** Paint newly taken by the outline gets the dashed border; members selected before keep
+   * the border they had. */
+  function markCrossRegionMembers(next:string[],previous:readonly string[]){
+    const paint=new Set(currentLayerKeys(project,frame).flatMap(({layer,keys:[key]})=>layer.drawingMode==='merge'
+      ?key.shapes.filter(s=>!s.groups?.length).map(s=>multiFrameId(layer.id,key.frame,s.id)):[]));
+    const before=new Set(previous),marked=new Set(crossRegionMembers);
+    crossRegionMembers=next.filter(id=>paint.has(id)&&(!before.has(id)||marked.has(id)));
+  }
+  onDestroy(()=>{crossRegionJob?.abort();crossRegionJob=null;});
+  async function settleCrossSelection(){
+    for(let i=0;i<900;i++){
+      if(!busy&&!gesture&&!floatingPaintDrops.some(drop=>drop.cross&&drop.project===project)&&!liveCrossPaintSplit())return true;
+      await new Promise(resolve=>setTimeout(resolve,16));
+    }
+    return false;
+  }
+  async function selectCrossRegion(ring:Point[],mode:SelectionMode){
+    const wholeObjects=()=>{const previous=multiSelection;multiSelection=selectMultiFrames(project,multiLayers,rangeStart,rangeEnd,ring,previous,mode);
+      markCrossRegionMembers(multiSelection??crossLayerIds(),mode==='replace'?[]:previous??crossLayerIds());centerMultiPivot();};
+    const paintTracks=(source:Project)=>currentLayerKeys(source,frame).filter(({layer,keys:[key],mask})=>
+      layer.drawingMode==='merge'&&!mask&&!tweenOwnsPaintKey(layer,key.frame)&&key.shapes.some(s=>!s.groups?.length));
+    // A click, like a marquee too small to enclose anything, only changes whole selections.
+    const xs=ring.map(p=>p.x),ys=ring.map(p=>p.y);
+    if(Math.max(...xs)-Math.min(...xs)<=1/zoom||Math.max(...ys)-Math.min(...ys)<=1/zoom){wholeObjects();return;}
+    // Only layers whose paint the outline actually crosses need the region workers. Artwork
+    // the outline encloses or misses entirely is selected whole, as before.
+    const ringBox={left:Math.min(...xs),top:Math.min(...ys),right:Math.max(...xs),bottom:Math.max(...ys)};
+    const crossedTracks=(source:Project,masks?:Map<string,PaintRegion>)=>paintTracks(source).filter(({layer,keys:[key]})=>
+      (mode!=='replace'&&masks?.has(layer.id))||key.shapes.some(shape=>{
+        if(shape.groups?.length||lassoContains(shape,ring))return false;
+        const b=objectBounds(shape);
+        return b.left<ringBox.right&&b.right>ringBox.left&&b.top<ringBox.bottom&&b.bottom>ringBox.top;
+      }));
+    const liveSplit=liveCrossPaintSplit();
+    if(!crossedTracks(liveSplit?.original??project,liveSplit?.masks).length){
+      if(mode==='replace'&&liveSplit){multiSelection=[];restoreCrossPaintSplit();}
+      wholeObjects();return;
+    }
+    if(mode!=='replace'&&floatingPaintDrops.some(drop=>drop.cross&&drop.project===project)){wholeObjects();return;}
+    crossRegionJob?.abort();
+    const job=new AbortController();crossRegionJob=job;
+    if(mode==='replace'){
+      setCrossLayerSelection([]);restoreCrossPaintSplit();
+      if(!await settleCrossSelection()||crossRegionJob!==job)return;
+    }
+    const split=liveCrossPaintSplit(),base=split?.original??project,at=frame,unchanged=selectionJobContext(()=>projectRenderSignature);
+    const current=()=>{job.signal.throwIfAborted();if(crossRegionJob!==job||!crossLayerMode||!unchanged())throw Error('Selection changed before the paint could be selected.');};
+    busy=true;status='Selecting paint across layers…';
+    try{
+      const previous=mode==='replace'?[]:(multiSelection??crossLayerIds());
+      // Pieces of an earlier split are carried by its masks; everything else stays whole.
+      const previousWhole=previous.filter(id=>!split?.created.has((JSON.parse(id) as [string,number,string])[2]));
+      const kept=new Set(previousWhole),tracks=crossedTracks(base,split?.masks),paintLayers=new Set(tracks.map(t=>t.layer.id));
+      const objects=selectCurrentLayers(base,at,ring,previousWhole,mode).filter(id=>{
+        const [layer,,shape]=JSON.parse(id) as [string,number,string];
+        if(!paintLayers.has(layer)||kept.has(id))return true;
+        const track=tracks.find(t=>t.layer.id===layer)!;
+        return !!track.keys[0].shapes.find(s=>s.id===shape)?.groups?.length;
+      });
+      const replaced:[string,Vector[]][]=[],masks:[string,PaintRegion][]=[],omittedByLayer:[string,string[]][]=[],created:string[]=[];
+      const chosen=[...objects];let omittedAny=false;
+      for(const {layer,keys:[key]} of tracks){
+        const shapesInKey=$state.snapshot(key.shapes) as Vector[];
+        const eligible=shapesInKey.filter(s=>!s.groups?.length&&!kept.has(multiFrameId(layer.id,key.frame,s.id))).map(s=>s.id);
+        const before=mode==='replace'?[]:split?.masks.get(layer.id)??[];
+        if(!eligible.length||(mode!=='replace'&&mode!=='add'&&!before.length))continue;
+        const result=await selectPaintRegionInWorker(clone(shapesInKey),{current:clone(before),polygon:clone(ring),mode},eligible,job.signal,
+          mode==='replace'?undefined:split?.omitted.get(layer.id));
+        current();
+        if('whole' in result&&result.whole?.length){for(const id of result.whole)chosen.push(multiFrameId(layer.id,key.frame,id));continue;}
+        const omitted='omitted' in result?result.omitted??[]:[];
+        if(omitted.length)omittedAny=true;
+        if(!result.footprint.length)continue;
+        const skip=new Set(omitted),candidates='cutCandidates' in result&&result.cutCandidates?new Set(result.cutCandidates):undefined;
+        const cut=await splitPaintRegionInWorker(clone(shapesInKey),result.mask,eligible.filter(id=>!skip.has(id)),false,candidates,job.signal);
+        current();
+        if(!cut.inside.length)continue;
+        const originalIds=new Set(shapesInKey.map(s=>s.id)),artwork=[...cut.outside,...cut.inside];
+        for(const shape of artwork)if(!originalIds.has(shape.id))created.push(shape.id);
+        for(const shape of cut.inside)chosen.push(multiFrameId(layer.id,key.frame,shape.id));
+        replaced.push([layer.id,artwork]);masks.push([layer.id,result.mask]);if(omitted.length)omittedByLayer.push([layer.id,omitted]);
+      }
+      let next=base;
+      if(replaced.length){
+        const candidate=structuredClone($state.snapshot(base)) as Project;
+        for(const [id,artwork] of replaced){const layer=candidate.layers.find(l=>l.id===id)!;keyAt(layer,at).shapes=artwork;}
+        validateProject(candidate);validateLiveGraphicData(candidate);current();
+        next=candidate;
+      }
+      const known=new Set(crossLayerIds(next)),ids=[...new Set(chosen)].filter(id=>known.has(id));
+      busy=false;crossRegionJob=null;
+      if(next!==project){project=next;}
+      crossPaintSplit=replaced.length?{original:base,split:project,revision:historyTick,signature:projectRenderSignature,masks:new Map(masks),omitted:new Map(omittedByLayer),created:new Set(created)}:null;
+      multiSelectionScope=currentMultiSelectionScope();
+      setCrossLayerSelection(ids);
+      markCrossRegionMembers(ids,previous);
+      error='';
+      status=omittedAny?'Selected the paint that could be resolved. Some drawings were too fine to cut and were left out.':replaced.length?'Paint selected across layers.':'';
+    }catch(cause){if(crossRegionJob===job&&!job.signal.aborted)error=String(cause);}
+    finally{if(crossRegionJob===job){crossRegionJob=null;busy=false;}}
+  }
   function crossContextCurrent(context:typeof multiContext){
     return !context?.cross||(crossLayerMode&&context.cross.source===project&&context.cross.revision===historyTick&&context.cross.policy===crossLayerPolicy&&context.cross.view===crossLayerView());
   }
@@ -9472,7 +9879,7 @@
       current();const snapshot=structuredClone($state.snapshot(source));current();if(selectionTrajectoryStamp(snapshot)!==signature)throw Error('Original cross-layer snapshot changed during cloning.');
       const request=structuredClone($state.snapshot(change));current();
       const requested=new Set(selection),merges=currentLayerKeys(snapshot,at).some(({layer,keys:[key]})=>layer.drawingMode==='merge'&&key.shapes.some(s=>requested.has(multiFrameId(layer.id,key.frame,s.id))));
-      let candidate:Project,retained:string[];
+      let candidate:Project,retained:string[],deferred:ReturnType<typeof prepareDeferredCurrentLayerChange>=null;
       if(request.kind==='group'||request.kind==='ungroup'){
         const result=prepareCurrentLayerGroup(snapshot,at,selection,request,current);current();candidate=result.project;retained=result.selected;
       }else if(request.kind==='copy'){
@@ -9487,6 +9894,9 @@
         const options={rebuild:rebuildCurrentLayerInWorker,signal:job.controller.signal,admit:current};
         const result=request.kind==='cut'?await prepareMergedCurrentLayerChange(snapshot,at,selection,{kind:'delete'},options):await pasteCurrentLayers(snapshot,at,captured,!!request.inPlace,options);
         current();candidate=result.project;retained=result.selected;
+      }else if(merges&&(request.kind==='move'||request.kind==='transform')&&(deferred=prepareDeferredCurrentLayerChange(snapshot,at,selection,request))){
+        // Like the active layer, place the artwork now and cut once the selection is released.
+        current();candidate=deferred.project;retained=selection;
       }else if(merges){
         const display=previewCurrentLayerChange(snapshot,at,selection,request,undefined,true,true);current();
         job={controller:new AbortController(),display,valid:()=>valid()&&projectRenderSignature===renderSignature};
@@ -9502,10 +9912,13 @@
       }
       const output=selectionTrajectoryStamp(candidate),encoded=JSON.stringify(candidate),admitted=structuredClone(candidate),
         label=change.kind==='group'?'Group cross-layer artwork':change.kind==='ungroup'?'Ungroup cross-layer artwork':change.kind==='cut'?'Cut cross-layer artwork':change.kind==='paste'?(change.inPlace?'Paste cross-layer artwork in place':'Paste cross-layer artwork'):change.kind==='duplicate'?'Duplicate cross-layer artwork':change.kind==='delete'?'Delete cross-layer artwork':change.kind==='move'?'Move cross-layer artwork':'Transform cross-layer artwork',
-        recovery=JSON.stringify({project:admitted,folder,manifest:savedManifest}),commit=sourceHistory.prepareRecord(snapshot,label);
+        recovery=JSON.stringify({project:admitted,folder,manifest:savedManifest}),
+        // A selection's paint split is not its own step; Undo returns to the unsplit drawing.
+        unsplit=liveCrossPaintSplit(),commit=sourceHistory.prepareRecord(unsplit&&unsplit.split===source?structuredClone($state.snapshot(unsplit.original)) as Project:snapshot,label);
       validateProject(admitted);if(selectionTrajectoryStamp(candidate)!==output||selectionTrajectoryStamp(admitted)!==output||JSON.stringify(admitted)!==encoded)throw Error('Cross-layer candidate changed during preparation.');current();
       if(output===signature){status='Selection unchanged.';return;}
       commit();if(change.kind==='group')dismissCrossLayerGroup();if(copied){crossClipboard=copied;crossClipboardRevision++;clipboard=[];}if(job&&crossLayerJob===job){crossLayerJob=null;busy=false;}project=admitted;historyTick++;dirty=true;multiSelection=retained;multiSelectionScope=JSON.stringify([project.id,multiLayers,rangeStart,rangeEnd,historyTick]);centerMultiPivot();error='';status=label;
+      if(deferred)holdCrossPaintDrops(deferred.held,source);
       try{writeProjectRecovery(recovery);}catch{status='Recovery cache is full; save the project folder.';}
     }catch(cause){if(!job||crossLayerJob===job)error=String(cause);if(admitInput)throw cause;}
     finally{if(job&&crossLayerJob===job){crossLayerJob=null;busy=false;}}
@@ -9513,7 +9926,7 @@
   function crossLayerFeedback():CrossLayerChange|null{
     if(!crossLayerMode||!gesture)return null;
     if(gesture.kind==='multi-frame'&&(multiOffset.x||multiOffset.y))return {kind:'move',x:multiOffset.x,y:multiOffset.y};
-    if(gesture.kind==='multi-transform'&&multiOperation)return {kind:'transform',matrix:multiOperation};
+    if(gesture.kind==='multi-transform'&&multiOperation)return crossTransformChange(multiOperation,gesture.transform?.free?.hit);
     return null;
   }
   function crossLayerDisplaySource(source:Project){
@@ -14120,8 +14533,7 @@
       }
       let outline:SelectionRasterPart|undefined;
       if(ordinary&&tool==='select'&&activeLayer.drawingMode==='merge'){
-        const members=strokeOperation?ordinary.originals.filter(shape=>!isEditableInk(shape)):ordinary.originals,path=new Path2D();
-        for(const shape of members)for(const c of pathCommands(shape)){if(c[0]==='Z'){path.closePath();continue;}const p=worldPoint(shape,{x:c[1],y:c[2]});if(c[0]==='M')path.moveTo(p.x,p.y);else if(c[0]==='L')path.lineTo(p.x,p.y);else if(c[0]==='C'){const q=worldPoint(shape,{x:c[3],y:c[4]}),r=worldPoint(shape,{x:c[5],y:c[6]});path.bezierCurveTo(p.x,p.y,q.x,q.y,r.x,r.y);}}
+        const members=strokeOperation?ordinary.originals.filter(shape=>!isEditableInk(shape)):ordinary.originals,path=worldOutlinePath(members);
         outline={moving:true,bounds:selectionRasterBounds(members,2/scale),paint:target=>{target.strokeStyle='#877aff';target.lineWidth=1/zoom;target.stroke(path);}};
       }
       if(regionOwner){const bounds=paintRegionBounds(paintRegion);outline={moving:true,bounds:bounds?{left:bounds.left-2/scale,top:bounds.top-2/scale,right:bounds.right+2/scale,bottom:bounds.bottom+2/scale}:null,paint:target=>{target.strokeStyle='#b9a5ff';target.lineWidth=1/zoom;target.setLineDash([4/zoom,3/zoom]);target.stroke(paintRegionPath);}};}
@@ -14227,7 +14639,10 @@
       compositeLayerMasks(ctx,source.layers,masks,paintLayer,source.assets.reduce((n,a)=>n+(a.bitmap?a.bitmap.width*a.bitmap.height:0),0));
       return;
     }
-    const layerSource=crossLayerDisplaySource(visibleRegion?project:(playing && authoringButtonPose?.project) || stagePaintProject(frame));
+    // An unedited partial selection's split changes no pixels: draw the unsplit artwork so no
+    // seam shows where the selected and unselected pieces meet.
+    const stageSource=visibleRegion?project:(playing && authoringButtonPose?.project) || stagePaintProject(frame),split=liveCrossPaintSplit();
+    const layerSource=split&&stageSource===project&&!crossLayerFeedback()&&!crossLayerJob?.valid()?split.original:crossLayerDisplaySource(stageSource);
     const hasSymbolMasks = graphicBlurPresent || layerSource.symbols?.some(d => d.timeline?.layerMasks?.length);
     const layerArtwork=layerSource.layers.filter(l=>l.visible).map(layer=>{
       const prepared = playing && !visibleRegion && authoringButtonPose?.masked?.tracks.get(layer.id);
@@ -14731,49 +15146,46 @@
       ctx.restore();
     }
     if(ordinaryPreview)selectionRaster.paintOutline(ctx,ordinaryPreview.operation);
-    if (tool === 'select' && activeLayer.drawingMode === 'merge' && !ordinaryPreview && !ordinaryNodePreview) {
-      ctx.save();
-      ctx.strokeStyle = '#877aff';
-      ctx.lineWidth = 1 / zoom;
-      for (const shape of shapes.filter((s) => selected.includes(s.id))) {
-        ctx.beginPath();
-        for (const c of pathCommands(shape)) {
-          if (c[0] === 'Z') {
-            ctx.closePath();
-            continue;
-          }
-          const p = worldPoint(shape, { x: c[1], y: c[2] });
-          if (c[0] === 'M') ctx.moveTo(p.x, p.y);
-          else if (c[0] === 'L') ctx.lineTo(p.x, p.y);
-          else if (c[0] === 'C') {
-            const q = worldPoint(shape, { x: c[3], y: c[4] }),
-              r = worldPoint(shape, { x: c[5], y: c[6] });
-            ctx.bezierCurveTo(p.x, p.y, q.x, q.y, r.x, r.y);
+    if (tool === 'select' && activeLayer.drawingMode === 'merge' && !ordinaryPreview && !ordinaryNodePreview)
+      strokeSelectedPaint(ctx, shapes.filter((s) => selected.includes(s.id)));
+    // Selected Merge Drawing paint across visible layers, split as on the active layer into
+    // picked objects and paint taken by a marquee or lasso.
+    const crossPaint = { picked: [] as Vector[], lassoed: [] as Vector[] };
+    if (crossLayerMode && tool === 'select' && !playing) {
+      try {
+        const source = crossLayerDisplaySource(project), chosen = new Set(multiSelection ?? crossLayerIds(project)), region = new Set(crossRegionMembers);
+        for (const { layer, keys: [key] } of currentLayerKeys(source, frame)) {
+          if (layer.drawingMode !== 'merge') continue;
+          for (const shape of key.shapes) {
+            const id = multiFrameId(layer.id, key.frame, shape.id);
+            if (chosen.has(id)) (region.has(id) ? crossPaint.lassoed : crossPaint.picked).push(shape);
           }
         }
-        ctx.stroke();
-      }
-      ctx.restore();
+      } catch { /* The cage still shows the selection when its members cannot be resolved. */ }
     }
-    if (canTransformSelection && selectionBounds && !ordinaryNodePreview) {
+    strokeSelectedPaint(ctx, crossPaint.picked);
+    const paintTransformCage=(frame:TransformFrame,worldPivot:Point,editable:boolean,mode:TransformMode)=>{
       ctx.save();
-      const cage=ordinaryTransformFrame&&(deformedStageView?projectedTransformFrame(ordinaryTransformFrame):ordinaryTransformFrame);
-      if(cage){
-        const pivot=deformedStageView?mapPoint(camera.matrix,selectionPivot):selectionPivot;
-        const r=canvas.getBoundingClientRect(),view=ordinaryTransformView(r),screen=(p:Point)=>{const q=deformedStageView?p:mapPoint(camera.matrix,p);return {x:q.x*r.width/viewWidth,y:q.y*r.height/viewHeight};};
-        ctx.setTransform(dpr*viewWidth/r.width,0,0,dpr*viewHeight/r.height,0,0);
-        ctx.strokeStyle='#877aff';ctx.fillStyle='#ffffff';ctx.lineWidth=1.5;
-        ctx.beginPath();for(const [i,name]of ['nw','ne','se','sw'].entries()){const p=screen(framePoint(cage,name));if(i)ctx.lineTo(p.x,p.y);else ctx.moveTo(p.x,p.y);}ctx.closePath();ctx.stroke();
-        if(!activeLayer.locked){
-          const hs=transformHandles(cage,pivot,view,selectionTransformMode);
-          const knob=hs.find(h=>h.name==='rotate');if(knob){const n=screen(framePoint(cage,'n')),q=screen(knob);ctx.beginPath();ctx.moveTo(n.x,n.y);ctx.lineTo(q.x,q.y);ctx.stroke();}
-          for(const h of hs){const p=screen(h);if(h.name==='pivot'||h.name==='rotate'||(selectionTransformMode==='rotate-skew'&&h.name.length===2)){ctx.beginPath();ctx.arc(p.x,p.y,h.name==='pivot'?5:4,0,2*Math.PI);ctx.fill();ctx.stroke();}else{ctx.fillRect(p.x-3,p.y-3,6,6);ctx.strokeRect(p.x-3,p.y-3,6,6);}}
-          const p=screen(pivot);ctx.beginPath();ctx.moveTo(p.x-8,p.y);ctx.lineTo(p.x+8,p.y);ctx.moveTo(p.x,p.y-8);ctx.lineTo(p.x,p.y+8);ctx.stroke();
-        }
+      const cage=deformedStageView?projectedTransformFrame(frame):frame;
+      const pivot=deformedStageView?mapPoint(camera.matrix,worldPivot):worldPivot;
+      const r=canvas.getBoundingClientRect(),view=ordinaryTransformView(r),screen=(p:Point)=>{const q=deformedStageView?p:mapPoint(camera.matrix,p);return {x:q.x*r.width/viewWidth,y:q.y*r.height/viewHeight};};
+      ctx.setTransform(dpr*viewWidth/r.width,0,0,dpr*viewHeight/r.height,0,0);
+      ctx.strokeStyle='#877aff';ctx.fillStyle='#ffffff';ctx.lineWidth=1.5;
+      ctx.beginPath();for(const [i,name]of ['nw','ne','se','sw'].entries()){const p=screen(framePoint(cage,name));if(i)ctx.lineTo(p.x,p.y);else ctx.moveTo(p.x,p.y);}ctx.closePath();ctx.stroke();
+      if(editable){
+        const hs=transformHandles(cage,pivot,view,mode);
+        const knob=hs.find(h=>h.name==='rotate');if(knob){const n=screen(framePoint(cage,'n')),q=screen(knob);ctx.beginPath();ctx.moveTo(n.x,n.y);ctx.lineTo(q.x,q.y);ctx.stroke();}
+        for(const h of hs){const p=screen(h);if(h.name==='pivot'||h.name==='rotate'||(mode==='rotate-skew'&&h.name.length===2)){ctx.beginPath();ctx.arc(p.x,p.y,h.name==='pivot'?5:4,0,2*Math.PI);ctx.fill();ctx.stroke();}else{ctx.fillRect(p.x-3,p.y-3,6,6);ctx.strokeRect(p.x-3,p.y-3,6,6);}}
+        const p=screen(pivot);ctx.beginPath();ctx.moveTo(p.x-8,p.y);ctx.lineTo(p.x+8,p.y);ctx.moveTo(p.x,p.y-8);ctx.lineTo(p.x,p.y+8);ctx.stroke();
       }
       ctx.restore();
-    }
-    if (multiFrame && multiHandles && !playing && tool === 'select') {
+    };
+    if (canTransformSelection && selectionBounds && !ordinaryNodePreview && ordinaryTransformFrame)
+      paintTransformCage(ordinaryTransformFrame,selectionPivot,!activeLayer.locked,selectionTransformMode);
+    if (crossLayerMode && multiHandles && !playing && tool === 'select') {
+      const frame=crossTransformFrame();
+      if(frame)paintTransformCage(frame,{x:multiPivotX,y:multiPivotY},true,'free');
+    } else if (multiFrame && multiHandles && !playing && tool === 'select') {
       const b = multiBounds();
       if (b) {
         ctx.save();
@@ -14821,6 +15233,7 @@
       ctx.stroke();
       ctx.setLineDash([]);
     }
+    if (!visibleLasso.length) strokeSelectedPaint(ctx, crossPaint.lassoed, true);
     if (paintRegion.length && !visibleLasso.length) {
       const owner=regionPreviewActive()?regionDragSource:pendingRegionMove;
       if(owner&&regionFeedbackCurrent(owner))selectionRaster.paintOutline(ctx,paintDisplayOperation??[1,0,0,1,0,0]);
@@ -16136,11 +16549,14 @@
       </div>
       <div class="drawing-options" role="group" aria-label="Active drawing tool options">
         {#if tool === 'select'}
-          <label>Selection layers<select aria-label="Selection layers" title="Select current exposures on the active layer or visible unlocked layers. Masks and tween artwork retain their existing editors." value={crossLayerMode?'visible':'active'} disabled={busy||playing||!!preview||sampledStageMode||!!liveCurveConfig} onchange={e=>{changeCrossLayerMode(e.currentTarget.value==='visible');e.currentTarget.value=crossLayerMode?'visible':'active';}}><option value="active">Active layer</option><option value="visible">Visible unlocked layers</option></select></label>
+          <label>Selection layers<select aria-label="Selection layers" title="Select current exposures on the active layer or visible unlocked layers. Masks and tween artwork retain their existing editors." value={crossLayerMode?'visible':'active'} disabled={busy||playing||!!preview||sampledStageMode||!!liveCurveConfig} onchange={e=>{chooseSelectionLayers(e.currentTarget.value==='visible');e.currentTarget.value=crossLayerMode?'visible':'active';}}><option value="active">Active layer</option><option value="visible">Visible unlocked layers</option></select></label>
+          <label>Gesture<select aria-label="Selection gesture" title="Drag from empty space to select. Press on artwork to select and move it." value={selectionGesture} onchange={e=>chooseSelectionGesture(e.currentTarget.value)}><option value="box">Marquee</option><option value="lasso">Lasso</option></select></label>
           {#if crossLayerMode}
-            <label>Gesture<select aria-label="Cross-layer selection gesture" value={multiPickForm} onchange={e=>chooseCrossLayerGesture(e.currentTarget.value as typeof multiPickForm)}><option value="point">Point / move</option><option value="box">Marquee</option><option value="lasso">Lasso</option></select></label>
             <button onclick={()=>setCrossLayerSelection(crossLayerIds())}>Select all visible artwork</button><button onclick={()=>setCrossLayerSelection([])}>Clear cross-layer selection</button>
             <span role="status">{multiSelection?.length??crossLayerIds().length} cross-layer members selected</span>
+          {:else}
+            <button disabled={activeLayer.locked||!activeLayer.visible} onclick={selectAllOnActiveLayer}>Select all on layer</button><button onclick={clearActiveSelection}>Clear selection</button>
+            <span>{paintRegion.length?'Paint region selected':`${selectedUnitCount} selected on layer`}</span>
           {/if}
         {:else if tool === 'subselect'}
           <strong>Subselection</strong>
@@ -16428,7 +16844,7 @@
           class:eyedropper-cursor={tool === 'eyedropper' && !temporaryHand && !canvasPanButtons}
           class:bucket-cursor={tool === 'bucket' && !temporaryHand && !canvasPanButtons}
           class:ink-cursor={tool === 'ink' && !temporaryHand && !canvasPanButtons}
-          style:cursor={temporaryHand||canvasPanButtons?undefined:temporarySelectionCursor?'default':penAnchorCursor(penAnchorHover)??(ordinaryTransformCursor||undefined)}
+          style:cursor={temporaryHand||canvasPanButtons?undefined:temporarySelectionCursor?'default':penAnchorCursor(penAnchorHover)??(ordinaryTransformCursor||crossTransformCursor||undefined)}
           aria-label="Drawing stage"
           data-context="canvas"
           tabindex="0"
@@ -16444,6 +16860,7 @@
             if(canvasResize||temporaryHand||canvasPanButtons)return;
             if(!liveCurveConfig&&!sampledStageMode&&!liveInputBlocked()&&tool==='select'&&primary?.kind==='text'&&selected.length===1&&directMember(primary)){beginStageText(primary,point(e as unknown as PointerEvent));return;}
             if(pickConnectedStrokes(e))return;
+            if(pickCrossConnected(e))return;
             if(!liveCurveConfig&&!sampledStageMode&&!liveInputBlocked()&&tool==='select'&&primary?.kind==='symbol'&&selected.length===1&&directMember(primary)){editSymbolInContext();return;}
             if(!liveCurveConfig&&!sampledStageMode&&canTransformSelection&&ordinaryTransformHit(ordinaryTransformPoint(e),ordinaryTransformView())?.kind==='pivot'){setPivot();return;}
             if (!liveCurveConfig && !sampledStageMode && tool === 'select') {
