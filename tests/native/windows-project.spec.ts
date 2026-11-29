@@ -2171,3 +2171,77 @@ test('Windows project folders save, reopen and recover edited nested artwork', a
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
+
+test('Windows desktop timeline exports authored audio into a decoded Matroska file', async ({playwright},testInfo)=>{
+  const ffmpeg=process.env.SPLASH_QA_FFMPEG,ffprobe=process.env.SPLASH_QA_FFPROBE;
+  test.skip(process.platform!=='win32'||!binary||!license||!ffmpeg||!ffprobe,'Requires packaged Windows editor and explicit FFmpeg/ffprobe paths.');
+  test.setTimeout(120000);
+  const root=testInfo.outputPath('native-audio-export');await mkdir(root,{recursive:true});
+  let app:Awaited<ReturnType<typeof launchNative>>|undefined;
+  try{
+    const project=newProject(fixtureName);Object.assign(project,{width:16,height:12,fps:29.97,duration:6,schemaVersion:67});
+    const art:Vector={id:'picture',kind:'rectangle',x:0,y:0,width:16,height:12,rotation:0,fill:'#ff0000',stroke:'#ff0000',strokeWidth:0,points:[]};
+    project.layers[0].keys=[{frame:0,shapes:[art]},{frame:3,shapes:[{...art,fill:'#0000ff',stroke:'#0000ff'}]}];
+    const source=[443,733].map(frequency=>Array.from({length:4000},(_,i)=>Math.round(12000*Math.sin(i*2*Math.PI*frequency/48000))));
+    const wav=pcm16WavFixture(source,48000),audioPath='assets/audio/native-tone.wav';
+    project.assets=[{id:'tone',path:audioPath,audio:{name:'Tone',format:'pcm16-wav',sampleRate:48000,channels:2,frames:4000}}];
+    project.audioClips=[
+      {id:'cue',assetId:'tone',layerId:project.layers[0].id,startFrame:1,offsetSamples:400,endSamples:2000,gain:.5,repeatCount:3,balance:-.5,fadeInSamples:100,fadeOutSamples:200,volumeEnvelope:[{sample:0,gain:.25},{sample:800,gain:1}]},
+      {id:'overlap',assetId:'tone',startFrame:3,offsetSamples:100,endSamples:1700,gain:.25,repeatCount:2,balance:.5},
+      {id:'muted',assetId:'tone',startFrame:0,offsetSamples:0,gain:16,muted:true},
+    ];
+    const folder=path.join(root,fixtureName+'.spl');await mkdir(folder);
+    const store=new NodeDirectoryStore(folder);await store.writeNewAudio(audioPath,wav);await saveProject(store,project,null);
+    app=await launchNative(playwright.chromium,root,'audio-export');const {page,owner}=app;
+    await page.getByRole('button',{name:'Open editor',exact:true}).click();
+    await page.getByRole('button',{name:'Help',exact:true}).click();await page.getByRole('button',{name:'Register…',exact:true}).click();
+    const register=page.getByRole('dialog',{name:'Register Splash Animator',exact:true});
+    if(await register.getByLabel('Signed license code').isVisible()){
+      await register.getByLabel('Signed license code').fill(await readFile(license!,'utf8'));
+      await register.getByRole('button',{name:'Register license',exact:true}).click();await expect(register.getByRole('status')).toContainText('License registered.');
+    }
+    await page.keyboard.press('Escape');
+    await openNativeProject(app,folder);
+    const recovery=()=>page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));const before=await recovery();
+    await page.getByRole('button',{name:'File',exact:true}).click();await page.getByRole('button',{name:'Export…',exact:true}).click();
+    const exporter=page.getByRole('dialog',{name:'Export',exact:true});
+    await exporter.getByLabel('Export format').selectOption('ffmpeg');
+    await exporter.getByLabel('Export start frame').fill('3');await exporter.getByLabel('Export end frame').fill('5');
+    await exporter.getByRole('button',{name:'Encode selected desktop range…',exact:true}).click();
+    const dialog=page.getByRole('dialog',{name:'Encode desktop timeline',exact:true});
+    await dialog.getByLabel('Include project audio (48 kHz PCM)',{exact:true}).check();
+    const output=path.join(root,'authored-audio.mkv');
+    const choose=async(title:string,file:string)=>exec('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',path.resolve('tests/native/select-windows-audio-file.ps1'),'-OwnerProcess',String(owner),'-Title',title,'-FilePath',file],{timeout:20000});
+    const selectors=(async()=>{await choose('Choose your FFmpeg executable',ffmpeg!);await choose('Save lossless Matroska video',output);})();
+    await Promise.all([selectors,dialog.getByRole('button',{name:'Choose files and encode…',exact:true}).click()]);
+    await expect(dialog.getByRole('status')).toHaveText('Saved 3 frames as lossless Matroska with stereo PCM audio.',{timeout:60000});
+    expect(await recovery()).toBe(before);expect((await loadProject(store)).project).toEqual(project);expect(await store.readAudio(audioPath)).toEqual(wav);
+    const {stdout:metadata}=await exec(ffprobe!,['-v','error','-show_streams','-show_packets','-of','json',output]);
+    const probe=JSON.parse(metadata);expect(probe.streams).toHaveLength(2);
+    expect(probe.streams.find((s:{codec_type:string})=>s.codec_type==='audio')).toMatchObject({codec_name:'pcm_s16le',sample_rate:'48000',channels:2});
+    expect(probe.streams.find((s:{codec_type:string})=>s.codec_type==='video')).toMatchObject({codec_name:'ffv1',width:16,height:12});
+    expect(Number(probe.packets.find((p:{codec_type:string})=>p.codec_type==='audio').pts_time)).toBe(0);
+    const times=probe.packets.filter((p:{codec_type:string})=>p.codec_type==='video').map((p:{pts_time:string})=>Number(p.pts_time));
+    expect(times).toHaveLength(3);times.forEach((time:number,i:number)=>expect(Math.abs(time-i/29.97)).toBeLessThanOrEqual(.001));
+    const {stdout:pcm}=await exec(ffmpeg!,['-v','error','-i',output,'-map','0:a:0','-f','s16le','pipe:1'],{encoding:'buffer',maxBuffer:4*1024*1024});
+    const first=Math.round(2*48000/29.97),last=Math.round(5*48000/29.97);expect(pcm.length).toBe((last-first)*4);
+    let peak=0;
+    for(let i=0;i<last-first;i++)for(let channel=0;channel<2;channel++){
+      let sum=0;
+      for(const clip of project.audioClips){
+        if(clip.muted)continue;
+        const elapsed=first+i-Math.round(clip.startFrame*48000/29.97),span=clip.endSamples!-clip.offsetSamples;
+        if(elapsed<0||elapsed>=span*(clip.repeatCount??1))continue;
+        const age=elapsed%span,fadeIn=clip.fadeInSamples?Math.min(1,age/(clip.fadeInSamples-1)):1,fadeOut=clip.fadeOutSamples?Math.min(1,(span-1-age)/(clip.fadeOutSamples-1)):1;
+        const level=channel===0?1-Math.max(0,clip.balance??0):1+Math.min(0,clip.balance??0);
+        sum+=source[channel][clip.offsetSamples+age]/32768*clip.gain*level*fadeIn*fadeOut*(clip.volumeEnvelope?Math.min(1,.25+.75*age/800):1);
+      }
+      const expected=Math.min(32767,Math.max(-32768,Math.round(Math.fround(Math.max(-1,Math.min(1,sum)))*32768)));
+      expect(pcm.readInt16LE((i*2+channel)*2)).toBe(expected);peak=Math.max(peak,Math.abs(expected));
+    }
+    expect(peak).toBeGreaterThan(1000);
+    const {stdout:rgba}=await exec(ffmpeg!,['-v','error','-i',output,'-map','0:v:0','-pix_fmt','rgba','-f','rawvideo','pipe:1'],{encoding:'buffer',maxBuffer:4*1024*1024});
+    expect(rgba.length).toBe(3*16*12*4);
+    for(let frame=0;frame<3;frame++)expect([...rgba.subarray((frame*16*12+6*16+8)*4,(frame*16*12+6*16+8)*4+4)]).toEqual(frame===0?[255,0,0,255]:[0,0,255,255]);
+  }finally{await app?.close();}
+});
