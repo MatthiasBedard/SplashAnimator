@@ -16,6 +16,9 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
  const project=newProject(),folder='C:/SplashTests/Compressed.spl';
  project.duration=200;
  if(placeOnTimeline)for(let i=2;i<=9;i++)project.layers.push({...structuredClone(project.layers[0]),id:`audio-layer-${i}`,name:`Audio test layer ${i}`});
+ else project.layers.push(
+  {...structuredClone(project.layers[0]),id:'audio-target',name:'Audio drop target'},
+  {...structuredClone(project.layers[0]),id:'audio-locked',name:'Locked audio target',locked:true});
  await page.addInitScript(({license,project,folder})=>{
   if(window!==window.top)return;
   localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder,manifest:null}));
@@ -475,6 +478,8 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect.poll(async()=>(await recovery(page) as Project).audioClips?.[0]?.startFrame).toBe(32);
   const dropped=await recovery(page) as Project;
   expect(dropped.audioClips).toHaveLength(1);
+  expect(dropped.schemaVersion).toBe(63);
+  expect(dropped.audioClips![0].layerId).toBe(imported.layers[0].id);
   expect(dropped.audioClips![0]).toMatchObject({assetId:imported.assets[1].id,offsetSamples:0,gain:1});
   expect(dropped.assets).toEqual(imported.assets);
   expect(dropped.layers).toEqual(imported.layers);
@@ -500,6 +505,12 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
    dataTransfer.setData('application/x-splash-library','unowned-token');
    element.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer,clientX:box.x+12,clientY:box.y+10}));
   });
+  expect(await recovery(page)).toEqual(dropped);
+  await row.dragTo(timeline,{targetPosition:{x:12*24+12,y:25+28+10}});
+  await expect.poll(async()=>(await recovery(page) as Project).audioClips?.length).toBe(2);
+  expect((await recovery(page) as Project).audioClips!.at(-1)).toMatchObject({layerId:'audio-target',startFrame:32,assetId:imported.assets[1].id});
+  await timeline.press('Control+z');await expect.poll(()=>recovery(page)).toEqual(dropped);
+  await row.dragTo(timeline,{targetPosition:{x:12*24+12,y:25+10}});
   expect(await recovery(page)).toEqual(dropped);
  }
  await control.click();

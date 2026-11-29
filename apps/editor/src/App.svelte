@@ -566,7 +566,7 @@
     if(item){
       if(item.kind==='symbol')actions.push({label:'Edit',run:run(()=>editLibraryItem(libraryKey(item)))},{label:'Edit timeline',run:run(()=>void editSymbolContents(item.id,true))},{label:'Place symbol',disabled:activeLayer.locked||!activeLayer.visible||!!groupScope.length,run:run(()=>placeSymbol(item.id))});
       if(item.kind==='bitmap')actions.push({label:'Place bitmap on stage',disabled:!item.asset.bitmap?.dataUrl||activeLayer.locked||!activeLayer.visible,run:run(()=>useBitmap(item.id,true))},{label:'Apply bitmap fill',disabled:!item.asset.bitmap?.dataUrl||!selected.length||activeLayer.locked,run:run(()=>useBitmap(item.id,false))},{label:'Download bitmap PNG',disabled:!license.savingAllowed||!item.asset.bitmap?.dataUrl,run:run(()=>downloadBitmap(item.asset.bitmap!.dataUrl!,item.name))});
-      if(item.kind==='audio')actions.push({label:'Place audio on timeline',run:run(()=>edit('Place library audio on timeline',()=>setAudioClips(project,[...(project.audioClips??[]),{id:id(),assetId:item.id,startFrame:frame,offsetSamples:0,gain:1}]),true))});
+      if(item.kind==='audio')actions.push({label:'Place audio on timeline',disabled:activeLayer.locked||!!scopedSymbol,run:run(()=>placeLibraryAudio([item.id]))});
       actions.push({label:'Rename',run:run(()=>libraryRenaming=libraryKey(item))},{label:'Properties…',run:run(()=>libraryProperties=libraryKey(item))});
     }
     if(picked.length)actions.push({label:'Duplicate',disabled:picked.some(i=>i.kind!=='symbol'),run:run(()=>duplicateLibrary(keys))},{label:'Move to folder…',run:run(()=>{libraryMoveTarget=libraryFolder;libraryMoving={keys,source,revision};})},{label:'Delete',disabled:picked.some(libraryUsed),run:run(()=>deleteLibrary(keys))});
@@ -8847,6 +8847,19 @@
     const at=frameStart+Math.floor((e.clientX-box.left)/cellWidth);
     if(Number.isSafeInteger(at)&&at>=0&&at<project.duration)return at;
   }
+  function timelineAudioDropLayer(e:DragEvent){
+    const y=e.clientY-timelineCanvas.getBoundingClientRect().top;
+    const row=y<25?activeLayer:visibleLayers[Math.floor((y-25)/28)];
+    return row&&!('folderRowId' in row&&row.folderRowId)&&!row.locked?row.id:undefined;
+  }
+  function placeLibraryAudio(assetIds:string[],at=frame,owner=layerId){
+    edit('Place library audio on timeline',()=>{
+      if(scopedSymbol)throw Error('Return to the scene timeline before placing audio.');
+      const layer=project.layers.find(layer=>layer.id===owner);
+      if(!layer||layer.locked)throw Error('Choose an unlocked timeline layer for the audio.');
+      setAudioClips(project,[...(project.audioClips??[]),...assetIds.map(assetId=>({id:id(),assetId,layerId:owner,startFrame:at,offsetSamples:0,gain:1}))]);
+    },true);
+  }
   function timelineAudioDragOver(e: DragEvent) {
     const data=e.dataTransfer,owner=libraryDragOwner;
     if(!data?.types.some(type=>type===libraryDragType||type==='Files'))return;
@@ -8856,7 +8869,7 @@
       return;
     }
     const items=owner?libraryPicked(owner.keys):[];
-    data.dropEffect=timelineAudioDropFrame(e)!==undefined&&owner?.source===project&&owner.revision===historyTick&&
+    data.dropEffect=timelineAudioDropFrame(e)!==undefined&&timelineAudioDropLayer(e)!==undefined&&owner?.source===project&&owner.revision===historyTick&&
       items.length===owner.keys.length&&items.length>0&&items.every(item=>item.kind==='audio')?'copy':'none';
   }
   function dropAudioOnTimeline(e: DragEvent) {
@@ -8873,12 +8886,11 @@
       openAudioImport(files[0],timelineCanvas,true);
       return;
     }
-    const owner=takeLibraryDrag(data),at=timelineAudioDropFrame(e);
-    if(!owner||at===undefined)return;
+    const owner=takeLibraryDrag(data),at=timelineAudioDropFrame(e),target=timelineAudioDropLayer(e);
+    if(!owner||at===undefined||target===undefined)return;
     const items=libraryPicked(owner.keys);
     if(!items.length||items.length!==owner.keys.length||items.some(item=>item.kind!=='audio'))return;
-    edit(`Place audio at frame ${at+1}`,()=>setAudioClips(project,[...(project.audioClips??[]),
-      ...items.map(item=>({id:id(),assetId:item.id,startFrame:at,offsetSamples:0,gain:1}))]),true);
+    placeLibraryAudio(items.map(item=>item.id),at,target);
     timelineCanvas.focus({preventScroll:true});
   }
   function stageDragOver(e: DragEvent) {
@@ -19965,7 +19977,7 @@
                 <label>Link name<input aria-label={'Link name '+item.name} value={libraryLinkName(project,'audio',item.id)} maxlength="200" onchange={e=>{changeLibraryLink('audio',item.id,e.currentTarget.value);e.currentTarget.value=libraryLinkName(project,'audio',item.id);}}/></label>
                 <label>Folder<select aria-label="Audio library folder" value={item.folder} onchange={e=>moveLibrary('audio',item.id,e.currentTarget.value)}><option value="">Library root</option>{#each libraryFolders as folder}<option value={folder.id}>{folder.path}</option>{/each}</select></label>
                 <p class="hint">{asset.audio!.sampleRate} Hz · {asset.audio!.channels} channels · {(asset.audio!.frames/asset.audio!.sampleRate).toFixed(2)} s</p>
-                <button disabled={libraryActionBlocked(false)} onclick={()=>edit('Place library audio on timeline',()=>setAudioClips(project,[...(project.audioClips??[]),{id:id(),assetId:asset.id,startFrame:frame,offsetSamples:0,gain:1}]),true)}>Place audio on timeline</button>
+                <button disabled={libraryActionBlocked(false)||activeLayer.locked||!!scopedSymbol} title={'Place on '+activeLayer.name+' at frame '+(frame+1)} onclick={()=>placeLibraryAudio([asset.id])}>Place audio on timeline</button>
                 <button onclick={openAudioClips}>Edit audio clips</button>
               </LibraryRow>
             </div>
