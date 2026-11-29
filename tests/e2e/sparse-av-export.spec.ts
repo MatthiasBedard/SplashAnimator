@@ -23,6 +23,7 @@ for (const save of [false, true]) {
     const license = process.env.SPLASH_TEST_LICENSE;
     test.skip(!license, 'Run with the isolated licensing fixture.');
     const project = livePresentationFixture('button');
+    project.schemaVersion = 62;
     project.assets = [
       {
         id: 'tone',
@@ -42,14 +43,17 @@ for (const save of [false, true]) {
         assetId: 'tone',
         startFrame: 0,
         offsetSamples: 400,
+        endSamples: 1400,
         gain: 0.5,
         fadeInSamples: 800,
+        fadeOutSamples: 400,
       },
       {
         id: 'overlap',
         assetId: 'tone',
         startFrame: 2,
         offsetSamples: 2400,
+        endSamples: 3000,
         gain: 0.75,
         fadeInSamples: 400,
         fadeOutSamples: 400,
@@ -210,10 +214,11 @@ for (const save of [false, true]) {
           for (const clip of clips) {
             const age = absoluteSample - clip.startFrame * 2000;
             const sourceIndex = clip.offsetSamples * 6 + age;
-            if (age < 0 || sourceIndex >= source.length) continue;
+            const sourceEnd = clip.endSamples === undefined ? source.length : clip.endSamples * 6;
+            if (age < 0 || sourceIndex >= sourceEnd) continue;
             const fadeIn = clip.fadeInSamples ? Math.min(1, age / (clip.fadeInSamples * 6 - 1)) : 1;
             const fadeOut = clip.fadeOutSamples
-              ? Math.min(1, (source.length - sourceIndex - 1) / (clip.fadeOutSamples * 6 - 1))
+              ? Math.min(1, (sourceEnd - sourceIndex - 1) / (clip.fadeOutSamples * 6 - 1))
               : 1;
             reference += sourceData[sourceIndex] * clip.gain * fadeIn * fadeOut;
           }
@@ -260,6 +265,7 @@ for (const save of [false, true]) {
             correlation: xy / Math.sqrt(xx * yy),
             relativeError: Math.sqrt(squaredError / yy),
             windowGains: windows.map(({ actual, expected }) => Math.sqrt(actual / expected)),
+            tailPeak: Math.max(...data.slice(-150).map(Math.abs)),
             duration: video.duration,
             colors,
             aborts,
@@ -279,6 +285,7 @@ for (const save of [false, true]) {
     expect(result.channels).toBe(1);
     expect(result.correlation).toBeGreaterThan(0.94);
     expect(result.relativeError).toBeLessThan(0.15);
+    expect(result.tailPeak).toBeLessThan(0.003);
     for (const gain of result.windowGains) {
       expect(gain).toBeGreaterThan(0.9);
       expect(gain).toBeLessThan(1.1);
