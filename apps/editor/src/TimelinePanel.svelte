@@ -42,6 +42,7 @@
     rows,
     divider,
     extras,
+    audioLane,
     changeFrameStart,
     changeLayerStart,
     down,
@@ -99,6 +100,7 @@
     rows: Snippet;
     divider?: Snippet;
     extras?: Snippet;
+    audioLane?: Snippet<[number]>;
     changeFrameStart: (n: number) => void;
     changeLayerStart: (n: number) => void;
     down: (e: PointerEvent) => void;
@@ -240,6 +242,7 @@
       change={changeLayerStart}
     />
   </div>
+  {#if audioLane}{@render audioLane(width)}{/if}
   <div class="timeline-bottom">
     <div class="layer-actions">
       <button title="Add layer" aria-label={addLabel} onclick={addLayer}>＋</button><button

@@ -165,6 +165,7 @@
   import VideoAudioExport from './VideoAudioExport.svelte';
   import AudioClips from './AudioClips.svelte';
   import AudioImport from './AudioImport.svelte';
+  import TimelineAudioWaveform from './TimelineAudioWaveform.svelte';
   import { audioImportFormat } from '../../../packages/audio/src/import-formats';
   import {startTimelineAudioLoop} from '../../../packages/audio/src/playback';
   let libraryAudioFile=$state.raw<File|undefined>();
@@ -3433,9 +3434,12 @@
     return history.redoLabel;
   });
   const expandedLayers = $derived(folderRows(project, collapsedFolders));
-  const visibleLayers = $derived(expandedLayers.slice(layerStart, layerStart + workspace.timelineRows));
+  const timelineAudioLaneHeight=$derived(!scopedSymbol&&project.audioClips?.length&&workspace.timelineContent>=105?48:0);
+  const timelineArtworkHeight=$derived(workspace.timelineContent-timelineAudioLaneHeight);
+  const timelineArtworkRows=$derived(Math.max(1,Math.floor((timelineArtworkHeight-25)/28)));
+  const visibleLayers = $derived(expandedLayers.slice(layerStart, layerStart + timelineArtworkRows));
   $effect(() => {
-    const last = Math.max(0, expandedLayers.length - workspace.timelineRows);
+    const last = Math.max(0, expandedLayers.length - timelineArtworkRows);
     if (layerStart > last) layerStart = last;
   });
 
@@ -9649,7 +9653,7 @@
   const timelineEdit=createTimelineEditGesture<PriorTimelineSelection>({
     surface:()=>timelineCanvas,
     read:()=>({project,revision:historyTick,layer:layerId,rows:expandedLayers,visible:visibleLayers,
-      rowCount:workspace.timelineRows,frameStart,layerStart,cellWidth,frameLimit:scopedSymbol?10000:100000}),
+      rowCount:timelineArtworkRows,frameStart,layerStart,cellWidth,frameLimit:scopedSymbol?10000:100000}),
     beginSelection:row=>{layerId=row;groupScope=[];},
     select:selection=>{
       frame=selection.frame;
@@ -9680,7 +9684,7 @@
   function timelineAutoscroll(time:number){
     if(hierarchyDrag&&hierarchyPointerY!==null&&layerList&&time-hierarchyScrollTime>=100){
       hierarchyScrollTime=time;const r=layerList.getBoundingClientRect(),direction=hierarchyPointerY<r.top+38?-1:hierarchyPointerY>r.bottom-14?1:0;
-      if(direction){const next=Math.max(0,Math.min(Math.max(0,expandedLayers.length-workspace.timelineRows),layerStart+direction));if(next!==layerStart){layerStart=next;hierarchyDrop=null;}}
+      if(direction){const next=Math.max(0,Math.min(Math.max(0,expandedLayers.length-timelineArtworkRows),layerStart+direction));if(next!==layerStart){layerStart=next;hierarchyDrop=null;}}
     }
     if(!timelineEdit.tick(time))timelineScrub.tick(time);
   }
@@ -10810,8 +10814,8 @@
     );
     if (!nearest) layerStart = Math.max(0, position - 2);
     else if (position < layerStart) layerStart = Math.max(0, position);
-    else if (position >= layerStart + workspace.timelineRows)
-      layerStart = position - workspace.timelineRows + 1;
+    else if (position >= layerStart + timelineArtworkRows)
+      layerStart = position - timelineArtworkRows + 1;
   }
   function addLayer() {
     edit('Add layer', () => {
@@ -15491,7 +15495,7 @@
   // visible timeline window. Editing commands own document changes.
   function renderTimeline() {
     if(!timelineCanvas)return;
-    paintTimeline(timelineCanvas,{width:timelineWidth,height:workspace.timelineContent,layers:visibleLayers,duration:project.duration,frame,frameLabels:project.frameLabels,frameComments:project.frameComments,frameScripts:project.frameScripts,frameStart,cellWidth,layerId,start:futureTimelineBlock?.start??rangeStart,end:futureTimelineBlock?.end??rangeEnd,selectedTracks:selectedBatchLayers,blockSelected:timelineBlockSelected,multiTrack:dragBatchFrames||timelineBlockSelected,hideGeneratedKeyMarkers:!!scopedSymbol,
+    paintTimeline(timelineCanvas,{width:timelineWidth,height:timelineArtworkHeight,layers:visibleLayers,duration:project.duration,frame,frameLabels:project.frameLabels,frameComments:project.frameComments,frameScripts:project.frameScripts,frameStart,cellWidth,layerId,start:futureTimelineBlock?.start??rangeStart,end:futureTimelineBlock?.end??rangeEnd,selectedTracks:selectedBatchLayers,blockSelected:timelineBlockSelected,multiTrack:dragBatchFrames||timelineBlockSelected,hideGeneratedKeyMarkers:!!scopedSymbol,
       timelineDrag:timelineDrag?{...timelineDrag,targets:timelineDrag.block?timelineBlockMappings(timelineDrag,expandedLayers).map(m=>m.targetId):undefined}:null,timelineContextCell:(contextMenu?timelineContextCell:null)??futureTimelineCell});
   }
 
@@ -16996,12 +17000,12 @@
       {@render scriptSurface('timeline')}
       <div id="timeline-workspace-panel" role={panelOpen&&!panelFloating&&scriptDock==='timeline'?'tabpanel':undefined}
         aria-labelledby={panelOpen&&!panelFloating&&scriptDock==='timeline'?'timeline-workspace-tab':undefined}>
-      <TimelinePanel inert={pendingDrawingJobs||panelOpen&&!panelFloating&&scriptDock==='timeline'&&panelSelected} bind:canvas={timelineCanvas} bind:layerList {frame} activeLayerName={activeLayer.name} frameLabel={project.frameLabels?.find(label => label.frame === frame)?.name} frameComment={project.frameComments?.find(comment => comment.frame === frame)?.text} frameScript={project.frameScripts?.some(script => script.frame === frame)} duration={project.duration} fps={project.fps} playing={playing||!!timelineAudio} {onion} height={workspace.timelineContent} {frameStart} {layerStart}
+      <TimelinePanel inert={pendingDrawingJobs||panelOpen&&!panelFloating&&scriptDock==='timeline'&&panelSelected} bind:canvas={timelineCanvas} bind:layerList {frame} activeLayerName={activeLayer.name} frameLabel={project.frameLabels?.find(label => label.frame === frame)?.name} frameComment={project.frameComments?.find(comment => comment.frame === frame)?.text} frameScript={project.frameScripts?.some(script => script.frame === frame)} duration={project.duration} fps={project.fps} playing={playing||!!timelineAudio} {onion} height={timelineArtworkHeight} {frameStart} {layerStart}
         frameSelection={{start:futureTimelineBlock?.start??rangeStart,end:futureTimelineBlock?.end??rangeEnd,layers:timelineBlockSelected||(dragBatchFrames&&rangeEnd>rangeStart)?selectedBatchLayers.length:1}}
         {cellWidth} frameLimit={scopedSymbol?10000:100000}
         canZoom={()=>!timelineScrub.active&&!timelineDrag&&!timelineEdit.active&&!gesture&&!hierarchyDrag&&!modal&&!contextMenu&&!busy}
         changeZoom={view=>{cellWidth=view.cellWidth;frameStart=view.frameStart;}}
-        layerMax={Math.max(0,expandedLayers.length-workspace.timelineRows)}
+        layerMax={Math.max(0,expandedLayers.length-timelineArtworkRows)}
         first={()=>transportTimeline(0)} last={()=>transportTimeline(project.duration-1)} play={toggleTimelinePlayback} toggleOnion={()=>onion=!onion}
         keyframe={keyframe} removeKey={() => removeTimelineSelection('keys')} addLayer={addLayer} deleteLayer={deleteLayer} shiftLayer={shiftLayer} deleteDisabled={activeLayer.locked||project.layers.length<2||!!scopedSymbol&&layerId==='@base'}
         changeFrameStart={value=>frameStart=value} changeLayerStart={value=>layerStart=value} down={timelineClick} move={timelineMove} up={timelineUp} keys={timelineKeys}
@@ -17009,6 +17013,9 @@
         context={e=>openContext(e,'timeline')} layerContext={e=>openContext(e,'layer',layerId)} cancel={e=>{timelineEdit.cancel(e.pointerId);endTimelineScrub(e.pointerId);}} blur={()=>{endTimelineScrub();timelineEdit.cancel();}}
         listOver={e=>{if(hierarchyDrag)hierarchyPointerY=e.clientY;}} listLeave={e=>{if(!(e.relatedTarget instanceof Node)||!(e.currentTarget as HTMLDivElement).contains(e.relatedTarget)){hierarchyPointerY=null;hierarchyDrop=null;}}}
         rootOver={e=>{if(hierarchyDrag)e.preventDefault();}} rootDrop={e=>dropHierarchy(e)}>
+        {#snippet audioLane(width)}
+          {#if timelineAudioLaneHeight}<TimelineAudioWaveform {project} folder={projectFolder} {width} {frame} {frameStart} {cellWidth}/>{/if}
+        {/snippet}
         {#snippet divider()}
         {@render scriptTimelineDivider()}
         {/snippet}

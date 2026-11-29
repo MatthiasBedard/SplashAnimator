@@ -15,6 +15,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
  test.skip(!license,'Run with the isolated licensing fixture.');
  const project=newProject(),folder='C:/SplashTests/Compressed.spl';
  project.duration=200;
+ if(placeOnTimeline)for(let i=2;i<=9;i++)project.layers.push({...structuredClone(project.layers[0]),id:`audio-layer-${i}`,name:`Audio test layer ${i}`});
  await page.addInitScript(({license,project,folder})=>{
   if(window!==window.top)return;
   localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder,manifest:null}));
@@ -36,7 +37,13 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
     if(command==='project_audio_read'){
      const owner=(args as {owner:{project:string;path:string}}).owner;
      if(owner.project!==folder||!audio.has(owner.path))throw Error('Missing test WAV.');
-     return audio.get(owner.path)!.slice().buffer;
+     Reflect.set(window,'audioReadCount',(Reflect.get(window,'audioReadCount')??0)+1);
+     const bytes=audio.get(owner.path)!.slice().buffer;
+     if(Reflect.get(window,'holdWaveformRead')){
+      Reflect.set(window,'holdWaveformRead',false);
+      return new Promise(resolve=>Reflect.set(window,'finishWaveformRead',()=>resolve(bytes)));
+     }
+     return bytes;
     }
     return null;
    },
@@ -49,6 +56,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
  if(await splash.isVisible())await splash.click();
  await recover.click();
  const timeline=page.getByLabel('Timeline frames',{exact:true});
+ const originalTimelineHeight=(await timeline.boundingBox())!.height;
  for(let i=0;i<6;i++)await timeline.press('ArrowRight');
  await expect(page.getByRole('status').filter({hasText:'Frame 7 of 200.'})).toBeVisible();
  const control=page.getByRole('button',{name:'Control',exact:true});
@@ -115,12 +123,63 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
  const stage=page.getByLabel('Drawing stage',{exact:true});
  const imported=await recovery(page) as Project;
+ if(placeOnTimeline){
+  const lane=page.locator('[data-waveform-state]');
+  await expect(lane).toHaveAttribute('data-waveform-state','ready');
+  expect((await timeline.boundingBox())!.height+(await lane.boundingBox())!.height).toBe(originalTimelineHeight);
+  expect((await lane.getByRole('img',{name:'Scene audio waveform',exact:true}).boundingBox())!.x).toBeCloseTo((await timeline.boundingBox())!.x,0);
+  const layerRail=page.getByLabel('Timeline layer scroll',{exact:true});
+  await layerRail.press('End');
+  await expect(page.getByRole('group',{name:'Layer row Layer 1',exact:true})).toBeInViewport();
+  await layerRail.press('Home');
+  await expect(page.getByRole('group',{name:'Layer row Audio test layer 9',exact:true})).toBeInViewport();
+  const path=(await lane.locator('[data-waveform-samples]').getAttribute('d'))!;
+  const columns=[...path.matchAll(/M([\d.]+),/g)].map(match=>Number(match[1]));
+  expect(columns.length).toBeGreaterThan(50);
+  expect(Math.min(...columns)).toBeGreaterThanOrEqual(6*18);
+  expect(Math.max(...columns)).toBeLessThan(12*18);
+  await page.getByRole('region',{name:'Timeline',exact:true}).screenshot({path:test.info().outputPath('audio-waveform.png')});
+  const reads=await page.evaluate(()=>Reflect.get(window,'audioReadCount'));
+  await timeline.press('ArrowRight');
+  await expect(lane.locator('[data-waveform-playhead]')).toHaveAttribute('d','M134.5,0V46');
+  await page.waitForTimeout(250); // Longer than waveform debounce: playhead motion must not reload sources.
+  expect(await page.evaluate(()=>Reflect.get(window,'audioReadCount'))).toBe(reads);
+  await page.evaluate(()=>{
+   const files=Reflect.get(window,'importedAudio') as Map<string,Uint8Array>;
+   const first=[...files.entries()][0];Reflect.set(window,'waveformMissingFile',first);files.delete(first[0]);
+  });
+  await page.getByRole('button',{name:'Refresh audio waveform',exact:true}).click();
+  await expect(lane).toHaveAttribute('data-waveform-state','error');
+  await expect(lane.locator('[data-waveform-samples]')).toHaveAttribute('d','');
+  expect(await recovery(page)).toEqual(imported);
+  await page.evaluate(()=>{
+   const [path,bytes]=Reflect.get(window,'waveformMissingFile') as [string,Uint8Array];
+   (Reflect.get(window,'importedAudio') as Map<string,Uint8Array>).set(path,bytes);
+  });
+  await page.getByRole('button',{name:'Refresh audio waveform',exact:true}).click();
+  await expect(lane).toHaveAttribute('data-waveform-state','ready');
+ }
  await stage.press('Control+z');
  await expect.poll(async()=>(await recovery(page) as Project).assets.length).toBe(1);
  if(placeOnTimeline)expect((await recovery(page) as Project).audioClips).toHaveLength(1);
  await stage.press('Control+Shift+z');
  await expect.poll(async()=>(await recovery(page) as Project).assets.length).toBe(2);
  expect(await recovery(page)).toEqual(imported);
+ if(placeOnTimeline){
+  await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
+  await page.evaluate(()=>Reflect.set(window,'holdWaveformRead',true));
+  await page.getByRole('button',{name:'Refresh audio waveform',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>typeof Reflect.get(window,'finishWaveformRead'))).toBe('function');
+  await timeline.press('Control+z');await timeline.press('Control+z');
+  await expect(page.locator('[data-waveform-state]')).toHaveCount(0);
+  await page.evaluate(()=>Reflect.get(window,'finishWaveformRead')());
+  await page.waitForTimeout(150);
+  await expect(page.locator('[data-waveform-state]')).toHaveCount(0);
+  expect((await recovery(page) as Project).assets).toHaveLength(0);
+  await timeline.press('Control+Shift+z');await timeline.press('Control+Shift+z');
+  await expect.poll(()=>recovery(page)).toEqual(imported);
+  await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
+ }
  if(!placeOnTimeline){
   const row=page.getByRole('option',{name:'Library item tone.opus',exact:true});
   const rail=page.getByLabel('Timeline scroll',{exact:true});
@@ -137,6 +196,13 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   expect(dropped.audioClips![0]).toMatchObject({assetId:imported.assets[1].id,offsetSamples:0,gain:1});
   expect(dropped.assets).toEqual(imported.assets);
   expect(dropped.layers).toEqual(imported.layers);
+  await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
+  await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-start-frame','20');
+  const wave=(await page.locator('[data-waveform-samples]').getAttribute('d'))!;
+  const positions=[...wave.matchAll(/M([\d.]+),/g)].map(match=>Number(match[1]));
+  expect(positions.length).toBeGreaterThan(50);
+  expect(Math.min(...positions)).toBeGreaterThanOrEqual(12*24);
+  expect(Math.max(...positions)).toBeLessThan(18*24);
   await timeline.press('Control+z');
   await expect.poll(()=>recovery(page)).toEqual(imported);
   await timeline.press('Control+Shift+z');
