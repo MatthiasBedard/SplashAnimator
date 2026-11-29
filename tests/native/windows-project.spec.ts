@@ -1028,10 +1028,15 @@ test('Windows audio import retains keyboard focus and reopens placed clips with 
     await page.getByLabel('Mute clip 1',{exact:true}).check();
     await page.getByLabel('Clip 1 total plays',{exact:true}).fill('3');
     await page.getByLabel('Clip 1 stereo balance',{exact:true}).fill('-50');
+    await page.getByRole('button',{name:'Add clip 1 envelope point',exact:true}).click();
+    await page.getByLabel('Clip 1 envelope point 1 volume (%)',{exact:true}).fill('25');
+    await page.getByRole('button',{name:'Add clip 1 envelope point',exact:true}).click();
+    await page.getByLabel('Clip 1 envelope point 2 sample',{exact:true}).fill('2400');
     expect(await projectSnapshot(page)).toEqual(placed);
     await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
     const trimmed=await projectSnapshot(page);
-    expect(trimmed.schemaVersion).toBe(66);
+    expect(trimmed.schemaVersion).toBe(67);
+    expect(trimmed.audioClips![0].volumeEnvelope).toEqual([{sample:0,gain:.25},{sample:2400,gain:1}]);
     expect(trimmed.audioClips![0].balance).toBe(-.5);
     expect(trimmed.audioClips![0].repeatCount).toBe(3);
     expect(trimmed.audioClips![0]).toMatchObject({layerId:placed.layers[0].id,offsetSamples:2400,endSamples:7200,fadeOutSamples:2400,muted:true});
@@ -1057,6 +1062,8 @@ test('Windows audio import retains keyboard focus and reopens placed clips with 
     await expect(page.getByLabel('Mute clip 1',{exact:true})).toBeChecked();
     await expect(page.getByLabel('Clip 1 total plays',{exact:true})).toHaveValue('3');
     await expect(page.getByLabel('Clip 1 stereo balance',{exact:true})).toHaveValue('-50');
+    await expect(page.getByLabel('Clip 1 envelope point 1 volume (%)',{exact:true})).toHaveValue('25');
+    await expect(page.getByLabel('Clip 1 envelope point 2 sample',{exact:true})).toHaveValue('2400');
     await expect(page.getByRole('combobox',{name:'Clip 1 timeline layer',exact:true})).toHaveValue(placed.layers[0].id);
     await expect(page.getByRole('combobox',{name:'Clip 2 timeline layer',exact:true})).toHaveValue('');
     // Closing a detached-owner draft must not change the reopened document.

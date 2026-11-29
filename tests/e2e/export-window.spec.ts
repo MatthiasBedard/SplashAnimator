@@ -287,7 +287,7 @@ test(`HTML export embeds the selected ${channels === 1 ? 'mono' : 'stereo'} soun
   const token = process.env.SPLASH_TEST_LICENSE;
   test.skip(!token, 'Run with the isolated licensing test fixture.');
   const project = newProject();
-  project.schemaVersion = channels === 2 ? 66 : 62;
+  project.schemaVersion = channels === 2 ? 67 : 62;
   project.width = 64;
   project.height = 48;
   project.duration = 12;
@@ -305,7 +305,7 @@ test(`HTML export embeds the selected ${channels === 1 ? 'mono' : 'stereo'} soun
   if (channels === 2) for (const clip of project.audioClips) clip.layerId = project.layers[0].id;
   if (channels === 2) project.audioClips.push({...project.audioClips[0],id:'muted',gain:16,muted:true});
   if (channels === 2) project.audioClips[0].repeatCount=2;
-  if (channels === 2) {project.audioClips[0].balance=-.5;project.audioClips[1].balance=.5;}
+  if (channels === 2) {project.audioClips[0].volumeEnvelope=[{sample:0,gain:.25},{sample:7200,gain:1}];project.audioClips[0].balance=-.5;project.audioClips[1].balance=.5;}
   const wav = Buffer.from(encodePcm16Wav(Array.from({ length: channels }, (_, channel) =>
     Float32Array.from({ length: frames }, (_, i) =>
       (channel ? 0.35 : 0.45) * Math.sin(2 * Math.PI * (channel ? 733 : 440) * i / rate))), rate));
@@ -390,7 +390,7 @@ test(`HTML export embeds the selected ${channels === 1 ? 'mono' : 'stereo'} soun
           if(elapsed<0||elapsed>=span*(clip.repeatCount??1))continue;
           const age=elapsed%span,index=age+clip.offsetSamples;
           const balance=clip.balance??0,level=channel===0?(balance>0?1-balance:1):(balance<0?1+balance:1);
-          expected+=source[index]*clip.gain*level*Math.min(1,age/(clip.fadeInSamples!-1))*Math.min(1,(end-index-1)/(clip.fadeOutSamples!-1));
+          expected+=source[index]*(clip.volumeEnvelope?Math.min(1,.25+.75*age/7200):1)*clip.gain*level*Math.min(1,age/(clip.fadeInSamples!-1))*Math.min(1,(end-index-1)/(clip.fadeOutSamples!-1));
         }
         maxError=Math.max(maxError,Math.abs(samples[i]-expected));
         squaredError+=(samples[i]-expected)**2;energy+=expected**2;

@@ -61,8 +61,10 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
     }
     const sources:TimelinePcmClip[]=clips.map(clip=>{
       const metadata=assets.get(clip.assetId)!.audio!,map=(sample:number)=>Math.round(sample*sampleRate/metadata.sampleRate),offsetSamples=map(clip.offsetSamples),end=clip.endSamples??metadata.frames;
+      const volumeEnvelope=clip.volumeEnvelope?.map(point=>({sample:map(clip.offsetSamples+point.sample)-offsetSamples,gain:point.gain}));
+      if(volumeEnvelope?.some((point,i)=>point.sample>=map(end)-offsetSamples||(i>0&&point.sample<=volumeEnvelope[i-1].sample)))throw Error('Volume envelope points are too close for the output sample rate. Space them farther apart or choose a higher sample rate.');
       // Map only versioned document fields; extra metadata must not enable PCM-only features.
-      return {startFrame:clip.startFrame,gain:clip.muted?0:clip.gain,offsetSamples,endSamples:map(end),repeatCount:clip.repeatCount,balance:clip.balance,
+      return {startFrame:clip.startFrame,gain:clip.muted?0:clip.gain,offsetSamples,endSamples:map(end),repeatCount:clip.repeatCount,balance:clip.balance,volumeEnvelope,
         fadeInSamples:clip.fadeInSamples===undefined?undefined:map(clip.offsetSamples+clip.fadeInSamples)-offsetSamples,
         fadeOutSamples:clip.fadeOutSamples===undefined?undefined:map(end)-map(end-clip.fadeOutSamples),
         channels:decoded.get(clip.assetId)!.channels,sampleRate};

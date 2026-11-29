@@ -81,3 +81,7 @@ describe('timeline waveform envelopes',()=>{
     await expect(audioWaveformPath([new Float32Array(80)],8000,100,0,2,9000,signal())).rejects.toThrow('range');
   });
 });
+it('draws repeated volume envelopes at their actual sample positions',async()=>{
+ const channels=mixTimelinePcm([{startFrame:0,sampleRate:8000,channels:[new Float32Array(80).fill(1)],repeatCount:2,volumeEnvelope:[{sample:0,gain:0},{sample:40,gain:1}]}],{startFrame:0,endFrame:2,fps:100,sampleRate:8000,channelCount:1}).channels;
+ expect(await audioWaveformPath(channels,8000,100,0,2,4,signal())).toBe('M0.5,3.50V23.00M1.5,3.00V23.00M2.5,3.50V23.00M3.5,3.00V23.00');
+});

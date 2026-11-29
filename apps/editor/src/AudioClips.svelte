@@ -70,6 +70,18 @@
    if(layerId)clip.layerId=layerId;else delete clip.layerId;
    status='Unapplied changes.';
  }
+ function addEnvelopePoint(clip:AudioClip){
+   const audio=assets.find(asset=>asset.id===clip.assetId)?.audio;
+   const span=(clip.endSamples??audio?.frames??0)-clip.offsetSamples,points=clip.volumeEnvelope??[];
+   if(!Number.isSafeInteger(span)||span<1||points.length>=8)return;
+   const sample=points.length?points[points.length-1].sample+1:0;
+   if(!Number.isSafeInteger(sample)||sample<0||sample>=span){error='Make room after the last envelope point within the trimmed source before adding a point.';return;}
+   clip.volumeEnvelope=[...points,{sample,gain:1}];error='';status='Unapplied changes.';
+ }
+ function removeEnvelopePoint(clip:AudioClip,index:number){
+   clip.volumeEnvelope?.splice(index,1);if(!clip.volumeEnvelope?.length)delete clip.volumeEnvelope;
+   status='Unapplied changes.';
+ }
  function sourceInPoint(clip:AudioClip,seconds:number){
    const audio=assets.find(asset=>asset.id===clip.assetId)?.audio;
    if(!audio)return;
@@ -103,6 +115,7 @@
 <p>Mute silences a clip in timeline previews, waveforms and project-audio exports while keeping its volume, timing and original file. Uncheck Mute to restore its sound. Library audition still plays the original asset.</p>
 <p>Total plays repeats the trimmed source from 1 to 10000 times; 1 plays it once. Fades restart on each play. Repeats join at sample boundaries and stop at the document end. This saved setting affects previews and project-audio exports; it is separate from looping a preview range.</p>
 <p>Stereo balance: -100 keeps the left channel, 0 keeps both unchanged, and 100 keeps the right. Intermediate values lower the opposite channel linearly. Mono sources are duplicated first. Automatic output uses stereo for nonzero balance; choosing mono averages the balanced channels and may lower the level.</p>
+<p>Volume envelopes use up to eight points, measured in source samples after the in point. Volume moves linearly between points and holds the first/last level outside them. Points must be in increasing order inside the trimmed source. Their 0–100% levels multiply clip volume and fades and restart each repeat. Remove all points to restore a constant level. Trimming keeps your points and may require adjusting them before Apply.</p>
 <p>Choose a timeline layer to keep a clip with that layer during frame edits, copying, and layer deletion. Scene audio stays at its own frame. Layer visibility does not mute audio. Reversing or retiming frames moves clip starts without reversing or stretching the sound. Locked layers keep their clips read-only.</p>
 <p>Set linear fades in seconds or source samples after the in point. Seconds round to the nearest source sample. Zero disables a fade; one sample silences the endpoint. Overlapping fades multiply. Each fade must fit the remaining source. Changing assets or offsets keeps your draft fade values and may require adjusting them before Apply.</p>
 {#if !assets.length}<p>No audio assets are available. Import a WAV asset in a supported local project first.</p>{/if}
@@ -135,6 +148,12 @@
  <label>Clip {i+1} balance slider <input type="range" min="-100" max="100" step="1" value={(clip.balance??0)*100} aria-valuetext={`${Math.abs((clip.balance??0)*100)} percent ${(clip.balance??0)<0?'left':(clip.balance??0)>0?'right':'center'}`} oninput={event=>{const value=event.currentTarget.valueAsNumber;if(value===0)delete clip.balance;else clip.balance=value/100;status='Unapplied changes.';}}/></label>
  <label>Clip {i+1} volume (%) <input type="number" min="0" max="1600" step="1" aria-invalid={invalidVolumes[clip.id]||undefined} value={invalidVolumes[clip.id]?volumeDrafts[clip.id]:Math.abs(clip.gain)*100} oninput={e=>volume(clip,e.currentTarget.valueAsNumber)}/></label>
  <label>Clip {i+1} volume slider <input type="range" min="0" max="1600" step="1" value={Math.abs(clip.gain)*100} aria-valuetext={`${Math.round(Math.abs(clip.gain)*100)} percent`} oninput={e=>volume(clip,e.currentTarget.valueAsNumber)}/></label>
+ <button disabled={(clip.volumeEnvelope?.length??0)>=8||!audio||(clip.endSamples??audio.frames)<=clip.offsetSamples} onclick={()=>addEnvelopePoint(clip)}>Add clip {i+1} envelope point</button>
+ {#each clip.volumeEnvelope??[] as point,j}
+ <label>Clip {i+1} envelope point {j+1} sample <input type="number" min="0" step="1" value={point.sample} oninput={event=>{point.sample=event.currentTarget.valueAsNumber;status='Unapplied changes.';}}/></label>
+ <label>Clip {i+1} envelope point {j+1} volume (%) <input type="number" min="0" max="100" step="any" value={point.gain*100} oninput={event=>{point.gain=event.currentTarget.valueAsNumber/100;status='Unapplied changes.';}}/></label>
+ <button onclick={()=>removeEnvelopePoint(clip,j)}>Remove clip {i+1} envelope point {j+1}</button>
+ {/each}
  <label>Clip {i+1} fade in samples <input type="number" min="0" step="1" value={clip.fadeInSamples??0} oninput={e=>clip.fadeInSamples=e.currentTarget.valueAsNumber}/></label>
  <label>Clip {i+1} fade out samples <input type="number" min="0" step="1" value={clip.fadeOutSamples??0} oninput={e=>clip.fadeOutSamples=e.currentTarget.valueAsNumber}/></label>
  {#if audio}

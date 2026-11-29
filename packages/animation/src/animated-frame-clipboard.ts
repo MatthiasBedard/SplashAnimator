@@ -1,4 +1,4 @@
-import { id, setAudioClips, validateProject, type AudioClip, type Layer, type Project } from '@splash/document';
+import { clone, id, setAudioClips, validateProject, type AudioClip, type Layer, type Project } from '@splash/document';
 import { validateLiveGraphicData } from '../../document/src/live-motion';
 import { checkMotionReconstruction, requireOwnedMotionInterior } from './motion-ownership';
 import { selectionTrajectoryStamp } from './selection-trajectory';
@@ -39,7 +39,7 @@ export function captureAnimatedFrameClipboard(source: Project, ids: string[], st
     }
   }
   const audioClips = (next.audioClips ?? []).filter(clip => clip.layerId !== undefined && ids.includes(clip.layerId) &&
-    clip.startFrame >= start && clip.startFrame <= end).map(clip => ({ ...clip }));
+    clip.startFrame >= start && clip.startFrame <= end).map(clip => clone(clip));
   if (!layers.some(layer => layer.keys.length) && !audioClips.length) throw Error('Select authored keys or audio cues to copy or cut.');
   if (cut && audioClips.length) {
     const removed = new Set(audioClips.map(clip => clip.id));

@@ -173,3 +173,19 @@ it('rejects malformed pasted audio atomically and upgrades a clipboard pasted af
   delete p.audioClips;p.schemaVersion=62;
   pasteLayerFrames(p,10,clipboard);expect(p.schemaVersion).toBe(63);expect(validateProject(p)).toEqual(p);
 });
+
+it('copies nested envelopes independently and preserves them when pasting to older schemas',()=>{
+ const p=fixture();setAudioClips(p,p.audioClips!.map(c=>({...c,volumeEnvelope:[{sample:0,gain:.5},{sample:30,gain:0}]})));
+ const copied=copyLayerFrames(p,[p.layers[0].id],4,8);copied.audioClips![0].volumeEnvelope![0].gain=.25;
+ expect(p.audioClips![1].volumeEnvelope![0].gain).toBe(.5);
+ delete p.audioClips;p.schemaVersion=62;pasteLayerFrames(p,10,copied);expect(p.schemaVersion).toBe(67);
+ copied.audioClips![0].volumeEnvelope![0].gain=1;expect(p.audioClips![0].volumeEnvelope![0].gain).toBe(.25);expect(validateProject(p)).toEqual(p);
+});
+
+it('keeps animated clipboard envelopes independent of the returned editable project',()=>{
+ const p=fixture();setAudioClips(p,p.audioClips!.map(c=>({...c,volumeEnvelope:[{sample:0,gain:.5}]})));
+ const {clipboard,project}=captureAnimatedFrameClipboard(p,[p.layers[0].id],4,8,false);
+ project.audioClips![1].volumeEnvelope![0].gain=0;
+ const result=prepareAnimatedFramePaste(p,15,[p.layers[1].id],clipboard);
+ expect(result.audioClips!.slice(-2).map(c=>c.volumeEnvelope)).toEqual([[{sample:0,gain:.5}],[{sample:0,gain:.5}]]);
+});

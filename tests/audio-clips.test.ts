@@ -73,3 +73,15 @@ it('persists detached fade references through history and migrates only versione
  for(const fade of [NaN,Infinity,-1,0.5,null,7989]){const snapshot=clone(p);expect(()=>setAudioClips(p,[{...clip(),fadeInSamples:fade as number}])).toThrow(/fade/);expect(p).toEqual(snapshot);}
  const invalid={...p,audioClips:[{...clip(),fadeOutSamples:NaN}]};expect(()=>validateProject(invalid)).toThrow(/fade/);expect(Number.isNaN(invalid.audioClips[0].fadeOutSamples)).toBe(true);
 });
+
+it('owns versioned envelope points and rejects invalid edits atomically',()=>{
+ const p=project(),draft={...clip(),volumeEnvelope:[{sample:0,gain:.5},{sample:20,gain:0}]};
+ setAudioClips(p,[draft]);expect(p.schemaVersion).toBe(67);draft.volumeEnvelope[0].gain=1;
+ expect(p.audioClips![0].volumeEnvelope![0].gain).toBe(.5);
+ expect(()=>validateProject({...p,schemaVersion:66})).toThrow(/schema 67/);
+ const before=clone(p);
+ for(const volumeEnvelope of [null,[],Array(9).fill({sample:0,gain:1}),[null],[{sample:0,gain:NaN}],[{sample:0,gain:1.01}],[{sample:7988,gain:1}],[{sample:0,gain:1},{sample:0,gain:0}],[{sample:.5,gain:1}]]){
+  expect(()=>setAudioClips(p,[{...clip(),volumeEnvelope:volumeEnvelope as AudioClip['volumeEnvelope']}])).toThrow(/envelope/);expect(p).toEqual(before);
+ }
+ setAudioClips(p,[clip()]);expect(p.schemaVersion).toBe(67);
+});

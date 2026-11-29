@@ -932,7 +932,7 @@ export function copyLayerFrames(
   return {
     projectId: project.id,
     ...(project.audioClips?.some(clip=>clip.layerId!==undefined&&selected.includes(clip.layerId)&&clip.startFrame>=start&&clip.startFrame<=end)?{
-      audioClips:project.audioClips.filter(clip=>clip.layerId!==undefined&&selected.includes(clip.layerId)&&clip.startFrame>=start&&clip.startFrame<=end).map(clip=>({...clip,startFrame:clip.startFrame-start})),
+      audioClips:project.audioClips.filter(clip=>clip.layerId!==undefined&&selected.includes(clip.layerId)&&clip.startFrame>=start&&clip.startFrame<=end).map(clip=>({...clone(clip),startFrame:clip.startFrame-start})),
     }:{}),
     tracks: selected.map((id) => {
       const layer = project.layers.find((l) => l.id === id);
@@ -1130,7 +1130,7 @@ export function pasteLayerFrames(project: Project, at: number, clipboard: LayerF
     });
     const shifted=planAudioFrameAnchors(project.audioClips??[],owners,project.duration,candidate.duration,{kind:'insert',at,count});
     publishAudioClips(candidate,[...shifted,...incoming]);
-    if(incoming.length)candidate.schemaVersion=incoming.some(clip=>clip.balance!==undefined)||candidate.schemaVersion===66?66:incoming.some(clip=>clip.repeatCount!==undefined)||candidate.schemaVersion===65?65:incoming.some(clip=>clip.muted!==undefined)||candidate.schemaVersion===64?64:63;
+    if(incoming.length)candidate.schemaVersion=incoming.some(clip=>clip.volumeEnvelope!==undefined)||candidate.schemaVersion===67?67:incoming.some(clip=>clip.balance!==undefined)||candidate.schemaVersion===66?66:incoming.some(clip=>clip.repeatCount!==undefined)||candidate.schemaVersion===65?65:incoming.some(clip=>clip.muted!==undefined)||candidate.schemaVersion===64?64:63;
   }
   const next = validateProject(candidate);
   for (const track of clipboard.tracks) {

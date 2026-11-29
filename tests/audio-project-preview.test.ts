@@ -10,7 +10,8 @@ const fixture=()=>{const p=newProject();p.fps=100;p.duration=2;p.assets=[{id:'a'
 const blob=()=>new Blob([pcm16WavFixture([Array(160).fill(16384)])]);
 it('does not activate unversioned PCM envelope metadata in saved projects',async()=>{
  const p=fixture();Object.assign(p.audioClips![0],{volumeEnvelope:[{sample:0,gain:0}]});
- expect((await prepareProjectAudio(p,async()=>blob())).channels[0]).toEqual(new Float32Array(160).fill(.5));
+ await expect(prepareProjectAudio(p,async()=>blob())).rejects.toThrow(/schema 67/);
+ p.schemaVersion=67;expect((await prepareProjectAudio(p,async()=>blob())).channels[0]).toEqual(new Float32Array(160));
 });
 it('versions balance, selects stereo automatically and honors explicit mono fold-down',async()=>{
  const p=fixture();Object.assign(p.audioClips![0],{balance:-1});
@@ -112,4 +113,15 @@ it('keeps original metadata checking for explicitly resampled sources',async()=>
 it('maps fade endpoint boundaries without a one-sample remainder overflow',async()=>{
  const p=fixture();p.audioClips![0].offsetSamples=1;p.audioClips![0].fadeInSamples=159;
  const result=await prepareProjectAudio(p,async()=>blob(),{sampleRate:11025});expect(result.channels[0].length).toBe(221);expect(result.channels[0][0]).toBe(0);expect(result.channels[0][219]).toBe(0.5);expect(result.channels[0][220]).toBe(0);
+});
+
+it('maps envelope points relative to rounded trim and rejects collapsed output times',async()=>{
+ const p=fixture();p.schemaVersion=67;Object.assign(p.audioClips![0],{offsetSamples:1,endSamples:81,repeatCount:2,volumeEnvelope:[{sample:0,gain:0},{sample:40,gain:1}]});
+ const result=await prepareProjectAudio(p,async()=>blob(),{sampleRate:16000});
+ expect(result.channels[0][0]).toBe(0);expect(result.channels[0][40]).toBe(.25);expect(result.channels[0][80]).toBe(.5);expect(result.channels[0][160]).toBe(0);
+ const selected=await prepareProjectAudio(p,async()=>blob(),{sampleRate:16000,startFrame:1,endFrame:2});
+ expect(selected.channels[0]).toEqual(result.channels[0].slice(160));
+ p.assets[0].audio!.sampleRate=16000;p.audioClips![0].volumeEnvelope=[{sample:0,gain:0},{sample:1,gain:1}];
+ const bytes=pcm16WavFixture([Array(160).fill(16384)],16000);
+ await expect(prepareProjectAudio(p,async()=>new Blob([bytes]),{sampleRate:8000})).rejects.toThrow(/too close/);
 });
