@@ -6,6 +6,7 @@
   import {DEFAULT_FRAME_WIDTH} from './timeline-zoom';
   let {project,folder,width,frame,frameStart,cellWidth,edit}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void}=$props();
   let path=$state(''),waveState=$state('loading'),message=$state('Preparing waveform…'),retry=$state(0);
+  const descriptionId=`audio-clips-${crypto.randomUUID()}`;
   const pixels=$derived(Math.max(1,Math.min(8192,Math.ceil(width))));
   const last=$derived(Math.min(project.duration,frameStart+Math.ceil(pixels/cellWidth)));
   // Playhead movement and artwork edits must not restart audio reads.
@@ -22,11 +23,14 @@
       if(end<=0||left>=width||end<=left)return [];
       const startSample=Math.round(clip.startFrame*48000/project.fps);
       const endSample=startSample+Math.round(audio.frames*48000/audio.sampleRate)-Math.round(clip.offsetSamples*48000/audio.sampleRate);
-      return [{path:`M${Math.max(0,left)},2H${Math.min(width,end)}V44H${Math.max(0,left)}Z`,startSample,endSample}];
+      return [{name:audio.name,path:`M${Math.max(0,left)},2H${Math.min(width,end)}V44H${Math.max(0,left)}Z`,startSample,endSample}];
     });
   });
   const boundaries=$derived(spans.map(span=>span.path).join(''));
   const currentSpans=$derived(spans.filter(span=>span.endSample>span.startSample&&span.startSample<Math.round((frame+1)*48000/project.fps)&&span.endSample>Math.round(frame*48000/project.fps)));
+  const currentDescription=$derived(currentSpans.length
+    ?`At this frame: ${currentSpans.slice(0,8).map(span=>span.name).join(', ')}${currentSpans.length>8?` and ${currentSpans.length-8} more clips`:''}. Silent clips are included.`
+    :'No visible audio clips overlap this frame.');
   $effect(()=>{
     void source;void retry;
     const snapshot=untrack(()=>clone(project)),owner=folder,first=frameStart,end=last,count=pixels,cell=cellWidth;
@@ -55,7 +59,8 @@
   });
 </script>
 <div class="audio-lane" data-waveform-state={waveState} data-start-frame={frameStart} title={message}>
-  <div class="audio-label"><button aria-label="Edit timeline audio clips" title="Edit audio placement, volume, source in points and fades" onclick={edit}>Scene audio</button><span aria-label="Visible audio clips at current frame">{currentSpans.length} clips</span><button aria-label="Refresh audio waveform" onclick={()=>retry++}>↻</button></div>
+  <div class="audio-label"><button aria-label="Edit timeline audio clips" title="Edit audio placement, volume, source in points and fades" onclick={edit}>Scene audio</button><span aria-label="Visible audio clips at current frame" aria-describedby={descriptionId} title={currentDescription}>{currentSpans.length} clips</span><button aria-label="Refresh audio waveform" onclick={()=>retry++}>↻</button></div>
+  <span id={descriptionId} class="audio-description">{currentDescription}</span>
   <div class="waveform">
     <svg aria-label="Scene audio waveform" role="img" {width} height="46" viewBox={`0 0 ${Math.max(1,width)} 46`}>
       <title>{message}</title>
@@ -70,6 +75,7 @@
   <span class="corner"></span>
 </div>
 <style>
+  .audio-description{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   .audio-lane{height:48px;box-sizing:border-box;display:flex;border-top:1px solid var(--border,#494c56);border-bottom:1px solid var(--border,#494c56);color:var(--accent-text,#8ac7ff)}
   .audio-label{width:var(--timeline-layer-width,210px);box-sizing:border-box;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;padding:0 6px;border-right:1px solid var(--border,#494c56);font-size:11px}
   .waveform{flex:1;min-width:0;overflow:hidden}svg{display:block;max-width:100%;overflow:hidden}path{fill:none;stroke:currentColor;stroke-width:1}.bounds{opacity:.35}.baseline{opacity:.2}.playhead{stroke:#ff7d87}.corner{flex:0 0 17px}text{fill:currentColor;font-size:11px}

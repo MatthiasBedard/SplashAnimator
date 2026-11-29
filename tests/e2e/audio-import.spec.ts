@@ -127,9 +127,12 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   const lane=page.locator('[data-waveform-state]');
   await expect(lane).toHaveAttribute('data-waveform-state','ready');
   await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveText('2 clips');
+  await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveAttribute('title','At this frame: tone.mp3, tone.opus. Silent clips are included.');
+  await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveAccessibleDescription('At this frame: tone.mp3, tone.opus. Silent clips are included.');
   await expect(lane.locator('[data-current-audio-spans]')).not.toHaveAttribute('d','');
   await timeline.press('ArrowLeft');
   await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveText('0 clips');
+  await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveAttribute('title','No visible audio clips overlap this frame.');
   await expect(lane.locator('[data-current-audio-spans]')).toHaveAttribute('d','');
   await timeline.press('ArrowRight');
   await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveText('2 clips');
