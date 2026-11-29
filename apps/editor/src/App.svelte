@@ -20010,6 +20010,25 @@
         <p>Current frame: {frame+1}. Selected range: {rangeStart+1}–{rangeEnd+1}. Range commands use this timeline selection. HTML exports the full timeline. Each format keeps its supported background, playback and size limits.</p>
         {/if}
         <div class="export-options">
+        <p aria-label="Export audio guidance">
+          {#if ['still','png','gif'].includes(exportFormat)}
+            Still images, PNG sequences, sprite sheets and GIF animations cannot contain audio. Choose HTML with audio or WebM with project audio to keep the soundtrack.
+          {:else if exportFormat==='ivf'}
+            IVF contains video only and cannot carry an audio track. Choose WebM with project audio to keep the soundtrack.
+          {:else if exportFormat==='mp4'}
+            This browser MP4 exporter produces silent video. MP4 can carry audio, but this export path does not support it yet. Choose WebM with project audio, or a desktop FFmpeg format with Include project audio enabled.
+          {:else if exportFormat==='webm'}
+            The WebM video commands export silent video. Use the commands labelled with project audio to include the soundtrack, for either the full timeline or selected range.
+          {:else if exportFormat==='html'}
+            {htmlAudioFormat==='none'?'This HTML export has no audio selected. Choose WAV or Opus below to include the project soundtrack.':'This HTML export includes the project soundtrack. Viewers must press Play to start audio.'}
+          {:else if ['windows-app','android-app','ios-app'].includes(exportFormat)}
+            App build kits currently omit project audio. Export HTML with WAV or Opus audio for a soundtrack-enabled web player.
+          {:else if exportFormat==='ffmpeg'}
+            Audio is optional. Enable Include project audio when creating a bundle or capturing the desktop timeline; leaving it unchecked produces silent output. Encoding an existing bundle uses the audio already included in that bundle.
+          {:else}
+            Audio support depends on the export path. Images, GIF and IVF are silent. Browser MP4 and app build kits currently omit audio. For sound, choose HTML with WAV or Opus, WebM with project audio, or enable project audio in FFmpeg output.
+          {/if}
+        </p>
 {#if exportFormat==='all'||exportFormat==='still'}<fieldset><legend>Single frame</legend>
               <label>Frame <input aria-label="Single frame number" type="number" min="1" max={project.duration} disabled={busy} bind:value={stillFrame}/></label>
               <label>File type <select aria-label="Single frame file type" disabled={busy} bind:value={stillFormat}>
