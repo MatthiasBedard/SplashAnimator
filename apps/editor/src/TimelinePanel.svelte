@@ -43,6 +43,7 @@
     divider,
     extras,
     audioLane,
+    frameOverlay,
     changeFrameStart,
     changeLayerStart,
     down,
@@ -101,6 +102,7 @@
     divider?: Snippet;
     extras?: Snippet;
     audioLane?: Snippet<[number]>;
+    frameOverlay?: Snippet<[number]>;
     changeFrameStart: (n: number) => void;
     changeLayerStart: (n: number) => void;
     down: (e: PointerEvent) => void;
@@ -231,6 +233,7 @@
         onfocus={() => { canvasFocused = true; }}
         onblur={() => { canvasFocused = false; blur(); }}
       ></canvas>
+      {#if frameOverlay}{@render frameOverlay(width)}{/if}
     </div>
     <TimelineScrollbar
       label="Timeline layer scroll"
@@ -267,6 +270,7 @@
 </section>
 
 <style>
+  .frames { position: relative; }
   .frame-comment {
     color: #70d9ef;
     max-width: 12rem;

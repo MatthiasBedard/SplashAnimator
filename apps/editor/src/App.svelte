@@ -166,6 +166,7 @@
   import AudioClips from './AudioClips.svelte';
   import AudioImport from './AudioImport.svelte';
   import TimelineAudioWaveform from './TimelineAudioWaveform.svelte';
+  import TimelineLayerAudio from './TimelineLayerAudio.svelte';
   import { audioImportFormat } from '../../../packages/audio/src/import-formats';
   import {startTimelineAudioLoop} from '../../../packages/audio/src/playback';
   let libraryAudioFile=$state.raw<File|undefined>();
@@ -17051,6 +17052,9 @@
         rootOver={e=>{if(hierarchyDrag)e.preventDefault();}} rootDrop={e=>dropHierarchy(e)}>
         {#snippet audioLane(width)}
           {#if timelineAudioLaneHeight}<TimelineAudioWaveform {project} folder={projectFolder} {width} {frame} {frameStart} {cellWidth} edit={openAudioClips} seek={next=>{if(canResizeWorkspace('timeline')&&!modal)transportTimeline(next);}}/>{/if}
+        {/snippet}
+        {#snippet frameOverlay(width)}
+          {#if !scopedSymbol&&project.audioClips?.some(clip=>clip.layerId!==undefined)}<TimelineLayerAudio {project} folder={projectFolder} {width} height={timelineArtworkHeight} {frame} {frameStart} {cellWidth} layerIds={visibleLayers.map(layer=>layer.folderRowId?null:layer.id)}/>{/if}
         {/snippet}
         {#snippet divider()}
         {@render scriptTimelineDivider()}

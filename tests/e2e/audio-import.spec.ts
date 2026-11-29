@@ -493,6 +493,13 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   expect(dropped.audioClips![0]).toMatchObject({assetId:imported.assets[1].id,offsetSamples:0,gain:1});
   expect(dropped.assets).toEqual(imported.assets);
   expect(dropped.layers).toEqual(imported.layers);
+  const layerWaves=page.getByRole('img',{name:'Timeline layer audio waveforms',exact:true});
+  await expect(layerWaves).toHaveAttribute('data-layer-audio-state','ready');
+  const ownedWave=layerWaves.locator(`[data-layer-audio="${imported.layers[0].id}"]`);
+  await expect(ownedWave).toHaveAttribute('transform','translate(0,81)');
+  await expect(ownedWave.locator('[data-layer-audio-samples]')).not.toHaveAttribute('d','');
+  expect((await layerWaves.boundingBox())!.x).toBeCloseTo((await timeline.boundingBox())!.x,0);
+  const layerPath=await ownedWave.locator('[data-layer-audio-samples]').getAttribute('d');
   await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
   await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-start-frame','20');
   const wave=(await page.locator('[data-waveform-samples]').getAttribute('d'))!;
@@ -505,9 +512,13 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect(waveformPosition).toHaveAttribute('aria-valuenow','32');
   await waveformPosition.press('ArrowRight');
   await expect(waveformPosition).toHaveAttribute('aria-valuenow','33');
+  await expect(ownedWave.locator('[data-layer-audio-active]')).not.toHaveAttribute('d','');
+  await expect(ownedWave.locator('[data-layer-audio-samples]')).toHaveAttribute('d',layerPath!);
+  await timeline.locator('..').screenshot({path:test.info().outputPath('layer-audio-waveform.png')});
   expect(await recovery(page)).toEqual(dropped);
   await timeline.press('Control+z');
   await expect.poll(()=>recovery(page)).toEqual(imported);
+  await expect(layerWaves).toHaveCount(0);
   await timeline.press('Control+Shift+z');
   await expect.poll(()=>recovery(page)).toEqual(dropped);
   await timeline.evaluate(element=>{
@@ -519,6 +530,9 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await row.dragTo(timeline,{targetPosition:{x:12*24+12,y:25+28+10}});
   await expect.poll(async()=>(await recovery(page) as Project).audioClips?.length).toBe(2);
   expect((await recovery(page) as Project).audioClips!.at(-1)).toMatchObject({layerId:'audio-target',startFrame:32,assetId:imported.assets[1].id});
+  await expect(layerWaves).toHaveAttribute('data-layer-audio-state','ready');
+  await expect(layerWaves.locator('[data-layer-audio="audio-target"]')).toHaveAttribute('transform','translate(0,53)');
+  await expect(layerWaves.locator('[data-layer-audio="audio-target"] [data-layer-audio-samples]')).not.toHaveAttribute('d','');
   await timeline.press('Control+z');await expect.poll(()=>recovery(page)).toEqual(dropped);
   await row.dragTo(timeline,{targetPosition:{x:12*24+12,y:25+10}});
   expect(await recovery(page)).toEqual(dropped);
