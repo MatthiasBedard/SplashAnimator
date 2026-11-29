@@ -59,11 +59,11 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
       }else decoded.set(asset.id,result);
     }
     const sources:TimelinePcmClip[]=clips.map(clip=>{
-      const metadata=assets.get(clip.assetId)!.audio!,map=(sample:number)=>Math.round(sample*sampleRate/metadata.sampleRate),offsetSamples=map(clip.offsetSamples);
+      const metadata=assets.get(clip.assetId)!.audio!,map=(sample:number)=>Math.round(sample*sampleRate/metadata.sampleRate),offsetSamples=map(clip.offsetSamples),end=clip.endSamples??metadata.frames;
       // Map only versioned document fields; extra metadata must not enable PCM-only features.
-      return {startFrame:clip.startFrame,gain:clip.gain,offsetSamples,
+      return {startFrame:clip.startFrame,gain:clip.gain,offsetSamples,endSamples:map(end),
         fadeInSamples:clip.fadeInSamples===undefined?undefined:map(clip.offsetSamples+clip.fadeInSamples)-offsetSamples,
-        fadeOutSamples:clip.fadeOutSamples===undefined?undefined:map(metadata.frames)-map(metadata.frames-clip.fadeOutSamples),
+        fadeOutSamples:clip.fadeOutSamples===undefined?undefined:map(end)-map(end-clip.fadeOutSamples),
         channels:decoded.get(clip.assetId)!.channels,sampleRate};
     });
     const mixed=await wait(mixTimelinePcmAsync(sources,{startFrame,endFrame,fps:snapshot.fps,sampleRate,channelCount,convertChannels},{signal:controller.signal,timeoutMs:remaining()}));

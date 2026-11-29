@@ -40,7 +40,7 @@ export function* projectSceneData(project: Project): Iterable<SceneData> {
 export function validateSceneCatalog(project: Project): void {
   const descriptor = Object.getOwnPropertyDescriptor(project, 'scenes');
   if (!descriptor && !('scenes' in project)) return;
-  if (!descriptor || !descriptor.enumerable || !('value' in descriptor) || project.schemaVersion !== 61)
+  if (!descriptor || !descriptor.enumerable || !('value' in descriptor) || (project.schemaVersion !== 61 && project.schemaVersion !== 62))
     throw Error('Scene catalogs require schema 61.');
   const catalog = plainRecord(descriptor.value, ['activeId', 'entries']);
   if (typeof catalog.activeId !== 'string' || !Array.isArray(catalog.entries) || catalog.entries.length === 0)
@@ -118,5 +118,5 @@ export function changeProjectScenes(project: Project, command: SceneCommand): Pr
     next[incoming] = entry;
   }
 
-  return { ...result, schemaVersion: 61, scenes: { activeId: active, entries: next } };
+  return { ...result, schemaVersion: project.schemaVersion===62?62:61, scenes: { activeId: active, entries: next } };
 }

@@ -12,7 +12,7 @@ export function waveformProjectRange(project:Project,first:number,last:number,sa
   snapshot.audioClips=(snapshot.audioClips??[]).filter(clip=>{
     const audio=assets.get(clip.assetId)!;
     const start=Math.round(clip.startFrame*sampleRate/snapshot.fps);
-    const remaining=Math.round(audio.frames*sampleRate/audio.sampleRate)-Math.round(clip.offsetSamples*sampleRate/audio.sampleRate);
+    const remaining=Math.round((clip.endSamples??audio.frames)*sampleRate/audio.sampleRate)-Math.round(clip.offsetSamples*sampleRate/audio.sampleRate);
     return remaining>0&&start<range.end&&start+remaining>range.start;
   });
   return snapshot;

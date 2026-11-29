@@ -8,10 +8,15 @@ import {resamplePcm} from '../packages/audio/src/resample';
 import {prepareProjectAudio} from '../packages/audio/src/project-preview';
 const fixture=()=>{const p=newProject();p.fps=100;p.duration=2;p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:160}}];p.audioClips=[{id:'c',assetId:'a',startFrame:0,offsetSamples:0,gain:1}];return p;};
 const blob=()=>new Blob([pcm16WavFixture([Array(160).fill(16384)])]);
-it('does not reinterpret unversioned document metadata as a PCM out point',async()=>{
+it('rejects unversioned out points and maps versioned trims through resampling',async()=>{
  const p=fixture();Object.assign(p.audioClips![0],{endSamples:1});
- const result=await prepareProjectAudio(p,async()=>blob());
- expect(result.channels[0]).toEqual(new Float32Array(160).fill(.5));
+ await expect(prepareProjectAudio(p,async()=>blob())).rejects.toThrow(/schema 62/);
+ p.schemaVersion=62;p.audioClips![0].offsetSamples=1;p.audioClips![0].endSamples=81;p.audioClips![0].fadeOutSamples=80;
+ const result=await prepareProjectAudio(p,async()=>blob(),{sampleRate:11025});
+ const length=Math.round(81*11025/8000)-Math.round(11025/8000);
+ expect(result.channels[0][0]).toBe(.5);
+ expect(result.channels[0][length-1]).toBe(0);
+ expect(result.channels[0].slice(length)).toEqual(new Float32Array(result.channels[0].length-length));
 });
 it('loads each reference once and mixes detached original clips in order',async()=>{
  const p=fixture();p.audioClips!.push({...p.audioClips![0],id:'d',gain:0.5});const before=clone(p);

@@ -206,7 +206,7 @@ function durationAfterFrameRemoval(
     for (const clip of clips) {
       const asset = audio.get(clip.assetId);
       if (!asset) return project.duration;
-      const length = Math.ceil((asset.frames - clip.offsetSamples) * project.fps / asset.sampleRate);
+      const length = Math.ceil(((clip.endSamples ?? asset.frames) - clip.offsetSamples) * project.fps / asset.sampleRate);
       duration = Math.max(duration, clip.startFrame + Math.max(1, length));
     }
   }

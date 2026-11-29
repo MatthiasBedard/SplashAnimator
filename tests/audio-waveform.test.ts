@@ -31,6 +31,14 @@ describe('waveform viewport selection',()=>{
     expect(()=>waveformProjectRange(project,0,2,48000)).toThrow();
     expect(()=>waveformProjectRange(fixture(),199,201,48000)).toThrow();
   });
+  it('culls trimmed spans using their rounded out point instead of the original source end',()=>{
+    const project=fixture();project.schemaVersion=62;
+    project.audioClips=[{id:'trim',assetId:'a',startFrame:0,offsetSamples:0,endSamples:80,gain:1}];
+    expect(waveformProjectRange(project,0,1,48000).audioClips).toHaveLength(1);
+    expect(waveformProjectRange(project,1,2,48000).audioClips).toEqual([]);
+    project.audioClips[0].endSamples=81;
+    expect(waveformProjectRange(project,1,2,48000).audioClips).toHaveLength(1);
+  });
 });
 describe('timeline waveform envelopes',()=>{
   it('keeps silence empty and preserves signed peaks from both stereo channels',async()=>{

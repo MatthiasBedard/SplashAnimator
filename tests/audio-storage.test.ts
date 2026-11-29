@@ -3,13 +3,34 @@ import {promises as fs} from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {NodeDirectoryStore,createDirectory} from '../packages/document/src/node-store';
-import {newProject} from '../packages/document/src';
+import {newProject,setAudioClips,validateProject,clone} from '../packages/document/src';
+import {changeProjectScenes} from '../packages/document/src/scenes';
 import {saveProject,loadProject} from '../packages/document/src/storage';
 import {pcm16WavFixture} from './wav-fixture';
 const roots:string[]=[];
 async function fixture(){const root=await fs.mkdtemp(path.join(os.tmpdir(),'splash-audio-'));roots.push(root);const folder=path.join(root,'Audio.spl');await createDirectory(folder);return {folder,store:new NodeDirectoryStore(folder)};}
 afterEach(async()=>{for(const root of roots.splice(0))await fs.rm(root,{recursive:true,force:true});});
 const wav=()=>pcm16WavFixture([[0,16384,-32768]]);
+it('versions trimmed clips atomically and preserves active and inactive trims through physical save/reopen',async()=>{
+ const {store}=await fixture();await store.writeNewAudio('assets/audio/test.wav',wav());
+ let project=newProject();project.assets=[{id:'a',path:'assets/audio/test.wav',audio:{name:'Test',format:'pcm16-wav',sampleRate:8000,channels:1,frames:3}}];
+ const clip={id:'clip',assetId:'a',startFrame:0,offsetSamples:1,endSamples:3,gain:1,fadeOutSamples:2};
+ const before=clone(project);
+ for(const endSamples of [0,4,1.5,NaN,Infinity,null]){
+  expect(()=>setAudioClips(project,[{...clip,endSamples:endSamples as number}])).toThrow();expect(project).toEqual(before);
+ }
+ expect(()=>validateProject({...project,audioClips:[clip]})).toThrow(/schema 62/);
+ setAudioClips(project,[clip]);expect(project.schemaVersion).toBe(62);
+ const first=await saveProject(store,project,null);expect((await loadProject(store)).project).toEqual(project);
+ project=changeProjectScenes(project,{kind:'add',id:'second',data:{layers:newProject().layers,duration:10}});
+ expect(project.schemaVersion).toBe(62);setAudioClips(project,[{...clip,id:'second-clip',offsetSamples:0,endSamples:2}]);
+ const invalid=clone(project);invalid.scenes!.entries[0].data!.audioClips![0].endSamples=4;
+ expect(()=>validateProject(invalid)).toThrow(/out point/);
+ project=validateProject(changeProjectScenes(project,{kind:'open',id:'main'}));
+ expect(project.audioClips).toEqual([clip]);
+ await saveProject(store,project,first);expect((await loadProject(store)).project).toEqual(project);
+ expect(await store.readAudio('assets/audio/test.wav')).toEqual(wav());
+});
 it('persists an owned binary snapshot and loads matching project references',async()=>{
  const {store,folder}=await fixture(),bytes=wav(),before=bytes.slice();const write=store.writeNewAudio('assets/audio/test.wav',bytes);bytes.fill(0);await write;
  expect(await store.readAudio('assets/audio/test.wav')).toEqual(before);

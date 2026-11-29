@@ -66,8 +66,14 @@
  function fadeSeconds(clip:AudioClip,key:'fadeInSamples'|'fadeOutSamples',seconds:number){
    const audio=assets.find(asset=>asset.id===clip.assetId)?.audio;
    if(!audio)return;
-   const remaining=(audio.frames-clip.offsetSamples)/audio.sampleRate;
+   const remaining=((clip.endSamples??audio.frames)-clip.offsetSamples)/audio.sampleRate;
    clip[key]=Number.isFinite(seconds)&&seconds>=0&&seconds<=remaining?Math.round(seconds*audio.sampleRate):NaN;
+   status='Unapplied changes.';
+ }
+ function sourceOutPoint(clip:AudioClip,seconds:number){
+   const audio=assets.find(asset=>asset.id===clip.assetId)?.audio;
+   if(!audio)return;
+   clip.endSamples=Number.isFinite(seconds)&&seconds>=clip.offsetSamples/audio.sampleRate&&seconds<=audio.frames/audio.sampleRate?Math.round(seconds*audio.sampleRate):NaN;
    status='Unapplied changes.';
  }
 </script>
@@ -90,10 +96,13 @@
  <label>Clip {i+1} start frame <input type="number" min="1" max={snapshot.duration} value={clip.startFrame+1} oninput={e=>clip.startFrame=e.currentTarget.valueAsNumber-1}/></label>
  <label>Clip {i+1} offset samples <input type="number" min="0" step="1" bind:value={clip.offsetSamples}/></label>
  {#if audio}
- {@const remaining=(audio.frames-clip.offsetSamples)/audio.sampleRate}
+ {@const remaining=((clip.endSamples??audio.frames)-clip.offsetSamples)/audio.sampleRate}
  {@const available=(snapshot.duration-clip.startFrame)/snapshot.fps}
  <label>Clip {i+1} source in point (seconds) <input type="number" min="0" max={audio.frames/audio.sampleRate} step="any" value={clip.offsetSamples/audio.sampleRate} oninput={e=>sourceInPoint(clip,e.currentTarget.valueAsNumber)}/></label>
- <p>Source: {(audio.frames/audio.sampleRate).toFixed(3)} seconds · {audio.sampleRate} Hz · {audio.channels===1?'Mono':'Stereo'}. Remaining after in point: {(Math.max(0,audio.frames-clip.offsetSamples)/audio.sampleRate).toFixed(3)} seconds. In points round to the nearest source sample and leave the original file unchanged.</p>
+ <label>Clip {i+1} source out point (seconds) <input type="number" min={clip.offsetSamples/audio.sampleRate} max={audio.frames/audio.sampleRate} step="any" value={(clip.endSamples??audio.frames)/audio.sampleRate} oninput={e=>sourceOutPoint(clip,e.currentTarget.valueAsNumber)}/></label>
+ <label>Clip {i+1} out point samples <input type="number" min={clip.offsetSamples} max={audio.frames} step="1" value={clip.endSamples??audio.frames} oninput={e=>{clip.endSamples=e.currentTarget.valueAsNumber;status='Unapplied changes.';}}/></label>
+ <button onclick={()=>{delete clip.endSamples;status='Unapplied changes.';}}>Reset clip {i+1} out point</button>
+ <p>Source: {(audio.frames/audio.sampleRate).toFixed(3)} seconds · {audio.sampleRate} Hz · {audio.channels===1?'Mono':'Stereo'}. Remaining after in point: {Math.max(0,remaining).toFixed(3)} seconds. In/out points round to the nearest source sample and leave the original file unchanged. The out point is exclusive; fades must fit between the in and out points.</p>
  {#if Number.isInteger(clip.startFrame)&&clip.startFrame>=0&&available>0&&Number.isInteger(clip.offsetSamples)&&clip.offsetSamples>=0&&remaining>available}
  <p data-audio-end-warning={clip.id}>Clip {i+1} extends beyond the document. Only {available.toFixed(3)} of its {remaining.toFixed(3)} seconds fits before the end. Timeline playback and full-document exports stop there. Move the clip earlier or increase Frames in Document Settings to include the rest. The original audio file is unchanged.</p>
  {/if}
@@ -104,8 +113,8 @@
  <label>Clip {i+1} fade in samples <input type="number" min="0" step="1" value={clip.fadeInSamples??0} oninput={e=>clip.fadeInSamples=e.currentTarget.valueAsNumber}/></label>
  <label>Clip {i+1} fade out samples <input type="number" min="0" step="1" value={clip.fadeOutSamples??0} oninput={e=>clip.fadeOutSamples=e.currentTarget.valueAsNumber}/></label>
  {#if audio}
- <label>Clip {i+1} fade in (seconds) <input type="number" min="0" max={Math.max(0,audio.frames-clip.offsetSamples)/audio.sampleRate} step="any" value={(clip.fadeInSamples??0)/audio.sampleRate} oninput={e=>fadeSeconds(clip,'fadeInSamples',e.currentTarget.valueAsNumber)}/></label>
- <label>Clip {i+1} fade out (seconds) <input type="number" min="0" max={Math.max(0,audio.frames-clip.offsetSamples)/audio.sampleRate} step="any" value={(clip.fadeOutSamples??0)/audio.sampleRate} oninput={e=>fadeSeconds(clip,'fadeOutSamples',e.currentTarget.valueAsNumber)}/></label>
+ <label>Clip {i+1} fade in (seconds) <input type="number" min="0" max={Math.max(0,(clip.endSamples??audio.frames)-clip.offsetSamples)/audio.sampleRate} step="any" value={(clip.fadeInSamples??0)/audio.sampleRate} oninput={e=>fadeSeconds(clip,'fadeInSamples',e.currentTarget.valueAsNumber)}/></label>
+ <label>Clip {i+1} fade out (seconds) <input type="number" min="0" max={Math.max(0,(clip.endSamples??audio.frames)-clip.offsetSamples)/audio.sampleRate} step="any" value={(clip.fadeOutSamples??0)/audio.sampleRate} oninput={e=>fadeSeconds(clip,'fadeOutSamples',e.currentTarget.valueAsNumber)}/></label>
  {/if}
  <button onclick={()=>remove(clip.id)}>Remove clip {i+1}</button>
  <button disabled={clips.length>=10000} onclick={()=>duplicate(clip)}>Duplicate clip {i+1}</button>

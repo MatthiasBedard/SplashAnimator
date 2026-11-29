@@ -296,6 +296,17 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect(lane).toHaveAttribute('data-waveform-state','ready');
   await expect(lane.locator('[data-waveform-samples]')).toHaveAttribute('d',originalWave!);
   await editClips();
+  await page.getByLabel('Clip 1 source out point (seconds)',{exact:true}).fill('0.1');
+  await expect(page.getByLabel('Clip 1 out point samples',{exact:true})).toHaveValue('4800');
+  await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
+  await expect.poll(async()=>(await recovery(page) as Project).schemaVersion).toBe(62);
+  await expect.poll(async()=>(await recovery(page) as Project).audioClips![0].endSamples).toBe(4800);
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await expect(lane).toHaveAttribute('data-waveform-state','ready');
+  await expect(lane.locator('[data-waveform-samples]')).not.toHaveAttribute('d',originalWave!);
+  await timeline.press('Control+z');
+  await expect.poll(()=>recovery(page)).toEqual(imported);
+  await editClips();
   await page.getByLabel('Clip 1 volume (%)',{exact:true}).fill('50');
   await page.getByLabel('Clip 1 source in point (seconds)',{exact:true}).fill('0.1');
   await page.getByLabel('Clip 1 fade in (seconds)',{exact:true}).fill('0.05');
@@ -568,6 +579,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByLabel('Clip 1 volume (%)',{exact:true}).fill('50');
   await page.getByLabel('Clip 1 fade in (seconds)',{exact:true}).fill('0.05');
   await page.getByLabel('Clip 1 fade out (seconds)',{exact:true}).fill('0.1');
+  await page.getByLabel('Clip 1 source out point (seconds)',{exact:true}).fill('0.2');
   await page.getByLabel('Clip 2 volume (%)',{exact:true}).fill('1600');
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
@@ -590,7 +602,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
    let error=0,clipped=0;
    // Reference the independently decoded sources and authored envelope, not the mixer.
    for(let c=0;c<2;c++)for(let i=0;i<final.length;i++){
-    const left=i<6720?mono.getChannelData(0)[i+4800]*.5*Math.min(1,i/2399)*Math.min(1,(6719-i)/4799):0;
+    const left=i<4800?mono.getChannelData(0)[i+4800]*.5*Math.min(1,i/2399)*Math.min(1,(4799-i)/4799):0;
     const right=i<11520?stereo.getChannelData(c)[i]*16:0;
     const sum=left+right,expected=Math.max(-1,Math.min(1,sum));
     if(Math.abs(sum)>1)clipped++;

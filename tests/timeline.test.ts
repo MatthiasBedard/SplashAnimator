@@ -132,7 +132,8 @@ it('trims only as far as unaffected keys, absolute cues and audio allow', () => 
   expect(project.frameScripts).toEqual(before.frameScripts);
   expect(project.frameComments).toEqual(before.frameComments);
   expect(project.audioClips).toEqual(before.audioClips);
-  delete project.audioClips;
+  project.schemaVersion=62;
+  project.audioClips![0].endSamples=4000;
   editLayerFrameRanges(project, [layer.id], 4, 11, 'remove');
   expect(project.duration).toBe(10);
   validateProject(project);
