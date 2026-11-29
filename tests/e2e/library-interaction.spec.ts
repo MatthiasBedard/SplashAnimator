@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { newProject, type Project } from '../../packages/document/src';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
 
-async function setup(page: Page, used = false) {
+async function setup(page: Page, used = false, duration = 48) {
   const p = newProject(),
     art = {
       id: 'art',
@@ -17,6 +17,7 @@ async function setup(page: Page, used = false) {
       strokeWidth: 0,
       points: [],
     };
+  p.duration = duration;
   p.symbols = [
     { id: 'a', name: 'Aardvark', width: 40, height: 40, shapes: [art] },
     { id: 'z', name: 'Zebra', width: 40, height: 40, shapes: [{ ...art, id: 'z-art' }] },
@@ -280,6 +281,26 @@ test('dragging a selected item to a folder moves the complete selected set and n
   expect(out.assets).toEqual(f.p.assets);
   expect(out.symbols).toEqual(f.p.symbols);
 });
+test('timeline audio drops reject mixed selections and frames outside the document', async ({page}) => {
+  const f=await setup(page,false,12),timeline=page.getByLabel('Timeline frames',{exact:true});
+  await f.row('Apple').click();
+  await f.row('Click').click({modifiers:['Control']});
+  await f.row('Click').dragTo(timeline,{targetPosition:{x:3*18+9,y:10}});
+  expect(await f.read()).toEqual(f.p);
+  await f.row('Click').click();
+  await f.row('Click').dragTo(timeline,{targetPosition:{x:13*18+9,y:10}});
+  expect(await f.read()).toEqual(f.p);
+  await f.row('Click').dragTo(timeline,{targetPosition:{x:3*18+9,y:10}});
+  await expect.poll(async()=>(await f.read()).audioClips?.[0]?.startFrame).toBe(3);
+  const after=await f.read();
+  expect(after.audioClips).toHaveLength(1);
+  expect(after.audioClips![0]).toMatchObject({assetId:'sound',offsetSamples:0,gain:1});
+  expect(after.layers).toEqual(f.p.layers);
+  expect(after.assets).toEqual(f.p.assets);
+  await timeline.press('Control+z');
+  await expect.poll(f.read).toEqual(f.p);
+});
+
 test('bulk Duplicate selects new symbols and keeps one history edit and independent IDs/links', async ({
   page,
 }) => {

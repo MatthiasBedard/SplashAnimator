@@ -51,6 +51,8 @@
     blur,
     keys,
     context,
+    frameOver,
+    frameDrop,
     layerContext,
     listOver,
     listLeave,
@@ -106,6 +108,8 @@
     blur: () => void;
     keys: (e: KeyboardEvent) => void;
     context: (e: MouseEvent) => void;
+    frameOver?: (e: DragEvent) => void;
+    frameDrop?: (e: DragEvent) => void;
     layerContext?: (e: MouseEvent) => void;
     listOver?: (e: DragEvent) => void;
     listLeave?: (e: DragEvent) => void;
@@ -214,6 +218,8 @@
         data-context="timeline"
         tabindex="0"
         oncontextmenu={context}
+        ondragover={frameOver}
+        ondrop={frameDrop}
         onkeydown={keys}
         onpointerdown={down}
         onpointermove={move}

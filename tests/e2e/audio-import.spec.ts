@@ -14,7 +14,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
  const license=process.env.SPLASH_TEST_LICENSE;
  test.skip(!license,'Run with the isolated licensing fixture.');
  const project=newProject(),folder='C:/SplashTests/Compressed.spl';
- project.duration=24;
+ project.duration=200;
  await page.addInitScript(({license,project,folder})=>{
   if(window!==window.top)return;
   localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder,manifest:null}));
@@ -50,7 +50,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
  await recover.click();
  const timeline=page.getByLabel('Timeline frames',{exact:true});
  for(let i=0;i<6;i++)await timeline.press('ArrowRight');
- await expect(page.getByRole('status').filter({hasText:'Frame 7 of 24.'})).toBeVisible();
+ await expect(page.getByRole('status').filter({hasText:'Frame 7 of 200.'})).toBeVisible();
  const control=page.getByRole('button',{name:'Control',exact:true});
  const dialog=page.getByRole('dialog',{name:'Import audio',exact:true});
  const open=async()=>{await control.click();await page.getByRole('button',{name:'Import audio...',exact:true}).click();};
@@ -122,14 +122,31 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
  await expect.poll(async()=>(await recovery(page) as Project).assets.length).toBe(2);
  expect(await recovery(page)).toEqual(imported);
  if(!placeOnTimeline){
- await control.click();
- await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
- await page.getByRole('button',{name:'Add audio clip',exact:true}).click();
- const assets=(await recovery(page) as Project).assets;
- await page.getByLabel('Clip 1 asset').selectOption(assets[1].id);
- await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
- await expect.poll(async()=>(await recovery(page) as Project).audioClips?.[0]?.assetId).toBe(assets[1].id);
- await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  const row=page.getByRole('option',{name:'Library item tone.opus',exact:true});
+  const rail=page.getByLabel('Timeline scroll',{exact:true});
+  await rail.evaluate(element=>{element.scrollLeft=20*18;});
+  await expect(rail).toHaveAttribute('aria-valuenow','20');
+  const box=(await timeline.boundingBox())!;
+  await page.mouse.move(box.x+1,box.y+10);
+  await page.mouse.wheel(0,-100);
+  await expect.poll(()=>rail.evaluate(element=>element.scrollLeft)).toBe(20*24);
+  await row.dragTo(timeline,{targetPosition:{x:12*24+12,y:10}});
+  await expect.poll(async()=>(await recovery(page) as Project).audioClips?.[0]?.startFrame).toBe(32);
+  const dropped=await recovery(page) as Project;
+  expect(dropped.audioClips).toHaveLength(1);
+  expect(dropped.audioClips![0]).toMatchObject({assetId:imported.assets[1].id,offsetSamples:0,gain:1});
+  expect(dropped.assets).toEqual(imported.assets);
+  expect(dropped.layers).toEqual(imported.layers);
+  await timeline.press('Control+z');
+  await expect.poll(()=>recovery(page)).toEqual(imported);
+  await timeline.press('Control+Shift+z');
+  await expect.poll(()=>recovery(page)).toEqual(dropped);
+  await timeline.evaluate(element=>{
+   const dataTransfer=new DataTransfer(),box=element.getBoundingClientRect();
+   dataTransfer.setData('application/x-splash-library','unowned-token');
+   element.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer,clientX:box.x+12,clientY:box.y+10}));
+  });
+  expect(await recovery(page)).toEqual(dropped);
  }
  await control.click();
  await page.getByRole('button',{name:'Preview saved audio...',exact:true}).click();

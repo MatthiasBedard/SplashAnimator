@@ -8813,6 +8813,33 @@
       activeLayer.motionSpans?.some(span => span.start <= frame && frame <= span.end) ||
       keyAt(activeLayer, frame).openMotionTween;
   }
+  function timelineAudioDropFrame(e: DragEvent) {
+    if(libraryImportBlocked()||playing||timelineAudio||timelineScrub.active||timelineDrag||timelineEdit.active)return;
+    const box=timelineCanvas.getBoundingClientRect();
+    if(e.clientX<box.left||e.clientX>=box.right||e.clientY<box.top||e.clientY>=box.bottom)return;
+    const at=frameStart+Math.floor((e.clientX-box.left)/cellWidth);
+    if(Number.isSafeInteger(at)&&at>=0&&at<project.duration)return at;
+  }
+  function timelineAudioDragOver(e: DragEvent) {
+    const data=e.dataTransfer,owner=libraryDragOwner;
+    if(!data?.types.includes(libraryDragType))return;
+    e.preventDefault();e.stopPropagation();
+    const items=owner?libraryPicked(owner.keys):[];
+    data.dropEffect=timelineAudioDropFrame(e)!==undefined&&owner?.source===project&&owner.revision===historyTick&&
+      items.length===owner.keys.length&&items.length>0&&items.every(item=>item.kind==='audio')?'copy':'none';
+  }
+  function dropAudioOnTimeline(e: DragEvent) {
+    const data=e.dataTransfer;
+    if(!data?.types.includes(libraryDragType))return;
+    e.preventDefault();e.stopPropagation();
+    const owner=takeLibraryDrag(data),at=timelineAudioDropFrame(e);
+    if(!owner||at===undefined)return;
+    const items=libraryPicked(owner.keys);
+    if(!items.length||items.length!==owner.keys.length||items.some(item=>item.kind!=='audio'))return;
+    edit(`Place audio at frame ${at+1}`,()=>setAudioClips(project,[...(project.audioClips??[]),
+      ...items.map(item=>({id:id(),assetId:item.id,startFrame:at,offsetSamples:0,gain:1}))]),true);
+    timelineCanvas.focus({preventScroll:true});
+  }
   function stageDragOver(e: DragEvent) {
     const data = e.dataTransfer;
     if (!data || !data.types.some(type => type === libraryDragType || type === 'Files')) return;
@@ -16962,6 +16989,7 @@
         first={()=>transportTimeline(0)} last={()=>transportTimeline(project.duration-1)} play={toggleTimelinePlayback} toggleOnion={()=>onion=!onion}
         keyframe={keyframe} removeKey={() => removeTimelineSelection('keys')} addLayer={addLayer} deleteLayer={deleteLayer} shiftLayer={shiftLayer} deleteDisabled={activeLayer.locked||project.layers.length<2||!!scopedSymbol&&layerId==='@base'}
         changeFrameStart={value=>frameStart=value} changeLayerStart={value=>layerStart=value} down={timelineClick} move={timelineMove} up={timelineUp} keys={timelineKeys}
+        frameOver={timelineAudioDragOver} frameDrop={dropAudioOnTimeline}
         context={e=>openContext(e,'timeline')} layerContext={e=>openContext(e,'layer',layerId)} cancel={e=>{timelineEdit.cancel(e.pointerId);endTimelineScrub(e.pointerId);}} blur={()=>{endTimelineScrub();timelineEdit.cancel();}}
         listOver={e=>{if(hierarchyDrag)hierarchyPointerY=e.clientY;}} listLeave={e=>{if(!(e.relatedTarget instanceof Node)||!(e.currentTarget as HTMLDivElement).contains(e.relatedTarget)){hierarchyPointerY=null;hierarchyDrop=null;}}}
         rootOver={e=>{if(hierarchyDrag)e.preventDefault();}} rootDrop={e=>dropHierarchy(e)}>
