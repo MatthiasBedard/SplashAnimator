@@ -1363,23 +1363,24 @@ mod tests {
             if has_audio {
                 mixed(&mut job, channels);
                 let mut pcm = wav(channels);
-                // Prepared mix: two source-trimmed, overlapping tones with endpoint fades.
+                // Prepared mix: repeated source-trimmed, overlapping tones with per-play fades.
                 // Native encoding receives PCM, not document clip metadata. Preserve every
                 // sample, including the silent prefix/tail, through the final container.
                 for sample in 0..3203usize {
-                    let voice = |start: usize, offset: usize, end: usize, gain: f64| {
-                        if sample < start || sample - start >= end - offset {
+                    let voice = |start: usize, offset: usize, end: usize, plays: usize, gain: f64| {
+                        let span = end - offset;
+                        if sample < start || sample - start >= span * plays {
                             return 0.0;
                         }
-                        let age = sample - start;
+                        let age = (sample - start) % span;
                         let remaining = end - offset - 1 - age;
                         let envelope = (age as f64 / 99.0).min(1.0)
                             * (remaining as f64 / 199.0).min(1.0);
                         ((age + offset) as f64 * std::f64::consts::TAU * 440.0 / 48000.0).sin()
                             * gain * envelope
                     };
-                    let value = ((voice(400, 100, 1700, 0.5)
-                        + voice(1200, 200, 1600, 0.25)) * 32767.0).round() as i16;
+                    let value = ((voice(400, 100, 700, 3, 0.5)
+                        + voice(1200, 200, 1000, 2, 0.25)) * 32767.0).round() as i16;
                     for channel in 0..usize::from(channels) {
                         let at = 44 + (sample * usize::from(channels) + channel) * 2;
                         let value = if channel == 0 { value } else { -value };
