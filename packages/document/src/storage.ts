@@ -80,7 +80,8 @@ export type Manifest = {
     | 59
     | 60
     | 61
-    | 62;
+    | 62
+    | 63;
   revision: string;
   savedAt: string;
   document: Omit<Project, 'layers' | 'schemaVersion' | 'scenes'> & {
@@ -199,7 +200,7 @@ function validateManifest(raw: string): Manifest {
     m.format !== 'splash-directory' ||
     !Number.isInteger(m.schemaVersion) ||
     m.schemaVersion < 1 ||
-    m.schemaVersion > 62 ||
+    m.schemaVersion > 63 ||
     !m.document
   )
     throw new Error('Unsupported .spl manifest');
@@ -212,7 +213,7 @@ function validateManifest(raw: string): Manifest {
   if (
     'scenes' in m.document ||
     ((m.schemaVersion>=61||m.document.schemaVersion>=61)&&m.schemaVersion!==m.document.schemaVersion) ||
-    (m.schemaVersion === 61 ? typeof m.sceneCatalog !== 'string' : m.schemaVersion===62 ? ('sceneCatalog' in m&&typeof m.sceneCatalog!=='string') : 'sceneCatalog' in m)
+    (m.schemaVersion === 61 ? typeof m.sceneCatalog !== 'string' : m.schemaVersion>=62 ? ('sceneCatalog' in m&&typeof m.sceneCatalog!=='string') : 'sceneCatalog' in m)
   )
     throw Error('Invalid scene catalog reference.');
   // Versions 48–58 allow later manifests, but never an older manifest for the embedded document.

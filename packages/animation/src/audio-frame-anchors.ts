@@ -1,7 +1,7 @@
 import type { AudioClip } from '../../document/src';
 
-/** Internal planning contract. Layer ownership is not yet a persisted document field. */
-export type LayerAudioAnchor = AudioClip & { layerId?: string };
+/** Layer ownership is versioned in the document; plans do not mutate it. */
+export type LayerAudioAnchor = AudioClip;
 export type AudioFrameEdit =
   | { kind: 'insert'; at: number; count: number }
   | { kind: 'remove' | 'clear'; start: number; end: number };

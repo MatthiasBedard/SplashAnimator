@@ -7,9 +7,13 @@ export function removeRootLayer(project: Project, layerId: string) {
   if (!layer || layer.locked || project.layers.length < 2)
     throw new Error('Choose an unlocked layer and keep at least one layer.');
   const layers = project.layers.filter((item) => item !== layer);
-  if (project.opacityBindings !== undefined || project.layerMasks !== undefined) {
+  if (project.opacityBindings !== undefined || project.layerMasks !== undefined || project.audioClips?.some(clip=>clip.layerId!==undefined)) {
     validateProject(project);
     const candidate = { ...project, layers };
+    if(project.audioClips?.some(clip=>clip.layerId===layerId)){
+      candidate.audioClips=project.audioClips.filter(clip=>clip.layerId!==layerId);
+      if(!candidate.audioClips.length)delete candidate.audioClips;
+    }
     if (project.opacityBindings !== undefined) {
       const remaining = project.opacityBindings.filter((binding) => binding.layerId !== layerId);
       if (remaining.length !== project.opacityBindings.length) {
@@ -31,6 +35,8 @@ export function removeRootLayer(project: Project, layerId: string) {
     else delete project.opacityBindings;
     if (candidate.layerMasks !== undefined) project.layerMasks = candidate.layerMasks;
     else delete project.layerMasks;
+    if(candidate.audioClips!==undefined)project.audioClips=candidate.audioClips;
+    else delete project.audioClips;
   }
   project.layers = layers;
 }
@@ -71,7 +77,7 @@ export function duplicateLayer(project: Project, sourceId: string): string {
   if (index < 0 || project.layers.length >= 1000)
     throw new Error('Layer duplication exceeds limits.');
   const source = project.layers[index];
-  const validateCopy = project.opacityBindings !== undefined || !!source.motionSpans?.length;
+  const validateCopy = project.opacityBindings !== undefined || !!source.motionSpans?.length || !!project.audioClips?.some(clip=>clip.layerId!==undefined);
   if (validateCopy) validateProject(project);
   const { layer, ids } = copyLayerArtwork(source);
   const copiedBindings = (project.opacityBindings ?? [])
@@ -84,10 +90,13 @@ export function duplicateLayer(project: Project, sourceId: string): string {
   const layers = [...project.layers];
   layers.splice(index + 1, 0, layer);
   const candidate = { ...project, layers };
+  const copiedAudio=(project.audioClips??[]).filter(clip=>clip.layerId===sourceId).map(clip=>({...clip,id:id(),layerId:layer.id}));
+  if(copiedAudio.length)candidate.audioClips=[...project.audioClips!,...copiedAudio];
   if (copiedBindings.length)
     candidate.opacityBindings = [...project.opacityBindings!, ...copiedBindings];
   if (validateCopy) validateProject(candidate);
   if (copiedBindings.length) project.opacityBindings = candidate.opacityBindings;
+  if(copiedAudio.length)project.audioClips=candidate.audioClips;
   project.layers = layers;
   return layer.id;
 }
