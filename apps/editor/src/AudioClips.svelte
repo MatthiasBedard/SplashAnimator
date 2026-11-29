@@ -1,14 +1,24 @@
 <script lang="ts">
  import {tick} from 'svelte';
- import {clone,type Project,type AudioClip} from '../../../packages/document/src';
- let {snapshot,apply}:{snapshot:Project;apply:(clips:AudioClip[])=>void}=$props();
+ import {clone,setAudioClips,type Project,type AudioClip} from '../../../packages/document/src';
+ import AudioPreview from './AudioPreview.svelte';
+ let {snapshot,apply,loadSaved}:{snapshot:Project;apply:(clips:AudioClip[])=>void;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>}=$props();
+ let preview=$state.raw<Project|undefined>();
+ let previewButton=$state<HTMLButtonElement>(),previewPanel=$state<HTMLDivElement>();
+ async function previewDraft(){try{
+   if(clips.some(clip=>invalidVolumes[clip.id]))throw Error('Choose a finite volume from 0% to 1600% before previewing audio clips.');
+   const candidate=clone(snapshot);setAudioClips(candidate,$state.snapshot(clips));
+   preview=candidate;error='';
+   await tick();previewPanel?.querySelector<HTMLButtonElement>('button')?.focus();
+ }catch(cause){error=String(cause);}}
+ async function returnToDraft(){preview=undefined;await tick();previewButton?.focus();}
  let clips=$state<AudioClip[]>([]),error=$state(''),status=$state('Changes stay in this draft until Apply.');
  let invalidVolumes=$state<Record<string,boolean>>({});
  let volumeDrafts=$state<Record<string,number>>({});
  let initialized=false;
  $effect(()=>{if(!initialized){clips=clone(snapshot.audioClips??[]);initialized=true;}});
  const assets=$derived(snapshot.assets.filter(a=>a.audio));
- let clipList:HTMLDivElement,addButton:HTMLButtonElement;
+ let clipList=$state<HTMLDivElement>(),addButton=$state<HTMLButtonElement>();
  async function add(){
    if(!assets.length||clips.length>=10000)return;
    const id=crypto.randomUUID();
@@ -62,6 +72,12 @@
  }
 </script>
 <h2>Edit audio clips</h2>
+{#if preview}
+<div bind:this={previewPanel}>
+ <button onclick={returnToDraft}>Return to audio edits</button>
+ <AudioPreview fps={preview.fps} duration={preview.duration} savedProject={preview} {loadSaved} draft={true}/>
+</div>
+{:else}
 <p>Root timeline clips use existing WAV asset references. Start frames are one-based; offsets are source samples. Gain ranges from -16 to 16. Overlaps mix in list order. Closing discards unapplied changes.</p>
 <p>Volume is linear: 100% is the original level and 0% is silent. Boosting above 100% may clip. Volume changes preserve the polarity of a negative gain.</p>
 <p>Set linear fades in seconds or source samples after the in point. Seconds round to the nearest source sample. Zero disables a fade; one sample silences the endpoint. Overlapping fades multiply. Each fade must fit the remaining source. Changing assets or offsets keeps your draft fade values and may require adjusting them before Apply.</p>
@@ -96,6 +112,7 @@
  </fieldset>
 {/each}
 </div>
-<div class="actions"><button data-audio-clip-add bind:this={addButton} disabled={!assets.length||clips.length>=10000} onclick={add}>Add audio clip</button><button onclick={commit}>Apply audio clips</button></div>
+<div class="actions"><button data-audio-clip-add bind:this={addButton} disabled={!assets.length||clips.length>=10000} onclick={add}>Add audio clip</button><button bind:this={previewButton} disabled={!clips.length} onclick={previewDraft}>Preview draft audio</button><button onclick={commit}>Apply audio clips</button></div>
 <p role="status">{status}</p>{#if error}<p role="alert">{error}</p>{/if}
+{/if}
 <style>label{display:block;margin:8px 0}input,select{margin-left:8px}fieldset{margin:12px 0}.actions{display:flex;gap:8px}p{max-width:580px}</style>

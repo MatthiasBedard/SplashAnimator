@@ -269,11 +269,13 @@
   let audioClipSnapshot=$state<Project|undefined>();
   let audioClipProject:Project|undefined;
   let audioClipOrigin:HTMLElement|undefined;
+  let audioClipLoader=$state<EditorAudioPreviewConfig['loadSaved']>();
   function openAudioClips(){
     if(gesture||busy)return;
     const active=document.activeElement;
     audioClipOrigin=active?.closest('.menubar .dropdown')?applicationMenuTrigger('Control')??undefined:
       active instanceof HTMLElement?active:undefined;
+    audioClipLoader=audioImportAvailable&&projectFolder?((store)=>async(path:string,signal:AbortSignal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}))(audioDirectory(projectFolder)):undefined;
     playing=false;audioClipProject=project;audioClipSnapshot=clone(project);modal='audioClips';menu='';
   }
   function dismissAudioClips(){
@@ -20304,7 +20306,7 @@
     use:showFocusedDialog={'[data-audio-clip-add]:not(:disabled)'} onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissAudioClips();}}>
     <button class="dialog-close" aria-label="Close dialog" onclick={dismissAudioClips}>×</button>
-    <AudioClips snapshot={audioClipSnapshot!} apply={applyAudioClips} />
+    <AudioClips snapshot={audioClipSnapshot!} apply={applyAudioClips} loadSaved={audioClipLoader} />
   </dialog>
 {:else if modal==='audioPreview'}
   <dialog class="dialog audio-preview-dialog" aria-label="Preview audio"

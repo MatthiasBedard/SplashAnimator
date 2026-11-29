@@ -4,9 +4,9 @@
   import {createAudioPlayback} from '../../../packages/audio/src/playback';
   import type {Project} from '../../../packages/document/src';
   import type {mixTimelinePcm} from '../../../packages/audio/src/pcm';
-  let {fps,duration,sourceName,presentationProject,savedProject,loadSaved,followFrame,releaseFrame}:{fps:number;duration:number;sourceName?:string;presentationProject?:Project;savedProject?:Project;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>;followFrame?:(frame:number)=>void;releaseFrame?:()=>void}=$props();
+  let {fps,duration,sourceName,presentationProject,savedProject,loadSaved,followFrame,releaseFrame,draft=false}:{fps:number;duration:number;sourceName?:string;presentationProject?:Project;savedProject?:Project;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>;followFrame?:(frame:number)=>void;releaseFrame?:()=>void;draft?:boolean}=$props();
   let rangeFirst=$state(1),rangeLast=$state(1),preparedFirst=$state(1),preparedLast=$state(1),rangeInitialized=false;
-  $effect(()=>{if(!rangeInitialized){rangeLast=duration;preparedLast=duration;useFolder=!!sourceName&&!!loadSaved;rangeInitialized=true;}});
+  $effect(()=>{if(!rangeInitialized){rangeLast=duration;preparedLast=duration;useFolder=(!!sourceName||draft)&&!!loadSaved;rangeInitialized=true;}});
   let targetRate=$state('source'),conversionNote=$state('');
   let fadeInMs=$state(0),fadeOutMs=$state(0);
   let outputChannels=$state<'source'|'mono'|'stereo'>('source');
@@ -162,11 +162,12 @@
   }
   onDestroy(()=>{alive=false;invalidate();});
 </script>
-<h2>{sourceName?`Preview ${sourceName}`:savedProject?'Preview saved audio':'Preview audio'}</h2>
+<h2>{draft?'Preview unapplied audio':sourceName?`Preview ${sourceName}`:savedProject?'Preview saved audio':'Preview audio'}</h2>
+{#if draft}<p>Listen to your draft placement, volume, source in points and fades before applying them. Prepare audio, then press Play. Returning to edits stops playback and keeps your draft; the document changes only when you apply it.</p>{/if}
 <fieldset disabled={committing} class="preview-controls">
 {#if savedProject}
 {#if sourceName}<p>Preview this library asset at its original volume, without placing it on the timeline. Prepare audio, then press Play. Closing stops playback. The range ends at the next whole frame after the source ends.</p>
-{:else}<p>Preview {savedProject.audioClips?.length} saved clips over {duration} frames at {fps} fps. Select the WAV for each reference. Timing, sample offsets and gains come from the project; metadata must match. Preparation is silent and playback is independent of the stage. File selections are temporary.</p>{/if}
+{:else}<p>Preview {savedProject.audioClips?.length} {draft?'draft':'saved'} clips over {duration} frames at {fps} fps. Select the WAV for each reference. Timing, sample offsets and gains come from the {draft?'draft':'project'}; metadata must match. Preparation is silent and playback is independent of the stage. File selections are temporary.</p>{/if}
 <label>Audio output channels <select bind:value={outputChannels} onchange={()=>{invalidate();status='Prepare the changed output channels.';}}><option value="source">Keep matching source channels</option><option value="mono">Mono (average stereo)</option><option value="stereo">Stereo (duplicate mono)</option></select></label>
 <p>Conversion applies to preview and WAV download only. Keep source rate requires matching rates; choose an output rate to convert mixed-rate assets.</p>
 {#if loadSaved}<label><input type="checkbox" bind:checked={useFolder} onchange={()=>{invalidate();status='Prepare audio to load the chosen source.';}}/>Use project folder WAV files</label>{/if}

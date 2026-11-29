@@ -305,6 +305,34 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect(page.getByLabel('Clip 2 source in point (seconds)',{exact:true})).toHaveValue('0.1');
   await expect(page.getByLabel('Clip 2 fade in (seconds)',{exact:true})).toHaveValue('0.05');
   expect(await recovery(page)).toEqual(imported);
+  await page.getByLabel('Clip 1 volume (%)',{exact:true}).fill('1601');
+  await page.getByRole('button',{name:'Preview draft audio',exact:true}).click();
+  await expect(page.getByRole('alert')).toContainText('before previewing audio clips');
+  await page.getByLabel('Clip 1 volume (%)',{exact:true}).fill('50');
+  await page.evaluate(()=>{
+   const Base=window.AudioContext,contexts:AudioContext[]=[];
+   Reflect.set(window,'draftAudioContexts',contexts);
+   window.AudioContext=class extends Base{
+    constructor(options?:AudioContextOptions){super(options);contexts.push(this);}
+   };
+  });
+  await page.getByRole('button',{name:'Preview draft audio',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Preview unapplied audio',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Return to audio edits',exact:true})).toBeFocused();
+  await expect(page.getByLabel('Use project folder WAV files')).toBeChecked();
+  await page.getByRole('combobox',{name:'Audio output channels',exact:true}).selectOption('stereo');
+  await page.getByRole('button',{name:'Prepare audio',exact:true}).click();
+  await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+  expect(await page.evaluate(()=>(Reflect.get(window,'draftAudioContexts') as AudioContext[]).length)).toBe(0);
+  expect(await recovery(page)).toEqual(imported);
+  await page.getByRole('button',{name:'Play audio',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Pause audio',exact:true})).toBeEnabled();
+  await page.getByRole('button',{name:'Return to audio edits',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Preview draft audio',exact:true})).toBeFocused();
+  await expect.poll(()=>page.evaluate(()=>(Reflect.get(window,'draftAudioContexts') as AudioContext[]).map(context=>context.state))).toEqual(['closed']);
+  await expect(page.getByLabel('Clip 2 source in point (seconds)',{exact:true})).toHaveValue('0.1');
+  await expect(page.getByLabel('Clip 2 fade in (seconds)',{exact:true})).toHaveValue('0.05');
+  expect(await recovery(page)).toEqual(imported);
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
   const duplicated=await recovery(page) as Project;
   expect(duplicated.audioClips).toHaveLength(3);
