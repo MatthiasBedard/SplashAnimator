@@ -358,6 +358,9 @@ for (const selected of [false, true])
       test(`FFmpeg bundle exact inputs selected ${selected} audio ${audio} transparent ${transparent}`, async ({
         page,
       }) => {
+        const license = process.env.SPLASH_TEST_LICENSE;
+        test.skip(!license, 'Requires the matching signed production license fixture.');
+        await page.addInitScript(token => localStorage.setItem('splash-license-v1', token), license!);
         const f = await setup(page, audio),
           scale = selected ? 2 : 1,
           dialog = await open(page, selected, scale, transparent),
@@ -467,6 +470,24 @@ for (const selected of [false, true])
             expect(wav.readInt16LE(44 + n * 4)).toBe(active ? 5000 : 0);
             expect(wav.readInt16LE(46 + n * 4)).toBe(active ? -5000 : 0);
           }
+          const decoded = await page.evaluate(async ({ encoded, begin }) => {
+            const context = new OfflineAudioContext(2, 1, 48000);
+            const bytes = Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
+            const audio = await context.decodeAudioData(bytes.buffer);
+            let error = 0;
+            for (let channel = 0; channel < 2; channel++) {
+              const samples = audio.getChannelData(channel);
+              for (let index = 0; index < samples.length; index++) {
+                const active = begin + index >= Math.round(48000 / 29.97);
+                const expected = active ? (channel === 0 ? 5000 : -5000) / 32768 : 0;
+                error = Math.max(error, Math.abs(samples[index] - expected));
+              }
+            }
+            return { frames: audio.length, channels: audio.numberOfChannels, rate: audio.sampleRate, error };
+          }, { encoded: wav.toString('base64'), begin });
+          expect(decoded).toMatchObject({ frames: finish - begin, channels: 2, rate: 48000 });
+          // Decoders can normalize positive PCM16 by 32767 rather than 32768.
+          expect(decoded.error).toBeLessThan(1 / 32768);
         } else {
           expect(job.audio).toBeNull();
           expect(files.has('audio.wav')).toBe(false);
