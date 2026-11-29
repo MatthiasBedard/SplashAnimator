@@ -30,6 +30,12 @@
    clip.gain=Math.max(0,Math.min(1600,value))/100*(clip.gain<0?-1:1);
    status='Unapplied changes.';
  }
+ function sourceInPoint(clip:AudioClip,seconds:number){
+   const audio=assets.find(asset=>asset.id===clip.assetId)?.audio;
+   if(!audio)return;
+   clip.offsetSamples=Number.isFinite(seconds)&&seconds>=0&&seconds<=audio.frames/audio.sampleRate?Math.round(seconds*audio.sampleRate):NaN;
+   status='Unapplied changes.';
+ }
 </script>
 <h2>Edit audio clips</h2>
 <p>Root timeline clips use existing WAV asset references. Start frames are one-based; offsets are source samples. Gain ranges from -16 to 16. Overlaps mix in list order. Closing discards unapplied changes.</p>
@@ -38,10 +44,15 @@
 {#if !assets.length}<p>No audio assets are available. Import a WAV asset in a supported local project first.</p>{/if}
 <div bind:this={clipList}>
 {#each clips as clip,i (clip.id)}
+ {@const audio=assets.find(asset=>asset.id===clip.assetId)?.audio}
  <fieldset data-audio-clip={clip.id}><legend>Clip {i+1}</legend>
  <label>Clip {i+1} asset <select bind:value={clip.assetId}>{#each assets as asset}<option value={asset.id}>{asset.audio!.name} — {asset.path}</option>{/each}</select></label>
  <label>Clip {i+1} start frame <input type="number" min="1" max={snapshot.duration} value={clip.startFrame+1} oninput={e=>clip.startFrame=e.currentTarget.valueAsNumber-1}/></label>
  <label>Clip {i+1} offset samples <input type="number" min="0" step="1" bind:value={clip.offsetSamples}/></label>
+ {#if audio}
+ <label>Clip {i+1} source in point (seconds) <input type="number" min="0" max={audio.frames/audio.sampleRate} step="any" value={clip.offsetSamples/audio.sampleRate} oninput={e=>sourceInPoint(clip,e.currentTarget.valueAsNumber)}/></label>
+ <p>Source: {(audio.frames/audio.sampleRate).toFixed(3)} seconds · {audio.sampleRate} Hz · {audio.channels===1?'Mono':'Stereo'}. Remaining after in point: {(Math.max(0,audio.frames-clip.offsetSamples)/audio.sampleRate).toFixed(3)} seconds. In points round to the nearest source sample and leave the original file unchanged.</p>
+ {/if}
  <label>Clip {i+1} gain <input type="number" min="-16" max="16" step="0.1" bind:value={clip.gain}/></label>
  <label>Clip {i+1} volume (%) <input type="number" min="0" max="1600" step="1" value={Math.abs(clip.gain)*100} oninput={e=>volume(clip,e.currentTarget.valueAsNumber)}/></label>
  <label>Clip {i+1} volume slider <input type="range" min="0" max="1600" step="1" value={Math.abs(clip.gain)*100} aria-valuetext={`${Math.round(Math.abs(clip.gain)*100)} percent`} oninput={e=>volume(clip,e.currentTarget.valueAsNumber)}/></label>
