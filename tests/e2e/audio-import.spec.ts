@@ -158,6 +158,35 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   });
   await page.getByRole('button',{name:'Refresh audio waveform',exact:true}).click();
   await expect(lane).toHaveAttribute('data-waveform-state','ready');
+  const originalWave=await lane.locator('[data-waveform-samples]').getAttribute('d');
+  const editClips=async()=>{
+   await control.click();
+   await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
+  };
+  await editClips();
+  await page.getByLabel('Clip 1 volume slider',{exact:true}).press('Home');
+  await expect(page.getByLabel('Clip 1 gain',{exact:true})).toHaveValue('0');
+  await page.getByLabel('Clip 1 volume slider',{exact:true}).press('ArrowRight');
+  await expect(page.getByLabel('Clip 1 volume (%)',{exact:true})).toHaveValue('1');
+  await page.getByLabel('Clip 1 volume (%)',{exact:true}).fill('50');
+  await expect(page.getByLabel('Clip 1 gain',{exact:true})).toHaveValue('0.5');
+  expect(await recovery(page)).toEqual(imported);
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await editClips();
+  await expect(page.getByLabel('Clip 1 volume (%)',{exact:true})).toHaveValue('100');
+  await page.getByLabel('Clip 1 gain',{exact:true}).fill('-1');
+  await page.getByLabel('Clip 1 volume (%)',{exact:true}).fill('50');
+  await expect(page.getByLabel('Clip 1 gain',{exact:true})).toHaveValue('-0.5');
+  await expect(page.getByLabel('Clip 1 volume slider',{exact:true})).toHaveValue('50');
+  await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
+  await expect.poll(async()=>(await recovery(page) as Project).audioClips![0].gain).toBe(-0.5);
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await expect(lane).toHaveAttribute('data-waveform-state','ready');
+  await expect(lane.locator('[data-waveform-samples]')).not.toHaveAttribute('d',originalWave!);
+  await timeline.press('Control+z');
+  await expect.poll(()=>recovery(page)).toEqual(imported);
+  await expect(lane).toHaveAttribute('data-waveform-state','ready');
+  await expect(lane.locator('[data-waveform-samples]')).toHaveAttribute('d',originalWave!);
  }
  await stage.press('Control+z');
  await expect.poll(async()=>(await recovery(page) as Project).assets.length).toBe(1);
