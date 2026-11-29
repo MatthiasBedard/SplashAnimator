@@ -5,9 +5,9 @@ import { PNGArchive } from './png-archive';
 export type ProjectAppTarget = 'windows' | 'android' | 'ios';
 
 export async function createProjectAppArchive(project: Project, target: ProjectAppTarget, soundtrack?: HTMLSoundtrack) {
-  if(soundtrack && target!=='windows')throw Error('Audio is not supported in this app build kit.');
+  if(soundtrack && target==='ios')throw Error('Audio is not supported in this app build kit.');
   const { filename, files } = target === 'android'
-    ? await (await import('../../../packages/export-app/src/android')).prepareAndroidProjectApp(project)
+    ? await (await import('../../../packages/export-app/src/android')).prepareAndroidProjectApp(project, soundtrack)
     : target === 'ios'
       ? await (await import('../../../packages/export-app/src/ios')).prepareIOSProjectApp(project)
       : await (await import('../../../packages/export-app/src')).prepareWindowsProjectApp(project, soundtrack);

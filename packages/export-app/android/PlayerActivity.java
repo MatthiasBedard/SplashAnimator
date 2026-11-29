@@ -41,6 +41,7 @@ public final class PlayerActivity extends Activity {
         player.setBackgroundColor(BACKGROUND);
         WebSettings settings = player.getSettings();
         settings.setJavaScriptEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(true);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
@@ -77,6 +78,8 @@ public final class PlayerActivity extends Activity {
 
     @Override
     protected void onPause() {
+        // Keep background playback paused until the viewer presses Play again.
+        player.evaluateJavascript("document.querySelectorAll('audio').forEach(a => a.pause())", null);
         player.onPause();
         super.onPause();
     }

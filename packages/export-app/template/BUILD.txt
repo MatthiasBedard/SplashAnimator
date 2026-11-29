@@ -19,7 +19,7 @@ The title, identifier, version and icon paths are in tauri.conf.json.
 Replace icon.ico and icon.png with matching artwork before building if desired.
 The player uses the same artwork and playback as ordinary Splash HTML export.
 
-If Include Windows app audio (WAV) was selected during export, the complete
+If Include app audio (WAV) was selected during export, the complete
 root-timeline mix is embedded in index.html. Press Play to start synchronized
 sound and animation; Pause stops both. No network audio access is needed.
 Without that option the player is silent. Project scripts are never executed.

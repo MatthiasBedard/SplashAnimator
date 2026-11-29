@@ -11816,14 +11816,14 @@
     } finally { pngExport = null; busy = false; }
   }
   async function downloadProjectApp(target:import('./export-project-app').ProjectAppTarget) {
-    if (desktop || busy || scopedSymbol || !canPublishOutput() || (target==='windows'&&!appAudioReady)) return;
-    const withAudio=target==='windows'&&appIncludeAudio,folder=projectFolder,savedManifest=manifest,files=htmlAudioFiles;
+    if (desktop || busy || scopedSymbol || !canPublishOutput() || (target!=='ios'&&!appAudioReady)) return;
+    const withAudio=target!=='ios'&&appIncludeAudio,folder=projectFolder,savedManifest=manifest,files=htmlAudioFiles;
     const job=new AbortController();appAudioExport=job;
     const platform = { android: 'Android', ios: 'iOS', windows: 'Windows' }[target];
     const source = project, revision = historyTick, signature = projectRenderSignature;
     const checkSource = () => {
       job.signal.throwIfAborted();license.assertOutputAllowed();
-      if(modal!=='export'||appAudioExport!==job||projectFolder!==folder||manifest!==savedManifest||htmlAudioFiles!==files||(target==='windows'&&appIncludeAudio!==withAudio))throw Error('App export source or settings changed.');
+      if(modal!=='export'||appAudioExport!==job||projectFolder!==folder||manifest!==savedManifest||htmlAudioFiles!==files||(target!=='ios'&&appIncludeAudio!==withAudio))throw Error('App export source or settings changed.');
       if (project !== source || historyTick !== revision || projectRenderSignature !== signature)
         throw new Error(`The project changed during export. Export the ${platform} app again.`);
     };
@@ -20092,14 +20092,14 @@
             Export the project soundtrack as PCM16 WAV audio. In the preparation dialog, choose the audio range, sample rate and channels, then download or save the prepared WAV. Preparation does not start playback or change your project.
           {:else if exportFormat==='html'}
             {htmlAudioFormat==='none'?'This HTML export has no audio selected. Choose WAV or Opus below to include the project soundtrack.':'This HTML export includes the project soundtrack. Viewers must press Play to start audio.'}
-          {:else if exportFormat==='windows-app'}
+          {:else if ['windows-app','android-app'].includes(exportFormat)}
             Include project audio below to embed a WAV soundtrack. Viewers press Play to start synchronized sound and animation.
-          {:else if ['android-app','ios-app'].includes(exportFormat)}
-            App build kits currently omit project audio. Export HTML with WAV or Opus audio for a soundtrack-enabled web player.
+          {:else if exportFormat==='ios-app'}
+            iOS app build kits currently omit project audio. Export HTML with WAV or Opus audio for a soundtrack-enabled web player.
           {:else if exportFormat==='ffmpeg'}
             Audio is optional. Enable Include project audio when creating a bundle or capturing the desktop timeline; leaving it unchecked produces silent output. Encoding an existing bundle uses the audio already included in that bundle.
           {:else}
-            Audio support depends on the export path. Images, GIF and IVF are silent. Browser MP4 and mobile app build kits currently omit audio. For sound, choose HTML with WAV or Opus, WebM with project audio, or enable project audio in FFmpeg output.
+            Audio support depends on the export path. Images, GIF and IVF are silent. Browser MP4 and iOS app build kits currently omit audio. For sound, choose HTML with WAV or Opus, WebM with project audio, or enable project audio in FFmpeg output.
           {/if}
         </p>
 {#if exportFormat==='all'||exportFormat==='wav'}<fieldset><legend>WAV audio</legend>
@@ -20150,9 +20150,8 @@
               {#if htmlAudioExport}<button onclick={()=>htmlAudioExport?.abort()}>Cancel web folder export</button>{/if}
 
 </fieldset>{/if}
-{#if !desktop&&(exportFormat==='all'||exportFormat==='windows-app')}<fieldset><legend>Windows desktop app</legend>
-              <p>Build the full animation as a standalone Windows app. Requires Rust, Microsoft C++ Build Tools and WebView2. Build and signing instructions are included.</p>
-              <label><input type="checkbox" disabled={busy||!htmlAudioAssets.length} bind:checked={appIncludeAudio}/>Include Windows app audio (WAV)</label>
+{#if !desktop&&['all','windows-app','android-app'].includes(exportFormat)}<fieldset><legend>App audio</legend>
+              <label><input type="checkbox" disabled={busy||!htmlAudioAssets.length} bind:checked={appIncludeAudio}/>Include app audio (WAV)</label>
               <p>Audio includes the full timeline mix, trims, repeats, volume, balance and envelopes. Press Play in the exported player to start sound. Project scripts do not run. Leaving audio unchecked produces a silent app.</p>
               {#if appIncludeAudio&&!htmlAudioAutomatic}
                 {#each htmlAudioAssets as asset (asset.id)}
@@ -20160,6 +20159,9 @@
                 {/each}
               {/if}
               {#if appAudioExport}<button onclick={()=>appAudioExport?.abort()}>Cancel app export</button>{/if}
+</fieldset>{/if}
+{#if !desktop&&(exportFormat==='all'||exportFormat==='windows-app')}<fieldset><legend>Windows desktop app</legend>
+              <p>Build the full animation as a standalone Windows app. Requires Rust, Microsoft C++ Build Tools and WebView2. Build and signing instructions are included.</p>
               {#if license.savingAllowed}
                 <button disabled={busy||!appAudioReady} onclick={()=>runConfiguredExport(()=>downloadProjectApp('windows'))}>Export Windows app build kit…</button>
               {/if}
@@ -20167,7 +20169,7 @@
 {#if !desktop&&(exportFormat==='all'||exportFormat==='android-app')}<fieldset><legend>Android app</legend>
               <p>Build the full animation as an Android app. Requires JDK 17, Gradle and the Android SDK. Build and signing instructions are included.</p>
               {#if license.savingAllowed}
-                <button disabled={busy} onclick={()=>runConfiguredExport(()=>downloadProjectApp('android'))}>Export Android app build kit…</button>
+                <button disabled={busy||!appAudioReady} onclick={()=>runConfiguredExport(()=>downloadProjectApp('android'))}>Export Android app build kit…</button>
               {/if}
 </fieldset>{/if}
 {#if !desktop&&(exportFormat==='all'||exportFormat==='ios-app')}<fieldset><legend>iPhone and iPad app</legend>
