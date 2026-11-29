@@ -361,7 +361,9 @@ for (const selected of [false, true])
         const license = process.env.SPLASH_TEST_LICENSE;
         test.skip(!license, 'Requires the matching signed production license fixture.');
         await page.addInitScript(token => localStorage.setItem('splash-license-v1', token), license!);
-        const f = await setup(page, audio),
+        const f = await setup(page, audio, false, project => {
+          if(audio){project.schemaVersion=62;project.audioClips![0].endSamples=8000;}
+        }),
           scale = selected ? 2 : 1,
           dialog = await open(page, selected, scale, transparent),
           before = await f.read();
@@ -466,7 +468,8 @@ for (const selected of [false, true])
           expect(wav.readUInt32LE(24)).toBe(48000);
           expect(wav.readUInt32LE(40)).toBe((finish - begin) * 4);
           for (let n = 0; n < finish - begin; n++) {
-            const active = begin + n >= Math.round(48000 / 29.97);
+            const age = begin + n - Math.round(48000 / 29.97);
+            const active = age >= 0 && age < 7800;
             expect(wav.readInt16LE(44 + n * 4)).toBe(active ? 5000 : 0);
             expect(wav.readInt16LE(46 + n * 4)).toBe(active ? -5000 : 0);
           }
@@ -478,7 +481,8 @@ for (const selected of [false, true])
             for (let channel = 0; channel < 2; channel++) {
               const samples = audio.getChannelData(channel);
               for (let index = 0; index < samples.length; index++) {
-                const active = begin + index >= Math.round(48000 / 29.97);
+                const age = begin + index - Math.round(48000 / 29.97);
+                const active = age >= 0 && age < 7800;
                 const expected = active ? (channel === 0 ? 5000 : -5000) / 32768 : 0;
                 error = Math.max(error, Math.abs(samples[index] - expected));
               }
