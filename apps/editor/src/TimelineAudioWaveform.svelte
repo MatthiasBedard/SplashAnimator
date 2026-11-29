@@ -4,7 +4,7 @@
   import {audioDirectory} from './storage';
   import {audioWaveformPath,waveformProjectRange} from './audio-waveform';
   import {DEFAULT_FRAME_WIDTH} from './timeline-zoom';
-  let {project,folder,width,frame,frameStart,cellWidth}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number}=$props();
+  let {project,folder,width,frame,frameStart,cellWidth,edit}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void}=$props();
   let path=$state(''),waveState=$state('loading'),message=$state('Preparing waveform…'),retry=$state(0);
   const pixels=$derived(Math.max(1,Math.min(8192,Math.ceil(width))));
   const last=$derived(Math.min(project.duration,frameStart+Math.ceil(pixels/cellWidth)));
@@ -55,7 +55,7 @@
   });
 </script>
 <div class="audio-lane" data-waveform-state={waveState} data-start-frame={frameStart} title={message}>
-  <div class="audio-label"><span>Scene audio</span><span aria-label="Visible audio clips at current frame">{currentSpans.length} clips</span><button aria-label="Refresh audio waveform" onclick={()=>retry++}>↻</button></div>
+  <div class="audio-label"><button aria-label="Edit timeline audio clips" title="Edit audio placement, volume, source in points and fades" onclick={edit}>Scene audio</button><span aria-label="Visible audio clips at current frame">{currentSpans.length} clips</span><button aria-label="Refresh audio waveform" onclick={()=>retry++}>↻</button></div>
   <div class="waveform">
     <svg aria-label="Scene audio waveform" role="img" {width} height="46" viewBox={`0 0 ${Math.max(1,width)} 46`}>
       <title>{message}</title>
