@@ -287,7 +287,7 @@ test(`HTML export embeds the selected ${channels === 1 ? 'mono' : 'stereo'} soun
   const token = process.env.SPLASH_TEST_LICENSE;
   test.skip(!token, 'Run with the isolated licensing test fixture.');
   const project = newProject();
-  project.schemaVersion = channels === 2 ? 63 : 62;
+  project.schemaVersion = channels === 2 ? 64 : 62;
   project.width = 64;
   project.height = 48;
   project.duration = 12;
@@ -303,6 +303,7 @@ test(`HTML export embeds the selected ${channels === 1 ? 'mono' : 'stereo'} soun
     { id: 'overlap', assetId: 'voice', startFrame: 4, offsetSamples: 9600, endSamples: 14400, gain: .25, fadeInSamples: 1200, fadeOutSamples: 1200 },
   ];
   if (channels === 2) for (const clip of project.audioClips) clip.layerId = project.layers[0].id;
+  if (channels === 2) project.audioClips.push({...project.audioClips[0],id:'muted',gain:16,muted:true});
   const wav = Buffer.from(encodePcm16Wav(Array.from({ length: channels }, (_, channel) =>
     Float32Array.from({ length: frames }, (_, i) =>
       (channel ? 0.35 : 0.45) * Math.sin(2 * Math.PI * (channel ? 733 : 440) * i / rate))), rate));
@@ -382,6 +383,7 @@ test(`HTML export embeds the selected ${channels === 1 ? 'mono' : 'stereo'} soun
       for(let i=0;i<samples.length;i++){
         let expected=0;
         for(const clip of clips){
+          if(clip.muted)continue;
           const age=i-clip.startFrame*4800,index=age+clip.offsetSamples,end=clip.endSamples!;
           if(age<0||index>=end)continue;
           expected+=source[index]*clip.gain*Math.min(1,age/(clip.fadeInSamples!-1))*Math.min(1,(end-index-1)/(clip.fadeOutSamples!-1));

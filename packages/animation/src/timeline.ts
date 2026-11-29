@@ -1130,7 +1130,7 @@ export function pasteLayerFrames(project: Project, at: number, clipboard: LayerF
     });
     const shifted=planAudioFrameAnchors(project.audioClips??[],owners,project.duration,candidate.duration,{kind:'insert',at,count});
     publishAudioClips(candidate,[...shifted,...incoming]);
-    if(incoming.length)candidate.schemaVersion=63;
+    if(incoming.length)candidate.schemaVersion=incoming.some(clip=>clip.muted!==undefined)||candidate.schemaVersion===64?64:63;
   }
   const next = validateProject(candidate);
   for (const track of clipboard.tracks) {

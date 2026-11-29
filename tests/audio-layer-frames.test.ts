@@ -13,6 +13,14 @@ function fixture() {
   return p;
 }
 const anchors=(p:ReturnType<typeof fixture>)=>Object.fromEntries(p.audioClips!.map(c=>[c.id,c.startFrame]));
+it('pastes muted owned cues after undo without downgrading schema or altering the clipboard',()=>{
+ const p=fixture();setAudioClips(p,p.audioClips!.map(c=>({...c,muted:true})));
+ const clipboard=copyLayerFrames(p,[p.layers[0].id],4,8),saved=clone(clipboard);
+ delete p.audioClips;p.schemaVersion=62;
+ pasteLayerFrames(p,10,clipboard);expect(p.schemaVersion).toBe(64);
+ expect(p.audioClips!.every(c=>c.muted===true)).toBe(true);expect(clipboard).toEqual(saved);
+ expect(validateProject(p)).toEqual(p);
+});
 
 it('routes ordinary clipboard audio owners with destination tracks without mutating the clipboard',()=>{
   const p=fixture(),[a,b]=p.layers.map(l=>l.id),clipboard=copyLayerFrames(p,[a],4,8),saved=clone(clipboard);

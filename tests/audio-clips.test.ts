@@ -2,6 +2,15 @@ import {expect,it} from 'vitest';
 import {newProject,validateProject,migrateProject,setAudioClips,clone,History,type AudioClip} from '../packages/document/src';
 const project=()=>{const p=newProject();p.assets=[{id:'sound',path:'assets/audio/sound.wav',audio:{name:'Sound',format:'pcm16-wav' as const,sampleRate:8000,channels:1 as const,frames:8000}}];return p;};
 const clip=():AudioClip=>({id:'clip',assetId:'sound',startFrame:4,offsetSamples:12,gain:0.5});
+it('versions mute without losing signed gain and never downgrades a muted document',()=>{
+ const p=project();setAudioClips(p,[{...clip(),gain:-.5,muted:true}]);
+ expect(p.schemaVersion).toBe(64);expect(p.audioClips![0].gain).toBe(-.5);
+ expect(()=>validateProject({...p,schemaVersion:63})).toThrow(/schema 64/);
+ const before=clone(p);
+ for(const muted of [null,0,1,'true']){expect(()=>setAudioClips(p,[{...clip(),muted:muted as unknown as boolean}])).toThrow(/mute/);expect(p).toEqual(before);}
+ setAudioClips(p,[{...clip(),layerId:p.layers[0].id}]);expect(p.schemaVersion).toBe(64);
+ expect(p.audioClips![0].muted).toBeUndefined();
+});
 it('owns detached root audio references with independent history and no artwork changes',()=>{
  const p=project(),before=clone(p),history=new History(),clips=[clip()];setAudioClips(p,clips);history.record(before,'Edit audio clips');clips[0].gain=9;
  expect(p.audioClips![0].gain).toBe(0.5);expect(p.layers).toEqual(before.layers);expect(p.duration).toBe(before.duration);

@@ -11,14 +11,14 @@ const roots:string[]=[];
 async function fixture(){const root=await fs.mkdtemp(path.join(os.tmpdir(),'splash-audio-'));roots.push(root);const folder=path.join(root,'Audio.spl');await createDirectory(folder);return {folder,store:new NodeDirectoryStore(folder)};}
 afterEach(async()=>{for(const root of roots.splice(0))await fs.rm(root,{recursive:true,force:true});});
 const wav=()=>pcm16WavFixture([[0,16384,-32768]]);
-it('physically retains schema-63 audio ownership with and without a scene catalog',async()=>{
+for(const muted of [undefined,true])it(`physically retains audio ownership and mute=${muted} with and without a scene catalog`,async()=>{
  const {store}=await fixture();await store.writeNewAudio('assets/audio/test.wav',wav());
  let project=newProject();project.assets=[{id:'a',path:'assets/audio/test.wav',audio:{name:'Test',format:'pcm16-wav',sampleRate:8000,channels:1,frames:3}}];
- setAudioClips(project,[{id:'cue',assetId:'a',layerId:project.layers[0].id,startFrame:0,offsetSamples:0,endSamples:2,gain:1}]);
+ setAudioClips(project,[{id:'cue',assetId:'a',layerId:project.layers[0].id,startFrame:0,offsetSamples:0,endSamples:2,gain:1,...(muted?{muted}: {})}]);
  const first=await saveProject(store,project,null);expect((await loadProject(store)).project).toEqual(project);
  project=changeProjectScenes(project,{kind:'add',id:'other',data:{duration:24,layers:newProject().layers}});
  await saveProject(store,project,first);expect((await loadProject(store)).project).toEqual(project);
- expect(project.schemaVersion).toBe(63);expect(await store.readAudio('assets/audio/test.wav')).toEqual(wav());
+ expect(project.schemaVersion).toBe(muted?64:63);expect(await store.readAudio('assets/audio/test.wav')).toEqual(wav());
 });
 it('versions trimmed clips atomically and preserves active and inactive trims through physical save/reopen',async()=>{
  const {store}=await fixture();await store.writeNewAudio('assets/audio/test.wav',wav());

@@ -39,7 +39,7 @@ for (const { fullStereo, save } of [false, true].flatMap((fullStereo) =>
         )
       : wav;
     const frameCount = fullStereo ? project.duration : 3;
-    project.schemaVersion = fullStereo ? 63 : 62;
+    project.schemaVersion = fullStereo ? 64 : 62;
     project.assets = [
       {
         id: 'tone',
@@ -75,7 +75,10 @@ for (const { fullStereo, save } of [false, true].flatMap((fullStereo) =>
         fadeOutSamples: 400,
       },
     ];
-    if (fullStereo) for (const clip of project.audioClips) clip.layerId = project.layers[0].id;
+    if (fullStereo) {
+      for (const clip of project.audioClips) clip.layerId = project.layers[0].id;
+      project.audioClips.push({...project.audioClips[0],id:'muted',gain:16,muted:true});
+    }
     await page.addInitScript(
       ({ project, license }) => {
         if (window !== window.top) return;
@@ -231,6 +234,7 @@ for (const { fullStereo, save } of [false, true].flatMap((fullStereo) =>
             const absoluteSample = i + (fullStereo ? 0 : 2000); // Selection starts at frame 2 (24 fps).
             let reference = 0;
             for (const clip of clips) {
+              if (clip.muted) continue;
               const age = absoluteSample - clip.startFrame * 2000;
               const sourceIndex = clip.offsetSamples * 6 + age;
               const sourceEnd = clip.endSamples === undefined ? source.length : clip.endSamples * 6;

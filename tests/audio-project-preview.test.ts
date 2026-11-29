@@ -8,6 +8,16 @@ import {resamplePcm} from '../packages/audio/src/resample';
 import {prepareProjectAudio} from '../packages/audio/src/project-preview';
 const fixture=()=>{const p=newProject();p.fps=100;p.duration=2;p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:160}}];p.audioClips=[{id:'c',assetId:'a',startFrame:0,offsetSamples:0,gain:1}];return p;};
 const blob=()=>new Blob([pcm16WavFixture([Array(160).fill(16384)])]);
+it('mutes only the selected clip without bypassing validation, source reads or saved gain',async()=>{
+ const p=fixture();p.schemaVersion=64;p.audioClips![0].muted=true;p.audioClips![0].gain=-2;
+ const before=clone(p),load=vi.fn(async()=>blob());
+ expect((await prepareProjectAudio(p,load)).channels[0]).toEqual(new Float32Array(160));
+ expect(load).toHaveBeenCalledTimes(1);expect(p).toEqual(before);
+ p.audioClips!.push({...p.audioClips![0],id:'other',gain:.5,muted:false});
+ expect((await prepareProjectAudio(p,load,{startFrame:1,endFrame:2})).channels[0]).toEqual(new Float32Array(80).fill(.25));
+ await expect(prepareProjectAudio(p,async()=>{throw Error('Missing WAV');})).rejects.toThrow('Missing WAV');
+ p.audioClips![0].gain=NaN;load.mockClear();await expect(prepareProjectAudio(p,load)).rejects.toThrow(/gain/);expect(load).not.toHaveBeenCalled();
+});
 it('rejects unversioned out points and maps versioned trims through resampling',async()=>{
  const p=fixture();Object.assign(p.audioClips![0],{endSamples:1});
  await expect(prepareProjectAudio(p,async()=>blob())).rejects.toThrow(/schema 62/);
