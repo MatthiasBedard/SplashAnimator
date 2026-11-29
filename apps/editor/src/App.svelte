@@ -1366,6 +1366,7 @@
     transferFrameTracks,
     transferFrameBlock,
     type LayerFrameClip,
+    routeLayerFrameClipboard,
     adjacentKey,
     removeLayerKeyframes,
     pasteFrames,
@@ -9652,7 +9653,7 @@
         }
         return;
       }
-      publishFrameEdit('Paste frame block',()=>{assertLiveTimelineUntouched(targets.map(l=>l.id));const routed={...clipboard,tracks:clipboard.tracks.map((track,i)=>({...track,layerId:targets[i].id}))};pasteLayerFrames(project,frame,routed);});return;
+      publishFrameEdit('Paste frame block',()=>{assertLiveTimelineUntouched(targets.map(l=>l.id));const routed=routeLayerFrameClipboard(clipboard,targets.map(layer=>layer.id));pasteLayerFrames(project,frame,routed);});return;
     }
     const clipboard = frameClipboard;
     if (!clipboard || clipboard.projectId !== project.id) return;

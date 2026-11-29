@@ -1,4 +1,4 @@
-import { validateProject, type Layer, type Project } from '@splash/document';
+import { id, setAudioClips, validateProject, type AudioClip, type Layer, type Project } from '@splash/document';
 import { validateLiveGraphicData } from '../../document/src/live-motion';
 import { checkMotionReconstruction, requireOwnedMotionInterior } from './motion-ownership';
 import { selectionTrajectoryStamp } from './selection-trajectory';
@@ -7,7 +7,7 @@ import { checkFrameBlockLiveRecipes, replaceFrameBlockArtwork, routeFrameBlockAr
 export type AnimatedFrameClipboard = Readonly<{
   kind: 'animated'; projectId: string; duration: number; tracks: readonly string[];
 }>;
-const capturedTracks = new WeakMap<AnimatedFrameClipboard, { start: number; layers: Layer[] }>();
+const capturedTracks = new WeakMap<AnimatedFrameClipboard, { start: number; layers: Layer[]; audioClips: AudioClip[] }>();
 
 export function captureAnimatedFrameClipboard(source: Project, ids: string[], start: number, end: number, cut: boolean) {
   validateLiveGraphicData(source);
@@ -38,13 +38,19 @@ export function captureAnimatedFrameClipboard(source: Project, ids: string[], st
       else delete layer.motionSpans;
     }
   }
-  if (!layers.some(layer => layer.keys.length)) throw Error('Select authored keys to copy or cut.');
+  const audioClips = (next.audioClips ?? []).filter(clip => clip.layerId !== undefined && ids.includes(clip.layerId) &&
+    clip.startFrame >= start && clip.startFrame <= end).map(clip => ({ ...clip }));
+  if (!layers.some(layer => layer.keys.length) && !audioClips.length) throw Error('Select authored keys or audio cues to copy or cut.');
+  if (cut && audioClips.length) {
+    const removed = new Set(audioClips.map(clip => clip.id));
+    setAudioClips(next, next.audioClips!.filter(clip => !removed.has(clip.id)));
+  }
   if (cut) validateProject(next);
   validateLiveGraphicData(source);
   if (selectionTrajectoryStamp(source) !== stamp) throw Error('The original timeline changed during clipboard capture.');
   const clipboard: AnimatedFrameClipboard = Object.freeze({ kind: 'animated', projectId: next.id,
     duration: end - start + 1, tracks: Object.freeze([...ids]) });
-  capturedTracks.set(clipboard, { start, layers });
+  capturedTracks.set(clipboard, { start, layers, audioClips });
   return { clipboard, project: next };
 }
 
@@ -77,6 +83,14 @@ export function prepareAnimatedFramePaste(source: Project, at: number, targets: 
     if (target.keys[0]?.frame !== 0) target.keys.unshift({ frame: 0, shapes: [] });
     if (target.motionSpans && !target.motionSpans.length) delete target.motionSpans;
   }
+  const activeTargets = new Set(targets.filter((_, index) => originals.layers[index].keys.length ||
+    originals.audioClips.some(clip => clip.layerId === originals.layers[index].id)));
+  const owners = new Map(originals.layers.map((layer, index) => [layer.id, targets[index]]));
+  if (originals.audioClips.length || next.audioClips?.some(clip => clip.layerId !== undefined))
+    setAudioClips(next, [
+      ...(next.audioClips ?? []).filter(clip => clip.layerId === undefined || !activeTargets.has(clip.layerId) || clip.startFrame < at || clip.startFrame >= tail),
+      ...originals.audioClips.map(clip => ({ ...clip, id: id(), layerId: owners.get(clip.layerId!)!, startFrame: at + clip.startFrame - originals.start })),
+    ]);
   validateProject(next);
   for (const { target, artwork } of plans) {
     if (!artwork.keys.length) continue;

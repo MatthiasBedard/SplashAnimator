@@ -1,4 +1,6 @@
 import { expect, it } from 'vitest';
+import { editRootExposure, insertRootKey, removeLayerKeyframes, routeLayerFrameClipboard } from '../packages/animation/src/timeline';
+import { captureAnimatedFrameClipboard, prepareAnimatedFramePaste } from '../packages/animation/src/animated-frame-clipboard';
 import { clone, newLayer, newProject, setAudioClips, validateProject } from '../packages/document/src';
 import { copyLayerFrames, cutLayerFrames, editLayerFrameRanges, moveLayerFrames, pasteFrames, pasteLayerFrames, retimeLayerFrameRanges, relocateFrameKeys, transferFrameTracks, transferFrameBlock } from '../packages/animation/src/timeline';
 
@@ -11,6 +13,37 @@ function fixture() {
   return p;
 }
 const anchors=(p:ReturnType<typeof fixture>)=>Object.fromEntries(p.audioClips!.map(c=>[c.id,c.startFrame]));
+
+it('routes ordinary clipboard audio owners with destination tracks without mutating the clipboard',()=>{
+  const p=fixture(),[a,b]=p.layers.map(l=>l.id),clipboard=copyLayerFrames(p,[a],4,8),saved=clone(clipboard);
+  const routed=routeLayerFrameClipboard(clipboard,[b]);pasteLayerFrames(p,10,routed);
+  expect(p.audioClips!.slice(-2).map(c=>[c.layerId,c.startFrame])).toEqual([[b,11],[b,14]]);
+  expect(clipboard).toEqual(saved);
+  expect(()=>routeLayerFrameClipboard(clipboard,[])).toThrow();
+  const bad=clone(clipboard);bad.audioClips![0].layerId='missing';
+  expect(()=>routeLayerFrameClipboard(bad,[b])).toThrow(/source track/);
+});
+
+it('preserves audio-only animated clipboard rows and upgrades a paste after undo',()=>{
+  const p=fixture(),[a,b]=p.layers.map(l=>l.id),before=clone(p);
+  const {clipboard,project}=captureAnimatedFrameClipboard(p,[a],4,8,true);
+  expect(project.layers).toEqual(before.layers);expect(anchors(project)['cue-5']).toBeUndefined();
+  const reverted=clone(p);delete reverted.audioClips;reverted.schemaVersion=62;
+  const pasted=prepareAnimatedFramePaste(reverted,10,[b],clipboard);
+  expect(pasted.schemaVersion).toBe(63);expect(pasted.layers).toEqual(before.layers);
+  expect(pasted.audioClips!.map(c=>[c.layerId,c.startFrame])).toEqual([[b,11],[b,14]]);
+  expect(p).toEqual(before);
+});
+
+it('inserts a held frame after the cursor but leaves sound cues unchanged for artwork-only keys',()=>{
+  const p=fixture(),owner=p.layers[0].id;
+  editRootExposure(p,owner,5,'insert-frame');
+  expect(anchors(p)).toEqual({'cue-2':2,'cue-5':5,'cue-8':9,'cue-12':13,other:5,scene:5});
+  const audio=clone(p.audioClips);
+  insertRootKey(p,owner,5,true);editRootExposure(p,owner,5,'remove-key');
+  insertRootKey(p,owner,9);removeLayerKeyframes(p,[owner],9,9);
+  expect(p.audioClips).toEqual(audio);expect(p.duration).toBe(25);
+});
 
 it('moves audio-only ranges across layers and captures overlapping source rows before replacement',()=>{
   const p=fixture(),[a,b]=p.layers.map(l=>l.id),before=clone(p);

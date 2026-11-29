@@ -431,12 +431,16 @@ export function editRootExposure(
   if (extend && project.duration >= 100000) throw new Error('Timeline duration limit exceeded.');
   const index = extend ? -1 : layer.keys.findIndex((key) => key.frame === frame);
   if (!extend && (frame === 0 || index < 0)) return;
-  const bound = project.opacityBindings !== undefined;
+  const ownedAudio = extend && project.audioClips?.some(clip => clip.layerId !== undefined);
+  const bound = project.opacityBindings !== undefined || ownedAudio;
   if (bound) validateProject(project);
   const duration = project.duration + (extend ? 1 : 0);
   const keys = extend
     ? layer.keys.map((key) => (key.frame > frame ? { ...key, frame: key.frame + 1 } : key))
     : layer.keys.filter((_, i) => i !== index);
+  const candidate = { ...project, duration, layers: project.layers.map(l => l === layer ? { ...layer, keys } : l) };
+  if (ownedAudio) publishAudioClips(candidate, planAudioFrameAnchors(project.audioClips!, [layerId], project.duration, duration,
+    { kind: 'insert', at: frame + 1, count: 1 }));
   if (bound) {
     const next = { ...layer, keys };
     if (extend) {
@@ -453,14 +457,11 @@ export function editRootExposure(
         ]);
       }
     }
-    validateProject({
-      ...project,
-      duration,
-      layers: project.layers.map((l) => (l === layer ? next : l)),
-    });
+    validateProject(candidate);
   }
   layer.keys = keys;
   project.duration = duration;
+  if (ownedAudio) publishAudioClips(project, candidate.audioClips!);
 }
 
 const reconnectableLiveFields = new Set([
@@ -888,6 +889,19 @@ export function retimeLayerFrameRanges(
 }
 
 export type LayerFrameClip = { projectId: string; tracks: { layerId: string; clip: FrameClip }[]; audioClips?:AudioClip[] };
+export function routeLayerFrameClipboard(clipboard: LayerFrameClip, targets: string[]): LayerFrameClip {
+  if (targets.length !== clipboard.tracks.length || new Set(targets).size !== targets.length || targets.some(target => !target))
+    throw Error('Choose one unique destination for every clipboard track.');
+  const owners = new Map(clipboard.tracks.map((track, index) => [track.layerId, targets[index]]));
+  if (owners.size !== clipboard.tracks.length) throw Error('Clipboard tracks must be unique.');
+  return { ...clipboard, tracks: clipboard.tracks.map((track, index) => ({ ...track, layerId: targets[index] })),
+    ...(clipboard.audioClips === undefined ? {} : { audioClips: clipboard.audioClips.map(clip => {
+      const layerId = owners.get(clip.layerId!);
+      if (layerId === undefined) throw Error('Clipboard audio has no source track.');
+      return { ...clip, layerId };
+    }) }),
+  };
+}
 export function copyLayerFrames(
   project: Project,
   ids: string[],
