@@ -4,14 +4,23 @@
  import AudioPreview from './AudioPreview.svelte';
  let {snapshot,apply,loadSaved}:{snapshot:Project;apply:(clips:AudioClip[])=>void;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>}=$props();
  let preview=$state.raw<Project|undefined>();
+ let soloId=$state<string|undefined>(),soloNumber=$state(0);
  let previewButton=$state<HTMLButtonElement>(),previewPanel=$state<HTMLDivElement>();
- async function previewDraft(){try{
+ async function previewDraft(clipId?:string){try{
    if(clips.some(clip=>invalidVolumes[clip.id]))throw Error('Choose a finite volume from 0% to 1600% before previewing audio clips.');
    const candidate=clone(snapshot);setAudioClips(candidate,$state.snapshot(clips));
+   if(clipId){
+     const index=candidate.audioClips!.findIndex(clip=>clip.id===clipId);
+     if(index<0)throw Error('The selected audio clip is unavailable.');
+     soloNumber=index+1;candidate.audioClips=[candidate.audioClips![index]];
+   }
+   soloId=clipId;
    preview=candidate;error='';
    await tick();previewPanel?.querySelector<HTMLButtonElement>('button')?.focus();
  }catch(cause){error=String(cause);}}
- async function returnToDraft(){preview=undefined;await tick();previewButton?.focus();}
+ async function returnToDraft(){const selected=soloId;preview=undefined;soloId=undefined;await tick();
+   const button=selected?clipList?.querySelector<HTMLButtonElement>(`[data-audio-solo="${CSS.escape(selected)}"]`):previewButton;
+   (button??previewButton)?.focus();}
  let clips=$state<AudioClip[]>([]),error=$state(''),status=$state('Changes stay in this draft until Apply.');
  let invalidVolumes=$state<Record<string,boolean>>({});
  let volumeDrafts=$state<Record<string,number>>({});
@@ -85,6 +94,7 @@
 {#if preview}
 <div bind:this={previewPanel}>
  <button onclick={returnToDraft}>Return to audio edits</button>
+ {#if soloId}<p role="status">Solo preview of clip {soloNumber}. Other clips are excluded. Timing, volume, mute, trims, fades and repeats stay as drafted. Any prepared WAV contains only this clip; your document is unchanged.</p>{/if}
  <AudioPreview fps={preview.fps} duration={preview.duration} savedProject={preview} {loadSaved} draft={true}/>
 </div>
 {:else}
@@ -131,9 +141,10 @@
  <button onclick={()=>remove(clip.id)}>Remove clip {i+1}</button>
  <button disabled={clips.length>=10000} onclick={()=>duplicate(clip)}>Duplicate clip {i+1}</button>
  </fieldset>
+ <button data-audio-solo={clip.id} onclick={()=>previewDraft(clip.id)}>Preview clip {i+1} solo</button>
 {/each}
 </div>
-<div class="actions"><button data-audio-clip-add bind:this={addButton} disabled={!assets.length||clips.length>=10000} onclick={add}>Add audio clip</button><button bind:this={previewButton} disabled={!clips.length} onclick={previewDraft}>Preview draft audio</button><button onclick={commit}>Apply audio clips</button></div>
+<div class="actions"><button data-audio-clip-add bind:this={addButton} disabled={!assets.length||clips.length>=10000} onclick={add}>Add audio clip</button><button bind:this={previewButton} disabled={!clips.length} onclick={()=>previewDraft()}>Preview draft audio</button><button onclick={commit}>Apply audio clips</button></div>
 <p role="status">{status}</p>{#if error}<p role="alert">{error}</p>{/if}
 {/if}
 <style>label{display:block;margin:8px 0}input,select{margin-left:8px}fieldset{margin:12px 0}.actions{display:flex;gap:8px}p{max-width:580px}</style>
