@@ -1,5 +1,5 @@
 import {audioSampleRange} from './pcm';
-export interface AudioTransportConfig {startFrame:number;endFrame:number;fps:number;sampleRate:number}
+export interface AudioTransportConfig {startFrame:number;endFrame:number;fps:number;sampleRate:number;loop?:boolean}
 export interface AudioTransportPosition {frame:number;sample:number;offsetSeconds:number;playing:boolean;ended:boolean}
 
 /** Invert the same absolute, rounded boundaries used by the mixer. */
@@ -11,10 +11,12 @@ export function audioFrameAtSample(sample:number,startFrame:number,endFrame:numb
 
 /** Pure transport driven by one monotonic AudioContext clock, in seconds. No timers,
  * source nodes, stage mutation or playback. End is exclusive; its visual frame is the
- * final included frame. Seeking resets fractional position; pause/resume preserves it.
+ * final included frame. Optional looping wraps at the rounded exclusive sample end.
+ * Seeking resets fractional position; pause/resume preserves it.
  */
 export function createAudioTransport(config:AudioTransportConfig){
- const {startFrame,endFrame,fps,sampleRate}=config,range=audioSampleRange(startFrame,endFrame,fps,sampleRate);
+ const {startFrame,endFrame,fps,sampleRate,loop=false}=config,range=audioSampleRange(startFrame,endFrame,fps,sampleRate);
+ if(typeof loop!=='boolean')throw new Error('Audio transport loop must be a boolean.');
  // A frame must have at least one sample; otherwise inverse frame mapping is ambiguous.
  if(fps>sampleRate)throw new Error('Audio transport requires at least one sample per frame.');
  let position=range.start,anchor=0,lastClock=0,playing=false;
@@ -22,6 +24,7 @@ export function createAudioTransport(config:AudioTransportConfig){
  const projected=(now:number)=>{
   if(!playing)return position;
   const elapsed=now-anchor,remaining=range.end-position;
+  if(loop){const length=range.end-range.start;return range.start+((position-range.start)+(elapsed%(length/sampleRate))*sampleRate)%length;}
   return elapsed>=remaining/sampleRate?range.end:position+elapsed*sampleRate;
  };
  const describe=(at:number,running:boolean):AudioTransportPosition=>{

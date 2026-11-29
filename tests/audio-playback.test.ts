@@ -1,16 +1,28 @@
 import {expect,it,vi} from 'vitest';
 import {createAudioPlayback,startTimelineAudioLoop} from '../packages/audio/src/playback';
 const config={startFrame:0,endFrame:24,fps:24,sampleRate:8000};
-function fixture(){
+function fixture(loop=false){
  const nodes:{start:ReturnType<typeof vi.fn>;stop:ReturnType<typeof vi.fn>;disconnect:ReturnType<typeof vi.fn>;connect:ReturnType<typeof vi.fn>;onended:(()=>void)|null;buffer:unknown}[]=[];
  const copyToChannel=vi.fn(),context={sampleRate:8000,state:'running',currentTime:0,destination:{},resume:vi.fn(async()=>{}),close:vi.fn(),createBuffer:vi.fn(()=>({copyToChannel})),createBufferSource:vi.fn(()=>{const n={start:vi.fn(),stop:vi.fn(),disconnect:vi.fn(),connect:vi.fn(),onended:null as (()=>void)|null,buffer:null as unknown};nodes.push(n);return n;})};
- const playback=createAudioPlayback(context as unknown as AudioContext,[new Float32Array(8000)],config);return {context,nodes,playback,copyToChannel};
+ const playback=createAudioPlayback(context as unknown as AudioContext,[new Float32Array(8000)],{...config,loop});return {context,nodes,playback,copyToChannel};
 }
 it('creates silently, schedules offsets, pauses and seeks without implicit playback',async()=>{
  const {context,nodes,playback}=fixture();expect(nodes).toHaveLength(0);await playback.play();expect(nodes[0].start).toHaveBeenCalledWith(0,0);context.currentTime=0.25;expect(playback.pause()).toMatchObject({frame:6,playing:false});expect(nodes[0].stop).toHaveBeenCalledOnce();context.currentTime=1;await playback.play();expect(nodes[1].start).toHaveBeenCalledWith(1,0.25);expect(playback.seek(12)).toMatchObject({frame:12,playing:false});expect(nodes[1].disconnect).toHaveBeenCalledOnce();await playback.play();expect(nodes[2].start).toHaveBeenCalledWith(1,0.5);playback.dispose();playback.dispose();expect(context.close).not.toHaveBeenCalled();expect(nodes[2].stop).toHaveBeenCalledOnce();expect(()=>playback.position()).toThrow();
 });
 it('invalid seeks preserve an active source and duplicate play does not restart',async()=>{
  const {nodes,playback}=fixture();await playback.play();await playback.play();expect(nodes).toHaveLength(1);expect(()=>playback.seek(24)).toThrow();expect(nodes[0].stop).not.toHaveBeenCalled();expect(playback.position().playing).toBe(true);
+});
+it('loops a single source across wraps and pauses, resumes and seeks on the same range',async()=>{
+ const {context,nodes,playback}=fixture(true);
+ await playback.play();expect(nodes[0]).toMatchObject({loop:true});
+ context.currentTime=2.25;expect(playback.position()).toMatchObject({frame:6,playing:true,ended:false});
+ await playback.play();expect(nodes).toHaveLength(1);
+ expect(playback.pause()).toMatchObject({frame:6,playing:false});
+ context.currentTime=3;await playback.play();expect(nodes[1].start).toHaveBeenCalledWith(3,.25);
+ expect(nodes[1]).toMatchObject({loop:true});
+ playback.seek(12);expect(nodes[1].stop).toHaveBeenCalledOnce();
+ await playback.play();expect(nodes[2].start).toHaveBeenCalledWith(3,.5);
+ playback.dispose();expect(nodes[2].stop).toHaveBeenCalledOnce();expect(context.close).not.toHaveBeenCalled();
 });
 it('changes preview volume without restarting sources or changing prepared PCM',async()=>{
  const {context,nodes,playback,copyToChannel}=fixture();

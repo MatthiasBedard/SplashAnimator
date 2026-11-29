@@ -13,7 +13,8 @@ function playbackBuffer(context:AudioContext,channels:readonly Float32Array[],fr
 
 /** Explicit playback on a caller-owned context. Creation is silent; dispose stops sources
  * but never closes the shared context. Seek pauses. Resume is guarded against intervening
- * pause/seek/dispose calls. No stage mutation, loop scheduling or source execution.
+ * pause/seek/dispose calls. Optional looping uses the buffer's hardware clock.
+ * No stage mutation or source execution.
  */
 export function createAudioPlayback(context:AudioContext,channels:readonly Float32Array[],config:AudioTransportConfig){
  const settings={...config},transport=createAudioTransport(settings),range=audioSampleRange(settings.startFrame,settings.endFrame,settings.fps,settings.sampleRate);
@@ -40,7 +41,7 @@ export function createAudioPlayback(context:AudioContext,channels:readonly Float
     if(disposed||token!==version)return null;
     active();if(context.state!=='running')throw new Error('Audio context did not resume.');
     const now=context.currentTime,position=transport.position(now);if(position.ended)return position;
-    stop();const node=context.createBufferSource();source=node;node.buffer=buffer!;node.connect(output??context.destination);
+    stop();const node=context.createBufferSource();source=node;node.buffer=buffer!;node.loop=!!settings.loop;node.connect(output??context.destination);
     node.onended=()=>{if(source===node){source=undefined;node.onended=null;node.disconnect();transport.pause(context.currentTime);}};
     node.start(now,position.offsetSeconds);return transport.play(now);
    }catch(error){if(!disposed&&token===version){stop();transport.pause(context.currentTime);}throw error;}

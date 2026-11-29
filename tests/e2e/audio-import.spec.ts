@@ -416,10 +416,18 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect(page.getByLabel('Preview volume')).toHaveValue('99');
   await page.getByLabel('Mute preview',{exact:true}).check();
   await page.getByLabel('Mute preview',{exact:true}).uncheck();
+  await page.getByLabel('Loop prepared range',{exact:true}).check();
   expect(await recovery(page)).toEqual(imported);
   await page.getByRole('button',{name:'Play audio',exact:true}).click();
   expect(await page.evaluate(()=>(Reflect.get(window,'auditionGains') as GainNode[])[0].gain.value)).toBeCloseTo(.99,5);
   await expect(page.getByRole('button',{name:'Pause audio',exact:true})).toBeEnabled();
+  // This prepared range is .25 seconds; playback must remain active beyond two wraps.
+  const loopStarted=await page.evaluate(()=>(Reflect.get(window,'auditionContexts') as AudioContext[])[0].currentTime);
+  await expect.poll(()=>page.evaluate(()=>(Reflect.get(window,'auditionContexts') as AudioContext[])[0].currentTime)).toBeGreaterThan(loopStarted+.6);
+  await expect(page.getByRole('button',{name:'Pause audio',exact:true})).toBeEnabled();
+  await page.getByRole('button',{name:'Pause audio',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Play audio',exact:true})).toBeEnabled();
+  await page.getByRole('button',{name:'Play audio',exact:true}).click();
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(audition).toBeFocused();
   await expect.poll(()=>page.evaluate(()=>(Reflect.get(window,'auditionContexts') as AudioContext[]).map(context=>context.state))).toEqual(['closed']);
@@ -523,6 +531,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByLabel('Audio output channels').selectOption('stereo');
   await page.getByLabel('Preview volume').press('Home');
   await page.getByLabel('Mute preview',{exact:true}).check();
+  await page.getByLabel('Loop prepared range',{exact:true}).check();
   const exportWave=async()=>{
    await page.getByRole('button',{name:'Prepare audio',exact:true}).click();
    await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();

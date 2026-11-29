@@ -12,6 +12,7 @@
   let outputChannels=$state<'source'|'mono'|'stereo'>('source');
   let useFolder=$state(false),followRoot=$state(false);
   let previewVolume=$state(100),previewMuted=$state(false);
+  let previewLoop=$state(false);
   function updatePreviewVolume(){try{playback?.setVolume(previewMuted?0:previewVolume/100);}catch(cause){stop();error=String(cause);}}
   let showPresentation=$state(false),presentationFrame=$state<number|null>(null);
   let presentationCanvas=$state<HTMLCanvasElement>();
@@ -153,7 +154,7 @@
   async function play(){
     const prepared=result;if(!prepared||busy||playing)return;error='';const token=++version;
     try{
-      if(!playback){const audio=new AudioContext({sampleRate:prepared.sampleRate});context=audio;playback=createAudioPlayback(audio,prepared.channels,{startFrame:preparedFirst-1,endFrame:preparedLast,fps,sampleRate:prepared.sampleRate});playback.seek(currentFrame-1);hasPlayback=true;}
+      if(!playback){const audio=new AudioContext({sampleRate:prepared.sampleRate});context=audio;playback=createAudioPlayback(audio,prepared.channels,{startFrame:preparedFirst-1,endFrame:preparedLast,fps,sampleRate:prepared.sampleRate,loop:previewLoop});playback.seek(currentFrame-1);hasPlayback=true;}
       playback.setVolume(previewMuted?0:previewVolume/100);
       const activePlayback=playback;playing=true;status='Starting audio...';followAction(playButton,pauseButton);const position=await activePlayback.play();
       if(!alive||version!==token||playback!==activePlayback||!position)return;
@@ -204,6 +205,8 @@
 </div>
 <label>Preview volume <input type="range" min="0" max="100" step="1" value={previewVolume} aria-valuetext={`${previewVolume} percent`} oninput={event=>{previewVolume=event.currentTarget.valueAsNumber;updatePreviewVolume();}}/> {previewVolume}%</label>
 <label><input type="checkbox" checked={previewMuted} onchange={event=>{previewMuted=event.currentTarget.checked;updatePreviewVolume();}}/>Mute preview</label>
+<label><input type="checkbox" checked={previewLoop} onchange={event=>{previewLoop=event.currentTarget.checked;stop();status='Loop setting changed. Press Play to listen from the start of the prepared range.';}}/>Loop prepared range</label>
+<p>Loop repeats the prepared frame range while listening, including any silence. Changing it stops playback. Saved clips and exports do not repeat.</p>
 <p>Preview volume and mute affect listening only. Saved clip levels and WAV exports keep their prepared volume.</p>
 <label>Audio position (seek and pause) <input type="range" min={preparedFirst} max={preparedLast} step="1" disabled={!result||busy} value={currentFrame} aria-valuetext={`Frame ${currentFrame}, ${((currentFrame-1)/fps).toFixed(3)} seconds`} oninput={event=>{seekFrame=event.currentTarget.valueAsNumber;seek();}}/></label>
 <label>Audio seek frame <input type="number" min={preparedFirst} max={preparedLast} step="1" disabled={!result||busy} bind:value={seekFrame}/></label>

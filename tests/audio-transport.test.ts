@@ -35,3 +35,16 @@ it('polling does not accumulate clock-rounding drift',()=>{
  for(let i=1;i<5000;i++)dense.position(i/10000);
  expect(dense.position(0.625)).toEqual(sparse.position(0.625));
 });
+
+it('loops the rounded selected sample range and preserves fractional pause/resume position',()=>{
+ const c={startFrame:7,endFrame:12,fps:29.97,sampleRate:8000,loop:true};
+ const clock=createAudioTransport(c),start=Math.round(7*8000/29.97),end=Math.round(12*8000/29.97),length=end-start;
+ clock.play(0);
+ expect(clock.position((length-.25)/8000)).toMatchObject({frame:11,playing:true,ended:false});
+ expect(clock.pause((length+.25)/8000)).toMatchObject({frame:7,sample:start,playing:false,ended:false});
+ clock.play(1);
+ expect(clock.position(1+.85/8000).sample).toBe(start+1);
+ expect(clock.position(1+(length*10+20)/8000)).toMatchObject({sample:start+20,playing:true,ended:false});
+ expect(Number.isFinite(clock.position(Number.MAX_VALUE).offsetSeconds)).toBe(true);
+ expect(()=>createAudioTransport({...c,loop:'yes' as unknown as boolean})).toThrow(/boolean/);
+});
