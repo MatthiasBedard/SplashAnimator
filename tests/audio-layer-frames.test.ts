@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { clone, newLayer, newProject, setAudioClips, validateProject } from '../packages/document/src';
-import { copyLayerFrames, cutLayerFrames, editLayerFrameRanges, moveLayerFrames, pasteFrames, pasteLayerFrames } from '../packages/animation/src/timeline';
+import { copyLayerFrames, cutLayerFrames, editLayerFrameRanges, moveLayerFrames, pasteFrames, pasteLayerFrames, retimeLayerFrameRanges } from '../packages/animation/src/timeline';
 
 function fixture() {
   const p=newProject();p.duration=24;p.layers.push(newLayer('Other'));
@@ -11,6 +11,36 @@ function fixture() {
   return p;
 }
 const anchors=(p:ReturnType<typeof fixture>)=>Object.fromEntries(p.audioClips!.map(c=>[c.id,c.startFrame]));
+
+it('reverses cue starts within selected frames without reversing or trimming source samples',()=>{
+  const p=fixture(),before=clone(p),owner=p.layers[0].id;
+  editLayerFrameRanges(p,[owner],2,8,'reverse');
+  expect(anchors(p)).toEqual({'cue-2':8,'cue-5':5,'cue-8':2,'cue-12':12,other:5,scene:5});
+  expect(p.audioClips).toEqual(before.audioClips!.map(c=>({...c,startFrame:anchors(p)[c.id]})));
+  expect(p.assets).toEqual(before.assets);expect(validateProject(p)).toEqual(p);
+  editLayerFrameRanges(p,[owner],2,8,'reverse');expect(p.audioClips).toEqual(before.audioClips);
+});
+
+it('retimes selected cue starts and following anchors without stretching the audio',()=>{
+  const p=fixture(),before=clone(p),owner=p.layers[0].id;
+  retimeLayerFrameRanges(p,[owner],2,8,14);
+  expect(anchors(p)).toEqual({'cue-2':2,'cue-5':8,'cue-8':14,'cue-12':19,other:5,scene:5});
+  expect(p.duration).toBe(31);
+  expect(p.audioClips).toEqual(before.audioClips!.map(c=>({...c,startFrame:anchors(p)[c.id]})));
+  expect(p.assets).toEqual(before.assets);expect(validateProject(p)).toEqual(p);
+  const compressed=fixture();retimeLayerFrameRanges(compressed,[compressed.layers[0].id],2,8,1);
+  expect(anchors(compressed)).toEqual({'cue-2':2,'cue-5':2,'cue-8':2,'cue-12':6,other:5,scene:5});
+  expect(compressed.duration).toBe(24);expect(validateProject(compressed)).toEqual(compressed);
+});
+
+it('rejects invalid original sound metadata before reversing or retiming artwork',()=>{
+  for(const action of ['reverse','retime']){
+    const p=fixture();p.audioClips![0].gain=NaN;const before=structuredClone(p);
+    if(action==='reverse')expect(()=>editLayerFrameRanges(p,[p.layers[0].id],2,8,'reverse')).toThrow();
+    else expect(()=>retimeLayerFrameRanges(p,[p.layers[0].id],2,8,14)).toThrow();
+    expect(p).toEqual(before);
+  }
+});
 
 it('clears selected sound anchors and removes frames without moving other tracks or scene cues',()=>{
   const p=fixture(),before=clone(p),owner=p.layers[0].id;

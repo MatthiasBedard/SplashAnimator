@@ -79,7 +79,8 @@ function restoredExposure(
 function reverseLayerFrameRanges(project: Project, ids: string[], start: number, end: number) {
   if (start === end) return;
   const selected = new Set(ids);
-  const guarded = project.opacityBindings !== undefined ||
+  const ownedAudio = project.audioClips?.some(clip => clip.layerId !== undefined);
+  const guarded = ownedAudio || project.opacityBindings !== undefined ||
     project.layers.some(layer => selected.has(layer.id) && layer.motionSpans?.length);
   const captured = guarded ? validateProject(project) : project;
   const mirror = (frame: number) => start + end - frame;
@@ -139,12 +140,19 @@ function reverseLayerFrameRanges(project: Project, ids: string[], start: number,
     return { ...layer, keys:[...keys.values()].sort((a,b) => a.frame-b.frame),
       ...(recipes ? { motionSpans:recipes.sort((a,b) => a.start-b.start) } : {}) };
   });
-  if (guarded) validateProject({ ...project, layers });
+  const candidate = { ...project, layers };
+  if (ownedAudio) publishAudioClips(candidate, captured.audioClips!.map(clip => ({
+    ...clip,
+    startFrame: clip.layerId !== undefined && selected.has(clip.layerId) &&
+      clip.startFrame >= start && clip.startFrame <= end ? mirror(clip.startFrame) : clip.startFrame,
+  })));
+  if (guarded) validateProject(candidate);
   for (const [index, layer] of project.layers.entries()) {
     if (!selected.has(layer.id)) continue;
     layer.keys = layers[index].keys;
     if (layers[index].motionSpans) layer.motionSpans = layers[index].motionSpans;
   }
+  if (ownedAudio) publishAudioClips(project, candidate.audioClips!);
 }
 function shortenAutomaticMotion(
   project: Project, layer: Layer, span: BasicMotionSpan, start: number, end: number,
@@ -773,7 +781,8 @@ export function retimeLayerFrameRanges(
     throw new Error('Retimed duration must fit within 100000 frames.');
   if (!delta) return;
   const selected = new Set(ids);
-  const guarded = project.opacityBindings !== undefined ||
+  const ownedAudio = project.audioClips?.some(clip => clip.layerId !== undefined);
+  const guarded = ownedAudio || project.opacityBindings !== undefined ||
     project.layers.some(layer => selected.has(layer.id) && layer.motionSpans?.length);
   const captured = guarded ? validateProject(project) : project;
   const duration = project.duration + Math.max(0, delta);
@@ -858,7 +867,16 @@ export function retimeLayerFrameRanges(
     }
     return next;
   });
-  if (guarded) validateProject({ ...project, duration, layers });
+  const candidate = { ...project, duration, layers };
+  // Scale cue starts like exposure starts. Sound samples retain their playback
+  // rate and source trim; compressed cues may intentionally overlap.
+  if (ownedAudio) publishAudioClips(candidate, captured.audioClips!.map(clip => {
+    const frame = clip.startFrame;
+    if (clip.layerId === undefined || !selected.has(clip.layerId) || frame < start) return { ...clip };
+    return { ...clip, startFrame: frame > end ? frame + delta :
+      start + Math.floor((frame - start) * length / oldLength) };
+  }));
+  if (guarded) validateProject(candidate);
   for (const [i, next] of layers.entries()) {
     const layer = project.layers[i];
     if (layer === next) continue;
@@ -866,6 +884,7 @@ export function retimeLayerFrameRanges(
     if (next.motionSpans) layer.motionSpans = next.motionSpans;
   }
   project.duration = duration;
+  if (ownedAudio) publishAudioClips(project, candidate.audioClips!);
 }
 
 export type LayerFrameClip = { projectId: string; tracks: { layerId: string; clip: FrameClip }[]; audioClips?:AudioClip[] };
