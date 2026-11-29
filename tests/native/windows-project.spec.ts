@@ -1000,6 +1000,8 @@ test('Windows audio import retains keyboard focus and reopens placed clips with 
     const placed=await projectSnapshot(page);
     expect(placed.audioClips).toHaveLength(2);
     expect(placed.audioClips!.map(clip=>clip.startFrame)).toEqual([6,6]);
+    expect(placed.schemaVersion).toBe(63);
+    expect(placed.audioClips!.map(clip=>clip.layerId)).toEqual([placed.layers[0].id,placed.layers[0].id]);
     await page.keyboard.press('Escape');
     await timeline.press('Control+z');
     await expect.poll(async()=>(await projectSnapshot(page)).audioClips?.length).toBe(1);
@@ -1022,6 +1024,7 @@ test('Windows audio import retains keyboard focus and reopens placed clips with 
     await outPoint.fill('0.15');
     await page.getByLabel('Clip 1 fade out (seconds)',{exact:true}).fill('0.05');
     await page.getByRole('combobox',{name:'Clip 1 timeline layer',exact:true}).selectOption(placed.layers[0].id);
+    await page.getByRole('combobox',{name:'Clip 2 timeline layer',exact:true}).selectOption('');
     expect(await projectSnapshot(page)).toEqual(placed);
     await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
     const trimmed=await projectSnapshot(page);

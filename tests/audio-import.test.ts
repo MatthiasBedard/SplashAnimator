@@ -5,6 +5,18 @@ vi.mock('../packages/audio/src/wav-async',async()=>{const {decodePcm16Wav}=await
 import {prepareAudioImport,persistAudioImport,AudioImportPersistenceError} from '../packages/audio/src/import';
 const bytes=()=>pcm16WavFixture([[0,16384,-32768]]);
 const file=()=>new Blob([bytes()]);
+it('captures an unlocked layer before reading and persists versioned ownership atomically',async()=>{
+ const project=newProject(),before=clone(project),clip={startFrame:2,offsetSamples:0,gain:1,layerId:project.layers[0].id};
+ const pending=prepareAudioImport(project,file(),'Sound',{clip});clip.layerId='changed';
+ const prepared=await pending;expect(prepared.nextProject.schemaVersion).toBe(63);
+ expect(prepared.nextProject.audioClips![0].layerId).toBe(project.layers[0].id);expect(project).toEqual(before);
+ const writeNewAudio=vi.fn(async()=>{});project.layers[0].locked=true;
+ await expect(persistAudioImport(prepared,{writeNewAudio},()=>project)).rejects.toThrow(/changed/);expect(writeNewAudio).not.toHaveBeenCalled();
+ const arrayBuffer=vi.fn();
+ for(const layerId of [project.layers[0].id,'missing',''])
+  await expect(prepareAudioImport(project,{size:50,arrayBuffer} as unknown as Blob,'Sound',{clip:{...clip,layerId}})).rejects.toThrow(/unlocked/);
+ expect(arrayBuffer).not.toHaveBeenCalled();
+});
 it('prepares admitted metadata and immutable bytes without implicit clips or source mutation',async()=>{
  const project=newProject(),before=clone(project),result=await prepareAudioImport(project,file(),'Sound');
  expect(project).toEqual(before);expect(result.baseSignature).toBe(JSON.stringify(before));expect(result.nextProject.audioClips).toBeUndefined();

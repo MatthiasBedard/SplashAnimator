@@ -115,7 +115,8 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   expect(asset.audio).toMatchObject({name:`tone.${format}`,format:'pcm16-wav',channels,sampleRate:48000,frames:11520});
   if(placeOnTimeline){
    expect(loaded.audioClips).toHaveLength(loaded.assets.length);
-   expect(loaded.audioClips!.at(-1)).toMatchObject({assetId:asset.id,startFrame:6,offsetSamples:0,gain:1});
+   expect(loaded.schemaVersion).toBe(63);
+   expect(loaded.audioClips!.at(-1)).toMatchObject({assetId:asset.id,layerId:project.layers[0].id,startFrame:6,offsetSamples:0,gain:1});
   }else expect(loaded.audioClips).toBeUndefined();
   const stored=await page.evaluate(path=>Array.from((Reflect.get(window,'importedAudio') as Map<string,Uint8Array>).get(path)!),asset.path);
   const wav=decodePcm16Wav(Uint8Array.from(stored));
@@ -125,6 +126,13 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
  }
  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
  const stage=page.getByLabel('Drawing stage',{exact:true});
+ if(placeOnTimeline){
+  // Also exercise legacy scene-level mixing and explicit reassignment below.
+  await control.click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
+  for(const i of [1,2])await page.getByRole('combobox',{name:`Clip ${i} timeline layer`,exact:true}).selectOption('');
+  await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+ }
  const imported=await recovery(page) as Project;
  if(placeOnTimeline){
   const lane=page.locator('[data-waveform-state]');
@@ -323,7 +331,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByLabel('Clip 1 source out point (seconds)',{exact:true}).fill('0.1');
   await expect(page.getByLabel('Clip 1 out point samples',{exact:true})).toHaveValue('4800');
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
-  await expect.poll(async()=>(await recovery(page) as Project).schemaVersion).toBe(62);
+  await expect.poll(async()=>(await recovery(page) as Project).schemaVersion).toBe(63);
   await expect.poll(async()=>(await recovery(page) as Project).audioClips![0].endSamples).toBe(4800);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(lane).toHaveAttribute('data-waveform-state','ready');
@@ -392,24 +400,26 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect(lane).toHaveAttribute('data-waveform-state','ready');
   await expect(lane.locator('[data-waveform-samples]')).toHaveAttribute('d',originalWave!);
  }
+ if(placeOnTimeline)await stage.press('Control+z'); // Undo the explicit scene-audio reassignment first.
  await stage.press('Control+z');
  await expect.poll(async()=>(await recovery(page) as Project).assets.length).toBe(1);
  if(placeOnTimeline)expect((await recovery(page) as Project).audioClips).toHaveLength(1);
  await stage.press('Control+Shift+z');
  await expect.poll(async()=>(await recovery(page) as Project).assets.length).toBe(2);
+ if(placeOnTimeline)await stage.press('Control+Shift+z');
  expect(await recovery(page)).toEqual(imported);
  if(placeOnTimeline){
   await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
   await page.evaluate(()=>Reflect.set(window,'holdWaveformRead',true));
   await page.getByRole('button',{name:'Refresh audio waveform',exact:true}).click();
   await expect.poll(()=>page.evaluate(()=>typeof Reflect.get(window,'finishWaveformRead'))).toBe('function');
-  await timeline.press('Control+z');await timeline.press('Control+z');
+  for(let i=0;i<3;i++)await timeline.press('Control+z');
   await expect(page.locator('[data-waveform-state]')).toHaveCount(0);
   await page.evaluate(()=>Reflect.get(window,'finishWaveformRead')());
   await page.waitForTimeout(150);
   await expect(page.locator('[data-waveform-state]')).toHaveCount(0);
   expect((await recovery(page) as Project).assets).toHaveLength(0);
-  await timeline.press('Control+Shift+z');await timeline.press('Control+Shift+z');
+  for(let i=0;i<3;i++)await timeline.press('Control+Shift+z');
   await expect.poll(()=>recovery(page)).toEqual(imported);
   await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
  }
@@ -536,6 +546,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await dropWav();
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel('Place on timeline at frame 13',{exact:true})).toBeChecked();
+  await expect(dialog.getByText(`Timeline layer: ${project.layers[0].name}. The clip will follow this layer during frame edits.`,{exact:true})).toBeVisible();
   await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
   expect(await recovery(page)).toEqual(beforeDrop);
   await dropWav();
@@ -544,7 +555,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   const afterDrop=await recovery(page) as Project;
   expect(afterDrop.assets).toHaveLength(3);
   expect(afterDrop.audioClips).toHaveLength(3);
-  expect(afterDrop.audioClips!.at(-1)).toMatchObject({assetId:afterDrop.assets.at(-1)!.id,startFrame:12,offsetSamples:0,gain:1});
+  expect(afterDrop.audioClips!.at(-1)).toMatchObject({assetId:afterDrop.assets.at(-1)!.id,layerId:project.layers[0].id,startFrame:12,offsetSamples:0,gain:1});
   expect(afterDrop.assets.at(-1)!.audio).toMatchObject({name:'dropped.wav',sampleRate:8000,frames:3});
   await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
   await timeline.press('Control+z');

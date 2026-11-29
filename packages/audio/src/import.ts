@@ -1,4 +1,4 @@
-import {id,validateProject,type Project,type AudioAsset} from '../../document/src';
+import {id,setAudioClips,validateProject,type Project,type AudioAsset} from '../../document/src';
 import type {AudioAssetStore} from '../../document/src/storage';
 import {decodePcm16WavAsync} from './wav-async';
 import {audioImportFormat} from './import-formats';
@@ -38,7 +38,7 @@ export async function persistAudioImport(prepared:PreparedAudioImport,store:Pick
 export interface AudioImportOptions {
  signal?:AbortSignal;timeoutMs?:number;
  /** Omit to import only the asset. No implicit clip or playback is created. */
- clip?:{startFrame:number;offsetSamples:number;gain:number};
+ clip?:{startFrame:number;offsetSamples:number;gain:number;layerId?:string};
 }
 /** Prepares an immutable WAV payload and detached candidate document. No writes or live
  * mutations. Caller must verify baseSignature and persist the payload before publishing.
@@ -51,6 +51,7 @@ export async function prepareAudioImport(project:Project,file:Blob,name:string,o
  if(candidate.assets.length>=10000)throw new Error('Audio import exceeds asset count.');
  const clip=options.clip===undefined?undefined:{...options.clip};
  if(clip&&(!Number.isSafeInteger(clip.startFrame)||clip.startFrame<0||clip.startFrame>=candidate.duration||!Number.isSafeInteger(clip.offsetSamples)||clip.offsetSamples<0||!Number.isFinite(clip.gain)||Math.abs(clip.gain)>16))throw new Error('Invalid imported audio clip.');
+ if(clip?.layerId!==undefined&&!candidate.layers.some(layer=>layer.id===clip.layerId&&!layer.locked))throw new Error('Choose an existing unlocked timeline layer for imported audio.');
  if(clip&&(candidate.audioClips?.length??0)>=10000)throw new Error('Audio import exceeds clip count.');
  const remainingPcm=128*1024*1024-candidate.assets.reduce((sum,a)=>sum+(a.audio?a.audio.frames*a.audio.channels*4:0),0);
  if(remainingPcm<4)throw new Error('Audio project PCM budget exhausted.');
@@ -87,7 +88,7 @@ export async function prepareAudioImport(project:Project,file:Blob,name:string,o
   const assetId=id(),path=`assets/audio/${assetId}.wav`;
   const audio:AudioAsset={name,format:'pcm16-wav',sampleRate,channels,frames};
   candidate.assets.push({id:assetId,path,audio});
-  if(clip)candidate.audioClips=[...(candidate.audioClips??[]),{id:id(),assetId,...clip}];
+  if(clip)setAudioClips(candidate,[...(candidate.audioClips??[]),{id:id(),assetId,...clip}]);
   const nextProject=validateProject(candidate);controller.signal.throwIfAborted();
   if(Date.now()>=deadline)throw new Error('Audio import timed out.');
   const prepared={baseSignature,nextProject,assetId,path,payload};

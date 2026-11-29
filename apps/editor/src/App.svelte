@@ -237,8 +237,10 @@
   }
   let audioImportOrigin:HTMLElement|undefined;
   let audioImportOnTimeline=$state(false);
-  function openAudioImport(file?:File,origin?:HTMLElement,placeOnTimeline=false){
+  let audioImportLayer=$state<string|undefined>();
+  function openAudioImport(file?:File,origin?:HTMLElement,placeOnTimeline=false,target=layerId){
     audioImportOnTimeline=placeOnTimeline;
+    audioImportLayer=scopedSymbol?undefined:target;
     libraryAudioFile=file;audioImportOrigin=origin;playing=false;modal='audioImport';menu='';
   }
   function dismissAudioImport(){
@@ -250,7 +252,8 @@
     if(!audioImportAvailable||!projectFolder||busy||gesture)throw new Error('Save the project and finish pending edits before importing audio.');
     if(placeOnTimeline&&scopedSymbol)throw new Error('Return to the scene timeline before placing audio.');
     license.assertOutputAllowed();
-    const clip=placeOnTimeline?{startFrame:frame,offsetSamples:0,gain:1}:undefined;
+    if(placeOnTimeline&&!project.layers.some(layer=>layer.id===audioImportLayer&&!layer.locked))throw new Error('Choose an unlocked timeline layer before importing audio onto it.');
+    const clip=placeOnTimeline?{startFrame:frame,offsetSamples:0,gain:1,layerId:audioImportLayer!}:undefined;
     const original=project,folder=projectFolder,before=clone(project),destination=libraryFolder,audioRevision=historyTick;busy=true;
     try{
       const {prepareAudioImport,persistAudioImport,AudioImportPersistenceError}=await import('../../../packages/audio/src/import');
@@ -8865,7 +8868,7 @@
     if(!data?.types.some(type=>type===libraryDragType||type==='Files'))return;
     e.preventDefault();e.stopPropagation();
     if(!data.types.includes(libraryDragType)){
-      data.dropEffect=timelineAudioDropFrame(e)!==undefined&&audioImportAvailable&&projectFolder&&license.savingAllowed?'copy':'none';
+      data.dropEffect=timelineAudioDropFrame(e)!==undefined&&timelineAudioDropLayer(e)!==undefined&&audioImportAvailable&&projectFolder&&license.savingAllowed?'copy':'none';
       return;
     }
     const items=owner?libraryPicked(owner.keys):[];
@@ -8877,13 +8880,13 @@
     if(!data?.types.some(type=>type===libraryDragType||type==='Files'))return;
     e.preventDefault();e.stopPropagation();
     if(!data.types.includes(libraryDragType)){
-      const at=timelineAudioDropFrame(e);
-      if(at===undefined)return;
+      const at=timelineAudioDropFrame(e),target=timelineAudioDropLayer(e);
+      if(at===undefined||target===undefined)return;
       if(!audioImportAvailable||!projectFolder||!license.savingAllowed){error='Save the project in a supported editor before importing audio.';return;}
       const files=[...data.files];
       if(files.length!==1||!audioImportFormat(files[0].name)){error='Drop one WAV, MP3, or Ogg Opus audio file on the timeline.';return;}
       transportTimeline(at);
-      openAudioImport(files[0],timelineCanvas,true);
+      openAudioImport(files[0],timelineCanvas,true,target);
       return;
     }
     const owner=takeLibraryDrag(data),at=timelineAudioDropFrame(e),target=timelineAudioDropLayer(e);
@@ -20336,7 +20339,7 @@
     use:showFocusedDialog={libraryAudioFile?'[data-import-audio]':'input[type="file"]'} onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissAudioImport();}}>
     <button class="dialog-close" aria-label="Close dialog" onclick={dismissAudioImport}>×</button>
-    <AudioImport importFile={importAudioFile} initialFile={libraryAudioFile} timelineFrame={scopedSymbol?undefined:frame} initialPlaceOnTimeline={audioImportOnTimeline} />
+    <AudioImport importFile={importAudioFile} initialFile={libraryAudioFile} timelineFrame={scopedSymbol?undefined:frame} timelineLayerName={project.layers.find(layer=>layer.id===audioImportLayer)?.name} placementDisabled={!project.layers.some(layer=>layer.id===audioImportLayer&&!layer.locked)} initialPlaceOnTimeline={audioImportOnTimeline} />
   </dialog>
 {:else if modal==='maskPreview' && maskPreviewConfig}
   {#key maskPreviewConfig.id}

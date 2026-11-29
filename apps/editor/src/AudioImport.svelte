@@ -1,7 +1,7 @@
 <script lang="ts">
  import {onDestroy,tick,untrack} from 'svelte';
  import {audioImportAccept} from '../../../packages/audio/src/import-formats';
- let {importFile,initialFile,timelineFrame,initialPlaceOnTimeline=false}:{initialFile?:File;timelineFrame?:number;initialPlaceOnTimeline?:boolean;importFile:(file:File,signal:AbortSignal,placeOnTimeline:boolean)=>Promise<void>}=$props();
+ let {importFile,initialFile,timelineFrame,timelineLayerName,placementDisabled=false,initialPlaceOnTimeline=false}:{initialFile?:File;timelineFrame?:number;timelineLayerName?:string;placementDisabled?:boolean;initialPlaceOnTimeline?:boolean;importFile:(file:File,signal:AbortSignal,placeOnTimeline:boolean)=>Promise<void>}=$props();
  let placeOnTimeline=$state(untrack(()=>initialPlaceOnTimeline));
  let file=$state<File|undefined>(untrack(()=>initialFile)),running=$state(false),message=$state(''),error=$state('');
  let controller:AbortController|undefined,alive=true;
@@ -34,7 +34,7 @@
 <p>Choose a mono or stereo WAV (16-bit PCM), MP3, or Ogg Opus file, up to 64 MiB. MP3 and Opus are converted to WAV in the project folder.</p>
 <label>Audio file <input bind:this={input} type="file" accept={audioImportAccept} disabled={running} onchange={e=>{file=e.currentTarget.files?.[0];message='';error='';}} /></label>
 {#if file}<p>Selected: {file.name}</p>{/if}
-{#if timelineFrame!==undefined}<label><input type="checkbox" bind:checked={placeOnTimeline} disabled={running}/> Place on timeline at frame {timelineFrame+1}</label>{/if}
+{#if timelineFrame!==undefined}<label><input type="checkbox" bind:checked={placeOnTimeline} disabled={running||placementDisabled}/> Place on timeline at frame {timelineFrame+1}</label><p>{placementDisabled?'Choose an unlocked layer to place imported audio. Library-only import is still available.':`Timeline layer: ${timelineLayerName}. The clip will follow this layer during frame edits.`}</p>{/if}
 <button data-import-audio bind:this={importButton} disabled={!file||running} onclick={run}>Import audio asset</button>
 {#if running}<button bind:this={cancelButton} onclick={()=>controller?.abort()}>Cancel audio import</button>{/if}
 <p role="status">{message}</p>{#if error}<p role="alert">{error}</p>{/if}
