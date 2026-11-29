@@ -1,3 +1,23 @@
+import {validateProject,type Project} from '../../../packages/document/src';
+import {audioSampleRange} from '../../../packages/audio/src/pcm';
+
+/** Waveform-only viewport selection. Validate the entire original document before filtering;
+ * use the same rounded resampling/offset boundaries as project audio preparation.
+ * Exports and playback must still prepare their complete requested project range.
+ */
+export function waveformProjectRange(project:Project,first:number,last:number,sampleRate:number):Project{
+  const snapshot=validateProject(project),range=audioSampleRange(first,last,snapshot.fps,sampleRate);
+  if(last>snapshot.duration)throw Error('Waveform range exceeds project duration.');
+  const assets=new Map(snapshot.assets.map(asset=>[asset.id,asset.audio]));
+  snapshot.audioClips=(snapshot.audioClips??[]).filter(clip=>{
+    const audio=assets.get(clip.assetId)!;
+    const start=Math.round(clip.startFrame*sampleRate/snapshot.fps);
+    const remaining=Math.round(audio.frames*sampleRate/audio.sampleRate)-Math.round(clip.offsetSamples*sampleRate/audio.sampleRate);
+    return remaining>0&&start<range.end&&start+remaining>range.start;
+  });
+  return snapshot;
+}
+
 /** Reduce a validated timeline mix to signed pixel envelopes using absolute sample boundaries.
  * Yield during long scans so viewport changes can cancel without retaining a stale result.
  */

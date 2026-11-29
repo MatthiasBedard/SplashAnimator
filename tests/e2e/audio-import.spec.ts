@@ -187,6 +187,17 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect.poll(()=>recovery(page)).toEqual(imported);
   await expect(lane).toHaveAttribute('data-waveform-state','ready');
   await expect(lane.locator('[data-waveform-samples]')).toHaveAttribute('d',originalWave!);
+  const beforeEmptyRange=await page.evaluate(()=>Reflect.get(window,'audioReadCount'));
+  const audioRail=page.getByLabel('Timeline scroll',{exact:true});
+  await audioRail.evaluate(element=>{element.scrollLeft=100*18;});
+  await expect(lane).toHaveAttribute('data-start-frame','100');
+  await expect(lane).toHaveAttribute('data-waveform-state','ready');
+  await expect(lane.locator('[data-waveform-samples]')).toHaveAttribute('d','');
+  expect(await page.evaluate(()=>Reflect.get(window,'audioReadCount'))).toBe(beforeEmptyRange);
+  await audioRail.evaluate(element=>{element.scrollLeft=0;});
+  await expect(lane).toHaveAttribute('data-start-frame','0');
+  await expect(lane).toHaveAttribute('data-waveform-state','ready');
+  await expect(lane.locator('[data-waveform-samples]')).toHaveAttribute('d',originalWave!);
  }
  await stage.press('Control+z');
  await expect.poll(async()=>(await recovery(page) as Project).assets.length).toBe(1);

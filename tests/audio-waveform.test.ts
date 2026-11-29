@@ -1,7 +1,37 @@
 import {describe,it,expect} from 'vitest';
-import {audioWaveformPath} from '../apps/editor/src/audio-waveform';
+import {audioWaveformPath,waveformProjectRange} from '../apps/editor/src/audio-waveform';
+import {newProject,clone} from '../packages/document/src';
 import {mixTimelinePcm} from '../packages/audio/src/pcm';
 const signal=()=>new AbortController().signal;
+describe('waveform viewport selection',()=>{
+  const fixture=()=>{
+    const project=newProject();project.fps=100;project.duration=200;
+    project.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:160}}];
+    project.audioClips=[0,2,4,100].map(startFrame=>({id:`c${startFrame}`,assetId:'a',startFrame,offsetSamples:0,gain:1}));
+    return project;
+  };
+  it('excludes clips ending at the left edge and starting at the right edge without changing the document',()=>{
+    const project=fixture(),before=clone(project);
+    expect(waveformProjectRange(project,2,4,48000).audioClips!.map(c=>c.id)).toEqual(['c2']);
+    expect(waveformProjectRange(project,50,60,48000).audioClips).toEqual([]);
+    expect(project).toEqual(before);
+  });
+  it('uses converted source length minus converted offset, including fractional frame rates',()=>{
+    const project=fixture();project.fps=29.97;project.assets[0].audio!.sampleRate=44100;project.assets[0].audio!.frames=1472;
+    project.audioClips=[{id:'edge',assetId:'a',startFrame:0,offsetSamples:0,gain:1}];
+    // Frame 1 begins at sample 1602; the resampled clip contains 1602 samples.
+    expect(waveformProjectRange(project,1,2,48000).audioClips).toEqual([]);
+    project.assets[0].audio!.frames=1473;
+    expect(waveformProjectRange(project,1,2,48000).audioClips).toHaveLength(1);
+    project.audioClips[0].offsetSamples=1;
+    expect(waveformProjectRange(project,1,2,48000).audioClips).toEqual([]);
+  });
+  it('validates offscreen clips before filtering and rejects invalid viewport ranges',()=>{
+    const project=fixture();project.audioClips![3].gain=NaN;
+    expect(()=>waveformProjectRange(project,0,2,48000)).toThrow();
+    expect(()=>waveformProjectRange(fixture(),199,201,48000)).toThrow();
+  });
+});
 describe('timeline waveform envelopes',()=>{
   it('keeps silence empty and preserves signed peaks from both stereo channels',async()=>{
     expect(await audioWaveformPath([new Float32Array(80)],8000,100,0,2,2,signal())).toBe('');

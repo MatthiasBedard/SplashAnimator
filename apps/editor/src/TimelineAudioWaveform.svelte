@@ -2,7 +2,7 @@
   import {untrack} from 'svelte';
   import {clone,type Project} from '../../../packages/document/src';
   import {audioDirectory} from './storage';
-  import {audioWaveformPath} from './audio-waveform';
+  import {audioWaveformPath,waveformProjectRange} from './audio-waveform';
   import {DEFAULT_FRAME_WIDTH} from './timeline-zoom';
   let {project,folder,width,frame,frameStart,cellWidth}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number}=$props();
   let path=$state(''),waveState=$state('loading'),message=$state('Preparing waveform…'),retry=$state(0);
@@ -33,10 +33,12 @@
       try{
         if(!owner)throw Error('Save the project to load its audio waveform.');
         if(end<=first){waveState='ready';message='No audio in this range.';return;}
+        const visible=waveformProjectRange(snapshot,first,end,48000);
+        if(!visible.audioClips?.length){waveState='ready';message='No audio in this range.';return;}
         const {prepareProjectAudio}=await import('../../../packages/audio/src/project-preview');
         signal.throwIfAborted();
         const store=audioDirectory(owner);
-        const mixed=await prepareProjectAudio(snapshot,async(path,signal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}),
+        const mixed=await prepareProjectAudio(visible,async(path,signal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}),
           {signal,startFrame:first,endFrame:end,sampleRate:48000,channelCount:2});
         const next=await audioWaveformPath(mixed.channels,mixed.sampleRate,snapshot.fps,first,cell,count,signal);
         signal.throwIfAborted();path=next;waveState='ready';message='Combined scene audio. Clip outlines show source spans.';
