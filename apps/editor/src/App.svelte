@@ -243,14 +243,16 @@
     void restoreFileCommandFocus(audioImportOrigin);
     audioImportOrigin=undefined;
   }
-  async function importAudioFile(file:File,signal:AbortSignal){
+  async function importAudioFile(file:File,signal:AbortSignal,placeOnTimeline=false){
     if(!audioImportAvailable||!projectFolder||busy||gesture)throw new Error('Save the project and finish pending edits before importing audio.');
+    if(placeOnTimeline&&scopedSymbol)throw new Error('Return to the scene timeline before placing audio.');
     license.assertOutputAllowed();
+    const clip=placeOnTimeline?{startFrame:frame,offsetSamples:0,gain:1}:undefined;
     const original=project,folder=projectFolder,before=clone(project),destination=libraryFolder,audioRevision=historyTick;busy=true;
     try{
       const {prepareAudioImport,persistAudioImport,AudioImportPersistenceError}=await import('../../../packages/audio/src/import');
       signal.throwIfAborted();
-      const prepared=await prepareAudioImport(before,file,file.name,{signal});
+      const prepared=await prepareAudioImport(before,file,file.name,{signal,clip});
       const current=()=>{license.assertOutputAllowed();if(project!==original||projectFolder!==folder||modal!=='audioImport'||libraryFolder!==destination||historyTick!==audioRevision)throw new Error('Project or import dialog changed.');return project;};
       const saved=await persistAudioImport(prepared,audioDirectory(folder),current,signal);
       try{signal.throwIfAborted();if(JSON.stringify(current())!==saved.baseSignature)throw new Error('Project changed.');}
@@ -258,7 +260,7 @@
       const asset=saved.nextProject.assets.find(asset=>!before.assets.some(old=>old.id===asset.id))!;
       setLibraryLink(saved.nextProject,'audio',asset.id,suggestLibraryLink(saved.nextProject,asset.audio!.name));
       if(destination)moveLibraryItem(saved.nextProject,'audio',asset.id,destination);
-      project=validateProject(saved.nextProject);changed(before,'Import audio asset');
+      project=validateProject(saved.nextProject);changed(before,placeOnTimeline?'Import audio onto timeline':'Import audio asset');
     }finally{busy=false;}
   }
   let audioClipSnapshot=$state<Project|undefined>();
@@ -20218,7 +20220,7 @@
     use:showFocusedDialog={libraryAudioFile?'[data-import-audio]':'input[type="file"]'} onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissAudioImport();}}>
     <button class="dialog-close" aria-label="Close dialog" onclick={dismissAudioImport}>×</button>
-    <AudioImport importFile={importAudioFile} initialFile={libraryAudioFile} />
+    <AudioImport importFile={importAudioFile} initialFile={libraryAudioFile} timelineFrame={scopedSymbol?undefined:frame} />
   </dialog>
 {:else if modal==='maskPreview' && maskPreviewConfig}
   {#key maskPreviewConfig.id}

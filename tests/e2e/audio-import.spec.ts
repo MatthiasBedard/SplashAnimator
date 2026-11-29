@@ -10,10 +10,11 @@ async function saved(page:Page){
 }
 const wav=()=>({name:'sample.wav',mimeType:'audio/wav',buffer:Buffer.from(pcm16WavFixture([[0,16384,-32768]]))});
 const recovery=(page:Page)=>page.evaluate(()=>JSON.parse(localStorage.getItem('splash-recovery-v1')??'null')?.project??null);
-test('imports real MP3 and Opus into editable timeline audio',async({page})=>{
+for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into ${placeOnTimeline?'the current timeline frame':'the library'}`,async({page})=>{
  const license=process.env.SPLASH_TEST_LICENSE;
  test.skip(!license,'Run with the isolated licensing fixture.');
  const project=newProject(),folder='C:/SplashTests/Compressed.spl';
+ project.duration=24;
  await page.addInitScript(({license,project,folder})=>{
   if(window!==window.top)return;
   localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder,manifest:null}));
@@ -47,6 +48,9 @@ test('imports real MP3 and Opus into editable timeline audio',async({page})=>{
  await expect(splash.or(recover).first()).toBeVisible();
  if(await splash.isVisible())await splash.click();
  await recover.click();
+ const timeline=page.getByLabel('Timeline frames',{exact:true});
+ for(let i=0;i<6;i++)await timeline.press('ArrowRight');
+ await expect(page.getByRole('status').filter({hasText:'Frame 7 of 24.'})).toBeVisible();
  const control=page.getByRole('button',{name:'Control',exact:true});
  const dialog=page.getByRole('dialog',{name:'Import audio',exact:true});
  const open=async()=>{await control.click();await page.getByRole('button',{name:'Import audio...',exact:true}).click();};
@@ -54,6 +58,7 @@ test('imports real MP3 and Opus into editable timeline audio',async({page})=>{
  const submit=dialog.getByRole('button',{name:'Import audio asset',exact:true});
  const writes=()=>page.evaluate(()=>[...(Reflect.get(window,'importedAudio') as Map<string,Uint8Array>).keys()]);
  await open();
+ if(placeOnTimeline)await dialog.getByLabel('Place on timeline at frame 7',{exact:true}).check();
  await input.setInputFiles({name:'broken.opus',mimeType:'audio/ogg',buffer:Buffer.alloc(44)});
  await submit.click();
  await expect(dialog.getByRole('alert')).toContainText('Ogg Opus');
@@ -68,6 +73,7 @@ test('imports real MP3 and Opus into editable timeline audio',async({page})=>{
     library.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer}));
    },[...file]);
    await expect(dialog.getByText('Selected: tone.opus', { exact: true })).toBeVisible();
+   if(placeOnTimeline)await dialog.getByLabel('Place on timeline at frame 7',{exact:true}).check();
   }else{
    await input.setInputFiles({name:'tone.mp3',mimeType:'audio/mpeg',buffer:file});
    await page.evaluate(()=>{
@@ -82,18 +88,24 @@ test('imports real MP3 and Opus into editable timeline audio',async({page})=>{
    });
    await submit.click();
    await expect.poll(()=>page.evaluate(()=>typeof Reflect.get(window,'finishImportDecode'))).toBe('function');
+   if(placeOnTimeline)await expect(dialog.getByLabel('Place on timeline at frame 7',{exact:true})).toBeDisabled();
    await dialog.getByRole('button',{name:'Cancel audio import'}).click();
    await expect(submit).toBeEnabled();
    await page.evaluate(()=>Reflect.get(window,'finishImportDecode')());
    expect(await writes()).toEqual([]);
+   expect((await recovery(page) as Project).audioClips).toBeUndefined();
   }
   await submit.click();
   await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
+  if(placeOnTimeline)await expect(dialog.getByRole('status')).toContainText('Placed on the timeline at frame 7.');
   const loaded=await recovery(page) as Project;
   const asset=loaded.assets.at(-1)!;
   expect(asset.path).toMatch(/^assets\/audio\/.+\.wav$/);
   expect(asset.audio).toMatchObject({name:`tone.${format}`,format:'pcm16-wav',channels,sampleRate:48000,frames:11520});
-  expect(loaded.audioClips).toBeUndefined();
+  if(placeOnTimeline){
+   expect(loaded.audioClips).toHaveLength(loaded.assets.length);
+   expect(loaded.audioClips!.at(-1)).toMatchObject({assetId:asset.id,startFrame:6,offsetSamples:0,gain:1});
+  }else expect(loaded.audioClips).toBeUndefined();
   const stored=await page.evaluate(path=>Array.from((Reflect.get(window,'importedAudio') as Map<string,Uint8Array>).get(path)!),asset.path);
   const wav=decodePcm16Wav(Uint8Array.from(stored));
   expect(wav.frames).toBe(11520);
@@ -102,10 +114,14 @@ test('imports real MP3 and Opus into editable timeline audio',async({page})=>{
  }
  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
  const stage=page.getByLabel('Drawing stage',{exact:true});
+ const imported=await recovery(page) as Project;
  await stage.press('Control+z');
  await expect.poll(async()=>(await recovery(page) as Project).assets.length).toBe(1);
+ if(placeOnTimeline)expect((await recovery(page) as Project).audioClips).toHaveLength(1);
  await stage.press('Control+Shift+z');
  await expect.poll(async()=>(await recovery(page) as Project).assets.length).toBe(2);
+ expect(await recovery(page)).toEqual(imported);
+ if(!placeOnTimeline){
  await control.click();
  await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
  await page.getByRole('button',{name:'Add audio clip',exact:true}).click();
@@ -114,9 +130,11 @@ test('imports real MP3 and Opus into editable timeline audio',async({page})=>{
  await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
  await expect.poll(async()=>(await recovery(page) as Project).audioClips?.[0]?.assetId).toBe(assets[1].id);
  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+ }
  await control.click();
  await page.getByRole('button',{name:'Preview saved audio...',exact:true}).click();
  await page.getByLabel('Use project folder WAV files').check();
+ if(placeOnTimeline)await page.getByLabel('Audio output channels').selectOption({label:'Stereo (duplicate mono)'});
  await page.getByRole('button',{name:'Prepare audio',exact:true}).click();
  await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();
 });

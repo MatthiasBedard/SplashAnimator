@@ -1,7 +1,8 @@
 <script lang="ts">
  import {onDestroy,tick,untrack} from 'svelte';
  import {audioImportAccept} from '../../../packages/audio/src/import-formats';
- let {importFile,initialFile}:{initialFile?:File;importFile:(file:File,signal:AbortSignal)=>Promise<void>}=$props();
+ let {importFile,initialFile,timelineFrame}:{initialFile?:File;timelineFrame?:number;importFile:(file:File,signal:AbortSignal,placeOnTimeline:boolean)=>Promise<void>}=$props();
+ let placeOnTimeline=$state(false);
  let file=$state<File|undefined>(untrack(()=>initialFile)),running=$state(false),message=$state(''),error=$state('');
  let controller:AbortController|undefined,alive=true;
  let input:HTMLInputElement,importButton:HTMLButtonElement;
@@ -14,7 +15,8 @@
    const active=document.activeElement;
    if(alive&&controller===job&&(active===importButton||active===document.body||active===dialog))cancelButton?.focus();
   });
-  try{await importFile(file,job.signal);message='Audio asset imported. Use Edit audio clips to place it on the timeline.';file=undefined;if(alive)input.value='';}
+  const placed=placeOnTimeline&&timelineFrame!==undefined,at=timelineFrame;
+  try{await importFile(file,job.signal,placed);message=placed?`Audio asset imported. Placed on the timeline at frame ${at!+1}.`:'Audio asset imported. Use Edit audio clips to place it on the timeline.';file=undefined;if(alive)input.value='';}
   catch(e){error=String(e);message='Import did not update the project.';}
   finally{
    const active=document.activeElement;
@@ -32,6 +34,7 @@
 <p>Choose a mono or stereo WAV (16-bit PCM), MP3, or Ogg Opus file, up to 64 MiB. MP3 and Opus are converted to WAV in the project folder.</p>
 <label>Audio file <input bind:this={input} type="file" accept={audioImportAccept} disabled={running} onchange={e=>{file=e.currentTarget.files?.[0];message='';error='';}} /></label>
 {#if file}<p>Selected: {file.name}</p>{/if}
+{#if timelineFrame!==undefined}<label><input type="checkbox" bind:checked={placeOnTimeline} disabled={running}/> Place on timeline at frame {timelineFrame+1}</label>{/if}
 <button data-import-audio bind:this={importButton} disabled={!file||running} onclick={run}>Import audio asset</button>
 {#if running}<button bind:this={cancelButton} onclick={()=>controller?.abort()}>Cancel audio import</button>{/if}
 <p role="status">{message}</p>{#if error}<p role="alert">{error}</p>{/if}
