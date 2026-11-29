@@ -28,6 +28,15 @@
    const nextButton=next&&clipList?.querySelector<HTMLButtonElement>(`[data-audio-clip="${CSS.escape(next.id)}"] button`);
    (nextButton??addButton)?.focus();
  }
+ async function duplicate(clip:AudioClip){
+   if(clips.length>=10000)return;
+   const copy={...$state.snapshot(clip),id:crypto.randomUUID()};
+   clips.splice(clips.indexOf(clip)+1,0,copy);
+   if(invalidVolumes[clip.id]){invalidVolumes[copy.id]=true;volumeDrafts[copy.id]=volumeDrafts[clip.id];}
+   status='Clip duplicated at the same start frame. Adjust its placement before Apply if needed.';
+   await tick();
+   clipList?.querySelector<HTMLSelectElement>(`[data-audio-clip="${CSS.escape(copy.id)}"] select`)?.focus();
+ }
  function commit(){try{
    if(clips.some(clip=>invalidVolumes[clip.id]))throw Error('Choose a finite volume from 0% to 1600% before applying audio clips.');
    apply($state.snapshot(clips));error='';status='Audio clips applied.';
@@ -83,6 +92,7 @@
  <label>Clip {i+1} fade out (seconds) <input type="number" min="0" max={Math.max(0,audio.frames-clip.offsetSamples)/audio.sampleRate} step="any" value={(clip.fadeOutSamples??0)/audio.sampleRate} oninput={e=>fadeSeconds(clip,'fadeOutSamples',e.currentTarget.valueAsNumber)}/></label>
  {/if}
  <button onclick={()=>remove(clip.id)}>Remove clip {i+1}</button>
+ <button disabled={clips.length>=10000} onclick={()=>duplicate(clip)}>Duplicate clip {i+1}</button>
  </fieldset>
 {/each}
 </div>
