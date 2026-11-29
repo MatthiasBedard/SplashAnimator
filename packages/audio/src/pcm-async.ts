@@ -28,7 +28,7 @@ export async function mixTimelinePcmAsync(clips:readonly TimelinePcmClip[],setti
       if(!seen.has(channel.buffer)){seen.add(channel.buffer);inputBytes+=size;}
       if(inputBytes>maxInputBytes)throw new Error('Audio input exceeds the clone byte budget.');
     }
-    return {fadeInSamples:clip.fadeInSamples,fadeOutSamples:clip.fadeOutSamples,startFrame:clip.startFrame,offsetSamples:clip.offsetSamples,endSamples:clip.endSamples,gain:clip.gain,sampleRate:clip.sampleRate,channels};
+    return {fadeInSamples:clip.fadeInSamples,fadeOutSamples:clip.fadeOutSamples,startFrame:clip.startFrame,offsetSamples:clip.offsetSamples,endSamples:clip.endSamples,repeatCount:clip.repeatCount,gain:clip.gain,sampleRate:clip.sampleRate,channels};
   });
   signal?.throwIfAborted();
   return new Promise((resolve,reject)=>{

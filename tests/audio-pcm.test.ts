@@ -2,6 +2,38 @@ import {expect,it} from 'vitest';
 import {audioSampleRange,mixTimelinePcm,type TimelinePcmClip} from '../packages/audio/src/pcm';
 const options={startFrame:0,endFrame:4,fps:8000,sampleRate:8000,channelCount:1 as const};
 const clip=(samples:number[],startFrame=0,gain=1):TimelinePcmClip=>({startFrame,gain,sampleRate:8000,channels:[new Float32Array(samples)]});
+it('repeats only the trimmed source with per-play fades, exact seams and finite tail',()=>{
+ const source={...clip([1,.2,.4,.6,.8,1],1),offsetSamples:1,endSamples:5,repeatCount:3,fadeInSamples:2,fadeOutSamples:2};
+ const before=structuredClone(source),result=mixTimelinePcm([source],{...options,endFrame:15});
+ expect(result.channels[0]).toEqual(new Float32Array([0,0,.4,.6,0,0,.4,.6,0,0,.4,.6,0,0,0]));
+ expect(source).toEqual(before);
+ const selected=mixTimelinePcm([source],{...options,startFrame:6,endFrame:13});
+ expect(selected.channels[0]).toEqual(result.channels[0].slice(6,13));
+});
+it('preserves repeated stereo phase at fractional fps and mixes overlaps before clipping',()=>{
+ const base={startFrame:0,endFrame:12,fps:29.97,sampleRate:8000,channelCount:2 as const};
+ const source={startFrame:1,sampleRate:8000,offsetSamples:3,endSamples:73,repeatCount:40,gain:2,
+  channels:[Float32Array.from({length:100},(_,i)=>i%3/4),new Float32Array(100).fill(-.75)]};
+ const whole=mixTimelinePcm([source],base),part=mixTimelinePcm([source],{...base,startFrame:4,endFrame:9});
+ for(let c=0;c<2;c++)expect(part.channels[c]).toEqual(whole.channels[c].slice(part.startSample,part.endSample));
+ const start=Math.round(8000/29.97);
+ for(let i=0;i<2800;i++){
+  expect(whole.channels[0][start+i]).toBe(source.channels[0][3+i%70]*2);
+  expect(whole.channels[1][start+i]).toBe(-1);
+ }
+ expect(whole.clippedSamples).toBe(2800);
+ const summed=mixTimelinePcm([{...clip([1],0,2),repeatCount:3},{...clip([-1]),repeatCount:3}],options);
+ expect(summed.channels[0]).toEqual(new Float32Array([1,1,1,0]));expect(summed.clippedSamples).toBe(0);
+});
+it('bounds repeats without allocating repeated buffers or bypassing original validation',()=>{
+ const source={...clip([.5]),repeatCount:10000};
+ expect(mixTimelinePcm([source],{...options,maxWorkSamples:5}).channels[0]).toEqual(new Float32Array(4).fill(.5));
+ for(const repeatCount of [null,0,-1,1.5,10001,NaN,Infinity,'2'])expect(()=>mixTimelinePcm([{...source,repeatCount:repeatCount as number}],options)).toThrow(/repeat count/);
+ expect(()=>mixTimelinePcm([{...source,channels:[new Float32Array([NaN])],gain:0}],options)).toThrow(/normalized/);
+ expect(mixTimelinePcm([{...source,endSamples:0}],options).channels[0]).toEqual(new Float32Array(4));
+ expect(()=>mixTimelinePcm([{...source,startFrame:Number.MAX_SAFE_INTEGER}],options)).toThrow(/numeric timing/);
+ expect(()=>mixTimelinePcm([source],{...options,maxWorkSamples:4})).toThrow(/work budget/);
+});
 it('mixes gaps, overlaps, gains and source offsets without changing inputs',()=>{
   const clips=[clip([0.5,0.25],1),{...clip([-1,0.5,0.5],2,0.5),offsetSamples:1}],before=structuredClone(clips);
   const result=mixTimelinePcm(clips,options);

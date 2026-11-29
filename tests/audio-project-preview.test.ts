@@ -8,6 +8,13 @@ import {resamplePcm} from '../packages/audio/src/resample';
 import {prepareProjectAudio} from '../packages/audio/src/project-preview';
 const fixture=()=>{const p=newProject();p.fps=100;p.duration=2;p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:160}}];p.audioClips=[{id:'c',assetId:'a',startFrame:0,offsetSamples:0,gain:1}];return p;};
 const blob=()=>new Blob([pcm16WavFixture([Array(160).fill(16384)])]);
+it('does not activate PCM repeats from unversioned extra document metadata',async()=>{
+ const p=fixture();p.schemaVersion=62;p.audioClips![0].endSamples=40;
+ Object.assign(p.audioClips![0],{repeatCount:4});
+ const result=await prepareProjectAudio(p,async()=>blob());
+ expect(result.channels[0].slice(0,40)).toEqual(new Float32Array(40).fill(.5));
+ expect(result.channels[0].slice(40)).toEqual(new Float32Array(120));
+});
 it('mutes only the selected clip without bypassing validation, source reads or saved gain',async()=>{
  const p=fixture();p.schemaVersion=64;p.audioClips![0].muted=true;p.audioClips![0].gain=-2;
  const before=clone(p),load=vi.fn(async()=>blob());

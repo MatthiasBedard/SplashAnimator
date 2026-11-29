@@ -9,6 +9,15 @@ class FakeWorker{
  terminate=vi.fn();postMessage=vi.fn();constructor(){FakeWorker.instances.push(this);}
 }
 afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();FakeWorker.instances=[];});
+it('snapshots repeat counts without expanding or detaching source buffers',async()=>{
+ vi.stubGlobal('Worker',FakeWorker);
+ const source=[{...clips()[0],repeatCount:2}],pending=mixTimelinePcmAsync(source,options),worker=FakeWorker.instances[0];
+ const payload=worker.postMessage.mock.calls[0][0];source[0].repeatCount=1;
+ expect(payload.clips[0].repeatCount).toBe(2);expect(payload.clips[0].channels[0].length).toBe(2);
+ worker.onmessage!({data:{ok:true,result:mixTimelinePcm(payload.clips,payload.options)}});
+ expect((await pending).channels[0]).toEqual(new Float32Array([.5,-.5,.5,-.5]));
+ expect(source[0].channels[0]).toEqual(new Float32Array([.5,-.5]));expect(worker.terminate).toHaveBeenCalledOnce();
+});
 it('carries a detached out-point snapshot into the worker without trimming caller buffers',async()=>{
  vi.stubGlobal('Worker',FakeWorker);
  const source=[{...clips()[0],endSamples:1}],pending=mixTimelinePcmAsync(source,options),worker=FakeWorker.instances[0];
