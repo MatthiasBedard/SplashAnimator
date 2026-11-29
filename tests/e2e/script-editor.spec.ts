@@ -1182,6 +1182,8 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
     if(input.pause===true)sound.pause();
     if(input.resume===true)sound.resume();
     if(typeof input.seek==="number")sound.seekSamples(input.seek);
+    if(typeof input.seekSeconds==="number")sound.seekSeconds(input.seekSeconds);
+    state.soundSeconds=sound.positionSeconds()??null;
     if(typeof input.volume==="number")sound.setVolume(input.volume);
     if(input.stop===true){sound.stop();timeline.gotoAndStop(1);}else timeline.stop();
   `}];
@@ -1202,10 +1204,11 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
   });
   await control('Prepare script preview').click();
   await expect(status).toHaveText('Ready. No scripts have run.');
-  for(const input of [{play:true},{pause:true},{seek:1600},{resume:true},{volume:.25},{stop:true}]){
+  for(const input of [{play:true},{pause:true},{seekSeconds:.2},{resume:true},{volume:.25},{stop:true}]){
     await dialog.getByLabel('Script input JSON').fill(JSON.stringify(input));
     await control('Send input and step').click();
     await expect(status).toHaveText('Completed 1 script tick.');
+    if('seekSeconds' in input)await expect(dialog.getByLabel('Script preview state')).toContainText('"soundSeconds": 0.2');
   }
   // Replacing the picker after Prepare must not alter the committed recording.
   await dialog.getByLabel('WAV for fx.Tone').setInputFiles({

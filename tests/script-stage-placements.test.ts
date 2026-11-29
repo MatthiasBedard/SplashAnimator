@@ -408,6 +408,14 @@ it('validates sound offsets, gain and permissions before updating detached state
   expect(at(9).positionSamples()).toBe(820);
   at(9).seekSamples(1234);
   expect(at(12).positionSamples()).toBe(1234);
+  expect(at(12).positionSeconds()).toBe(1234/8000);
+  at(12).seekSeconds(.25);
+  expect(at(12).positionSamples()).toBe(2000);
+  expect(state[scriptSoundKey]).toEqual(['tone',13,2000,0,true]);
+  const beforeInvalidSeconds=structuredClone(state);
+  for(const seconds of [-.000001,1.000001,NaN,Infinity])expect(()=>at(12).seekSeconds(seconds)).toThrow(/seconds/);
+  expect(state).toEqual(beforeInvalidSeconds);
+  at(12).seekSeconds(1234/8000);
   const paused=structuredClone(state);
   expect(()=>at(12).seekSamples(1234.5)).toThrow(/sample offset/);
   expect(state).toEqual(paused);
@@ -420,6 +428,8 @@ it('validates sound offsets, gain and permissions before updating detached state
   expect(at(17).positionSamples()).toBe(8000);
   at(17).stop();
   expect(at(18).positionSamples()).toBeUndefined();
+  expect(at(18).positionSeconds()).toBeUndefined();
+  expect(()=>at(18).seekSeconds(0)).toThrow(/Select a linked sound/);
   expect(()=>at(18).seekSamples(0)).toThrow(/Select a linked sound/);
   expect(()=>at(18).setVolume(.5)).toThrow(/Select a linked sound/);
 });

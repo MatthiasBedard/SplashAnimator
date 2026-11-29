@@ -58,6 +58,10 @@ interface SplashStage {
     resume(): void;
     /** Seek to a zero-based sample or the endpoint, preserving the paused state. */
     seekSamples(offsetSamples: number): void;
+    /** Seek in source seconds, rounded to the nearest sample, preserving paused state. */
+    seekSeconds(seconds: number): void;
+    /** Logical source position in seconds, or undefined when no sound is selected. */
+    positionSeconds(): number | undefined;
     /** Logical sample position on the preview tick clock. */
     positionSamples(): number | undefined;
   };

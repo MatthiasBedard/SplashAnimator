@@ -69,6 +69,19 @@ export function createScriptSound(
       const entry=[sound[0],tick+1,offsetSamples,sound[3]];
       state[key]=read(sound[4]?[...entry,true]:entry,assets)!;
     },
+    seekSeconds(seconds:number){
+      const sound=active(),asset=assets.get(sound[0])!;
+      if(!Number.isFinite(seconds)||seconds<0||seconds>asset.frames/asset.sampleRate)
+        throw Error('Choose a sound position in seconds inside the source duration.');
+      const entry=[sound[0],tick+1,Math.round(seconds*asset.sampleRate),sound[3]];
+      state[key]=read(sound[4]?[...entry,true]:entry,assets)!;
+    },
+    positionSeconds(){
+      const sound=current();
+      if(!sound)return undefined;
+      const asset=assets.get(sound[0])!;
+      return position(sound,tick,fps,asset)/asset.sampleRate;
+    },
     positionSamples() {
       const sound=current();
       return sound ? position(sound,tick,fps,assets.get(sound[0])!) : undefined;
