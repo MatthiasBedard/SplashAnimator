@@ -13,11 +13,12 @@ function fixture() {
   return p;
 }
 const anchors=(p:ReturnType<typeof fixture>)=>Object.fromEntries(p.audioClips!.map(c=>[c.id,c.startFrame]));
-it('pastes muted owned cues after undo without downgrading schema or altering the clipboard',()=>{
- const p=fixture();setAudioClips(p,p.audioClips!.map(c=>({...c,muted:true})));
+for(const repeatCount of [undefined,3])it(`pastes muted owned cues with repeats=${repeatCount} after undo without downgrading schema`,()=>{
+ const p=fixture();setAudioClips(p,p.audioClips!.map(c=>({...c,muted:true,...(repeatCount?{repeatCount}:{})})));
  const clipboard=copyLayerFrames(p,[p.layers[0].id],4,8),saved=clone(clipboard);
  delete p.audioClips;p.schemaVersion=62;
- pasteLayerFrames(p,10,clipboard);expect(p.schemaVersion).toBe(64);
+ pasteLayerFrames(p,10,clipboard);expect(p.schemaVersion).toBe(repeatCount?65:64);
+ expect(p.audioClips!.every(c=>c.repeatCount===repeatCount)).toBe(true);
  expect(p.audioClips!.every(c=>c.muted===true)).toBe(true);expect(clipboard).toEqual(saved);
  expect(validateProject(p)).toEqual(p);
 });

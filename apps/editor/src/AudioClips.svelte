@@ -91,6 +91,7 @@
 <p>Root timeline clips use existing WAV asset references. Start frames are one-based; offsets are source samples. Gain ranges from -16 to 16. Overlaps mix in list order. Closing discards unapplied changes.</p>
 <p>Volume is linear: 100% is the original level and 0% is silent. Boosting above 100% may clip. Volume changes preserve the polarity of a negative gain.</p>
 <p>Mute silences a clip in timeline previews, waveforms and project-audio exports while keeping its volume, timing and original file. Uncheck Mute to restore its sound. Library audition still plays the original asset.</p>
+<p>Total plays repeats the trimmed source from 1 to 10000 times; 1 plays it once. Fades restart on each play. Repeats join at sample boundaries and stop at the document end. This saved setting affects previews and project-audio exports; it is separate from looping a preview range.</p>
 <p>Choose a timeline layer to keep a clip with that layer during frame edits, copying, and layer deletion. Scene audio stays at its own frame. Layer visibility does not mute audio. Reversing or retiming frames moves clip starts without reversing or stretching the sound. Locked layers keep their clips read-only.</p>
 <p>Set linear fades in seconds or source samples after the in point. Seconds round to the nearest source sample. Zero disables a fade; one sample silences the endpoint. Overlapping fades multiply. Each fade must fit the remaining source. Changing assets or offsets keeps your draft fade values and may require adjusting them before Apply.</p>
 {#if !assets.length}<p>No audio assets are available. Import a WAV asset in a supported local project first.</p>{/if}
@@ -105,18 +106,20 @@
  <label>Clip {i+1} offset samples <input type="number" min="0" step="1" bind:value={clip.offsetSamples}/></label>
  {#if audio}
  {@const remaining=((clip.endSamples??audio.frames)-clip.offsetSamples)/audio.sampleRate}
+ {@const total=remaining*(clip.repeatCount??1)}
  {@const available=(snapshot.duration-clip.startFrame)/snapshot.fps}
  <label>Clip {i+1} source in point (seconds) <input type="number" min="0" max={audio.frames/audio.sampleRate} step="any" value={clip.offsetSamples/audio.sampleRate} oninput={e=>sourceInPoint(clip,e.currentTarget.valueAsNumber)}/></label>
  <label>Clip {i+1} source out point (seconds) <input type="number" min={clip.offsetSamples/audio.sampleRate} max={audio.frames/audio.sampleRate} step="any" value={(clip.endSamples??audio.frames)/audio.sampleRate} oninput={e=>sourceOutPoint(clip,e.currentTarget.valueAsNumber)}/></label>
  <label>Clip {i+1} out point samples <input type="number" min={clip.offsetSamples} max={audio.frames} step="1" value={clip.endSamples??audio.frames} oninput={e=>{clip.endSamples=e.currentTarget.valueAsNumber;status='Unapplied changes.';}}/></label>
  <button onclick={()=>{delete clip.endSamples;status='Unapplied changes.';}}>Reset clip {i+1} out point</button>
  <p>Source: {(audio.frames/audio.sampleRate).toFixed(3)} seconds · {audio.sampleRate} Hz · {audio.channels===1?'Mono':'Stereo'}. Remaining after in point: {Math.max(0,remaining).toFixed(3)} seconds. In/out points round to the nearest source sample and leave the original file unchanged. The out point is exclusive; fades must fit between the in and out points.</p>
- {#if Number.isInteger(clip.startFrame)&&clip.startFrame>=0&&available>0&&Number.isInteger(clip.offsetSamples)&&clip.offsetSamples>=0&&remaining>available}
- <p data-audio-end-warning={clip.id}>Clip {i+1} extends beyond the document. Only {available.toFixed(3)} of its {remaining.toFixed(3)} seconds fits before the end. Timeline playback and full-document exports stop there. Move the clip earlier or increase Frames in Document Settings to include the rest. The original audio file is unchanged.</p>
+ {#if Number.isInteger(clip.startFrame)&&clip.startFrame>=0&&available>0&&Number.isInteger(clip.offsetSamples)&&clip.offsetSamples>=0&&total>available}
+ <p data-audio-end-warning={clip.id}>Clip {i+1} extends beyond the document. Only {available.toFixed(3)} of its {total.toFixed(3)} seconds fits before the end. Timeline playback and full-document exports stop there. Move the clip earlier or increase Frames in Document Settings to include the rest. The original audio file is unchanged.</p>
  {/if}
  {/if}
  <label>Clip {i+1} gain <input type="number" min="-16" max="16" step="0.1" bind:value={clip.gain} oninput={()=>delete invalidVolumes[clip.id]}/></label>
  <label><input type="checkbox" checked={clip.muted??false} onchange={event=>{if(event.currentTarget.checked)clip.muted=true;else delete clip.muted;status='Unapplied changes.';}}/>Mute clip {i+1}</label>
+ <label>Clip {i+1} total plays <input type="number" min="1" max="10000" step="1" value={clip.repeatCount??1} oninput={event=>{const value=event.currentTarget.valueAsNumber;if(value===1)delete clip.repeatCount;else clip.repeatCount=value;status='Unapplied changes.';}}/></label>
  <label>Clip {i+1} volume (%) <input type="number" min="0" max="1600" step="1" aria-invalid={invalidVolumes[clip.id]||undefined} value={invalidVolumes[clip.id]?volumeDrafts[clip.id]:Math.abs(clip.gain)*100} oninput={e=>volume(clip,e.currentTarget.valueAsNumber)}/></label>
  <label>Clip {i+1} volume slider <input type="range" min="0" max="1600" step="1" value={Math.abs(clip.gain)*100} aria-valuetext={`${Math.round(Math.abs(clip.gain)*100)} percent`} oninput={e=>volume(clip,e.currentTarget.valueAsNumber)}/></label>
  <label>Clip {i+1} fade in samples <input type="number" min="0" step="1" value={clip.fadeInSamples??0} oninput={e=>clip.fadeInSamples=e.currentTarget.valueAsNumber}/></label>

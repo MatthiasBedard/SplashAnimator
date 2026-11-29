@@ -39,7 +39,7 @@ for (const { fullStereo, save } of [false, true].flatMap((fullStereo) =>
         )
       : wav;
     const frameCount = fullStereo ? project.duration : 3;
-    project.schemaVersion = fullStereo ? 64 : 62;
+    project.schemaVersion = fullStereo ? 65 : 62;
     project.assets = [
       {
         id: 'tone',
@@ -78,6 +78,7 @@ for (const { fullStereo, save } of [false, true].flatMap((fullStereo) =>
     if (fullStereo) {
       for (const clip of project.audioClips) clip.layerId = project.layers[0].id;
       project.audioClips.push({...project.audioClips[0],id:'muted',gain:16,muted:true});
+      project.audioClips[1].repeatCount=2;
     }
     await page.addInitScript(
       ({ project, license }) => {
@@ -235,10 +236,11 @@ for (const { fullStereo, save } of [false, true].flatMap((fullStereo) =>
             let reference = 0;
             for (const clip of clips) {
               if (clip.muted) continue;
-              const age = absoluteSample - clip.startFrame * 2000;
-              const sourceIndex = clip.offsetSamples * 6 + age;
+              const elapsed = absoluteSample - clip.startFrame * 2000;
               const sourceEnd = clip.endSamples === undefined ? source.length : clip.endSamples * 6;
-              if (age < 0 || sourceIndex >= sourceEnd) continue;
+              const span=sourceEnd-clip.offsetSamples*6;
+              if (elapsed < 0 || elapsed >= span*(clip.repeatCount??1)) continue;
+              const age=elapsed%span,sourceIndex=clip.offsetSamples*6+age;
               const fadeIn = clip.fadeInSamples
                 ? Math.min(1, age / (clip.fadeInSamples * 6 - 1))
                 : 1;

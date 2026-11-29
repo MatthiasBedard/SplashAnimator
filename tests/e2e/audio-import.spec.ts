@@ -566,6 +566,11 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByRole('button',{name:'Edit timeline audio clips',exact:true}).click();
   await page.getByLabel('Clip 1 source in point (seconds)',{exact:true}).fill('0.05');
   await page.getByLabel('Clip 1 source out point (seconds)',{exact:true}).fill('0.15');
+  await page.getByLabel('Clip 1 total plays',{exact:true}).fill('0');
+  await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
+  await expect(page.getByRole('alert')).toContainText('repeat count');
+  expect(await recovery(page)).toEqual(dropped);
+  await page.getByLabel('Clip 1 total plays',{exact:true}).fill('3');
   await page.getByLabel('Clip 1 fade out (seconds)',{exact:true}).fill('0.05');
   await page.getByLabel('Clip 1 volume (%)',{exact:true}).fill('50');
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
@@ -574,13 +579,13 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   const trimmed=await recovery(page) as Project;
   expect(trimmed.audioClips![0]).toMatchObject({offsetSamples:2400,endSamples:7200,fadeOutSamples:2400,gain:.5});
   const right=async()=>Number((await ownedWave.locator('.bounds').getAttribute('d'))!.match(/H([\d.]+)/)![1]);
-  expect(await right()).toBeCloseTo(345.6,3);
+  expect(await right()).toBeCloseTo((32+.3*24-20)*24,3);
   await expect(ownedWave.locator('[data-layer-audio-samples]')).not.toHaveAttribute('d',layerPath!);
   const trimmedPath=await ownedWave.locator('[data-layer-audio-samples]').getAttribute('d');
   const fps=page.getByLabel('FPS',{exact:true});await fps.fill('29.97');await fps.press('Tab');
   await expect.poll(async()=>(await recovery(page) as Project).fps).toBe(29.97);
   await expect(layerWaves).toHaveAttribute('data-layer-audio-state','ready');
-  expect(await right()).toBeCloseTo((32+.1*29.97-20)*24,2);
+  expect(await right()).toBeCloseTo((32+.3*29.97-20)*24,2);
   expect((await recovery(page) as Project).audioClips).toEqual(trimmed.audioClips);
   await timeline.press('Control+z');await expect.poll(()=>recovery(page)).toEqual(trimmed);
   await expect(ownedWave.locator('[data-layer-audio-samples]')).toHaveAttribute('d',trimmedPath!);
@@ -687,6 +692,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByLabel('Clip 1 fade in (seconds)',{exact:true}).fill('0.05');
   await page.getByLabel('Clip 1 fade out (seconds)',{exact:true}).fill('0.1');
   await page.getByLabel('Clip 1 source out point (seconds)',{exact:true}).fill('0.2');
+  await page.getByLabel('Clip 1 total plays',{exact:true}).fill('2');
   await page.getByLabel('Clip 2 volume (%)',{exact:true}).fill('1600');
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
@@ -709,7 +715,8 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
    let error=0,clipped=0;
    // Reference the independently decoded sources and authored envelope, not the mixer.
    for(let c=0;c<2;c++)for(let i=0;i<final.length;i++){
-    const left=i<4800?mono.getChannelData(0)[i+4800]*.5*Math.min(1,i/2399)*Math.min(1,(4799-i)/4799):0;
+    const phase=i%4800;
+    const left=i<9600?mono.getChannelData(0)[phase+4800]*.5*Math.min(1,phase/2399)*Math.min(1,(4799-phase)/4799):0;
     const right=i<11520?stereo.getChannelData(c)[i]*16:0;
     const sum=left+right,expected=Math.max(-1,Math.min(1,sum));
     if(Math.abs(sum)>1)clipped++;
@@ -727,7 +734,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   expect(await recovery(page)).toEqual(mixedProject);
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
   const mutedProject=await recovery(page) as Project;
-  expect(mutedProject.schemaVersion).toBe(64);
+  expect(mutedProject.schemaVersion).toBe(65);
   expect(mutedProject.audioClips).toEqual((mixedProject as Project).audioClips!.map(clip=>({...clip,muted:true})));
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
@@ -754,7 +761,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByLabel('Mute clip 1',{exact:true}).uncheck();
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
   const unmuted=await recovery(page) as Project;
-  expect(unmuted.schemaVersion).toBe(64);
+  expect(unmuted.schemaVersion).toBe(65);
   expect(unmuted.audioClips![0]).toEqual((mixedProject as Project).audioClips![0]);
   expect(unmuted.audioClips![1].muted).toBe(true);
  }

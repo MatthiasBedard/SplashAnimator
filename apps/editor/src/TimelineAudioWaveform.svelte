@@ -25,11 +25,11 @@
       const audio=assets.get(clip.assetId);
       if(!audio)return [];
       const left=(clip.startFrame-frameStart)*cellWidth;
-      const right=Math.min(project.duration,clip.startFrame+((clip.endSamples??audio.frames)-clip.offsetSamples)/audio.sampleRate*project.fps)-frameStart;
+      const startSample=Math.round(clip.startFrame*48000/project.fps);
+      const endSample=startSample+(Math.round((clip.endSamples??audio.frames)*48000/audio.sampleRate)-Math.round(clip.offsetSamples*48000/audio.sampleRate))*(clip.repeatCount??1);
+      const right=Math.min(project.duration,endSample/48000*project.fps)-frameStart;
       const end=right*cellWidth;
       if(end<=0||left>=width||end<=left)return [];
-      const startSample=Math.round(clip.startFrame*48000/project.fps);
-      const endSample=startSample+Math.round((clip.endSamples??audio.frames)*48000/audio.sampleRate)-Math.round(clip.offsetSamples*48000/audio.sampleRate);
       const owner=clip.layerId===undefined?'Scene audio':project.layers.find(layer=>layer.id===clip.layerId)?.name??'Missing layer';
       return [{name:`${audio.name} (${owner})`,path:`M${Math.max(0,left)},2H${Math.min(width,end)}V44H${Math.max(0,left)}Z`,startSample,endSample}];
     });

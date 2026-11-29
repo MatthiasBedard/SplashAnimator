@@ -4,6 +4,13 @@ import {newProject,clone} from '../packages/document/src';
 import {mixTimelinePcm} from '../packages/audio/src/pcm';
 const signal=()=>new AbortController().signal;
 describe('waveform viewport selection',()=>{
+  it('retains later repeats through viewport culling and removes the exact final boundary',()=>{
+    const p=newProject();p.schemaVersion=65;p.fps=100;p.duration=20;
+    p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:160}}];
+    p.audioClips=[{id:'c',assetId:'a',startFrame:0,offsetSamples:80,endSamples:160,gain:1,repeatCount:3}];
+    expect(waveformProjectRange(p,2,3,48000).audioClips).toHaveLength(1);
+    expect(waveformProjectRange(p,3,4,48000).audioClips).toHaveLength(0);
+  });
   const fixture=()=>{
     const project=newProject();project.fps=100;project.duration=200;
     project.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:160}}];

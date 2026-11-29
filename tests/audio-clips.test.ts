@@ -2,6 +2,15 @@ import {expect,it} from 'vitest';
 import {newProject,validateProject,migrateProject,setAudioClips,clone,History,type AudioClip} from '../packages/document/src';
 const project=()=>{const p=newProject();p.assets=[{id:'sound',path:'assets/audio/sound.wav',audio:{name:'Sound',format:'pcm16-wav' as const,sampleRate:8000,channels:1 as const,frames:8000}}];return p;};
 const clip=():AudioClip=>({id:'clip',assetId:'sound',startFrame:4,offsetSamples:12,gain:0.5});
+it('versions finite repeat counts and rejects invalid counts atomically',()=>{
+ const p=project();setAudioClips(p,[{...clip(),repeatCount:3}]);expect(p.schemaVersion).toBe(65);
+ expect(()=>validateProject({...p,schemaVersion:64})).toThrow(/schema 65/);
+ const before=clone(p);
+ for(const repeatCount of [null,0,-1,1.5,10001,NaN,Infinity,'2']){
+  expect(()=>setAudioClips(p,[{...clip(),repeatCount:repeatCount as number}])).toThrow(/repeat count/);expect(p).toEqual(before);
+ }
+ setAudioClips(p,[{...clip(),muted:true,layerId:p.layers[0].id}]);expect(p.schemaVersion).toBe(65);
+});
 it('versions mute without losing signed gain and never downgrades a muted document',()=>{
  const p=project();setAudioClips(p,[{...clip(),gain:-.5,muted:true}]);
  expect(p.schemaVersion).toBe(64);expect(p.audioClips![0].gain).toBe(-.5);

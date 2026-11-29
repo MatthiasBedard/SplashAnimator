@@ -1026,10 +1026,12 @@ test('Windows audio import retains keyboard focus and reopens placed clips with 
     await page.getByRole('combobox',{name:'Clip 1 timeline layer',exact:true}).selectOption(placed.layers[0].id);
     await page.getByRole('combobox',{name:'Clip 2 timeline layer',exact:true}).selectOption('');
     await page.getByLabel('Mute clip 1',{exact:true}).check();
+    await page.getByLabel('Clip 1 total plays',{exact:true}).fill('3');
     expect(await projectSnapshot(page)).toEqual(placed);
     await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
     const trimmed=await projectSnapshot(page);
-    expect(trimmed.schemaVersion).toBe(64);
+    expect(trimmed.schemaVersion).toBe(65);
+    expect(trimmed.audioClips![0].repeatCount).toBe(3);
     expect(trimmed.audioClips![0]).toMatchObject({layerId:placed.layers[0].id,offsetSamples:2400,endSamples:7200,fadeOutSamples:2400,muted:true});
     expect(trimmed.audioClips![1].layerId).toBeUndefined();
     await page.keyboard.press('Escape');
@@ -1051,6 +1053,7 @@ test('Windows audio import retains keyboard focus and reopens placed clips with 
     await expect(page.getByLabel('Clip 1 source out point (seconds)',{exact:true})).toHaveValue('0.15');
     await expect(page.getByLabel('Clip 1 fade out (seconds)',{exact:true})).toHaveValue('0.05');
     await expect(page.getByLabel('Mute clip 1',{exact:true})).toBeChecked();
+    await expect(page.getByLabel('Clip 1 total plays',{exact:true})).toHaveValue('3');
     await expect(page.getByRole('combobox',{name:'Clip 1 timeline layer',exact:true})).toHaveValue(placed.layers[0].id);
     await expect(page.getByRole('combobox',{name:'Clip 2 timeline layer',exact:true})).toHaveValue('');
     // Closing a detached-owner draft must not change the reopened document.

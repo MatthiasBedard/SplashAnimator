@@ -287,7 +287,7 @@ test(`HTML export embeds the selected ${channels === 1 ? 'mono' : 'stereo'} soun
   const token = process.env.SPLASH_TEST_LICENSE;
   test.skip(!token, 'Run with the isolated licensing test fixture.');
   const project = newProject();
-  project.schemaVersion = channels === 2 ? 64 : 62;
+  project.schemaVersion = channels === 2 ? 65 : 62;
   project.width = 64;
   project.height = 48;
   project.duration = 12;
@@ -304,6 +304,7 @@ test(`HTML export embeds the selected ${channels === 1 ? 'mono' : 'stereo'} soun
   ];
   if (channels === 2) for (const clip of project.audioClips) clip.layerId = project.layers[0].id;
   if (channels === 2) project.audioClips.push({...project.audioClips[0],id:'muted',gain:16,muted:true});
+  if (channels === 2) project.audioClips[0].repeatCount=2;
   const wav = Buffer.from(encodePcm16Wav(Array.from({ length: channels }, (_, channel) =>
     Float32Array.from({ length: frames }, (_, i) =>
       (channel ? 0.35 : 0.45) * Math.sin(2 * Math.PI * (channel ? 733 : 440) * i / rate))), rate));
@@ -384,15 +385,16 @@ test(`HTML export embeds the selected ${channels === 1 ? 'mono' : 'stereo'} soun
         let expected=0;
         for(const clip of clips){
           if(clip.muted)continue;
-          const age=i-clip.startFrame*4800,index=age+clip.offsetSamples,end=clip.endSamples!;
-          if(age<0||index>=end)continue;
+          const elapsed=i-clip.startFrame*4800,end=clip.endSamples!,span=end-clip.offsetSamples;
+          if(elapsed<0||elapsed>=span*(clip.repeatCount??1))continue;
+          const age=elapsed%span,index=age+clip.offsetSamples;
           expected+=source[index]*clip.gain*Math.min(1,age/(clip.fadeInSamples!-1))*Math.min(1,(end-index-1)/(clip.fadeOutSamples!-1));
         }
         maxError=Math.max(maxError,Math.abs(samples[i]-expected));
         squaredError+=(samples[i]-expected)**2;energy+=expected**2;
       }
       const peak = (lo: number, hi: number) => samples.subarray(lo, hi).reduce((n, v) => Math.max(n, Math.abs(v)), 0);
-      return { silence: peak(0, 4800), tone: peak(12000, 24000), tail:peak(25200,samples.length),maxError,relativeError:Math.sqrt(squaredError/energy) };
+      return { silence: peak(0, 4800), tone: peak(12000, 24000), tail:peak(40800,samples.length),maxError,relativeError:Math.sqrt(squaredError/energy) };
       });
       return { bytes: bytes.byteLength, frames: buffer.length, channels: buffer.numberOfChannels, metrics, duration: media.duration };
     }, {sourceBytes:Array.from(wav),clips:project.audioClips});
