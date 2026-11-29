@@ -474,6 +474,46 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   expect(decoded).toMatchObject({frames:400000,partFrames:12000,channels:2,partChannels:2,error:0,silence:0});
   expect(decoded.peak).toBeGreaterThan(.01);
   expect(await recovery(page)).toEqual(afterDrop);
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await page.getByRole('button',{name:'Edit timeline audio clips',exact:true}).click();
+  await page.getByLabel('Clip 1 source in point (seconds)',{exact:true}).fill('0.1');
+  await page.getByLabel('Clip 1 volume (%)',{exact:true}).fill('50');
+  await page.getByLabel('Clip 1 fade in (seconds)',{exact:true}).fill('0.05');
+  await page.getByLabel('Clip 1 fade out (seconds)',{exact:true}).fill('0.1');
+  await page.getByLabel('Clip 2 volume (%)',{exact:true}).fill('1600');
+  await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  const mixedProject=await recovery(page);
+  await control.click();
+  await page.getByRole('button',{name:'Preview saved audio...',exact:true}).click();
+  await page.getByLabel('Use project folder WAV files').check();
+  await page.getByLabel('Audio output sample rate').selectOption('48000');
+  await page.getByLabel('Audio output channels').selectOption('stereo');
+  await page.getByLabel('Audio range first frame',{exact:true}).fill('7');
+  await page.getByLabel('Audio range last frame',{exact:true}).fill('12');
+  await page.getByLabel('Audio range last frame',{exact:true}).blur();
+  const processed=await exportWave();
+  const comparison=await page.evaluate(async({processed,paths})=>{
+   const context=new OfflineAudioContext(2,1,48000);
+   const final=await context.decodeAudioData(Uint8Array.from(atob(processed),c=>c.charCodeAt(0)).buffer);
+   const files=Reflect.get(window,'importedAudio') as Map<string,Uint8Array>;
+   const mono=await context.decodeAudioData(files.get(paths[0])!.slice().buffer as ArrayBuffer);
+   const stereo=await context.decodeAudioData(files.get(paths[1])!.slice().buffer as ArrayBuffer);
+   let error=0,clipped=0;
+   // Reference the independently decoded sources and authored envelope, not the mixer.
+   for(let c=0;c<2;c++)for(let i=0;i<final.length;i++){
+    const left=i<6720?mono.getChannelData(0)[i+4800]*.5*Math.min(1,i/2399)*Math.min(1,(6719-i)/4799):0;
+    const right=i<11520?stereo.getChannelData(c)[i]*16:0;
+    const sum=left+right,expected=Math.max(-1,Math.min(1,sum));
+    if(Math.abs(sum)>1)clipped++;
+    error=Math.max(error,Math.abs(final.getChannelData(c)[i]-expected));
+   }
+   return {frames:final.length,channels:final.numberOfChannels,error,clipped};
+  },{processed,paths:afterDrop.assets.slice(0,2).map(asset=>asset.path)});
+  expect(comparison).toMatchObject({frames:12000,channels:2});
+  expect(comparison.error).toBeLessThan(0.00004);
+  expect(comparison.clipped).toBeGreaterThan(0);
+  expect(await recovery(page)).toEqual(mixedProject);
  }
 });
 test('imports a WAV through real workers and storage with undo redo and saved metadata',async({page})=>{
