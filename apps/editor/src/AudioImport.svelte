@@ -1,8 +1,8 @@
 <script lang="ts">
  import {onDestroy,tick,untrack} from 'svelte';
  import {audioImportAccept} from '../../../packages/audio/src/import-formats';
- let {importFile,initialFile,timelineFrame}:{initialFile?:File;timelineFrame?:number;importFile:(file:File,signal:AbortSignal,placeOnTimeline:boolean)=>Promise<void>}=$props();
- let placeOnTimeline=$state(false);
+ let {importFile,initialFile,timelineFrame,initialPlaceOnTimeline=false}:{initialFile?:File;timelineFrame?:number;initialPlaceOnTimeline?:boolean;importFile:(file:File,signal:AbortSignal,placeOnTimeline:boolean)=>Promise<void>}=$props();
+ let placeOnTimeline=$state(untrack(()=>initialPlaceOnTimeline));
  let file=$state<File|undefined>(untrack(()=>initialFile)),running=$state(false),message=$state(''),error=$state('');
  let controller:AbortController|undefined,alive=true;
  let input:HTMLInputElement,importButton:HTMLButtonElement;

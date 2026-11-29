@@ -154,6 +154,41 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
  if(placeOnTimeline)await page.getByLabel('Audio output channels').selectOption({label:'Stereo (duplicate mono)'});
  await page.getByRole('button',{name:'Prepare audio',exact:true}).click();
  await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+ if(placeOnTimeline){
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  const beforeDrop=await recovery(page) as Project;
+  const dropWav=(name='dropped.wav',count=1)=>timeline.evaluate((element,{bytes,name,count})=>{
+   const dataTransfer=new DataTransfer(),box=element.getBoundingClientRect();
+   for(let i=0;i<count;i++)dataTransfer.items.add(new File([Uint8Array.from(bytes)],name,{type:'audio/wav'}));
+   element.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer,clientX:box.x+12*18+9,clientY:box.y+10}));
+  },{bytes:[...wav().buffer],name,count});
+  await dropWav('unsupported.txt');
+  await expect(dialog).not.toBeVisible();
+  await dropWav('dropped.wav',2);
+  await expect(dialog).not.toBeVisible();
+  expect(await recovery(page)).toEqual(beforeDrop);
+  expect(await writes()).toHaveLength(2);
+  await dropWav();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Place on timeline at frame 13',{exact:true})).toBeChecked();
+  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
+  expect(await recovery(page)).toEqual(beforeDrop);
+  await dropWav();
+  await submit.click();
+  await expect(dialog.getByRole('status')).toContainText('Placed on the timeline at frame 13.');
+  const afterDrop=await recovery(page) as Project;
+  expect(afterDrop.assets).toHaveLength(3);
+  expect(afterDrop.audioClips).toHaveLength(3);
+  expect(afterDrop.audioClips!.at(-1)).toMatchObject({assetId:afterDrop.assets.at(-1)!.id,startFrame:12,offsetSamples:0,gain:1});
+  expect(afterDrop.assets.at(-1)!.audio).toMatchObject({name:'dropped.wav',sampleRate:8000,frames:3});
+  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await timeline.press('Control+z');
+  await expect.poll(()=>recovery(page)).toEqual(beforeDrop);
+  await timeline.press('Control+Shift+z');
+  await expect.poll(()=>recovery(page)).toEqual(afterDrop);
+  await open();
+  await expect(dialog.getByLabel('Place on timeline at frame 13',{exact:true})).not.toBeChecked();
+ }
 });
 test('imports a WAV through real workers and storage with undo redo and saved metadata',async({page})=>{
  const folder=await saved(page);const before={assets:[]};await page.getByLabel('Audio file').setInputFiles(wav());await page.getByRole('button',{name:'Import audio asset',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'Audio asset imported.'})).toBeVisible();

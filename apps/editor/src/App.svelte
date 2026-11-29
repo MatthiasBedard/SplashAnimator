@@ -235,7 +235,9 @@
     }finally{clearTimeout(timeout);}
   }
   let audioImportOrigin:HTMLElement|undefined;
-  function openAudioImport(file?:File,origin?:HTMLElement){
+  let audioImportOnTimeline=$state(false);
+  function openAudioImport(file?:File,origin?:HTMLElement,placeOnTimeline=false){
+    audioImportOnTimeline=placeOnTimeline;
     libraryAudioFile=file;audioImportOrigin=origin;playing=false;modal='audioImport';menu='';
   }
   function dismissAudioImport(){
@@ -8822,16 +8824,30 @@
   }
   function timelineAudioDragOver(e: DragEvent) {
     const data=e.dataTransfer,owner=libraryDragOwner;
-    if(!data?.types.includes(libraryDragType))return;
+    if(!data?.types.some(type=>type===libraryDragType||type==='Files'))return;
     e.preventDefault();e.stopPropagation();
+    if(!data.types.includes(libraryDragType)){
+      data.dropEffect=timelineAudioDropFrame(e)!==undefined&&audioImportAvailable&&projectFolder&&license.savingAllowed?'copy':'none';
+      return;
+    }
     const items=owner?libraryPicked(owner.keys):[];
     data.dropEffect=timelineAudioDropFrame(e)!==undefined&&owner?.source===project&&owner.revision===historyTick&&
       items.length===owner.keys.length&&items.length>0&&items.every(item=>item.kind==='audio')?'copy':'none';
   }
   function dropAudioOnTimeline(e: DragEvent) {
     const data=e.dataTransfer;
-    if(!data?.types.includes(libraryDragType))return;
+    if(!data?.types.some(type=>type===libraryDragType||type==='Files'))return;
     e.preventDefault();e.stopPropagation();
+    if(!data.types.includes(libraryDragType)){
+      const at=timelineAudioDropFrame(e);
+      if(at===undefined)return;
+      if(!audioImportAvailable||!projectFolder||!license.savingAllowed){error='Save the project in a supported editor before importing audio.';return;}
+      const files=[...data.files];
+      if(files.length!==1||!audioImportFormat(files[0].name)){error='Drop one WAV, MP3, or Ogg Opus audio file on the timeline.';return;}
+      transportTimeline(at);
+      openAudioImport(files[0],timelineCanvas,true);
+      return;
+    }
     const owner=takeLibraryDrag(data),at=timelineAudioDropFrame(e);
     if(!owner||at===undefined)return;
     const items=libraryPicked(owner.keys);
@@ -20248,7 +20264,7 @@
     use:showFocusedDialog={libraryAudioFile?'[data-import-audio]':'input[type="file"]'} onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissAudioImport();}}>
     <button class="dialog-close" aria-label="Close dialog" onclick={dismissAudioImport}>×</button>
-    <AudioImport importFile={importAudioFile} initialFile={libraryAudioFile} timelineFrame={scopedSymbol?undefined:frame} />
+    <AudioImport importFile={importAudioFile} initialFile={libraryAudioFile} timelineFrame={scopedSymbol?undefined:frame} initialPlaceOnTimeline={audioImportOnTimeline} />
   </dialog>
 {:else if modal==='maskPreview' && maskPreviewConfig}
   {#key maskPreviewConfig.id}
