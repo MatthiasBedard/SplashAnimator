@@ -10872,7 +10872,7 @@
   }
   function documentNumber(field: 'width' | 'height' | 'fps' | 'duration', value: string) {
     if (scopedSymbol && field !== 'duration') return;
-    const n = Math.floor(Number(value));
+    const n = field === 'fps' ? Number(value) : Math.floor(Number(value));
     const max = field === 'duration' ? (scopedSymbol ? 10000 : 100000) : field === 'fps' ? 120 : documentSizeLimit;
     if (!Number.isFinite(n) || n < 1 || n > max) return;
     if (field === 'duration' && project.layers.some((l) => l.keys.some((k) => k.frame >= n))) {
@@ -19674,6 +19674,7 @@
                   aria-label={label}
                   type="number"
                   min="1"
+                  step={field === 'fps' ? 'any' : 1}
                   disabled={!!canvasResize || !!scopedSymbol && field !== 'duration'}
                   value={field === 'width' || field === 'height' ? displayedCanvasSize[field] : project[field as 'duration']}
                   onchange={(e) => {

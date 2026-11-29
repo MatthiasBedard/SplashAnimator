@@ -155,6 +155,34 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveText('2 clips');
   await page.waitForTimeout(250); // Longer than waveform debounce: playhead motion must not reload sources.
   expect(await page.evaluate(()=>Reflect.get(window,'audioReadCount'))).toBe(reads);
+  // Audio retains its source duration and authored start frame when FPS changes.
+  const fps=page.getByLabel('FPS',{exact:true});
+  await fps.fill('29.97');
+  await fps.press('Tab');
+  await expect.poll(async()=>(await recovery(page) as Project).fps).toBe(29.97);
+  expect((await recovery(page) as Project).audioClips).toEqual(imported.audioClips);
+  const fractional=await recovery(page);
+  for(const invalidFps of ['120.01','0.99','']){
+   await fps.fill(invalidFps);await fps.press('Tab');
+   await expect(fps).toHaveValue('29.97');
+   expect(await recovery(page)).toEqual(fractional);
+  }
+  await expect(lane).toHaveAttribute('data-waveform-state','ready');
+  await expect(lane.locator('[data-waveform-samples]')).not.toHaveAttribute('d',path);
+  const changedColumns=[...(await lane.locator('[data-waveform-samples]').getAttribute('d'))!.matchAll(/M([\d.]+),/g)].map(match=>Number(match[1]));
+  expect(Math.min(...changedColumns)).toBeGreaterThanOrEqual(6*18);
+  expect(Math.max(...changedColumns)).toBeGreaterThan(13*18);
+  expect(Math.max(...changedColumns)).toBeLessThan(14*18);
+  await expect(lane.locator('[data-waveform-playhead]')).toHaveAttribute('d','M134.5,0V46');
+  for(let i=0;i<6;i++)await timeline.press('ArrowRight');
+  await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveText('2 clips');
+  await timeline.press('ArrowRight');
+  await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveText('0 clips');
+  for(let i=0;i<7;i++)await timeline.press('ArrowLeft');
+  await timeline.press('Control+z');
+  await expect.poll(()=>recovery(page)).toEqual(imported);
+  await expect(lane).toHaveAttribute('data-waveform-state','ready');
+  await expect(lane.locator('[data-waveform-samples]')).toHaveAttribute('d',path);
   await page.evaluate(()=>{
    const files=Reflect.get(window,'importedAudio') as Map<string,Uint8Array>;
    const first=[...files.entries()][0];Reflect.set(window,'waveformMissingFile',first);files.delete(first[0]);
