@@ -37,7 +37,23 @@ for (const save of [false, true]) {
       },
     ];
     project.audioClips = [
-      { id: 'clip', assetId: 'tone', startFrame: 0, offsetSamples: 0, gain: 0.5 },
+      {
+        id: 'clip',
+        assetId: 'tone',
+        startFrame: 0,
+        offsetSamples: 400,
+        gain: 0.5,
+        fadeInSamples: 800,
+      },
+      {
+        id: 'overlap',
+        assetId: 'tone',
+        startFrame: 2,
+        offsetSamples: 2400,
+        gain: 0.75,
+        fadeInSamples: 400,
+        fadeOutSamples: 400,
+      },
     ];
     await page.addInitScript(
       ({ project, license }) => {
@@ -169,7 +185,7 @@ for (const save of [false, true]) {
       ? Array.from(await readFile((await (await download).path())!))
       : undefined;
     const result = await page.evaluate(
-      async ({ bytes, frequency }) => {
+      async ({ bytes, sourceBytes, clips }) => {
         const { handle, aborts, closes } = Reflect.get(window, 'sparseAvFixture');
         const blob: Blob = bytes
           ? new Blob([new Uint8Array(bytes)], { type: 'video/webm' })
@@ -177,15 +193,36 @@ for (const save of [false, true]) {
         const audio = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(
           await blob.arrayBuffer(),
         );
+        // Decode the source separately: the oracle never calls the application's mixer.
+        const source = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(
+          new Uint8Array(sourceBytes).buffer,
+        );
+        const sourceData = source.getChannelData(0);
         let xy = 0,
           xx = 0,
-          yy = 0;
+          yy = 0,
+          squaredError = 0;
         const data = audio.getChannelData(0);
+        const windows = Array.from({ length: 3 }, () => ({ actual: 0, expected: 0 }));
         for (let i = 600; i < data.length - 400; i++) {
-          const reference = 0.125 * Math.sin((2 * Math.PI * frequency * (i + 2000)) / 48000);
+          const absoluteSample = i + 2000; // Selection starts at frame 2 (24 fps).
+          let reference = 0;
+          for (const clip of clips) {
+            const age = absoluteSample - clip.startFrame * 2000;
+            const sourceIndex = clip.offsetSamples * 6 + age;
+            if (age < 0 || sourceIndex >= source.length) continue;
+            const fadeIn = clip.fadeInSamples ? Math.min(1, age / (clip.fadeInSamples * 6 - 1)) : 1;
+            const fadeOut = clip.fadeOutSamples
+              ? Math.min(1, (source.length - sourceIndex - 1) / (clip.fadeOutSamples * 6 - 1))
+              : 1;
+            reference += sourceData[sourceIndex] * clip.gain * fadeIn * fadeOut;
+          }
           xy += data[i] * reference;
           xx += data[i] ** 2;
           yy += reference ** 2;
+          squaredError += (data[i] - reference) ** 2;
+          windows[Math.floor(i / 2000)].actual += data[i] ** 2;
+          windows[Math.floor(i / 2000)].expected += reference ** 2;
         }
         const video = document.createElement('video');
         const url = URL.createObjectURL(blob);
@@ -221,6 +258,8 @@ for (const save of [false, true]) {
             samples: audio.length,
             channels: audio.numberOfChannels,
             correlation: xy / Math.sqrt(xx * yy),
+            relativeError: Math.sqrt(squaredError / yy),
+            windowGains: windows.map(({ actual, expected }) => Math.sqrt(actual / expected)),
             duration: video.duration,
             colors,
             aborts,
@@ -234,11 +273,16 @@ for (const save of [false, true]) {
           if (handle) await (await navigator.storage.getDirectory()).removeEntry(handle.name);
         }
       },
-      { bytes, frequency },
+      { bytes, sourceBytes: Array.from(wav), clips: project.audioClips },
     );
     expect(result.samples).toBe(6000);
     expect(result.channels).toBe(1);
     expect(result.correlation).toBeGreaterThan(0.94);
+    expect(result.relativeError).toBeLessThan(0.15);
+    for (const gain of result.windowGains) {
+      expect(gain).toBeGreaterThan(0.9);
+      expect(gain).toBeLessThan(1.1);
+    }
     expect(result.duration).toBeCloseTo(0.125, 3);
     for (const [red, blue] of result.colors) {
       for (const [actual, expected] of [
