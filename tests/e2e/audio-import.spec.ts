@@ -342,6 +342,15 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByRole('button',{name:'Prepare audio',exact:true}).click();
   await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();
   await expect(page.getByText(/2 channels · 48000 Hz/)).toBeVisible();
+  const position=page.getByLabel('Audio position (seek and pause)',{exact:true});
+  await position.press('End');
+  await expect(page.getByLabel('Audio playback position')).toHaveText('Audio frame 6 of 6');
+  await expect(page.getByLabel('Audio seek frame',{exact:true})).toHaveValue('6');
+  await expect(position).toHaveAttribute('aria-valuetext','Frame 6, 0.208 seconds');
+  await expect(page.getByRole('button',{name:'Pause audio',exact:true})).toBeDisabled();
+  await position.press('Home');
+  await expect(page.getByLabel('Audio playback position')).toHaveText('Audio frame 1 of 6');
+  expect(await page.evaluate(()=>(Reflect.get(window,'auditionContexts') as AudioContext[]).length)).toBe(0);
   await page.getByLabel('Preview volume').press('End');
   await page.getByLabel('Preview volume').press('ArrowLeft');
   await expect(page.getByLabel('Preview volume')).toHaveValue('99');

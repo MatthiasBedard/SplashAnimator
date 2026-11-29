@@ -204,6 +204,7 @@
 <label>Preview volume <input type="range" min="0" max="100" step="1" value={previewVolume} aria-valuetext={`${previewVolume} percent`} oninput={event=>{previewVolume=event.currentTarget.valueAsNumber;updatePreviewVolume();}}/> {previewVolume}%</label>
 <label><input type="checkbox" checked={previewMuted} onchange={event=>{previewMuted=event.currentTarget.checked;updatePreviewVolume();}}/>Mute preview</label>
 <p>Preview volume and mute affect listening only. Saved clip levels and WAV exports keep their prepared volume.</p>
+<label>Audio position (seek and pause) <input type="range" min={preparedFirst} max={preparedLast} step="1" disabled={!result||busy} value={currentFrame} aria-valuetext={`Frame ${currentFrame}, ${((currentFrame-1)/fps).toFixed(3)} seconds`} oninput={event=>{seekFrame=event.currentTarget.valueAsNumber;seek();}}/></label>
 <label>Audio seek frame <input type="number" min={preparedFirst} max={preparedLast} step="1" disabled={!result||busy} bind:value={seekFrame}/></label>
 <button disabled={!result||busy} onclick={seek}>Seek audio and pause</button>
 {#if result}<p aria-label="Audio playback position">Audio frame {currentFrame} of {duration}</p>{/if}
