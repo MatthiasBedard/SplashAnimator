@@ -1326,7 +1326,8 @@ mod tests {
         let frames = [[255, 0, 0, 255].repeat(6), [0, 64, 255, 128].repeat(6)];
         let expected_pixels = frames.concat();
 
-        for has_audio in [false, true] {
+        for channels in [0u16, 1, 2] {
+            let has_audio = channels != 0;
             let (_root, mut job) = fixture();
             job.format = format;
             job.destination.set_extension(format.destination().3);
@@ -1360,8 +1361,8 @@ mod tests {
             }
             let mut expected_pcm = Vec::new();
             if has_audio {
-                mixed(&mut job, 2);
-                let pcm = wav(2);
+                mixed(&mut job, channels);
+                let pcm = wav(channels);
                 expected_pcm.extend_from_slice(&pcm[44..]);
                 fs::write(job.input.join(AUDIO_FILE), pcm).unwrap();
             }
@@ -1469,9 +1470,9 @@ mod tests {
             if has_audio {
                 assert_eq!(streams[1]["codec_name"], "pcm_s16le");
                 assert_eq!(streams[1]["sample_rate"], "48000");
-                assert_eq!(streams[1]["channels"], 2);
+                assert_eq!(streams[1]["channels"], channels);
                 assert_eq!(packet_times("audio")[0], 0.0);
-                assert_eq!(expected_pcm.len(), 3203 * 4);
+                assert_eq!(expected_pcm.len(), 3203 * usize::from(channels) * 2);
                 assert_eq!(decode(&["-map", "0:a:0", "-f", "s16le"]), expected_pcm);
             }
         }
