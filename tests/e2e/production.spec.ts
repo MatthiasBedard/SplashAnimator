@@ -10092,9 +10092,12 @@ for(const authored of [false,true]) test(`script inspector opens current capture
 });
 
 for(const mode of ['success','write-failure','cancel','close-failure','source-change','dialog-close','commit-close','saved'] as const)test(`Prepared WAV save UI ${mode} preserves transactional files`,async({page})=>{
+  const license=process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license,'Run with the isolated licensing fixture.');
   const p=newProject();p.width=p.height=10;p.duration=120;
   if(mode==='saved'){p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:3}}];p.audioClips=[{id:'clip',assetId:'a',startFrame:0,offsetSamples:0,gain:1}];}
-  await page.addInitScript(({p,mode})=>{
+  await page.addInitScript(({p,mode,license})=>{
+    Reflect.set(window,'__TAURI_INTERNALS__',{metadata:{currentWindow:{label:'main'}},invoke:async(command:string)=>command==='read_license'?license:null});
     localStorage.setItem('splash-recovery-v1',JSON.stringify({project:p,folder:null,manifest:null}));
     const state={name:'gif-save-'+crypto.randomUUID(),writing:false,closes:0,aborts:0,sizes:[] as number[],active:0,maxActive:0};
     Object.assign(window,{videoFileTest:state,showSaveFilePicker:async()=>{
@@ -10109,7 +10112,7 @@ for(const mode of ['success','write-failure','cancel','close-failure','source-ch
         })};
       }};
     }});
-  },{p,mode});
+  },{p,mode,license});
   let streamWorkers=0,streamClosed=0;page.on('worker',w=>{if(w.url().includes('wav-chunk-worker-')){streamWorkers++;w.on('close',()=>streamClosed++);}});
   await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
   await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:mode==='saved'?'Preview saved audio...':'Preview audio...',exact:true}).click();
@@ -10129,10 +10132,22 @@ for(const mode of ['success','write-failure','cancel','close-failure','source-ch
     await expect.poll(()=>page.evaluate(async()=>{const state=Reflect.get(window,'videoFileTest');return (await (await (await navigator.storage.getDirectory()).getFileHandle(state.name)).getFile()).size;})).toBeGreaterThan(8);
   }else if(mode==='success'||mode==='saved')await expect(page.getByText('WAV file saved. PCM16 quantization; no dithering.',{exact:true})).toBeVisible();
   else await expect(page.getByRole('alert')).toContainText(mode==='write-failure'?'injected write failure':'injected close failure');
-  const result=await page.evaluate(async()=>{
+  const result=await page.evaluate(async mode=>{
     const state=(window as unknown as {videoFileTest:{name:string;aborts:number;closes:number;sizes:number[];maxActive:number}}).videoFileTest,root=await navigator.storage.getDirectory();
-    const file=await (await root.getFileHandle(state.name)).getFile(),bytes=Array.from(new Uint8Array(await file.arrayBuffer()));await root.removeEntry(state.name);return {...state,bytes};
-  });
+    const file=await (await root.getFileHandle(state.name)).getFile(),bytes=Array.from(new Uint8Array(await file.arrayBuffer()));
+    let independent: {rate:number;frames:number;channels:number;first:number[];tailPeak:number}|undefined;
+    if(mode==='success'||mode==='commit-close'||mode==='saved'){
+      const decoded=await new OfflineAudioContext(1,1,8000).decodeAudioData(await file.arrayBuffer());
+      const samples=decoded.getChannelData(0);
+      independent={rate:decoded.sampleRate,frames:decoded.length,channels:decoded.numberOfChannels,first:Array.from(samples.slice(0,3)),tailPeak:samples.subarray(3).reduce((peak,value)=>Math.max(peak,Math.abs(value)),0)};
+    }
+    await root.removeEntry(state.name);return {...state,bytes,independent};
+  },mode);
+  if(mode==='success'||mode==='commit-close'||mode==='saved'){
+    expect(result.independent).toMatchObject({rate:8000,frames:Math.round(p.duration*8000/p.fps),channels:1,tailPeak:0});
+    // Browser PCM normalization can differ from our decoder by one 16-bit step.
+    for(const [i,value] of [0,.5,-1].entries())expect(Math.abs(result.independent!.first[i]-value)).toBeLessThanOrEqual(1/32768);
+  }
   if(mode==='success'||mode==='commit-close'||mode==='saved'){const decoded=decodePcm16Wav(new Uint8Array(result.bytes));expect(decoded.sampleRate).toBe(8000);expect(Array.from(decoded.channels[0].slice(0,3))).toEqual([0,0.5,-1]);expect(decoded.frames).toBe(Math.round(p.duration*8000/p.fps));expect(result.closes).toBe(1);expect(result.aborts).toBe(0);expect(result.sizes[0]).toBe(44);expect(result.sizes.length).toBeGreaterThan(3);expect(Math.max(...result.sizes)).toBeLessThanOrEqual(32768);expect(result.maxActive).toBe(1);}
   else{expect(result.bytes).toEqual(Array.from(new TextEncoder().encode('original')));expect(result.aborts).toBe(1);}
   expect(streamWorkers).toBe(1);await expect.poll(()=>streamClosed).toBe(streamWorkers);
