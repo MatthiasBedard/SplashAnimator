@@ -2,6 +2,14 @@ import {expect,it} from 'vitest';
 import {newProject,validateProject,migrateProject,setAudioClips,clone,History,type AudioClip} from '../packages/document/src';
 const project=()=>{const p=newProject();p.assets=[{id:'sound',path:'assets/audio/sound.wav',audio:{name:'Sound',format:'pcm16-wav' as const,sampleRate:8000,channels:1 as const,frames:8000}}];return p;};
 const clip=():AudioClip=>({id:'clip',assetId:'sound',startFrame:4,offsetSamples:12,gain:0.5});
+it('versions balance and rejects invalid settings before mutation',()=>{
+ const p=project();setAudioClips(p,[{...clip(),balance:-1}]);expect(p.schemaVersion).toBe(66);
+ expect(()=>validateProject({...p,schemaVersion:65})).toThrow(/schema 66/);const before=clone(p);
+ for(const balance of [null,NaN,Infinity,-1.01,1.01,'0']){
+  expect(()=>setAudioClips(p,[{...clip(),balance:balance as number}])).toThrow(/balance/);expect(p).toEqual(before);
+ }
+ setAudioClips(p,[{...clip(),repeatCount:3,muted:true}]);expect(p.schemaVersion).toBe(66);
+});
 it('versions finite repeat counts and rejects invalid counts atomically',()=>{
  const p=project();setAudioClips(p,[{...clip(),repeatCount:3}]);expect(p.schemaVersion).toBe(65);
  expect(()=>validateProject({...p,schemaVersion:64})).toThrow(/schema 65/);

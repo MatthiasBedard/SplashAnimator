@@ -13,6 +13,12 @@ function fixture() {
   return p;
 }
 const anchors=(p:ReturnType<typeof fixture>)=>Object.fromEntries(p.audioClips!.map(c=>[c.id,c.startFrame]));
+it('retains stereo balance when pasting after undo to an older schema',()=>{
+ const p=fixture();setAudioClips(p,p.audioClips!.map(c=>({...c,balance:.5})));
+ const copied=copyLayerFrames(p,[p.layers[0].id],4,8);delete p.audioClips;p.schemaVersion=62;
+ pasteLayerFrames(p,10,copied);expect(p.schemaVersion).toBe(66);
+ expect(p.audioClips!.every(c=>c.balance===.5)).toBe(true);expect(validateProject(p)).toEqual(p);
+});
 for(const repeatCount of [undefined,3])it(`pastes muted owned cues with repeats=${repeatCount} after undo without downgrading schema`,()=>{
  const p=fixture();setAudioClips(p,p.audioClips!.map(c=>({...c,muted:true,...(repeatCount?{repeatCount}:{})})));
  const clipboard=copyLayerFrames(p,[p.layers[0].id],4,8),saved=clone(clipboard);

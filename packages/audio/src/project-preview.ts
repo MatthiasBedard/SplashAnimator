@@ -16,7 +16,8 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   if(!clips.length)throw new Error('Project has no audio clips.');
   const assets=new Map(snapshot.assets.map(a=>[a.id,a]));
   const first=assets.get(clips[0].assetId)!.audio!;
-  const channelCount=job.channelCount===undefined?first.channels:job.channelCount,convertChannels=job.channelCount!==undefined;
+  const balanced=clips.some(clip=>(clip.balance??0)!==0);
+  const channelCount=job.channelCount===undefined?(balanced?2:first.channels):job.channelCount,convertChannels=job.channelCount!==undefined||balanced;
   if(channelCount!==1&&channelCount!==2)throw new Error('Invalid project audio output channels.');
   const sampleRate=job.sampleRate===undefined?first.sampleRate:job.sampleRate;
   const startFrame=job.startFrame??0,endFrame=job.endFrame??snapshot.duration;
@@ -61,7 +62,7 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
     const sources:TimelinePcmClip[]=clips.map(clip=>{
       const metadata=assets.get(clip.assetId)!.audio!,map=(sample:number)=>Math.round(sample*sampleRate/metadata.sampleRate),offsetSamples=map(clip.offsetSamples),end=clip.endSamples??metadata.frames;
       // Map only versioned document fields; extra metadata must not enable PCM-only features.
-      return {startFrame:clip.startFrame,gain:clip.muted?0:clip.gain,offsetSamples,endSamples:map(end),repeatCount:clip.repeatCount,
+      return {startFrame:clip.startFrame,gain:clip.muted?0:clip.gain,offsetSamples,endSamples:map(end),repeatCount:clip.repeatCount,balance:clip.balance,
         fadeInSamples:clip.fadeInSamples===undefined?undefined:map(clip.offsetSamples+clip.fadeInSamples)-offsetSamples,
         fadeOutSamples:clip.fadeOutSamples===undefined?undefined:map(end)-map(end-clip.fadeOutSamples),
         channels:decoded.get(clip.assetId)!.channels,sampleRate};

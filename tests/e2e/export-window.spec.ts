@@ -287,7 +287,7 @@ test(`HTML export embeds the selected ${channels === 1 ? 'mono' : 'stereo'} soun
   const token = process.env.SPLASH_TEST_LICENSE;
   test.skip(!token, 'Run with the isolated licensing test fixture.');
   const project = newProject();
-  project.schemaVersion = channels === 2 ? 65 : 62;
+  project.schemaVersion = channels === 2 ? 66 : 62;
   project.width = 64;
   project.height = 48;
   project.duration = 12;
@@ -305,6 +305,7 @@ test(`HTML export embeds the selected ${channels === 1 ? 'mono' : 'stereo'} soun
   if (channels === 2) for (const clip of project.audioClips) clip.layerId = project.layers[0].id;
   if (channels === 2) project.audioClips.push({...project.audioClips[0],id:'muted',gain:16,muted:true});
   if (channels === 2) project.audioClips[0].repeatCount=2;
+  if (channels === 2) {project.audioClips[0].balance=-.5;project.audioClips[1].balance=.5;}
   const wav = Buffer.from(encodePcm16Wav(Array.from({ length: channels }, (_, channel) =>
     Float32Array.from({ length: frames }, (_, i) =>
       (channel ? 0.35 : 0.45) * Math.sin(2 * Math.PI * (channel ? 733 : 440) * i / rate))), rate));
@@ -388,7 +389,8 @@ test(`HTML export embeds the selected ${channels === 1 ? 'mono' : 'stereo'} soun
           const elapsed=i-clip.startFrame*4800,end=clip.endSamples!,span=end-clip.offsetSamples;
           if(elapsed<0||elapsed>=span*(clip.repeatCount??1))continue;
           const age=elapsed%span,index=age+clip.offsetSamples;
-          expected+=source[index]*clip.gain*Math.min(1,age/(clip.fadeInSamples!-1))*Math.min(1,(end-index-1)/(clip.fadeOutSamples!-1));
+          const balance=clip.balance??0,level=channel===0?(balance>0?1-balance:1):(balance<0?1+balance:1);
+          expected+=source[index]*clip.gain*level*Math.min(1,age/(clip.fadeInSamples!-1))*Math.min(1,(end-index-1)/(clip.fadeOutSamples!-1));
         }
         maxError=Math.max(maxError,Math.abs(samples[i]-expected));
         squaredError+=(samples[i]-expected)**2;energy+=expected**2;
@@ -404,7 +406,7 @@ test(`HTML export embeds the selected ${channels === 1 ? 'mono' : 'stereo'} soun
     expect(decoded.channels).toBe(channels);
     for (const metric of decoded.metrics) {
       expect(metric.silence).toBeLessThan(0.005);
-      expect(metric.tone).toBeGreaterThan(0.1);
+      expect(metric.tone).toBeGreaterThan(channels===2?0.05:0.1);
       expect(metric.tail).toBeLessThan(0.003);
       expect(metric.maxError).toBeLessThan(format==='wav'?0.00004:0.05);
       expect(metric.relativeError).toBeLessThan(0.12);

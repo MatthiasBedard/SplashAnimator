@@ -217,7 +217,7 @@
     try{
       const store=audioDirectory(owner.folder);
       const referenced=new Set(snapshot.audioClips?.map(clip=>clip.assetId));
-      const channelCount=snapshot.assets.some(asset=>asset.audio?.channels===2&&referenced.has(asset.id))?2:1;
+      const channelCount=(snapshot.audioClips?.some(clip=>(clip.balance??0)!==0)||snapshot.assets.some(asset=>asset.audio?.channels===2&&referenced.has(asset.id)))?2:1;
       const prepare=async()=>{
         const {prepareProjectAudio}=await import('../../../packages/audio/src/project-preview');
         active();
@@ -11241,7 +11241,7 @@
       const referenced=new Set(snapshot.audioClips?.map(clip=>clip.assetId));
       const store=folder&&referenced.size?audioDirectory(folder):undefined;
       const audio=store?{
-        channels:snapshot.assets.some(asset=>asset.audio?.channels===2&&referenced.has(asset.id))?2 as const:1 as const,
+        channels:(snapshot.audioClips?.some(clip=>(clip.balance??0)!==0)||snapshot.assets.some(asset=>asset.audio?.channels===2&&referenced.has(asset.id)))?2 as const:1 as const,
         load:async(path:string,signal:AbortSignal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}),
       }:undefined;
       nativeCapture={snapshot,range:{start,end},scale,transparent,audio,validate:()=>{
@@ -11459,7 +11459,7 @@
       const owner:NonNullable<typeof videoAudioOwner>={id:++videoAudioSerial,save,picker:save?gifSavePicker:undefined,snapshot,range,bitrate,keyFrameInterval,audioBitrate,audioChannels,remembered,
         active:controller=>{license.assertOutputAllowed();controller?.signal.throwIfAborted();if(videoAudioOwner!==owner||modal!=='videoAudioExport'||project!==original||projectFolder!==folder||manifest!==savedManifest||historyTick!==revision||projectRenderSignature!==signature||options()!==expected||(controller&&videoAudioJob!==controller))throw Error('Audio-video source, folder or options changed. Export was not published.');},
         load:store?async(path,signal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}):undefined};
-      videoAudioOwner=owner;videoAudioFailure='';videoAudioConfig={id:owner.id,save,assets,automatic:!!owner.load,summary:`${selected?`Frames ${range!.start+1}-${range!.end+1}`:'Full timeline'} · VP8 video and 48 kHz Opus audio · ${audioBitrate/1000} kbps · ${audioChannels===1?'mono':audioChannels===2?'stereo':'matching authored channels'}${remembered?' · remembered motion':''} · buttons Up`};
+      videoAudioOwner=owner;videoAudioFailure='';videoAudioConfig={id:owner.id,save,assets,automatic:!!owner.load,summary:`${selected?`Frames ${range!.start+1}-${range!.end+1}`:'Full timeline'} · VP8 video and 48 kHz Opus audio · ${audioBitrate/1000} kbps · ${audioChannels===1?'mono':audioChannels===2?'stereo':'authored channels and stereo balance'}${remembered?' · remembered motion':''} · buttons Up`};
       status=save?'Choose project WAV files, then save.':'Choose project WAV files, then export.';modal='videoAudioExport';owner.active();
     }catch(e){error=String(e);}
   }
@@ -20194,7 +20194,7 @@
                 <button disabled={busy || desktop || !videoEncodingAvailable} title="Selected frames as lossy VP8 WebM video; no audio" onclick={()=>runConfiguredExport(()=>downloadVideo(true, 'webm'))}>Export selected WebM range…</button>
               {/if}
               <label>WebM audio bitrate <select aria-label="WebM audio bitrate" disabled={busy||desktop||!videoAudioAvailable} bind:value={videoAudioBitrate}><option value={64000}>64 kbps</option><option value={128000}>128 kbps</option><option value={192000}>192 kbps</option><option value={256000}>256 kbps</option></select></label>
-              <label>WebM audio channels <select aria-label="WebM audio channels" disabled={busy||desktop||!videoAudioAvailable} bind:value={videoAudioChannels}><option value="preserve">Matching authored channels</option><option value="mono">Convert to mono</option><option value="stereo">Convert to stereo</option></select></label>
+              <label>WebM audio channels <select aria-label="WebM audio channels" disabled={busy||desktop||!videoAudioAvailable} bind:value={videoAudioChannels}><option value="preserve">Authored channels and balance</option><option value="mono">Convert to mono</option><option value="stereo">Convert to stereo</option></select></label>
               <small>Audio commands use referenced project WAVs, converted to 48 kHz Opus. Choose files when saved audio storage is unavailable.</small>
               {#if license.savingAllowed}
                 <button disabled={busy||desktop||!videoAudioAvailable||!project.audioClips?.length} onclick={()=>openVideoAudio()}>Export WebM with project audio…</button>
