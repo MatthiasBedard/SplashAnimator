@@ -362,7 +362,12 @@ for (const selected of [false, true])
         test.skip(!license, 'Requires the matching signed production license fixture.');
         await page.addInitScript(token => localStorage.setItem('splash-license-v1', token), license!);
         const f = await setup(page, audio, false, project => {
-          if(audio){project.schemaVersion=62;project.audioClips![0].endSamples=8000;}
+          if(audio){
+            project.schemaVersion=66;
+            project.assets[0].audio!.channels=transparent?1:2;
+            Object.assign(project.audioClips![0],{layerId:project.layers[0].id,endSamples:2800,repeatCount:3,balance:transparent?1:-.5});
+            project.audioClips!.push({...project.audioClips![0],id:'muted',gain:16,muted:true});
+          }
         }),
           scale = selected ? 2 : 1,
           dialog = await open(page, selected, scale, transparent),
@@ -383,7 +388,7 @@ for (const selected of [false, true])
             name: 'tone.wav',
             mimeType: 'audio/wav',
             buffer: Buffer.from(
-              pcm16WavFixture([Array(16000).fill(10000), Array(16000).fill(-10000)], 48000),
+              pcm16WavFixture(transparent?[Array(16000).fill(10000)]:[Array(16000).fill(10000), Array(16000).fill(-10000)], 48000),
             ),
           });
         }
@@ -470,10 +475,10 @@ for (const selected of [false, true])
           for (let n = 0; n < finish - begin; n++) {
             const age = begin + n - Math.round(48000 / 29.97);
             const active = age >= 0 && age < 7800;
-            expect(wav.readInt16LE(44 + n * 4)).toBe(active ? 5000 : 0);
-            expect(wav.readInt16LE(46 + n * 4)).toBe(active ? -5000 : 0);
+            expect(wav.readInt16LE(44 + n * 4)).toBe(active&&!transparent ? 5000 : 0);
+            expect(wav.readInt16LE(46 + n * 4)).toBe(active ? (transparent?5000:-2500) : 0);
           }
-          const decoded = await page.evaluate(async ({ encoded, begin }) => {
+          const decoded = await page.evaluate(async ({ encoded, begin, monoSource }) => {
             const context = new OfflineAudioContext(2, 1, 48000);
             const bytes = Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
             const audio = await context.decodeAudioData(bytes.buffer);
@@ -483,12 +488,12 @@ for (const selected of [false, true])
               for (let index = 0; index < samples.length; index++) {
                 const age = begin + index - Math.round(48000 / 29.97);
                 const active = age >= 0 && age < 7800;
-                const expected = active ? (channel === 0 ? 5000 : -5000) / 32768 : 0;
+                const expected = active ? (channel === 0 ? (monoSource?0:5000) : (monoSource?5000:-2500)) / 32768 : 0;
                 error = Math.max(error, Math.abs(samples[index] - expected));
               }
             }
             return { frames: audio.length, channels: audio.numberOfChannels, rate: audio.sampleRate, error };
-          }, { encoded: wav.toString('base64'), begin });
+          }, { encoded: wav.toString('base64'), begin,monoSource:transparent });
           expect(decoded).toMatchObject({ frames: finish - begin, channels: 2, rate: 48000 });
           // Decoders can normalize positive PCM16 by 32767 rather than 32768.
           expect(decoded.error).toBeLessThan(1 / 32768);
