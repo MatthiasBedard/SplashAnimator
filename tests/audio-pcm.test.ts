@@ -2,6 +2,32 @@ import {expect,it} from 'vitest';
 import {audioSampleRange,mixTimelinePcm,type TimelinePcmClip} from '../packages/audio/src/pcm';
 const options={startFrame:0,endFrame:4,fps:8000,sampleRate:8000,channelCount:1 as const};
 const clip=(samples:number[],startFrame=0,gain=1):TimelinePcmClip=>({startFrame,gain,sampleRate:8000,channels:[new Float32Array(samples)]});
+it('balances stereo channels linearly before optional mono averaging',()=>{
+ const source={...clip([.5,-.5]),channels:[new Float32Array([.5,-.5]),new Float32Array([-.25,.75])]},before=structuredClone(source);
+ for(const [balance,left,right] of [[-1,1,0],[-.5,1,.5],[0,1,1],[.5,.5,1],[1,0,1]]){
+  const stereo=mixTimelinePcm([{...source,balance}],{...options,channelCount:2});
+  expect(stereo.channels[0]).toEqual(new Float32Array([.5*left,-.5*left||0,0,0]));
+  expect(stereo.channels[1]).toEqual(new Float32Array([-.25*right||0,.75*right,0,0]));
+  const mono=mixTimelinePcm([{...source,balance}],{...options,convertChannels:true});
+  expect(mono.channels[0]).toEqual(new Float32Array([(.5*left-.25*right)/2,(-.5*left+.75*right)/2,0,0]));
+ }
+ expect(source).toEqual(before);
+});
+it('duplicates mono before balance and preserves repeats, fades and selected phase',()=>{
+ const source={...clip([.5,.5,.5,.5]),balance:1,repeatCount:2,fadeInSamples:2};
+ const full=mixTimelinePcm([source],{...options,endFrame:8,channelCount:2,convertChannels:true});
+ expect(full.channels[0]).toEqual(new Float32Array(8));
+ expect(full.channels[1]).toEqual(new Float32Array([0,.5,.5,.5,0,.5,.5,.5]));
+ const part=mixTimelinePcm([source],{...options,startFrame:3,endFrame:7,channelCount:2,convertChannels:true});
+ for(let c=0;c<2;c++)expect(part.channels[c]).toEqual(full.channels[c].slice(3,7));
+ expect(mixTimelinePcm([source],options).channels[0]).toEqual(new Float32Array([0,.25,.25,.25]));
+});
+it('rejects invalid balance and validates suppressed channels before final-sum clipping',()=>{
+ for(const balance of [null,NaN,Infinity,-1.01,1.01,'0'])expect(()=>mixTimelinePcm([{...clip([.5],100),balance:balance as number}],options)).toThrow(/balance/);
+ expect(()=>mixTimelinePcm([{...clip([.5]),balance:-1,channels:[new Float32Array([.5]),new Float32Array([NaN])]}],{...options,channelCount:2})).toThrow(/samples/);
+ const mixed=mixTimelinePcm([{...clip([1],0,2),balance:-1},{...clip([-1]),balance:-1}],{...options,channelCount:2,convertChannels:true});
+ expect(mixed.channels[0]).toEqual(new Float32Array([1,0,0,0]));expect(mixed.channels[1]).toEqual(new Float32Array(4));expect(mixed.clippedSamples).toBe(0);
+});
 it('repeats only the trimmed source with per-play fades, exact seams and finite tail',()=>{
  const source={...clip([1,.2,.4,.6,.8,1],1),offsetSamples:1,endSamples:5,repeatCount:3,fadeInSamples:2,fadeOutSamples:2};
  const before=structuredClone(source),result=mixTimelinePcm([source],{...options,endFrame:15});

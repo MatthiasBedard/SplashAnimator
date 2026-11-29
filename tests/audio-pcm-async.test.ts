@@ -9,6 +9,15 @@ class FakeWorker{
  terminate=vi.fn();postMessage=vi.fn();constructor(){FakeWorker.instances.push(this);}
 }
 afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();FakeWorker.instances=[];});
+it('snapshots balance without mutating or detaching source channels',async()=>{
+ vi.stubGlobal('Worker',FakeWorker);
+ const source=[{...clips()[0],balance:-1}],pending=mixTimelinePcmAsync(source,{...options,channelCount:2,convertChannels:true}),worker=FakeWorker.instances[0];
+ const payload=worker.postMessage.mock.calls[0][0];source[0].balance=1;
+ expect(payload.clips[0].balance).toBe(-1);
+ worker.onmessage!({data:{ok:true,result:mixTimelinePcm(payload.clips,payload.options)}});
+ expect((await pending).channels).toEqual([new Float32Array([.5,-.5,0,0]),new Float32Array(4)]);
+ expect(source[0].channels[0]).toEqual(new Float32Array([.5,-.5]));expect(worker.terminate).toHaveBeenCalledOnce();
+});
 it('snapshots repeat counts without expanding or detaching source buffers',async()=>{
  vi.stubGlobal('Worker',FakeWorker);
  const source=[{...clips()[0],repeatCount:2}],pending=mixTimelinePcmAsync(source,options),worker=FakeWorker.instances[0];

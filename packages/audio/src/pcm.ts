@@ -18,6 +18,9 @@ export interface TimelinePcmClip {
    * play; repeats are contiguous samples, not rounded to timeline frames. */
   repeatCount?:number;
   gain?:number;
+  /** Linear stereo balance: -1 keeps left only, 0 preserves both, 1 keeps right
+   * only. Mono sources duplicate before balance; mono output averages afterward. */
+  balance?:number;
   /** Linear fades over the playable source after offset. Zero disables; one silences
    * the endpoint sample. Overlapping fades multiply. Selected ranges do not restart them. */
   fadeInSamples?:number;
@@ -56,6 +59,9 @@ export function mixTimelinePcm(clips:readonly TimelinePcmClip[],options:Timeline
     const gain=clip.gain??1,offset=clip.offsetSamples??0,channels=[...clip.channels];
     if(!Number.isFinite(gain)||Math.abs(gain)>16||!Number.isSafeInteger(offset)||offset<0)
       throw new Error('Invalid audio clip gain or source offset.');
+    const balance=clip.balance===undefined?0:clip.balance;
+    if(typeof balance!=='number'||!Number.isFinite(balance)||Math.abs(balance)>1)throw new Error('Invalid audio clip balance.');
+    const left=balance>0?1-balance:1,right=balance<0?1+balance:1;
     if(channels.length===2&&channelCount===1)work+=length;
     const fadeIn=clip.fadeInSamples===undefined?0:clip.fadeInSamples,fadeOut=clip.fadeOutSamples===undefined?0:clip.fadeOutSamples;
     const frames=channels[0]?.length;
@@ -72,7 +78,7 @@ export function mixTimelinePcm(clips:readonly TimelinePcmClip[],options:Timeline
     const at=Math.round(clip.startFrame*sampleRate/fps);
     const span=endSamples-offset,total=span*repeatCount;
     if(!Number.isSafeInteger(at)||!Number.isSafeInteger(total)||!Number.isSafeInteger(at+total))throw new Error('Audio clip exceeds numeric timing limits.');
-    return {channels,gain,offset,fadeIn,fadeOut,at,span,end:at+total};
+    return {channels,gain,offset,fadeIn,fadeOut,at,span,left,right,end:at+total};
   });
   if(!Number.isSafeInteger(work)||work>maxWorkSamples)throw new Error('Audio mixing exceeds the synchronous work budget.');
   for(const clip of prepared)for(const channel of clip.channels)for(const sample of channel)
@@ -90,7 +96,10 @@ export function mixTimelinePcm(clips:readonly TimelinePcmClip[],options:Timeline
       const at=range.start+i;let sample=0;
       for(const clip of active)if(at>=clip.at&&at<clip.end){
         const age=(at-clip.at)%clip.span,index=age+clip.offset;
-        const value=clip.channels.length===channelCount?clip.channels[c][index]:clip.channels.length===1?clip.channels[0][index]:(clip.channels[0][index]+clip.channels[1][index])/2;
+        const value=channelCount===2
+          ?clip.channels[clip.channels.length===1?0:c][index]*(c===0?clip.left:clip.right)
+          :clip.channels.length===1?clip.channels[0][index]*(clip.left+clip.right)/2
+          :(clip.channels[0][index]*clip.left+clip.channels[1][index]*clip.right)/2;
         const remaining=clip.span-1-age;
         const fadeIn=clip.fadeIn===0?1:clip.fadeIn===1?(age===0?0:1):Math.min(1,age/(clip.fadeIn-1));
         const fadeOut=clip.fadeOut===0?1:clip.fadeOut===1?(remaining===0?0:1):Math.min(1,remaining/(clip.fadeOut-1));
