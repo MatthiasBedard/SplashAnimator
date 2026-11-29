@@ -17029,7 +17029,7 @@
         listOver={e=>{if(hierarchyDrag)hierarchyPointerY=e.clientY;}} listLeave={e=>{if(!(e.relatedTarget instanceof Node)||!(e.currentTarget as HTMLDivElement).contains(e.relatedTarget)){hierarchyPointerY=null;hierarchyDrop=null;}}}
         rootOver={e=>{if(hierarchyDrag)e.preventDefault();}} rootDrop={e=>dropHierarchy(e)}>
         {#snippet audioLane(width)}
-          {#if timelineAudioLaneHeight}<TimelineAudioWaveform {project} folder={projectFolder} {width} {frame} {frameStart} {cellWidth} edit={openAudioClips}/>{/if}
+          {#if timelineAudioLaneHeight}<TimelineAudioWaveform {project} folder={projectFolder} {width} {frame} {frameStart} {cellWidth} edit={openAudioClips} seek={next=>{if(canResizeWorkspace('timeline')&&!modal)transportTimeline(next);}}/>{/if}
         {/snippet}
         {#snippet divider()}
         {@render scriptTimelineDivider()}

@@ -4,7 +4,14 @@
   import {audioDirectory} from './storage';
   import {audioWaveformPath,waveformProjectRange} from './audio-waveform';
   import {DEFAULT_FRAME_WIDTH} from './timeline-zoom';
-  let {project,folder,width,frame,frameStart,cellWidth,edit}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void}=$props();
+  let {project,folder,width,frame,frameStart,cellWidth,edit,seek}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void;seek:(frame:number)=>void}=$props();
+  const moveTo=(value:number)=>seek(Math.max(0,Math.min(project.duration-1,value)));
+  function seekKey(event:KeyboardEvent){
+    const next=event.key==='Home'?0:event.key==='End'?project.duration-1:
+      event.key==='ArrowLeft'?frame-1:event.key==='ArrowRight'?frame+1:undefined;
+    if(next===undefined)return;
+    event.preventDefault();event.stopPropagation();moveTo(next);
+  }
   let path=$state(''),waveState=$state('loading'),message=$state('Preparing waveform…'),retry=$state(0);
   const descriptionId=`audio-clips-${crypto.randomUUID()}`;
   const pixels=$derived(Math.max(1,Math.min(8192,Math.ceil(width))));
@@ -61,7 +68,8 @@
 <div class="audio-lane" data-waveform-state={waveState} data-start-frame={frameStart} title={message}>
   <div class="audio-label"><button aria-label="Edit timeline audio clips" title="Edit audio placement, volume, source in points and fades" onclick={edit}>Scene audio</button><span aria-label="Visible audio clips at current frame" aria-describedby={descriptionId} title={currentDescription}>{currentSpans.length} clips</span><button aria-label="Refresh audio waveform" onclick={()=>retry++}>↻</button></div>
   <span id={descriptionId} class="audio-description">{currentDescription}</span>
-  <div class="waveform">
+  <div class="waveform" role="slider" tabindex="0" aria-label="Audio waveform timeline position" aria-valuemin="1" aria-valuemax={project.duration} aria-valuenow={frame+1} aria-valuetext={`Frame ${frame+1} of ${project.duration}`} onkeydown={seekKey}
+    onpointerdown={event=>{if(event.button!==0||!event.isPrimary)return;event.preventDefault();event.currentTarget.focus();const box=event.currentTarget.getBoundingClientRect();moveTo(frameStart+Math.floor((event.clientX-box.left)/cellWidth));}}>
     <svg aria-label="Scene audio waveform" role="img" {width} height="46" viewBox={`0 0 ${Math.max(1,width)} 46`}>
       <title>{message}</title>
       <path d={boundaries} class="bounds"/>
@@ -78,7 +86,7 @@
   .audio-description{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   .audio-lane{height:48px;box-sizing:border-box;display:flex;border-top:1px solid var(--border,#494c56);border-bottom:1px solid var(--border,#494c56);color:var(--accent-text,#8ac7ff)}
   .audio-label{width:var(--timeline-layer-width,210px);box-sizing:border-box;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;padding:0 6px;border-right:1px solid var(--border,#494c56);font-size:11px}
-  .waveform{flex:1;min-width:0;overflow:hidden}svg{display:block;max-width:100%;overflow:hidden}path{fill:none;stroke:currentColor;stroke-width:1}.bounds{opacity:.35}.baseline{opacity:.2}.playhead{stroke:#ff7d87}.corner{flex:0 0 17px}text{fill:currentColor;font-size:11px}
+  .waveform{flex:1;min-width:0;overflow:hidden;cursor:crosshair}.waveform:focus-visible{outline:2px solid currentColor;outline-offset:-2px}svg{display:block;max-width:100%;overflow:hidden}path{fill:none;stroke:currentColor;stroke-width:1}.bounds{opacity:.35}.baseline{opacity:.2}.playhead{stroke:#ff7d87}.corner{flex:0 0 17px}text{fill:currentColor;font-size:11px}
   @media(forced-colors:active){.playhead{stroke:Highlight}.bounds{opacity:1}}
   .current-bounds{stroke-width:2}
 </style>

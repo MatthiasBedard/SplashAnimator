@@ -130,6 +130,13 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveAttribute('title','At this frame: tone.mp3, tone.opus. Silent clips are included.');
   await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveAccessibleDescription('At this frame: tone.mp3, tone.opus. Silent clips are included.');
   await expect(lane.locator('[data-current-audio-spans]')).not.toHaveAttribute('d','');
+  const waveformPosition=lane.getByRole('slider',{name:'Audio waveform timeline position',exact:true});
+  await waveformPosition.click({position:{x:5*18+9,y:23}});
+  await expect(waveformPosition).toHaveAttribute('aria-valuenow','6');
+  await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveText('0 clips');
+  await waveformPosition.press('ArrowRight');
+  await expect(waveformPosition).toHaveAttribute('aria-valuenow','7');
+  expect(await recovery(page)).toEqual(imported);
   await timeline.press('ArrowLeft');
   await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveText('0 clips');
   await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveAttribute('title','No visible audio clips overlap this frame.');
@@ -410,6 +417,12 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   expect(positions.length).toBeGreaterThan(50);
   expect(Math.min(...positions)).toBeGreaterThanOrEqual(12*24);
   expect(Math.max(...positions)).toBeLessThan(18*24);
+  const waveformPosition=page.getByRole('slider',{name:'Audio waveform timeline position',exact:true});
+  await waveformPosition.click({position:{x:11*24+12,y:23}});
+  await expect(waveformPosition).toHaveAttribute('aria-valuenow','32');
+  await waveformPosition.press('ArrowRight');
+  await expect(waveformPosition).toHaveAttribute('aria-valuenow','33');
+  expect(await recovery(page)).toEqual(dropped);
   await timeline.press('Control+z');
   await expect.poll(()=>recovery(page)).toEqual(imported);
   await timeline.press('Control+Shift+z');
