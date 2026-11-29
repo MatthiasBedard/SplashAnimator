@@ -11,6 +11,9 @@ export interface TimelinePcmClip {
   /** Root-timeline start; source offset is measured at the declared output sample rate. */
   startFrame:number;
   offsetSamples?:number;
+  /** Exclusive source out point at this PCM's sample rate; omitted means source end.
+   * Original buffers remain intact and fully validated, including trimmed samples. */
+  endSamples?:number;
   gain?:number;
   /** Linear fades over the playable source after offset. Zero disables; one silences
    * the endpoint sample. Overlapping fades multiply. Selected ranges do not restart them. */
@@ -54,14 +57,16 @@ export function mixTimelinePcm(clips:readonly TimelinePcmClip[],options:Timeline
     const fadeIn=clip.fadeInSamples===undefined?0:clip.fadeInSamples,fadeOut=clip.fadeOutSamples===undefined?0:clip.fadeOutSamples;
     const frames=channels[0]?.length;
     if(!frames||offset>frames)throw new Error('Invalid audio clip source length or offset.');
-    if(!Number.isSafeInteger(fadeIn)||!Number.isSafeInteger(fadeOut)||fadeIn<0||fadeOut<0||fadeIn>frames-offset||fadeOut>frames-offset)throw new Error('Invalid audio clip fade lengths.');
+    const endSamples=clip.endSamples===undefined?frames:clip.endSamples;
+    if(!Number.isSafeInteger(endSamples)||endSamples<offset||endSamples>frames)throw new Error('Invalid audio clip source out point.');
+    if(!Number.isSafeInteger(fadeIn)||!Number.isSafeInteger(fadeOut)||fadeIn<0||fadeOut<0||fadeIn>endSamples-offset||fadeOut>endSamples-offset)throw new Error('Invalid audio clip fade lengths.');
     for(const channel of channels){
       if(!(channel instanceof Float32Array)||channel.length!==frames)throw new Error('Audio channels must be equal-length Float32 PCM.');
       work+=channel.length;
     }
     const at=Math.round(clip.startFrame*sampleRate/fps);
-    if(!Number.isSafeInteger(at)||!Number.isSafeInteger(at+frames-offset))throw new Error('Audio clip exceeds numeric timing limits.');
-    return {channels,gain,offset,fadeIn,fadeOut,at,end:at+frames-offset};
+    if(!Number.isSafeInteger(at)||!Number.isSafeInteger(at+endSamples-offset))throw new Error('Audio clip exceeds numeric timing limits.');
+    return {channels,gain,offset,fadeIn,fadeOut,at,end:at+endSamples-offset};
   });
   if(!Number.isSafeInteger(work)||work>maxWorkSamples)throw new Error('Audio mixing exceeds the synchronous work budget.');
   for(const clip of prepared)for(const channel of clip.channels)for(const sample of channel)

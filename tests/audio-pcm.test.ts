@@ -76,3 +76,22 @@ it('validates original fade lengths even outside the selected range',()=>{
  expect(()=>mixTimelinePcm([{...clip([1,1]),offsetSamples:2,fadeInSamples:1}],options)).toThrow(/fade/);
  const source=clip([NaN]);expect(()=>mixTimelinePcm([{...source,fadeInSamples:1}],options)).toThrow(/samples/);
 });
+
+it('trims at an exclusive source out point and anchors fades to the trimmed span',()=>{
+ const source={...clip([1,1,1,1,1,1,1,1,1,1],1),offsetSamples:2,endSamples:7,fadeInSamples:3,fadeOutSamples:3};
+ const before=structuredClone(source),full=mixTimelinePcm([source],{...options,endFrame:10});
+ expect(full.channels[0]).toEqual(new Float32Array([0,0,.5,1,.5,0,0,0,0,0]));
+ expect(mixTimelinePcm([source],{...options,startFrame:3,endFrame:7}).channels[0]).toEqual(full.channels[0].slice(3,7));
+ expect(source).toEqual(before);
+ expect(mixTimelinePcm([{...source,endSamples:2,fadeInSamples:0,fadeOutSamples:0}],options).channels[0]).toEqual(new Float32Array(4));
+});
+
+it('validates out points and the entire original source even when trims make it inaudible',()=>{
+ for(const endSamples of [-1,1,2.5,11,NaN,Infinity,null]){
+  const source={...clip(Array(10).fill(.5),100),offsetSamples:2,endSamples:endSamples as number};
+  expect(()=>mixTimelinePcm([source],options)).toThrow(/out point/);
+ }
+ expect(()=>mixTimelinePcm([{...clip([1,1,1,1]),endSamples:2,fadeOutSamples:3}],options)).toThrow(/fade/);
+ expect(()=>mixTimelinePcm([{...clip([1,NaN]),endSamples:1}],options)).toThrow(/samples/);
+ expect(()=>mixTimelinePcm([{...clip([1,1,1,1]),endSamples:1}],{...options,maxWorkSamples:7})).toThrow(/work budget/);
+});

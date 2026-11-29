@@ -60,7 +60,8 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
     }
     const sources:TimelinePcmClip[]=clips.map(clip=>{
       const metadata=assets.get(clip.assetId)!.audio!,map=(sample:number)=>Math.round(sample*sampleRate/metadata.sampleRate),offsetSamples=map(clip.offsetSamples);
-      return {...clip,offsetSamples,
+      // Map only versioned document fields; extra metadata must not enable PCM-only features.
+      return {startFrame:clip.startFrame,gain:clip.gain,offsetSamples,
         fadeInSamples:clip.fadeInSamples===undefined?undefined:map(clip.offsetSamples+clip.fadeInSamples)-offsetSamples,
         fadeOutSamples:clip.fadeOutSamples===undefined?undefined:map(metadata.frames)-map(metadata.frames-clip.fadeOutSamples),
         channels:decoded.get(clip.assetId)!.channels,sampleRate};

@@ -9,6 +9,17 @@ class FakeWorker{
  terminate=vi.fn();postMessage=vi.fn();constructor(){FakeWorker.instances.push(this);}
 }
 afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();FakeWorker.instances=[];});
+it('carries a detached out-point snapshot into the worker without trimming caller buffers',async()=>{
+ vi.stubGlobal('Worker',FakeWorker);
+ const source=[{...clips()[0],endSamples:1}],pending=mixTimelinePcmAsync(source,options),worker=FakeWorker.instances[0];
+ const payload=worker.postMessage.mock.calls[0][0];source[0].endSamples=2;
+ expect(payload.clips[0].endSamples).toBe(1);
+ const result=mixTimelinePcm(payload.clips,payload.options);
+ worker.onmessage!({data:{ok:true,result}});
+ expect((await pending).channels[0]).toEqual(new Float32Array([.5,0,0,0]));
+ expect(source[0].channels[0]).toEqual(new Float32Array([.5,-.5]));
+ expect(worker.terminate).toHaveBeenCalledOnce();
+});
 it('cleans up after success, malformed samples, failures, cancellation and message errors',async()=>{
  vi.stubGlobal('Worker',FakeWorker);
  for(const mode of ['success','nan','length','failure','cancel','error','messageerror']){
