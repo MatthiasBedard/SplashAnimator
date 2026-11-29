@@ -3,6 +3,8 @@
  import {clone,type Project,type AudioClip} from '../../../packages/document/src';
  let {snapshot,apply}:{snapshot:Project;apply:(clips:AudioClip[])=>void}=$props();
  let clips=$state<AudioClip[]>([]),error=$state(''),status=$state('Changes stay in this draft until Apply.');
+ let invalidVolumes=$state<Record<string,boolean>>({});
+ let volumeDrafts=$state<Record<string,number>>({});
  let initialized=false;
  $effect(()=>{if(!initialized){clips=clone(snapshot.audioClips??[]);initialized=true;}});
  const assets=$derived(snapshot.assets.filter(a=>a.audio));
@@ -19,15 +21,21 @@
    const index=clips.findIndex(clip=>clip.id===id);
    if(index<0)return;
    clips.splice(index,1);
+   delete invalidVolumes[id];delete volumeDrafts[id];
    const next=clips[index]??clips[index-1];
    status='Unapplied changes.';
    await tick();
    const nextButton=next&&clipList?.querySelector<HTMLButtonElement>(`[data-audio-clip="${CSS.escape(next.id)}"] button`);
    (nextButton??addButton)?.focus();
  }
- function commit(){try{apply($state.snapshot(clips));error='';status='Audio clips applied.';}catch(e){error=String(e);}}
+ function commit(){try{
+   if(clips.some(clip=>invalidVolumes[clip.id]))throw Error('Choose a finite volume from 0% to 1600% before applying audio clips.');
+   apply($state.snapshot(clips));error='';status='Audio clips applied.';
+ }catch(e){error=String(e);}}
  function volume(clip:AudioClip,value:number){
-   clip.gain=Math.max(0,Math.min(1600,value))/100*(clip.gain<0?-1:1);
+   volumeDrafts[clip.id]=value;
+   invalidVolumes[clip.id]=!Number.isFinite(value)||value<0||value>1600;
+   if(!invalidVolumes[clip.id])clip.gain=value/100*(clip.gain<0?-1:1);
    status='Unapplied changes.';
  }
  function sourceInPoint(clip:AudioClip,seconds:number){
@@ -53,8 +61,8 @@
  <label>Clip {i+1} source in point (seconds) <input type="number" min="0" max={audio.frames/audio.sampleRate} step="any" value={clip.offsetSamples/audio.sampleRate} oninput={e=>sourceInPoint(clip,e.currentTarget.valueAsNumber)}/></label>
  <p>Source: {(audio.frames/audio.sampleRate).toFixed(3)} seconds · {audio.sampleRate} Hz · {audio.channels===1?'Mono':'Stereo'}. Remaining after in point: {(Math.max(0,audio.frames-clip.offsetSamples)/audio.sampleRate).toFixed(3)} seconds. In points round to the nearest source sample and leave the original file unchanged.</p>
  {/if}
- <label>Clip {i+1} gain <input type="number" min="-16" max="16" step="0.1" bind:value={clip.gain}/></label>
- <label>Clip {i+1} volume (%) <input type="number" min="0" max="1600" step="1" value={Math.abs(clip.gain)*100} oninput={e=>volume(clip,e.currentTarget.valueAsNumber)}/></label>
+ <label>Clip {i+1} gain <input type="number" min="-16" max="16" step="0.1" bind:value={clip.gain} oninput={()=>delete invalidVolumes[clip.id]}/></label>
+ <label>Clip {i+1} volume (%) <input type="number" min="0" max="1600" step="1" aria-invalid={invalidVolumes[clip.id]||undefined} value={invalidVolumes[clip.id]?volumeDrafts[clip.id]:Math.abs(clip.gain)*100} oninput={e=>volume(clip,e.currentTarget.valueAsNumber)}/></label>
  <label>Clip {i+1} volume slider <input type="range" min="0" max="1600" step="1" value={Math.abs(clip.gain)*100} aria-valuetext={`${Math.round(Math.abs(clip.gain)*100)} percent`} oninput={e=>volume(clip,e.currentTarget.valueAsNumber)}/></label>
  <label>Clip {i+1} fade in samples <input type="number" min="0" step="1" value={clip.fadeInSamples??0} oninput={e=>clip.fadeInSamples=e.currentTarget.valueAsNumber}/></label>
  <label>Clip {i+1} fade out samples <input type="number" min="0" step="1" value={clip.fadeOutSamples??0} oninput={e=>clip.fadeOutSamples=e.currentTarget.valueAsNumber}/></label>

@@ -174,6 +174,16 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await editClips();
   await expect(page.getByLabel('Clip 1 volume (%)',{exact:true})).toHaveValue('100');
+  for(const invalidVolume of ['1601','-0.000001']){
+   await page.getByLabel('Clip 1 volume (%)',{exact:true}).fill(invalidVolume);
+   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
+   await expect(page.getByRole('alert')).toBeVisible();
+   await expect(page.getByLabel('Clip 1 volume (%)',{exact:true})).toHaveValue(invalidVolume);
+   await expect(page.getByLabel('Clip 1 volume (%)',{exact:true})).toHaveAttribute('aria-invalid','true');
+   expect(await recovery(page)).toEqual(imported);
+  }
+  await page.getByLabel('Clip 1 gain',{exact:true}).fill('1');
+  await expect(page.getByLabel('Clip 1 volume (%)',{exact:true})).toHaveValue('100');
   await page.getByLabel('Clip 1 gain',{exact:true}).fill('-1');
   await page.getByLabel('Clip 1 volume (%)',{exact:true}).fill('50');
   await expect(page.getByLabel('Clip 1 gain',{exact:true})).toHaveValue('-0.5');
