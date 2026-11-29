@@ -1,3 +1,4 @@
+import type { HTMLSoundtrack } from '../../export-web/src/html-soundtrack';
 import type { Project } from '../../document/src';
 import { decodePlayerIcon, playerPolicy, preparePlayerAssets } from './player';
 import cargo from '../template/Cargo.toml?raw';
@@ -9,8 +10,8 @@ import ico from '../../../apps/editor/src-tauri/icons/icon.ico?inline';
 
 const version = '1.0.0';
 
-export async function prepareWindowsProjectApp(project: Project) {
-  const { title, filename, identifier, index, script } = await preparePlayerAssets(project);
+export async function prepareWindowsProjectApp(project: Project, soundtrack?: HTMLSoundtrack) {
+  const { title, filename, identifier, index, script } = await preparePlayerAssets(project, soundtrack);
   const productName = title.replace(/[\\/:*?"<>|]/g, ' ').replace(/ +/g, ' ').trim() ||
     'Splash animation';
   const config = {

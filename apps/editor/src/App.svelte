@@ -11262,6 +11262,10 @@
   const stillChoice = $derived(stillFormats.find(choice => choice.id === stillFormat)!);
   onDestroy(() => stillExport?.abort());
   let htmlAudioFiles = $state.raw<Record<string, File>>({});
+  let appIncludeAudio = $state(false);
+  let appAudioExport = $state.raw<AbortController | null>(null);
+
+  onDestroy(()=>appAudioExport?.abort());
   let htmlAudioExport = $state.raw<AbortController | null>(null);
   const htmlOpusAvailable = typeof globalThis.AudioEncoder === 'function' && typeof globalThis.AudioData === 'function';
   const htmlAudioAssets = $derived.by(() => {
@@ -11271,6 +11275,7 @@
   const htmlAudioAutomatic = $derived(audioImportAvailable && !!projectFolder);
   const htmlAudioReady = $derived(htmlAudioFormat === 'none' ||
     (htmlAudioAssets.length > 0 && (htmlAudioAutomatic || htmlAudioAssets.every(asset => htmlAudioFiles[asset.path]))));
+  const appAudioReady = $derived(!appIncludeAudio || (htmlAudioAssets.length > 0 && (htmlAudioAutomatic || htmlAudioAssets.every(asset=>htmlAudioFiles[asset.path]))));
   onDestroy(() => htmlAudioExport?.abort());
   $effect(()=>{
     if(modal||!exportWindowOpen)return;
@@ -11292,7 +11297,7 @@
     exportRangeEnd = project.duration;
     stillFrame = frame + 1;
     htmlAudioFormat = 'none';
-    htmlAudioFiles = {};
+    htmlAudioFiles = {};appIncludeAudio=false;
     exportWindowOpen = true;
     modal = 'export';
   }
@@ -11811,10 +11816,14 @@
     } finally { pngExport = null; busy = false; }
   }
   async function downloadProjectApp(target:import('./export-project-app').ProjectAppTarget) {
-    if (desktop || busy || scopedSymbol || !canPublishOutput()) return;
+    if (desktop || busy || scopedSymbol || !canPublishOutput() || (target==='windows'&&!appAudioReady)) return;
+    const withAudio=target==='windows'&&appIncludeAudio,folder=projectFolder,savedManifest=manifest,files=htmlAudioFiles;
+    const job=new AbortController();appAudioExport=job;
     const platform = { android: 'Android', ios: 'iOS', windows: 'Windows' }[target];
     const source = project, revision = historyTick, signature = projectRenderSignature;
     const checkSource = () => {
+      job.signal.throwIfAborted();license.assertOutputAllowed();
+      if(modal!=='export'||appAudioExport!==job||projectFolder!==folder||manifest!==savedManifest||htmlAudioFiles!==files||(target==='windows'&&appIncludeAudio!==withAudio))throw Error('App export source or settings changed.');
       if (project !== source || historyTick !== revision || projectRenderSignature !== signature)
         throw new Error(`The project changed during export. Export the ${platform} app again.`);
     };
@@ -11823,7 +11832,19 @@
     try {
       const { createProjectAppArchive } = await import('./export-project-app');
       checkSource();
-      const { filename, blob } = await createProjectAppArchive(JSON.parse(signature) as Project, target);
+      const snapshot=JSON.parse(signature) as Project;
+      let soundtrack:HTMLSoundtrack|undefined;
+      if(withAudio){
+        const {prepareHTMLSoundtrack}=await import('./export-html-audio');
+        const store=folder&&audioImportAvailable?audioDirectory(folder):undefined;
+        soundtrack=await prepareHTMLSoundtrack(snapshot,'wav',async(path,signal)=>{
+          checkSource();if(files[path])return files[path];
+          if(!store)throw Error('Choose the WAV for '+path+'.');
+          const bytes=await store.readAudio(path,signal);checkSource();return new Blob([new Uint8Array(bytes)],{type:'audio/wav'});
+        },job.signal);
+      }
+      checkSource();
+      const { filename, blob } = await createProjectAppArchive(snapshot, target, soundtrack);
       checkSource();
       if (!canPublishOutput()) return;
       const url = URL.createObjectURL(blob);
@@ -11833,8 +11854,9 @@
       try { link.click(); }
       finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
       status = `Exported ${platform} app build kit`;
-    } catch (cause) { error = String(cause); }
-    finally { busy = false; }
+      return true;
+    } catch (cause) { if(job.signal.aborted)status='App export cancelled.';else error = String(cause);return false; }
+    finally { if(appAudioExport===job)appAudioExport=null;busy = false; }
   }
   // Hold the original document and settings through soundtrack preparation,
   // remembered-motion evaluation, and the final publication check.
@@ -15931,7 +15953,7 @@
       clearInterval(timer);
       window.removeEventListener('beforeunload', unload);
       canvas.removeEventListener('wheel', wheelZoom);
-      htmlAudioExport?.abort();pngExport?.abort();pngExport=null;gifExport?.abort();gifExport=null;
+      appAudioExport?.abort();htmlAudioExport?.abort();pngExport?.abort();pngExport=null;gifExport?.abort();gifExport=null;
       closePreview(false);
     };
   });
@@ -20070,12 +20092,14 @@
             Export the project soundtrack as PCM16 WAV audio. In the preparation dialog, choose the audio range, sample rate and channels, then download or save the prepared WAV. Preparation does not start playback or change your project.
           {:else if exportFormat==='html'}
             {htmlAudioFormat==='none'?'This HTML export has no audio selected. Choose WAV or Opus below to include the project soundtrack.':'This HTML export includes the project soundtrack. Viewers must press Play to start audio.'}
-          {:else if ['windows-app','android-app','ios-app'].includes(exportFormat)}
+          {:else if exportFormat==='windows-app'}
+            Include project audio below to embed a WAV soundtrack. Viewers press Play to start synchronized sound and animation.
+          {:else if ['android-app','ios-app'].includes(exportFormat)}
             App build kits currently omit project audio. Export HTML with WAV or Opus audio for a soundtrack-enabled web player.
           {:else if exportFormat==='ffmpeg'}
             Audio is optional. Enable Include project audio when creating a bundle or capturing the desktop timeline; leaving it unchecked produces silent output. Encoding an existing bundle uses the audio already included in that bundle.
           {:else}
-            Audio support depends on the export path. Images, GIF and IVF are silent. Browser MP4 and app build kits currently omit audio. For sound, choose HTML with WAV or Opus, WebM with project audio, or enable project audio in FFmpeg output.
+            Audio support depends on the export path. Images, GIF and IVF are silent. Browser MP4 and mobile app build kits currently omit audio. For sound, choose HTML with WAV or Opus, WebM with project audio, or enable project audio in FFmpeg output.
           {/if}
         </p>
 {#if exportFormat==='all'||exportFormat==='wav'}<fieldset><legend>WAV audio</legend>
@@ -20128,8 +20152,16 @@
 </fieldset>{/if}
 {#if !desktop&&(exportFormat==='all'||exportFormat==='windows-app')}<fieldset><legend>Windows desktop app</legend>
               <p>Build the full animation as a standalone Windows app. Requires Rust, Microsoft C++ Build Tools and WebView2. Build and signing instructions are included.</p>
+              <label><input type="checkbox" disabled={busy||!htmlAudioAssets.length} bind:checked={appIncludeAudio}/>Include Windows app audio (WAV)</label>
+              <p>Audio includes the full timeline mix, trims, repeats, volume, balance and envelopes. Press Play in the exported player to start sound. Project scripts do not run. Leaving audio unchecked produces a silent app.</p>
+              {#if appIncludeAudio&&!htmlAudioAutomatic}
+                {#each htmlAudioAssets as asset (asset.id)}
+                  <label>{asset.audio?.name??asset.path}<input type="file" accept=".wav,audio/wav" aria-label={`App WAV for ${asset.path}`} disabled={busy} onchange={event=>{const files={...htmlAudioFiles};const file=event.currentTarget.files?.[0];if(file)files[asset.path]=file;else delete files[asset.path];htmlAudioFiles=files;}}/></label>
+                {/each}
+              {/if}
+              {#if appAudioExport}<button onclick={()=>appAudioExport?.abort()}>Cancel app export</button>{/if}
               {#if license.savingAllowed}
-                <button disabled={busy} onclick={()=>runConfiguredExport(()=>downloadProjectApp('windows'))}>Export Windows app build kit…</button>
+                <button disabled={busy||!appAudioReady} onclick={()=>runConfiguredExport(()=>downloadProjectApp('windows'))}>Export Windows app build kit…</button>
               {/if}
 </fieldset>{/if}
 {#if !desktop&&(exportFormat==='all'||exportFormat==='android-app')}<fieldset><legend>Android app</legend>

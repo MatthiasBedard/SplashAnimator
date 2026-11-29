@@ -1,3 +1,4 @@
+import { pcm16WavFixture } from '../wav-fixture';
 import { readFile, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { expect, test } from '@playwright/test';
@@ -307,4 +308,47 @@ test('exports an iPhone and iPad Xcode kit with local touch playback', async ({ 
     expect(errors).toEqual([]);
     expect(requests).toEqual([]);
   } finally { await mobile.close(); }
+});
+
+test('Windows app kit includes decoded authored audio and user-gesture playback under its CSP',async({page,context})=>{
+  const license=process.env.SPLASH_TEST_LICENSE;test.skip(!license,'Requires the isolated licensing fixture.');
+  const project=livePresentationFixture('button');Object.assign(project,{schemaVersion:67,fps:10,duration:12});
+  const source=[443,733].map(hz=>Array.from({length:12000},(_,i)=>Math.round(12000*Math.sin(i*2*Math.PI*hz/48000))));
+  const wav=pcm16WavFixture(source,48000),path='assets/audio/tone.wav';
+  project.assets=[{id:'tone',path,audio:{name:'Tone',format:'pcm16-wav',sampleRate:48000,channels:2,frames:12000}}];
+  project.audioClips=[{id:'cue',assetId:'tone',layerId:project.layers[0].id,startFrame:2,offsetSamples:4800,endSamples:9600,gain:.5,repeatCount:3,balance:-.5,fadeInSamples:100,volumeEnvelope:[{sample:0,gain:.25},{sample:2400,gain:1}]},{id:'overlap',assetId:'tone',startFrame:4,offsetSamples:0,endSamples:2400,gain:.25,repeatCount:2,balance:.5},{id:'mute',assetId:'tone',startFrame:0,offsetSamples:0,gain:16,muted:true}];
+  project.frameScripts=[{frame:0,source:'globalThis.forbiddenAppAudioScript=true;'}];
+  await page.addInitScript(({project,license})=>{if(location.pathname!=='/')return;localStorage.setItem('splash-license-v1',license!);localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null}));
+    const post=Worker.prototype.postMessage;Reflect.set(window,'holdAppAudioWorker',true);
+    Worker.prototype.postMessage=function(message:unknown,options?:StructuredSerializeOptions|Transferable[]){if(Reflect.get(window,'holdAppAudioWorker'))return;Reflect.apply(post,this,[message,options]);};
+  },{project,license});
+  await page.goto('/',{waitUntil:'domcontentloaded'});const launch=page.getByRole('button',{name:'Open editor',exact:true}),recover=page.getByRole('button',{name:'Recover changes',exact:true});await expect(launch.or(recover)).toBeVisible();if(await launch.isVisible())await launch.click();await recover.click();
+  const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
+  const settings=await openExportSettings(page);await settings.getByLabel('Export format',{exact:true}).selectOption('windows-app');
+  await settings.getByLabel('Include Windows app audio (WAV)',{exact:true}).check();
+  const save=settings.getByRole('button',{name:'Export Windows app build kit…',exact:true});await expect(save).toBeDisabled();
+  await settings.getByLabel(`App WAV for ${path}`,{exact:true}).setInputFiles({name:'tone.wav',mimeType:'audio/wav',buffer:Buffer.from(wav)});
+  const downloads:string[]=[];page.on('download',download=>downloads.push(download.suggestedFilename()));
+  await save.click();await settings.getByRole('button',{name:'Cancel app export',exact:true}).click();await expect(save).toBeEnabled();expect(downloads).toEqual([]);expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
+  await page.evaluate(()=>Reflect.set(window,'holdAppAudioWorker',false));
+  const pending=page.waitForEvent('download');await save.click();const download=await pending,bytes=await readFile((await download.path())!),files=entries(bytes);
+  if(process.env.SPLASH_AUDIO_APP_TEST_ZIP)await writeFile(process.env.SPLASH_AUDIO_APP_TEST_ZIP,bytes);
+  expect(files.get('index.html')!.toString()).toContain('data:audio/wav;base64,');expect(files.get('player.js')!.toString()).not.toContain('forbiddenAppAudioScript');
+  const config=JSON.parse(files.get('tauri.conf.json')!.toString());expect(config.app.security.csp).toContain('media-src data:');expect(config.app.security.csp).toContain("connect-src 'none'");
+  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
+  const player=await context.newPage();const errors:string[]=[];player.on('pageerror',error=>errors.push(error.message));
+  try{
+    await player.route('**/audio-app/**',route=>{const name=new URL(route.request().url()).pathname.split('/').at(-1)!,body=files.get(name);return body?route.fulfill({body,contentType:name==='index.html'?'text/html':'text/javascript',headers:{'content-security-policy':config.app.security.csp}}):route.abort();});
+    await player.goto('/audio-app/index.html');const play=player.getByRole('button',{name:'Play animation',exact:true});await expect(play).toBeEnabled();
+    const result=await player.locator('audio').evaluate(async(media:HTMLAudioElement,{source,clips})=>{
+      const bytes=Uint8Array.from(atob(media.src.split(',')[1]),c=>c.charCodeAt(0));const context=new OfflineAudioContext(2,1,48000),buffer=await context.decodeAudioData(bytes.buffer);let error=0,peak=0;
+      for(let c=0;c<2;c++)for(let i=0;i<buffer.length;i++){
+        let expected=0;for(const clip of clips){if(clip.muted)continue;const elapsed=i-clip.startFrame*4800,span=clip.endSamples!-clip.offsetSamples;if(elapsed<0||elapsed>=span*(clip.repeatCount??1))continue;const age=elapsed%span,level=c===0?1-Math.max(0,clip.balance??0):1+Math.min(0,clip.balance??0);expected+=source[c][clip.offsetSamples+age]/32768*clip.gain*level*(clip.fadeInSamples?Math.min(1,age/99):1)*(clip.volumeEnvelope?Math.min(1,.25+.75*age/2400):1);}
+        error=Math.max(error,Math.abs(buffer.getChannelData(c)[i]-expected));peak=Math.max(peak,Math.abs(expected));
+      }return {frames:buffer.length,channels:buffer.numberOfChannels,error,peak,paused:media.paused};
+    },{source,clips:project.audioClips});
+    expect(result).toMatchObject({frames:57600,channels:2,paused:true});expect(result.error).toBeLessThan(.00004);expect(result.peak).toBeGreaterThan(.1);
+    await play.click();await expect(player.locator('canvas')).toHaveAttribute('data-frame',/^[2-8]$/);await player.getByRole('button',{name:'Pause animation',exact:true}).click();await expect(player.locator('canvas')).toHaveAttribute('data-audio','paused');
+    const timing=await player.evaluate(()=>({frame:Number(document.querySelector('canvas')!.dataset.frame),time:document.querySelector('audio')!.currentTime}));expect(Math.abs(timing.frame-Math.floor(timing.time*10))).toBeLessThanOrEqual(1);expect(errors).toEqual([]);
+  }finally{await player.close();}
 });

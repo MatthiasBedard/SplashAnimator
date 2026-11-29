@@ -1,5 +1,6 @@
 import type { Project } from '../../document/src';
-import { exportHTML } from '../../export-web/src';
+import type { HTMLSoundtrack } from '../../export-web/src/html-soundtrack';
+import { exportHTML, exportHTMLWithAudio } from '../../export-web/src';
 import png from '../../../apps/editor/src-tauri/icons/icon.png?inline';
 
 export const playerPolicy = [
@@ -8,6 +9,7 @@ export const playerPolicy = [
   "style-src 'unsafe-inline'",
   'img-src data: blob:',
   'font-src data: blob:',
+  'media-src data:',
   "connect-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",
@@ -17,13 +19,13 @@ export function decodePlayerIcon(data = png): Blob {
   return new Blob([Uint8Array.from(atob(data.slice(data.indexOf(',') + 1)), c => c.charCodeAt(0))]);
 }
 
-export async function preparePlayerAssets(project: Project) {
+export async function preparePlayerAssets(project: Project, soundtrack?: HTMLSoundtrack) {
   const title = Array.from(project.name.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim())
     .slice(0, 100).join('') || 'Splash animation';
   const filename = title.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
     .slice(0, 64) || 'splash-animation';
   const identity = new TextEncoder().encode(project.id);
-  const html = exportHTML(project);
+  const html = soundtrack ? exportHTMLWithAudio(project, soundtrack) : exportHTML(project);
   const start = html.indexOf('<script>');
   const end = html.lastIndexOf('</script>');
   if (start < 0 || end < start) throw new Error('The standalone player script could not be packaged.');
