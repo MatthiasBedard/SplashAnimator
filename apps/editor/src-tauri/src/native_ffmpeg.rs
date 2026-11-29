@@ -1363,27 +1363,37 @@ mod tests {
             if has_audio {
                 mixed(&mut job, channels);
                 let mut pcm = wav(channels);
-                // Prepared mix: repeated source-trimmed, overlapping tones with per-play fades.
+                // Prepared mix: trimmed, repeated overlaps with fades, three-point volume
+                // envelopes and distinct balanced stereo channels (explicit mono folds down).
                 // Native encoding receives PCM, not document clip metadata. Preserve every
                 // sample, including the silent prefix/tail, through the final container.
                 for sample in 0..3203usize {
-                    let voice = |start: usize, offset: usize, end: usize, plays: usize, gain: f64| {
+                    let voice = |start: usize, offset: usize, end: usize, plays: usize, gain: f64, frequency: f64| {
                         let span = end - offset;
                         if sample < start || sample - start >= span * plays {
                             return 0.0;
                         }
                         let age = (sample - start) % span;
                         let remaining = end - offset - 1 - age;
-                        let envelope = (age as f64 / 99.0).min(1.0)
+                        let fades = (age as f64 / 99.0).min(1.0)
                             * (remaining as f64 / 199.0).min(1.0);
-                        ((age + offset) as f64 * std::f64::consts::TAU * 440.0 / 48000.0).sin()
-                            * gain * envelope
+                        let envelope = if age <= 150 {
+                            0.25 + 0.75 * age as f64 / 150.0
+                        } else {
+                            ((400.0 - age as f64) / 250.0).max(0.0)
+                        };
+                        ((age + offset) as f64 * std::f64::consts::TAU * frequency / 48000.0).sin()
+                            * gain * fades * envelope
                     };
-                    let value = ((voice(400, 100, 700, 3, 0.5)
-                        + voice(1200, 200, 1000, 2, 0.25)) * 32767.0).round() as i16;
+                    let left = voice(400, 100, 700, 3, 0.5, 443.0)
+                        + voice(1200, 200, 1000, 2, 0.25, 443.0) * 0.5;
+                    let right = voice(400, 100, 700, 3, 0.5, 733.0) * 0.5
+                        + voice(1200, 200, 1000, 2, 0.25, 733.0);
                     for channel in 0..usize::from(channels) {
                         let at = 44 + (sample * usize::from(channels) + channel) * 2;
-                        let value = if channel == 0 { value } else { -value };
+                        let value = if channels == 1 { (left + right) / 2.0 }
+                            else if channel == 0 { left } else { right };
+                        let value = (value * 32767.0).round() as i16;
                         pcm[at..at + 2].copy_from_slice(&value.to_le_bytes());
                     }
                 }
