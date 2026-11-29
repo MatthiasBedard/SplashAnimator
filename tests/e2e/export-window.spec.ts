@@ -286,6 +286,7 @@ test('HTML export embeds the selected soundtrack format and follows the audio cl
   const token = process.env.SPLASH_TEST_LICENSE;
   test.skip(!token, 'Run with the isolated licensing test fixture.');
   const project = newProject();
+  project.schemaVersion = 62;
   project.width = 64;
   project.height = 48;
   project.duration = 12;
@@ -296,7 +297,10 @@ test('HTML export embeds the selected soundtrack format and follows the audio cl
   project.frameScripts = [{ frame: 3, source: 'globalThis.unexpectedFrameScript = true' }];
   const rate = 48000, frames = rate / 2, path = 'assets/audio/voice.wav';
   project.assets = [{ id: 'voice', path, audio: { name: 'voice.wav', format: 'pcm16-wav', sampleRate: rate, frames, channels: 1 } }];
-  project.audioClips = [{ id: 'cue', assetId: 'voice', startFrame: 2, offsetSamples: 0, gain: 1 }];
+  project.audioClips = [
+    { id: 'cue', assetId: 'voice', startFrame: 2, offsetSamples: 4800, endSamples: 19200, gain: .5, fadeInSamples: 2400, fadeOutSamples: 4800 },
+    { id: 'overlap', assetId: 'voice', startFrame: 4, offsetSamples: 9600, endSamples: 14400, gain: .25, fadeInSamples: 1200, fadeOutSamples: 1200 },
+  ];
   const wav = Buffer.from(encodePcm16Wav([Float32Array.from({ length: frames }, (_, i) =>
     0.45 * Math.sin(2 * Math.PI * 440 * i / rate))], rate));
   await page.addInitScript(({ project, token }) => {
@@ -363,19 +367,34 @@ test('HTML export embeds the selected soundtrack format and follows the audio cl
     await openWebExport(viewer, files);
     const play = viewer.getByRole('button', { name: 'Play animation' });
     await expect(play).toBeEnabled();
-    const decoded = await viewer.locator('audio').evaluate(async (media: HTMLAudioElement) => {
+    const decoded = await viewer.locator('audio').evaluate(async (media: HTMLAudioElement, { sourceBytes, clips }) => {
       const audio = new OfflineAudioContext(1, 1, 48000);
       const bytes = await (await fetch(media.src)).arrayBuffer();
       const buffer = await audio.decodeAudioData(bytes.slice(0));
       const samples = buffer.getChannelData(0);
+      const source = (await audio.decodeAudioData(new Uint8Array(sourceBytes).buffer)).getChannelData(0);
+      let maxError=0,squaredError=0,energy=0;
+      for(let i=0;i<samples.length;i++){
+        let expected=0;
+        for(const clip of clips){
+          const age=i-clip.startFrame*4800,index=age+clip.offsetSamples,end=clip.endSamples!;
+          if(age<0||index>=end)continue;
+          expected+=source[index]*clip.gain*Math.min(1,age/(clip.fadeInSamples!-1))*Math.min(1,(end-index-1)/(clip.fadeOutSamples!-1));
+        }
+        maxError=Math.max(maxError,Math.abs(samples[i]-expected));
+        squaredError+=(samples[i]-expected)**2;energy+=expected**2;
+      }
       const peak = (lo: number, hi: number) => samples.subarray(lo, hi).reduce((n, v) => Math.max(n, Math.abs(v)), 0);
-      return { bytes: bytes.byteLength, frames: buffer.length, silence: peak(0, 4800), tone: peak(12000, 24000), duration: media.duration };
-    });
+      return { bytes: bytes.byteLength, frames: buffer.length, silence: peak(0, 4800), tone: peak(12000, 24000), tail:peak(25200,samples.length),maxError,relativeError:Math.sqrt(squaredError/energy), duration: media.duration };
+    }, {sourceBytes:Array.from(wav),clips:project.audioClips});
     lengths.set(format, decoded.bytes);
     expect(decoded.frames).toBe(57600);
     expect(Math.abs(decoded.duration - 1.2)).toBeLessThanOrEqual(format === 'opus' ? 0.02 : 1 / rate);
     expect(decoded.silence).toBeLessThan(0.005);
-    expect(decoded.tone).toBeGreaterThan(0.3);
+    expect(decoded.tone).toBeGreaterThan(0.1);
+    expect(decoded.tail).toBeLessThan(0.003);
+    expect(decoded.maxError).toBeLessThan(format==='wav'?0.00004:0.05);
+    expect(decoded.relativeError).toBeLessThan(0.12);
     const canvas = viewer.locator('canvas');
     await expect(canvas).toHaveAttribute('data-frame', '0');
     await play.click();
