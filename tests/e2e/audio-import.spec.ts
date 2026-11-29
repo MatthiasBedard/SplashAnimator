@@ -251,9 +251,13 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
  if(!placeOnTimeline){
   const row=page.getByRole('option',{name:'Library item tone.opus',exact:true});
   await page.evaluate(()=>{
-   const Base=window.AudioContext,contexts:AudioContext[]=[];
+   const Base=window.AudioContext,contexts:AudioContext[]=[],gains:GainNode[]=[];
    Reflect.set(window,'auditionContexts',contexts);
-   window.AudioContext=class extends Base{constructor(options?:AudioContextOptions){super(options);contexts.push(this);}};
+   Reflect.set(window,'auditionGains',gains);
+   window.AudioContext=class extends Base{
+    constructor(options?:AudioContextOptions){super(options);contexts.push(this);}
+    override createGain(){const node=super.createGain();gains.push(node);return node;}
+   };
   });
   await row.click();
   const audition=page.getByRole('button',{name:'Preview library audio…',exact:true});
@@ -264,8 +268,14 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByRole('button',{name:'Prepare audio',exact:true}).click();
   await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();
   await expect(page.getByText(/2 channels · 48000 Hz/)).toBeVisible();
+  await page.getByLabel('Preview volume').press('End');
+  await page.getByLabel('Preview volume').press('ArrowLeft');
+  await expect(page.getByLabel('Preview volume')).toHaveValue('99');
+  await page.getByLabel('Mute preview',{exact:true}).check();
+  await page.getByLabel('Mute preview',{exact:true}).uncheck();
   expect(await recovery(page)).toEqual(imported);
   await page.getByRole('button',{name:'Play audio',exact:true}).click();
+  expect(await page.evaluate(()=>(Reflect.get(window,'auditionGains') as GainNode[])[0].gain.value)).toBeCloseTo(.99,5);
   await expect(page.getByRole('button',{name:'Pause audio',exact:true})).toBeEnabled();
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(audition).toBeFocused();
@@ -362,6 +372,8 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByLabel('Use project folder WAV files').check();
   await page.getByLabel('Audio output sample rate').selectOption('48000');
   await page.getByLabel('Audio output channels').selectOption('stereo');
+  await page.getByLabel('Preview volume').press('Home');
+  await page.getByLabel('Mute preview',{exact:true}).check();
   const exportWave=async()=>{
    await page.getByRole('button',{name:'Prepare audio',exact:true}).click();
    await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();

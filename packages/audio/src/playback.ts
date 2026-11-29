@@ -19,9 +19,18 @@ export function createAudioPlayback(context:AudioContext,channels:readonly Float
  const settings={...config},transport=createAudioTransport(settings),range=audioSampleRange(settings.startFrame,settings.endFrame,settings.fps,settings.sampleRate);
  let buffer:AudioBuffer|undefined=playbackBuffer(context,channels,range.end-range.start,settings.sampleRate);
  let source:AudioBufferSourceNode|undefined,version=0,disposed=false;
+ let output:GainNode|undefined;
  const active=()=>{if(disposed||context.state==='closed')throw new Error('Audio playback is disposed or its context closed.');};
  const stop=()=>{const old=source;source=undefined;if(old){old.onended=null;try{old.stop();}catch{/* May have already ended. */}old.disconnect();}};
  return {
+  setVolume(value:number){
+   active();if(!Number.isFinite(value)||value<0||value>1)throw Error('Preview volume must be between 0 and 1.');
+   if(!output){
+    if(value===1)return;
+    const node=context.createGain();node.gain.value=value;node.connect(context.destination);
+    if(source){source.disconnect();source.connect(node);}output=node;
+   }else output.gain.setValueAtTime(value,context.currentTime);
+  },
   position(){active();return transport.position(context.currentTime);},
   async play(){
    active();if(source&&transport.position(context.currentTime).playing)return transport.position(context.currentTime);
@@ -31,14 +40,14 @@ export function createAudioPlayback(context:AudioContext,channels:readonly Float
     if(disposed||token!==version)return null;
     active();if(context.state!=='running')throw new Error('Audio context did not resume.');
     const now=context.currentTime,position=transport.position(now);if(position.ended)return position;
-    stop();const node=context.createBufferSource();source=node;node.buffer=buffer!;node.connect(context.destination);
+    stop();const node=context.createBufferSource();source=node;node.buffer=buffer!;node.connect(output??context.destination);
     node.onended=()=>{if(source===node){source=undefined;node.onended=null;node.disconnect();transport.pause(context.currentTime);}};
     node.start(now,position.offsetSeconds);return transport.play(now);
    }catch(error){if(!disposed&&token===version){stop();transport.pause(context.currentTime);}throw error;}
   },
   pause(){active();const position=transport.pause(context.currentTime);version++;stop();return position;},
   seek(frame:number){active();const now=context.currentTime;transport.seek(frame,now);const position=transport.pause(now);version++;stop();return position;},
-  dispose(){if(disposed)return;disposed=true;version++;stop();buffer=undefined;},
+  dispose(){if(disposed)return;disposed=true;version++;stop();output?.disconnect();output=undefined;buffer=undefined;},
  };
 }
 

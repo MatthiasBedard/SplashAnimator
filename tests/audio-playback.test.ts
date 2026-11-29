@@ -12,6 +12,19 @@ it('creates silently, schedules offsets, pauses and seeks without implicit playb
 it('invalid seeks preserve an active source and duplicate play does not restart',async()=>{
  const {nodes,playback}=fixture();await playback.play();await playback.play();expect(nodes).toHaveLength(1);expect(()=>playback.seek(24)).toThrow();expect(nodes[0].stop).not.toHaveBeenCalled();expect(playback.position().playing).toBe(true);
 });
+it('changes preview volume without restarting sources or changing prepared PCM',async()=>{
+ const {context,nodes,playback,copyToChannel}=fixture();
+ const gain={gain:{value:1,setValueAtTime:vi.fn()},connect:vi.fn(),disconnect:vi.fn()};
+ Object.assign(context,{createGain:vi.fn(()=>gain)});
+ await playback.play();playback.setVolume(.5);
+ expect(gain.gain.value).toBe(.5);expect(nodes[0].connect).toHaveBeenLastCalledWith(gain);
+ expect(nodes[0].stop).not.toHaveBeenCalled();expect(nodes).toHaveLength(1);
+ context.currentTime=.25;playback.setVolume(0);expect(gain.gain.setValueAtTime).toHaveBeenLastCalledWith(0,.25);
+ for(const value of [-1,1.1,NaN,Infinity])expect(()=>playback.setVolume(value)).toThrow();
+ expect(copyToChannel).toHaveBeenCalledTimes(1);
+ playback.pause();await playback.play();expect(nodes[1].connect).toHaveBeenCalledWith(gain);
+ playback.dispose();expect(gain.disconnect).toHaveBeenCalledOnce();expect(()=>playback.setVolume(1)).toThrow();
+});
 it('pending resume cannot revive paused, sought or disposed playback',async()=>{
  for(const mode of ['pause','seek','dispose']){const {context,nodes,playback}=fixture();let release!:()=>void;context.resume.mockImplementation(()=>new Promise<void>(r=>release=r));const pending=playback.play();if(mode==='pause')playback.pause();if(mode==='seek')playback.seek(4);if(mode==='dispose')playback.dispose();release();expect(await pending).toBeNull();expect(nodes).toHaveLength(0);}
 });

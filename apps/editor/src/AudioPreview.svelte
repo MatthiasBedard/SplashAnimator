@@ -11,6 +11,8 @@
   let fadeInMs=$state(0),fadeOutMs=$state(0);
   let outputChannels=$state<'source'|'mono'|'stereo'>('source');
   let useFolder=$state(false),followRoot=$state(false);
+  let previewVolume=$state(100),previewMuted=$state(false);
+  function updatePreviewVolume(){try{playback?.setVolume(previewMuted?0:previewVolume/100);}catch(cause){stop();error=String(cause);}}
   let showPresentation=$state(false),presentationFrame=$state<number|null>(null);
   let presentationCanvas=$state<HTMLCanvasElement>();
   let presentation:ReturnType<typeof import('./frame-presentation').createFramePresentation>|undefined,presentationVersion=0;
@@ -152,6 +154,7 @@
     const prepared=result;if(!prepared||busy||playing)return;error='';const token=++version;
     try{
       if(!playback){const audio=new AudioContext({sampleRate:prepared.sampleRate});context=audio;playback=createAudioPlayback(audio,prepared.channels,{startFrame:preparedFirst-1,endFrame:preparedLast,fps,sampleRate:prepared.sampleRate});playback.seek(currentFrame-1);hasPlayback=true;}
+      playback.setVolume(previewMuted?0:previewVolume/100);
       const activePlayback=playback;playing=true;status='Starting audio...';followAction(playButton,pauseButton);const position=await activePlayback.play();
       if(!alive||version!==token||playback!==activePlayback||!position)return;
       currentFrame=position.frame+1;publishFrame();status='Playing audio.';monitor();
@@ -198,6 +201,9 @@
   <button bind:this={pauseButton} disabled={!playing} onclick={pause}>Pause audio</button>
   <button bind:this={stopButton} disabled={!hasPlayback&&!presentationActive} onclick={()=>{stop();status='Audio stopped.';}}>Stop audio</button>
 </div>
+<label>Preview volume <input type="range" min="0" max="100" step="1" value={previewVolume} aria-valuetext={`${previewVolume} percent`} oninput={event=>{previewVolume=event.currentTarget.valueAsNumber;updatePreviewVolume();}}/> {previewVolume}%</label>
+<label><input type="checkbox" checked={previewMuted} onchange={event=>{previewMuted=event.currentTarget.checked;updatePreviewVolume();}}/>Mute preview</label>
+<p>Preview volume and mute affect listening only. Saved clip levels and WAV exports keep their prepared volume.</p>
 <label>Audio seek frame <input type="number" min={preparedFirst} max={preparedLast} step="1" disabled={!result||busy} bind:value={seekFrame}/></label>
 <button disabled={!result||busy} onclick={seek}>Seek audio and pause</button>
 {#if result}<p aria-label="Audio playback position">Audio frame {currentFrame} of {duration}</p>{/if}
