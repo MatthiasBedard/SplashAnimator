@@ -918,7 +918,7 @@ test('Windows Web folder export restores keyboard focus and retries through the 
   }
 });
 
-test('Windows audio import retains keyboard focus and persists WAV, MP3 and Opus assets', async ({ playwright }) => {
+test('Windows audio import retains keyboard focus and reopens placed clips with saved assets', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-wav-keys-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -952,7 +952,7 @@ test('Windows audio import retains keyboard focus and persists WAV, MP3 and Opus
     await page.keyboard.press('Shift+Tab');
     await expect(dialog.getByRole('button', { name: 'Close dialog', exact: true })).toBeFocused();
     await page.keyboard.press('Shift+Tab');
-    await expect(input).toBeFocused();
+    await expect(dialog.getByLabel('Place on timeline at frame 1',{exact:true})).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(control).toBeFocused();
     expect(await recovery()).toBe(before);
@@ -976,7 +976,10 @@ test('Windows audio import retains keyboard focus and persists WAV, MP3 and Opus
     await expect(control).toBeFocused();
     await page.getByLabel('Drawing stage', { exact: true }).press('Control+z');
     await expect.poll(() => projectSnapshot(page)).toEqual(project);
+    const timeline=page.getByLabel('Timeline frames',{exact:true});
+    for(let i=0;i<6;i++)await timeline.press('ArrowRight');
     await open();
+    await dialog.getByLabel('Place on timeline at frame 7',{exact:true}).check();
     for (const [extension, channels] of [['mp3', 1], ['opus', 2]] as const) {
       const source = await readFile(new URL(`../fixtures/import-tone.${extension}`, import.meta.url));
       await input.setInputFiles({
@@ -994,6 +997,29 @@ test('Windows audio import retains keyboard focus and persists WAV, MP3 and Opus
       expect(wave.toString('ascii', 0, 12)).toMatch(/^RIFF....WAVE$/s);
       expect(wave.readUInt32LE(40)).toBe(11520 * channels * 2);
     }
+    const placed=await projectSnapshot(page);
+    expect(placed.audioClips).toHaveLength(2);
+    expect(placed.audioClips!.map(clip=>clip.startFrame)).toEqual([6,6]);
+    await page.keyboard.press('Escape');
+    await timeline.press('Control+z');
+    await expect.poll(async()=>(await projectSnapshot(page)).audioClips?.length).toBe(1);
+    await timeline.press('Control+Shift+z');
+    await expect.poll(()=>projectSnapshot(page)).toEqual(placed);
+    await timeline.press('Control+s');
+    await expect.poll(async()=>(await loadProject(new NodeDirectoryStore(folder))).project).toEqual(placed);
+    await page.getByRole('button',{name:'Close '+fixtureName,exact:true}).click();
+    await expect(page.getByRole('button',{name:'Close '+fixtureName,exact:true})).toHaveCount(0);
+    await openNativeProject(app,folder);
+    await control.click();
+    await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
+    await expect(page.getByLabel('Clip 1 start frame',{exact:true})).toHaveValue('7');
+    await expect(page.getByLabel('Clip 2 start frame',{exact:true})).toHaveValue('7');
+    await page.keyboard.press('Escape');
+    // CDP starts at 640x480: give the editor enough room for the audio lane.
+    await page.setViewportSize({width:1280,height:900});
+    await page.getByRole('separator',{name:'Resize timeline',exact:true}).press('End');
+    await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
+    await expect(page.locator('[data-waveform-samples]')).not.toHaveAttribute('d','');
   } finally {
     await app?.close();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
