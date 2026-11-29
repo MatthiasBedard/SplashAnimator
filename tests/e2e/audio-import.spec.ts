@@ -306,6 +306,43 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await exporter.getByLabel('HTML audio format',{exact:true}).selectOption('wav');
   await expect(guidance).toContainText('Viewers must press Play');
   expect(await recovery(page)).toEqual(afterDrop);
+  await exporter.getByLabel('Export format',{exact:true}).selectOption('wav');
+  await expect(guidance).toContainText('PCM16 WAV');
+  await expect(exporter.getByLabel('Export start frame',{exact:true})).toHaveCount(0);
+  await exporter.getByRole('button',{name:'Prepare WAV audio…',exact:true}).click();
+  await page.getByLabel('Use project folder WAV files').check();
+  await page.getByLabel('Audio output sample rate').selectOption('48000');
+  await page.getByLabel('Audio output channels').selectOption('stereo');
+  const exportWave=async()=>{
+   await page.getByRole('button',{name:'Prepare audio',exact:true}).click();
+   await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+   const pending=page.waitForEvent('download');
+   await page.getByRole('button',{name:'Download prepared WAV',exact:true}).click();
+   const downloaded=await pending;
+   expect(downloaded.suggestedFilename()).toBe('splash-audio.wav');
+   return (await readFile((await downloaded.path())!)).toString('base64');
+  };
+  const full=await exportWave();
+  await page.getByLabel('Audio range first frame',{exact:true}).fill('7');
+  await page.getByLabel('Audio range last frame',{exact:true}).fill('12');
+  await page.getByLabel('Audio range last frame',{exact:true}).blur();
+  const selected=await exportWave();
+  const decoded=await page.evaluate(async({full,selected})=>{
+   const context=new OfflineAudioContext(2,1,48000);
+   const bytes=(encoded:string)=>Uint8Array.from(atob(encoded),character=>character.charCodeAt(0)).buffer;
+   const whole=await context.decodeAudioData(bytes(full));
+   const part=await context.decodeAudioData(bytes(selected));
+   let error=0,peak=0,silence=0;
+   for(let c=0;c<2;c++){
+    const a=whole.getChannelData(c),b=part.getChannelData(c);
+    for(let i=0;i<12000;i++)silence=Math.max(silence,Math.abs(a[i]));
+    for(let i=0;i<b.length;i++){error=Math.max(error,Math.abs(b[i]-a[i+12000]));peak=Math.max(peak,Math.abs(b[i]));}
+   }
+   return {frames:whole.length,partFrames:part.length,channels:whole.numberOfChannels,partChannels:part.numberOfChannels,error,peak,silence};
+  },{full,selected});
+  expect(decoded).toMatchObject({frames:400000,partFrames:12000,channels:2,partChannels:2,error:0,silence:0});
+  expect(decoded.peak).toBeGreaterThan(.01);
+  expect(await recovery(page)).toEqual(afterDrop);
  }
 });
 test('imports a WAV through real workers and storage with undo redo and saved metadata',async({page})=>{
