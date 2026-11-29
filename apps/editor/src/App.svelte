@@ -299,7 +299,22 @@
   }
   function dismissAudioPreview(){
     modal=null;
-    void restoreFileCommandFocus(applicationMenuTrigger('Control')??undefined);
+    void restoreFileCommandFocus(audioPreviewConfig.sourceName?document.querySelector<HTMLElement>('[data-library-audition]')??undefined:applicationMenuTrigger('Control')??undefined);
+  }
+  function auditionLibraryAudio(assetId:string){
+    if(busy||gesture||playing)return;
+    const asset=project.assets.find(asset=>asset.id===assetId);
+    if(!asset?.audio)return;
+    try{
+      const audition=newProject();audition.fps=project.fps;
+      audition.duration=Math.max(1,Math.ceil(asset.audio.frames*audition.fps/asset.audio.sampleRate));
+      audition.assets=[clone(asset)];
+      audition.audioClips=[{id:crypto.randomUUID(),assetId,startFrame:0,offsetSamples:0,gain:1}];
+      validateProject(audition);
+      audioPreviewConfig={fps:audition.fps,duration:audition.duration,savedProject:audition,sourceName:asset.audio.name,
+        loadSaved:audioImportAvailable&&projectFolder?((store)=>async(path:string,signal:AbortSignal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}))(audioDirectory(projectFolder)):undefined};
+      modal='audioPreview';menu='';
+    }catch(cause){error=String(cause);}
   }
   import ScriptPreview from "./ScriptPreview.svelte";
   import { preparePickedMotionCandidate } from './picked-motion-candidate';
@@ -19754,6 +19769,7 @@
             {#if picked.kind==='symbol'}<LibraryPreview symbol={picked.symbol} assets={project.assets} symbols={project.symbols}/>
             {:else if picked.kind==='bitmap'&&picked.asset.bitmap?.dataUrl}<img src={picked.asset.bitmap.dataUrl} alt={'Library preview '+picked.name}/>{/if}
             <strong>{picked.name}</strong><span>{picked.kind==='symbol'?librarySymbolType(picked.symbol):picked.kind}</span>
+            {#if picked.kind==='audio'}<button data-library-audition disabled={busy||playing} onclick={()=>auditionLibraryAudio(picked.id)}>Preview library audio…</button>{/if}
           {:else}<span>{librarySelection.selected.length?librarySelection.selected.length+' items selected':'Select an item to preview'}</span>{/if}
         </div>
         <div class="library-list-heading"><span></span><button onclick={()=>{libraryDescending=librarySort==='name'?!libraryDescending:false;librarySort='name';}}>Name</button><button onclick={()=>{libraryDescending=librarySort==='link'?!libraryDescending:false;librarySort='link';}}>Link name</button></div>
@@ -20290,7 +20306,7 @@
     use:showFocusedDialog={'input[type="file"]'} onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissAudioPreview();}}>
     <button class="dialog-close" aria-label="Close dialog" onclick={dismissAudioPreview}>×</button>
-    <AudioPreview presentationProject={audioPreviewConfig.presentationProject} fps={audioPreviewConfig.fps} duration={audioPreviewConfig.duration} savedProject={audioPreviewConfig.savedProject} loadSaved={audioPreviewConfig.loadSaved} followFrame={audioPreviewConfig.followFrame} releaseFrame={audioPreviewConfig.releaseFrame} />
+    <AudioPreview sourceName={audioPreviewConfig.sourceName} presentationProject={audioPreviewConfig.presentationProject} fps={audioPreviewConfig.fps} duration={audioPreviewConfig.duration} savedProject={audioPreviewConfig.savedProject} loadSaved={audioPreviewConfig.loadSaved} followFrame={audioPreviewConfig.followFrame} releaseFrame={audioPreviewConfig.releaseFrame} />
   </dialog>
 {:else if modal==='audioImport'}
   <dialog class="dialog audio-import-dialog" aria-label="Import audio"

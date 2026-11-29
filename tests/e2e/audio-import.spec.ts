@@ -250,6 +250,27 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
  }
  if(!placeOnTimeline){
   const row=page.getByRole('option',{name:'Library item tone.opus',exact:true});
+  await page.evaluate(()=>{
+   const Base=window.AudioContext,contexts:AudioContext[]=[];
+   Reflect.set(window,'auditionContexts',contexts);
+   window.AudioContext=class extends Base{constructor(options?:AudioContextOptions){super(options);contexts.push(this);}};
+  });
+  await row.click();
+  const audition=page.getByRole('button',{name:'Preview library audio…',exact:true});
+  await audition.click();
+  await expect(page.getByRole('heading',{name:'Preview tone.opus',exact:true})).toBeVisible();
+  await expect(page.getByLabel('Use project folder WAV files')).toBeChecked();
+  await expect(page.getByLabel('Follow audio on root timeline')).toHaveCount(0);
+  await page.getByRole('button',{name:'Prepare audio',exact:true}).click();
+  await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+  await expect(page.getByText(/2 channels · 48000 Hz/)).toBeVisible();
+  expect(await recovery(page)).toEqual(imported);
+  await page.getByRole('button',{name:'Play audio',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Pause audio',exact:true})).toBeEnabled();
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await expect(audition).toBeFocused();
+  await expect.poll(()=>page.evaluate(()=>(Reflect.get(window,'auditionContexts') as AudioContext[]).map(context=>context.state))).toEqual(['closed']);
+  expect(await recovery(page)).toEqual(imported);
   const rail=page.getByLabel('Timeline scroll',{exact:true});
   await rail.evaluate(element=>{element.scrollLeft=20*18;});
   await expect(rail).toHaveAttribute('aria-valuenow','20');
