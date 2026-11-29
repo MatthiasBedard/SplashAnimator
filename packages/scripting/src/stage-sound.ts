@@ -8,6 +8,11 @@ type PlayingSound = [assetId:string, tick:number, offsetSamples:number, gain:num
 export type ScriptSound = PlayingSound | [...PlayingSound, paused:true];
 export type SoundItem = Extract<ScriptLibraryItem,{kind:'audio'}>;
 
+/** Validated gain-only changes retain the original sample clock and pause state. */
+export function sameScriptSoundOrigin(a:ScriptSound|undefined,b:ScriptSound|undefined):boolean {
+  return !!a&&!!b&&a[0]===b[0]&&a[1]===b[1]&&a[2]===b[2]&&a[4]===b[4];
+}
+
 export function readScriptSound(value: unknown, assets: ReadonlyMap<string,SoundItem>): ScriptSound | undefined {
   if (value===undefined) return undefined;
   if (!Array.isArray(value) || (value.length!==4 && value.length!==5)) throw Error('Invalid script sound state.');

@@ -6,7 +6,7 @@ import type { ScriptState } from '../packages/scripting/src/timeline';
 import { applyStagePresentation, createStageTransforms, placementTransformsKey, readPlacementTransforms } from '../packages/scripting/src/stage-transform';
 import { createStageSpawns, readSpawnedGraphics, spawnedGraphicsKey } from '../packages/scripting/src/stage-spawn';
 import {createScriptLibrary} from '../packages/scripting/src/stage-library';
-import {createScriptSound,readScriptSound,scriptSoundKey,scriptSoundPosition,type SoundItem} from '../packages/scripting/src/stage-sound';
+import {createScriptSound,readScriptSound,scriptSoundKey,scriptSoundPosition,sameScriptSoundOrigin,type SoundItem} from '../packages/scripting/src/stage-sound';
 import {deepFixedButtonRoutes} from '../packages/scripting/src/stage-visibility';
 import {exportScriptReplayHTML} from '../packages/export-web/src';
 
@@ -374,6 +374,13 @@ it('uses the captured creation frame for graphics and creation tick for movie-de
   expect(frames(2,10)).toEqual([0,2]);
   expect(()=>frames(3,7)).toThrow(/Invalid preview pose/);
   expect(project).toEqual(original);
+});
+
+it('allows only gain changes to retain a validated sound origin',()=>{
+  expect(sameScriptSoundOrigin(['tone',2,100,.5],['tone',2,100,0])).toBe(true);
+  expect(sameScriptSoundOrigin(['tone',2,100,.5,true],['tone',2,100,0,true])).toBe(true);
+  for(const other of [undefined,['other',2,100,.5],['tone',3,100,.5],['tone',2,101,.5],['tone',2,100,.5,true]] as const)
+    expect(sameScriptSoundOrigin(['tone',2,100,.5],other?[...other]:undefined)).toBe(false);
 });
 
 it('validates sound offsets, gain and permissions before updating detached state',()=>{

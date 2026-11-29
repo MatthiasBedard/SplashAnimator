@@ -1,6 +1,6 @@
 import type {Project} from '../../../packages/document/src';
 import {captureScriptLibrary} from '../../../packages/scripting/src/stage-library';
-import {MAX_SCRIPT_SOUND_CUES,readScriptSound,scriptSoundPosition,type ScriptSoundCue} from '../../../packages/scripting/src/stage-sound';
+import {MAX_SCRIPT_SOUND_CUES,readScriptSound,scriptSoundPosition,sameScriptSoundOrigin,type ScriptSound,type ScriptSoundCue} from '../../../packages/scripting/src/stage-sound';
 import {audioSampleRange} from '../../../packages/audio/src/pcm';
 import {replayWaveByteLimit} from '../../../packages/export-web/src/replay-wave';
 
@@ -37,11 +37,13 @@ export function createScriptSoundPreview(context:AudioContext, project:ScriptSou
   function schedule(cues:readonly ScriptSoundCue[],fps:number,limit:number,lastTick?:number){
       if(!cues.length||cues.length>limit||!Number.isFinite(fps)||fps<=0)
         throw Error('Invalid script sound schedule.');
+      let previous:ScriptSound|undefined;
       return cues.map(({tick,value},index)=>{
         const entry=readScriptSound(value===null?undefined:value,sounds);
         if(!Number.isSafeInteger(tick)||tick<0||(index>0&&tick<=cues[index-1].tick)||
-            entry&&entry[1]>tick||lastTick!==undefined&&(tick<1||tick>lastTick||entry&&entry[1]!==tick))
+            entry&&entry[1]>tick||lastTick!==undefined&&(tick<1||tick>lastTick||entry&&entry[1]!==tick&&!sameScriptSoundOrigin(entry,previous)))
           throw Error('Invalid script sound cue time.');
+        previous=entry;
         const sound=entry?sounds.get(entry[0]):undefined;
         const sample=entry&&sound?scriptSoundPosition(entry,tick,fps,sound):0;
         return {tick,entry,sound,sample};

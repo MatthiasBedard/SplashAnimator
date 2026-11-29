@@ -3,7 +3,7 @@ import { createInstanceLookup, type StagePlacement } from './stage-placements';
 import { createStageTransforms, placementTransformsKey, readPlacementTransforms, type PlacementBasis } from './stage-transform';
 import { createStageSpawns, readSpawnedGraphics, spawnedGraphicsKey } from './stage-spawn';
 import { createScriptLibrary, type ScriptLibraryItem } from './stage-library';
-import {createScriptSound,readScriptSound,scriptSoundKey,scriptSoundPosition} from './stage-sound';
+import {createScriptSound,readScriptSound,scriptSoundKey,scriptSoundPosition,sameScriptSoundOrigin} from './stage-sound';
 import { captureScriptStage, type ScriptStageInfo } from './script-stage';
 import { cloneScriptState, type ScriptState, createScriptTimeline, createScriptTimelineRuntime, type ScriptTimelineCheckpoint } from './timeline';
 import { captureDynamicTextValues, isDynamicTextBinding, isDynamicTextInstanceName } from '../../document/src/dynamic-text';
@@ -306,7 +306,7 @@ export function executeIsolatedFrameWithState(source:string,checkpoint:ScriptTim
         const state=cloneScriptState(JSON.parse(message.state));
         captureDynamicTextValues(state[scriptTextStateKey]);
         const sound=readScriptSound(state[scriptSoundKey],soundAssets);
-        if (sound && JSON.stringify(sound)!==JSON.stringify(oldSound) && sound[1]!==next.tick)
+        if (sound && !sameScriptSoundOrigin(sound,oldSound) && sound[1]!==next.tick)
           throw Error('Invalid script sound origin.');
         for (const item of readSpawnedGraphics(state[spawnedGraphicsKey],spawnable,bitmapIds,timelineIds))
           if (item[5]==='timeline' && previousSpawns.get(item[0])!==JSON.stringify(item) &&
