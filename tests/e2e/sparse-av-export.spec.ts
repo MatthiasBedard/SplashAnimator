@@ -16,14 +16,30 @@ const wav = pcm16WavFixture(
   8000,
 );
 
-for (const save of [false, true]) {
-  test(`selected sparse WebM with audio ${save ? 'saves transactionally' : 'downloads'} with decoded picture and sound`, async ({
+for (const { fullStereo, save } of [false, true].flatMap((fullStereo) =>
+  [false, true].map((save) => ({ fullStereo, save })),
+)) {
+  test(`${fullStereo ? 'full stereo' : 'selected mono'} sparse WebM with audio ${save ? 'saves transactionally' : 'downloads'} with decoded picture and sound`, async ({
     page,
   }) => {
     const license = process.env.SPLASH_TEST_LICENSE;
     test.skip(!license, 'Run with the isolated licensing fixture.');
     const project = livePresentationFixture('button');
-    project.schemaVersion = 62;
+    const inputWav = fullStereo
+      ? pcm16WavFixture(
+          [
+            Array.from({ length: sampleCount }, (_, i) =>
+              Math.round(8192 * Math.sin((2 * Math.PI * frequency * i) / 8000)),
+            ),
+            Array.from({ length: sampleCount }, (_, i) =>
+              Math.round(4096 * Math.sin((2 * Math.PI * 733 * i) / 8000)),
+            ),
+          ],
+          8000,
+        )
+      : wav;
+    const frameCount = fullStereo ? project.duration : 3;
+    project.schemaVersion = fullStereo ? 63 : 62;
     project.assets = [
       {
         id: 'tone',
@@ -32,7 +48,7 @@ for (const save of [false, true]) {
           name: 'Tone',
           format: 'pcm16-wav',
           sampleRate: 8000,
-          channels: 1,
+          channels: fullStereo ? 2 : 1,
           frames: sampleCount,
         },
       },
@@ -59,6 +75,7 @@ for (const save of [false, true]) {
         fadeOutSamples: 400,
       },
     ];
+    if (fullStereo) for (const clip of project.audioClips) clip.layerId = project.layers[0].id;
     await page.addInitScript(
       ({ project, license }) => {
         if (window !== window.top) return;
@@ -141,7 +158,7 @@ for (const save of [false, true]) {
     const verb = save ? 'Save' : 'Export';
     await settings
       .getByRole('button', {
-        name: `${verb} selected WebM with project audio${save ? ' to file' : ''}…`,
+        name: `${verb}${fullStereo ? '' : ' selected'} WebM with project audio${save ? ' to file' : ''}…`,
         exact: true,
       })
       .click();
@@ -151,7 +168,7 @@ for (const save of [false, true]) {
     });
     await dialog
       .getByLabel('WAV for ' + path)
-      .setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(wav) });
+      .setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(inputWav) });
     const run = dialog.getByRole('button', { name: `${verb} WebM with audio`, exact: true });
     let downloads = 0;
     page.on('download', () => {
@@ -183,13 +200,13 @@ for (const save of [false, true]) {
     const download = save ? undefined : page.waitForEvent('download');
     await run.click();
     await expect(dialog.getByRole('status')).toContainText(
-      `${save ? 'Saved' : 'Exported'} 3 WebM frames`,
+      `${save ? 'Saved' : 'Exported'} ${frameCount} WebM frames`,
     );
     const bytes = download
       ? Array.from(await readFile((await (await download).path())!))
       : undefined;
     const result = await page.evaluate(
-      async ({ bytes, sourceBytes, clips }) => {
+      async ({ bytes, sourceBytes, clips, fullStereo, frameCount }) => {
         const { handle, aborts, closes } = Reflect.get(window, 'sparseAvFixture');
         const blob: Blob = bytes
           ? new Blob([new Uint8Array(bytes)], { type: 'video/webm' })
@@ -201,33 +218,46 @@ for (const save of [false, true]) {
         const source = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(
           new Uint8Array(sourceBytes).buffer,
         );
-        const sourceData = source.getChannelData(0);
-        let xy = 0,
-          xx = 0,
-          yy = 0,
-          squaredError = 0;
-        const data = audio.getChannelData(0);
-        const windows = Array.from({ length: 3 }, () => ({ actual: 0, expected: 0 }));
-        for (let i = 600; i < data.length - 400; i++) {
-          const absoluteSample = i + 2000; // Selection starts at frame 2 (24 fps).
-          let reference = 0;
-          for (const clip of clips) {
-            const age = absoluteSample - clip.startFrame * 2000;
-            const sourceIndex = clip.offsetSamples * 6 + age;
-            const sourceEnd = clip.endSamples === undefined ? source.length : clip.endSamples * 6;
-            if (age < 0 || sourceIndex >= sourceEnd) continue;
-            const fadeIn = clip.fadeInSamples ? Math.min(1, age / (clip.fadeInSamples * 6 - 1)) : 1;
-            const fadeOut = clip.fadeOutSamples
-              ? Math.min(1, (sourceEnd - sourceIndex - 1) / (clip.fadeOutSamples * 6 - 1))
-              : 1;
-            reference += sourceData[sourceIndex] * clip.gain * fadeIn * fadeOut;
+        const metrics = [];
+        for (let channel = 0; channel < audio.numberOfChannels; channel++) {
+          const sourceData = source.getChannelData(channel);
+          let xy = 0,
+            xx = 0,
+            yy = 0,
+            squaredError = 0;
+          const data = audio.getChannelData(channel);
+          const windows = Array.from({ length: frameCount }, () => ({ actual: 0, expected: 0 }));
+          for (let i = 600; i < data.length - 400; i++) {
+            const absoluteSample = i + (fullStereo ? 0 : 2000); // Selection starts at frame 2 (24 fps).
+            let reference = 0;
+            for (const clip of clips) {
+              const age = absoluteSample - clip.startFrame * 2000;
+              const sourceIndex = clip.offsetSamples * 6 + age;
+              const sourceEnd = clip.endSamples === undefined ? source.length : clip.endSamples * 6;
+              if (age < 0 || sourceIndex >= sourceEnd) continue;
+              const fadeIn = clip.fadeInSamples
+                ? Math.min(1, age / (clip.fadeInSamples * 6 - 1))
+                : 1;
+              const fadeOut = clip.fadeOutSamples
+                ? Math.min(1, (sourceEnd - sourceIndex - 1) / (clip.fadeOutSamples * 6 - 1))
+                : 1;
+              reference += sourceData[sourceIndex] * clip.gain * fadeIn * fadeOut;
+            }
+            xy += data[i] * reference;
+            xx += data[i] ** 2;
+            yy += reference ** 2;
+            squaredError += (data[i] - reference) ** 2;
+            windows[Math.floor(i / 2000)].actual += data[i] ** 2;
+            windows[Math.floor(i / 2000)].expected += reference ** 2;
           }
-          xy += data[i] * reference;
-          xx += data[i] ** 2;
-          yy += reference ** 2;
-          squaredError += (data[i] - reference) ** 2;
-          windows[Math.floor(i / 2000)].actual += data[i] ** 2;
-          windows[Math.floor(i / 2000)].expected += reference ** 2;
+          metrics.push({
+            correlation: xy / Math.sqrt(xx * yy),
+            relativeError: Math.sqrt(squaredError / yy),
+            windowGains: windows
+              .filter((window) => window.expected > 1e-8)
+              .map(({ actual, expected }) => Math.sqrt(actual / expected)),
+            tailPeak: Math.max(...data.slice(-150).map(Math.abs)),
+          });
         }
         const video = document.createElement('video');
         const url = URL.createObjectURL(blob);
@@ -251,7 +281,7 @@ for (const save of [false, true]) {
           const colors = [];
           for (let i = 2; i >= 0; i--) {
             const seeking = once('seeked');
-            video.currentTime = (i + 0.5) / 24;
+            video.currentTime = (i + 0.5 + (fullStereo ? 1 : 0)) / 24;
             await seeking;
             context.drawImage(video, 0, 0);
             colors[i] = [
@@ -262,10 +292,7 @@ for (const save of [false, true]) {
           return {
             samples: audio.length,
             channels: audio.numberOfChannels,
-            correlation: xy / Math.sqrt(xx * yy),
-            relativeError: Math.sqrt(squaredError / yy),
-            windowGains: windows.map(({ actual, expected }) => Math.sqrt(actual / expected)),
-            tailPeak: Math.max(...data.slice(-150).map(Math.abs)),
+            metrics,
             duration: video.duration,
             colors,
             aborts,
@@ -279,18 +306,29 @@ for (const save of [false, true]) {
           if (handle) await (await navigator.storage.getDirectory()).removeEntry(handle.name);
         }
       },
-      { bytes, sourceBytes: Array.from(wav), clips: project.audioClips },
+      {
+        bytes,
+        sourceBytes: Array.from(inputWav),
+        clips: project.audioClips,
+        fullStereo,
+        frameCount,
+      },
     );
-    expect(result.samples).toBe(6000);
-    expect(result.channels).toBe(1);
-    expect(result.correlation).toBeGreaterThan(0.94);
-    expect(result.relativeError).toBeLessThan(0.15);
-    expect(result.tailPeak).toBeLessThan(0.003);
-    for (const gain of result.windowGains) {
-      expect(gain).toBeGreaterThan(0.9);
-      expect(gain).toBeLessThan(1.1);
+    expect(result.samples).toBe(frameCount * 2000);
+    expect(result.channels).toBe(fullStereo ? 2 : 1);
+    for (const metric of result.metrics) {
+      expect(metric.correlation).toBeGreaterThan(0.94);
+      expect(metric.relativeError).toBeLessThan(0.15);
+      expect(metric.tailPeak).toBeLessThan(0.003);
+      for (const gain of metric.windowGains) {
+        expect(gain).toBeGreaterThan(0.9);
+        expect(gain).toBeLessThan(1.1);
+      }
     }
-    expect(result.duration).toBeCloseTo(0.125, 3);
+    // The container can include the final 20 ms Opus packet's padding;
+    // decoded PCM above must still have exactly the requested sample count.
+    expect(result.duration).toBeGreaterThanOrEqual(frameCount / 24 - 0.001);
+    expect(result.duration).toBeLessThan(frameCount / 24 + 0.02);
     for (const [red, blue] of result.colors) {
       for (const [actual, expected] of [
         [red, [255, 0, 0, 255]],
