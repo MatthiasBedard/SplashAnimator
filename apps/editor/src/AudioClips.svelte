@@ -65,8 +65,13 @@
  <label>Clip {i+1} start frame <input type="number" min="1" max={snapshot.duration} value={clip.startFrame+1} oninput={e=>clip.startFrame=e.currentTarget.valueAsNumber-1}/></label>
  <label>Clip {i+1} offset samples <input type="number" min="0" step="1" bind:value={clip.offsetSamples}/></label>
  {#if audio}
+ {@const remaining=(audio.frames-clip.offsetSamples)/audio.sampleRate}
+ {@const available=(snapshot.duration-clip.startFrame)/snapshot.fps}
  <label>Clip {i+1} source in point (seconds) <input type="number" min="0" max={audio.frames/audio.sampleRate} step="any" value={clip.offsetSamples/audio.sampleRate} oninput={e=>sourceInPoint(clip,e.currentTarget.valueAsNumber)}/></label>
  <p>Source: {(audio.frames/audio.sampleRate).toFixed(3)} seconds · {audio.sampleRate} Hz · {audio.channels===1?'Mono':'Stereo'}. Remaining after in point: {(Math.max(0,audio.frames-clip.offsetSamples)/audio.sampleRate).toFixed(3)} seconds. In points round to the nearest source sample and leave the original file unchanged.</p>
+ {#if Number.isInteger(clip.startFrame)&&clip.startFrame>=0&&available>0&&Number.isInteger(clip.offsetSamples)&&clip.offsetSamples>=0&&remaining>available}
+ <p data-audio-end-warning={clip.id}>Clip {i+1} extends beyond the document. Only {available.toFixed(3)} of its {remaining.toFixed(3)} seconds fits before the end. Timeline playback and full-document exports stop there. Move the clip earlier or increase Frames in Document Settings to include the rest. The original audio file is unchanged.</p>
+ {/if}
  {/if}
  <label>Clip {i+1} gain <input type="number" min="-16" max="16" step="0.1" bind:value={clip.gain} oninput={()=>delete invalidVolumes[clip.id]}/></label>
  <label>Clip {i+1} volume (%) <input type="number" min="0" max="1600" step="1" aria-invalid={invalidVolumes[clip.id]||undefined} value={invalidVolumes[clip.id]?volumeDrafts[clip.id]:Math.abs(clip.gain)*100} oninput={e=>volume(clip,e.currentTarget.valueAsNumber)}/></label>

@@ -202,6 +202,17 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
    await lane.getByRole('button',{name:'Edit timeline audio clips',exact:true}).press('Enter');
   };
   await editClips();
+  const endWarning=page.locator('[data-audio-end-warning]');
+  await expect(endWarning).toHaveCount(0);
+  await page.getByLabel('Clip 1 start frame',{exact:true}).fill('200');
+  await expect(endWarning).toContainText('Only 0.042 of its 0.240 seconds');
+  await page.getByLabel('Clip 1 source in point (seconds)',{exact:true}).fill('0.22');
+  await expect(endWarning).toHaveCount(0);
+  await page.getByLabel('Clip 1 source in point (seconds)',{exact:true}).fill('0');
+  await expect(endWarning).toBeVisible();
+  expect(await recovery(page)).toEqual(imported);
+  await page.getByLabel('Clip 1 start frame',{exact:true}).fill('7');
+  await expect(endWarning).toHaveCount(0);
   await page.getByLabel('Clip 1 volume slider',{exact:true}).press('Home');
   await expect(page.getByLabel('Clip 1 gain',{exact:true})).toHaveValue('0');
   await page.getByLabel('Clip 1 volume slider',{exact:true}).press('ArrowRight');
