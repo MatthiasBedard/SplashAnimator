@@ -1362,7 +1362,30 @@ mod tests {
             let mut expected_pcm = Vec::new();
             if has_audio {
                 mixed(&mut job, channels);
-                let pcm = wav(channels);
+                let mut pcm = wav(channels);
+                // Prepared mix: two source-trimmed, overlapping tones with endpoint fades.
+                // Native encoding receives PCM, not document clip metadata. Preserve every
+                // sample, including the silent prefix/tail, through the final container.
+                for sample in 0..3203usize {
+                    let voice = |start: usize, offset: usize, end: usize, gain: f64| {
+                        if sample < start || sample - start >= end - offset {
+                            return 0.0;
+                        }
+                        let age = sample - start;
+                        let remaining = end - offset - 1 - age;
+                        let envelope = (age as f64 / 99.0).min(1.0)
+                            * (remaining as f64 / 199.0).min(1.0);
+                        ((age + offset) as f64 * std::f64::consts::TAU * 440.0 / 48000.0).sin()
+                            * gain * envelope
+                    };
+                    let value = ((voice(400, 100, 1700, 0.5)
+                        + voice(1200, 200, 1600, 0.25)) * 32767.0).round() as i16;
+                    for channel in 0..usize::from(channels) {
+                        let at = 44 + (sample * usize::from(channels) + channel) * 2;
+                        let value = if channel == 0 { value } else { -value };
+                        pcm[at..at + 2].copy_from_slice(&value.to_le_bytes());
+                    }
+                }
                 expected_pcm.extend_from_slice(&pcm[44..]);
                 fs::write(job.input.join(AUDIO_FILE), pcm).unwrap();
             }
