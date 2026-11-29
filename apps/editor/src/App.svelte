@@ -19763,14 +19763,18 @@
             <label>Parent folder<select aria-label="Library folder parent" value={currentLibraryFolder.parentId ?? ''} onchange={(e) => editLibraryFolder(currentLibraryFolder!.name, e.currentTarget.value)}><option value="">Library root</option>{#each libraryFolders.filter((f) => f.id !== libraryFolder) as folder}<option value={folder.id}>{folder.path}</option>{/each}</select></label>
             <button onclick={() => { const folder = currentLibraryFolder!; edit('Remove library folder', () => {removeLibraryFolder(project, folder.id); validateProject(project);}, true); }}>Remove library folder</button><p class="hint">Removing a folder moves its items and subfolders to its parent. Artwork is kept.</p>
           </details>{/if}
-          <p class="library-drop-hint">Drop images here to import</p>
+          <p class="library-drop-hint">Drop images or a WAV, MP3, or Ogg Opus file here to import</p>
         <div class="library-preview" aria-label="Library preview">
           {#if libraryPicked().length===1}
             {@const picked=libraryPicked()[0]}
             {#if picked.kind==='symbol'}<LibraryPreview symbol={picked.symbol} assets={project.assets} symbols={project.symbols}/>
             {:else if picked.kind==='bitmap'&&picked.asset.bitmap?.dataUrl}<img src={picked.asset.bitmap.dataUrl} alt={'Library preview '+picked.name}/>{/if}
             <strong>{picked.name}</strong><span>{picked.kind==='symbol'?librarySymbolType(picked.symbol):picked.kind}</span>
-            {#if picked.kind==='audio'}<button data-library-audition disabled={busy||playing} onclick={()=>auditionLibraryAudio(picked.id)}>Preview library audio…</button>{/if}
+            {#if picked.kind==='audio'}
+              {@const audio=picked.asset.audio!}
+              <span aria-label="Library audio properties">{(audio.frames/audio.sampleRate).toFixed(3)} seconds · {audio.channels===1?'Mono':'Stereo'} · {audio.sampleRate} Hz · PCM16 WAV</span>
+              <button data-library-audition disabled={busy||playing} onclick={()=>auditionLibraryAudio(picked.id)}>Preview library audio…</button>
+            {/if}
           {:else}<span>{librarySelection.selected.length?librarySelection.selected.length+' items selected':'Select an item to preview'}</span>{/if}
         </div>
         <div class="library-list-heading"><span></span><button onclick={()=>{libraryDescending=librarySort==='name'?!libraryDescending:false;librarySort='name';}}>Name</button><button onclick={()=>{libraryDescending=librarySort==='link'?!libraryDescending:false;librarySort='link';}}>Link name</button></div>

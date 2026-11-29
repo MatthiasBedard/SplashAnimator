@@ -320,6 +320,8 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
  }
  if(!placeOnTimeline){
   const row=page.getByRole('option',{name:'Library item tone.opus',exact:true});
+  await page.getByRole('option',{name:'Library item tone.mp3',exact:true}).click();
+  await expect(page.getByLabel('Library audio properties',{exact:true})).toHaveText('0.240 seconds · Mono · 48000 Hz · PCM16 WAV');
   await page.evaluate(()=>{
    const Base=window.AudioContext,contexts:AudioContext[]=[],gains:GainNode[]=[];
    Reflect.set(window,'auditionContexts',contexts);
@@ -330,6 +332,8 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
    };
   });
   await row.click();
+  await expect(page.getByLabel('Library audio properties',{exact:true})).toHaveText('0.240 seconds · Stereo · 48000 Hz · PCM16 WAV');
+  expect(await recovery(page)).toEqual(imported);
   const audition=page.getByRole('button',{name:'Preview library audio…',exact:true});
   await audition.click();
   await expect(page.getByRole('heading',{name:'Preview tone.opus',exact:true})).toBeVisible();
