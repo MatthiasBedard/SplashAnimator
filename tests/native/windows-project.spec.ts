@@ -1021,10 +1021,13 @@ test('Windows audio import retains keyboard focus and reopens placed clips with 
     await page.getByLabel('Clip 1 source in point (seconds)',{exact:true}).fill('0.05');
     await outPoint.fill('0.15');
     await page.getByLabel('Clip 1 fade out (seconds)',{exact:true}).fill('0.05');
+    await page.getByRole('combobox',{name:'Clip 1 timeline layer',exact:true}).selectOption(placed.layers[0].id);
+    expect(await projectSnapshot(page)).toEqual(placed);
     await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
     const trimmed=await projectSnapshot(page);
-    expect(trimmed.schemaVersion).toBe(62);
-    expect(trimmed.audioClips![0]).toMatchObject({offsetSamples:2400,endSamples:7200,fadeOutSamples:2400});
+    expect(trimmed.schemaVersion).toBe(63);
+    expect(trimmed.audioClips![0]).toMatchObject({layerId:placed.layers[0].id,offsetSamples:2400,endSamples:7200,fadeOutSamples:2400});
+    expect(trimmed.audioClips![1].layerId).toBeUndefined();
     await page.keyboard.press('Escape');
     await timeline.press('Control+z');
     await expect.poll(()=>projectSnapshot(page)).toEqual(placed);
@@ -1043,7 +1046,14 @@ test('Windows audio import retains keyboard focus and reopens placed clips with 
     await expect(page.getByLabel('Clip 1 source in point (seconds)',{exact:true})).toHaveValue('0.05');
     await expect(page.getByLabel('Clip 1 source out point (seconds)',{exact:true})).toHaveValue('0.15');
     await expect(page.getByLabel('Clip 1 fade out (seconds)',{exact:true})).toHaveValue('0.05');
+    await expect(page.getByRole('combobox',{name:'Clip 1 timeline layer',exact:true})).toHaveValue(placed.layers[0].id);
+    await expect(page.getByRole('combobox',{name:'Clip 2 timeline layer',exact:true})).toHaveValue('');
+    // Closing a detached-owner draft must not change the reopened document.
+    await page.getByRole('combobox',{name:'Clip 1 timeline layer',exact:true}).selectOption('');
     expect((await loadProject(new NodeDirectoryStore(folder))).project).toEqual(trimmed);
+    await page.keyboard.press('Escape');
+    await control.click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
+    await expect(page.getByRole('combobox',{name:'Clip 1 timeline layer',exact:true})).toHaveValue(placed.layers[0].id);
     await page.keyboard.press('Escape');
     // CDP starts at 640x480: give the editor enough room for the audio lane.
     await page.setViewportSize({width:1280,height:900});
