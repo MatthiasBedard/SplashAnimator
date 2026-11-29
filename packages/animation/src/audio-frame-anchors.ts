@@ -1,0 +1,55 @@
+import type { AudioClip } from '../../document/src';
+
+/** Internal planning contract. Layer ownership is not yet a persisted document field. */
+export type LayerAudioAnchor = AudioClip & { layerId?: string };
+export type AudioFrameEdit =
+  | { kind: 'insert'; at: number; count: number }
+  | { kind: 'remove' | 'clear'; start: number; end: number };
+
+/** Plan cue-start movement without mutating clips or touching source sample ranges.
+ * Callers must validate the whole document and commit this with the artwork transaction.
+ * Scene-level clips and other layers retain absolute timing. This does not implement
+ * Flash Stream slicing or Event playback; it only maps layer-owned start anchors.
+ */
+export function planAudioFrameAnchors(
+  clips: readonly LayerAudioAnchor[], layerIds: readonly string[],
+  duration: number, nextDuration: number, edit: AudioFrameEdit,
+): LayerAudioAnchor[] {
+  const validDuration = (value: number) => Number.isSafeInteger(value) && value >= 1 && value <= 100000;
+  if (!validDuration(duration) || !validDuration(nextDuration)) throw Error('Invalid audio timeline duration.');
+  if (!Array.isArray(clips) || clips.length > 10000 || !Array.isArray(layerIds)
+    || !layerIds.length || layerIds.some(id => typeof id !== 'string' || !id))
+    throw Error('Invalid audio layer selection or clip count.');
+  const selected = new Set(layerIds), identities = new Set<string>();
+  for (const clip of clips) {
+    if (!clip || typeof clip.id !== 'string' || !clip.id || identities.has(clip.id)
+      || (clip.layerId !== undefined && (typeof clip.layerId !== 'string' || !clip.layerId))
+      || !Number.isSafeInteger(clip.startFrame) || clip.startFrame < 0 || clip.startFrame >= duration)
+      throw Error('Invalid original audio frame anchor.');
+    identities.add(clip.id);
+  }
+  if (!edit || !['insert', 'remove', 'clear'].includes(edit.kind)) throw Error('Invalid audio frame edit.');
+  if (edit.kind === 'insert') {
+    if (!Number.isSafeInteger(edit.at) || edit.at < 0 || edit.at > duration
+      || !Number.isSafeInteger(edit.count) || edit.count < 1 || edit.count > 100000)
+      throw Error('Invalid audio insertion range.');
+  } else if (!Number.isSafeInteger(edit.start) || !Number.isSafeInteger(edit.end)
+    || edit.start < 0 || edit.end < edit.start || edit.end >= duration) {
+    throw Error('Invalid audio removal range.');
+  }
+  const result: LayerAudioAnchor[] = [];
+  for (const clip of clips) {
+    let startFrame = clip.startFrame;
+    if (clip.layerId !== undefined && selected.has(clip.layerId)) {
+      if (edit.kind === 'insert') {
+        if (startFrame >= edit.at) startFrame += edit.count;
+      } else {
+        if (startFrame >= edit.start && startFrame <= edit.end) continue;
+        if (edit.kind === 'remove' && startFrame > edit.end) startFrame -= edit.end - edit.start + 1;
+      }
+    }
+    if (startFrame >= nextDuration) throw Error('Frame edit would leave an audio cue outside the document.');
+    result.push({ ...clip, startFrame });
+  }
+  return result;
+}
