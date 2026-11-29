@@ -270,6 +270,7 @@
       project=validateProject(saved.nextProject);changed(before,placeOnTimeline?'Import audio onto timeline':'Import audio asset');
     }finally{busy=false;}
   }
+  let layerAudioRefresh=$state(0);
   let audioClipSnapshot=$state<Project|undefined>();
   let audioClipProject:Project|undefined;
   let audioClipOrigin:HTMLElement|undefined;
@@ -17051,10 +17052,10 @@
         listOver={e=>{if(hierarchyDrag)hierarchyPointerY=e.clientY;}} listLeave={e=>{if(!(e.relatedTarget instanceof Node)||!(e.currentTarget as HTMLDivElement).contains(e.relatedTarget)){hierarchyPointerY=null;hierarchyDrop=null;}}}
         rootOver={e=>{if(hierarchyDrag)e.preventDefault();}} rootDrop={e=>dropHierarchy(e)}>
         {#snippet audioLane(width)}
-          {#if timelineAudioLaneHeight}<TimelineAudioWaveform {project} folder={projectFolder} {width} {frame} {frameStart} {cellWidth} edit={openAudioClips} seek={next=>{if(canResizeWorkspace('timeline')&&!modal)transportTimeline(next);}}/>{/if}
+          {#if timelineAudioLaneHeight}<TimelineAudioWaveform {project} folder={projectFolder} {width} {frame} {frameStart} {cellWidth} edit={openAudioClips} refresh={()=>layerAudioRefresh++} seek={next=>{if(canResizeWorkspace('timeline')&&!modal)transportTimeline(next);}}/>{/if}
         {/snippet}
         {#snippet frameOverlay(width)}
-          {#if !scopedSymbol&&project.audioClips?.some(clip=>clip.layerId!==undefined)}<TimelineLayerAudio {project} folder={projectFolder} {width} height={timelineArtworkHeight} {frame} {frameStart} {cellWidth} layerIds={visibleLayers.map(layer=>layer.folderRowId?null:layer.id)}/>{/if}
+          {#if !scopedSymbol&&project.audioClips?.some(clip=>clip.layerId!==undefined)}<TimelineLayerAudio refresh={layerAudioRefresh} {project} folder={projectFolder} {width} height={timelineArtworkHeight} {frame} {frameStart} {cellWidth} layerIds={visibleLayers.map(layer=>layer.folderRowId?null:layer.id)}/>{/if}
         {/snippet}
         {#snippet divider()}
         {@render scriptTimelineDivider()}

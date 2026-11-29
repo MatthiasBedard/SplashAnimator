@@ -3,7 +3,7 @@
  import {clone,type Project} from '../../../packages/document/src';
  import {audioDirectory} from './storage';
  import {audioWaveformPath,waveformProjectRange} from './audio-waveform';
- let {project,folder,width,height,frame,frameStart,cellWidth,layerIds}:{project:Project;folder:string|null;width:number;height:number;frame:number;frameStart:number;cellWidth:number;layerIds:(string|null)[]}=$props();
+ let {project,folder,width,height,frame,frameStart,cellWidth,layerIds,refresh=0}:{project:Project;folder:string|null;width:number;height:number;frame:number;frameStart:number;cellWidth:number;layerIds:(string|null)[];refresh?:number}=$props();
  let paths=$state<Record<string,string>>({}),waveState=$state('loading'),message=$state('Preparing layer audio');
  const pixels=$derived(Math.max(1,Math.min(8192,Math.ceil(width))));
  const last=$derived(Math.min(project.duration,frameStart+Math.ceil(pixels/cellWidth)));
@@ -24,7 +24,7 @@
    });
  });
  $effect(()=>{
-   void source;
+   void source;void refresh;
    const snapshot=untrack(()=>clone(project)),owner=folder,ids=[...layerIds],first=frameStart,end=last,count=pixels,cell=cellWidth;
    const controller=new AbortController(),signal=controller.signal;
    paths={};waveState='loading';message='Preparing layer audio';

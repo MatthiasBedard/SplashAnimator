@@ -4,7 +4,7 @@
   import {audioDirectory} from './storage';
   import {audioWaveformPath,waveformProjectRange} from './audio-waveform';
   import {DEFAULT_FRAME_WIDTH} from './timeline-zoom';
-  let {project,folder,width,frame,frameStart,cellWidth,edit,seek}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void;seek:(frame:number)=>void}=$props();
+  let {project,folder,width,frame,frameStart,cellWidth,edit,seek,refresh}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void;seek:(frame:number)=>void;refresh?:()=>void}=$props();
   const moveTo=(value:number)=>seek(Math.max(0,Math.min(project.duration-1,value)));
   function seekKey(event:KeyboardEvent){
     const next=event.key==='Home'?0:event.key==='End'?project.duration-1:
@@ -67,7 +67,7 @@
   });
 </script>
 <div class="audio-lane" data-waveform-state={waveState} data-start-frame={frameStart} title={message}>
-  <div class="audio-label"><button aria-label="Edit timeline audio clips" title="Edit audio placement, volume, source in points and fades" onclick={edit}>Scene audio</button><span aria-label="Visible audio clips at current frame" aria-describedby={descriptionId} title={currentDescription}>{currentSpans.length} clips</span><button aria-label="Refresh audio waveform" onclick={()=>retry++}>↻</button></div>
+  <div class="audio-label"><button aria-label="Edit timeline audio clips" title="Edit audio placement, volume, source in points and fades" onclick={edit}>Scene audio</button><span aria-label="Visible audio clips at current frame" aria-describedby={descriptionId} title={currentDescription}>{currentSpans.length} clips</span><button aria-label="Refresh audio waveform" onclick={()=>{retry++;refresh?.();}}>↻</button></div>
   <span id={descriptionId} class="audio-description">{currentDescription}</span>
   <div class="waveform" role="slider" tabindex="0" aria-label="Audio waveform timeline position" aria-valuemin="1" aria-valuemax={project.duration} aria-valuenow={frame+1} aria-valuetext={`Frame ${frame+1} of ${project.duration}`} onkeydown={seekKey}
     onpointerdown={event=>{if(event.button!==0||!event.isPrimary)return;event.preventDefault();event.currentTarget.focus();const box=event.currentTarget.getBoundingClientRect();moveTo(frameStart+Math.floor((event.clientX-box.left)/cellWidth));}}>

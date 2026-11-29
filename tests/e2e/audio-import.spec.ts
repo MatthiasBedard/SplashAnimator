@@ -536,6 +536,22 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await timeline.press('Control+z');await expect.poll(()=>recovery(page)).toEqual(dropped);
   await row.dragTo(timeline,{targetPosition:{x:12*24+12,y:25+10}});
   expect(await recovery(page)).toEqual(dropped);
+  // One refresh must invalidate both the scene mix and the visible layer rows.
+  await page.evaluate(path=>{
+   const files=Reflect.get(window,'importedAudio') as Map<string,Uint8Array>;
+   Reflect.set(window,'missingLayerAudio',[path,files.get(path)]);files.delete(path);
+  },imported.assets[1].path);
+  await page.getByRole('button',{name:'Refresh audio waveform',exact:true}).click();
+  await expect(layerWaves).toHaveAttribute('data-layer-audio-state','error');
+  await expect(ownedWave.locator('[data-layer-audio-samples]')).toHaveAttribute('d','');
+  await page.evaluate(()=>{
+   const [path,bytes]=Reflect.get(window,'missingLayerAudio') as [string,Uint8Array];
+   (Reflect.get(window,'importedAudio') as Map<string,Uint8Array>).set(path,bytes);
+  });
+  await page.getByRole('button',{name:'Refresh audio waveform',exact:true}).click();
+  await expect(layerWaves).toHaveAttribute('data-layer-audio-state','ready');
+  await expect(ownedWave.locator('[data-layer-audio-samples]')).toHaveAttribute('d',layerPath!);
+  expect(await recovery(page)).toEqual(dropped);
  }
  await control.click();
  await page.getByRole('button',{name:'Preview saved audio...',exact:true}).click();
