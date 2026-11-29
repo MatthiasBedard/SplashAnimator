@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { newLayer, validateProject, type Project } from '../packages/document/src';
+import { newLayer, setAudioClips, validateProject, type Project } from '../packages/document/src';
 import { createMotionFrameSampler, motionProgress } from '../packages/animation/src/motion-frames';
 import {
   prepareTimelineFrameInsertion,
@@ -12,6 +12,14 @@ import { liveMovieTreesFixture } from './live-movie-trees-fixture';
 import { liveGraphicFixture, createLiveGraphics } from './live-graphics-fixture';
 
 afterEach(() => vi.restoreAllMocks());
+it('publishes owned sound shifts together with inserted sparse tween time',()=>{
+  const p=liveSplitFixture();
+  p.assets=[{id:'sound',path:'assets/audio/sound.wav',audio:{name:'Sound',format:'pcm16-wav',sampleRate:8000,channels:1,frames:100}}];
+  setAudioClips(p,[{id:'cue',assetId:'sound',layerId:'track',startFrame:6,offsetSamples:0,gain:1}]);
+  const before=structuredClone(p),out=prepareTimelineFrameInsertion(p,'track',3,'frame');
+  expect(out.audioClips![0].startFrame).toBe(7);expect(p).toEqual(before);
+  expect(validateProject(out)).toEqual(out);
+});
 function fixture(
   kind: 'motion' | 'shape' = 'motion',
   ease: 'linear' | 'in' | 'out' | 'in-out' = 'linear',

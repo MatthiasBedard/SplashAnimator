@@ -153,6 +153,8 @@ export function prepareTimelineFrameInsertion(
           };
           editRootExposure(exposure, layerId, at, 'insert-frame');
           candidate.duration = exposure.duration;
+          if (exposure.audioClips) candidate.audioClips = exposure.audioClips;
+          else delete candidate.audioClips;
           layer.keys = exposureLayer.keys;
           layer.liveMotionSpans = spans.map(span => insertTimeAfter(span,at));
           validateProject(candidate);
@@ -256,6 +258,9 @@ export function prepareTimelineFrameInsertion(
     current();
     const originalLayer = source.layers.find((layer) => layer.id === layerId)!;
     const editedLayer = candidate.layers.find((layer) => layer.id === layerId)!;
+    const expectedSettings = action === 'frame' && at < source.duration && source.audioClips?.length
+      ? { ...source, audioClips: source.audioClips.map(clip => clip.layerId === layerId && clip.startFrame > at
+        ? { ...clip, startFrame: clip.startFrame + 1 } : clip) } : source;
     const outsideKeys = (keys: typeof editedLayer.keys) => keys
       .filter(key => key.frame !== at || removingOpen)
       .filter(key => !completedOpen || key.frame <= held.frame || key.frame > at)
@@ -271,7 +276,7 @@ export function prepareTimelineFrameInsertion(
         ...candidate,
         duration: source.duration,
         layers: source.layers,
-      }) !== stamp ||
+      }) !== selectionTrajectoryStamp(expectedSettings) ||
       selectionTrajectoryStamp(candidate.layers.map((layer) => layer.id)) !==
         selectionTrajectoryStamp(source.layers.map((layer) => layer.id)) ||
       candidate.layers.some(

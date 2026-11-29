@@ -57,6 +57,10 @@
    if(!invalidVolumes[clip.id])clip.gain=value/100*(clip.gain<0?-1:1);
    status='Unapplied changes.';
  }
+ function owner(clip:AudioClip,layerId:string){
+   if(layerId)clip.layerId=layerId;else delete clip.layerId;
+   status='Unapplied changes.';
+ }
  function sourceInPoint(clip:AudioClip,seconds:number){
    const audio=assets.find(asset=>asset.id===clip.assetId)?.audio;
    if(!audio)return;
@@ -86,13 +90,16 @@
 {:else}
 <p>Root timeline clips use existing WAV asset references. Start frames are one-based; offsets are source samples. Gain ranges from -16 to 16. Overlaps mix in list order. Closing discards unapplied changes.</p>
 <p>Volume is linear: 100% is the original level and 0% is silent. Boosting above 100% may clip. Volume changes preserve the polarity of a negative gain.</p>
+<p>Choose a timeline layer to keep a clip with that layer during frame edits, copying, and layer deletion. Scene audio stays at its own frame. Layer visibility does not mute audio. Reversing or retiming frames moves clip starts without reversing or stretching the sound. Locked layers keep their clips read-only.</p>
 <p>Set linear fades in seconds or source samples after the in point. Seconds round to the nearest source sample. Zero disables a fade; one sample silences the endpoint. Overlapping fades multiply. Each fade must fit the remaining source. Changing assets or offsets keeps your draft fade values and may require adjusting them before Apply.</p>
 {#if !assets.length}<p>No audio assets are available. Import a WAV asset in a supported local project first.</p>{/if}
 <div bind:this={clipList}>
 {#each clips as clip,i (clip.id)}
  {@const audio=assets.find(asset=>asset.id===clip.assetId)?.audio}
- <fieldset data-audio-clip={clip.id}><legend>Clip {i+1}</legend>
+ {@const locked=snapshot.layers.some(layer=>layer.id===clip.layerId&&layer.locked)}
+ <fieldset data-audio-clip={clip.id} disabled={locked}><legend>Clip {i+1}{locked?' — locked layer':''}</legend>
  <label>Clip {i+1} asset <select bind:value={clip.assetId}>{#each assets as asset}<option value={asset.id}>{asset.audio!.name} — {asset.path}</option>{/each}</select></label>
+ <label>Clip {i+1} timeline layer <select value={clip.layerId??''} onchange={event=>owner(clip,event.currentTarget.value)}><option value="">Scene audio (fixed frame)</option>{#each snapshot.layers as layer}<option value={layer.id} disabled={layer.locked}>{layer.name}{layer.locked?' (locked)':''}</option>{/each}</select></label>
  <label>Clip {i+1} start frame <input type="number" min="1" max={snapshot.duration} value={clip.startFrame+1} oninput={e=>clip.startFrame=e.currentTarget.valueAsNumber-1}/></label>
  <label>Clip {i+1} offset samples <input type="number" min="0" step="1" bind:value={clip.offsetSamples}/></label>
  {#if audio}

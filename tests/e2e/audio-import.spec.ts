@@ -127,8 +127,8 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   const lane=page.locator('[data-waveform-state]');
   await expect(lane).toHaveAttribute('data-waveform-state','ready');
   await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveText('2 clips');
-  await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveAttribute('title','At this frame: tone.mp3, tone.opus. Silent clips are included.');
-  await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveAccessibleDescription('At this frame: tone.mp3, tone.opus. Silent clips are included.');
+  await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveAttribute('title','At this frame: tone.mp3 (Scene audio), tone.opus (Scene audio). Silent clips are included.');
+  await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveAccessibleDescription('At this frame: tone.mp3 (Scene audio), tone.opus (Scene audio). Silent clips are included.');
   await expect(lane.locator('[data-current-audio-spans]')).not.toHaveAttribute('d','');
   const waveformPosition=lane.getByRole('slider',{name:'Audio waveform timeline position',exact:true});
   await waveformPosition.click({position:{x:5*18+9,y:23}});
@@ -211,6 +211,27 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   const editClips=async()=>{
    await lane.getByRole('button',{name:'Edit timeline audio clips',exact:true}).press('Enter');
   };
+  await editClips();
+  const layerOwner=page.getByRole('combobox',{name:'Clip 1 timeline layer',exact:true});
+  await expect(layerOwner).toHaveValue('');
+  await layerOwner.selectOption(imported.layers[0].id);
+  expect(await recovery(page)).toEqual(imported);
+  await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
+  await expect.poll(async()=>(await recovery(page) as Project).audioClips![0].layerId).toBe(imported.layers[0].id);
+  const owned=await recovery(page) as Project;expect(owned.schemaVersion).toBe(63);
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveAttribute('title',new RegExp(imported.layers[0].name));
+  await timeline.press('Control+z');await expect.poll(()=>recovery(page)).toEqual(imported);
+  await timeline.press('Control+Shift+z');await expect.poll(()=>recovery(page)).toEqual(owned);
+  // Insert before the clip through the normal timeline shortcut.
+  await timeline.press('Home');for(let i=0;i<5;i++)await timeline.press('ArrowRight');
+  await expect(page.getByRole('status').filter({hasText:'Frame 6 of 200.'})).toBeVisible();
+  await timeline.press('F5');
+  await expect.poll(async()=>(await recovery(page) as Project).audioClips![0].startFrame).toBe(7);
+  expect((await recovery(page) as Project).audioClips![1].startFrame).toBe(6);
+  await timeline.press('Control+z');await expect.poll(()=>recovery(page)).toEqual(owned);
+  await timeline.press('Control+z');await expect.poll(()=>recovery(page)).toEqual(imported);
+  await timeline.press('Home');for(let i=0;i<6;i++)await timeline.press('ArrowRight');
   await editClips();
   const endWarning=page.locator('[data-audio-end-warning]');
   await expect(endWarning).toHaveCount(0);

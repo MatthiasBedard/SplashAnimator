@@ -286,6 +286,9 @@
   function applyAudioClips(clips:AudioClip[]){
     if(gesture||busy)throw new Error('Wait for the current edit to finish.');
     if(project!==audioClipProject||JSON.stringify(project)!==JSON.stringify(audioClipSnapshot))throw new Error('Project changed. Close and reopen the audio clip editor.');
+    const locked=new Set(project.layers.filter(layer=>layer.locked).map(layer=>layer.id));
+    const lockedClips=(values:AudioClip[])=>values.filter(clip=>clip.layerId!==undefined&&locked.has(clip.layerId));
+    if(JSON.stringify(lockedClips(clips))!==JSON.stringify(lockedClips(project.audioClips??[])))throw new Error('Unlock the layer before changing its audio clips.');
     const before=clone(project);setAudioClips(project,clips);changed(before,'Edit audio clips');audioClipSnapshot=clone(project);
   }
   let audioPreviewConfig=$state<EditorAudioPreviewConfig>({fps:24,duration:1});
