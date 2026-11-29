@@ -8,6 +8,9 @@ export function audioSampleRange(startFrame:number,endFrame:number,fps:number,sa
   return {start,end};
 }
 export interface TimelinePcmClip {
+  /** Up to eight linear volume points relative to the trimmed source in point.
+   * Values multiply clip gain/fades; outer values hold and repeats restart them. */
+  volumeEnvelope?:readonly {sample:number;gain:number}[];
   /** Root-timeline start; source offset is measured at the declared output sample rate. */
   startFrame:number;
   offsetSamples?:number;
@@ -70,6 +73,18 @@ export function mixTimelinePcm(clips:readonly TimelinePcmClip[],options:Timeline
     if(!Number.isSafeInteger(endSamples)||endSamples<offset||endSamples>frames)throw new Error('Invalid audio clip source out point.');
     const repeatCount=clip.repeatCount===undefined?1:clip.repeatCount;
     if(!Number.isSafeInteger(repeatCount)||repeatCount<1||repeatCount>10000)throw new Error('Invalid audio clip repeat count.');
+    const rawEnvelope=clip.volumeEnvelope;
+    if(rawEnvelope!==undefined&&(!Array.isArray(rawEnvelope)||rawEnvelope.length<1||rawEnvelope.length>8))throw new Error('Invalid audio volume envelope.');
+    const envelope=(rawEnvelope??[]).map((point:{sample:number;gain:number})=>{
+      if(!point||typeof point!=='object'||Array.isArray(point))throw new Error('Invalid audio volume envelope point.');
+      return {sample:point.sample,gain:point.gain};
+    });
+    let previous=-1;
+    for(const point of envelope){
+      if(!point||typeof point!=='object'||Array.isArray(point)||!Number.isSafeInteger(point.sample)||point.sample<=previous||point.sample<0||point.sample>=endSamples-offset||typeof point.gain!=='number'||!Number.isFinite(point.gain)||point.gain<0||point.gain>1)throw new Error('Invalid audio volume envelope point.');
+      previous=point.sample;
+    }
+    work+=length*channelCount*envelope.length;
     if(!Number.isSafeInteger(fadeIn)||!Number.isSafeInteger(fadeOut)||fadeIn<0||fadeOut<0||fadeIn>endSamples-offset||fadeOut>endSamples-offset)throw new Error('Invalid audio clip fade lengths.');
     for(const channel of channels){
       if(!(channel instanceof Float32Array)||channel.length!==frames)throw new Error('Audio channels must be equal-length Float32 PCM.');
@@ -78,7 +93,7 @@ export function mixTimelinePcm(clips:readonly TimelinePcmClip[],options:Timeline
     const at=Math.round(clip.startFrame*sampleRate/fps);
     const span=endSamples-offset,total=span*repeatCount;
     if(!Number.isSafeInteger(at)||!Number.isSafeInteger(total)||!Number.isSafeInteger(at+total))throw new Error('Audio clip exceeds numeric timing limits.');
-    return {channels,gain,offset,fadeIn,fadeOut,at,span,left,right,end:at+total};
+    return {channels,gain,offset,fadeIn,fadeOut,at,span,left,right,envelope,end:at+total};
   });
   if(!Number.isSafeInteger(work)||work>maxWorkSamples)throw new Error('Audio mixing exceeds the synchronous work budget.');
   for(const clip of prepared)for(const channel of clip.channels)for(const sample of channel)
@@ -103,7 +118,16 @@ export function mixTimelinePcm(clips:readonly TimelinePcmClip[],options:Timeline
         const remaining=clip.span-1-age;
         const fadeIn=clip.fadeIn===0?1:clip.fadeIn===1?(age===0?0:1):Math.min(1,age/(clip.fadeIn-1));
         const fadeOut=clip.fadeOut===0?1:clip.fadeOut===1?(remaining===0?0:1):Math.min(1,remaining/(clip.fadeOut-1));
-        sample+=value*clip.gain*fadeIn*fadeOut;
+        let envelopeGain=1;
+        if(clip.envelope.length){
+          let point=clip.envelope[0];envelopeGain=point.gain;
+          for(let n=1;n<clip.envelope.length&&age>point.sample;n++){
+            const next=clip.envelope[n];
+            if(age<next.sample){envelopeGain=point.gain+(next.gain-point.gain)*(age-point.sample)/(next.sample-point.sample);break;}
+            point=next;envelopeGain=point.gain;
+          }
+        }
+        sample+=value*clip.gain*fadeIn*fadeOut*envelopeGain;
       }
       peak=Math.max(peak,Math.abs(sample));if(Math.abs(sample)>1)clippedSamples++;
       channels[c][i]=Math.max(-1,Math.min(1,sample));

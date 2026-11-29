@@ -28,7 +28,12 @@ export async function mixTimelinePcmAsync(clips:readonly TimelinePcmClip[],setti
       if(!seen.has(channel.buffer)){seen.add(channel.buffer);inputBytes+=size;}
       if(inputBytes>maxInputBytes)throw new Error('Audio input exceeds the clone byte budget.');
     }
-    return {fadeInSamples:clip.fadeInSamples,fadeOutSamples:clip.fadeOutSamples,startFrame:clip.startFrame,offsetSamples:clip.offsetSamples,endSamples:clip.endSamples,repeatCount:clip.repeatCount,balance:clip.balance,gain:clip.gain,sampleRate:clip.sampleRate,channels};
+    const volumeEnvelope=clip.volumeEnvelope;
+    if(volumeEnvelope!==undefined&&(!Array.isArray(volumeEnvelope)||volumeEnvelope.length<1||volumeEnvelope.length>8))throw new Error('Invalid audio volume envelope.');
+    return {volumeEnvelope:volumeEnvelope?.map((point:{sample:number;gain:number})=>{
+      if(!point||typeof point!=='object'||Array.isArray(point))throw new Error('Invalid audio volume envelope point.');
+      return {sample:point.sample,gain:point.gain};
+    }),fadeInSamples:clip.fadeInSamples,fadeOutSamples:clip.fadeOutSamples,startFrame:clip.startFrame,offsetSamples:clip.offsetSamples,endSamples:clip.endSamples,repeatCount:clip.repeatCount,balance:clip.balance,gain:clip.gain,sampleRate:clip.sampleRate,channels};
   });
   signal?.throwIfAborted();
   return new Promise((resolve,reject)=>{

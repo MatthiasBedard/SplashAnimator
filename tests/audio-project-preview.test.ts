@@ -8,6 +8,10 @@ import {resamplePcm} from '../packages/audio/src/resample';
 import {prepareProjectAudio} from '../packages/audio/src/project-preview';
 const fixture=()=>{const p=newProject();p.fps=100;p.duration=2;p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:160}}];p.audioClips=[{id:'c',assetId:'a',startFrame:0,offsetSamples:0,gain:1}];return p;};
 const blob=()=>new Blob([pcm16WavFixture([Array(160).fill(16384)])]);
+it('does not activate unversioned PCM envelope metadata in saved projects',async()=>{
+ const p=fixture();Object.assign(p.audioClips![0],{volumeEnvelope:[{sample:0,gain:0}]});
+ expect((await prepareProjectAudio(p,async()=>blob())).channels[0]).toEqual(new Float32Array(160).fill(.5));
+});
 it('versions balance, selects stereo automatically and honors explicit mono fold-down',async()=>{
  const p=fixture();Object.assign(p.audioClips![0],{balance:-1});
  await expect(prepareProjectAudio(p,async()=>blob())).rejects.toThrow(/schema 66/);

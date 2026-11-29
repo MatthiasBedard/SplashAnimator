@@ -2,6 +2,29 @@ import {expect,it} from 'vitest';
 import {audioSampleRange,mixTimelinePcm,type TimelinePcmClip} from '../packages/audio/src/pcm';
 const options={startFrame:0,endFrame:4,fps:8000,sampleRate:8000,channelCount:1 as const};
 const clip=(samples:number[],startFrame=0,gain=1):TimelinePcmClip=>({startFrame,gain,sampleRate:8000,channels:[new Float32Array(samples)]});
+it('interpolates trimmed volume points, holds outer levels and restarts repeats without range resets',()=>{
+ const source={...clip(Array(12).fill(1),1),offsetSamples:2,endSamples:10,repeatCount:2,
+  volumeEnvelope:[{sample:1,gain:.5},{sample:3,gain:1},{sample:5,gain:0}]};
+ const before=structuredClone(source),full=mixTimelinePcm([source],{...options,endFrame:19});
+ const cycle=[.5,.5,.75,1,.5,0,0,0];
+ expect(full.channels[0]).toEqual(new Float32Array([0,...cycle,...cycle,0,0]));
+ expect(mixTimelinePcm([source],{...options,startFrame:6,endFrame:13}).channels[0]).toEqual(full.channels[0].slice(6,13));
+ expect(source).toEqual(before);
+});
+it('combines envelopes with fades, balance and gain before final clipping',()=>{
+ const source={...clip([1,1,1,1],0,2),balance:-1,fadeInSamples:4,volumeEnvelope:[{sample:0,gain:.5}]};
+ const mixed=mixTimelinePcm([source],{...options,channelCount:2,convertChannels:true});
+ expect(mixed.channels).toEqual([new Float32Array([0,1/3,2/3,1]),new Float32Array(4)]);expect(mixed.clippedSamples).toBe(0);
+});
+it('bounds and validates all envelope points and accounts for interpolation work',()=>{
+ const source=clip([1,1,1,1]);
+ const bad=[[],Array.from({length:9},(_,sample)=>({sample,gain:1})),[{sample:0,gain:NaN}],[{sample:0,gain:1.01}],[{sample:0,gain:-1}],[{sample:4,gain:1}],[{sample:.5,gain:1}],[{sample:1,gain:1},{sample:1,gain:0}],[{sample:2,gain:1},{sample:1,gain:0}],null,[null]];
+ for(const volumeEnvelope of bad)expect(()=>mixTimelinePcm([{...source,startFrame:100,gain:0,volumeEnvelope:volumeEnvelope as TimelinePcmClip['volumeEnvelope']}],options)).toThrow(/envelope/);
+ const envelope={...source,volumeEnvelope:[{sample:0,gain:1},{sample:3,gain:0}]};
+ expect(()=>mixTimelinePcm([envelope],{...options,maxWorkSamples:15})).toThrow(/work budget/);
+ expect(mixTimelinePcm([envelope],{...options,maxWorkSamples:16}).channels[0]).toEqual(new Float32Array([1,2/3,1/3,0]));
+ expect(()=>mixTimelinePcm([{...envelope,channels:[new Float32Array([1,1,NaN,1])]}],options)).toThrow(/samples/);
+});
 it('balances stereo channels linearly before optional mono averaging',()=>{
  const source={...clip([.5,-.5]),channels:[new Float32Array([.5,-.5]),new Float32Array([-.25,.75])]},before=structuredClone(source);
  for(const [balance,left,right] of [[-1,1,0],[-.5,1,.5],[0,1,1],[.5,.5,1],[1,0,1]]){

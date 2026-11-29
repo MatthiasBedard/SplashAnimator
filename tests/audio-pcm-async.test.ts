@@ -9,6 +9,17 @@ class FakeWorker{
  terminate=vi.fn();postMessage=vi.fn();constructor(){FakeWorker.instances.push(this);}
 }
 afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();FakeWorker.instances=[];});
+it('detaches volume point records before the worker and bounds their clone size',async()=>{
+ vi.stubGlobal('Worker',FakeWorker);
+ const source=[{...clips()[0],volumeEnvelope:[{sample:0,gain:.5},{sample:1,gain:0}]}];
+ const pending=mixTimelinePcmAsync(source,options),worker=FakeWorker.instances[0];
+ const payload=worker.postMessage.mock.calls[0][0];source[0].volumeEnvelope[0].gain=1;
+ expect(payload.clips[0].volumeEnvelope[0].gain).toBe(.5);
+ worker.onmessage!({data:{ok:true,result:mixTimelinePcm(payload.clips,payload.options)}});
+ expect((await pending).channels[0]).toEqual(new Float32Array([.25,0,0,0]));expect(worker.terminate).toHaveBeenCalledOnce();
+ await expect(mixTimelinePcmAsync([{...clips()[0],volumeEnvelope:Array(9).fill({sample:0,gain:1})}],options)).rejects.toThrow(/envelope/);
+ expect(FakeWorker.instances).toHaveLength(1);
+});
 it('snapshots balance without mutating or detaching source channels',async()=>{
  vi.stubGlobal('Worker',FakeWorker);
  const source=[{...clips()[0],balance:-1}],pending=mixTimelinePcmAsync(source,{...options,channelCount:2,convertChannels:true}),worker=FakeWorker.instances[0];
