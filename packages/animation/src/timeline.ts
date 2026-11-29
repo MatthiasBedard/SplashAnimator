@@ -1243,6 +1243,34 @@ export function transferLayerFrames(
 }
 
 export type FrameTrackMapping = { sourceId: string; targetId: string };
+/** Read every source before routing overlapping rows. The caller validates and
+ * publishes the complete artwork/audio candidate atomically. */
+function routedFrameAudio(
+  clips: AudioClip[], mappings: FrameTrackMapping[], start: number, end: number,
+  at: number, copy: boolean, destination: 'replace' | 'insert' | 'empty',
+) {
+  const targets = new Set(mappings.map(m => m.targetId));
+  const routes = new Map(mappings.map(m => [m.sourceId, m.targetId]));
+  const count = end - start + 1;
+  const incoming: AudioClip[] = [];
+  const retained = clips.flatMap(clip => {
+    const target = clip.layerId === undefined ? undefined : routes.get(clip.layerId);
+    if (target !== undefined && clip.startFrame >= start && clip.startFrame <= end) {
+      const moved = { ...clip, id: copy ? id() : clip.id, layerId: target, startFrame: at + clip.startFrame - start };
+      if (!copy) return [moved];
+      incoming.push(moved);
+    }
+    if (clip.layerId !== undefined && targets.has(clip.layerId) && clip.startFrame >= at) {
+      if (destination === 'insert') return [{ ...clip, startFrame: clip.startFrame + count }];
+      if (clip.startFrame < at + count) {
+        if (destination === 'empty') throw Error('Destination already contains audio cues. Choose empty frames.');
+        return [];
+      }
+    }
+    return [{ ...clip }];
+  });
+  return [...retained, ...incoming];
+}
 export type FrameBlockArtwork = { keys: Layer['keys']; spans: BasicMotionSpan[]; incomingLive: LiveMotionSpan[]; routedShapeIds?: ReadonlyMap<string,string> };
 
 export function routeFrameBlockArtwork(source: Layer, target: Layer, offset: number, copy: boolean): FrameBlockArtwork {
@@ -1442,8 +1470,11 @@ export function relocateFrameKeys(
       }).sort((a, b) => a.start - b.start),
     };
   });
+  const audioSources = new Set(next.audioClips?.filter(clip => clip.layerId !== undefined &&
+    clip.startFrame >= start && clip.startFrame <= end).map(clip => clip.layerId));
+  const activeAudioMappings = mappings.filter(m => plans.some(p => p.sourceId === m.sourceId && p.keys.length) || audioSources.has(m.sourceId));
   if (
-    plans.every((p) => !p.keys.length) ||
+    !activeAudioMappings.length ||
     (at === start && mappings.every((m) => m.sourceId === m.targetId))
   ) {
     current();
@@ -1516,6 +1547,8 @@ export function relocateFrameKeys(
     if (layer.liveMotionSpans?.some(span => layer.keys.some(key => span.start < key.frame && key.frame < span.end)))
       throw Error('The moved tween would cross another keyframe. Include that keyframe in the selected block or drop onto it to replace it.');
   }
+  if (project.audioClips?.some(clip => clip.layerId !== undefined))
+    publishAudioClips(next, routedFrameAudio(project.audioClips, activeAudioMappings, start, end, at, copy, 'replace'));
   validateLiveGraphicData(next);
   validateProject(next);
   for (const plan of plans)
@@ -1549,6 +1582,7 @@ export function relocateFrameKeys(
     else delete layer.liveMotionSpans;
   }
   project.duration = next.duration;
+  if (project.audioClips?.some(clip => clip.layerId !== undefined)) publishAudioClips(project, next.audioClips ?? []);
   return true;
 }
 function transferTracks(project:Project,mappings:FrameTrackMapping[],start:number,end:number,at:number,action:'copy'|'copy-with-opacity'|'move'|'move-with-opacity'|'swap',overlap:boolean){
@@ -1632,6 +1666,9 @@ function transferTracks(project:Project,mappings:FrameTrackMapping[],start:numbe
     }
   }
   if(overlap)pasteLayerFrames(next,at,blockClips);
+  if (project.audioClips?.some(clip => clip.layerId !== undefined))
+    publishAudioClips(next, routedFrameAudio(project.audioClips, mappings, start, end, at, copying,
+      overlap ? 'insert' : action === 'swap' ? 'replace' : 'empty'));
   if (transferredBindings.length) next.opacityBindings = [...(next.opacityBindings ?? []), ...transferredBindings];
   validateProject(next);
   const changed = new Set(copying ? targets : [...sources,...targets]);
@@ -1644,6 +1681,7 @@ function transferTracks(project:Project,mappings:FrameTrackMapping[],start:numbe
   }
   if (transferredBindings.length) project.opacityBindings = next.opacityBindings;
   project.duration = next.duration;
+  if (project.audioClips?.some(clip => clip.layerId !== undefined)) publishAudioClips(project, next.audioClips ?? []);
 }
 
 /** Materialize holds without changing artwork identities or following key times. */

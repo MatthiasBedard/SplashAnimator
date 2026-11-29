@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { clone, newLayer, newProject, setAudioClips, validateProject } from '../packages/document/src';
-import { copyLayerFrames, cutLayerFrames, editLayerFrameRanges, moveLayerFrames, pasteFrames, pasteLayerFrames, retimeLayerFrameRanges } from '../packages/animation/src/timeline';
+import { copyLayerFrames, cutLayerFrames, editLayerFrameRanges, moveLayerFrames, pasteFrames, pasteLayerFrames, retimeLayerFrameRanges, relocateFrameKeys, transferFrameTracks, transferFrameBlock } from '../packages/animation/src/timeline';
 
 function fixture() {
   const p=newProject();p.duration=24;p.layers.push(newLayer('Other'));
@@ -11,6 +11,46 @@ function fixture() {
   return p;
 }
 const anchors=(p:ReturnType<typeof fixture>)=>Object.fromEntries(p.audioClips!.map(c=>[c.id,c.startFrame]));
+
+it('moves audio-only ranges across layers and captures overlapping source rows before replacement',()=>{
+  const p=fixture(),[a,b]=p.layers.map(l=>l.id),before=clone(p);
+  expect(relocateFrameKeys(p,[{sourceId:a,targetId:b},{sourceId:b,targetId:a}],4,8,4)).toBe(true);
+  expect(p.audioClips).toEqual(before.audioClips!.map(c=>({...c,layerId:c.layerId===a&&c.startFrame>=4&&c.startFrame<=8?b:c.id==='other'?a:c.layerId})).map(c=>{if(c.layerId===undefined)delete c.layerId;return c;}));
+  expect(p.layers).toEqual(before.layers);expect(p.assets).toEqual(before.assets);
+});
+
+it('transfers audio with fresh copy identities, rejects occupied sound destinations, and swaps owners',()=>{
+  const p=fixture(),[a,b]=p.layers.map(l=>l.id),before=clone(p);
+  expect(()=>transferFrameTracks(p,[{sourceId:a,targetId:b}],4,8,4,'move')).toThrow(/audio/i);
+  expect(p).toEqual(before);
+  transferFrameTracks(p,[{sourceId:a,targetId:b}],4,8,15,'copy');
+  expect(p.audioClips!.slice(-2)).toEqual(before.audioClips!.slice(1,3).map(c=>({...c,id:expect.any(String),layerId:b,startFrame:c.startFrame+11})));
+  expect(p.audioClips!.slice(-2).every(c=>!before.audioClips!.some(old=>old.id===c.id))).toBe(true);
+  const swapped=fixture(),[x,y]=swapped.layers.map(l=>l.id);
+  transferFrameTracks(swapped,[{sourceId:x,targetId:y},{sourceId:y,targetId:x}],4,8,4,'swap');
+  expect(swapped.audioClips!.find(c=>c.id==='cue-5')!.layerId).toBe(y);
+  expect(swapped.audioClips!.find(c=>c.id==='other')!.layerId).toBe(x);
+});
+
+it('copies a frame block by inserting target anchors and preserving source audio',()=>{
+  const p=fixture(),[a,b]=p.layers.map(l=>l.id),before=clone(p);
+  transferFrameBlock(p,[{sourceId:a,targetId:b}],4,8,4,true);
+  expect(anchors(p).other).toBe(10);expect(anchors(p)['cue-5']).toBe(5);
+  expect(p.audioClips!.slice(-2).map(c=>[c.layerId,c.startFrame])).toEqual([[b,5],[b,8]]);
+  expect(p.assets).toEqual(before.assets);expect(validateProject(p)).toEqual(p);
+});
+
+it('replaces destination audio on a key-range move and rejects copy overflow atomically',()=>{
+  const p=fixture(),[a,b]=p.layers.map(l=>l.id);
+  expect(relocateFrameKeys(p,[{sourceId:a,targetId:b}],4,8,4)).toBe(true);
+  expect(p.audioClips!.some(c=>c.id==='other')).toBe(false);
+  expect(p.audioClips!.find(c=>c.id==='cue-8')).toMatchObject({layerId:b,startFrame:8});
+  const full=fixture(),owner=full.layers[0].id;
+  setAudioClips(full,Array.from({length:10000},(_,i)=>({...full.audioClips![0],id:`sound-${i}`})));
+  const before=clone(full);
+  expect(()=>relocateFrameKeys(full,[{sourceId:owner,targetId:full.layers[1].id}],2,2,10,true)).toThrow(/count/);
+  expect(full).toEqual(before);
+});
 
 it('reverses cue starts within selected frames without reversing or trimming source samples',()=>{
   const p=fixture(),before=clone(p),owner=p.layers[0].id;
