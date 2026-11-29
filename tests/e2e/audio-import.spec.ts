@@ -232,6 +232,16 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   const owned=await recovery(page) as Project;expect(owned.schemaVersion).toBe(63);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveAttribute('title',new RegExp(imported.layers[0].name));
+  const ownerRow=page.locator(`[data-layer-audio="${imported.layers[0].id}"]`);
+  await expect(ownerRow).toHaveCount(0);
+  await layerRail.press('End');
+  await expect(page.locator('[data-layer-audio-state]')).toHaveAttribute('data-layer-audio-state','ready');
+  await expect(ownerRow.locator('[data-layer-audio-samples]')).not.toHaveAttribute('d','');
+  const labelRow=page.getByRole('group',{name:'Layer row Layer 1',exact:true});
+  const waveBox=(await ownerRow.boundingBox())!,labelBox=(await labelRow.boundingBox())!;
+  expect(waveBox.y+waveBox.height/2).toBeCloseTo(labelBox.y+labelBox.height/2,0);
+  await layerRail.press('Home');await expect(ownerRow).toHaveCount(0);
+  expect(await recovery(page)).toEqual(owned);
   await timeline.press('Control+z');await expect.poll(()=>recovery(page)).toEqual(imported);
   await timeline.press('Control+Shift+z');await expect.poll(()=>recovery(page)).toEqual(owned);
   // Insert before the clip through the normal timeline shortcut.
@@ -552,6 +562,30 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect(layerWaves).toHaveAttribute('data-layer-audio-state','ready');
   await expect(ownedWave.locator('[data-layer-audio-samples]')).toHaveAttribute('d',layerPath!);
   expect(await recovery(page)).toEqual(dropped);
+  // Trim and fade through normal controls, then keep source duration while FPS changes.
+  await page.getByRole('button',{name:'Edit timeline audio clips',exact:true}).click();
+  await page.getByLabel('Clip 1 source in point (seconds)',{exact:true}).fill('0.05');
+  await page.getByLabel('Clip 1 source out point (seconds)',{exact:true}).fill('0.15');
+  await page.getByLabel('Clip 1 fade out (seconds)',{exact:true}).fill('0.05');
+  await page.getByLabel('Clip 1 volume (%)',{exact:true}).fill('50');
+  await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await expect(layerWaves).toHaveAttribute('data-layer-audio-state','ready');
+  const trimmed=await recovery(page) as Project;
+  expect(trimmed.audioClips![0]).toMatchObject({offsetSamples:2400,endSamples:7200,fadeOutSamples:2400,gain:.5});
+  const right=async()=>Number((await ownedWave.locator('.bounds').getAttribute('d'))!.match(/H([\d.]+)/)![1]);
+  expect(await right()).toBeCloseTo(345.6,3);
+  await expect(ownedWave.locator('[data-layer-audio-samples]')).not.toHaveAttribute('d',layerPath!);
+  const trimmedPath=await ownedWave.locator('[data-layer-audio-samples]').getAttribute('d');
+  const fps=page.getByLabel('FPS',{exact:true});await fps.fill('29.97');await fps.press('Tab');
+  await expect.poll(async()=>(await recovery(page) as Project).fps).toBe(29.97);
+  await expect(layerWaves).toHaveAttribute('data-layer-audio-state','ready');
+  expect(await right()).toBeCloseTo((32+.1*29.97-20)*24,2);
+  expect((await recovery(page) as Project).audioClips).toEqual(trimmed.audioClips);
+  await timeline.press('Control+z');await expect.poll(()=>recovery(page)).toEqual(trimmed);
+  await expect(ownedWave.locator('[data-layer-audio-samples]')).toHaveAttribute('d',trimmedPath!);
+  await timeline.press('Control+z');await expect.poll(()=>recovery(page)).toEqual(dropped);
+  await expect(ownedWave.locator('[data-layer-audio-samples]')).toHaveAttribute('d',layerPath!);
  }
  await control.click();
  await page.getByRole('button',{name:'Preview saved audio...',exact:true}).click();
