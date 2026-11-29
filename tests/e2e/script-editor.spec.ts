@@ -1182,9 +1182,11 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
     if(input.pause===true)sound.pause();
     if(input.resume===true)sound.resume();
     if(typeof input.seek==="number")sound.seekSamples(input.seek);
+    if(typeof input.volume==="number")sound.setVolume(input.volume);
     if(input.stop===true){sound.stop();timeline.gotoAndStop(1);}else timeline.stop();
   `}];
   await page.addInitScript(project=>{if(window===window.top)localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null}));},project);
+  await page.addInitScript(token=>localStorage.setItem('splash-license-v1',token),process.env.SPLASH_TEST_LICENSE!);
   await openReplayProject(page);
   const recovery=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
   await page.getByRole('button',{name:'Control',exact:true}).click();
@@ -1200,7 +1202,7 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
   });
   await control('Prepare script preview').click();
   await expect(status).toHaveText('Ready. No scripts have run.');
-  for(const input of [{play:true},{pause:true},{seek:1600},{resume:true},{seek:2400},{stop:true}]){
+  for(const input of [{play:true},{pause:true},{seek:1600},{resume:true},{seek:2400,volume:.25},{stop:true}]){
     await dialog.getByLabel('Script input JSON').fill(JSON.stringify(input));
     await control('Send input and step').click();
     await expect(status).toHaveText('Completed 1 script tick.');
@@ -1245,7 +1247,7 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
   expect(wave).toMatchObject({sampleRate:8000,frames:5600});
   const pcm=wave.channels[0];
   for(const [start,end,level] of [
-    [0,800,0],[800,1600,.25],[1600,3200,0],[3200,4000,-.25],[4000,4800,.125],[4800,5600,0],
+    [0,800,0],[800,1600,.25],[1600,3200,0],[3200,4000,-.25],[4000,4800,.0625],[4800,5600,0],
   ])expect(pcm.slice(start,end).every((v,i)=>Math.abs(v-level*Math.sin((start+i)*2*Math.PI/40))<.0001)).toBe(true);
 
   const replay=await page.context().newPage();
@@ -1285,7 +1287,7 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
   if(!('samples' in output))throw Error('The downloaded video did not return decoded audio.');
   expect(output.samples).toBe(33600);
   expect(output.channels).toBe(1);
-  for(const [index,expected] of [0,.25,0,-.25,.125,0].entries())
+  for(const [index,expected] of [0,.25,0,-.25,.0625,0].entries())
     expect(Math.abs(output.levels[index]-expected)).toBeLessThan(.035);
   const [[last],[initial]]=output.pixels;
   expect(last.every((sample,channel)=>Math.abs(sample-[255,0,0,255][channel])<=15)).toBe(true);

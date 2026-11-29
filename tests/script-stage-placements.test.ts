@@ -383,6 +383,11 @@ it('validates sound offsets, gain and permissions before updating detached state
   at(4).play('fx.Tone',20,0.5);
   expect(at(5).positionSamples()).toBe(20);
   expect(at(6).positionSamples()).toBe(420);
+  at(6).setVolume(.25);
+  expect(state[scriptSoundKey]).toEqual(['tone',5,20,.25]);
+  expect(at(7).positionSamples()).toBe(820);
+  for(const gain of [-.01,1.01,NaN,Infinity])expect(()=>at(7).setVolume(gain)).toThrow(/gain/);
+  expect(state[scriptSoundKey]).toEqual(['tone',5,20,.25]);
   expect(at(40).positionSamples()).toBe(8000);
   const initial=structuredClone(state);
   expect(()=>at(7).play('fx.Tone',8000)).toThrow(/sample offset/);
@@ -391,6 +396,8 @@ it('validates sound offsets, gain and permissions before updating detached state
   expect(()=>readScriptSound(state[scriptSoundKey],new Map())).toThrow(/unavailable/);
   expect(state).toEqual(initial);
   at(7).pause();
+  at(8).setVolume(0);
+  expect(state[scriptSoundKey]).toEqual(['tone',8,820,0,true]);
   expect(at(9).positionSamples()).toBe(820);
   at(9).seekSamples(1234);
   expect(at(12).positionSamples()).toBe(1234);
@@ -407,4 +414,5 @@ it('validates sound offsets, gain and permissions before updating detached state
   at(17).stop();
   expect(at(18).positionSamples()).toBeUndefined();
   expect(()=>at(18).seekSamples(0)).toThrow(/Select a linked sound/);
+  expect(()=>at(18).setVolume(.5)).toThrow(/Select a linked sound/);
 });

@@ -45,6 +45,10 @@ export function createScriptSound(
       state[key]=read([asset.id,tick+1,offsetSamples,gain],assets)!;
     },
     stop(){delete state[key];},
+    setVolume(gain:number){
+      const sound=active();
+      state[key]=read(sound[4]?[sound[0],sound[1],sound[2],gain,true]:[sound[0],sound[1],sound[2],gain],assets)!;
+    },
     pause(){
       const sound=active();
       if(sound[4])return;

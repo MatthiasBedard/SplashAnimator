@@ -51,6 +51,8 @@ interface SplashStage {
     /** Replace the current voice with a linked WAV, starting at a zero-based sample. */
     play(link: string, offsetSamples?: number, gain?: number): void;
     stop(): void;
+    /** Change the current voice volume from 0 (silent) to 1 without seeking or resuming. */
+    setVolume(gain: number): void;
     /** Freeze the current logical sample position until resumed. */
     pause(): void;
     resume(): void;
