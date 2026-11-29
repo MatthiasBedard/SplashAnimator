@@ -44,11 +44,18 @@
    clip.offsetSamples=Number.isFinite(seconds)&&seconds>=0&&seconds<=audio.frames/audio.sampleRate?Math.round(seconds*audio.sampleRate):NaN;
    status='Unapplied changes.';
  }
+ function fadeSeconds(clip:AudioClip,key:'fadeInSamples'|'fadeOutSamples',seconds:number){
+   const audio=assets.find(asset=>asset.id===clip.assetId)?.audio;
+   if(!audio)return;
+   const remaining=(audio.frames-clip.offsetSamples)/audio.sampleRate;
+   clip[key]=Number.isFinite(seconds)&&seconds>=0&&seconds<=remaining?Math.round(seconds*audio.sampleRate):NaN;
+   status='Unapplied changes.';
+ }
 </script>
 <h2>Edit audio clips</h2>
 <p>Root timeline clips use existing WAV asset references. Start frames are one-based; offsets are source samples. Gain ranges from -16 to 16. Overlaps mix in list order. Closing discards unapplied changes.</p>
 <p>Volume is linear: 100% is the original level and 0% is silent. Boosting above 100% may clip. Volume changes preserve the polarity of a negative gain.</p>
-<p>Linear fades are source sample counts after the offset. Zero disables a fade; one silences the endpoint. Overlapping fades multiply. Each fade must fit the remaining source. Changing assets or offsets keeps your draft fade values and may require adjusting them before Apply.</p>
+<p>Set linear fades in seconds or source samples after the in point. Seconds round to the nearest source sample. Zero disables a fade; one sample silences the endpoint. Overlapping fades multiply. Each fade must fit the remaining source. Changing assets or offsets keeps your draft fade values and may require adjusting them before Apply.</p>
 {#if !assets.length}<p>No audio assets are available. Import a WAV asset in a supported local project first.</p>{/if}
 <div bind:this={clipList}>
 {#each clips as clip,i (clip.id)}
@@ -66,6 +73,10 @@
  <label>Clip {i+1} volume slider <input type="range" min="0" max="1600" step="1" value={Math.abs(clip.gain)*100} aria-valuetext={`${Math.round(Math.abs(clip.gain)*100)} percent`} oninput={e=>volume(clip,e.currentTarget.valueAsNumber)}/></label>
  <label>Clip {i+1} fade in samples <input type="number" min="0" step="1" value={clip.fadeInSamples??0} oninput={e=>clip.fadeInSamples=e.currentTarget.valueAsNumber}/></label>
  <label>Clip {i+1} fade out samples <input type="number" min="0" step="1" value={clip.fadeOutSamples??0} oninput={e=>clip.fadeOutSamples=e.currentTarget.valueAsNumber}/></label>
+ {#if audio}
+ <label>Clip {i+1} fade in (seconds) <input type="number" min="0" max={Math.max(0,audio.frames-clip.offsetSamples)/audio.sampleRate} step="any" value={(clip.fadeInSamples??0)/audio.sampleRate} oninput={e=>fadeSeconds(clip,'fadeInSamples',e.currentTarget.valueAsNumber)}/></label>
+ <label>Clip {i+1} fade out (seconds) <input type="number" min="0" max={Math.max(0,audio.frames-clip.offsetSamples)/audio.sampleRate} step="any" value={(clip.fadeOutSamples??0)/audio.sampleRate} oninput={e=>fadeSeconds(clip,'fadeOutSamples',e.currentTarget.valueAsNumber)}/></label>
+ {/if}
  <button onclick={()=>remove(clip.id)}>Remove clip {i+1}</button>
  </fieldset>
 {/each}

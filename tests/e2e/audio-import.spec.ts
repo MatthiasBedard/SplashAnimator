@@ -226,13 +226,33 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect.poll(()=>recovery(page)).toEqual(imported);
   await expect(lane).toHaveAttribute('data-waveform-state','ready');
   await expect(lane.locator('[data-waveform-samples]')).toHaveAttribute('d',originalWave!);
-  const beforeEmptyRange=await page.evaluate(()=>Reflect.get(window,'audioReadCount'));
+  await editClips();
+  for(const invalidFade of ['-0.000001','0.240001']){
+   await page.getByLabel('Clip 1 fade in (seconds)',{exact:true}).fill(invalidFade);
+   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
+   await expect(page.getByRole('alert')).toBeVisible();
+   expect(await recovery(page)).toEqual(imported);
+  }
+  await page.getByLabel('Clip 1 fade in (seconds)',{exact:true}).fill('0.1');
+  await page.getByLabel('Clip 1 fade out (seconds)',{exact:true}).fill('0.2');
+  await expect(page.getByLabel('Clip 1 fade in samples',{exact:true})).toHaveValue('4800');
+  await expect(page.getByLabel('Clip 1 fade out samples',{exact:true})).toHaveValue('9600');
+  await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
+  await expect.poll(async()=>(await recovery(page) as Project).audioClips![0]).toMatchObject({fadeInSamples:4800,fadeOutSamples:9600});
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await expect(lane).toHaveAttribute('data-waveform-state','ready');
+  await expect(lane.locator('[data-waveform-samples]')).not.toHaveAttribute('d',originalWave!);
+  await timeline.press('Control+z');
+  await expect.poll(()=>recovery(page)).toEqual(imported);
+  await expect(lane).toHaveAttribute('data-waveform-state','ready');
+  await expect(lane.locator('[data-waveform-samples]')).toHaveAttribute('d',originalWave!);
+  const readsAfterFades=await page.evaluate(()=>Reflect.get(window,'audioReadCount'));
   const audioRail=page.getByLabel('Timeline scroll',{exact:true});
   await audioRail.evaluate(element=>{element.scrollLeft=100*18;});
   await expect(lane).toHaveAttribute('data-start-frame','100');
   await expect(lane).toHaveAttribute('data-waveform-state','ready');
   await expect(lane.locator('[data-waveform-samples]')).toHaveAttribute('d','');
-  expect(await page.evaluate(()=>Reflect.get(window,'audioReadCount'))).toBe(beforeEmptyRange);
+  expect(await page.evaluate(()=>Reflect.get(window,'audioReadCount'))).toBe(readsAfterFades);
   await audioRail.evaluate(element=>{element.scrollLeft=0;});
   await expect(lane).toHaveAttribute('data-start-frame','0');
   await expect(lane).toHaveAttribute('data-waveform-state','ready');
