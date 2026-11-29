@@ -11,18 +11,22 @@
   // Playhead movement and artwork edits must not restart audio reads.
   const source=$derived(JSON.stringify({id:project.id,folder,fps:project.fps,duration:project.duration,
     clips:project.audioClips,assets:project.assets.filter(a=>a.audio),frameStart,last,pixels,cellWidth}));
-  const boundaries=$derived.by(()=>{
+  const spans=$derived.by(()=>{
     const assets=new Map(project.assets.map(a=>[a.id,a.audio]));
-    return (project.audioClips??[]).map(clip=>{
+    return (project.audioClips??[]).flatMap(clip=>{
       const audio=assets.get(clip.assetId);
-      if(!audio)return '';
+      if(!audio)return [];
       const left=(clip.startFrame-frameStart)*cellWidth;
       const right=Math.min(project.duration,clip.startFrame+(audio.frames-clip.offsetSamples)/audio.sampleRate*project.fps)-frameStart;
       const end=right*cellWidth;
-      if(end<=0||left>=width||end<=left)return '';
-      return `M${Math.max(0,left)},2H${Math.min(width,end)}V44H${Math.max(0,left)}Z`;
-    }).join('');
+      if(end<=0||left>=width||end<=left)return [];
+      const startSample=Math.round(clip.startFrame*48000/project.fps);
+      const endSample=startSample+Math.round(audio.frames*48000/audio.sampleRate)-Math.round(clip.offsetSamples*48000/audio.sampleRate);
+      return [{path:`M${Math.max(0,left)},2H${Math.min(width,end)}V44H${Math.max(0,left)}Z`,startSample,endSample}];
+    });
   });
+  const boundaries=$derived(spans.map(span=>span.path).join(''));
+  const currentSpans=$derived(spans.filter(span=>span.endSample>span.startSample&&span.startSample<Math.round((frame+1)*48000/project.fps)&&span.endSample>Math.round(frame*48000/project.fps)));
   $effect(()=>{
     void source;void retry;
     const snapshot=untrack(()=>clone(project)),owner=folder,first=frameStart,end=last,count=pixels,cell=cellWidth;
@@ -51,11 +55,12 @@
   });
 </script>
 <div class="audio-lane" data-waveform-state={waveState} data-start-frame={frameStart} title={message}>
-  <div class="audio-label"><span>Scene audio</span><button aria-label="Refresh audio waveform" onclick={()=>retry++}>↻</button></div>
+  <div class="audio-label"><span>Scene audio</span><span aria-label="Visible audio clips at current frame">{currentSpans.length} clips</span><button aria-label="Refresh audio waveform" onclick={()=>retry++}>↻</button></div>
   <div class="waveform">
     <svg aria-label="Scene audio waveform" role="img" {width} height="46" viewBox={`0 0 ${Math.max(1,width)} 46`}>
       <title>{message}</title>
       <path d={boundaries} class="bounds"/>
+      <path d={currentSpans.map(span=>span.path).join('')} class="current-bounds" data-current-audio-spans><title>Highlighted clips overlap the current frame, including silent clips.</title></path>
       <path d={`M0,23H${width}`} class="baseline"/>
       <path d={path} class="samples" data-waveform-samples/>
       {#if frame>=frameStart&&(frame-frameStart)*cellWidth<width}<path d={`M${(frame-frameStart)*cellWidth+8*cellWidth/DEFAULT_FRAME_WIDTH+.5},0V46`} class="playhead" data-waveform-playhead/>{/if}
@@ -69,4 +74,5 @@
   .audio-label{width:var(--timeline-layer-width,210px);box-sizing:border-box;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;padding:0 6px;border-right:1px solid var(--border,#494c56);font-size:11px}
   .waveform{flex:1;min-width:0;overflow:hidden}svg{display:block;max-width:100%;overflow:hidden}path{fill:none;stroke:currentColor;stroke-width:1}.bounds{opacity:.35}.baseline{opacity:.2}.playhead{stroke:#ff7d87}.corner{flex:0 0 17px}text{fill:currentColor;font-size:11px}
   @media(forced-colors:active){.playhead{stroke:Highlight}.bounds{opacity:1}}
+  .current-bounds{stroke-width:2}
 </style>

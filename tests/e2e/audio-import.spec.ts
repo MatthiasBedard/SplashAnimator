@@ -126,6 +126,13 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
  if(placeOnTimeline){
   const lane=page.locator('[data-waveform-state]');
   await expect(lane).toHaveAttribute('data-waveform-state','ready');
+  await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveText('2 clips');
+  await expect(lane.locator('[data-current-audio-spans]')).not.toHaveAttribute('d','');
+  await timeline.press('ArrowLeft');
+  await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveText('0 clips');
+  await expect(lane.locator('[data-current-audio-spans]')).toHaveAttribute('d','');
+  await timeline.press('ArrowRight');
+  await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveText('2 clips');
   expect((await timeline.boundingBox())!.height+(await lane.boundingBox())!.height).toBe(originalTimelineHeight);
   expect((await lane.getByRole('img',{name:'Scene audio waveform',exact:true}).boundingBox())!.x).toBeCloseTo((await timeline.boundingBox())!.x,0);
   const layerRail=page.getByLabel('Timeline layer scroll',{exact:true});
@@ -142,6 +149,10 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   const reads=await page.evaluate(()=>Reflect.get(window,'audioReadCount'));
   await timeline.press('ArrowRight');
   await expect(lane.locator('[data-waveform-playhead]')).toHaveAttribute('d','M134.5,0V46');
+  for(let i=0;i<5;i++)await timeline.press('ArrowRight');
+  await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveText('0 clips');
+  for(let i=0;i<5;i++)await timeline.press('ArrowLeft');
+  await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveText('2 clips');
   await page.waitForTimeout(250); // Longer than waveform debounce: playhead motion must not reload sources.
   expect(await page.evaluate(()=>Reflect.get(window,'audioReadCount'))).toBe(reads);
   await page.evaluate(()=>{
