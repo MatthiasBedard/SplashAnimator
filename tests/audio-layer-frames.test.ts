@@ -1,0 +1,57 @@
+import { expect, it } from 'vitest';
+import { clone, newLayer, newProject, setAudioClips, validateProject } from '../packages/document/src';
+import { copyLayerFrames, cutLayerFrames, editLayerFrameRanges, moveLayerFrames, pasteFrames, pasteLayerFrames } from '../packages/animation/src/timeline';
+
+function fixture() {
+  const p=newProject();p.duration=24;p.layers.push(newLayer('Other'));
+  p.assets=[{id:'sound',path:'assets/audio/sound.wav',audio:{name:'Sound',format:'pcm16-wav',sampleRate:8000,channels:1,frames:100}}];
+  const sound={assetId:'sound',offsetSamples:10,endSamples:90,gain:.5,fadeOutSamples:20};
+  setAudioClips(p,[...[2,5,8,12].map(startFrame=>({...sound,id:`cue-${startFrame}`,startFrame,layerId:p.layers[0].id})),
+    {...sound,id:'other',startFrame:5,layerId:p.layers[1].id},{...sound,id:'scene',startFrame:5}]);
+  return p;
+}
+const anchors=(p:ReturnType<typeof fixture>)=>Object.fromEntries(p.audioClips!.map(c=>[c.id,c.startFrame]));
+
+it('clears selected sound anchors and removes frames without moving other tracks or scene cues',()=>{
+  const p=fixture(),before=clone(p),owner=p.layers[0].id;
+  editLayerFrameRanges(p,[owner],4,8,'clear');
+  expect(anchors(p)).toEqual({'cue-2':2,'cue-12':12,other:5,scene:5});
+  const removed=clone(before);editLayerFrameRanges(removed,[owner],4,8,'remove');
+  expect(anchors(removed)).toEqual({'cue-2':2,'cue-12':7,other:5,scene:5});
+  expect(removed.assets).toEqual(before.assets);expect(validateProject(removed)).toEqual(removed);
+  const tail=fixture();setAudioClips(tail,[{...tail.audioClips![0],startFrame:23}]);
+  editLayerFrameRanges(tail,[tail.layers[0].id],20,23,'remove');
+  expect(tail.duration).toBe(20);expect(tail.audioClips).toBeUndefined();
+});
+
+it('copies trimmed audio with fresh identities and shifts existing selected anchors on paste',()=>{
+  const p=fixture(),owner=p.layers[0].id,before=clone(p),clipboard=copyLayerFrames(p,[owner],4,8),saved=clone(clipboard);
+  pasteLayerFrames(p,10,clipboard);
+  expect(anchors(p)['cue-12']).toBe(17);
+  expect(p.audioClips!.slice(-2)).toEqual(before.audioClips!.slice(1,3).map(c=>({...c,id:expect.any(String),startFrame:c.startFrame+6})));
+  expect(p.audioClips!.slice(-2).every(c=>!before.audioClips!.some(old=>old.id===c.id))).toBe(true);
+  expect(clipboard).toEqual(saved);expect(p.assets).toEqual(before.assets);
+  const cut=fixture(),cutOwner=cut.layers[0].id,cutClip=cutLayerFrames(cut,[cutOwner],4,8);
+  expect(anchors(cut)['cue-5']).toBeUndefined();pasteLayerFrames(cut,4,cutClip);
+  expect(cut.audioClips!.slice(-2).map(c=>c.startFrame)).toEqual([5,8]);
+  const single=fixture();pasteFrames(single,single.layers[0].id,4,copyLayerFrames(single,[single.layers[0].id],0,1).tracks[0].clip);
+  expect(anchors(single)['cue-5']).toBe(7);
+});
+
+it('moves overlapping anchors once with their identity and replaces destination cues',()=>{
+  const p=fixture(),owner=p.layers[0].id;
+  moveLayerFrames(p,[owner],2,8,6);
+  expect(anchors(p)).toEqual({'cue-2':6,'cue-5':9,'cue-8':12,other:5,scene:5});
+  expect(validateProject(p)).toEqual(p);
+});
+
+it('rejects malformed pasted audio atomically and upgrades a clipboard pasted after ownership undo',()=>{
+  const p=fixture(),clipboard=copyLayerFrames(p,[p.layers[0].id],4,8),before=clone(p);
+  for(const patch of [{gain:NaN},{layerId:'missing'},{startFrame:5}]){
+    const bad=clone(clipboard);Object.assign(bad.audioClips![0],patch);
+    expect(()=>pasteLayerFrames(p,10,bad)).toThrow();expect(p).toEqual(before);
+  }
+  expect(()=>pasteLayerFrames(p,99999,clipboard)).toThrow();expect(p).toEqual(before);
+  delete p.audioClips;p.schemaVersion=62;
+  pasteLayerFrames(p,10,clipboard);expect(p.schemaVersion).toBe(63);expect(validateProject(p)).toEqual(p);
+});
