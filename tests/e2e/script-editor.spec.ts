@@ -1909,6 +1909,63 @@ test('Monaco is lazy, completes typed timeline capabilities and closes its langu
   expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(f.before);
   expect(f.errors).toEqual([]);
 });
+test('Monaco suggests core JavaScript and TypeScript as you type', async ({ page }) => {
+  const f = await setup(page, '');
+  const input = await code(page, f.d);
+  await input.focus();
+  await page.keyboard.insertText('parseI');
+  const global = f.d.getByRole('listitem', { name: /parseInt/ });
+  await expect(global).toBeVisible();
+  await global.click();
+  await page.keyboard.press('Escape');
+  await expectSource(sourceEditor(f.d), 'parseInt');
+
+  const complete = async (source: string, name: RegExp) => {
+    await fillSource(sourceEditor(f.d), source);
+    await input.focus();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.press('Control+Space');
+    await expect(f.d.getByRole('listitem', { name })).toBeVisible();
+    await page.keyboard.press('Escape');
+  };
+  await complete('Array.', /from/);
+  await complete('const scores = new Map<string, number>();\nscores.', /size/);
+  await complete('const stringEnds = "Start".at', /at/);
+  await complete('const names: Recor', /Record/);
+  await fillSource(sourceEditor(f.d), 'const scores: Record<string, number> = Object.fromEntries([["a", 1]]);\nstate.last = Array.from(new Set([scores.a ?? 0, 3])).at(-1) ?? 0;');
+  await f.d.getByRole('button', { name: 'Check TypeScript', exact: true }).click();
+  await expect(f.d.getByRole('status')).toHaveText('No type errors. Source was not executed.');
+  await fillSource(sourceEditor(f.d), 'alert("Hello");');
+  await f.d.getByRole('button', { name: 'Check TypeScript', exact: true }).click();
+  await expect(f.d.getByRole('button', { name: /Cannot find name 'alert'/ })).toBeVisible();
+  await f.d.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await expect.poll(() => f.workers.filter(worker => !worker.closed).length).toBe(0);
+  expect(f.errors).toEqual([]);
+});
+
+test('saved script preview evaluates the suggested core built-ins in the bounded engine', async ({ page }) => {
+  const project = newProject();
+  project.frameScripts = [{ frame: 0, source: [
+    'const values = new Map(Object.entries({ one: 1, three: 3 }));',
+    'state.last = Array.from(new Set(values.values())).at(-1) ?? 0;',
+    'state.message = "a-a".replaceAll("a", "b");',
+    'timeline.stop();',
+  ].join('\n') }];
+  await page.addInitScript(project => localStorage.setItem('splash-recovery-v1',
+    JSON.stringify({ project, folder: null, manifest: null })), project);
+  await openEditorFromStartup(page);
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview saved scripts…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Preview saved scripts', exact: true });
+  await dialog.getByRole('button', { name: 'Prepare script preview', exact: true }).click();
+  await expect(dialog.getByRole('status')).toHaveText('Ready. No scripts have run.');
+  await dialog.getByRole('button', { name: 'Step script tick', exact: true }).click();
+  const state = dialog.getByLabel('Script preview state');
+  await expect(state).toContainText('"last": 3');
+  await expect(state).toContainText('"message": "b-b"');
+});
+
 test('Monaco preserves text through editing and local undo and explicit type checks', async ({
   page,
 }) => {

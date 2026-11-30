@@ -1,5 +1,5 @@
 import {compileFrameSource} from './compile';
-import es5Library from 'typescript/lib/lib.es5.d.ts?raw';
+import {frameStandardLibrary} from './frame-standard-library';
 
 // Trusted compiler only. Source is parsed, never evaluated in this realm.
 self.onmessage=(event:MessageEvent<unknown>)=>{
@@ -12,7 +12,7 @@ self.onmessage=(event:MessageEvent<unknown>)=>{
     const standalone=mode==='sound'?'sound':mode===true;
     if(typeof source!=='string'||line!==undefined&&(typeof line!=='number'||!Number.isSafeInteger(line)||line<1))
       throw new Error('Invalid compiler request.');
-    const response=JSON.stringify(compileFrameSource(source,es5Library,line,standalone));
+    const response=JSON.stringify(compileFrameSource(source,frameStandardLibrary,line,standalone));
     if(new TextEncoder().encode(response).byteLength>4*1024*1024)throw new Error("Compiler response exceeds budget.");
     self.postMessage(response);
   }catch{

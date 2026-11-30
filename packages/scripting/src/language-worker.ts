@@ -1,6 +1,6 @@
-import es5Library from 'typescript/lib/lib.es5.d.ts?raw';
+import { frameStandardLibrary } from './frame-standard-library';
 import { createFrameLanguageService, type FrameLanguageRequest } from './language-service';
-const service = createFrameLanguageService(es5Library);
+const service = createFrameLanguageService(frameStandardLibrary);
 self.onmessage = (event: MessageEvent) => {
   const { id, request } = event.data ?? {};
   if (!Number.isSafeInteger(id) || id < 1) return;

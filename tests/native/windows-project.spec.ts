@@ -782,7 +782,7 @@ test('native Windows Code Editor preferences reach the open floating editor and 
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-code-preferences-'));
   const project = newProject();
   const original = 'const draft = 1;\n';
-  project.frameScripts = [{ frame: 0, source: original }];
+  project.frameScripts = [{ frame: 0, source: original, layerId: project.layers[0].id }];
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
     app = await launchNative(playwright.chromium, root, 'code-preferences', async page => {
@@ -838,7 +838,10 @@ test('native Windows Code Editor preferences reach the open floating editor and 
     await expectSource(dockedEditor, final);
     await dock.getByRole('button', { name: 'Apply frame source', exact: true }).click();
     await expect.poll(() => projectSnapshot(page))
-      .toEqual({ ...before, frameScripts: [{ frame: 0, source: final }] });
+      .toEqual({ ...before, frameScripts: [{ ...project.frameScripts![0], source: final }] });
+    await dockedEditor.press('Control+End');
+    await page.keyboard.insertText('\nArray.fr');
+    await expect(dock.getByRole('listitem', { name: /from/ })).toBeVisible();
   } finally {
     await app?.close();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

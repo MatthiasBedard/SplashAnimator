@@ -21,7 +21,7 @@ export interface CompiledFrame {
 }
 
 /** Transpile without filesystem/module resolution or evaluation. A trusted standard-library
- * declaration string enables strict semantic checking; workers supply the bundled ES5 library.
+ * declaration string enables strict semantic checking; workers supply the bundled frame library.
  * Use compileFrameSourceAsync for worker isolation and a host deadline.
  */
 export function compileFrameSource(source:string,standardLibrary?:string,breakpointLine?:number,standalone:boolean|'sound'=false):CompiledFrame {

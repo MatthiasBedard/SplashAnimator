@@ -144,11 +144,11 @@
 {#if frameNumber===undefined}<p>Scratchpad only. Draft text stays here until you reload; it is not saved in the project or attached to a frame.</p>
 {:else if scope==='symbol'}<p>Edits save to the symbol draft when you leave the code editor. Apply the symbol timeline to keep the draft in the project.</p>
 {:else}<p>Edits save to the frame when you leave the code editor. Save the project to keep them on disk.</p>{/if}
-<p>Use <code>timeline</code> for playback commands and <code>state</code> for JSON values. This checks types with ES5 built-ins; it does not run your code.</p>{/if}
+<p>Use <code>timeline</code> for playback commands and <code>state</code> for JSON values. Type checking covers JavaScript built-ins and the Splash scripting API. Browser dialogs such as <code>alert()</code> require a browser page.</p>{/if}
 <div class="code-editor" role="group" aria-label="Source code editor" bind:this={codeContainer} onfocusout={leaveEditor} onkeydowncapture={saveShortcut}></div>
 {#if codeStatus}<p aria-label="Code editor status" aria-live="polite">{codeStatus}</p>{/if}
 {#if mode==='error'||mode==='retrying'}<button type="button" aria-disabled={mode==='retrying'} onclick={event=>{if(mode==='error')void openCode(event.currentTarget);}}>Retry frame editor</button>{/if}
-{#if mode==='code'}<p>Tab indents. Ctrl+M switches Tab to move focus; use Ctrl+Shift+M on macOS.</p>{/if}
+{#if mode==='code'}<p>Tab accepts a suggestion or indents. Ctrl+M switches Tab to move focus. Use Ctrl+Shift+M on macOS.</p>{/if}
 <div class="actions">
   <button disabled={busy||composing||mode!=='code'} onclick={check}>Check TypeScript</button>
   {#if apply}<button title={persist?(saveFeedback||'Edits save when you leave the code editor. Use this to save now or retry.'):undefined}

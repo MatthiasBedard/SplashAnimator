@@ -7410,22 +7410,26 @@ test('TypeScript frame output runs only in the isolated worker with explicit sta
 
 
 test('compiler worker compiles TypeScript and recovers after deadline and cancellation',async({page})=>{
-  const compiler=await fs.readFile('packages/scripting/src/compile.ts','utf8');
-  const frameTypes=await fs.readFile('packages/scripting/src/frame-types.ts','utf8');
-  const worker=await fs.readFile('packages/scripting/src/compile-worker.ts','utf8');
-  const tsLibrary=await fs.readFile('node_modules/typescript/lib/typescript.js','utf8');
-  const es5=await fs.readFile('node_modules/typescript/lib/lib.es5.d.ts','utf8');
-  const workerBundle=await transformWithEsbuild(frameTypes.replace(/export /g,'')+'\n'+compiler.replace(/^import[^\n]+\n/gm,'').replace(/export /g,'')+'\n'+worker.replace(/^import[^\n]+\n/gm,''),'compiler-test.ts',{loader:'ts',target:'es2022'});
+  await page.goto('/');
+  await page.getByRole('button',{name:'Control',exact:true}).click();
+  await page.getByRole('button',{name:'Check frame TypeScript…',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'Check frame TypeScript',exact:true});
+  const workerStarted=page.waitForEvent('worker',worker=>worker.url().includes('compile-worker'));
+  await dialog.getByRole('button',{name:'Check TypeScript',exact:true}).click();
+  const worker=await workerStarted;
+  await expect(dialog.getByRole('status')).toHaveText('No type errors. Source was not executed.');
+  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
   let stall=false;
-  await page.route('**/compiler-test-worker.js',route=>route.fulfill({contentType:'text/javascript',body:stall?'while(true){}':tsLibrary+'\nconst es5Library = '+JSON.stringify(es5)+';\n'+workerBundle.code}));
+  await page.route(worker.url(),route=>stall?
+    route.fulfill({contentType:'text/javascript',body:'while(true){}'}):route.continue());
   const host=await fs.readFile('packages/scripting/src/compile-async.ts','utf8');
-  const hostBundle=await transformWithEsbuild(host.replace(/^import[^\n]+\n/gm,'').replace(/export /g,'').replace("new URL('./compile-worker.ts',import.meta.url)","new URL('/compiler-test-worker.js',location.href)")+'\nObject.assign(window,{compileFrameSourceAsync});','compiler-host.ts',{loader:'ts',target:'es2022'});
-  await page.goto('/');await page.addScriptTag({content:hostBundle.code});
+  const hostBundle=await transformWithEsbuild(host.replace(/^import[^\n]+\n/gm,'').replace(/export /g,'').replace("new URL('./compile-worker.ts',import.meta.url)",`new URL(${JSON.stringify(worker.url())})`)+'\nObject.assign(window,{compileFrameSourceAsync});','compiler-host.ts',{loader:'ts',target:'es2022'});
+  await page.addScriptTag({content:hostBundle.code});
   const run=async(mode:string)=>page.evaluate(async mode=>{
     const api=window as unknown as {compileFrameSourceAsync:typeof import('../../packages/scripting/src/compile-async').compileFrameSourceAsync};
     const controller=new AbortController();
     if(mode==='cancel')setTimeout(()=>controller.abort(),50);
-    try{return await api.compileFrameSourceAsync(mode==='semantic'?'timeline.gotoAndStop(\"wrong\");':mode==='syntax'?'const n: = 1;':'const n: number = 3; state.n=n; throw new Error("not evaluated");',{signal:controller.signal,timeoutMs:mode==='timeout'?100:10000});}
+    try{return await api.compileFrameSourceAsync(mode==='semantic'?'timeline.gotoAndStop(false);':mode==='syntax'?'const n: = 1;':'const n: number = 3; state.n=n; throw new Error("not evaluated");',{signal:controller.signal,timeoutMs:mode==='timeout'?100:10000});}
     catch(error){return {error:String(error)};}
   },mode);
   const compiled=await run('success');expect(compiled).toMatchObject({diagnostics:[]});expect('body' in compiled&&compiled.body).toContain('const n = 3;');

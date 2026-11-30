@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import es5 from 'typescript/lib/lib.es5.d.ts?raw';
 import { createFrameLanguageService } from '../packages/scripting/src/language-service';
 import { compileFrameSource } from '../packages/scripting/src/compile';
+import { frameStandardLibrary } from '../packages/scripting/src/frame-standard-library';
 import { createSourceLanguageClient } from '../apps/editor/src/source-language-client';
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -38,6 +39,28 @@ it('completes the runtime helper', () => {
   const source = 'runtime.';
   const reply = service.request({ kind: 'complete', source, offset: source.length });
   expect(reply.kind === 'complete' && reply.items.map(item => item.label)).toEqual(['random']);
+  service.dispose();
+});
+it('uses the same modern JavaScript declarations for completions, hover and compilation', () => {
+  const service = createFrameLanguageService(frameStandardLibrary);
+  const complete = (source: string) => {
+    const reply = service.request({ kind: 'complete', source, offset: source.length });
+    return reply.kind === 'complete' ? reply.items.map(item => item.label) : [];
+  };
+  expect(complete('parseI')).toContain('parseInt');
+  expect(complete('Math.')).toEqual(expect.arrayContaining(['PI', 'round', 'hypot']));
+  expect(complete('const values = new Map<string, number>();\nvalues.')).toContain('size');
+  expect(complete('const items = Array.from(new Set([0]));\nitems.')).toContain('at');
+  expect(complete('const values: Recor')).toContain('Record');
+  const source = 'state.value = Object.entries({ item: 1 }).at(0)?.[1] ?? 0;';
+  const hover = service.request({ kind: 'hover', source, offset: source.indexOf('entries') + 1 });
+  expect(hover.kind === 'hover' && hover.text).toContain('ObjectConstructor.entries');
+  expect(service.request({ kind: 'diagnostics', source })).toEqual({ kind: 'diagnostics', diagnostics: [] });
+  expect(compileFrameSource(source, frameStandardLibrary).diagnostics).toEqual([]);
+  for (const name of ['alert', 'document', 'fetch', 'setTimeout', 'Promise']) {
+    expect(complete(name)).not.toContain(name);
+    expect(compileFrameSource(`${name};`, frameStandardLibrary).diagnostics.length).toBeGreaterThan(0);
+  }
   service.dispose();
 });
 it('completes the renamed stage capability', () => {

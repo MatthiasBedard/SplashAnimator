@@ -52,7 +52,9 @@ export function createSourceCodeEditor(
         nonBasicASCII: false,
       },
       links: false,
-      quickSuggestions: false,
+      quickSuggestions: { other: 'on', comments: 'off', strings: 'off' },
+      quickSuggestionsDelay: 200,
+      acceptSuggestionOnEnter: 'off',
       accessibilitySupport: 'auto',
       fixedOverflowWidgets: true,
     });
