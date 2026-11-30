@@ -503,6 +503,25 @@ it('preserves finite repeated sound clocks through pause, seeking and volume cha
   at(103).stop();expect(at(104).status()).toBe('stopped');
 });
 
+it('pauses and resumes all active voices atomically without restarting ended selections',()=>{
+  const asset:SoundItem={id:'tone',kind:'audio',link:'fx.Tone',name:'Tone',format:'pcm16-wav',sampleRate:8000,channels:1,frames:800};
+  const assets=new Map([['tone',asset]]),state:ScriptState={};
+  const at=(tick:number)=>createScriptSoundChannels(state,scriptSoundKey,assets,tick,20,readScriptSound,scriptSoundPosition,readScriptSounds,createScriptSound);
+  expect(at(0).pauseAll()).toBe(0);expect(at(0).resumeAll()).toBe(0);expect(state).toEqual({});
+  at(0).playLooped('fx.Tone',.5);at(0).channel('music').playRepeated('fx.Tone',3,.25);at(0).channel('ended').play('fx.Tone');at(0).setMasterVolume(.5);
+  expect(at(3).pauseAll()).toBe(2);const paused=structuredClone(state);
+  expect(at(100).positionSamples()).toBe(800);expect(at(100).channel('music').positionSamples()).toBe(800);expect(at(100).channel('ended').status()).toBe('ended');
+  expect(at(100).pauseAll()).toBe(0);expect(state).toEqual(paused);
+  expect(at(100).resumeAll()).toBe(2);expect(at(102).positionSamples()).toBe(1200);expect(at(102).channel('music').positionSamples()).toBe(1200);
+  expect(at(102).masterVolume()).toBe(.5);expect(at(102).channel('ended').status()).toBe('ended');
+  const playing=structuredClone(state);expect(at(102).resumeAll()).toBe(0);expect(state).toEqual(playing);
+  const voices=readScriptSounds(state[scriptSoundKey],assets);expect(voices.get('')?.[6]).toBe(true);expect(voices.get('')?.[3]).toBe(.5);expect(voices.get('music')?.[5]).toBe(3);expect(voices.get('music')?.[3]).toBe(.25);
+  at(102).channel('manual').play('fx.Tone');at(102).channel('manual').pause();expect(at(103).resumeAll()).toBe(1);
+  expect(at(103).channel('manual').status()).toBe('playing');expect(at(103).channel('ended').status()).toBe('ended');
+  state[scriptSoundKey]={voices:[['ok',['tone',1,0,1]],['bad',['missing',1,0,1]]]};const invalid=structuredClone(state);
+  expect(()=>at(3).pauseAll()).toThrow();expect(()=>at(3).resumeAll()).toThrow();expect(state).toEqual(invalid);
+});
+
 it('keeps continuous loops alive through cumulative seeks, pause and event allocation',()=>{
   const asset:SoundItem={id:'tone',kind:'audio',link:'fx.Tone',name:'Tone',format:'pcm16-wav',sampleRate:8000,channels:1,frames:800};
   const assets=new Map([['tone',asset]]),state:ScriptState={};

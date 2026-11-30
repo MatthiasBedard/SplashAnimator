@@ -59,6 +59,16 @@ export function createScriptSoundChannels(state:ScriptState,key:string,assets:Re
     const sample=create({},'voice',assets,tick,fps,read,position);
     return Object.freeze(Object.fromEntries(Object.keys(sample).map(method=>[method,(...args:unknown[])=>invoke(method as keyof typeof sample,args)]))) as ReturnType<typeof createScriptSound>;
   }
+  function changeAll(action:'pause'|'resume'){
+    const voices=readMany(state[key],assets,read),gain=masterVolume();let changed=0;
+    for(const [name,sound] of voices){
+      const detached:ScriptState={voice:sound},api=create(detached,'voice',assets,tick,fps,read,position);
+      if(api.status()!==(action==='pause'?'playing':'paused'))continue;
+      api[action]();voices.set(name,read(detached.voice,assets)!);changed++;
+    }
+    if(changed)publish(voices,gain);
+    return changed;
+  }
   return Object.freeze({...channel(''),channel(name:string){
     if(typeof name!=='string'||!/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(name))throw Error('Use a sound channel name with 1–32 letters, digits or underscores, starting with a letter.');
     return channel(name);
@@ -78,7 +88,7 @@ export function createScriptSoundChannels(state:ScriptState,key:string,assets:Re
     for(const [name,sound] of voices)if(sound[0]===asset.id){voices.delete(name);stopped++;}
     if(stopped)publish(voices,masterVolume());
     return stopped;
-  },stopAll(){publish(new Map(),masterVolume());},masterVolume,setMasterVolume(gain:number){
+  },pauseAll(){return changeAll('pause');},resumeAll(){return changeAll('resume');},stopAll(){publish(new Map(),masterVolume());},masterVolume,setMasterVolume(gain:number){
     if(typeof gain!=='number'||!Number.isFinite(gain)||gain<0||gain>1)throw Error('Script master volume must be from 0 to 1.');
     publish(readMany(state[key],assets,read),gain);
   }});
