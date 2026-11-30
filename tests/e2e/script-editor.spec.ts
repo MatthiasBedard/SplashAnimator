@@ -2585,7 +2585,7 @@ test('Switching frame targets autosaves each source to its own frame', async ({
   await d.getByRole('tab',{name:/Frame 1/}).click();
   await expectSource(sourceEditor(d), 'state.updated=true;');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project.frameScripts)).toEqual([
-    { frame: 0, source: 'state.updated=true;' },
+    { frame: 0, source: 'state.updated=true;', layerId: p.layers[0].id },
     { frame: 1, source: 'state.second=true;' },
   ]);
 });
@@ -2627,7 +2627,7 @@ test('direct frame source commands preserve composition until the original frame
   await controlCommand('Edit current frame source…');
   await expect(panel.getByRole('heading', { name: 'TypeScript for main frame 2', exact: true })).toBeVisible();
   await expectSource(sourceEditor(panel), '// second');
-  await expect.poll(saved).toEqual([{ frame: 0, source: '// first 日本語' }, project.frameScripts[1]]);
+  await expect.poll(saved).toEqual([{ frame: 0, source: '// first 日本語', layerId: project.layers[0].id }, project.frameScripts[1]]);
   await panel.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await page.getByLabel('Drawing stage', { exact: true }).press('Control+z');
   await expect.poll(saved).toEqual(project.frameScripts);
@@ -3233,7 +3233,7 @@ test('a requested Script Editor return waits for detached frame composition', as
   } finally { await cdp.detach().catch(() => {}); }
   await expect(main.getByRole('heading', { name: 'TypeScript for main frame 2', exact: true })).toBeVisible();
   await expectSource(sourceEditor(main), '// second');
-  await expect.poll(saved).toEqual([{ frame: 0, source: '// first 日本語' }, project.frameScripts[1]]);
+  await expect.poll(saved).toEqual([{ frame: 0, source: '// first 日本語', layerId: project.layers[0].id }, project.frameScripts[1]]);
   await main.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await page.getByLabel('Drawing stage', { exact: true }).press('Control+z');
   await expect.poll(saved).toEqual(project.frameScripts);

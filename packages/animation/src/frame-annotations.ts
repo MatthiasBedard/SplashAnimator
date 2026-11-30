@@ -1,4 +1,4 @@
-import { frameAnnotationKeyLayer } from '../../document/src/frame-annotation-owner';
+import { hasAnnotationKey } from '../../document/src/frame-annotation-owner';
 import type { Project } from '../../document/src';
 
 type Position = { frame: number; layerId?: string };
@@ -36,10 +36,11 @@ export function moveFrameAnnotations(
 ) {
   if (!source.frameLabels?.length && !source.frameScripts?.length) return;
   const routes = new Map(mappings.map(({ sourceId, targetId }) => [sourceId, targetId]));
+  const layers = new Map(source.layers.map(layer => [layer.id, layer]));
   mapFrameAnnotations(source, output, entry => {
-    if (entry.frame < start || entry.frame > end) return entry;
-    const layer = frameAnnotationKeyLayer(source.layers, entry);
-    const target = layer && routes.get(layer.id);
-    return target === undefined ? entry : { frame: entry.frame + at - start, layerId: target };
+    if (entry.layerId === undefined || entry.frame < start || entry.frame > end) return entry;
+    const target = routes.get(entry.layerId), layer = layers.get(entry.layerId);
+    if (target === undefined || !layer || !hasAnnotationKey(layer, entry.frame)) return entry;
+    return { frame: entry.frame + at - start, layerId: target };
   });
 }

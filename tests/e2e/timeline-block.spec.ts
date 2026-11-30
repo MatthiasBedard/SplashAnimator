@@ -181,8 +181,8 @@ async function setup(page: Page, mergeTrack?: number, frameLabels?: Project['fra
   return { p, timeline, point, drag, read, pixel };
 }
 
-test('legacy stage labels follow matching moved keys and retain their names across copies and duration edits', async ({ page }) => {
-  const labels = [{ frame: 2, name: 'Source' }, { frame: 7, name: 'Previous' }, { frame: 18, name: 'Tail' }];
+test('stage labels follow their recorded key and retain their names across copies and duration edits', async ({ page }) => {
+  const labels = [{ frame: 2, name: 'Source', layerId: 'track3' }, { frame: 4, name: 'Unassigned' }, { frame: 18, name: 'Tail' }];
   const f = await setup(page, undefined, labels);
   const selectBlock = () => f.drag(2, 0, 5, 1);
   await selectBlock();
@@ -360,7 +360,10 @@ test('scene frame comments survive layer edits, Undo and recovery', async ({ pag
 });
 
 test('stage frame label text crosses holds and stops at the next artwork keyframe', async ({ page }) => {
-  const f = await setup(page, undefined, [{ frame: 2, name: 'MMMMMMMMMMMMMMMMMMMM' }]);
+  const f = await setup(page, undefined, [
+    { frame: 2, name: 'MMMMMMMMMMMMMMMMMMMM', layerId: 'track3' },
+    { frame: 8, name: 'Unassigned' },
+  ]);
   const goldPixels = (left: number, top: number, width: number, height: number) => f.timeline.evaluate(
     (canvas: HTMLCanvasElement, { left, top, width, height }) => {
       const data = canvas.getContext('2d')!.getImageData(left, top, width, height).data;
@@ -377,6 +380,7 @@ test('stage frame label text crosses holds and stops at the next artwork keyfram
   expect(await goldPixels(36, 0, 36, 25)).toBe(0);
   expect(await goldPixels(37, 45, 1, 6)).toBe(6);
   expect(await goldPixels(55, 45, 1, 6)).toBe(0);
+  expect(await goldPixels(8 * 18, 25, 18, 27)).toBe(0);
 });
 
 test('stage frame labels display, reject duplicate names, recover, rename and undo removal', async ({ page }) => {

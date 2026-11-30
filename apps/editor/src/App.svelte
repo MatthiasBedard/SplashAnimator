@@ -1554,7 +1554,7 @@
   import { decodeClipboardArtwork, encodeClipboardArtwork } from './artwork-clipboard';
   import { encodeClipboardFrames, prepareClipboardFramePaste } from './frame-clipboard';
   import { prepareFrameLabel } from '../../../packages/document/src/frame-labels';
-  import { frameAnnotationEditLayer, hasAnnotationKey } from '../../../packages/document/src/frame-annotation-owner';
+  import { hasAnnotationKey } from '../../../packages/document/src/frame-annotation-owner';
   import { MAX_FRAME_COMMENT_LENGTH, prepareFrameComment } from '../../../packages/document/src/frame-comments';
   import BitmapTraceDialog from './BitmapTraceDialog.svelte';
   import { isFullBitmapPlacement, prepareBitmapTrace, type BitmapTrace } from './bitmap-trace';
@@ -3900,11 +3900,10 @@
       return;
     }
     const previous = project.frameScripts?.find(entry => entry.frame === at);
-    const owner = frameAnnotationEditLayer(project.layers, at, preferred, previous);
+    const owner = project.layers.find(layer => layer.id === (previous?.layerId ?? preferred));
     if (!owner) throw Error('Choose an existing layer for the frame script.');
     if (hasAnnotationKey(owner, at)) {
-      // A legacy script with an existing key already has an inferred owner.
-      setFrameScript(project, at, source, previous ? previous.layerId : owner.id);
+      setFrameScript(project, at, source, owner.id);
       return;
     }
     const candidate = prepareTimelineFrameInsertion(clone(project), owner.id, at, 'key', undefined, scopedSymbol?.session.id);
@@ -3957,10 +3956,9 @@
     };
     current();
     const source = owner.project;
+    const existingLabel = source.frameLabels?.find(entry => entry.frame === owner.at);
     const labelLayer = owner.kind === 'label' && text !== null
-      ? frameAnnotationEditLayer(source.layers, owner.at, owner.layer,
-          source.frameLabels?.find(entry => entry.frame === owner.at))
-      : undefined;
+      ? source.layers.find(layer => layer.id === (existingLabel?.layerId ?? owner.layer)) : undefined;
     if (owner.kind === 'label' && text !== null && !labelLayer)
       throw Error('Choose an existing layer for the frame label.');
     const annotation = owner.kind === 'label'
@@ -15684,7 +15682,7 @@
   // visible timeline window. Editing commands own document changes.
   function renderTimeline() {
     if(!timelineCanvas || bottomCollapsed || activeBottomTab !== 'workspace')return;
-    paintTimeline(timelineCanvas,{width:timelineWidth,height:timelineArtworkHeight,layers:visibleLayers,annotationLayers:project.layers,duration:project.duration,frame,frameLabels:project.frameLabels,frameComments:project.frameComments,frameScripts:project.frameScripts,frameStart,cellWidth,layerId,start:futureTimelineBlock?.start??rangeStart,end:futureTimelineBlock?.end??rangeEnd,selectedTracks:selectedBatchLayers,blockSelected:timelineBlockSelected,multiTrack:dragBatchFrames||timelineBlockSelected,hideGeneratedKeyMarkers:!!scopedSymbol,
+    paintTimeline(timelineCanvas,{width:timelineWidth,height:timelineArtworkHeight,layers:visibleLayers,duration:project.duration,frame,frameLabels:project.frameLabels,frameComments:project.frameComments,frameScripts:project.frameScripts,frameStart,cellWidth,layerId,start:futureTimelineBlock?.start??rangeStart,end:futureTimelineBlock?.end??rangeEnd,selectedTracks:selectedBatchLayers,blockSelected:timelineBlockSelected,multiTrack:dragBatchFrames||timelineBlockSelected,hideGeneratedKeyMarkers:!!scopedSymbol,
       timelineDrag:timelineDrag?{...timelineDrag,targets:timelineDrag.block?timelineBlockMappings(timelineDrag,expandedLayers).map(m=>m.targetId):undefined}:null,timelineContextCell:(contextMenu?timelineContextCell:null)??futureTimelineCell});
   }
 

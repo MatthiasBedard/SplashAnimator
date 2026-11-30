@@ -1,6 +1,6 @@
 import { createSubscriber } from 'svelte/reactivity';
 import { type FrameComment, type FrameLabel, type Layer } from '../../../packages/document/src';
-import { frameAnnotationKeyLayer } from '../../../packages/document/src/frame-annotation-owner';
+import { hasAnnotationKey } from '../../../packages/document/src/frame-annotation-owner';
 import { timelineHeldKey, timelineTweenCell, tweenCellKind } from './timeline-tween-cell';
 import { DEFAULT_FRAME_WIDTH } from './timeline-zoom';
 import { displayPixelRatio } from './display-pixel-ratio';
@@ -15,7 +15,6 @@ export type TimelinePaint = {
   width: number;
   height: number;
   layers: (Layer & { folderRowId?: string })[];
-  annotationLayers: readonly Layer[];
   duration: number;
   frame: number;
   frameLabels?: readonly FrameLabel[];
@@ -48,7 +47,6 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
     width,
     height,
     layers,
-    annotationLayers,
     duration,
     frame,
     frameLabels,
@@ -78,10 +76,8 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
   ctx.font = '10px system-ui';
   const count = Math.ceil(width / cellWidth);
   const commented = new Set(frameComments?.map(comment => comment.frame));
-  const annotationRow = (entry: { frame: number; layerId?: string }) => {
-    const owner = entry.layerId ?? frameAnnotationKeyLayer(annotationLayers, entry)?.id ?? annotationLayers.at(-1)?.id;
-    return layers.findIndex(layer => layer.id === owner);
-  };
+  const annotationRow = (entry: { frame: number; layerId?: string }) =>
+    layers.findIndex(layer => layer.id === entry.layerId && hasAnnotationKey(layer, entry.frame));
   const paintComment = (x: number, current = false) => {
     ctx.fillStyle = forcedColors && current ? 'HighlightText' : colors.timelineComment;
     ctx.fillRect(x + 2, 2, Math.min(10, cellWidth - 3), 3);

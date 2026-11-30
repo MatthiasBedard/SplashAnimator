@@ -1,7 +1,6 @@
 <script lang="ts">
   import { tick, onDestroy } from 'svelte';
   import type { FrameLabel, FrameScript, Layer } from '../../../packages/document/src';
-  import { frameAnnotationKeyLayer } from '../../../packages/document/src/frame-annotation-owner';
   let {
     layers,
     selectedTracks,
@@ -53,10 +52,8 @@
   const frames = $derived(
     Array.from({ length: Math.min(64, duration - first) }, (_, i) => first + i),
   );
-  const owner = (entry: { frame: number; layerId?: string }) =>
-    entry.layerId ?? frameAnnotationKeyLayer(layers, entry)?.id ?? layers.at(-1)?.id;
-  const scripted = $derived(new Map(frameScripts?.map(entry => [entry.frame, owner(entry)])));
-  const labels = $derived(new Map(frameLabels?.map(entry => [entry.frame, { name: entry.name, layer: owner(entry) }])));
+  const scripted = $derived(new Map(frameScripts?.map(entry => [entry.frame, entry.layerId])));
+  const labels = $derived(new Map(frameLabels?.map(entry => [entry.frame, entry])));
   const rows = $derived(
     [...layers].reverse().map((layer) => {
       let held = 0;
@@ -373,7 +370,7 @@
                 : ''}</th
             >
             {#each row.cells as cell (cell.frame)}
-              {@const hasScript = scripted.get(cell.frame) === row.layer.id}
+              {@const hasScript = cell.key && scripted.get(cell.frame) === row.layer.id}
               {@const label = labels.get(cell.frame)}
               <td
                 ><button
@@ -403,7 +400,7 @@
                   ondblclick={() => exposure(row.layer.id, cell.frame)}
                   oncontextmenu={(event) => contextScript?.(event, row.layer.id, cell.frame)}
                   onkeydown={(e) => keyboard(e, row.layer.id, cell.frame)}
-                  >{cell.key ? (cell.blank ? '○' : '●') : cell.blank ? '·' : '—'}{#if label?.layer === row.layer.id}<span class="label-badge" title={label.name}>{label.name}</span>{/if}{#if hasScript}<span class="script-badge" title="Frame script" aria-hidden="true">S</span>{/if}</button
+                  >{cell.key ? (cell.blank ? '○' : '●') : cell.blank ? '·' : '—'}{#if cell.key && label?.layerId === row.layer.id}<span class="label-badge" title={label.name}>{label.name}</span>{/if}{#if hasScript}<span class="script-badge" title="Frame script" aria-hidden="true">S</span>{/if}</button
                 ></td
               >
             {/each}
