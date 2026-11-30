@@ -4632,9 +4632,13 @@
     if (restored) {
       const next = restored.project;
       const sceneChanged = projectScenes(next).activeId !== projectScenes(project).activeId;
+      const restoredLayer = next.layers.find(layer => layer.id === layerId);
+      const keepSubselection = tool === 'subselect' && !sceneChanged && frame < next.duration &&
+        restoredLayer?.visible && !restoredLayer.locked;
+      const picked = new Set(keepSubselection ? selected : []);
       if (sceneChanged) switchSceneScriptTabs(projectScenes(project).activeId, projectScenes(next).activeId);
-      groupScope = [];
-      if (!next.layers.some(layer => layer.id === layerId)) {
+      if (!keepSubselection) groupScope = [];
+      if (!restoredLayer) {
         const row = project.layers.findIndex(layer => layer.id === layerId);
         layerId = next.layers[Math.max(0, Math.min(next.layers.length - 1, row - 1))].id;
         frameAnchorLayer = layerId;
@@ -4642,8 +4646,19 @@
       project = next;
       if (sceneChanged) resetOpenedScene();
       paintRegion = [];
-      selected = [];
       frame = Math.min(frame, project.duration - 1);
+      selected = picked.size
+        ? shapes.filter(shape => picked.has(shape.id) && directMember(shape) && subselectionOutline(shape))
+            .map(shape => shape.id)
+        : [];
+      if (!selected.length) groupScope = [];
+      if (tool === 'subselect') {
+        // Anchor indices may refer to different points after a topology edit.
+        nodeSelection = null;
+        nodeIndices = [];
+        nodeOwner = '';
+        acrossNodeSets = {};
+      }
       historyTick++;
       dirty = true;
       persistRecovery(restored.json);

@@ -165,11 +165,11 @@ for (const [kind, mode, basis] of [
     await f.canvas.focus();
     await page.keyboard.press('Control+z');
     await expect.poll(() => f.hasAnchor(target)).toBe(true);
+    await expect.poll(() => f.pixel(target)).toEqual([255, 255, 255, 255]);
     await page.keyboard.press('Control+Shift+z');
     await expect.poll(f.read).toEqual(moved);
-    // Reselect the admitted authored point after history navigation, then click off.
-    await f.canvas.focus();
-    await page.keyboard.press('Control+a');
+    await expect.poll(() => f.pixel(next)).toEqual([255, 255, 255, 255]);
+    // The path stays selected, so its anchor is immediately editable again.
     const at = await f.screen(next);
     await page.mouse.click(at.x, at.y);
     await expect(page.getByText('1 anchors selected', { exact: true })).toBeVisible();
