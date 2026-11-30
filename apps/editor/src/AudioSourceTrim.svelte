@@ -1,9 +1,11 @@
 <script lang="ts">
   import { audioWaveformPath } from './audio-waveform';
 
-  let { path, audio, clipNumber, first, end, minimum, load, change }: {
+  let { path, audio, fps, timeUnit = $bindable(), clipNumber, first, end, minimum, load, change }: {
     path: string;
     audio: { frames: number; sampleRate: number; channels: number };
+    fps: number;
+    timeUnit: 'seconds' | 'frames';
     clipNumber: number;
     first: number;
     end: number;
@@ -103,7 +105,10 @@
   }
 
   function viewTime(sample: number) {
-    return `${Number((sample / sampleRate).toFixed(6))} s`;
+    const seconds = sample / sampleRate;
+    return timeUnit === 'frames'
+      ? `${Number((seconds * fps).toFixed(6))} frames`
+      : `${Number(seconds.toFixed(6))} s`;
   }
 
   function bounds(edge: 'in' | 'out') {
@@ -168,6 +173,12 @@
         <button type="button" onclick={() => centerOn(first)}>Center on In</button>
         <button type="button" onclick={() => centerOn(end)}>Center on Out</button>
       {/if}
+      <label class="time-unit">Time units
+        <select bind:value={timeUnit}>
+          <option value="seconds">Seconds</option>
+          <option value="frames">Frames ({fps} fps)</option>
+        </select>
+      </label>
     </div>
     <div class="plot" bind:this={plot} data-source-trim-plot data-source-trim-range={`${viewStart}:${viewEnd}`}>
       <svg viewBox={`0 0 ${columns} 46`} preserveAspectRatio="none" aria-hidden="true">
@@ -187,7 +198,7 @@
             style:left={`${plotFraction(sample) * 100}%`}
             aria-label={`Clip ${clipNumber} waveform ${edge} point`}
             aria-valuemin={low} aria-valuemax={high} aria-valuenow={sample}
-            aria-valuetext={`Sample ${sample}, ${(sample / sampleRate).toFixed(4)} seconds`}
+            aria-valuetext={`Sample ${sample}, ${viewTime(sample)}`}
             onpointerdown={event => start(event, edge, sample)} onpointermove={move}
             onpointerup={stop} onpointercancel={stop} onlostpointercapture={stop}
             onkeydown={event => key(event, edge, sample)}>{edge === 'in' ? 'In' : 'Out'}</div>
@@ -196,6 +207,12 @@
       {/if}
     </div>
     <div class="time"><span>{viewTime(viewStart)}</span><span>{viewTime(viewEnd)}</span></div>
+    {#if valid}
+      <div class="trim-times" role="group" aria-label="Source trim positions">
+        <span>In {viewTime(first)}</span>
+        <span>Out {viewTime(end)}</span>
+      </div>
+    {/if}
     {#if zoom}
       <input class="scroll" type="range" min="0" max={frames - visibleSamples} value={viewStart}
         aria-label="Source waveform scroll" aria-valuetext={`${viewTime(viewStart)} to ${viewTime(viewEnd)}`}
@@ -207,8 +224,9 @@
 
 <style>
   section { max-width: 640px; margin: 8px 0; padding: 0 18px; }
-  p, .time { font-size: .85rem; }
-  .view-controls { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+  p, .time, .trim-times, .time-unit { font-size: .85rem; }
+  .view-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; }
+  .time-unit { display: flex; align-items: center; gap: 4px; }
   .scroll { width: 100%; margin: 3px 0 0; }
   .plot { position: relative; height: 104px; background: var(--surface-dark, #20242b); }
   svg { width: 100%; height: 100%; display: block; }
@@ -220,4 +238,5 @@
   .handle.out { top: auto; bottom: 2px; }
   .handle:focus-visible { outline: 2px solid #ffd45b; outline-offset: 2px; }
   .time { display: flex; justify-content: space-between; padding-top: 4px; }
+  .trim-times { display: flex; flex-wrap: wrap; gap: 8px 18px; padding-top: 4px; }
 </style>

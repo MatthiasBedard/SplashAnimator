@@ -88,6 +88,7 @@ test('full-clip fade presets preserve trims repeats and decoded export levels',a
 
 test('trims a source waveform with pointer and keyboard and exports the exact draft cut', async ({ page }) => {
  const { project } = audioFadeFixture(), folder = 'C:/SplashTests/GraphTrim.spl';
+ project.fps = 29.97;
  const sourceEnd = Array.from({ length: 11 }, (_, index) => (index - 5) * 2048);
  const bytes = pcm16WavFixture([Array(3989).fill(16384).concat(sourceEnd)]);
  const license = process.env.SPLASH_TEST_LICENSE;
@@ -113,17 +114,17 @@ test('trims a source waveform with pointer and keyboard and exports the exact dr
  const output = await readFile((await (await pending).path())!);
  const expectedSamples = [...sourceEnd, ...sourceEnd].map(value => value / 131072);
  const pcm = decodePcm16Wav(output);
- expect([...pcm.channels[0].slice(1000, 1022)]).toEqual(expectedSamples);
+ expect([...pcm.channels[0].slice(801, 823)]).toEqual(expectedSamples);
  const decoded = await page.evaluate(async ({ bytes, samples }) => {
   const context = new OfflineAudioContext(1, 1, 8000);
   const wav = await context.decodeAudioData(Uint8Array.from(bytes).buffer);
   const channel = wav.getChannelData(0);
   return { frames: wav.length, rate: wav.sampleRate,
-   lead: channel.slice(0, 1000).every(sample => sample === 0),
-   repeats: channel.slice(1000, 1022).every((sample, index) => Math.abs(sample - samples[index]) <= 1 / 32768),
-   tail: channel.slice(1022).every(sample => sample === 0) };
+   lead: channel.slice(0, 801).every(sample => sample === 0),
+   repeats: channel.slice(801, 823).every((sample, index) => Math.abs(sample - samples[index]) <= 1 / 32768),
+   tail: channel.slice(823).every(sample => sample === 0) };
  }, { bytes: [...output], samples: expectedSamples });
- expect(decoded).toEqual({ frames: 8000, rate: 8000, lead: true, repeats: true, tail: true });
+ expect(decoded).toEqual({ frames: 6406, rate: 8000, lead: true, repeats: true, tail: true });
  expect(await recovery(page)).toEqual(expected);
 });
 

@@ -52,6 +52,7 @@
  const assets=$derived(snapshot.assets.filter(a=>a.audio));
  let clipList=$state<HTMLDivElement>(),addButton=$state<HTMLButtonElement>();
  let waveformClip=$state<string>();
+ let waveformTimeUnit=$state<'seconds'|'frames'>('seconds');
  async function add(){
    if(!assets.length||clips.length>=10000)return;
    const id=crypto.randomUUID();
@@ -227,7 +228,8 @@
    </button>
    {#if waveformClip === clip.id}
      {#key asset.id}
-       <AudioSourceTrim path={asset.path} {audio} clipNumber={i+1} first={clip.offsetSamples} end={clip.endSamples??audio.frames}
+       <AudioSourceTrim path={asset.path} {audio} fps={snapshot.fps} bind:timeUnit={waveformTimeUnit}
+         clipNumber={i+1} first={clip.offsetSamples} end={clip.endSamples??audio.frames}
          minimum={Math.max(1,clip.fadeInSamples??0,clip.fadeOutSamples??0,
            (clip.volumeEnvelope?.at(-1)?.sample??-1)+1,(clip.balanceEnvelope?.at(-1)?.sample??-1)+1)}
          load={loadSaved} change={(edge,sample)=>{
