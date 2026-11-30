@@ -51,8 +51,39 @@ export async function verifyTimelineAudioState(page:Page){
  await page.getByLabel('Drawing stage',{exact:true}).focus();await page.keyboard.press('Control+z');
  await expect(lane.locator('[data-current-enabled-audio-spans]')).not.toHaveAttribute('d','');
  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
+ await verifyAudioFolderCollapse(page);
+ expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
  await verifyRootAudioSeeking(page);
  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
+}
+
+async function verifyAudioFolderCollapse(page:Page){
+ const snapshot=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('splash-recovery-v1')!).project);
+ const layers=page.getByRole('img',{name:'Timeline layer audio waveforms',exact:true});
+ await expect(layers).toHaveAttribute('data-layer-audio-state','ready');
+ const samples=await layers.locator('[data-layer-audio-samples]').getAttribute('d');
+ await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
+ const scene=page.locator('[data-waveform-samples]'),sceneSamples=await scene.getAttribute('d');
+ await page.getByLabel('Timeline frames',{exact:true}).click({position:{x:9,y:40}});
+ await page.getByText('Layer folders',{exact:true}).click();
+ await page.getByLabel('Folder name',{exact:true}).fill('Audio tracks');await page.getByRole('button',{name:'Create folder',exact:true}).click();
+ const folder=(await snapshot()).folders[0].id;
+ await page.getByLabel('Active layer folder',{exact:true}).selectOption(folder);
+ const assigned=await snapshot();
+ await expect(layers.locator('[data-layer-audio]')).toHaveAttribute('transform','translate(0,53)');
+ await page.getByRole('button',{name:'Collapse folder rows',exact:true}).click();
+ await expect(layers).toHaveAttribute('data-layer-audio-state','ready');await expect(layers.locator('[data-layer-audio]')).toHaveCount(0);
+ await expect(scene).toHaveAttribute('d',sceneSamples!);expect(await snapshot()).toEqual(assigned);
+ await page.getByRole('button',{name:'Expand folder rows',exact:true}).click();
+ await expect(layers).toHaveAttribute('data-layer-audio-state','ready');
+ await expect(layers.locator('[data-layer-audio]')).toHaveAttribute('transform','translate(0,53)');
+ await expect(layers.locator('[data-layer-audio-samples]')).toHaveAttribute('d',samples!);
+ await expect(scene).toHaveAttribute('d',sceneSamples!);expect(await snapshot()).toEqual(assigned);
+ await page.getByLabel('Drawing stage',{exact:true}).press('Control+z');await page.keyboard.press('Control+z');
+ await expect(layers).toHaveAttribute('data-layer-audio-state','ready');
+ await expect(layers.locator('[data-layer-audio]')).toHaveAttribute('transform','translate(0,25)');
+ await expect(layers.locator('[data-layer-audio-samples]')).toHaveAttribute('d',samples!);
+ await page.getByText('Layer folders',{exact:true}).click();
 }
 
 async function verifyRootAudioSeeking(page:Page){
