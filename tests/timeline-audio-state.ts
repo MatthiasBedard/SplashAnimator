@@ -1,4 +1,4 @@
-import {expect,type Page} from '@playwright/test';
+import {expect,test,type Page} from '@playwright/test';
 import {newProject} from '../packages/document/src';
 import {pcm16WavFixture} from './wav-fixture';
 
@@ -26,6 +26,17 @@ export async function verifyTimelineAudioState(page:Page){
  await expect(lane.locator('[data-current-enabled-audio-spans]')).not.toHaveAttribute('d','');
  await expect(lane.locator('[data-current-silent-audio-spans]')).not.toHaveAttribute('d','');
  const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
+ const clipping=lane.getByRole('button',{name:'Edit clipped timeline audio',exact:true});
+ await expect(clipping).toHaveCount(0);
+ await edit();await page.getByLabel('Clip 1 volume (%)',{exact:true}).fill('300');await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();await page.keyboard.press('Escape');
+ await expect(clipping).toBeVisible();await expect(clipping).toHaveAttribute('title',/Visible frames .*48000 Hz.*peak 1.500/);
+ await lane.screenshot({path:test.info().outputPath('timeline-clipping.png')});
+ await clipping.click();await expect(page.getByLabel('Clip 1 volume (%)',{exact:true})).toHaveValue('300');
+ await page.getByLabel('Scene master volume (%)',{exact:true}).fill('0');await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();await page.keyboard.press('Escape');
+ await expect(lane).toHaveAttribute('data-waveform-state','ready');await expect(clipping).toHaveCount(0);
+ await page.getByLabel('Drawing stage',{exact:true}).press('Control+z');await expect(clipping).toBeVisible();
+ await page.keyboard.press('Control+z');await expect(lane).toHaveAttribute('data-waveform-state','ready');await expect(clipping).toHaveCount(0);
+ expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
  await edit();await page.getByLabel('Scene master volume (%)',{exact:true}).fill('0');await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();await page.keyboard.press('Escape');
  await expect(description).toHaveAttribute('title',/scene volume 0/);
  await expect(lane.locator('[data-current-enabled-audio-spans]')).toHaveAttribute('d','');
