@@ -2190,6 +2190,7 @@ test('Windows project folders save, reopen and recover edited nested artwork', a
 });
 
 for(const profile of [
+  {name:'Matroska full timeline',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:0,end:6,full:true},
   {name:'Matroska',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:2,end:5,full:false},
   {name:'QuickTime MOV full timeline',format:'quickTime',extension:'mov',title:'Save QuickTime MOV video',label:'lossless QuickTime MOV',codec:'qtrle',start:0,end:6,full:true},
   {name:'QuickTime MOV selected range',format:'quickTime',extension:'mov',title:'Save QuickTime MOV video',label:'lossless QuickTime MOV',codec:'qtrle',start:2,end:5,full:false},
@@ -2207,21 +2208,18 @@ for(const profile of [
   let app:Awaited<ReturnType<typeof launchNative>>|undefined;
   try{
     const height=profile.format==='hevc'?16:12,fps=profile.format==='mpeg'?30:29.97,lossy=profile.format==='hevc'||profile.format==='mpeg';
-    const project=newProject(fixtureName);Object.assign(project,{width:16,height,fps,duration:6,schemaVersion:67});
+    const project=newProject(fixtureName);Object.assign(project,{width:16,height,fps,duration:6,schemaVersion:71,audioMasterGain:.5});
     const art:Vector={id:'picture',kind:'rectangle',x:0,y:0,width:16,height,rotation:0,fill:'#ff0000',stroke:'#ff0000',strokeWidth:0,points:[]};
     project.layers[0].keys=[{frame:0,shapes:[art]},{frame:3,shapes:[{...art,fill:'#0000ff',stroke:'#0000ff'}]}];
     const source=[443,733].map(frequency=>Array.from({length:4000},(_,i)=>Math.round(12000*Math.sin(i*2*Math.PI*frequency/48000))));
     const wav=pcm16WavFixture(source,48000),audioPath='assets/audio/native-tone.wav';
     project.assets=[{id:'tone',path:audioPath,audio:{name:'Tone',format:'pcm16-wav',sampleRate:48000,channels:2,frames:4000}}];
     project.audioClips=[
-      {id:'cue',assetId:'tone',layerId:project.layers[0].id,startFrame:1,offsetSamples:400,endSamples:2000,gain:.5,repeatCount:3,balance:-.5,fadeInSamples:100,fadeOutSamples:200,volumeEnvelope:[{sample:0,gain:.25},{sample:800,gain:1}]},
-      {id:'overlap',assetId:'tone',startFrame:3,offsetSamples:100,endSamples:1700,gain:.25,repeatCount:2,balance:.5},
+      {id:'cue',assetId:'tone',layerId:project.layers[0].id,startFrame:1,offsetSamples:400,endSamples:2000,gain:.5,repeatCount:3,loopToEnd:true,solo:true,balance:-.5,balanceEnvelope:[{sample:0,balance:-1},{sample:800,balance:1}],fadeInSamples:100,fadeOutSamples:200,volumeEnvelope:[{sample:0,gain:.25},{sample:800,gain:1}]},
+      {id:'overlap',assetId:'tone',startFrame:3,offsetSamples:100,endSamples:1700,gain:.25,repeatCount:2,balance:.5,solo:true},
       {id:'muted',assetId:'tone',startFrame:0,offsetSamples:0,gain:16,muted:true},
+      {id:'excluded',assetId:'tone',startFrame:0,offsetSamples:0,gain:16},
     ];
-    if(lossy){
-      project.schemaVersion=68;project.audioClips[0].solo=true;project.audioClips[1].solo=true;
-      project.audioClips.push({id:'excluded',assetId:'tone',startFrame:0,offsetSamples:0,gain:16});
-    }
     const folder=path.join(root,fixtureName+'.spl');await mkdir(folder);
     const store=new NodeDirectoryStore(folder);await store.writeNewAudio(audioPath,wav);await saveProject(store,project,null);
     app=await launchNative(playwright.chromium,root,'audio-export');const {page,owner}=app;
@@ -2270,12 +2268,17 @@ for(const profile of [
       for(const clip of project.audioClips){
         if(clip.muted||(project.audioClips.some(c=>c.solo)&&!clip.solo))continue;
         const elapsed=first+i-Math.round(clip.startFrame*48000/fps),span=clip.endSamples!-clip.offsetSamples;
-        if(elapsed<0||elapsed>=span*(clip.repeatCount??1))continue;
+        if(elapsed<0||(!clip.loopToEnd&&elapsed>=span*(clip.repeatCount??1)))continue;
         const age=elapsed%span,fadeIn=clip.fadeInSamples?Math.min(1,age/(clip.fadeInSamples-1)):1,fadeOut=clip.fadeOutSamples?Math.min(1,(span-1-age)/(clip.fadeOutSamples-1)):1;
-        const level=channel===0?1-Math.max(0,clip.balance??0):1+Math.min(0,clip.balance??0);
-        sum+=source[channel][clip.offsetSamples+age]/32768*clip.gain*level*fadeIn*fadeOut*(clip.volumeEnvelope?Math.min(1,.25+.75*age/800):1);
+        // Fixture-specific independent formula: the cue sweeps left to right
+        // over its first 800 trimmed samples, then holds right until it loops.
+        const balance=clip.balanceEnvelope?Math.min(1,-1+age/400):(clip.balance??0);
+        const level=channel===0?1-Math.max(0,balance):1+Math.min(0,balance);
+        sum+=source[channel][clip.offsetSamples+age]/32768*(clip.gain*project.audioMasterGain!)*level*fadeIn*fadeOut*(clip.volumeEnvelope?Math.min(1,.25+.75*age/800):1);
       }
-      const expected=Math.min(32767,Math.max(-32768,Math.round(Math.fround(Math.max(-1,Math.min(1,sum)))*32768)));
+      const quantized=Math.min(32767,Math.max(-32768,Math.round(Math.fround(Math.max(-1,Math.min(1,sum)))*32768)));
+      // Signed integer PCM has one zero; JavaScript rounding can return -0.
+      const expected=quantized===0?0:quantized;
       expect(pcm.readInt16LE((i*2+channel)*2)).toBe(expected);peak=Math.max(peak,Math.abs(expected));
     }
     expect(peak).toBeGreaterThan(1000);
