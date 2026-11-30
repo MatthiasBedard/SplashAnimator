@@ -29,3 +29,14 @@ function pcmAiffFixture(channels:readonly number[][],offset:number,bits:8|16|24|
  }
  return bytes;
 }
+
+export function float32AifcFixture(channels: readonly number[][], offset = 0) {
+  const bytes = pcmAifcFixture(channels, 32, offset);
+  bytes.set(new TextEncoder().encode('fl32'), 38);
+  bytes.set(new TextEncoder().encode('32-bit float  '), 43);
+  const view = new DataView(bytes.buffer);
+  for (let frame = 0; frame < channels[0].length; frame++)
+    for (let channel = 0; channel < channels.length; channel++)
+      view.setFloat32(74 + offset + (frame * channels.length + channel) * 4, channels[channel][frame]);
+  return bytes;
+}

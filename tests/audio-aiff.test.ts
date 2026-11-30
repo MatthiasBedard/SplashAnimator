@@ -3,7 +3,7 @@ import {decodePcmAiff} from '../packages/audio/src/aiff';
 import {encodePcm16Wav} from '../packages/audio/src/wav-encode';
 import {decodePcm16Wav} from '../packages/audio/src/wav';
 import {audioImportFormat} from '../packages/audio/src/import-formats';
-import {pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture} from './aiff-fixture';
+import {float32AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture} from './aiff-fixture';
 it('decodes AIFF-C sowt PCM with little-endian samples and unchanged big-endian headers',()=>{
  for(const bits of [16] as const)for(const count of [1,2]){
   const values=[-(2**(bits-1)),-1,0,1,Math.min(0x123456,2**(bits-1)-1)],samples=Array.from({length:count},()=>values);
@@ -100,4 +100,28 @@ it('imports signed PCM32 AIFF and AIFF-C NONE without double rounding',()=>{
   for(let n=0;n<bytes.length;n++)expect(()=>decodePcmAiff(bytes.slice(0,n))).toThrow();
  }
  expect(()=>decodePcmAiff(pcmAifcFixture([[0]],32,0,true))).toThrow(/16-bit/);
+});
+
+it('imports normalized big-endian float32 AIFF-C and rejects non-finite and over-range samples', () => {
+  const left = [-1, 1, -1 / 65536, 1 / 65536, .125, 0];
+  const right = [0, .5, -.25, .25, -.5, -1];
+  for (const channels of [[left], [left, right]]) {
+    const bytes = float32AifcFixture(channels, 3), before = bytes.slice();
+    const decoded = decodePcmAiff(bytes);
+    expect(decoded.channels.map(channel => [...channel])).toEqual(channels);
+    const normalized = decodePcm16Wav(encodePcm16Wav(decoded.channels, decoded.sampleRate));
+    expect([...normalized.channels[0]].map(value => value * 32768)).toEqual([-32768, 32767, 0, 1, 4096, 0]);
+    expect(bytes).toEqual(before);
+    expect(() => decodePcmAiff(bytes, { maxPcmBytes: channels.length * 24 - 1 })).toThrow(/budget/);
+    for (let n = 0; n < bytes.length; n++) expect(() => decodePcmAiff(bytes.slice(0, n))).toThrow();
+  }
+  for (const value of [NaN, Infinity, -Infinity]) {
+    expect(() => decodePcmAiff(float32AifcFixture([[value]]))).toThrow(/finite/);
+  }
+  for (const value of [1.5, -1.5]) {
+    expect(() => decodePcmAiff(float32AifcFixture([[value]]))).toThrow(/Lower the source level/);
+  }
+  const wrongDepth = float32AifcFixture([[0]]);
+  new DataView(wrongDepth.buffer).setUint16(26, 16);
+  expect(() => decodePcmAiff(wrongDepth)).toThrow(/32-bit/);
 });
