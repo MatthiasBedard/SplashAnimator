@@ -350,6 +350,21 @@ for(const target of ['windows','android','ios'] as const)test(`${target} app kit
       }return {frames:buffer.length,channels:buffer.numberOfChannels,error,peak,paused:media.paused};
     },{source,clips:project.audioClips});
     expect(result).toMatchObject({frames:57600,channels:2,paused:true});expect(result.error).toBeLessThan(.00004);expect(result.peak).toBeGreaterThan(.1);
+    // A host pause can interrupt the native play promise before playback starts.
+    // Use the real browser rejection, then verify the user can retry.
+    await player.evaluate(()=>{
+      const audio=document.querySelector('audio')!,start=audio.play;
+      audio.play=function(){
+        audio.play=start;
+        audio.load();
+        const pending=start.call(audio);audio.pause();
+        return pending.catch(error=>{audio.dataset.interrupted=error.name;throw error;});
+      };
+    });
+    await play.click();
+    await expect(player.locator('audio')).toHaveAttribute('data-interrupted','AbortError');
+    await expect(play).toBeEnabled();
+    await expect(player.locator('canvas')).toHaveAttribute('data-audio','paused');
     await play.click();await expect(player.locator('canvas')).toHaveAttribute('data-frame',/^[2-8]$/);await player.getByRole('button',{name:'Pause animation',exact:true}).click();await expect(player.locator('canvas')).toHaveAttribute('data-audio','paused');
     const timing=await player.evaluate(()=>({frame:Number(document.querySelector('canvas')!.dataset.frame),time:document.querySelector('audio')!.currentTime}));expect(Math.abs(timing.frame-Math.floor(timing.time*10))).toBeLessThanOrEqual(1);expect(errors).toEqual([]);
     if(target!=='windows'){
@@ -362,5 +377,8 @@ for(const target of ['windows','android','ios'] as const)test(`${target} app kit
       await play.tap();await player.evaluate(()=>{Object.defineProperty(document,'hidden',{get:()=>true,configurable:true});document.dispatchEvent(new Event('visibilitychange'));});await expect(player.locator('canvas')).toHaveAttribute('data-audio','paused');
       await player.evaluate(()=>{Object.defineProperty(document,'hidden',{get:()=>false,configurable:true});document.dispatchEvent(new Event('visibilitychange'));});expect(await player.locator('audio').evaluate((audio:HTMLAudioElement)=>audio.paused)).toBe(true);
     }
+    await player.evaluate(()=>{document.querySelector('audio')!.src='data:audio/wav;base64,AAAA';});
+    await expect(player.getByRole('button',{name:'Audio unavailable',exact:true})).toBeDisabled();
+    await expect(player.locator('canvas')).toHaveAttribute('data-audio','error');
   }finally{await playback.close();}
 });

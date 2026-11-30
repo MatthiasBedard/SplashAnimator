@@ -55,7 +55,11 @@ soundtrack.addEventListener('pause',()=>{if(!failed){transport.textContent='Play
 transport.onclick=async()=>{
   if(!soundtrack.paused){soundtrack.pause();return;}
   transport.disabled=true;
-  try{await soundtrack.play();}catch{fail();}
+  try{await soundtrack.play();}catch(error){
+    if(!failed&&error?.name==='AbortError'&&soundtrack.paused&&!soundtrack.error){
+      transport.textContent='Play animation';c.dataset.audio='paused';
+    }else fail();
+  }
   if(!failed)transport.disabled=false;
 };
 Promise.all([ready,document.fonts.ready,audioReady]).then(()=>{
