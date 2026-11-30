@@ -19815,7 +19815,6 @@
             <label>Parent folder<select aria-label="Library folder parent" value={currentLibraryFolder.parentId ?? ''} onchange={(e) => editLibraryFolder(currentLibraryFolder!.name, e.currentTarget.value)}><option value="">Library root</option>{#each libraryFolders.filter((f) => f.id !== libraryFolder) as folder}<option value={folder.id}>{folder.path}</option>{/each}</select></label>
             <button onclick={() => { const folder = currentLibraryFolder!; edit('Remove library folder', () => {removeLibraryFolder(project, folder.id); validateProject(project);}, true); }}>Remove library folder</button><p class="hint">Removing a folder moves its items and subfolders to its parent. Artwork is kept.</p>
           </details>{/if}
-          <p class="library-drop-hint">Drop images or a WAV, AIFF/AIFF-C, MP3, FLAC, or Ogg Opus/Vorbis file here to import</p>
         <div class="library-preview" aria-label="Library preview">
           {#if libraryPicked().length===1}
             {@const picked=libraryPicked()[0]}
@@ -20018,7 +20017,10 @@
           {/if}
         {:else}<p>No items in this view. Import a bitmap, create a symbol or choose another folder.</p>{/each}
         </div>
-        <div class="library-selection-footer"><span>{librarySelection.selected.length} selected</span><button disabled={!librarySelection.selected.length||libraryImportBlocked(false)||libraryPicked().some(libraryUsed)} onclick={()=>deleteLibrary()}>Delete selected library items</button></div>
+        <div class="library-selection-footer">
+          <span>{librarySelection.selected.length} selected</span>
+          <button aria-label="Delete selected library items" disabled={!librarySelection.selected.length||libraryImportBlocked(false)||libraryPicked().some(libraryUsed)} onclick={()=>deleteLibrary()}>Delete</button>
+        </div>
         </div>
       </DockPanel>
       </div>
