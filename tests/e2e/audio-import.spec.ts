@@ -1,3 +1,4 @@
+import {prepareHalfRateAudio} from '../audio-preview-rate';
 import {test,expect,type Page} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {newProject,type Project} from '../../packages/document/src';
@@ -5,6 +6,27 @@ import {decodePcm16Wav} from '../../packages/audio/src/wav';
 import {pcm16WavFixture,pcm24WavFixture,extensibleWavFixture} from '../wav-fixture';
 import {pcm16AiffFixture,pcm24AiffFixture} from '../aiff-fixture';
 import {timelinePanFixture,verifyTimelinePanPlayback} from '../timeline-pan-playback';
+test('audio preview exports 22050 Hz WAV with retained pitch and duration',async({page})=>{
+ const license=process.env.SPLASH_TEST_LICENSE;test.skip(!license,'Run with the isolated licensing fixture.');
+ const project=newProject();project.duration=24;project.fps=24;
+ await page.addInitScript(({project,license})=>{
+  if(window!==window.top)return;localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null}));
+  Reflect.set(window,'__TAURI_INTERNALS__',{metadata:{currentWindow:{label:'main'}},invoke:async(command:string)=>command==='read_license'?license:null});
+ },{project,license});
+ await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
+ const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1')),dialog=await prepareHalfRateAudio(page);
+ const pending=page.waitForEvent('download');await dialog.getByRole('button',{name:'Download prepared WAV',exact:true}).click();
+ const bytes=await readFile((await (await pending).path())!),pcm=decodePcm16Wav(bytes);
+ expect(pcm.sampleRate).toBe(22050);expect(pcm.frames).toBe(22050);expect(bytes.length).toBe(44144);
+ const decoded=await page.evaluate(async bytes=>{
+  const context=new OfflineAudioContext(1,1,22050),buffer=await context.decodeAudioData(Uint8Array.from(bytes).buffer),data=buffer.getChannelData(0);
+  let error=0;for(let i=32;i<data.length-32;i++)error=Math.max(error,Math.abs(data[i]-.5*Math.sin(2*Math.PI*441*i/22050)));
+  return {frames:buffer.length,rate:buffer.sampleRate,error};
+ },[...bytes]);expect(decoded).toMatchObject({frames:22050,rate:22050});expect(decoded.error).toBeLessThan(.002);
+ await dialog.getByLabel('Audio output sample rate').selectOption('source');await expect(dialog.getByRole('button',{name:'Download prepared WAV',exact:true})).toBeDisabled();
+ expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
+});
+
 test('temporary audio preview converts mono and stereo downloads without importing assets',async({page})=>{
  const license=process.env.SPLASH_TEST_LICENSE;test.skip(!license,'Run with the isolated licensing fixture.');
  const project=newProject();project.duration=24;project.fps=24;
