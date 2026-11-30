@@ -27,6 +27,28 @@ const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
 const license = process.env.SPLASH_NATIVE_PROJECT_TEST_LICENSE_FILE;
 const fixtureName = 'Native project acceptance';
 
+test('Windows reports the browser-only script preview boundary without modifying saved audio',async({playwright})=>{
+ test.skip(process.platform!=='win32'||!binary,'Requires the packaged Windows editor.');
+ const root=await mkdtemp(path.join(tmpdir(),'splash-native-script-audio-'));
+ let app:Awaited<ReturnType<typeof launchNative>>|undefined;
+ try{
+  const project=newProject(fixtureName);Object.assign(project,{width:20,height:10,duration:2,fps:10,schemaVersion:71});
+  const bytes=pcm16WavFixture([Array.from({length:4000},(_,i)=>[0,16384,-16384,8192][i%4])]);
+  project.assets=[{id:'tone',path:'assets/audio/tone.wav',audio:{name:'Tone',format:'pcm16-wav',sampleRate:8000,channels:1,frames:4000}}];
+  project.libraryLinks=[{id:'tone',kind:'audio',name:'fx.Tone'}];
+  project.frameScripts=[{frame:0,source:'stage!.sound!.playLooped("fx.Tone");timeline.stop();'}];
+  const folder=path.join(root,project.name+'.spl');await mkdir(folder);const store=new NodeDirectoryStore(folder);
+  await store.writeNewAudio(project.assets[0].path,bytes);await saveProject(store,project,null);
+  app=await launchNative(playwright.chromium,root,'script-audio');const {page}=app;
+  await page.getByRole('button',{name:'Open editor',exact:true}).click();await openNativeProject(app,folder);
+  const recovery=()=>page.evaluate(()=>localStorage.getItem('splash-recovery-v1')),before=await recovery();
+  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
+  await expect(page.getByRole('alert')).toContainText('Script preview is available only in the browser.');
+  await expect(page.getByRole('dialog',{name:'Preview saved scripts',exact:true})).toHaveCount(0);
+  expect(await recovery()).toBe(before);expect((await loadProject(store)).project).toEqual(project);expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
+ }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
+});
+
 test('Windows temporary audio preview converts channels without importing assets',async({playwright})=>{
  test.skip(process.platform!=='win32'||!binary,'Requires the packaged Windows editor.');
  const root=await mkdtemp(path.join(tmpdir(),'splash-native-preview-channels-'));
