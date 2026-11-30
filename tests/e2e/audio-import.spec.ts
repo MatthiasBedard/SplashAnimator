@@ -14,6 +14,112 @@ import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16
 import {auFixture} from '../au-fixture';
 import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture} from '../aiff-fixture';
 import {timelinePanFixture,verifyTimelinePanPlayback} from '../timeline-pan-playback';
+import { openExportSettings } from './export-settings';
+
+test('downloads an audio-only Opus soundtrack for the full timeline and a selected range', async ({ page }, testInfo) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing fixture.');
+  const project = newProject();
+  Object.assign(project, { schemaVersion: 71, duration: 8, fps: 20 });
+  const source = [440, 670].map(frequency => Array.from({ length: 6000 }, (_, i) =>
+    Math.round(14000 * Math.sin(2 * Math.PI * frequency * i / 48000)),
+  ));
+  const wav = pcm16WavFixture(source, 48000), path = 'assets/audio/tone.wav';
+  const mono = pcm16WavFixture([source[0]], 48000), monoPath = 'assets/audio/mono.wav';
+  project.assets = [{ id: 'tone', path, audio: { name: 'Tone', format: 'pcm16-wav',
+    frames: source[0].length, channels: 2, sampleRate: 48000 } },
+    { id: 'mono', path: monoPath, audio: { name: 'Mono', format: 'pcm16-wav',
+      frames: source[0].length, channels: 1, sampleRate: 48000 } }];
+  const cue = { id: 'repeat', assetId: 'tone', startFrame: 1, offsetSamples: 400, endSamples: 5200, gain: .4 };
+  project.audioClips = [{ ...cue, repeatCount: 2 }, { ...cue, id: 'overlap', assetId: 'mono', startFrame: 2, gain: .2 }];
+  const folder = 'C:/SplashTests/OpusAudio.spl';
+  const files: Record<string, number[]> = { [path]: [...wav], [monoPath]: [...mono] };
+  await page.addInitScript(({ project, files, license, folder }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'read_license') return license;
+        if (command === 'project_audio_read') return Uint8Array.from(files[(args as { owner: {path:string} }).owner.path]).buffer;
+        if (command === 'project_operation') return (args as {request:{op:string}}).request.op === 'select' ? folder : false;
+        return null;
+      },
+    });
+  }, { project, files, license, folder });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const original = await recovery(page);
+  const settings = await openExportSettings(page);
+  await settings.getByLabel('Export format').selectOption('opus', { timeout: 4000 });
+  await settings.getByRole('button', { name: 'Prepare Opus audio…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+  await expect(dialog.getByLabel('Audio output sample rate')).toHaveValue('48000');
+  await dialog.getByLabel('Use project folder WAV files').check();
+  const prepare = async () => {
+    await dialog.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+    await expect(dialog.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+  };
+  const download = dialog.getByRole('button', { name: 'Download prepared Opus', exact: true });
+  for (const selected of [false, true]) {
+    if (selected) {
+      await dialog.getByLabel('Audio range first frame').fill('3');
+      await dialog.getByLabel('Audio range last frame').fill('6');
+    }
+    await prepare();
+    if (selected) {
+      let files = 0;
+      const count = () => { files++; };
+      page.on('download', count);
+      await page.evaluate(() => {
+        const original = AudioEncoder.isConfigSupported;
+        Reflect.set(window, 'restoreOpusEncoder', () => { AudioEncoder.isConfigSupported = original; });
+        AudioEncoder.isConfigSupported = config => config.codec === 'opus'
+          ? Promise.resolve({ supported: false, config })
+          : original.call(AudioEncoder, config);
+      });
+      await download.click();
+      await expect(dialog.getByRole('alert')).toContainText('Opus configuration is unsupported');
+      expect(files).toBe(0);
+      page.off('download', count);
+      await page.evaluate(() => Reflect.get(window, 'restoreOpusEncoder')());
+    }
+    const ready = page.waitForEvent('download');
+    await download.click();
+    const received = await ready;
+    expect(received.suggestedFilename()).toBe('splash-audio.opus');
+    const file = testInfo.outputPath(selected ? 'selected.opus' : 'full.opus');
+    await received.saveAs(file);
+    const bytes = (await readFile(file)).toString('base64');
+    const decoded = await page.evaluate(async ({ bytes, source, selected }) => {
+      const raw = Uint8Array.from(atob(bytes), value => value.charCodeAt(0));
+      const audio = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(raw.buffer);
+      const begin = selected ? 4800 : 0;
+      let silence = 0, tail = 0;
+      const errors = source.map((plane, channel) => {
+        const pcm = audio.getChannelData(channel);
+        let error = 0, energy = 0;
+        for (let index = 0; index < pcm.length; index++) {
+          const at = begin + index;
+          if (at < 1600) silence = Math.max(silence, Math.abs(pcm[index]));
+          if (at > 12700) tail = Math.max(tail, Math.abs(pcm[index]));
+          if (index < 400 || [2400,4800,7200,9600,12000].some(boundary => Math.abs(boundary - at) < 320)) continue;
+          let expected = 0;
+          if (at >= 2400 && at < 12000) expected += plane[400 + (at - 2400) % 4800] / 32768 * .4;
+          if (at >= 4800 && at < 9600) expected += source[0][400 + at - 4800] / 32768 * .2;
+          error += (pcm[index] - expected) ** 2;
+          energy += expected ** 2;
+        }
+        return Math.sqrt(error / energy);
+      });
+      return { frames: audio.length, channels: audio.numberOfChannels, rate: audio.sampleRate, errors, silence, tail };
+    }, { bytes, source, selected });
+    expect(decoded).toMatchObject({ frames: selected ? 9600 : 19200, channels: 2, rate: 48000 });
+    for (const error of decoded.errors) expect(error).toBeLessThan(.16);
+    expect(decoded.silence).toBeLessThan(.008);
+    expect(decoded.tail).toBeLessThan(.008);
+  }
+  expect(await recovery(page)).toEqual(original);
+});
 
 for (const loopToEnd of [false, true]) {
  test(`cuts ${loopToEnd ? 'scene-end loops' : 'finite repeats'} at a frame-aligned repeat restart`, async ({ page }) => {

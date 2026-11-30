@@ -36,6 +36,86 @@ const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
 const license = process.env.SPLASH_NATIVE_PROJECT_TEST_LICENSE_FILE;
 const fixtureName = 'Native project acceptance';
 
+test('Windows exports audio-only Opus from the project mix', async ({ playwright }, testInfo) => {
+  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-opus-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const { project } = audioFadeFixture();
+    const bytes = pcm16WavFixture([Array.from({ length: 4000 }, (_, i) =>
+      Math.round(16384 * Math.sin(2 * Math.PI * 440 * i / 8000)),
+    )]);
+    project.name = fixtureName;
+    const folder = path.join(root, project.name + '.spl');
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    await store.writeNewAudio(project.assets[0].path, bytes);
+    await saveProject(store, project, null);
+    app = await launchNative(playwright.chromium, root, 'audio-opus');
+    const { page } = app;
+    await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('button', { name: 'Register…', exact: true }).click();
+    const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+    const licenseCode = registration.getByLabel('Signed license code');
+    if (await licenseCode.isVisible()) {
+      await licenseCode.fill(await readFile(license!, 'utf8'));
+      await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+      await expect(registration.getByRole('status')).toContainText('License registered.');
+    }
+    await page.keyboard.press('Escape');
+    await openNativeProject(app, folder);
+    const before = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+    await page.evaluate(() => {
+      const create = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = (source) => {
+        if (source instanceof Blob && source.type === 'audio/ogg')
+          Reflect.set(window, 'nativeOpusBlob', source);
+        return create(source);
+      };
+      const click = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () {
+        if (this.download === 'splash-audio.opus') Reflect.set(window, 'nativeOpusFilename', this.download);
+        else click.call(this);
+      };
+    });
+    await page.getByRole('button', { name: 'File', exact: true }).click();
+    await page.getByRole('button', { name: 'Export…', exact: true }).click();
+    const settings = page.getByRole('dialog', { name: 'Export', exact: true });
+    await settings.getByLabel('Export format').selectOption('opus');
+    await settings.getByRole('button', { name: 'Prepare Opus audio…', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+    await dialog.getByLabel('Use project folder WAV files').check();
+    await dialog.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+    await expect(dialog.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+    await dialog.getByRole('button', { name: 'Download prepared Opus', exact: true }).click();
+    await expect(dialog.getByRole('status')).toContainText('Opus download started.');
+    const artifact = await page.evaluate(async () => {
+      const blob: Blob = Reflect.get(window, 'nativeOpusBlob');
+      const bytes = await blob.arrayBuffer();
+      const decoded = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(bytes.slice(0));
+      const pcm = decoded.getChannelData(0);
+      let error = 0, energy = 0;
+      for (let i = 10000; i < 11000; i++) {
+        const reference = .125 * Math.sin(2 * Math.PI * 440 * (i - 6000) / 48000);
+        error += (pcm[i] - reference) ** 2;
+        energy += reference ** 2;
+      }
+      return { frames: decoded.length, rate: decoded.sampleRate, channels: decoded.numberOfChannels, filename: Reflect.get(window, 'nativeOpusFilename'),
+        error: Math.sqrt(error / energy), bytes: [...new Uint8Array(bytes)] };
+    });
+    expect(artifact).toMatchObject({ frames: 48000, rate: 48000, channels: 1, filename: 'splash-audio.opus' });
+    await writeFile(testInfo.outputPath('native-project.opus'), Uint8Array.from(artifact.bytes));
+    expect(artifact.error).toBeLessThan(.16);
+    expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(before);
+    expect((await loadProject(store)).project).toEqual(project);
+    expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
 for (const operation of ['split', 'repeat split', 'trim', 'remove', 'waveform trim'] as const) test(operation === 'remove'
  ? 'Windows remove audio preserves source bytes and layers after save and reopen'
  : operation === 'waveform trim' ? 'Windows waveform trim preserves exact samples and source bytes after save and reopen'

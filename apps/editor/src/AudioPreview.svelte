@@ -1,14 +1,14 @@
 <script lang="ts">
-  import {onDestroy,tick} from 'svelte';
+  import {onDestroy,tick,untrack} from 'svelte';
   import { license } from './license.svelte';
   import {createAudioPlayback,applyPlaybackPrecision} from '../../../packages/audio/src/playback';
   import type {Project} from '../../../packages/document/src';
   import type {mixTimelinePcm} from '../../../packages/audio/src/pcm';
   import {audioExportSampleRates,audioSampleRange} from '../../../packages/audio/src/pcm';
-  let {fps,duration,sourceName,presentationProject,savedProject,loadSaved,followFrame,releaseFrame,draft=false,reduceClipping}:{fps:number;duration:number;sourceName?:string;presentationProject?:Project;savedProject?:Project;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>;followFrame?:(frame:number)=>void;releaseFrame?:()=>void;draft?:boolean;reduceClipping?:(peak:number)=>void}=$props();
+  let {fps,duration,exportOpus=false,sourceName,presentationProject,savedProject,loadSaved,followFrame,releaseFrame,draft=false,reduceClipping}:{fps:number;duration:number;exportOpus?:boolean;sourceName?:string;presentationProject?:Project;savedProject?:Project;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>;followFrame?:(frame:number)=>void;releaseFrame?:()=>void;draft?:boolean;reduceClipping?:(peak:number)=>void}=$props();
   let rangeFirst=$state(1),rangeLast=$state(1),preparedFirst=$state(1),preparedLast=$state(1),rangeInitialized=false;
   $effect(()=>{if(!rangeInitialized){rangeLast=duration;preparedLast=duration;useFolder=(!!sourceName||draft)&&!!loadSaved;rangeInitialized=true;}});
-  let targetRate=$state('source'),conversionNote=$state('');
+  let targetRate=$state(untrack(()=>exportOpus?'48000':'source')),conversionNote=$state('');
   let wavBitDepth=$state<8|16|24>(16);
   let listenAtExportPrecision=$state(false);
   let fadeInMs=$state(0),fadeOutMs=$state(0);
@@ -91,7 +91,8 @@
     if(animation!==undefined)cancelAnimationFrame(animation);animation=undefined;playback?.dispose();playback=undefined;hasPlayback=false;seekFrame=preparedFirst;currentFrame=preparedFirst;
     const old=context;context=undefined;if(old)void old.close().catch(e=>{if(alive)error=String(e);});
   }
-  let exporting=$state(false);let exportJob:AbortController|undefined;
+  const opusEncodingAvailable=typeof globalThis.AudioEncoder?.isConfigSupported==='function'&&typeof globalThis.AudioData==='function';
+  let exporting=$state(false),exportLabel=$state<'WAV'|'Opus'>('WAV');let exportJob:AbortController|undefined;
   function invalidate(){if(!committing){exportJob?.abort(new Error('Audio export cancelled.'));exportJob=undefined;exporting=false;}job?.abort(new Error('Audio preparation cancelled.'));job=undefined;busy=false;stop();result=null;conversionNote='';error='';}
   function select(event:Event){invalidate();file=(event.currentTarget as HTMLInputElement).files?.[0]??null;status=file?'Ready to prepare.':'Choose a PCM16 WAV file.';}
   function selectAsset(path:string,event:Event){invalidate();const selected=(event.currentTarget as HTMLInputElement).files?.[0];const next={...files};if(selected)next[path]=selected;else delete next[path];files=next;status='Select the referenced files, then prepare saved clips.';}
@@ -116,7 +117,9 @@
     controller.signal.addEventListener('abort',abort,{once:true});
     const active=()=>{controller.signal.throwIfAborted();if(!alive||job!==controller)throw new Error('Stale audio preparation.');};
     const work=async()=>{
-      if(savedProject){const snapshot=$state.snapshot(savedProject);const {prepareProjectAudio}=await import('../../../packages/audio/src/project-preview');active();const prepared=await prepareProjectAudio(snapshot,async(path,signal)=>{if(folderLoader){const blob=await folderLoader(path,signal);active();return blob;}const asset=selectedFiles[path];if(!asset)throw new Error(`Select WAV for ${path}`);return asset;},{signal:controller.signal,timeoutMs:Math.max(1,deadline-Date.now()),startFrame:from,endFrame:to,channelCount,sampleRate:rate});active();
+      if(savedProject){const snapshot=$state.snapshot(savedProject);const {authoredProjectAudioChannels,prepareProjectAudio}=await import('../../../packages/audio/src/project-preview');active();
+        const channels=channelCount??(exportOpus?authoredProjectAudioChannels(snapshot):undefined);
+        const prepared=await prepareProjectAudio(snapshot,async(path,signal)=>{if(folderLoader){const blob=await folderLoader(path,signal);active();return blob;}const asset=selectedFiles[path];if(!asset)throw new Error(`Select WAV for ${path}`);return asset;},{signal:controller.signal,timeoutMs:Math.max(1,deadline-Date.now()),startFrame:from,endFrame:to,channelCount:channels,sampleRate:rate});active();
         if(prepared.resampling.assets)conversion=`Resampled ${prepared.resampling.assets} saved assets to ${prepared.sampleRate} Hz. Filter peak ${prepared.resampling.peak.toFixed(3)}; ${prepared.resampling.clippedSamples} clipped samples before mixing.`;return prepared;}
 
       const [{decodePcm16WavAsync},{mixTimelinePcmAsync},buffer]=await Promise.all([import('../../../packages/audio/src/wav-async'),import('../../../packages/audio/src/pcm-async'),selected!.arrayBuffer()]);active();
@@ -137,10 +140,12 @@
   }
   const savePicker=(window as unknown as {showSaveFilePicker?:(options:{suggestedName:string;types:{description:string;accept:Record<string,string[]>}[]})=>Promise<{createWritable:()=>Promise<WritableStream<Uint8Array>>}>}).showSaveFilePicker;
   let committing=$state(false);
-  async function download(save=false){
+  async function download(save=false,format:'wav'|'opus'='wav'){
     const prepared=result;if(!license.canSaveNow()||!prepared||busy||exporting||(save&&!savePicker))return;
+    if(format==='opus'&&(!opusEncodingAvailable||prepared.sampleRate!==48000||save))return;
     const bitDepth=wavBitDepth;
-    const controller=new AbortController();exportJob=controller;exporting=true;error='';status='Encoding WAV...';
+    const label=format==='opus'?'Opus':'WAV';
+    const controller=new AbortController();exportJob=controller;exporting=true;exportLabel=label;error='';status=`Encoding ${label}...`;
     let destination:ReturnType<typeof import('../../../packages/export-video/src/media-destination').createMediaWritableDestination>|undefined;
     let deadline=0,timer:ReturnType<typeof setTimeout>|undefined;
     let rejectWait:(reason:unknown)=>void=()=>{};const stopped=new Promise<never>((_,reject)=>{rejectWait=reject;});void stopped.catch(()=>{});const abort=()=>rejectWait(controller.signal.reason);controller.signal.addEventListener('abort',abort,{once:true});
@@ -160,10 +165,19 @@
         if(alive&&exportJob===controller)status=`WAV file saved. PCM${bitDepth} quantization; no dithering.`;
         return;
       }
-      const work=async()=>{const {encodePcmWavAsync}=await import('../../../packages/audio/src/wav-encode-async');active();return encodePcmWavAsync(prepared.channels,prepared.sampleRate,{signal:controller.signal,timeoutMs:Math.max(1,deadline-Date.now()),bitDepth});};
+      const work=async()=>{
+        if(format==='opus'){
+          const {encodeOggOpus}=await import('../../../packages/export-video/src/ogg-opus');
+          active();
+          return encodeOggOpus(prepared.channels,{signal:controller.signal,timeoutMs:Math.max(1,deadline-Date.now()),maxBytes:64*1024*1024});
+        }
+        const {encodePcmWavAsync}=await import('../../../packages/audio/src/wav-encode-async');
+        active();
+        return encodePcmWavAsync(prepared.channels,prepared.sampleRate,{signal:controller.signal,timeoutMs:Math.max(1,deadline-Date.now()),bitDepth});
+      };
       const bytes=await Promise.race([work(),stopped]);active();if(Date.now()>=deadline)throw new Error('Audio export timed out.');
-      const url=URL.createObjectURL(new Blob([new Uint8Array(bytes)],{type:'audio/wav'}));
-      try{const link=document.createElement('a');link.href=url;link.download='splash-audio.wav';link.click();status=`WAV download started. PCM${bitDepth} quantization; no dithering.`;}
+      const url=URL.createObjectURL(new Blob([new Uint8Array(bytes)],{type:format==='opus'?'audio/ogg':'audio/wav'}));
+      try{const link=document.createElement('a');link.href=url;link.download=`splash-audio.${format}`;link.click();status=format==='opus'?'Opus download started. 48 kHz at a target of 128 kbps.':`WAV download started. PCM${bitDepth} quantization; no dithering.`;}
       finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
     }catch(e){if(alive&&exportJob===controller){error=String(e);status=save?'Audio export did not save.':'Audio export did not download.';}}
     finally{clearTimeout(timer);controller.signal.removeEventListener('abort',abort);try{await destination?.abort(new Error('Audio export did not commit.'));}catch(cleanup){if(alive&&exportJob===controller)error=`Audio destination cleanup failed: ${String(cleanup)}`;}if(exportJob===controller){exportJob=undefined;exporting=false;committing=false;}}
@@ -198,7 +212,7 @@
 {#if draft}<h2>Preview unapplied audio</h2>{/if}
 {#if draft}<p>Listen to your draft placement, volume, source in points and fades before applying them. Prepare audio, then press Play. Returning to edits stops playback and keeps your draft; the document changes only when you apply it.</p>{/if}
 <fieldset disabled={committing} class="preview-controls">
-<label>Audio output channels <select bind:value={outputChannels} onchange={()=>{invalidate();status='Prepare the changed output channels.';}}><option value="source">Source channels (stereo for balance)</option><option value="mono">Mono (average stereo)</option><option value="stereo">Stereo (duplicate mono)</option></select></label>
+<label>Audio output channels <select bind:value={outputChannels} onchange={()=>{invalidate();status='Prepare the changed output channels.';}}><option value="source">{exportOpus?'Authored channels and balance':'Source channels (stereo for balance)'}</option><option value="mono">Mono (average stereo)</option><option value="stereo">Stereo (duplicate mono)</option></select></label>
 {#if savedProject}
 {#if sourceName}<p>Preview this library asset at its original volume, without placing it on the timeline. Prepare audio, then press Play. Closing stops playback. The range ends at the next whole frame after the source ends.</p>
 {:else}<p>Preview {savedProject.audioClips?.length} {draft?'draft':'saved'} clips over {duration} frames at {fps} fps. Select the WAV for each reference. Timing, sample offsets and gains come from the {draft?'draft':'project'}; metadata must match. Preparation is silent and playback is independent of the stage. File selections are temporary.</p>{/if}
@@ -234,11 +248,16 @@
   <button bind:this={cancelButton} disabled={!busy} onclick={cancel}>Cancel audio preparation</button>
   <button disabled={!license.savingAllowed||!result||busy||exporting} onclick={()=>download()}>Download prepared WAV</button>
   <button disabled={!license.savingAllowed||!result||busy||exporting||!savePicker} onclick={()=>download(true)}>Save prepared WAV to file...</button>
-  {#if exporting&&!committing}<button onclick={()=>exportJob?.abort(new Error('Audio export cancelled.'))}>Cancel WAV export</button>{/if}
+  {#if opusEncodingAvailable||exportOpus}
+    <button disabled={!license.savingAllowed||!opusEncodingAvailable||result?.sampleRate!==48000||busy||exporting} onclick={()=>download(false,'opus')}>Download prepared Opus</button>
+  {/if}
+  {#if exporting&&!committing}<button onclick={()=>exportJob?.abort(new Error('Audio export cancelled.'))}>Cancel {exportLabel} export</button>{/if}
   <button bind:this={playButton} disabled={!result||busy||playing} onclick={play}>Play audio</button>
   <button bind:this={pauseButton} disabled={!playing} onclick={pause}>Pause audio</button>
   <button bind:this={stopButton} disabled={!hasPlayback&&!presentationActive&&!auditioning} onclick={()=>{stop();status='Audio stopped.';}}>Stop audio</button>
 </div>
+{#if exportOpus&&!opusEncodingAvailable}<p>Opus export requires a browser with WebCodecs audio encoding.</p>
+{:else if opusEncodingAvailable&&result&&result.sampleRate!==48000}<p>Prepare at 48000 Hz to download Opus.</p>{/if}
 <label>Preview volume <input type="range" min="0" max="100" step="1" value={previewVolume} aria-valuetext={`${previewVolume} percent`} oninput={event=>{previewVolume=event.currentTarget.valueAsNumber;updatePreviewVolume();}}/> {previewVolume}%</label>
 <label><input type="checkbox" checked={previewMuted} onchange={event=>{previewMuted=event.currentTarget.checked;updatePreviewVolume();}}/>Mute preview</label>
 <label><input type="checkbox" checked={previewLoop} onchange={event=>{previewLoop=event.currentTarget.checked;stop();status='Loop setting changed. Press Play to listen from the start of the prepared range.';}}/>Loop prepared range</label>
