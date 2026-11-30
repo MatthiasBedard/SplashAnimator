@@ -49,12 +49,15 @@ interface SplashStage {
   /** Available only when sound is enabled for the explicit preview. */
   readonly sound?: {
     /** Control a named voice independently. Up to eight selected voices, including the default voice. */
-    channel(name: string): Omit<NonNullable<SplashStage["sound"]>, "channel" | "stopAll" | "setMasterVolume" | "masterVolume">;
+    channel(name: string): Omit<NonNullable<SplashStage["sound"]>, "channel" | "stopAll" | "stopLink" | "setMasterVolume" | "masterVolume">;
     /** Scale all voices by 0..1 without changing their individual gains or clocks. Persists after stopAll. */
     setMasterVolume(gain: number): void;
     masterVolume(): number;
     /** Stop and release every default and named voice. */
     stopAll(): void;
+    /** Stop/release this linked asset on every channel, including paused/ended voices.
+     * Returns the number released; unrelated voices and master volume are retained. */
+    stopLink(link: string): number;
     /** Logical tick-clock status. Ended includes seeking to the playback endpoint, even while paused.
      * Read each tick to detect completion; this is not an audio-device callback. Muting still plays. */
     status(): "stopped" | "playing" | "paused" | "ended";

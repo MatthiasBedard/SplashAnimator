@@ -62,6 +62,13 @@ export function createScriptSoundChannels(state:ScriptState,key:string,assets:Re
   return Object.freeze({...channel(''),channel(name:string){
     if(typeof name!=='string'||!/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(name))throw Error('Use a sound channel name with 1–32 letters, digits or underscores, starting with a letter.');
     return channel(name);
+  },stopLink(link:string):number {
+    const asset=[...assets.values()].find(item=>item.link===link);
+    if(typeof link!=='string'||!asset)throw Error('This sound link is unavailable in the script preview.');
+    const voices=readMany(state[key],assets,read);let stopped=0;
+    for(const [name,sound] of voices)if(sound[0]===asset.id){voices.delete(name);stopped++;}
+    if(stopped)publish(voices,masterVolume());
+    return stopped;
   },stopAll(){publish(new Map(),masterVolume());},masterVolume,setMasterVolume(gain:number){
     if(typeof gain!=='number'||!Number.isFinite(gain)||gain<0||gain>1)throw Error('Script master volume must be from 0 to 1.');
     publish(readMany(state[key],assets,read),gain);

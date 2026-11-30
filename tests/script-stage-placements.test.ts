@@ -422,6 +422,20 @@ it('starts sounds without retriggering active or paused same-asset voices and va
  for(let i=0;i<6;i++)at(115).channel('voice'+i).start('fx.Tone');const full=structuredClone(state);
  expect(()=>at(115).channel('extra').start('fx.Tone')).toThrow(/8 channels/);expect(state).toEqual(full);
 });
+it('stops one linked asset across channels while preserving other sounds and master volume',()=>{
+ const asset:SoundItem={id:'tone',kind:'audio',link:'fx.Tone',name:'Tone',format:'pcm16-wav',sampleRate:8000,channels:1,frames:800};
+ const assets=new Map([['tone',asset],['other',{...asset,id:'other',link:'fx.Other'}]]),state:ScriptState={};
+ const at=(tick:number)=>createScriptSoundChannels(state,scriptSoundKey,assets,tick,20,readScriptSound,scriptSoundPosition,readScriptSounds,createScriptSound);
+ expect(at(0).stopLink('fx.Tone')).toBe(0);expect(state).toEqual({});
+ at(0).play('fx.Tone');at(0).channel('paused').playRepeated('fx.Tone',3,.5);at(1).channel('paused').pause();at(1).channel('music').playRepeated('fx.Other',10,.25);at(1).setMasterVolume(.5);
+ const before=structuredClone(state),other=readScriptSounds(state[scriptSoundKey],assets).get('music');
+ expect(()=>at(5).stopLink('missing')).toThrow(/unavailable/);expect(state).toEqual(before);
+ expect(at(5).stopLink('fx.Tone')).toBe(2);expect(at(5).status()).toBe('stopped');expect(at(5).channel('paused').status()).toBe('stopped');
+ expect(readScriptSounds(state[scriptSoundKey],assets).get('music')).toEqual(other);expect(at(5).masterVolume()).toBe(.5);
+ const retained=structuredClone(state);expect(at(5).stopLink('fx.Tone')).toBe(0);expect(state).toEqual(retained);
+ expect(at(5).stopLink('fx.Other')).toBe(1);expect(at(5).masterVolume()).toBe(.5);expect(readScriptSounds(state[scriptSoundKey],assets).size).toBe(0);
+ at(6).setMasterVolume(1);at(6).play('fx.Tone');expect(at(6).stopLink('fx.Tone')).toBe(1);expect(state).toEqual({});
+});
 
 it('isolates named sound controls and bounds channel snapshots atomically',()=>{
   const asset:SoundItem={id:'tone',kind:'audio',link:'fx.Tone',name:'Tone',format:'pcm16-wav',sampleRate:8000,channels:1,frames:8000};
