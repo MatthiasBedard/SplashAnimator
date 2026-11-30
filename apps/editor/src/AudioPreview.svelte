@@ -1,7 +1,7 @@
 <script lang="ts">
   import {onDestroy,tick} from 'svelte';
   import { license } from './license.svelte';
-  import {createAudioPlayback} from '../../../packages/audio/src/playback';
+  import {createAudioPlayback,applyPlaybackPrecision} from '../../../packages/audio/src/playback';
   import type {Project} from '../../../packages/document/src';
   import type {mixTimelinePcm} from '../../../packages/audio/src/pcm';
   import {audioSampleRange} from '../../../packages/audio/src/pcm';
@@ -10,6 +10,7 @@
   $effect(()=>{if(!rangeInitialized){rangeLast=duration;preparedLast=duration;useFolder=(!!sourceName||draft)&&!!loadSaved;rangeInitialized=true;}});
   let targetRate=$state('source'),conversionNote=$state('');
   let wavBitDepth=$state<8|16|24>(16);
+  let listenAtExportPrecision=$state(false);
   let fadeInMs=$state(0),fadeOutMs=$state(0);
   let outputChannels=$state<'source'|'mono'|'stereo'>('source');
   let useFolder=$state(false),followRoot=$state(false);
@@ -32,6 +33,7 @@
       const audio=new AudioContext({sampleRate:prepared.sampleRate});ownedContext=audio;auditionContext=audio;auditioning=true;
       const buffer=audio.createBuffer(prepared.channels.length,part.end-part.start,prepared.sampleRate);
       prepared.channels.forEach((channel,index)=>buffer.copyToChannel(channel.slice(part.start-whole.start,part.end-whole.start),index));
+      if(listenAtExportPrecision)applyPlaybackPrecision(buffer,wavBitDepth);
       const source=audio.createBufferSource(),gain=audio.createGain();auditionSource=source;auditionGain=gain;
       source.buffer=buffer;gain.gain.value=previewMuted?0:previewVolume/100;source.connect(gain);gain.connect(audio.destination);
       source.onended=()=>{if(auditionSource===source){stopAudition();status='Frame audition ended.';}};
@@ -184,7 +186,7 @@
     const prepared=result;if(!prepared||busy||playing)return;error='';const token=++version;
     stopAudition();
     try{
-      if(!playback){const audio=new AudioContext({sampleRate:prepared.sampleRate});context=audio;playback=createAudioPlayback(audio,prepared.channels,{startFrame:preparedFirst-1,endFrame:preparedLast,fps,sampleRate:prepared.sampleRate,loop:previewLoop});playback.seek(currentFrame-1);hasPlayback=true;}
+      if(!playback){const audio=new AudioContext({sampleRate:prepared.sampleRate});context=audio;playback=createAudioPlayback(audio,prepared.channels,{startFrame:preparedFirst-1,endFrame:preparedLast,fps,sampleRate:prepared.sampleRate,loop:previewLoop,...(listenAtExportPrecision?{bitDepth:wavBitDepth}:{})});playback.seek(currentFrame-1);hasPlayback=true;}
       playback.setVolume(previewMuted?0:previewVolume/100);
       const activePlayback=playback;playing=true;status='Starting audio...';followAction(playButton,pauseButton);const position=await activePlayback.play();
       if(!alive||version!==token||playback!==activePlayback||!position)return;
@@ -223,8 +225,10 @@
 <label><input type="checkbox" bind:checked={showPresentation} onchange={()=>{clearPresentation();if(showPresentation)void renderPresentation();}}/>Show animation with audio</label>
 {#if showPresentation}<p>Detached animation follows the audio frame, including nested movies. Buttons stay Up and scripts do not run. Rendering may lag playback.</p><canvas bind:this={presentationCanvas} aria-label="Audio animation preview" width="1" height="1"></canvas><p aria-label="Audio animation frame">{presentationFrame===null?'No animation frame displayed.':`Animation frame ${presentationFrame}`}</p>{/if}
 {/if}
-<label>WAV export precision <select aria-label="WAV export precision" bind:value={wavBitDepth} disabled={exporting}><option value={8}>8-bit PCM (smaller, lower quality)</option><option value={16}>16-bit PCM</option><option value={24}>24-bit PCM</option></select></label>
-<p>8-bit WAV uses half the sample storage of 16-bit but introduces more quantization noise. 24-bit WAV retains more precision from mixing and effects and uses 50% more sample storage than 16-bit. It cannot restore detail lost during import. All options round without dither; this choice affects WAV download and file save only.</p>
+<label>WAV export precision <select aria-label="WAV export precision" bind:value={wavBitDepth} disabled={exporting} onchange={()=>{if(listenAtExportPrecision){stop();status='Export precision changed. Press Play to audition it.';}}}><option value={8}>8-bit PCM (smaller, lower quality)</option><option value={16}>16-bit PCM</option><option value={24}>24-bit PCM</option></select></label>
+<p>8-bit WAV uses half the sample storage of 16-bit but introduces more quantization noise. 24-bit WAV retains more precision from mixing and effects and uses 50% more sample storage than 16-bit. It cannot restore detail lost during import. All options round without dither; this choice affects WAV download and file save. Enable precision audition below to hear the quantization before export.</p>
+<label><input type="checkbox" bind:checked={listenAtExportPrecision} onchange={()=>{stop();status='Listening precision changed. Press Play to listen.';}}/>Listen at WAV export precision</label>
+<p>When enabled, playback and frame audition use the selected PCM precision. Preview volume and mute still apply. Turning this option on or off, or changing precision while enabled, stops listening. Prepared audio, original files and exported bytes are unchanged by this listening option.</p>
 <div class="actions">
   <button bind:this={prepareButton} disabled={!ready||busy} onclick={prepare}>Prepare audio</button>
   <button bind:this={cancelButton} disabled={!busy} onclick={cancel}>Cancel audio preparation</button>

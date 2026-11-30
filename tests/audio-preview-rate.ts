@@ -115,6 +115,24 @@ export async function verifyPcm8Export(page:Page,full?:number[]){
   return {bytes:[...bytes],bits:v.getUint16(34,true),size:bytes.length,data:v.getUint32(40,true),frames:decoded.length,rate:decoded.sampleRate,pad:bytes.at(-1),error};
  },full);
  if(full){expect(saved).toMatchObject({bits:8,size:964,data:919,frames:919,rate:22050,pad:0,error:0});expect(saved.bytes.slice(44,963)).toEqual(full.slice(44+6431,44+7350));}
- else {expect(saved).toMatchObject({bits:8,size:22094,data:22050,frames:22050,rate:22050});expect(saved.error).toBeLessThanOrEqual(1/128);}
+ else {expect(saved).toMatchObject({bits:8,size:22094,data:22050,frames:22050,rate:22050});expect(saved.error).toBeLessThanOrEqual(1/128);await verifyExportPrecisionListening(page,saved.bytes);}
  return saved.bytes;
+}
+
+async function verifyExportPrecisionListening(page:Page,bytes:number[]){
+ const dialog=page.getByRole('dialog',{name:'Preview audio',exact:true}),quality=dialog.getByLabel('Listen at WAV export precision',{exact:true}),precision=dialog.getByLabel('WAV export precision',{exact:true});
+ await expect(quality).not.toBeChecked();await quality.check();await dialog.getByRole('button',{name:'Play audio',exact:true}).click();await expect(dialog.getByRole('status')).toHaveText('Playing audio.');
+ const compare=async(start:number)=>page.evaluate(({bytes,start})=>{const buffer=(Reflect.get(window,'rateSources') as AudioBufferSourceNode[]).at(-1)!.buffer!;let error=0;buffer.getChannelData(0).forEach((sample,i)=>error=Math.max(error,Math.abs(sample-(bytes[44+start+i]-128)/128)));return {error,frames:buffer.length};},{bytes,start});
+ expect(await compare(0)).toEqual({error:0,frames:22050});
+ await precision.selectOption('24');await expect(dialog.getByRole('button',{name:'Play audio',exact:true})).toBeEnabled();
+ await expect.poll(()=>page.evaluate(()=>(Reflect.get(window,'rateContexts') as AudioContext[]).every(context=>context.state==='closed'))).toBe(true);
+ await precision.selectOption('8');await dialog.getByLabel('Audio seek frame',{exact:true}).fill('8');await dialog.getByRole('button',{name:'Seek audio and pause',exact:true}).click();
+ await dialog.getByRole('button',{name:'Audition current frame',exact:true}).click();await expect(dialog.getByRole('status')).toHaveText('Frame audition ended.');expect(await compare(6431)).toEqual({error:0,frames:919});
+ const starts=await page.evaluate(()=>Reflect.get(window,'rateStarts'));await page.evaluate(()=>Reflect.set(window,'holdRateResume',true));await dialog.getByRole('button',{name:'Play audio',exact:true}).click();await expect(dialog.getByRole('status')).toHaveText('Starting audio...');
+ await quality.uncheck();await page.evaluate(()=>{Reflect.set(window,'holdRateResume',false);Reflect.get(window,'releaseRateResume')();});
+ expect(await page.evaluate(()=>Reflect.get(window,'rateStarts'))).toBe(starts);
+ await dialog.getByRole('button',{name:'Play audio',exact:true}).click();await expect(dialog.getByRole('status')).toHaveText('Playing audio.');
+ expect(await page.evaluate(()=>{const sources=Reflect.get(window,'rateSources') as AudioBufferSourceNode[];return sources.at(-1)!.buffer!.getChannelData(0).every((value,i)=>value===sources[0].buffer!.getChannelData(0)[i]);})).toBe(true);
+ await dialog.getByRole('button',{name:'Stop audio',exact:true}).click();await expect.poll(()=>page.evaluate(()=>(Reflect.get(window,'rateContexts') as AudioContext[]).every(context=>context.state==='closed'))).toBe(true);
+ await dialog.getByRole('button',{name:'Save prepared WAV to file...',exact:true}).click();await expect(dialog.getByRole('status')).toHaveText('WAV file saved. PCM8 quantization; no dithering.');expect(await page.evaluate(()=>Reflect.get(window,'precisionSaved'))).toEqual(bytes);
 }

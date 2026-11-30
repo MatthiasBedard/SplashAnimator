@@ -1,13 +1,24 @@
 import {audioSampleRange} from './pcm';
 import {audioFrameAtSample,createAudioTransport,type AudioTransportConfig} from './transport';
 
-function playbackBuffer(context:AudioContext,channels:readonly Float32Array[],frames:number,sampleRate:number){
+/** Quantize an owned platform buffer for listening; never apply to the prepared source mix. */
+export function applyPlaybackPrecision(buffer:AudioBuffer,bitDepth:8|16|24){
+ if(bitDepth!==8&&bitDepth!==16&&bitDepth!==24)throw Error('Invalid playback PCM precision.');
+ const scale=2**(bitDepth-1);
+ for(let channel=0;channel<buffer.numberOfChannels;channel++){
+  const samples=buffer.getChannelData(channel);
+  for(let i=0;i<samples.length;i++)samples[i]=Math.min(scale-1,Math.max(-scale,Math.round(samples[i]*scale)))/scale||0;
+ }
+}
+function playbackBuffer(context:AudioContext,channels:readonly Float32Array[],frames:number,sampleRate:number,bitDepth?:8|16|24){
+ if(bitDepth!==undefined&&bitDepth!==8&&bitDepth!==16&&bitDepth!==24)throw Error('Invalid playback PCM precision.');
  if(context.state==='closed'||context.sampleRate!==sampleRate)throw new Error('Audio context rate must match the prepared mix.');
  if(!Array.isArray(channels)||channels.length<1||channels.length>2||frames*channels.length*4>128*1024*1024)throw new Error('Invalid or oversized playback PCM.');
  const sources=[...channels],tag=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Float32Array.prototype),Symbol.toStringTag)!.get!,length=Object.getOwnPropertyDescriptor(ArrayBuffer.prototype,'byteLength')!.get!;
  for(const channel of sources){if(tag.call(channel)!=='Float32Array'||channel.length!==frames)throw new Error('Playback channels must match the prepared range.');length.call(channel.buffer);for(const sample of channel)if(!Number.isFinite(sample)||Math.abs(sample)>1)throw new Error('Invalid playback samples.');}
  const buffer=context.createBuffer(sources.length,frames,sampleRate);
  sources.forEach((channel,i)=>buffer.copyToChannel(channel as Float32Array<ArrayBuffer>,i));
+ if(bitDepth!==undefined)applyPlaybackPrecision(buffer,bitDepth);
  return buffer;
 }
 
@@ -16,9 +27,9 @@ function playbackBuffer(context:AudioContext,channels:readonly Float32Array[],fr
  * pause/seek/dispose calls. Optional looping uses the buffer's hardware clock.
  * No stage mutation or source execution.
  */
-export function createAudioPlayback(context:AudioContext,channels:readonly Float32Array[],config:AudioTransportConfig){
+export function createAudioPlayback(context:AudioContext,channels:readonly Float32Array[],config:AudioTransportConfig&{bitDepth?:8|16|24}){
  const settings={...config},transport=createAudioTransport(settings),range=audioSampleRange(settings.startFrame,settings.endFrame,settings.fps,settings.sampleRate);
- let buffer:AudioBuffer|undefined=playbackBuffer(context,channels,range.end-range.start,settings.sampleRate);
+ let buffer:AudioBuffer|undefined=playbackBuffer(context,channels,range.end-range.start,settings.sampleRate,settings.bitDepth);
  let source:AudioBufferSourceNode|undefined,version=0,disposed=false;
  let output:GainNode|undefined;
  const active=()=>{if(disposed||context.state==='closed')throw new Error('Audio playback is disposed or its context closed.');};

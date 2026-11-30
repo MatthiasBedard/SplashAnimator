@@ -1,6 +1,17 @@
 import {expect,it,vi} from 'vitest';
 import {createAudioPlayback,startTimelineAudioLoop} from '../packages/audio/src/playback';
 const config={startFrame:0,endFrame:24,fps:24,sampleRate:8000};
+it('auditions selected PCM precision in owned playback buffers without changing the mix',()=>{
+ const {context}=fixture(),input=new Float32Array(8000);input.set([-1,-.5,-1/256,0,1/256,.123456,1]);const before=input.slice();
+ let copied=new Float32Array(8000);
+ context.createBuffer.mockImplementation(()=>({copyToChannel:(source:Float32Array)=>copied.set(source),getChannelData:()=>copied,numberOfChannels:1}) as never);
+ for(const [bitDepth,expected] of [[8,[-1,-.5,0,0,1/128,16/128,127/128]],[16,[-1,-.5,-1/256,0,1/256,4045/32768,32767/32768]],[24,[-1,-.5,-1/256,0,1/256,1035624/8388608,8388607/8388608]]] as const){
+  const quantized=createAudioPlayback(context as unknown as AudioContext,[input],{...config,bitDepth});
+  expect([...copied.slice(0,7)]).toEqual(expected);expect(input).toEqual(before);quantized.dispose();
+ }
+ copied=new Float32Array(8000);const original=createAudioPlayback(context as unknown as AudioContext,[input],config);expect(copied).toEqual(before);original.dispose();
+ context.createBuffer.mockClear();expect(()=>createAudioPlayback(context as unknown as AudioContext,[input],{...config,bitDepth:32 as 8})).toThrow(/precision/);expect(context.createBuffer).not.toHaveBeenCalled();
+});
 function fixture(loop=false){
  const nodes:{start:ReturnType<typeof vi.fn>;stop:ReturnType<typeof vi.fn>;disconnect:ReturnType<typeof vi.fn>;connect:ReturnType<typeof vi.fn>;onended:(()=>void)|null;buffer:unknown}[]=[];
  const copyToChannel=vi.fn(),context={sampleRate:8000,state:'running',currentTime:0,destination:{},resume:vi.fn(async()=>{}),close:vi.fn(),createBuffer:vi.fn(()=>({copyToChannel})),createBufferSource:vi.fn(()=>{const n={start:vi.fn(),stop:vi.fn(),disconnect:vi.fn(),connect:vi.fn(),onended:null as (()=>void)|null,buffer:null as unknown};nodes.push(n);return n;})};
