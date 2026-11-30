@@ -217,7 +217,7 @@
     try{
       const store=audioDirectory(owner.folder);
       const referenced=new Set(snapshot.audioClips?.map(clip=>clip.assetId));
-      const channelCount=(snapshot.audioClips?.some(clip=>(clip.balance??0)!==0)||snapshot.assets.some(asset=>asset.audio?.channels===2&&referenced.has(asset.id)))?2:1;
+      const channelCount=(snapshot.audioClips?.some(clip=>(clip.balance??0)!==0||clip.balanceEnvelope!==undefined)||snapshot.assets.some(asset=>asset.audio?.channels===2&&referenced.has(asset.id)))?2:1;
       const prepare=async()=>{
         const {prepareProjectAudio}=await import('../../../packages/audio/src/project-preview');
         active();
@@ -11241,7 +11241,7 @@
       const referenced=new Set(snapshot.audioClips?.map(clip=>clip.assetId));
       const store=folder&&referenced.size?audioDirectory(folder):undefined;
       const audio=store?{
-        channels:(snapshot.audioClips?.some(clip=>(clip.balance??0)!==0)||snapshot.assets.some(asset=>asset.audio?.channels===2&&referenced.has(asset.id)))?2 as const:1 as const,
+        channels:(snapshot.audioClips?.some(clip=>(clip.balance??0)!==0||clip.balanceEnvelope!==undefined)||snapshot.assets.some(asset=>asset.audio?.channels===2&&referenced.has(asset.id)))?2 as const:1 as const,
         load:async(path:string,signal:AbortSignal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}),
       }:undefined;
       nativeCapture={snapshot,range:{start,end},scale,transparent,audio,validate:()=>{

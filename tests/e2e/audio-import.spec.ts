@@ -4,6 +4,20 @@ import {newProject,type Project} from '../../packages/document/src';
 import {decodePcm16Wav} from '../../packages/audio/src/wav';
 import {pcm16WavFixture,pcm24WavFixture,extensibleWavFixture} from '../wav-fixture';
 import {pcm16AiffFixture,pcm24AiffFixture} from '../aiff-fixture';
+import {timelinePanFixture,verifyTimelinePanPlayback} from '../timeline-pan-playback';
+test('timeline playback preserves animated stereo balance on a mono source',async({page})=>{
+ const license=process.env.SPLASH_TEST_LICENSE;test.skip(!license,'Run with the isolated licensing fixture.');
+ const {project,bytes}=timelinePanFixture(),folder='C:/SplashTests/TimelinePan.spl';
+ await page.addInitScript(({project,folder,license,bytes})=>{
+  if(window!==window.top)return;localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder,manifest:null}));
+  Reflect.set(window,'__TAURI_INTERNALS__',{metadata:{currentWindow:{label:'main'}},invoke:async(command:string,args?:unknown)=>{
+   if(command==='project_operation')return (args as {request:{op:string}}).request.op==='select'?folder:false;
+   if(command==='read_license')return license;if(command==='project_audio_read')return Uint8Array.from(bytes).buffer;return null;
+  }});
+ },{project,folder,license,bytes:[...bytes]});
+ await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
+ await verifyTimelinePanPlayback(page);expect(await recovery(page)).toEqual(project);
+});
 for(const bits of [16,24,'WAV24','Extensible16','Extensible24','Vorbis'] as const)test(`imports ${bits==='Vorbis'?'Ogg Vorbis':bits==='WAV24'?'PCM24 WAV':bits==='Extensible16'?'extensible PCM16 WAV':bits==='Extensible24'?'extensible PCM24 WAV':`PCM${bits} AIFF`} onto the timeline as normalized WAV and rejects AIFF-C without writes`,async({page})=>{
  const license=process.env.SPLASH_TEST_LICENSE;test.skip(!license,'Run with the isolated licensing fixture.');
  const project=newProject(),folder='C:/SplashTests/Aiff.spl';
