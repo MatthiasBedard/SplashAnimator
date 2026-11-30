@@ -823,6 +823,13 @@ kbd {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+.keyframe-properties :is(input, textarea) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+.keyframe-properties textarea { resize: vertical; }
+.keyframe-annotation-error { margin: 0 0 8px; overflow-wrap: anywhere; }
 .keyframe-actions {
   display: flex;
   flex-wrap: wrap;

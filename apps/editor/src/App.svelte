@@ -3892,72 +3892,120 @@
     frameSourceOriginal=source??undefined;
   }
   let frameAnnotationDraft = $state(''), frameAnnotationError = $state('');
-  let frameAnnotationSession = $state.raw<{
+  type FrameAnnotationOwner = {
     project: Project; history: typeof history; revision: number; at: number; playhead: number;
-    scope: typeof scopedSymbol; kind: 'label' | 'comment'; original?: string; stamp: string; origin?: HTMLElement;
-  }>();
-  function openFrameAnnotation(kind: 'label' | 'comment', at: number, origin?: HTMLElement) {
+    scope: typeof scopedSymbol; kind: 'label' | 'comment'; original?: string; stamp: string;
+  };
+  let frameAnnotationSession = $state.raw<FrameAnnotationOwner>();
+  function captureFrameAnnotation(kind: FrameAnnotationOwner['kind'], at: number): FrameAnnotationOwner | undefined {
     if (busy || pendingDrawingJobs || playing || preview || gesture || stageText || modal ||
         !Number.isSafeInteger(at) || at < 0 || at >= project.duration) return;
     const original = kind === 'label' ? project.frameLabels?.find(label => label.frame === at)?.name
       : project.frameComments?.find(comment => comment.frame === at)?.text;
-    frameAnnotationSession = { project, history, revision: historyTick, at, playhead: frame, scope: scopedSymbol,
-      kind, original, stamp: selectionTrajectoryStamp(project), origin };
-    frameAnnotationDraft = original ?? '';
+    return { project, history, revision: historyTick, at, playhead: frame, scope: scopedSymbol,
+      kind, original, stamp: selectionTrajectoryStamp(project) };
+  }
+  function openFrameAnnotation(kind: FrameAnnotationOwner['kind'], at: number) {
+    const owner = captureFrameAnnotation(kind, at);
+    if (!owner) return;
+    frameAnnotationSession = owner;
+    frameAnnotationDraft = owner.original ?? '';
     frameAnnotationError = '';
     modal = 'frameAnnotation';
   }
   function dismissFrameAnnotation() {
-    const origin = frameAnnotationSession?.origin;
     modal = null;
-    void restoreFileCommandFocus(origin?.isConnected ? origin : timelineCanvas);
+    void restoreFileCommandFocus(timelineCanvas);
   }
   function commitFrameAnnotation(text: string | null) {
     const owner = frameAnnotationSession;
     if (!owner || modal !== 'frameAnnotation') return;
     try {
-      const current = () => {
-        if (frameAnnotationSession !== owner || modal !== 'frameAnnotation' || project !== owner.project ||
-            history !== owner.history || historyTick !== owner.revision || frame !== owner.playhead ||
-            scopedSymbol !== owner.scope || busy || pendingDrawingJobs || gesture ||
-            selectionTrajectoryStamp(owner.project) !== owner.stamp)
-          throw Error(`The original timeline changed. Reopen the frame ${owner.kind}.`);
-      };
-      current();
-      const source = owner.project;
-      const annotation = owner.kind === 'label'
-        ? { kind: owner.kind, next: prepareFrameLabel(source.frameLabels, source.duration, owner.at, text) }
-        : { kind: owner.kind, next: prepareFrameComment(source.frameComments, source.duration, owner.at, text) };
-      if (JSON.stringify(annotation.next) === JSON.stringify(annotation.kind === 'label' ? source.frameLabels : source.frameComments)) {
-        current();
-        dismissFrameAnnotation();
-        return;
-      }
-      const before = clone(source), candidate = clone(before);
-      if (annotation.kind === 'label') {
-        if (annotation.next) candidate.frameLabels = annotation.next;
-        else delete candidate.frameLabels;
-      } else {
-        if (annotation.next) candidate.frameComments = annotation.next;
-        else delete candidate.frameComments;
-      }
-      validateLiveGraphicData(candidate);
-      validateProject(candidate);
-      const action = text === null ? 'Remove' : owner.original ? owner.kind === 'label' ? 'Rename' : 'Edit' : 'Add';
-      const label = `${action} frame ${owner.kind}`;
-      const recovery = JSON.stringify({ project: candidate, folder: projectFolder, manifest });
-      const commit = owner.history.prepareRecord(before, label);
-      current();
-      if (selectionTrajectoryStamp(before) !== owner.stamp) throw Error(`The original frame ${owner.kind} source changed.`);
-      commit();
-      project = candidate;
-      historyTick++;
-      dirty = true;
-      status = label;
+      publishFrameAnnotation(owner, text, () => frameAnnotationSession === owner && modal === 'frameAnnotation');
       dismissFrameAnnotation();
-      try { writeProjectRecovery(recovery); }
-      catch { status = 'Recovery cache is full. Save the project folder.'; }
     } catch (cause) { frameAnnotationError = String(cause); }
+  }
+  function publishFrameAnnotation(owner: FrameAnnotationOwner, text: string | null, ownsTarget: () => boolean) {
+    const current = () => {
+      if (!ownsTarget() || project !== owner.project || history !== owner.history ||
+          historyTick !== owner.revision || frame !== owner.playhead || scopedSymbol !== owner.scope ||
+          busy || pendingDrawingJobs || gesture || playing || preview || stageText ||
+          selectionTrajectoryStamp(owner.project) !== owner.stamp)
+        throw Error(`The original timeline changed. Try editing the frame ${owner.kind} again.`);
+    };
+    current();
+    const source = owner.project;
+    const annotation = owner.kind === 'label'
+      ? { kind: owner.kind, next: prepareFrameLabel(source.frameLabels, source.duration, owner.at, text) }
+      : { kind: owner.kind, next: prepareFrameComment(source.frameComments, source.duration, owner.at, text) };
+    if (JSON.stringify(annotation.next) === JSON.stringify(annotation.kind === 'label' ? source.frameLabels : source.frameComments)) return;
+    const before = clone(source), candidate = clone(before);
+    if (annotation.kind === 'label') {
+      if (annotation.next) candidate.frameLabels = annotation.next;
+      else delete candidate.frameLabels;
+    } else {
+      if (annotation.next) candidate.frameComments = annotation.next;
+      else delete candidate.frameComments;
+    }
+    validateLiveGraphicData(candidate);
+    validateProject(candidate);
+    const action = text === null ? 'Remove' : owner.original ? owner.kind === 'label' ? 'Rename' : 'Edit' : 'Add';
+    const label = `${action} frame ${owner.kind}`;
+    const recovery = JSON.stringify({ project: candidate, folder: projectFolder, manifest });
+    const commit = owner.history.prepareRecord(before, label);
+    current();
+    if (selectionTrajectoryStamp(before) !== owner.stamp) throw Error(`The original frame ${owner.kind} source changed.`);
+    commit();
+    project = candidate;
+    historyTick++;
+    dirty = true;
+    status = label;
+    try { writeProjectRecovery(recovery); }
+    catch { status = 'Recovery cache is full. Save the project folder.'; }
+  }
+
+  type FrameAnnotationField = HTMLInputElement | HTMLTextAreaElement;
+  const keyframeAnnotationContext = $derived(JSON.stringify([activeDocument, projectScenes(project).activeId, layerId, frame]));
+  const keyframeAnnotationOwners = new WeakMap<FrameAnnotationField, { owner: FrameAnnotationOwner; context: string }>();
+  let keyframeAnnotationIssue = $state<{ context: string; message: string }>();
+  function beginKeyframeAnnotation(field: FrameAnnotationField, kind: FrameAnnotationOwner['kind'], at: number) {
+    keyframeAnnotationIssue = undefined;
+    const owner = captureFrameAnnotation(kind, at);
+    if (owner) keyframeAnnotationOwners.set(field, { owner, context: keyframeAnnotationContext });
+    else keyframeAnnotationOwners.delete(field);
+  }
+  function saveKeyframeAnnotation(field: FrameAnnotationField) {
+    const edit = keyframeAnnotationOwners.get(field);
+    if (!edit) return;
+    const { owner, context } = edit;
+    const text = field.value.trim() ? (owner.kind === 'label' ? field.value.trim() : field.value) : null;
+    try {
+      publishFrameAnnotation(owner, text, () => !modal && !penDraft && !timelineDrag &&
+        context === keyframeAnnotationContext && selectedKeyframe?.key.frame === owner.at);
+      field.value = text ?? '';
+      beginKeyframeAnnotation(field, owner.kind, owner.at);
+    } catch (cause) {
+      field.value = (owner.kind === 'label' ? selectedKeyframe?.label : selectedKeyframe?.comment) ?? '';
+      if (context === keyframeAnnotationContext)
+        beginKeyframeAnnotation(field, owner.kind, owner.at);
+      keyframeAnnotationIssue = { context, message: cause instanceof Error ? cause.message : String(cause) };
+    }
+  }
+  function keyframeAnnotationKeys(event: KeyboardEvent & { currentTarget: FrameAnnotationField }) {
+    if (event.isComposing || event.altKey || event.shiftKey) return;
+    const field = event.currentTarget, edit = keyframeAnnotationOwners.get(field);
+    if (!edit) return;
+    if (event.key === 'Escape' && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      field.value = edit.owner.original ?? '';
+      keyframeAnnotationIssue = undefined;
+    } else if (event.key === 'Enter' &&
+        (edit.owner.kind === 'label' || event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      event.stopPropagation();
+      saveKeyframeAnnotation(field);
+    }
   }
   const editsAllowedDuringLiveSampling = new Set([
     'Add layer',
@@ -17254,13 +17302,24 @@
               <dt>Frame</dt><dd>{at + 1} · {activeLayer.name}</dd>
               <dt>Contents</dt><dd>{settings.key.shapes.length ? 'Artwork' : 'Blank'}</dd>
               <dt>Tween type</dt><dd>{settings.kind === 'motion' ? 'Motion tween' : settings.kind === 'shape' ? 'Shape tween' : 'None'}</dd>
-              <dt>Label</dt><dd>{settings.label ?? 'None'}</dd>
-              <dt>Comment</dt><dd>{settings.comment ?? 'None'}</dd>
+              {#key keyframeAnnotationContext}
+                <dt><label for="keyframe-label">Label</label></dt>
+                <dd><input id="keyframe-label" aria-label="Frame label name" maxlength="80"
+                  value={settings.label ?? ''} disabled={commandsBlocked}
+                  onfocus={event => beginKeyframeAnnotation(event.currentTarget, 'label', at)}
+                  onchange={event => saveKeyframeAnnotation(event.currentTarget)} onkeydown={keyframeAnnotationKeys} /></dd>
+                <dt><label for="keyframe-comment">Comment</label></dt>
+                <dd><textarea id="keyframe-comment" aria-label="Frame comment text" rows="2" maxlength={MAX_FRAME_COMMENT_LENGTH}
+                  value={settings.comment ?? ''} disabled={commandsBlocked}
+                  onfocus={event => beginKeyframeAnnotation(event.currentTarget, 'comment', at)}
+                  onchange={event => saveKeyframeAnnotation(event.currentTarget)} onkeydown={keyframeAnnotationKeys}></textarea></dd>
+              {/key}
               <dt>Script</dt><dd>{settings.scripted ? 'Attached' : 'None'}</dd>
             </dl>
+            {#if keyframeAnnotationIssue?.context === keyframeAnnotationContext}
+              <p class="keyframe-annotation-error" role="alert">{keyframeAnnotationIssue.message}</p>
+            {/if}
             <div class="keyframe-actions">
-              <button type="button" disabled={commandsBlocked} onclick={event => openFrameAnnotation('label', at, event.currentTarget)}>Edit label…</button>
-              <button type="button" disabled={commandsBlocked} onclick={event => openFrameAnnotation('comment', at, event.currentTarget)}>Edit comment…</button>
               <button type="button" disabled={commandsBlocked} onclick={() => openFrameSource(at, undefined, true)}>Open frame script</button>
               {#if !settings.kind && settings.key.shapes.length}
                 <button type="button" disabled={tweenBlocked} onclick={() => convertTimelineTween('motion')}>Create motion tween</button>
