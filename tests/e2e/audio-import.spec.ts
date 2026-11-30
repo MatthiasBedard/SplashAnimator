@@ -3,7 +3,7 @@ import {audioClippingFixture,reduceDraftClipping} from '../audio-reduce-clipping
 import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline,moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
-import {timelineAudioStateFixture,verifyTimelineAudioState} from '../timeline-audio-state';
+import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,verifyTimelineAudioState} from '../timeline-audio-state';
 import {repeatWaveformFixture,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import {test,expect,type Page} from '@playwright/test';
@@ -14,6 +14,47 @@ import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16
 import {auFixture} from '../au-fixture';
 import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture} from '../aiff-fixture';
 import {timelinePanFixture,verifyTimelinePanPlayback} from '../timeline-pan-playback';
+
+test('mutes and solos an audio clip directly from the timeline and exports the chosen mix', async ({ page }) => {
+ const { project, bytes } = timelineMixControlFixture(), folder = 'C:/SplashTests/TimelineMix.spl';
+ const license = process.env.SPLASH_TEST_LICENSE;
+ test.skip(!license, 'Run with the isolated licensing fixture.');
+ await page.addInitScript(({ project, bytes, folder, license }) => {
+  if (window !== window.top) return;
+  localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+  Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+   invoke: async (command: string, args?: unknown) => command === 'project_operation' ?
+    ((args as { request: { op: string } }).request.op === 'select' ? folder : false) :
+    command === 'read_license' ? license : command === 'project_audio_read' ? Uint8Array.from(bytes).buffer : null });
+ }, { project, bytes: [...bytes], folder, license });
+ await page.goto('/');
+ await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+ await toggleTimelineClipMix(page, project, async (first, second) => {
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+  await page.getByLabel('Use project folder WAV files').check();
+  await page.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download prepared WAV', exact: true }).click();
+  const wav = [...await readFile((await (await download).path())!)];
+  const decoded = await page.evaluate(async ({ wav, first, second }) => {
+   const audio = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(Uint8Array.from(wav).buffer);
+   const samples = audio.getChannelData(0);
+   let error = 0, silence = 0;
+   for (let sample = 0; sample < samples.length; sample++) {
+    const expected = (first && sample >= 1000 && sample < 5000 ? .125 : 0) +
+     (second && sample >= 2000 && sample < 4000 ? .25 : 0);
+    error = Math.max(error, Math.abs(samples[sample] - expected));
+    if (expected === 0) silence = Math.max(silence, Math.abs(samples[sample]));
+   }
+   return { rate: audio.sampleRate, frames: audio.length, channels: audio.numberOfChannels, error, silence };
+  }, { wav, first, second });
+  expect(decoded).toMatchObject({ rate: 8000, frames: 8000, channels: 1, silence: 0 });
+  expect(decoded.error).toBeLessThan(1 / 32768);
+  await page.getByRole('dialog').getByRole('button', { name: 'Close dialog', exact: true }).click();
+ });
+});
 
 test('duplicates audio to another layer with one shared asset and exact overlap', async ({ page }) => {
  const { project, bytes } = audioFadeFixture(), folder = 'C:/SplashTests/DuplicateClip.spl';

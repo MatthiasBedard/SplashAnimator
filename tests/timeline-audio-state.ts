@@ -1,6 +1,60 @@
 import {expect,test,type Page} from '@playwright/test';
 import {newProject,type Project} from '../packages/document/src';
 import {pcm16WavFixture} from './wav-fixture';
+import {audioFadeFixture} from './audio-fade-preset';
+
+export function timelineMixControlFixture() {
+ const { project, bytes } = audioFadeFixture();
+ const clip = project.audioClips![0];
+ clip.layerId = project.layers[0].id;
+ project.audioClips!.push({ id: 'second', assetId: clip.assetId, startFrame: 6, offsetSamples: 400, endSamples: 2400, gain: 1 });
+ return { project, bytes };
+}
+
+export async function toggleTimelineClipMix(page: Page, project: Project,
+ verifyMix?: (first: boolean, second: boolean) => Promise<void>) {
+ const timeline = page.getByLabel('Timeline frames', { exact: true });
+ const waveform = page.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
+ const description = page.getByLabel('Visible audio clips at current frame');
+ const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1') ?? 'null')?.project as Project | undefined);
+ const rowMenu = async (name: string) => {
+  await timeline.click({ button: 'right', position: { x: 6 * 18 + 8, y: 40 } });
+  await page.getByRole('menuitem', { name: `${name}: Tone`, exact: true }).press('Enter', { timeout: 5000 });
+  await expect(timeline).toBeFocused();
+ };
+ const mixMenu = async (name: string) => {
+  await waveform.press('Shift+F10');
+  await page.getByRole('menuitem', { name: `${name}: Tone (clip 1)`, exact: true }).press('Enter');
+  await expect(waveform).toBeFocused();
+ };
+ const [first, second] = project.audioClips!;
+ const withFirst = (patch: { muted?: true; solo?: true }) => ({ ...project, audioClips: [{ ...first, ...patch }, second] });
+ await rowMenu('Mute audio clip');
+ await expect.poll(read).toEqual(withFirst({ muted: true }));
+ await expect(description).toHaveAttribute('title', /Layer 1\) \[muted\]/);
+ await verifyMix?.(false, true);
+ await mixMenu('Solo audio clip');
+ await expect.poll(read).toEqual(withFirst({ muted: true, solo: true }));
+ await expect(description).toHaveAttribute('title', /excluded by Solo/);
+ await expect(page.locator('[data-current-enabled-audio-spans]')).toHaveAttribute('d', '');
+ await verifyMix?.(false, false);
+ await rowMenu('Unmute audio clip');
+ const isolated = withFirst({ solo: true });
+ await expect.poll(read).toEqual(isolated);
+ await expect(description).not.toHaveAttribute('title', /\[muted\]/);
+ await expect(page.locator('[data-current-enabled-audio-spans]')).not.toHaveAttribute('d', '');
+ await verifyMix?.(true, false);
+ await mixMenu('Clear solo for audio clip');
+ await expect.poll(read).toEqual(project);
+ await verifyMix?.(true, true);
+ await waveform.press('Control+z');
+ await expect.poll(read).toEqual(isolated);
+ await waveform.press('Control+Shift+z');
+ await expect.poll(read).toEqual(project);
+ await waveform.press('Control+z');
+ await expect.poll(read).toEqual(isolated);
+ return isolated;
+}
 
 export function timelineAudioStateFixture(){
  const project=newProject();project.duration=24;project.fps=24;project.schemaVersion=71;

@@ -434,12 +434,16 @@
         : [];
     });
     const shown = candidates.slice(0, 8).map(({ clip, audio, visible, number }) => ({
-      id: clip.id, owner: clip.layerId,
+      id: clip.id, owner: clip.layerId, muted: clip.muted, solo: clip.solo,
       label: candidates.length > 1 ? `${audio.name} (clip ${number})` : audio.name,
       canTrim: visible && canSplitAudioClip(clip, audio, project.fps, at),
     }));
     const actions = [
       ...shown.map(({ id, label }) => ({ label: `Edit audio clip: ${label}`, run: () => openAudioClipsAt(at, id) })),
+      ...shown.flatMap(({ id, owner, label, muted, solo }) => [
+        { label: `${muted ? 'Unmute' : 'Mute'} audio clip: ${label}`, run: () => toggleTimelineAudioMix(id, owner, 'muted') },
+        { label: `${solo ? 'Clear solo for' : 'Solo'} audio clip: ${label}`, run: () => toggleTimelineAudioMix(id, owner, 'solo') },
+      ]),
       ...shown.map(({ id, owner, label }) => ({ label: `Move audio clip: ${label}…`, run: () => openAudioPlacement('Move', id, owner, label) })),
       ...(project.audioClips.length < 10000 ? shown.map(({ id, owner, label }) => ({
         label: `Duplicate audio clip: ${label}…`, run: () => openAudioPlacement('Duplicate', id, owner, label),
@@ -453,6 +457,27 @@
     if (layerId !== undefined && candidates.length > shown.length)
       actions.push({ label: 'Edit audio clips…', run: () => openAudioClipsAt(at) });
     return actions;
+  }
+  function toggleTimelineAudioMix(id: string, owner: string | undefined, property: 'muted' | 'solo') {
+    if (busy || gesture || preview || playing || timelineDrag || penDraft || pendingDrawingJobs || modal || scopedSymbol) return;
+    try {
+      const clips = project.audioClips ?? [];
+      const clip = clips.find(clip => clip.id === id && clip.layerId === owner);
+      if (!clip) throw Error('This audio clip is no longer on the timeline.');
+      if (owner !== undefined && !project.layers.some(layer => layer.id === owner && !layer.locked))
+        throw Error('Unlock the layer before editing its audio clip.');
+      const updated = { ...clip };
+      const enabled = !updated[property];
+      if (enabled) updated[property] = true;
+      else delete updated[property];
+      const before = clone(project);
+      setAudioClips(project, clips.map(item => item.id === id ? updated : item));
+      stopTimelineAudio();
+      const action = property === 'muted' ? enabled ? 'Mute' : 'Unmute' : enabled ? 'Solo' : 'Clear solo for';
+      recordChange(before, `${action} audio clip`);
+    } catch (cause) {
+      error = String(cause);
+    }
   }
   function removeTimelineAudio(id: string, owner: string | undefined) {
     if (busy || gesture || preview || playing || timelineDrag || modal || scopedSymbol) return;

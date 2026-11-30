@@ -3,7 +3,7 @@ import {audioClippingFixture,reduceDraftClipping} from '../audio-reduce-clipping
 import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
-import {timelineAudioStateFixture,verifyTimelineAudioState} from '../timeline-audio-state';
+import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,verifyTimelineAudioState} from '../timeline-audio-state';
 import {repeatWaveformFixture,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import { expect, test, type Page } from '@playwright/test';
@@ -273,6 +273,47 @@ test('Windows timeline shows why overlapping audio clips are silenced',async({pl
   app=await launchNative(playwright.chromium,root,'audio-state');await app.page.setViewportSize({width:1280,height:900});await app.page.getByRole('button',{name:'Open editor',exact:true}).click();await openNativeProject(app,folder);
   await verifyTimelineAudioState(app.page,project);expect((await loadProject(store)).project).toEqual(project);expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
  }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
+});
+
+test('Windows timeline mute and solo preserve the saved mix and source audio', async ({ playwright }) => {
+ test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged editor and fixture license.');
+ const root = await mkdtemp(path.join(tmpdir(), 'splash-native-context-mix-'));
+ let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+ try {
+  const { project, bytes } = timelineMixControlFixture();
+  project.name = fixtureName;
+  const folder = path.join(root, project.name + '.spl');
+  await mkdir(folder);
+  const store = new NodeDirectoryStore(folder);
+  await store.writeNewAudio(project.assets[0].path, bytes);
+  await saveProject(store, project, null);
+  app = await launchNative(playwright.chromium, root, 'context-mix');
+  const { page } = app;
+  await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+  await page.getByRole('button', { name: 'Help', exact: true }).click();
+  await page.getByRole('button', { name: 'Register…', exact: true }).click();
+  const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+  const code = registration.getByLabel('Signed license code');
+  if (await code.isVisible()) {
+   await code.fill(await readFile(license!, 'utf8'));
+   await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+   await expect(registration.getByRole('status')).toContainText('License registered.');
+  }
+  await page.keyboard.press('Escape');
+  await openNativeProject(app, folder);
+  const expected = await toggleTimelineClipMix(page, project);
+  await page.keyboard.press('Control+s');
+  await expect.poll(async () => (await loadProject(store)).project).toEqual(expected);
+  await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
+  await openNativeProject(app, folder);
+  await page.getByRole('button', { name: 'Edit timeline audio clips', exact: true }).click();
+  await expect(page.getByLabel('Solo clip 1 in project mix', { exact: true })).toBeChecked();
+  await expect(page.getByLabel('Mute clip 1', { exact: true })).not.toBeChecked();
+  expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
+ } finally {
+  await app?.close();
+  await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+ }
 });
 
 test('Windows audio preview schedules 22050 Hz output and releases playback',async({playwright})=>{
