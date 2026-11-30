@@ -17,6 +17,13 @@ for (const { selected, save } of [false, true].flatMap((selected) =>
   }, testInfo) => {
     const license = process.env.SPLASH_TEST_LICENSE;
     test.skip(!license, 'Run with the isolated licensing fixture.');
+    const customAudio =
+      selected && save
+        ? { bitrate: 96000, layout: 'mono' }
+        : !selected && !save
+          ? { bitrate: 192000, layout: 'stereo' }
+          : undefined;
+    const channels = customAudio?.layout === 'mono' ? 1 : 2;
     const project = newProject();
     Object.assign(project, { width: 32, height: 32, duration: 8, fps: 24, schemaVersion: 70 });
     const square: Vector = {
@@ -75,6 +82,15 @@ for (const { selected, save } of [false, true].flatMap((selected) =>
           'splash-recovery-v1',
           JSON.stringify({ project, folder: null, manifest: null }),
         );
+        const Native = AudioEncoder;
+        const configs: AudioEncoderConfig[] = [];
+        Reflect.set(window, 'mp4AudioConfigs', configs);
+        globalThis.AudioEncoder = class extends Native {
+          override configure(config: AudioEncoderConfig) {
+            if (config.codec === 'mp4a.40.2') configs.push(config);
+            super.configure(config);
+          }
+        };
         if (!save) return;
         const state = {
           handle: undefined as FileSystemFileHandle | undefined,
@@ -135,7 +151,22 @@ for (const { selected, save } of [false, true].flatMap((selected) =>
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
     const recovery = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
     const settings = await openExportSettings(page);
-    await settings.getByLabel('Export format').selectOption('mp4');
+    const format = settings.getByLabel('Export format');
+    await format.selectOption('mp4');
+    if (customAudio) {
+      const bitrate = settings.getByLabel('MP4 audio target bitrate');
+      const layout = settings.getByLabel('MP4 audio channels');
+      await expect(bitrate).toHaveValue('128000', { timeout: 4000 });
+      await expect(layout).toHaveValue('preserve');
+      await bitrate.selectOption(String(customAudio.bitrate));
+      await layout.selectOption(customAudio.layout);
+      await format.selectOption('webm');
+      await expect(settings.getByLabel('WebM audio bitrate')).toHaveValue('128000');
+      await expect(settings.getByLabel('WebM audio channels')).toHaveValue('preserve');
+      await format.selectOption('mp4');
+      await expect(bitrate).toHaveValue(String(customAudio.bitrate));
+      await expect(layout).toHaveValue(customAudio.layout);
+    }
     if (selected) {
       await settings.getByLabel('Export start frame').fill('2');
       await settings.getByLabel('Export end frame').fill('6');
@@ -152,6 +183,12 @@ for (const { selected, save } of [false, true].flatMap((selected) =>
       name: `${action} MP4 with project audio`,
       exact: true,
     });
+    if (customAudio)
+      await expect(
+        dialog.getByText(`${customAudio.bitrate / 1000} kbps target · ${customAudio.layout}`, {
+          exact: false,
+        }),
+      ).toBeVisible();
     await dialog.getByLabel('WAV for ' + path).setInputFiles({
       name: 'tone.wav',
       mimeType: 'audio/wav',
@@ -164,16 +201,20 @@ for (const { selected, save } of [false, true].flatMap((selected) =>
         unintendedDownloads++;
       };
       page.on('download', countDownload);
-      await page.evaluate(() => {
+      await page.evaluate((save) => {
         const original = AudioEncoder.isConfigSupported;
         Reflect.set(window, 'restoreAacSupport', () => {
           AudioEncoder.isConfigSupported = original;
         });
-        AudioEncoder.isConfigSupported = (config) =>
-          config.codec === 'mp4a.40.2'
-            ? Promise.resolve({ supported: false, config })
-            : original.call(AudioEncoder, config);
-      });
+        AudioEncoder.isConfigSupported = (config) => {
+          if (config.codec !== 'mp4a.40.2') return original.call(AudioEncoder, config);
+          return Promise.resolve(
+            save
+              ? { supported: true, config: { ...config, bitrate: 128000 } }
+              : { supported: false, config },
+          );
+        };
+      }, save);
       await exportMp4.click();
       await expect(dialog.getByRole('alert')).toContainText(
         'does not support 48 kHz AAC-LC encoding',
@@ -259,15 +300,28 @@ for (const { selected, save } of [false, true].flatMap((selected) =>
       await download.saveAs(artifact);
     }
     const file = (await readFile(artifact)).toString('base64');
+    await expect(dialog.getByRole('status')).toContainText(
+      `48 kHz AAC ${channels === 1 ? 'mono' : 'stereo'} at target ${(customAudio?.bitrate ?? 128000) / 1000} kbps`,
+    );
+    expect(await page.evaluate(() => Reflect.get(window, 'mp4AudioConfigs').at(-1))).toMatchObject({
+      codec: 'mp4a.40.2',
+      sampleRate: 48000,
+      numberOfChannels: channels,
+      bitrate: customAudio?.bitrate ?? 128000,
+    });
     const expectedStart = selected ? 2000 : 4000;
     const decoded = await page.evaluate(
-      async ({ file, source, expectedStart }) => {
+      async ({ file, source, expectedStart, channels }) => {
         const bytes = Uint8Array.from(atob(file), (character) => character.charCodeAt(0));
-        const audio = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(
+        const audio = await new OfflineAudioContext(channels, 1, 48000).decodeAudioData(
           bytes.buffer.slice(0),
         );
         let leadingPeak = 0;
-        const channelErrors = source.map((expected, channel) => {
+        const expectedPlanes =
+          channels === 2
+            ? source
+            : [source[0].map((value, index) => (value + source[1][index]) / 2)];
+        const channelErrors = expectedPlanes.map((expected, channel) => {
           const actual = audio.getChannelData(channel);
           let error = 0,
             energy = 0;
@@ -334,9 +388,9 @@ for (const { selected, save } of [false, true].flatMap((selected) =>
           URL.revokeObjectURL(url);
         }
       },
-      { file, source, expectedStart },
+      { file, source, expectedStart, channels },
     );
-    expect(decoded).toMatchObject({ channels: 2, rate: 48000 });
+    expect(decoded).toMatchObject({ channels, rate: 48000 });
     // Chromium converts the exact presentation duration through microseconds before PCM trimming.
     expect(decoded.length).toBeGreaterThanOrEqual(frameCount * 2000 - 1);
     expect(decoded.length).toBeLessThanOrEqual(frameCount * 2000);

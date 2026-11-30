@@ -11865,7 +11865,10 @@
   let mp4Finalizing=$state(false);
   onDestroy(() => videoExport?.abort());
   let videoExportLabel = $state('IVF');
-  let videoAudioBitrate=$state(128000),videoAudioChannels=$state<'preserve'|'mono'|'stereo'>('preserve');
+  type VideoAudioChannels='preserve'|'mono'|'stereo';
+  const mp4AudioBitrates=[96000,128000,160000,192000];
+  let videoAudioBitrate=$state(128000),videoAudioChannels=$state<VideoAudioChannels>('preserve');
+  let mp4AudioBitrate=$state(128000),mp4AudioChannels=$state<VideoAudioChannels>('preserve');
   const videoAudioAvailable=videoEncodingAvailable&&typeof globalThis.AudioEncoder!=='undefined'&&typeof globalThis.AudioData!=='undefined';
   const mp4AudioAvailable=mp4EncodingAvailable&&videoAudioAvailable&&typeof globalThis.AudioEncoder.isConfigSupported==='function';
   type VideoAudioFormat='webm'|'mp4';
@@ -11882,11 +11885,14 @@
     menu='';
     try{
       playing=false;const original=project,folder=projectFolder,savedManifest=manifest,revision=historyTick,range=selected?{start:rangeStart,end:rangeEnd}:undefined;
-      const bitrate=videoBitrate,keyFrameInterval=videoKeyFrameInterval,audioBitrate=format==='mp4'?128000:videoAudioBitrate,
-        audioChannels=format==='mp4'||videoAudioChannels==='preserve'?undefined:videoAudioChannels==='mono'?1:videoAudioChannels==='stereo'?2:0,remembered=videoRemembered;
+      const audioSettings=()=>format==='mp4'?[mp4AudioBitrate,mp4AudioChannels] as const:[videoAudioBitrate,videoAudioChannels] as const;
+      const [audioBitrate,channelMode]=audioSettings();
+      const bitrate=videoBitrate,keyFrameInterval=videoKeyFrameInterval,remembered=videoRemembered,
+        audioChannels=channelMode==='preserve'?undefined:channelMode==='mono'?1:channelMode==='stereo'?2:0;
       if(!Number.isSafeInteger(keyFrameInterval)||keyFrameInterval<1||keyFrameInterval>300)throw Error('Video keyframe interval must be a whole number from 1 to 300.');
-      if(![64000,128000,192000,256000].includes(audioBitrate)||audioChannels===0)throw Error('Invalid WebM audio bitrate or channel choice.');
-      const options=()=>JSON.stringify([videoRemembered,videoBitrate,videoKeyFrameInterval,format==='webm'?videoAudioBitrate:null,format==='webm'?videoAudioChannels:null,selected?rangeStart:null,selected?rangeEnd:null]),expected=options();
+      const allowedBitrates=format==='mp4'?mp4AudioBitrates:[64000,128000,192000,256000];
+      if(!allowedBitrates.includes(audioBitrate)||audioChannels===0)throw Error('Invalid video audio bitrate or channel choice.');
+      const options=()=>JSON.stringify([videoRemembered,videoBitrate,videoKeyFrameInterval,...audioSettings(),selected?rangeStart:null,selected?rangeEnd:null]),expected=options();
       const snapshot=structuredClone($state.snapshot(project)),signature=JSON.stringify(snapshot),references=new Set(snapshot.audioClips?.map(c=>c.assetId)??[]);
       if(!references.size)throw Error('Project has no audio clips.');
       const assets=snapshot.assets.filter(a=>references.has(a.id)).map(a=>({path:a.path,name:a.audio?.name??a.path}));
@@ -11895,7 +11901,7 @@
         active:controller=>{license.assertOutputAllowed();controller?.signal.throwIfAborted();if(videoAudioOwner!==owner||modal!=='videoAudioExport'||project!==original||projectFolder!==folder||manifest!==savedManifest||historyTick!==revision||projectRenderSignature!==signature||options()!==expected||(controller&&videoAudioJob!==controller))throw Error('Audio-video source, folder or options changed. Export was not published.');},
         load:store?async(path,signal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}):undefined};
       const codecs=format==='mp4'?'H.264 video and 48 kHz AAC audio':'VP8 video and 48 kHz Opus audio';
-      videoAudioOwner=owner;videoAudioFailure='';videoAudioConfig={id:owner.id,save,format,assets,automatic:!!owner.load,summary:`${selected?`Frames ${range!.start+1}-${range!.end+1}`:'Full timeline'} · ${codecs} · ${audioBitrate/1000} kbps · ${audioChannels===1?'mono':audioChannels===2?'stereo':'authored channels and stereo balance'}${remembered?' · remembered motion':''} · buttons Up`};
+      videoAudioOwner=owner;videoAudioFailure='';videoAudioConfig={id:owner.id,save,format,assets,automatic:!!owner.load,summary:`${selected?`Frames ${range!.start+1}-${range!.end+1}`:'Full timeline'} · ${codecs} · ${audioBitrate/1000} kbps${format==='mp4'?' target':''} · ${audioChannels===1?'mono':audioChannels===2?'stereo':'authored channels and stereo balance'}${remembered?' · remembered motion':''} · buttons Up`};
       status=save?'Choose project WAV files, then save.':'Choose project WAV files, then export.';modal='videoAudioExport';owner.active();
     }catch(e){error=String(e);}
   }
@@ -11961,7 +11967,7 @@
       };
       if(owner.format==='mp4'){
         const {exportProjectMp4}=await Promise.race([import('./export-mp4'),stopped]);active();
-        const result=await exportProjectMp4(owner.snapshot,controller.signal,{...capture,audio:{load,rejectClipping}});
+        const result=await exportProjectMp4(owner.snapshot,controller.signal,{...capture,audio:{load,rejectClipping,bitrate:owner.audioBitrate,channels:owner.audioChannels}});
         if(!result.audio)throw Error('MP4 export did not produce the project audio track.');
         if(handle){
           const output=await openDestination();
@@ -11970,7 +11976,7 @@
           await output.write(result.bytes,controller.signal);
           await finishFile(result.byteLength);
         }else download(result.bytes);
-        status=`${owner.save?'Saved':'Exported'} ${owner.remembered?'remembered ':''}${result.frameCount} MP4 frames · H.264 video · 48 kHz AAC ${result.audio.channels===1?'mono':'stereo'} · ${result.audio.inputSampleCount} samples · ${result.audio.clippedSamples} clipped samples · buttons Up`;
+        status=`${owner.save?'Saved':'Exported'} ${owner.remembered?'remembered ':''}${result.frameCount} MP4 frames · H.264 video · 48 kHz AAC ${result.audio.channels===1?'mono':'stereo'} at target ${result.audio.bitrate/1000} kbps · ${result.audio.inputSampleCount} samples · ${result.audio.clippedSamples} clipped samples · buttons Up`;
         return;
       }
       const api=await Promise.race([import('./export-av'),stopped]);active();
@@ -20742,6 +20748,12 @@
 
 </fieldset>{/if}
 {#if license.savingAllowed && (exportFormat==='all'||exportFormat==='mp4')}<fieldset><legend>MP4 video</legend>
+              <label>MP4 audio target bitrate <select aria-label="MP4 audio target bitrate" disabled={busy||desktop||!mp4AudioAvailable||!project.audioClips?.length} bind:value={mp4AudioBitrate}>
+                {#each mp4AudioBitrates as bitrate}<option value={bitrate}>{bitrate/1000} kbps</option>{/each}
+              </select></label>
+              <label>MP4 audio channels <select aria-label="MP4 audio channels" disabled={busy||desktop||!mp4AudioAvailable||!project.audioClips?.length} bind:value={mp4AudioChannels}>
+                <option value="preserve">Authored channels and balance</option><option value="mono">Convert to mono</option><option value="stereo">Convert to stereo</option>
+              </select></label>
               <button disabled={busy||desktop||!mp4AudioAvailable||!project.audioClips?.length} title="Download H.264 video with 48 kHz AAC project audio. Requires browser H.264 and AAC encoding." onclick={()=>openVideoAudio(false,false,'mp4')}>Export MP4 with project audio…</button>
               <button disabled={busy||desktop||!mp4AudioAvailable||!project.audioClips?.length} title="Download selected frames with their project audio." onclick={()=>openVideoAudio(true,false,'mp4')}>Export selected MP4 with project audio…</button>
               <button disabled={busy||desktop||!mp4AudioAvailable||!project.audioClips?.length||!gifSavePicker} onclick={()=>openVideoAudio(false,true,'mp4')}>Save MP4 with project audio to file…</button>

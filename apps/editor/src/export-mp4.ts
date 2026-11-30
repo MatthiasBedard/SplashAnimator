@@ -16,6 +16,8 @@ export interface Mp4CaptureOptions extends VideoCaptureOptions {
   audio?: {
     load: (path: string, signal: AbortSignal) => Promise<Blob>;
     rejectClipping: boolean;
+    bitrate?: number;
+    channels?: 1 | 2;
   };
 }
 /** Detached script-free MP4 capture. Integer replay starts at frame zero
@@ -40,6 +42,8 @@ export async function exportProjectMp4(
   } = options;
   const loadAudio = audio?.load;
   const rejectClipping = audio?.rejectClipping;
+  const audioBitrate = audio?.bitrate;
+  const audioChannels = audio?.channels;
   if (
     !(signal instanceof AbortSignal) ||
     typeof remembered !== 'boolean' ||
@@ -47,7 +51,11 @@ export async function exportProjectMp4(
     (progress !== undefined && typeof progress !== 'function') ||
     (validate !== undefined && typeof validate !== 'function') ||
     (audio !== undefined &&
-      (typeof loadAudio !== 'function' || typeof rejectClipping !== 'boolean'))
+      (typeof loadAudio !== 'function' ||
+        typeof rejectClipping !== 'boolean' ||
+        (audioChannels !== undefined && audioChannels !== 1 && audioChannels !== 2) ||
+        (audioBitrate !== undefined &&
+          (!Number.isInteger(audioBitrate) || audioBitrate < 64000 || audioBitrate > 256000))))
   )
     throw Error('Invalid project MP4 capture options.');
   signal.throwIfAborted();
@@ -129,7 +137,7 @@ export async function exportProjectMp4(
               startFrame: capture.start,
               endFrame: capture.end + 1,
               sampleRate: aacSampleRate,
-              channelCount: authoredProjectAudioChannels(snapshot),
+              channelCount: audioChannels ?? authoredProjectAudioChannels(snapshot),
             },
           ),
           stopped,
@@ -155,7 +163,7 @@ export async function exportProjectMp4(
         mix.channels.some((channel) => channel.length !== expected.end - expected.start)
       )
         throw Error('Project MP4 mixed audio timing changed.');
-      encodedAudio = await encodeAac(mix.channels, 128000, {
+      encodedAudio = await encodeAac(mix.channels, audioBitrate ?? 128000, {
         signal: controller.signal,
         timeoutMs: remaining(),
         maxBytes: capture.maxBytes,
@@ -227,6 +235,7 @@ export async function exportProjectMp4(
         ? {
             audio: {
               channels: encodedAudio.channels,
+              bitrate: encodedAudio.bitrate,
               inputSampleCount: encodedAudio.inputSampleCount,
               clippedSamples: mix.clippedSamples,
             },

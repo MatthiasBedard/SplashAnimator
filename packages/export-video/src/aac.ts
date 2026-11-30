@@ -124,7 +124,16 @@ export async function encodeAac(
     check();
     const support = await Promise.race([Encoder.isConfigSupported(config), stopped]);
     check();
-    if (!support.supported) throw Error('This browser does not support 48 kHz AAC-LC encoding.');
+    if (
+      !support.supported ||
+      support.config?.codec !== codec ||
+      support.config.sampleRate !== aacSampleRate ||
+      support.config.numberOfChannels !== channels ||
+      support.config.bitrate !== bitrate
+    )
+      throw Error(
+        `This browser does not support 48 kHz AAC-LC encoding at ${bitrate / 1000} kbps in ${channels === 1 ? 'mono' : 'stereo'}.`,
+      );
     encoder = new Encoder({
       error: fail,
       output(chunk, metadata) {
