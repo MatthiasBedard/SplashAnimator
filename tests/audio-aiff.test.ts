@@ -4,6 +4,17 @@ import {encodePcm16Wav} from '../packages/audio/src/wav-encode';
 import {decodePcm16Wav} from '../packages/audio/src/wav';
 import {audioImportFormat} from '../packages/audio/src/import-formats';
 import {pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture} from './aiff-fixture';
+it('decodes AIFF-C sowt PCM with little-endian samples and unchanged big-endian headers',()=>{
+ for(const bits of [16] as const)for(const count of [1,2]){
+  const values=[-(2**(bits-1)),-1,0,1,Math.min(0x123456,2**(bits-1)-1)],samples=Array.from({length:count},()=>values);
+  const bytes=pcmAifcFixture(samples,bits,3,true),before=bytes.slice(),decoded=decodePcmAiff(bytes);
+  expect(decoded.channels.map(c=>[...c])).toEqual(samples.map(c=>c.map(v=>v/2**(bits-1))));expect(bytes).toEqual(before);
+  expect(()=>decodePcmAiff(bytes,{maxPcmBytes:count*values.length*4-1})).toThrow(/budget/);
+  for(let n=0;n<bytes.length;n++)expect(()=>decodePcmAiff(bytes.slice(0,n))).toThrow();
+ }
+ const swapped=pcmAifcFixture([[0x1234]],16,0,true);swapped.set(new TextEncoder().encode('NONE'),38);expect(decodePcmAiff(swapped).channels[0][0]).toBe(0x3412/32768);
+ for(const bits of [8,24] as const)expect(()=>decodePcmAiff(pcmAifcFixture([[0]],bits,0,true))).toThrow(/16-bit/);
+});
 it('accepts uncompressed AIFF-C with bounded version and compression metadata',()=>{
  for(const bits of [8,16,24] as const)for(const count of [1,2]){
   const samples=Array.from({length:count},()=>[-(2**(bits-1)),-1,0,1,2**(bits-1)-1]),bytes=pcmAifcFixture(samples,bits,3),before=bytes.slice();
