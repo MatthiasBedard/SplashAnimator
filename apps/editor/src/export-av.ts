@@ -8,14 +8,14 @@ import type {Vp8Options} from '../../../packages/export-video/src/vp8';
 import {createVideoFrameReplay} from './video-frame-replay';
 import {prepareRememberedVideoProject} from './remembered-video';
 import {videoCaptureSettings,type VideoCaptureOptions} from './video-settings';
-export interface AvCaptureOptions extends VideoCaptureOptions {audioBitrate?:number;audioChannels?:1|2;remembered?:boolean;validate?:()=>void}
+export interface AvCaptureOptions extends VideoCaptureOptions {audioBitrate?:number;audioChannels?:1|2;rejectClipping?:boolean;remembered?:boolean;validate?:()=>void}
 type ProjectAvBatch={settings:Vp8PacketSettings;channels:readonly Float32Array[];audioBitrate:number;readFrame:AvFrameSource;options:Vp8Options;native:AvNative;active:()=>void;abort:(reason:unknown)=>Promise<void>};
 /** Shared detached project/WAV/replay lifetime. Delivery chooses complete bytes
  * or provisional chunks; no complete export is called by the sink path. */
 async function withProjectAvCapture<T extends object>(project:Project,load:(path:string,signal:AbortSignal)=>Promise<Blob>,signal:AbortSignal,options:AvCaptureOptions,deliver:(batch:ProjectAvBatch)=>Promise<T>,ownsDeliveryCleanup=false,begun=performance.now()){
- const {range,bitrate,keyFrameInterval,timeoutMs,maxBytes,progress,audioBitrate=128000,audioChannels,remembered=false,validate}=options;
+ const {range,bitrate,keyFrameInterval,timeoutMs,maxBytes,progress,audioBitrate=128000,audioChannels,rejectClipping=false,remembered=false,validate}=options;
  const capturedRange=range===undefined?undefined:{start:range?.start,end:range?.end};
- if((range!==undefined&&(!range||typeof range!=='object'))||typeof load!=='function'||typeof remembered!=='boolean'||(audioChannels!==undefined&&audioChannels!==1&&audioChannels!==2)||!Number.isSafeInteger(audioBitrate)||audioBitrate<6000||audioBitrate>510000||(validate!==undefined&&typeof validate!=='function')||(progress!==undefined&&typeof progress!=='function'))throw Error('Invalid project AV options.');
+ if((range!==undefined&&(!range||typeof range!=='object'))||typeof load!=='function'||typeof remembered!=='boolean'||typeof rejectClipping!=='boolean'||(audioChannels!==undefined&&audioChannels!==1&&audioChannels!==2)||!Number.isSafeInteger(audioBitrate)||audioBitrate<6000||audioBitrate>510000||(validate!==undefined&&typeof validate!=='function')||(progress!==undefined&&typeof progress!=='function'))throw Error('Invalid project AV options.');
  const native={audio:{Encoder:globalThis.AudioEncoder,Data:globalThis.AudioData},video:{Encoder:globalThis.VideoEncoder,Frame:globalThis.VideoFrame}};
  const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined,replay:Awaited<ReturnType<typeof createVideoFrameReplay>>|undefined;
  const disposeReplay=async()=>{const owned=replay;replay=undefined;await owned?.dispose();};
@@ -33,6 +33,8 @@ async function withProjectAvCapture<T extends object>(project:Project,load:(path
   replay=opening instanceof Promise?await Promise.race([opening,stopped]):opening;active();
   const channelCount=audioChannels??authoredProjectAudioChannels(snapshot);
   const mixed=await Promise.race([prepareProjectAudio(snapshot,async(path,scope)=>{active();const blob=await Promise.race([load(path,scope),stopped]);active();return blob;},{signal:controller.signal,timeoutMs:remaining(),startFrame:capture.start,endFrame:capture.end+1,sampleRate:48000,channelCount}),stopped]);active();
+  if (rejectClipping && mixed.clippedSamples > 0)
+   throw Error(`${mixed.clippedSamples} channel samples would clip (peak ${mixed.peak.toFixed(3)}). Lower clip or scene master volume, or clear Stop export if the mix clips.`);
   const expected=audioSampleRange(capture.start,capture.end+1,snapshot.fps,48000);
   if(mixed.sampleRate!==48000||mixed.startSample!==expected.start||mixed.endSample!==expected.end||mixed.channels.some(c=>c.length!==expected.end-expected.start))throw Error('Project AV mixed audio timing changed.');
   const delivery=deliver({settings:{width:capture.width,height:capture.height,frameCount:capture.count,rate:capture.rate,scale:capture.scale,bitrate:capture.bitrate,keyFrameInterval:capture.keyFrameInterval},channels:mixed.channels,audioBitrate,readFrame:async(index)=>{

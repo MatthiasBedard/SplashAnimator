@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { livePresentationFixture } from '../live-motion-presentation-fixture';
+import { newProject, type Vector } from '../../packages/document/src';
 import { pcm16WavFixture } from '../wav-fixture';
 import { openExportSettings } from './export-settings';
 
@@ -361,3 +362,118 @@ for (const { fullStereo, save } of [false, true].flatMap((fullStereo) =>
     expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(recovery);
   });
 }
+
+test('WebM clipping protection preserves the destination and reports a looping mix', async ({ page }) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing fixture.');
+  const project = newProject();
+  Object.assign(project, { width: 32, height: 32, duration: 15, fps: 24, schemaVersion: 70 });
+  const art: Vector = { id: 'square', kind: 'rectangle', x: 0, y: 0, width: 32, height: 32, rotation: 0,
+    fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [] };
+  project.layers[0].keys = [{ frame: 0, shapes: [art] }, { frame: 5, shapes: [{ ...art, fill: '#00ff00' }] }];
+  const source = Array.from({ length: 5600 }, (_, i) => Math.round(16384 * Math.sin(i * 2 * Math.PI / 320)));
+  const input = pcm16WavFixture([source], 48000);
+  project.assets = [{ id: 'tone', path, audio: { name: 'Tone', format: 'pcm16-wav',
+    sampleRate: 48000, channels: 1, frames: source.length } }];
+  const cue = { id: 'loop', assetId: 'tone', startFrame: 1, offsetSamples: 400, endSamples: 5200, gain: 1.5 };
+  project.audioClips = [{ ...cue, loopToEnd: true }, { ...cue, id: 'overlap' }];
+  const mix = Array.from({ length: 12000 }, (_, i) => source[400 + (i + 2000) % 4800] / 32768 * (i < 2800 ? 3 : 1.5));
+  const clipped = mix.filter(sample => Math.abs(sample) > 1).length;
+  await page.addInitScript(({ project, license }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-license-v1', license!);
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+    const state = { handle: undefined as FileSystemFileHandle | undefined, writes: 0 };
+    Reflect.set(window, 'clippingSave', state);
+    Reflect.set(window, 'showSaveFilePicker', async () => {
+      if (!state.handle) {
+        state.handle = await (await navigator.storage.getDirectory()).getFileHandle('clipping.webm', { create: true });
+        const seed = await state.handle.createWritable();
+        await seed.write('previous file');
+        await seed.close();
+      }
+      return { createWritable: () => { state.writes++; return state.handle!.createWritable(); } };
+    });
+  }, { project, license });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const before = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+  const settings = await openExportSettings(page);
+  await settings.getByLabel('Export format').selectOption('webm');
+  await settings.getByLabel('WebM audio bitrate').selectOption('192000');
+  await settings.getByLabel('Export start frame').fill('3');
+  await settings.getByLabel('Export end frame').fill('8');
+  await settings.getByRole('button', { name: 'Use frame range', exact: true }).click();
+  await settings.getByRole('button', { name: 'Save selected WebM with project audio to file…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Save WebM with project audio', exact: true });
+  const protect = dialog.getByLabel('Stop export if the mix clips', { exact: true });
+  await expect(protect).toBeVisible();
+  await expect(protect).not.toBeChecked();
+  await dialog.getByLabel('WAV for ' + path).setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(input) });
+  const save = dialog.getByRole('button', { name: 'Save WebM with audio', exact: true });
+  await protect.check();
+  await save.click();
+  await expect(dialog.getByRole('alert')).toContainText(`${clipped} channel samples would clip (peak 1.500)`);
+  expect(await page.evaluate(async () => {
+    const { handle, writes } = Reflect.get(window, 'clippingSave');
+    return { writes, contents: await (await handle.getFile()).text() };
+  })).toEqual({ writes: 0, contents: 'previous file' });
+  await expect(protect).toBeChecked();
+  await protect.uncheck();
+  await save.click();
+  await expect(dialog.getByRole('status')).toContainText('Saved 6 WebM frames');
+  await expect(dialog.getByRole('status')).toContainText(`${clipped} clipped samples`);
+  const result = await page.evaluate(async mix => {
+    const { handle, writes } = Reflect.get(window, 'clippingSave');
+    const file: File = await handle.getFile();
+    const audio = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(await file.arrayBuffer());
+    const samples = audio.getChannelData(0);
+    const errors = [0, 0], energies = [0, 0];
+    for (let i = 400; i < samples.length - 400; i++) {
+      const block = i < 2800 ? 0 : 1, expected = Math.max(-1, Math.min(1, mix[i]));
+      errors[block] += (samples[i] - expected) ** 2;
+      energies[block] += expected ** 2;
+    }
+    const video = document.createElement('video');
+    const url = URL.createObjectURL(new Blob([file], { type: 'video/webm' }));
+    const once = (name: string) => new Promise<void>((resolve, reject) => {
+      video.addEventListener(name, () => resolve(), { once: true });
+      video.addEventListener('error', () => reject(Error('Could not decode the saved WebM picture.')), { once: true });
+    });
+    try {
+      video.muted = true;
+      document.body.append(video);
+      const ready = once('loadeddata');
+      video.src = url;
+      await ready;
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 32;
+      const context = canvas.getContext('2d')!;
+      const colors = [];
+      for (const time of [5.5 / 24, 0.5 / 24]) {
+        const seeking = once('seeked');
+        video.currentTime = time;
+        await seeking;
+        context.drawImage(video, 0, 0);
+        colors.unshift([...context.getImageData(16, 16, 1, 1).data]);
+      }
+      return { writes, rate: audio.sampleRate, samples: audio.length, channels: audio.numberOfChannels,
+        errors: errors.map((error, i) => Math.sqrt(error / energies[i])), colors, duration: video.duration };
+    } finally {
+      video.removeAttribute('src');
+      video.load();
+      video.remove();
+      URL.revokeObjectURL(url);
+      await (await navigator.storage.getDirectory()).removeEntry(handle.name);
+    }
+  }, mix);
+  expect(result).toMatchObject({ writes: 1, rate: 48000, samples: 12000, channels: 1 });
+  for (const error of result.errors) expect(error).toBeLessThan(.16);
+  expect(result.duration).toBeGreaterThanOrEqual(.249);
+  expect(result.duration).toBeLessThan(.27);
+  for (const [i, color] of result.colors.entries()) {
+    expect(color[i], `Decoded colors: ${JSON.stringify(result.colors)}`).toBeGreaterThan(240);
+    expect(color[1 - i]).toBeLessThan(15);
+  }
+  expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(before);
+});

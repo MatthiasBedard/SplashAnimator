@@ -11826,7 +11826,7 @@
       status=save?'Choose project WAV files, then save.':'Choose project WAV files, then export.';modal='videoAudioExport';owner.active();
     }catch(e){error=String(e);}
   }
-  async function downloadVideoAudio(files:Map<string,File>){
+  async function downloadVideoAudio(files:Map<string,File>,rejectClipping:boolean){
     if (!canPublishOutput()) return;
     const owner=videoAudioOwner;if(!owner||busy||desktop)return;
     const capturedFiles=new Map(files),controller=new AbortController();let begun:number|undefined,timer:ReturnType<typeof setTimeout>|undefined,timedOut=false,committing=false;
@@ -11842,7 +11842,7 @@
       active();begun=performance.now();timer=setTimeout(timeout,60000);status='Preparing WebM project audio…';
       const api=await Promise.race([import('./export-av'),stopped]);active();
       const load=async(path:string,signal:AbortSignal)=>{active();const file=capturedFiles.get(path);if(file)return file;if(!owner.load)throw Error(`Choose the WAV for ${path}.`);const blob=await owner.load(path,signal);active();return blob;};
-      const capture={range:owner.range,bitrate:owner.bitrate,keyFrameInterval:owner.keyFrameInterval,audioBitrate:owner.audioBitrate,audioChannels:owner.audioChannels,remembered:owner.remembered,timeoutMs:Math.max(1,Math.ceil(60000-(performance.now()-begun))),validate:()=>active(),progress:(done:number,total:number)=>{active();status=`Rendering WebM audio-video: ${done} / ${total}`;}};
+      const capture={range:owner.range,bitrate:owner.bitrate,keyFrameInterval:owner.keyFrameInterval,audioBitrate:owner.audioBitrate,audioChannels:owner.audioChannels,rejectClipping,remembered:owner.remembered,timeoutMs:Math.max(1,Math.ceil(60000-(performance.now()-begun))),validate:()=>active(),progress:(done:number,total:number)=>{active();status=`Rendering WebM audio-video: ${done} / ${total}`;}};
       let result:Awaited<ReturnType<typeof api.exportProjectAvWebm>>|Awaited<ReturnType<typeof api.exportProjectAvWebmToSink>>;
       if(handle){
         let closed=false,reason:unknown;
