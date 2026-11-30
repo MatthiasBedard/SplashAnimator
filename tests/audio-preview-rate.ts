@@ -82,3 +82,22 @@ export async function verifyPcm24Export(page:Page){
  expect(saved).toMatchObject({bits:24,size:66194,data:66150,rate:22050,frames:22050});expect(saved.error).toBeLessThanOrEqual(1/8388608);
  await dialog.getByLabel('WAV export precision',{exact:true}).selectOption('16');return saved.bytes;
 }
+
+export async function verifyPcm24Selection(page:Page,full:number[]){
+ const dialog=page.getByRole('dialog',{name:'Preview audio',exact:true});
+ await dialog.getByLabel('Audio range first frame',{exact:true}).fill('8');await dialog.getByLabel('Audio range last frame',{exact:true}).fill('8');
+ await dialog.getByLabel('WAV export precision',{exact:true}).selectOption('24');
+ await expect(dialog.getByRole('button',{name:'Download prepared WAV',exact:true})).toBeDisabled();
+ await dialog.getByRole('button',{name:'Prepare audio',exact:true}).click();await expect(dialog.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+ await dialog.getByRole('button',{name:'Save prepared WAV to file...',exact:true}).click();await expect(dialog.getByRole('status')).toHaveText('WAV file saved. PCM24 quantization; no dithering.');
+ const selected=await page.evaluate(async full=>{
+  const bytes=Uint8Array.from(Reflect.get(window,'precisionSaved') as number[]),view=new DataView(bytes.buffer),context=new OfflineAudioContext(1,1,22050);
+  const [whole,part]=await Promise.all([context.decodeAudioData(Uint8Array.from(full).buffer),context.decodeAudioData(bytes.slice().buffer)]);
+  const start=Math.round(7*22050/24),end=Math.round(8*22050/24);let error=0;
+  part.getChannelData(0).forEach((sample,i)=>error=Math.max(error,Math.abs(sample-whole.getChannelData(0)[start+i])));
+  return {bytes:[...bytes],bits:view.getUint16(34,true),size:bytes.length,data:view.getUint32(40,true),frames:part.length,rate:part.sampleRate,pad:bytes.at(-1),error,start,end};
+ },full);
+ expect(selected).toMatchObject({bits:24,size:2802,data:2757,frames:919,rate:22050,pad:0,error:0,start:6431,end:7350});
+ expect(selected.bytes.slice(44,44+selected.data)).toEqual(full.slice(44+selected.start*3,44+selected.end*3));
+ return selected.bytes;
+}
