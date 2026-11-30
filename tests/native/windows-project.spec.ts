@@ -2190,6 +2190,8 @@ for(const profile of [
   {name:'AVI selected range',format:'avi',extension:'avi',title:'Save lossless AVI video',label:'lossless AVI',codec:'ffv1',start:2,end:5,full:false},
   {name:'HEVC MP4 full timeline',format:'hevc',extension:'mp4',title:'Save HEVC MP4 video',label:'HEVC MP4',codec:'hevc',start:0,end:6,full:true},
   {name:'HEVC MP4 selected range',format:'hevc',extension:'mp4',title:'Save HEVC MP4 video',label:'HEVC MP4',codec:'hevc',start:2,end:5,full:false},
+  {name:'MPEG-2 full timeline',format:'mpeg',extension:'mpg',title:'Save MPEG-2 video',label:'MPEG-2',codec:'mpeg2video',start:0,end:6,full:true},
+  {name:'MPEG-2 selected range',format:'mpeg',extension:'mpg',title:'Save MPEG-2 video',label:'MPEG-2',codec:'mpeg2video',start:2,end:5,full:false},
 ])test(`Windows desktop timeline exports authored audio into a decoded ${profile.name} file`, async ({playwright},testInfo)=>{
   const ffmpeg=process.env.SPLASH_QA_FFMPEG,ffprobe=process.env.SPLASH_QA_FFPROBE;
   test.skip(process.platform!=='win32'||!binary||!license||!ffmpeg||!ffprobe,'Requires packaged Windows editor and explicit FFmpeg/ffprobe paths.');
@@ -2197,8 +2199,8 @@ for(const profile of [
   const root=testInfo.outputPath('native-audio-export');await mkdir(root,{recursive:true});
   let app:Awaited<ReturnType<typeof launchNative>>|undefined;
   try{
-    const height=profile.format==='hevc'?16:12;
-    const project=newProject(fixtureName);Object.assign(project,{width:16,height,fps:29.97,duration:6,schemaVersion:67});
+    const height=profile.format==='hevc'?16:12,fps=profile.format==='mpeg'?30:29.97,lossy=profile.format==='hevc'||profile.format==='mpeg';
+    const project=newProject(fixtureName);Object.assign(project,{width:16,height,fps,duration:6,schemaVersion:67});
     const art:Vector={id:'picture',kind:'rectangle',x:0,y:0,width:16,height,rotation:0,fill:'#ff0000',stroke:'#ff0000',strokeWidth:0,points:[]};
     project.layers[0].keys=[{frame:0,shapes:[art]},{frame:3,shapes:[{...art,fill:'#0000ff',stroke:'#0000ff'}]}];
     const source=[443,733].map(frequency=>Array.from({length:4000},(_,i)=>Math.round(12000*Math.sin(i*2*Math.PI*frequency/48000))));
@@ -2209,7 +2211,7 @@ for(const profile of [
       {id:'overlap',assetId:'tone',startFrame:3,offsetSamples:100,endSamples:1700,gain:.25,repeatCount:2,balance:.5},
       {id:'muted',assetId:'tone',startFrame:0,offsetSamples:0,gain:16,muted:true},
     ];
-    if(profile.format==='hevc'){
+    if(lossy){
       project.schemaVersion=68;project.audioClips[0].solo=true;project.audioClips[1].solo=true;
       project.audioClips.push({id:'excluded',assetId:'tone',startFrame:0,offsetSamples:0,gain:16});
     }
@@ -2242,19 +2244,25 @@ for(const profile of [
     expect(await recovery()).toBe(before);expect((await loadProject(store)).project).toEqual(project);expect(await store.readAudio(audioPath)).toEqual(wav);
     const {stdout:metadata}=await exec(ffprobe!,['-v','error','-show_streams','-show_packets','-of','json',output]);
     const probe=JSON.parse(metadata);expect(probe.streams).toHaveLength(2);
-    expect(probe.streams.find((s:{codec_type:string})=>s.codec_type==='audio')).toMatchObject({codec_name:'pcm_s16le',sample_rate:'48000',channels:2});
+    expect(probe.streams.find((s:{codec_type:string})=>s.codec_type==='audio')).toMatchObject({codec_name:profile.format==='mpeg'?'pcm_dvd':'pcm_s16le',sample_rate:'48000',channels:2});
     expect(probe.streams.find((s:{codec_type:string})=>s.codec_type==='video')).toMatchObject({codec_name:profile.codec,width:16,height});
-    expect(Number(probe.packets.find((p:{codec_type:string})=>p.codec_type==='audio').pts_time)).toBe(0);
-    const times=probe.packets.filter((p:{codec_type:string})=>p.codec_type==='video').map((p:{pts_time:string})=>Number(p.pts_time));
-    expect(times).toHaveLength(frameCount);times.forEach((time:number,i:number)=>expect(Math.abs(time-i/29.97)).toBeLessThanOrEqual(profile.format==='matroska'?.001:.000001));
+    const audioStart=Number(probe.packets.find((p:{codec_type:string})=>p.codec_type==='audio').pts_time);
+    const videoPackets=probe.packets.filter((p:{codec_type:string})=>p.codec_type==='video');
+    // MPEG-2 carries a decode clock on every packet, but can omit later PTS.
+    // Verify that clock separately and compare the first actual PTS to audio.
+    const times=videoPackets.map((p:{pts_time:string;dts_time:string})=>Number(profile.format==='mpeg'?p.dts_time:p.pts_time));
+    const base=profile.format==='mpeg'?times[0]:0,tolerance=profile.format==='mpeg'?1/90000:profile.format==='matroska'?.001:.000001;
+    expect(Number.isFinite(base)).toBe(true);
+    if(profile.format==='mpeg')expect(Math.abs(audioStart-Number(videoPackets[0].pts_time))).toBeLessThanOrEqual(tolerance);else expect(audioStart).toBe(0);
+    expect(times).toHaveLength(frameCount);times.forEach((time:number,i:number)=>expect(Math.abs(time-base-i/fps)).toBeLessThanOrEqual(tolerance));
     const {stdout:pcm}=await exec(ffmpeg!,['-v','error','-i',output,'-map','0:a:0','-f','s16le','pipe:1'],{encoding:'buffer',maxBuffer:4*1024*1024});
-    const first=Math.round(profile.start*48000/29.97),last=Math.round(profile.end*48000/29.97);expect(pcm.length).toBe((last-first)*4);
+    const first=Math.round(profile.start*48000/fps),last=Math.round(profile.end*48000/fps);expect(pcm.length).toBe((last-first)*4);
     let peak=0;
     for(let i=0;i<last-first;i++)for(let channel=0;channel<2;channel++){
       let sum=0;
       for(const clip of project.audioClips){
         if(clip.muted||(project.audioClips.some(c=>c.solo)&&!clip.solo))continue;
-        const elapsed=first+i-Math.round(clip.startFrame*48000/29.97),span=clip.endSamples!-clip.offsetSamples;
+        const elapsed=first+i-Math.round(clip.startFrame*48000/fps),span=clip.endSamples!-clip.offsetSamples;
         if(elapsed<0||elapsed>=span*(clip.repeatCount??1))continue;
         const age=elapsed%span,fadeIn=clip.fadeInSamples?Math.min(1,age/(clip.fadeInSamples-1)):1,fadeOut=clip.fadeOutSamples?Math.min(1,(span-1-age)/(clip.fadeOutSamples-1)):1;
         const level=channel===0?1-Math.max(0,clip.balance??0):1+Math.min(0,clip.balance??0);
@@ -2268,7 +2276,7 @@ for(const profile of [
     expect(rgba.length).toBe(frameCount*16*height*4);
     for(let frame=0;frame<frameCount;frame++){
       const actual=[...rgba.subarray((frame*16*height+6*16+8)*4,(frame*16*height+6*16+8)*4+4)],expected=profile.start+frame<3?[255,0,0,255]:[0,0,255,255];
-      if(profile.format==='hevc')actual.forEach((value,channel)=>expect(Math.abs(value-expected[channel])).toBeLessThanOrEqual(3));
+      if(lossy)actual.forEach((value,channel)=>expect(Math.abs(value-expected[channel])).toBeLessThanOrEqual(3));
       else expect(actual).toEqual(expected);
     }
   }finally{await app?.close();}
