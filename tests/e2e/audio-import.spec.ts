@@ -1,3 +1,4 @@
+import {timelineAudioStateFixture,verifyTimelineAudioState} from '../timeline-audio-state';
 import {prepareHalfRateAudio} from '../audio-preview-rate';
 import {test,expect,type Page} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
@@ -6,6 +7,15 @@ import {decodePcm16Wav} from '../../packages/audio/src/wav';
 import {pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture} from '../wav-fixture';
 import {pcm16AiffFixture,pcm24AiffFixture} from '../aiff-fixture';
 import {timelinePanFixture,verifyTimelinePanPlayback} from '../timeline-pan-playback';
+test('timeline waveform distinguishes muted zero-volume and Solo-excluded clips',async({page})=>{
+ const {project,bytes}=timelineAudioStateFixture(),folder='C:/SplashTests/AudioState.spl',license=process.env.SPLASH_TEST_LICENSE;
+ await page.addInitScript(({project,bytes,folder,license})=>{
+  if(window!==window.top)return;localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder,manifest:null}));
+  Reflect.set(window,'__TAURI_INTERNALS__',{metadata:{currentWindow:{label:'main'}},invoke:async(command:string,args?:unknown)=>command==='project_operation'?((args as {request:{op:string}}).request.op==='select'?folder:false):command==='read_license'?license:command==='project_audio_read'?Uint8Array.from(bytes).buffer:null});
+ },{project,bytes:[...bytes],folder,license});
+ await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();await verifyTimelineAudioState(page);
+});
+
 test('audio preview exports 22050 Hz WAV with retained pitch and duration',async({page})=>{
  const license=process.env.SPLASH_TEST_LICENSE;test.skip(!license,'Run with the isolated licensing fixture.');
  const project=newProject();project.duration=24;project.fps=24;
@@ -305,7 +315,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveText('2 clips');
   await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveAttribute('title','At this frame: tone.mp3 (Scene audio), tone.opus (Scene audio). Silent clips are included.');
   await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveAccessibleDescription('At this frame: tone.mp3 (Scene audio), tone.opus (Scene audio). Silent clips are included.');
-  await expect(lane.locator('[data-current-audio-spans]')).not.toHaveAttribute('d','');
+  await expect(lane.locator('[data-current-enabled-audio-spans]')).not.toHaveAttribute('d','');
   const waveformPosition=lane.getByRole('slider',{name:'Audio waveform timeline position',exact:true});
   await waveformPosition.click({position:{x:5*18+9,y:23}});
   await expect(waveformPosition).toHaveAttribute('aria-valuenow','6');
@@ -316,7 +326,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await timeline.press('ArrowLeft');
   await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveText('0 clips');
   await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveAttribute('title','No visible audio clips overlap this frame.');
-  await expect(lane.locator('[data-current-audio-spans]')).toHaveAttribute('d','');
+  await expect(lane.locator('[data-current-enabled-audio-spans]')).toHaveAttribute('d','');
   await timeline.press('ArrowRight');
   await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveText('2 clips');
   expect((await timeline.boundingBox())!.height+(await lane.boundingBox())!.height).toBe(originalTimelineHeight);

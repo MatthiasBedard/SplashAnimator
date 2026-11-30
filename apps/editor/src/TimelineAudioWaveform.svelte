@@ -36,6 +36,7 @@
     clips:project.audioClips,masterGain:project.audioMasterGain,assets:project.assets.filter(a=>a.audio),frameStart,last,pixels,cellWidth}));
   const spans=$derived.by(()=>{
     const assets=new Map(project.assets.map(a=>[a.id,a.audio]));
+    const soloing=project.audioClips?.some(clip=>clip.solo===true);
     return (project.audioClips??[]).flatMap(clip=>{
       const audio=assets.get(clip.assetId);
       if(!audio)return [];
@@ -46,7 +47,8 @@
       const end=right*cellWidth;
       if(end<=0||left>=width||end<=left)return [];
       const owner=clip.layerId===undefined?'Scene audio':project.layers.find(layer=>layer.id===clip.layerId)?.name??'Missing layer';
-      return [{name:`${audio.name} (${owner})`,path:`M${Math.max(0,left)},2H${Math.min(width,end)}V44H${Math.max(0,left)}Z`,startSample,endSample}];
+      const silence=clip.muted?'muted':soloing&&!clip.solo?'excluded by Solo':project.audioMasterGain===0?'scene volume 0':clip.gain===0?'clip volume 0':'';
+      return [{name:`${audio.name} (${owner})${silence?` [${silence}]`:''}`,silence,path:`M${Math.max(0,left)},2H${Math.min(width,end)}V44H${Math.max(0,left)}Z`,startSample,endSample}];
     });
   });
   const boundaries=$derived(spans.map(span=>span.path).join(''));
@@ -90,7 +92,11 @@
     <svg aria-label="Scene audio waveform" role="img" {width} height="46" viewBox={`0 0 ${Math.max(1,width)} 46`}>
       <title>{message}</title>
       <path d={boundaries} class="bounds"/>
-      <path d={currentSpans.map(span=>span.path).join('')} class="current-bounds" data-current-audio-spans><title>Highlighted clips overlap the current frame, including silent clips.</title></path>
+      <g>
+        <title>Solid outlines: clips enabled by mix controls. Dashed outlines: muted, excluded by Solo or zero volume. Source silence, fades and envelopes may also produce silence.</title>
+        <path d={currentSpans.filter(span=>!span.silence).map(span=>span.path).join('')} class="current-bounds" data-current-enabled-audio-spans/>
+        <path d={currentSpans.filter(span=>!!span.silence).map(span=>span.path).join('')} class="current-bounds silent-bounds" data-current-silent-audio-spans/>
+      </g>
       <path d={`M0,23H${width}`} class="baseline"/>
       <path d={path} class="samples" data-waveform-samples/>
       {#if frame>=frameStart&&(frame-frameStart)*cellWidth<width}<path d={`M${(frame-frameStart)*cellWidth+8*cellWidth/DEFAULT_FRAME_WIDTH+.5},0V46`} class="playhead" data-waveform-playhead/>{/if}
@@ -106,5 +112,6 @@
   .waveform{flex:1;min-width:0;overflow:hidden;cursor:crosshair}.waveform:focus-visible{outline:2px solid currentColor;outline-offset:-2px}svg{display:block;max-width:100%;overflow:hidden}path{fill:none;stroke:currentColor;stroke-width:1}.bounds{opacity:.35}.baseline{opacity:.2}.playhead{stroke:#ff7d87}.corner{flex:0 0 17px}text{fill:currentColor;font-size:11px}
   @media(forced-colors:active){.playhead{stroke:Highlight}.bounds{opacity:1}}
   .current-bounds{stroke-width:2}
+  .silent-bounds{stroke-dasharray:4 3;stroke-width:1.5}
   .waveform{touch-action:none}
 </style>
