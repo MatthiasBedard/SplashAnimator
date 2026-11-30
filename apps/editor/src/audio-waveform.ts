@@ -9,6 +9,9 @@ export function waveformProjectRange(project:Project,first:number,last:number,sa
   const snapshot=validateProject(project),range=audioSampleRange(first,last,snapshot.fps,sampleRate);
   if(last>snapshot.duration)throw Error('Waveform range exceeds project duration.');
   const assets=new Map(snapshot.assets.map(asset=>[asset.id,asset.audio]));
+  // Resolve scene-wide solo before viewport/layer filtering. An offscreen or
+  // other-layer solo must still silence nonsolo clips in this detached view.
+  if(snapshot.audioClips?.some(clip=>clip.solo===true))for(const clip of snapshot.audioClips)if(!clip.solo)clip.muted=true;
   snapshot.audioClips=(snapshot.audioClips??[]).filter(clip=>{
     const audio=assets.get(clip.assetId)!;
     const start=Math.round(clip.startFrame*sampleRate/snapshot.fps);

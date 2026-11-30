@@ -2,6 +2,12 @@ import {expect,it} from 'vitest';
 import {newProject,validateProject,migrateProject,setAudioClips,clone,History,type AudioClip} from '../packages/document/src';
 const project=()=>{const p=newProject();p.assets=[{id:'sound',path:'assets/audio/sound.wav',audio:{name:'Sound',format:'pcm16-wav' as const,sampleRate:8000,channels:1 as const,frames:8000}}];return p;};
 const clip=():AudioClip=>({id:'clip',assetId:'sound',startFrame:4,offsetSamples:12,gain:0.5});
+it('versions saved solo and preserves original state on invalid flags',()=>{
+ const p=project();setAudioClips(p,[{...clip(),solo:true,muted:true}]);expect(p.schemaVersion).toBe(68);
+ expect(()=>validateProject({...p,schemaVersion:67})).toThrow(/schema 68/);const before=clone(p);
+ for(const solo of [null,0,1,'true']){expect(()=>setAudioClips(p,[{...clip(),solo:solo as unknown as boolean}])).toThrow(/solo/);expect(p).toEqual(before);}
+ setAudioClips(p,[clip()]);expect(p.schemaVersion).toBe(68);expect(p.audioClips![0].solo).toBeUndefined();
+});
 it('versions balance and rejects invalid settings before mutation',()=>{
  const p=project();setAudioClips(p,[{...clip(),balance:-1}]);expect(p.schemaVersion).toBe(66);
  expect(()=>validateProject({...p,schemaVersion:65})).toThrow(/schema 66/);const before=clone(p);

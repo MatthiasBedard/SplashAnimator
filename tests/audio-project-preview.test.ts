@@ -8,6 +8,15 @@ import {resamplePcm} from '../packages/audio/src/resample';
 import {prepareProjectAudio} from '../packages/audio/src/project-preview';
 const fixture=()=>{const p=newProject();p.fps=100;p.duration=2;p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:160}}];p.audioClips=[{id:'c',assetId:'a',startFrame:0,offsetSamples:0,gain:1}];return p;};
 const blob=()=>new Blob([pcm16WavFixture([Array(160).fill(16384)])]);
+it('mixes only saved solos, lets mute win, and retains validation and source ownership',async()=>{
+ const p=fixture();p.schemaVersion=68;p.audioClips![0].solo=true;
+ p.audioClips!.push({...p.audioClips![0],id:'other',solo:false,gain:2});const before=clone(p),load=vi.fn(async()=>blob());
+ expect((await prepareProjectAudio(p,load)).channels[0]).toEqual(new Float32Array(160).fill(.5));expect(p).toEqual(before);
+ p.audioClips![1].solo=true;expect((await prepareProjectAudio(p,load)).channels[0]).toEqual(new Float32Array(160).fill(1));
+ p.audioClips![0].muted=true;p.audioClips![1].solo=false;expect((await prepareProjectAudio(p,load)).channels[0]).toEqual(new Float32Array(160));
+ delete p.audioClips![0].solo;p.audioClips![1].gain=.5;expect((await prepareProjectAudio(p,load)).channels[0]).toEqual(new Float32Array(160).fill(.25));
+ p.audioClips![0].solo=true;p.audioClips![1].gain=NaN;load.mockClear();await expect(prepareProjectAudio(p,load)).rejects.toThrow(/gain/);expect(load).not.toHaveBeenCalled();
+});
 it('does not activate unversioned PCM envelope metadata in saved projects',async()=>{
  const p=fixture();Object.assign(p.audioClips![0],{volumeEnvelope:[{sample:0,gain:0}]});
  await expect(prepareProjectAudio(p,async()=>blob())).rejects.toThrow(/schema 67/);

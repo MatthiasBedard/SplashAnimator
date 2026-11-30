@@ -26,6 +26,8 @@
      groupNumbers=candidate.audioClips!.flatMap((clip,index)=>soloSelection.has(clip.id)?[index+1]:[]).join(', ');
      candidate.audioClips=selected;
    }
+   // Explicit auditions play the selected set, independent of saved Solo choices.
+   if(clipId||group)for(const clip of candidate.audioClips??[])delete clip.solo;
    groupPreview=group;
    soloId=clipId;
    preview=candidate;error='';
@@ -128,6 +130,7 @@
 <p>Root timeline clips use existing WAV asset references. Start frames are one-based; offsets are source samples. Gain ranges from -16 to 16. Overlaps mix in list order. Closing discards unapplied changes.</p>
 <p>Volume is linear: 100% is the original level and 0% is silent. Boosting above 100% may clip. Volume changes preserve the polarity of a negative gain.</p>
 <p>Mute silences a clip in timeline previews, waveforms and project-audio exports while keeping its volume, timing and original file. Uncheck Mute to restore its sound. Library audition still plays the original asset.</p>
+<p>Saved Solo plays only soloed clips in this scene's timeline mix and project-audio exports. Multiple solos play together; Mute still wins. Clear every Solo to restore the full mix. Individual and selected-group auditions ignore Solo; library audition plays the original file.</p>
 <p>Total plays repeats the trimmed source from 1 to 10000 times; 1 plays it once. Fades restart on each play. Repeats join at sample boundaries and stop at the document end. This saved setting affects previews and project-audio exports; it is separate from looping a preview range.</p>
 <p>Stereo balance: -100 keeps the left channel, 0 keeps both unchanged, and 100 keeps the right. Intermediate values lower the opposite channel linearly. Mono sources are duplicated first. Automatic output uses stereo for nonzero balance; choosing mono averages the balanced channels and may lower the level.</p>
 <p>Volume envelopes use up to eight points, measured in source samples after the in point. Volume moves linearly between points and holds the first/last level outside them. Points must be in increasing order inside the trimmed source. Their 0–100% levels multiply clip volume and fades and restart each repeat. Remove all points to restore a constant level. Trimming keeps your points and may require adjusting them before Apply.</p>
@@ -158,6 +161,7 @@
  {/if}
  <label>Clip {i+1} gain <input type="number" min="-16" max="16" step="0.1" bind:value={clip.gain} oninput={()=>delete invalidVolumes[clip.id]}/></label>
  <label><input type="checkbox" checked={clip.muted??false} onchange={event=>{if(event.currentTarget.checked)clip.muted=true;else delete clip.muted;status='Unapplied changes.';}}/>Mute clip {i+1}</label>
+ <label><input type="checkbox" checked={clip.solo??false} onchange={event=>{if(event.currentTarget.checked)clip.solo=true;else delete clip.solo;status='Unapplied changes.';}}/>Solo clip {i+1} in project mix</label>
  <label>Clip {i+1} total plays <input type="number" min="1" max="10000" step="1" value={clip.repeatCount??1} oninput={event=>{const value=event.currentTarget.valueAsNumber;if(value===1)delete clip.repeatCount;else clip.repeatCount=value;status='Unapplied changes.';}}/></label>
  <label>Clip {i+1} stereo balance <input type="number" min="-100" max="100" step="1" value={(clip.balance??0)*100} oninput={event=>{const value=event.currentTarget.valueAsNumber;if(value===0)delete clip.balance;else clip.balance=value/100;status='Unapplied changes.';}}/></label>
  <label>Clip {i+1} balance slider <input type="range" min="-100" max="100" step="1" value={(clip.balance??0)*100} aria-valuetext={`${Math.abs((clip.balance??0)*100)} percent ${(clip.balance??0)<0?'left':(clip.balance??0)>0?'right':'center'}`} oninput={event=>{const value=event.currentTarget.valueAsNumber;if(value===0)delete clip.balance;else clip.balance=value/100;status='Unapplied changes.';}}/></label>

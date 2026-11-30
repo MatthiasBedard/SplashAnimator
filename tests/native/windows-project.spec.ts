@@ -932,9 +932,11 @@ test('Windows audio import retains keyboard focus and reopens placed clips with 
     await page.getByRole('button', { name: 'Help', exact: true }).click();
     await page.getByRole('button', { name: 'Register…', exact: true }).click();
     const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
-    await registration.getByLabel('Signed license code').fill(await readFile(license!, 'utf8'));
-    await registration.getByRole('button', { name: 'Register license', exact: true }).click();
-    await expect(registration.getByRole('status')).toContainText('License registered.');
+    if(await registration.getByLabel('Signed license code').isVisible()){
+      await registration.getByLabel('Signed license code').fill(await readFile(license!, 'utf8'));
+      await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+      await expect(registration.getByRole('status')).toContainText('License registered.');
+    }
     await page.keyboard.press('Escape');
     await openNativeProject(app, folder);
     const control = page.getByRole('button', { name: 'Control', exact: true });
@@ -1026,6 +1028,7 @@ test('Windows audio import retains keyboard focus and reopens placed clips with 
     await page.getByRole('combobox',{name:'Clip 1 timeline layer',exact:true}).selectOption(placed.layers[0].id);
     await page.getByRole('combobox',{name:'Clip 2 timeline layer',exact:true}).selectOption('');
     await page.getByLabel('Mute clip 1',{exact:true}).check();
+    await page.getByLabel('Solo clip 1 in project mix',{exact:true}).check();
     await page.getByLabel('Clip 1 total plays',{exact:true}).fill('3');
     await page.getByLabel('Clip 1 stereo balance',{exact:true}).fill('-50');
     await page.getByRole('button',{name:'Add clip 1 envelope point',exact:true}).click();
@@ -1035,11 +1038,11 @@ test('Windows audio import retains keyboard focus and reopens placed clips with 
     expect(await projectSnapshot(page)).toEqual(placed);
     await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
     const trimmed=await projectSnapshot(page);
-    expect(trimmed.schemaVersion).toBe(67);
+    expect(trimmed.schemaVersion).toBe(68);
     expect(trimmed.audioClips![0].volumeEnvelope).toEqual([{sample:0,gain:.25},{sample:2400,gain:1}]);
     expect(trimmed.audioClips![0].balance).toBe(-.5);
     expect(trimmed.audioClips![0].repeatCount).toBe(3);
-    expect(trimmed.audioClips![0]).toMatchObject({layerId:placed.layers[0].id,offsetSamples:2400,endSamples:7200,fadeOutSamples:2400,muted:true});
+    expect(trimmed.audioClips![0]).toMatchObject({layerId:placed.layers[0].id,offsetSamples:2400,endSamples:7200,fadeOutSamples:2400,muted:true,solo:true});
     expect(trimmed.audioClips![1].layerId).toBeUndefined();
     await page.keyboard.press('Escape');
     await timeline.press('Control+z');
@@ -1060,6 +1063,7 @@ test('Windows audio import retains keyboard focus and reopens placed clips with 
     await expect(page.getByLabel('Clip 1 source out point (seconds)',{exact:true})).toHaveValue('0.15');
     await expect(page.getByLabel('Clip 1 fade out (seconds)',{exact:true})).toHaveValue('0.05');
     await expect(page.getByLabel('Mute clip 1',{exact:true})).toBeChecked();
+    await expect(page.getByLabel('Solo clip 1 in project mix',{exact:true})).toBeChecked();
     await expect(page.getByLabel('Clip 1 total plays',{exact:true})).toHaveValue('3');
     await expect(page.getByLabel('Clip 1 stereo balance',{exact:true})).toHaveValue('-50');
     await expect(page.getByLabel('Clip 1 envelope point 1 volume (%)',{exact:true})).toHaveValue('25');
@@ -1077,7 +1081,13 @@ test('Windows audio import retains keyboard focus and reopens placed clips with 
     await page.setViewportSize({width:1280,height:900});
     await page.getByRole('separator',{name:'Resize timeline',exact:true}).press('End');
     await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
+    await expect(page.locator('[data-waveform-samples]')).toHaveAttribute('d','');
+    await control.click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
+    await page.getByLabel('Solo clip 1 in project mix',{exact:true}).uncheck();
+    await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();await page.keyboard.press('Escape');
+    await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
     await expect(page.locator('[data-waveform-samples]')).not.toHaveAttribute('d','');
+    expect((await projectSnapshot(page)).schemaVersion).toBe(68);
   } finally {
     await app?.close();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

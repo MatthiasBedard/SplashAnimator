@@ -14,6 +14,7 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000)throw new Error('Invalid project audio deadline.');
   const snapshot=validateProject(project),clips=snapshot.audioClips??[];
   if(!clips.length)throw new Error('Project has no audio clips.');
+  const soloing=clips.some(clip=>clip.solo===true);
   const assets=new Map(snapshot.assets.map(a=>[a.id,a]));
   const first=assets.get(clips[0].assetId)!.audio!;
   const balanced=clips.some(clip=>(clip.balance??0)!==0);
@@ -64,7 +65,7 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
       const volumeEnvelope=clip.volumeEnvelope?.map(point=>({sample:map(clip.offsetSamples+point.sample)-offsetSamples,gain:point.gain}));
       if(volumeEnvelope?.some((point,i)=>point.sample>=map(end)-offsetSamples||(i>0&&point.sample<=volumeEnvelope[i-1].sample)))throw Error('Volume envelope points are too close for the output sample rate. Space them farther apart or choose a higher sample rate.');
       // Map only versioned document fields; extra metadata must not enable PCM-only features.
-      return {startFrame:clip.startFrame,gain:clip.muted?0:clip.gain,offsetSamples,endSamples:map(end),repeatCount:clip.repeatCount,balance:clip.balance,volumeEnvelope,
+      return {startFrame:clip.startFrame,gain:clip.muted||(soloing&&!clip.solo)?0:clip.gain,offsetSamples,endSamples:map(end),repeatCount:clip.repeatCount,balance:clip.balance,volumeEnvelope,
         fadeInSamples:clip.fadeInSamples===undefined?undefined:map(clip.offsetSamples+clip.fadeInSamples)-offsetSamples,
         fadeOutSamples:clip.fadeOutSamples===undefined?undefined:map(end)-map(end-clip.fadeOutSamples),
         channels:decoded.get(clip.assetId)!.channels,sampleRate};

@@ -883,6 +883,31 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   expect(await recovery(page)).toEqual(mixedProject);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await page.getByRole('button',{name:'Edit timeline audio clips',exact:true}).click();
+  await page.getByLabel('Solo clip 1 in project mix',{exact:true}).check();expect(await recovery(page)).toEqual(mixedProject);
+  await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
+  const soloProject=await recovery(page) as Project;expect(soloProject.schemaVersion).toBe(68);expect(soloProject.audioClips![0].solo).toBe(true);
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
+  await control.click();await page.getByRole('button',{name:'Preview saved audio...',exact:true}).click();
+  await page.getByLabel('Use project folder WAV files').check();await page.getByLabel('Audio output sample rate').selectOption('48000');await page.getByLabel('Audio output channels').selectOption('stereo');
+  await page.getByLabel('Audio range first frame',{exact:true}).fill('7');await page.getByLabel('Audio range last frame',{exact:true}).fill('12');await page.getByLabel('Audio range last frame',{exact:true}).blur();
+  const soloWave=await exportWave();
+  const soloError=await page.evaluate(async({wave,path})=>{
+   const context=new OfflineAudioContext(2,1,48000),output=await context.decodeAudioData(Uint8Array.from(atob(wave),c=>c.charCodeAt(0)).buffer);
+   const files=Reflect.get(window,'importedAudio') as Map<string,Uint8Array>,source=await context.decodeAudioData(files.get(path)!.slice().buffer as ArrayBuffer);
+   let error=0;for(let c=0;c<2;c++)for(let i=0;i<output.length;i++){
+    const phase=i%4800,expected=i<9600?source.getChannelData(0)[phase+4800]*Math.min(1,.5+.5*phase/2400)*.5*Math.min(1,phase/2399)*Math.min(1,(4799-phase)/4799)*(c===0?1:.5):0;
+    error=Math.max(error,Math.abs(output.getChannelData(c)[i]-expected));
+   }
+   return {error,frames:output.length,channels:output.numberOfChannels};
+  },{wave:soloWave,path:afterDrop.assets[0].path});
+  expect(soloError.frames).toBe(12000);expect(soloError.channels).toBe(2);expect(soloError.error).toBeLessThan(.00004);expect(await recovery(page)).toEqual(soloProject);
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await page.getByRole('button',{name:'Edit timeline audio clips',exact:true}).click();await expect(page.getByLabel('Solo clip 1 in project mix',{exact:true})).toBeChecked();
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();await page.getByLabel('Drawing stage').press('Control+z');await expect.poll(()=>recovery(page)).toEqual(mixedProject);
+  await page.getByLabel('Drawing stage').press('Control+Shift+z');await expect.poll(()=>recovery(page)).toEqual(soloProject);
+  await page.getByLabel('Drawing stage').press('Control+z');await expect.poll(()=>recovery(page)).toEqual(mixedProject);
+  await page.getByRole('button',{name:'Edit timeline audio clips',exact:true}).click();
   for(let i=1;i<=3;i++)await page.getByLabel(`Mute clip ${i}`,{exact:true}).check();
   expect(await recovery(page)).toEqual(mixedProject);
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();

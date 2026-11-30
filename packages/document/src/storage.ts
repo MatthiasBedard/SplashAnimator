@@ -82,7 +82,7 @@ export type Manifest = {
     | 61
     | 62
     | 63
-    | 64 | 65 | 66 | 67;
+    | 64 | 65 | 66 | 67 | 68;
   revision: string;
   savedAt: string;
   document: Omit<Project, 'layers' | 'schemaVersion' | 'scenes'> & {
@@ -201,7 +201,7 @@ function validateManifest(raw: string): Manifest {
     m.format !== 'splash-directory' ||
     !Number.isInteger(m.schemaVersion) ||
     m.schemaVersion < 1 ||
-    m.schemaVersion > 67 ||
+    m.schemaVersion > 68 ||
     !m.document
   )
     throw new Error('Unsupported .spl manifest');

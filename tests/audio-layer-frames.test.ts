@@ -13,6 +13,14 @@ function fixture() {
   return p;
 }
 const anchors=(p:ReturnType<typeof fixture>)=>Object.fromEntries(p.audioClips!.map(c=>[c.id,c.startFrame]));
+it('retains saved solo when pasting into an older document and never downgrades schema 68',()=>{
+ const p=fixture();setAudioClips(p,p.audioClips!.map(c=>({...c,solo:true})));
+ const copied=copyLayerFrames(p,[p.layers[0].id],4,8);delete p.audioClips;p.schemaVersion=62;
+ pasteLayerFrames(p,10,copied);expect(p.schemaVersion).toBe(68);expect(p.audioClips!.every(c=>c.solo===true)).toBe(true);
+ const plain=clone(p);for(const clip of plain.audioClips??[])delete clip.solo;
+ const plainCopy=copyLayerFrames(plain,[plain.layers[0].id],10,15);
+ pasteLayerFrames(p,0,plainCopy);expect(p.schemaVersion).toBe(68);expect(validateProject(p)).toEqual(p);
+});
 it('retains stereo balance when pasting after undo to an older schema',()=>{
  const p=fixture();setAudioClips(p,p.audioClips!.map(c=>({...c,balance:.5})));
  const copied=copyLayerFrames(p,[p.layers[0].id],4,8);delete p.audioClips;p.schemaVersion=62;
