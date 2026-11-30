@@ -30,11 +30,37 @@ import { auFixture } from '../au-fixture';
 import { pcm32WavFixture, float32WavFixture, pcm8WavFixture, pcm16WavFixture, pcm24WavFixture, extensibleWavFixture, g711WavFixture } from '../wav-fixture';
 import { g711AifcFixture, float32AifcFixture, float64AifcFixture, pcm32AiffFixture, pcmAifcFixture, pcm8AiffFixture, pcm24AiffFixture } from '../aiff-fixture';
 import { timelinePanFixture, verifyTimelinePanPlayback } from '../timeline-pan-playback';
+import { timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
 
 const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
 const license = process.env.SPLASH_NATIVE_PROJECT_TEST_LICENSE_FILE;
 const fixtureName = 'Native project acceptance';
+
+test('Windows previews one isolated saved clip from the timeline', async ({ playwright }) => {
+  test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-clip-audition-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const { project, bytes, source } = timelineClipAuditionFixture();
+    project.name = fixtureName;
+    const folder = path.join(root, project.name + '.spl');
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    await store.writeNewAudio(project.assets[0].path, bytes);
+    await saveProject(store, project, null);
+    app = await launchNative(playwright.chromium, root, 'clip-audition');
+    await app.page.setViewportSize({ width: 1280, height: 900 });
+    await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await openNativeProject(app, folder);
+    await verifyTimelineClipAudition(app.page, project, source);
+    expect((await loadProject(store)).project).toEqual(project);
+    expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
 
 test('Windows exports audio-only Opus from the project mix', async ({ playwright }, testInfo) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor.');

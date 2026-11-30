@@ -15,6 +15,28 @@ import {auFixture} from '../au-fixture';
 import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture} from '../aiff-fixture';
 import {timelinePanFixture,verifyTimelinePanPlayback} from '../timeline-pan-playback';
 import { openExportSettings } from './export-settings';
+import { timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
+
+test('previews a single saved audio clip from its timeline context', async ({ page }) => {
+  const { project, bytes, source } = timelineClipAuditionFixture();
+  const license = process.env.SPLASH_TEST_LICENSE;
+  const folder = 'C:/SplashTests/ClipAudition.spl';
+  await page.addInitScript(({ project, bytes, folder, license }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+        if (command === 'read_license') return license;
+        if (command === 'project_operation') return (args as {request:{op:string}}).request.op === 'select' ? folder : false;
+        return null;
+      },
+    });
+  }, { project, bytes: [...bytes], folder, license });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await verifyTimelineClipAudition(page, project, source);
+});
 
 test('saves and downloads an audio-only Opus soundtrack for the full timeline and a selected range', async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;

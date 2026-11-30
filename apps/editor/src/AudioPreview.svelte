@@ -3,12 +3,13 @@
   import { license } from './license.svelte';
   import {createAudioPlayback,applyPlaybackPrecision} from '../../../packages/audio/src/playback';
   import type {Project} from '../../../packages/document/src';
+  import type {AudioClipPreview} from './editor-state-types';
   import type {mixTimelinePcm} from '../../../packages/audio/src/pcm';
   import {audioExportSampleRates,audioSampleRange} from '../../../packages/audio/src/pcm';
-  let {fps,duration,exportOpus=false,sourceName,presentationProject,savedProject,loadSaved,followFrame,releaseFrame,draft=false,reduceClipping}:{fps:number;duration:number;exportOpus?:boolean;sourceName?:string;presentationProject?:Project;savedProject?:Project;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>;followFrame?:(frame:number)=>void;releaseFrame?:()=>void;draft?:boolean;reduceClipping?:(peak:number)=>void}=$props();
+  let {fps,duration,exportOpus=false,clipPreview,sourceName,presentationProject,savedProject,loadSaved,followFrame,releaseFrame,draft=false,reduceClipping}:{fps:number;duration:number;exportOpus?:boolean;clipPreview?:AudioClipPreview;sourceName?:string;presentationProject?:Project;savedProject?:Project;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>;followFrame?:(frame:number)=>void;releaseFrame?:()=>void;draft?:boolean;reduceClipping?:(peak:number)=>void}=$props();
   let rangeFirst=$state(1),rangeLast=$state(1),preparedFirst=$state(1),preparedLast=$state(1),rangeInitialized=false;
-  $effect(()=>{if(!rangeInitialized){rangeLast=duration;preparedLast=duration;useFolder=(!!sourceName||draft)&&!!loadSaved;rangeInitialized=true;}});
-  let targetRate=$state(untrack(()=>exportOpus?'48000':'source')),conversionNote=$state('');
+  $effect(()=>{if(!rangeInitialized){rangeFirst=preparedFirst=seekFrame=currentFrame=clipPreview?.firstFrame??1;rangeLast=preparedLast=clipPreview?.lastFrame??duration;useFolder=(!!sourceName||!!clipPreview||draft)&&!!loadSaved;rangeInitialized=true;}});
+  let targetRate=$state(untrack(()=>exportOpus||clipPreview?'48000':'source')),conversionNote=$state('');
   let wavBitDepth=$state<8|16|24>(16);
   let listenAtExportPrecision=$state(false);
   let fadeInMs=$state(0),fadeOutMs=$state(0);
@@ -250,7 +251,8 @@
 <fieldset disabled={committing} class="preview-controls">
 <label>Audio output channels <select bind:value={outputChannels} onchange={()=>{invalidate();status='Prepare the changed output channels.';}}><option value="source">{exportOpus?'Authored channels and balance':'Source channels (stereo for balance)'}</option><option value="mono">Mono (average stereo)</option><option value="stereo">Stereo (duplicate mono)</option></select></label>
 {#if savedProject}
-{#if sourceName}<p>Preview this library asset at its original volume, without placing it on the timeline. Prepare audio, then press Play. Closing stops playback. The range ends at the next whole frame after the source ends.</p>
+{#if clipPreview}<p>Preview this clip on its own with its saved effects and scene master volume. Prepare audio, then press Play.{clipPreview.muted?' This clip is muted.':''}</p>
+{:else if sourceName}<p>Preview this library asset at its original volume, without placing it on the timeline. Prepare audio, then press Play. Closing stops playback. The range ends at the next whole frame after the source ends.</p>
 {:else}<p>Preview {savedProject.audioClips?.length} {draft?'draft':'saved'} clips over {duration} frames at {fps} fps. Select the WAV for each reference. Timing, sample offsets and gains come from the {draft?'draft':'project'}; metadata must match. Preparation is silent and playback is independent of the stage. File selections are temporary.</p>{/if}
 <p>Conversion applies to preview and WAV download only. Keep source rate requires matching rates; choose an output rate to convert mixed-rate assets.</p>
 {#if loadSaved}<label><input type="checkbox" bind:checked={useFolder} onchange={()=>{invalidate();status='Prepare audio to load the chosen source.';}}/>Use project folder WAV files</label>{/if}

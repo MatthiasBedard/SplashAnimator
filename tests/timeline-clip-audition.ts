@@ -1,0 +1,92 @@
+import { expect, type Page } from '@playwright/test';
+import { newProject, type Project } from '../packages/document/src';
+import { pcm16WavFixture } from './wav-fixture';
+
+export function timelineClipAuditionFixture() {
+  const project = newProject();
+  Object.assign(project, { duration: 24, fps: 24, schemaVersion: 71, audioMasterGain: .5 });
+  const source = Array.from({ length: 5000 }, (_, i) =>
+    Math.round(16384 * Math.sin(2 * Math.PI * 441 * i / 48000)),
+  );
+  const bytes = pcm16WavFixture([source], 48000);
+  project.assets = [{ id: 'tone', path: 'assets/audio/tone.wav', audio: {
+    name: 'Tone', format: 'pcm16-wav', frames: source.length, sampleRate: 48000, channels: 1,
+  } }];
+  const clip = { id: 'layer-clip', assetId: 'tone',
+    startFrame: 3, offsetSamples: 400, endSamples: 4400, repeatCount: 2, gain: .6,
+    solo: true, fadeInSamples: 80, fadeOutSamples: 160, balance: -.5 };
+  project.audioClips = [
+    { ...clip, layerId: project.layers[0].id },
+    { ...clip, id: 'scene-clip', solo: false, gain: .8, balance: .5 },
+  ];
+  return { project, bytes, source };
+}
+
+export async function verifyTimelineClipAudition(page: Page, project: Project, source: number[]) {
+  const before = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+  await page.evaluate(() => {
+    const Base = window.AudioContext;
+    const contexts: AudioContext[] = [], nodes: AudioBufferSourceNode[] = [];
+    Reflect.set(window, 'clipAuditionContexts', contexts);
+    Reflect.set(window, 'clipAuditionNodes', nodes);
+    window.AudioContext = class extends Base {
+      constructor(options?: AudioContextOptions) { super(options); contexts.push(this); }
+      override createBufferSource() {
+        const node = super.createBufferSource();
+        nodes.push(node);
+        return node;
+      }
+    };
+  });
+  for (const index of [0, 1]) {
+    const clip = project.audioClips![index];
+    const surface = index === 0 ? page.getByLabel('Timeline frames', { exact: true }) :
+      page.getByRole('slider', { name: 'Audio waveform timeline position' });
+    await surface.click({ button: 'right', position: { x: 3 * 18 + 8, y: index === 0 ? 40 : 16 } });
+    await page.getByRole('menuitem', { exact: true,
+      name: index === 0 ? 'Preview audio clip: Tone…' : 'Preview audio clip: Tone (clip 2)…',
+    }).click({ timeout: 4000 });
+    const dialog = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+    await expect(dialog.getByRole('heading', { name: /^Preview audio clip/ })).toBeVisible();
+    await expect(dialog.getByLabel('Audio range first frame')).toHaveValue('4');
+    await expect(dialog.getByLabel('Audio range last frame')).toHaveValue('7');
+    await expect(dialog.getByLabel('Audio seek frame', { exact: true })).toHaveValue('4');
+    await expect(dialog.getByLabel('Use project folder WAV files')).toBeChecked();
+    if (index === 1) {
+      await dialog.getByLabel('Use project folder WAV files').uncheck();
+      await dialog.getByLabel('WAV for assets/audio/tone.wav', { exact: true }).setInputFiles({
+        name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(pcm16WavFixture([source], 48000)),
+      });
+    }
+    await dialog.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+    await expect(dialog.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+    expect(await page.evaluate(() => Reflect.get(window, 'clipAuditionContexts').length)).toBe(index);
+    await dialog.getByLabel('Loop prepared range', { exact: true }).check();
+    await dialog.getByRole('button', { name: 'Play audio', exact: true }).click();
+    await expect(dialog.getByRole('status')).toHaveText('Playing audio.');
+    const actual = await page.evaluate(({ source, gain, balance }) => {
+      const nodes: AudioBufferSourceNode[] = Reflect.get(window, 'clipAuditionNodes');
+      const buffer = nodes.at(-1)!.buffer!;
+      let error = 0;
+      for (const channel of [0, 1]) {
+        const samples = buffer.getChannelData(channel);
+        const pan = channel === 0 ? 1 - Math.max(balance, 0) : 1 + Math.min(balance, 0);
+        for (let index = 0; index < samples.length; index++) {
+          const phase = index % 4000;
+          const envelope = Math.min(1, phase / 79) * Math.min(1, (3999 - phase) / 159);
+          const target = source[400 + phase] / 32768 * .5 * gain * pan * envelope;
+          error = Math.max(error, Math.abs(target - samples[index]));
+        }
+      }
+      return { channels: buffer.numberOfChannels, frames: buffer.length, rate: buffer.sampleRate, error };
+    }, { source, gain: clip.gain, balance: clip.balance! });
+    expect(actual).toMatchObject({ frames: 8000, channels: 2, rate: 48000 });
+    expect(actual.error).toBeLessThan(.000001);
+    await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+    await expect(surface).toBeFocused();
+    await expect.poll(() => page.evaluate(() =>
+      (Reflect.get(window, 'clipAuditionContexts') as AudioContext[]).map(context => context.state),
+    )).toEqual(Array(index + 1).fill('closed'));
+  }
+  expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(before);
+}

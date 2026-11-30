@@ -441,6 +441,7 @@
     }));
     const actions = [
       ...shown.map(({ id, label }) => ({ label: `Edit audio clip: ${label}`, run: () => openAudioClipsAt(at, id) })),
+      ...shown.map(({ id, owner, label }) => ({ label: `Preview audio clip: ${label}…`, run: () => auditionTimelineClip(id, owner, label) })),
       ...shown.flatMap(({ id, owner, label, muted, solo }) => [
         { label: `${muted ? 'Unmute' : 'Mute'} audio clip: ${label}`, run: () => toggleTimelineAudioMix(id, owner, 'muted') },
         { label: `${solo ? 'Clear solo for' : 'Solo'} audio clip: ${label}`, run: () => toggleTimelineAudioMix(id, owner, 'solo') },
@@ -541,6 +542,7 @@
     }
   }
   let audioPreviewConfig=$state<EditorAudioPreviewConfig>({fps:24,duration:1});
+  let clipPreviewOrigin:HTMLElement|undefined;
   function openAudioPreview(saved:boolean,format:'wav'|'opus'='wav'){
     if(busy||gesture)return;
     const original=project,revision=historyTick,originalFrame=frame;let owned=false;
@@ -553,7 +555,33 @@
   }
   function dismissAudioPreview(){
     modal=null;
-    void restoreFileCommandFocus(audioPreviewConfig.sourceName?document.querySelector<HTMLElement>('[data-library-audition]')??undefined:applicationMenuTrigger('Control')??undefined);
+    const origin=audioPreviewConfig.clipPreview?clipPreviewOrigin:audioPreviewConfig.sourceName?
+      document.querySelector<HTMLElement>('[data-library-audition]')??undefined:applicationMenuTrigger('Control')??undefined;
+    clipPreviewOrigin=undefined;
+    void restoreFileCommandFocus(origin);
+  }
+  function auditionTimelineClip(id:string,owner:string|undefined,name:string){
+    if(busy||gesture||playing||preview||modal||scopedSymbol)return;
+    try{
+      const audition=validateProject($state.snapshot(project));
+      const clip=audition.audioClips?.find(clip=>clip.id===id&&clip.layerId===owner);
+      const audio=audition.assets.find(asset=>asset.id===clip?.assetId)?.audio;
+      if(!clip||!audio)throw Error('This timeline audio clip is no longer available.');
+      const rate=48000;
+      const {start,end}=waveformClipSamples(clip,audio,audition,rate);
+      const limit=Math.min(end,Math.round(audition.duration*rate/audition.fps));
+      if(limit<=start)throw Error('This clip has no audio within the scene.');
+      const firstFrame=clip.startFrame+1;
+      // Use the audio clock's rounded frame boundary to avoid an extra frame at exact cuts.
+      let lastFrame=Math.min(audition.duration,Math.max(firstFrame,Math.ceil((limit-.5)*audition.fps/rate)));
+      if(lastFrame<audition.duration&&Math.round(lastFrame*rate/audition.fps)<limit)lastFrame++;
+      audition.audioClips=[clip];
+      clipPreviewOrigin=contextReturn??undefined;
+      audioPreviewConfig={fps:audition.fps,duration:audition.duration,savedProject:audition,
+        clipPreview:{name,firstFrame,lastFrame,muted:clip.muted===true},
+        loadSaved:audioImportAvailable&&projectFolder?((store)=>async(path:string,signal:AbortSignal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}))(audioDirectory(projectFolder)):undefined};
+      menu='';modal='audioPreview';
+    }catch(cause){error=String(cause);}
   }
   function auditionLibraryAudio(assetId:string){
     if(busy||gesture||playing)return;
@@ -20903,10 +20931,10 @@
     </form>
   </PopupWindow>
 {:else if modal==='audioPreview'}
-  <PopupWindow class="dialog audio-preview-dialog" aria-label="Preview audio" title={audioPreviewConfig.sourceName ? `Preview ${audioPreviewConfig.sourceName}` : audioPreviewConfig.savedProject ? 'Preview saved audio' : 'Preview audio'} close={dismissAudioPreview}
+  <PopupWindow class="dialog audio-preview-dialog" aria-label="Preview audio" title={audioPreviewConfig.clipPreview ? `Preview audio clip: ${audioPreviewConfig.clipPreview.name}` : audioPreviewConfig.sourceName ? `Preview ${audioPreviewConfig.sourceName}` : audioPreviewConfig.savedProject ? 'Preview saved audio' : 'Preview audio'} close={dismissAudioPreview}
     focus='input[type="file"]' onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissAudioPreview();}}>
-    <AudioPreview sourceName={audioPreviewConfig.sourceName} presentationProject={audioPreviewConfig.presentationProject} fps={audioPreviewConfig.fps} duration={audioPreviewConfig.duration} exportOpus={audioPreviewConfig.exportOpus} savedProject={audioPreviewConfig.savedProject} loadSaved={audioPreviewConfig.loadSaved} followFrame={audioPreviewConfig.followFrame} releaseFrame={audioPreviewConfig.releaseFrame} />
+    <AudioPreview sourceName={audioPreviewConfig.sourceName} presentationProject={audioPreviewConfig.presentationProject} fps={audioPreviewConfig.fps} duration={audioPreviewConfig.duration} exportOpus={audioPreviewConfig.exportOpus} clipPreview={audioPreviewConfig.clipPreview} savedProject={audioPreviewConfig.savedProject} loadSaved={audioPreviewConfig.loadSaved} followFrame={audioPreviewConfig.followFrame} releaseFrame={audioPreviewConfig.releaseFrame} />
   </PopupWindow>
 {:else if modal==='audioImport'}
   <PopupWindow class="dialog audio-import-dialog" aria-label="Import audio" title="Import audio" close={dismissAudioImport}
