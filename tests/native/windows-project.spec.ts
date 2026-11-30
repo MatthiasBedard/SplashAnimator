@@ -2172,7 +2172,11 @@ test('Windows project folders save, reopen and recover edited nested artwork', a
   }
 });
 
-test('Windows desktop timeline exports authored audio into a decoded Matroska file', async ({playwright},testInfo)=>{
+for(const profile of [
+  {name:'Matroska',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:2,end:5,full:false},
+  {name:'QuickTime MOV full timeline',format:'quickTime',extension:'mov',title:'Save QuickTime MOV video',label:'lossless QuickTime MOV',codec:'qtrle',start:0,end:6,full:true},
+  {name:'QuickTime MOV selected range',format:'quickTime',extension:'mov',title:'Save QuickTime MOV video',label:'lossless QuickTime MOV',codec:'qtrle',start:2,end:5,full:false},
+])test(`Windows desktop timeline exports authored audio into a decoded ${profile.name} file`, async ({playwright},testInfo)=>{
   const ffmpeg=process.env.SPLASH_QA_FFMPEG,ffprobe=process.env.SPLASH_QA_FFPROBE;
   test.skip(process.platform!=='win32'||!binary||!license||!ffmpeg||!ffprobe,'Requires packaged Windows editor and explicit FFmpeg/ffprobe paths.');
   test.setTimeout(120000);
@@ -2206,25 +2210,26 @@ test('Windows desktop timeline exports authored audio into a decoded Matroska fi
     await page.getByRole('button',{name:'File',exact:true}).click();await page.getByRole('button',{name:'Export…',exact:true}).click();
     const exporter=page.getByRole('dialog',{name:'Export',exact:true});
     await exporter.getByLabel('Export format').selectOption('ffmpeg');
-    await exporter.getByLabel('Export start frame').fill('3');await exporter.getByLabel('Export end frame').fill('5');
-    await exporter.getByRole('button',{name:'Encode selected desktop range…',exact:true}).click();
+    await exporter.getByLabel('Export start frame').fill(String(profile.start+1));await exporter.getByLabel('Export end frame').fill(String(profile.end));
+    await exporter.getByRole('button',{name:profile.full?'Encode desktop timeline…':'Encode selected desktop range…',exact:true}).click();
     const dialog=page.getByRole('dialog',{name:'Encode desktop timeline',exact:true});
+    await dialog.getByLabel('Desktop video format').selectOption(profile.format);
     await dialog.getByLabel('Include project audio (48 kHz PCM)',{exact:true}).check();
-    const output=path.join(root,'authored-audio.mkv');
+    const output=path.join(root,`authored-audio.${profile.extension}`),frameCount=profile.end-profile.start;
     const choose=async(title:string,file:string)=>exec('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',path.resolve('tests/native/select-windows-audio-file.ps1'),'-OwnerProcess',String(owner),'-Title',title,'-FilePath',file],{timeout:20000});
-    const selectors=(async()=>{await choose('Choose your FFmpeg executable',ffmpeg!);await choose('Save lossless Matroska video',output);})();
+    const selectors=(async()=>{await choose('Choose your FFmpeg executable',ffmpeg!);await choose(profile.title,output);})();
     await Promise.all([selectors,dialog.getByRole('button',{name:'Choose files and encode…',exact:true}).click()]);
-    await expect(dialog.getByRole('status')).toHaveText('Saved 3 frames as lossless Matroska with stereo PCM audio.',{timeout:60000});
+    await expect(dialog.getByRole('status')).toHaveText(`Saved ${frameCount} frames as ${profile.label} with stereo PCM audio.`,{timeout:60000});
     expect(await recovery()).toBe(before);expect((await loadProject(store)).project).toEqual(project);expect(await store.readAudio(audioPath)).toEqual(wav);
     const {stdout:metadata}=await exec(ffprobe!,['-v','error','-show_streams','-show_packets','-of','json',output]);
     const probe=JSON.parse(metadata);expect(probe.streams).toHaveLength(2);
     expect(probe.streams.find((s:{codec_type:string})=>s.codec_type==='audio')).toMatchObject({codec_name:'pcm_s16le',sample_rate:'48000',channels:2});
-    expect(probe.streams.find((s:{codec_type:string})=>s.codec_type==='video')).toMatchObject({codec_name:'ffv1',width:16,height:12});
+    expect(probe.streams.find((s:{codec_type:string})=>s.codec_type==='video')).toMatchObject({codec_name:profile.codec,width:16,height:12});
     expect(Number(probe.packets.find((p:{codec_type:string})=>p.codec_type==='audio').pts_time)).toBe(0);
     const times=probe.packets.filter((p:{codec_type:string})=>p.codec_type==='video').map((p:{pts_time:string})=>Number(p.pts_time));
-    expect(times).toHaveLength(3);times.forEach((time:number,i:number)=>expect(Math.abs(time-i/29.97)).toBeLessThanOrEqual(.001));
+    expect(times).toHaveLength(frameCount);times.forEach((time:number,i:number)=>expect(Math.abs(time-i/29.97)).toBeLessThanOrEqual(profile.format==='matroska'?.001:.000001));
     const {stdout:pcm}=await exec(ffmpeg!,['-v','error','-i',output,'-map','0:a:0','-f','s16le','pipe:1'],{encoding:'buffer',maxBuffer:4*1024*1024});
-    const first=Math.round(2*48000/29.97),last=Math.round(5*48000/29.97);expect(pcm.length).toBe((last-first)*4);
+    const first=Math.round(profile.start*48000/29.97),last=Math.round(profile.end*48000/29.97);expect(pcm.length).toBe((last-first)*4);
     let peak=0;
     for(let i=0;i<last-first;i++)for(let channel=0;channel<2;channel++){
       let sum=0;
@@ -2241,7 +2246,7 @@ test('Windows desktop timeline exports authored audio into a decoded Matroska fi
     }
     expect(peak).toBeGreaterThan(1000);
     const {stdout:rgba}=await exec(ffmpeg!,['-v','error','-i',output,'-map','0:v:0','-pix_fmt','rgba','-f','rawvideo','pipe:1'],{encoding:'buffer',maxBuffer:4*1024*1024});
-    expect(rgba.length).toBe(3*16*12*4);
-    for(let frame=0;frame<3;frame++)expect([...rgba.subarray((frame*16*12+6*16+8)*4,(frame*16*12+6*16+8)*4+4)]).toEqual(frame===0?[255,0,0,255]:[0,0,255,255]);
+    expect(rgba.length).toBe(frameCount*16*12*4);
+    for(let frame=0;frame<frameCount;frame++)expect([...rgba.subarray((frame*16*12+6*16+8)*4,(frame*16*12+6*16+8)*4+4)]).toEqual(profile.start+frame<3?[255,0,0,255]:[0,0,255,255]);
   }finally{await app?.close();}
 });
