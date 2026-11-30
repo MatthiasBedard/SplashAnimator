@@ -2,7 +2,7 @@ import {audioTailFixture,removeArtworkTail} from '../audio-tail-removal';
 import {audioClippingFixture,reduceDraftClipping} from '../audio-reduce-clipping';
 import {dropFlacOnTimeline} from '../audio-file-drop';
 import {moveAudioClipToPlayhead} from '../audio-clip-position';
-import {audioFadeFixture,applyAudioFadePreset} from '../audio-fade-preset';
+import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
 import {timelineAudioStateFixture,verifyTimelineAudioState} from '../timeline-audio-state';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import { expect, test, type Page } from '@playwright/test';
@@ -34,8 +34,9 @@ const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
 const license = process.env.SPLASH_NATIVE_PROJECT_TEST_LICENSE_FILE;
 const fixtureName = 'Native project acceptance';
 
-for (const operation of ['split', 'trim', 'remove'] as const) test(operation === 'remove'
+for (const operation of ['split', 'trim', 'remove', 'waveform trim'] as const) test(operation === 'remove'
  ? 'Windows remove audio preserves source bytes and layers after save and reopen'
+ : operation === 'waveform trim' ? 'Windows waveform trim preserves exact samples and source bytes after save and reopen'
  : `Windows ${operation} audio preserves clip effects and source bytes after save and reopen`, async ({ playwright }) => {
  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged editor and fixture license.');
  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-audio-cut-'));
@@ -44,11 +45,13 @@ for (const operation of ['split', 'trim', 'remove'] as const) test(operation ===
   const { project, bytes } = audioFadeFixture();
   project.name = fixtureName;
   const clip = project.audioClips![0];
-  delete clip.repeatCount;
-  clip.layerId = project.layers[0].id;
-  clip.fadeInSamples = 80;
-  clip.fadeOutSamples = 100;
-  clip.volumeEnvelope = [{ sample: 0, gain: .5 }, { sample: 1500, gain: 1 }];
+  if (operation !== 'waveform trim') {
+    delete clip.repeatCount;
+    clip.layerId = project.layers[0].id;
+    clip.fadeInSamples = 80;
+    clip.fadeOutSamples = 100;
+    clip.volumeEnvelope = [{ sample: 0, gain: .5 }, { sample: 1500, gain: 1 }];
+  }
   const folder = path.join(root, fixtureName + '.spl');
   await mkdir(folder);
   const store = new NodeDirectoryStore(folder);
@@ -70,6 +73,19 @@ for (const operation of ['split', 'trim', 'remove'] as const) test(operation ===
   }
   await page.keyboard.press('Escape');
   await openNativeProject(app, folder);
+  if (operation === 'waveform trim') {
+    const expected = await trimAudioWaveform(page, project);
+    await page.keyboard.press('Control+s');
+    await expect.poll(async () => (await loadProject(store)).project).toEqual(expected);
+    await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
+    await openNativeProject(app, folder);
+    await page.getByRole('button', { name: 'Control', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
+    await expect(page.getByLabel('Clip 1 offset samples', { exact: true })).toHaveValue('3989');
+    await expect(page.getByLabel('Clip 1 out point samples', { exact: true })).toHaveValue('4000');
+    expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
+    return;
+  }
   const timeline = page.getByLabel('Timeline frames', { exact: true });
   if (operation === 'remove') {
     const waveform = page.getByRole('slider', { name: 'Audio waveform timeline position' });

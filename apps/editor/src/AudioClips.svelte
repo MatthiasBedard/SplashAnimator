@@ -5,6 +5,7 @@
  import {splitAudioClip} from '../../../packages/audio/src/split-clip';
  import AudioPreview from './AudioPreview.svelte';
  import AudioEnvelope from './AudioEnvelope.svelte';
+ import AudioSourceTrim from './AudioSourceTrim.svelte';
  let {snapshot,currentFrame,apply,loadSaved}:{snapshot:Project;currentFrame?:number;apply:(clips:AudioClip[],masterGain:number)=>void;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>}=$props();
  const placementFrame=$derived(typeof currentFrame==='number'&&Number.isSafeInteger(currentFrame)&&currentFrame>=0&&currentFrame<snapshot.duration?currentFrame:undefined);
  let preview=$state.raw<Project|undefined>();
@@ -50,6 +51,7 @@
  let volumeDrafts=$state<Record<string,number>>({});
  const assets=$derived(snapshot.assets.filter(a=>a.audio));
  let clipList=$state<HTMLDivElement>(),addButton=$state<HTMLButtonElement>();
+ let waveformClip=$state<string>();
  async function add(){
    if(!assets.length||clips.length>=10000)return;
    const id=crypto.randomUUID();
@@ -204,7 +206,8 @@
 {#if !assets.length}<p>No audio assets are available. Import a WAV asset in a supported local project first.</p>{/if}
 <div bind:this={clipList}>
 {#each clips as clip,i (clip.id)}
- {@const audio=assets.find(asset=>asset.id===clip.assetId)?.audio}
+ {@const asset=assets.find(asset=>asset.id===clip.assetId)}
+ {@const audio=asset?.audio}
  {@const locked=snapshot.layers.some(layer=>layer.id===clip.layerId&&layer.locked)}
  <fieldset data-audio-clip={clip.id} disabled={locked}><legend>Clip {i+1}{locked?' — locked layer':''}</legend>
  <label>Clip {i+1} asset <select bind:value={clip.assetId}>{#each assets as asset}<option value={asset.id}>{asset.audio!.name} — {asset.path}</option>{/each}</select></label>
@@ -218,6 +221,28 @@
  {/if}
  <label>Clip {i+1} offset samples <input type="number" min="0" step="1" bind:value={clip.offsetSamples}/></label>
  {#if audio}
+ {#if loadSaved && asset && !locked}
+   <button aria-expanded={waveformClip === clip.id} onclick={()=>waveformClip = waveformClip === clip.id ? undefined : clip.id}>
+     {waveformClip === clip.id ? 'Hide' : 'Show'} source waveform for clip {i+1}
+   </button>
+   {#if waveformClip === clip.id}
+     {#key asset.id}
+       <AudioSourceTrim path={asset.path} {audio} clipNumber={i+1} first={clip.offsetSamples} end={clip.endSamples??audio.frames}
+         minimum={Math.max(1,clip.fadeInSamples??0,clip.fadeOutSamples??0,
+           (clip.volumeEnvelope?.at(-1)?.sample??-1)+1,(clip.balanceEnvelope?.at(-1)?.sample??-1)+1)}
+         load={loadSaved} change={(edge,sample)=>{
+           if(edge==='in') {
+             if(clip.offsetSamples===sample)return;
+             clip.offsetSamples=sample;
+           } else {
+             if((clip.endSamples??audio.frames)===sample)return;
+             clip.endSamples=sample;
+           }
+           status='Unapplied changes.';
+         }} />
+     {/key}
+   {/if}
+ {/if}
  {@const remaining=((clip.endSamples??audio.frames)-clip.offsetSamples)/audio.sampleRate}
  {@const total=remaining*(clip.repeatCount??1)}
  {@const available=(snapshot.duration-clip.startFrame)/snapshot.fps}

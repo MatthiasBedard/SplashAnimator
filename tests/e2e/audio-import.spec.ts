@@ -2,7 +2,7 @@ import {audioTailFixture,removeArtworkTail} from '../audio-tail-removal';
 import {audioClippingFixture,reduceDraftClipping} from '../audio-reduce-clipping';
 import {dropFlacOnTimeline} from '../audio-file-drop';
 import {moveAudioClipToPlayhead} from '../audio-clip-position';
-import {audioFadeFixture,applyAudioFadePreset} from '../audio-fade-preset';
+import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
 import {timelineAudioStateFixture,verifyTimelineAudioState} from '../timeline-audio-state';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import {test,expect,type Page} from '@playwright/test';
@@ -83,6 +83,47 @@ test('full-clip fade presets preserve trims repeats and decoded export levels',a
   for(let i=0;i<samples.length;i++){const phase=(i-1000)%2000,value=i<1000||i>=5000?0:.125*phase/1999*(phase<1900?1:(1999-phase)/99);error=Math.max(error,Math.abs(samples[i]-value));}
   return {frames:buffer.length,channels:buffer.numberOfChannels,rate:buffer.sampleRate,error};
  },[...exported]);expect(decoded).toMatchObject({frames:8000,channels:1,rate:8000});expect(decoded.error).toBeLessThan(1/32768);
+ expect(await recovery(page)).toEqual(expected);
+});
+
+test('trims a source waveform with pointer and keyboard and exports the exact draft cut', async ({ page }) => {
+ const { project } = audioFadeFixture(), folder = 'C:/SplashTests/GraphTrim.spl';
+ const sourceEnd = Array.from({ length: 11 }, (_, index) => (index - 5) * 2048);
+ const bytes = pcm16WavFixture([Array(3989).fill(16384).concat(sourceEnd)]);
+ const license = process.env.SPLASH_TEST_LICENSE;
+ test.skip(!license, 'Run with the isolated licensing fixture.');
+ await page.addInitScript(({ project, bytes, folder, license }) => {
+  if (window !== window.top) return;
+  localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+  Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+   invoke: async (command: string, args?: unknown) => command === 'project_operation' ?
+    ((args as { request: { op: string } }).request.op === 'select' ? folder : false) :
+    command === 'read_license' ? license : command === 'project_audio_read' ? Uint8Array.from(bytes).buffer : null });
+ }, { project, bytes: [...bytes], folder, license });
+ await page.goto('/');
+ await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+ const expected = await trimAudioWaveform(page, project);
+ await page.getByRole('button', { name: 'Control', exact: true }).click();
+ await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+ await page.getByLabel('Use project folder WAV files').check();
+ await page.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+ await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+ const pending = page.waitForEvent('download');
+ await page.getByRole('button', { name: 'Download prepared WAV', exact: true }).click();
+ const output = await readFile((await (await pending).path())!);
+ const expectedSamples = [...sourceEnd, ...sourceEnd].map(value => value / 131072);
+ const pcm = decodePcm16Wav(output);
+ expect([...pcm.channels[0].slice(1000, 1022)]).toEqual(expectedSamples);
+ const decoded = await page.evaluate(async ({ bytes, samples }) => {
+  const context = new OfflineAudioContext(1, 1, 8000);
+  const wav = await context.decodeAudioData(Uint8Array.from(bytes).buffer);
+  const channel = wav.getChannelData(0);
+  return { frames: wav.length, rate: wav.sampleRate,
+   lead: channel.slice(0, 1000).every(sample => sample === 0),
+   repeats: channel.slice(1000, 1022).every((sample, index) => Math.abs(sample - samples[index]) <= 1 / 32768),
+   tail: channel.slice(1022).every(sample => sample === 0) };
+ }, { bytes: [...output], samples: expectedSamples });
+ expect(decoded).toEqual({ frames: 8000, rate: 8000, lead: true, repeats: true, tail: true });
  expect(await recovery(page)).toEqual(expected);
 });
 
