@@ -697,6 +697,28 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect(waveformPosition).toHaveAttribute('aria-valuenow','33');
   await expect(ownedWave.locator('[data-layer-audio-active]')).not.toHaveAttribute('d','');
   await expect(ownedWave.locator('[data-layer-audio-samples]')).toHaveAttribute('d',layerPath!);
+  const seekBox=(await waveformPosition.boundingBox())!,readsBeforeDrag=await page.evaluate(()=>Reflect.get(window,'audioReadCount'));
+  await page.mouse.move(seekBox.x+13*24+12,seekBox.y+23);await page.mouse.down();
+  await expect(waveformPosition).toHaveAttribute('aria-valuenow','34');
+  await page.mouse.move(seekBox.x+16*24+12,seekBox.y+23);
+  await expect(waveformPosition).toHaveAttribute('aria-valuenow','37');
+  // Pointer capture keeps seeking when the pointer leaves the waveform vertically.
+  await page.mouse.move(seekBox.x+11*24+12,seekBox.y-15);
+  await expect(waveformPosition).toHaveAttribute('aria-valuenow','32');
+  await page.mouse.up();await page.mouse.move(seekBox.x+18*24+12,seekBox.y+23);
+  await expect(waveformPosition).toHaveAttribute('aria-valuenow','32');
+  await waveformPosition.evaluate(element=>element.addEventListener('pointerdown',event=>Reflect.set(window,'waveformSeekPointer',(event as PointerEvent).pointerId),{once:true}));
+  await page.mouse.move(seekBox.x+13*24+12,seekBox.y+23);await page.mouse.down();
+  await expect(waveformPosition).toHaveAttribute('aria-valuenow','34');
+  await waveformPosition.evaluate(element=>element.dispatchEvent(new PointerEvent('pointercancel',{bubbles:true,pointerId:Reflect.get(window,'waveformSeekPointer')})));
+  await page.mouse.move(seekBox.x+16*24+12,seekBox.y+23);await page.mouse.up();
+  await expect(waveformPosition).toHaveAttribute('aria-valuenow','34');
+  await waveformPosition.click({position:{x:11*24+12,y:23}});
+  await expect(waveformPosition).toBeFocused();await waveformPosition.press('ArrowRight');
+  await expect(waveformPosition).toHaveAttribute('aria-valuenow','33');
+  await expect(ownedWave.locator('[data-layer-audio-samples]')).toHaveAttribute('d',layerPath!);
+  expect(await page.evaluate(()=>Reflect.get(window,'audioReadCount'))).toBe(readsBeforeDrag);
+  expect(await recovery(page)).toEqual(dropped);
   await timeline.locator('..').screenshot({path:test.info().outputPath('layer-audio-waveform.png')});
   expect(await recovery(page)).toEqual(dropped);
   await timeline.press('Control+z');

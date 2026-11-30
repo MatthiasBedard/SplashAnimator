@@ -6,6 +6,21 @@
   import {DEFAULT_FRAME_WIDTH} from './timeline-zoom';
   let {project,folder,width,frame,frameStart,cellWidth,edit,seek,refresh}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void;seek:(frame:number)=>void;refresh?:()=>void}=$props();
   const moveTo=(value:number)=>seek(Math.max(0,Math.min(project.duration-1,value)));
+  let seekPointer:number|undefined;
+  function seekAtPointer(event:PointerEvent){
+    const box=(event.currentTarget as HTMLElement).getBoundingClientRect();
+    moveTo(frameStart+Math.floor((event.clientX-box.left)/cellWidth));
+  }
+  function beginSeek(event:PointerEvent){
+    if(event.button!==0||!event.isPrimary||seekPointer!==undefined)return;
+    event.preventDefault();const target=event.currentTarget as HTMLElement;
+    target.focus();target.setPointerCapture(event.pointerId);seekPointer=event.pointerId;seekAtPointer(event);
+  }
+  function endSeek(event:PointerEvent){
+    if(seekPointer!==event.pointerId)return;
+    seekPointer=undefined;const target=event.currentTarget as HTMLElement;
+    if(target.hasPointerCapture(event.pointerId))target.releasePointerCapture(event.pointerId);
+  }
   function seekKey(event:KeyboardEvent){
     const next=event.key==='Home'?0:event.key==='End'?project.duration-1:
       event.key==='ArrowLeft'?frame-1:event.key==='ArrowRight'?frame+1:undefined;
@@ -69,8 +84,9 @@
 <div class="audio-lane" data-waveform-state={waveState} data-start-frame={frameStart} title={message}>
   <div class="audio-label"><button aria-label="Edit timeline audio clips" title="Edit audio placement, volume, source in points and fades" onclick={edit}>Scene audio</button><span aria-label="Visible audio clips at current frame" aria-describedby={descriptionId} title={currentDescription}>{currentSpans.length} clips</span><button aria-label="Refresh audio waveform" onclick={()=>{retry++;refresh?.();}}>↻</button></div>
   <span id={descriptionId} class="audio-description">{currentDescription}</span>
-  <div class="waveform" role="slider" tabindex="0" aria-label="Audio waveform timeline position" aria-valuemin="1" aria-valuemax={project.duration} aria-valuenow={frame+1} aria-valuetext={`Frame ${frame+1} of ${project.duration}`} onkeydown={seekKey}
-    onpointerdown={event=>{if(event.button!==0||!event.isPrimary)return;event.preventDefault();event.currentTarget.focus();const box=event.currentTarget.getBoundingClientRect();moveTo(frameStart+Math.floor((event.clientX-box.left)/cellWidth));}}>
+  <div class="waveform" role="slider" tabindex="0" aria-label="Audio waveform timeline position" aria-valuemin="1" aria-valuemax={project.duration} aria-valuenow={frame+1} aria-valuetext={`Frame ${frame+1} of ${project.duration}`} title="Click or drag to seek and pause the timeline. Seeking does not play audio." onkeydown={seekKey}
+    onpointerdown={beginSeek} onpointermove={event=>{if(seekPointer===event.pointerId)seekAtPointer(event);}}
+    onpointerup={endSeek} onpointercancel={endSeek} onlostpointercapture={endSeek}>
     <svg aria-label="Scene audio waveform" role="img" {width} height="46" viewBox={`0 0 ${Math.max(1,width)} 46`}>
       <title>{message}</title>
       <path d={boundaries} class="bounds"/>
@@ -90,4 +106,5 @@
   .waveform{flex:1;min-width:0;overflow:hidden;cursor:crosshair}.waveform:focus-visible{outline:2px solid currentColor;outline-offset:-2px}svg{display:block;max-width:100%;overflow:hidden}path{fill:none;stroke:currentColor;stroke-width:1}.bounds{opacity:.35}.baseline{opacity:.2}.playhead{stroke:#ff7d87}.corner{flex:0 0 17px}text{fill:currentColor;font-size:11px}
   @media(forced-colors:active){.playhead{stroke:Highlight}.bounds{opacity:1}}
   .current-bounds{stroke-width:2}
+  .waveform{touch-action:none}
 </style>

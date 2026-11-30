@@ -1020,6 +1020,16 @@ for(const stereoFormat of ['opus','aiff','ogg','wav','extensible.wav'] as const)
     expect(placed.schemaVersion).toBe(63);
     expect(placed.audioClips!.map(clip=>clip.layerId)).toEqual([placed.layers[0].id,placed.layers[0].id]);
     await page.keyboard.press('Escape');
+    const waveformSeek=page.getByRole('slider',{name:'Audio waveform timeline position',exact:true}),seekBox=(await waveformSeek.boundingBox())!;
+    await page.mouse.move(seekBox.x+30,seekBox.y+23);await page.mouse.down();
+    const initialSeek=await waveformSeek.getAttribute('aria-valuenow');
+    await page.mouse.move(seekBox.x+150,seekBox.y+23);
+    await expect(waveformSeek).not.toHaveAttribute('aria-valuenow',initialSeek!);
+    await page.mouse.move(seekBox.x+30,seekBox.y-15);
+    await expect(waveformSeek).toHaveAttribute('aria-valuenow',initialSeek!);
+    await page.mouse.up();await page.mouse.move(seekBox.x+150,seekBox.y+23);
+    await expect(waveformSeek).toHaveAttribute('aria-valuenow',initialSeek!);
+    expect(await projectSnapshot(page)).toEqual(placed);
     await timeline.press('Control+z');
     await expect.poll(async()=>(await projectSnapshot(page)).audioClips?.length).toBe(1);
     await timeline.press('Control+Shift+z');
