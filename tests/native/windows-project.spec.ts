@@ -151,11 +151,14 @@ for (const operation of ['split', 'trim', 'remove', 'waveform trim'] as const) t
  }
 });
 
-for (const duplicate of [false, true]) test(`Windows timeline audio ${duplicate ? 'duplication' : 'move'} survives save and reopen`,async({playwright})=>{
+for (const duplicate of [false, true]) test(`Windows timeline audio ${duplicate ? 'duplication' : 'move'} to another layer survives save and reopen`,async({playwright})=>{
  test.skip(process.platform!=='win32'||!binary||!license,'Requires the packaged editor and fixture license.');
  const root=await mkdtemp(path.join(tmpdir(),'splash-native-clip-position-'));let app:Awaited<ReturnType<typeof launchNative>>|undefined;
  try{
   const {project,bytes}=audioFadeFixture();project.name=fixtureName;project.audioClips![0].layerId=project.layers[0].id;
+  const destination = newLayer('Destination audio'), locked = newLayer('Locked audio');
+  locked.locked = true;
+  project.layers.unshift(destination, locked);
   const folder=path.join(root,project.name+'.spl');await mkdir(folder);const store=new NodeDirectoryStore(folder);
   await store.writeNewAudio(project.assets[0].path,bytes);await saveProject(store,project,null);
   app=await launchNative(playwright.chromium,root,'clip-position');const {page}=app;await page.getByRole('button',{name:'Open editor',exact:true}).click();
@@ -168,12 +171,13 @@ for (const duplicate of [false, true]) test(`Windows timeline audio ${duplicate 
   await page.keyboard.press('Escape');
   await openNativeProject(app,folder);
   const placeClip = duplicate ? duplicateAudioClipFromTimeline : moveAudioClipFromTimeline;
-  const expected=await placeClip(page,project,true);
+  const expected=await placeClip(page,project,true,destination.id);
   await page.keyboard.press('Control+s');await expect.poll(async()=>(await loadProject(store)).project).toEqual(expected);
   await page.getByRole('button',{name:'Close '+fixtureName,exact:true}).click();await openNativeProject(app,folder);
   await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
   const clipNumber = duplicate ? 2 : 1;
-  await expect(page.getByLabel(`Clip ${clipNumber} start frame`,{exact:true})).toHaveValue('7');
+  await expect(page.getByLabel(`Clip ${clipNumber} start frame`,{exact:true})).toHaveValue(duplicate ? '7' : '4');
+  await expect(page.getByRole('combobox',{name:`Clip ${clipNumber} timeline layer`,exact:true})).toHaveValue(destination.id);
   await expect(page.getByLabel(`Clip ${clipNumber} offset samples`,{exact:true})).toHaveValue('400');
   if (duplicate) await expect(page.getByLabel('Clip 1 start frame',{exact:true})).toHaveValue('4');
   expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);

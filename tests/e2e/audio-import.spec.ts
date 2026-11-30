@@ -8,14 +8,14 @@ import {repeatWaveformFixture,verifyRepeatWaveform} from '../timeline-audio-repe
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import {test,expect,type Page} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
-import {newProject,type Project} from '../../packages/document/src';
+import {newLayer,newProject,type Project} from '../../packages/document/src';
 import {decodePcm16Wav} from '../../packages/audio/src/wav';
 import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture} from '../wav-fixture';
 import {auFixture} from '../au-fixture';
 import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture} from '../aiff-fixture';
 import {timelinePanFixture,verifyTimelinePanPlayback} from '../timeline-pan-playback';
 
-test('duplicates audio on the timeline with one shared asset and exact overlap', async ({ page }) => {
+test('duplicates audio to another layer with one shared asset and exact overlap', async ({ page }) => {
  const { project, bytes } = audioFadeFixture(), folder = 'C:/SplashTests/DuplicateClip.spl';
  const license = process.env.SPLASH_TEST_LICENSE;
  test.skip(!license, 'Run with the isolated licensing fixture.');
@@ -23,6 +23,9 @@ test('duplicates audio on the timeline with one shared asset and exact overlap',
   layerId: project.layers[0].id, fadeInSamples: 100, fadeOutSamples: 101,
   volumeEnvelope: [{ sample: 0, gain: .5 }, { sample: 1000, gain: 1 }],
  });
+ const destination = newLayer('Destination audio'), locked = newLayer('Locked audio');
+ locked.locked = true;
+ project.layers.unshift(destination, locked);
  await page.addInitScript(({ project, bytes, folder, license }) => {
   if (window !== window.top) return;
   localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
@@ -34,7 +37,7 @@ test('duplicates audio on the timeline with one shared asset and exact overlap',
  }, { project, bytes: [...bytes], folder, license });
  await page.goto('/');
  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
- const expected = await duplicateAudioClipFromTimeline(page, project);
+ const expected = await duplicateAudioClipFromTimeline(page, project, false, destination.id);
  await page.getByRole('button', { name: 'Control', exact: true }).click();
  await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
  await page.getByLabel('Use project folder WAV files').check();

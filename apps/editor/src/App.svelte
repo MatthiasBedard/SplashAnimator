@@ -359,6 +359,7 @@
   }
   let audioPlacement=$state.raw<{source:Project;revision:number;id:string;owner?:string;name:string;action:'Move'|'Duplicate';origin?:HTMLElement}>();
   let audioDestinationFrame=$state<number|undefined>();
+  let audioDestinationLayer=$state('');
   let audioPlacementError=$state('');
   function openAudioPlacement(action: 'Move' | 'Duplicate', id: string, owner: string | undefined, name: string) {
     if (busy || gesture || playing || preview || modal || scopedSymbol || timelineDrag || penDraft || pendingDrawingJobs) return;
@@ -368,6 +369,7 @@
     audioPlacement = { source: project, revision: historyTick, id, owner, name, action,
       origin: active instanceof HTMLElement ? active : undefined };
     audioDestinationFrame = clip.startFrame + 1;
+    audioDestinationLayer = clip.layerId ?? '';
     audioPlacementError = '';
     stopTimelineAudio();
     modal = 'audioPlacement';
@@ -394,13 +396,19 @@
       if (!clip) throw Error('This audio clip is no longer on the timeline.');
       if (request.owner !== undefined && !project.layers.some(layer => layer.id === request.owner && !layer.locked))
         throw Error('Unlock the layer before editing its audio clip.');
+      const targetLayer = audioDestinationLayer || undefined;
+      if (targetLayer !== undefined && !project.layers.some(layer => layer.id === targetLayer && !layer.locked))
+        throw Error('Choose an unlocked destination layer.');
       const startFrame = destination - 1;
       const duplicate = request.action === 'Duplicate';
-      if (duplicate || clip.startFrame !== startFrame) {
+      if (duplicate || clip.startFrame !== startFrame || clip.layerId !== targetLayer) {
         const before = clone(project);
+        const placed: AudioClip = { ...clone(clip), startFrame };
+        if (targetLayer === undefined) delete placed.layerId;
+        else placed.layerId = targetLayer;
         const next = duplicate
-          ? [...clips, { ...clone(clip), id: crypto.randomUUID(), startFrame }]
-          : clips.map(item => item.id === request.id ? { ...item, startFrame } : item);
+          ? [...clips, { ...placed, id: crypto.randomUUID() }]
+          : clips.map(item => item.id === request.id ? placed : item);
         setAudioClips(project, next);
         recordChange(before, `${request.action} audio clip`);
         navigateFrame(startFrame);
@@ -20747,6 +20755,12 @@
       <label>Destination frame <input type="number" min="1" max={project.duration} step="1" bind:value={audioDestinationFrame}
         aria-invalid={!!audioPlacementError || undefined} aria-describedby={audioPlacementError ? 'audio-placement-error' : undefined}
         oninput={()=>{audioPlacementError='';}} /></label>
+      <label>Destination layer <select bind:value={audioDestinationLayer} onchange={()=>{audioPlacementError='';}}>
+        <option value="">Scene audio (fixed frame)</option>
+        {#each project.layers as layer (layer.id)}
+          <option value={layer.id} disabled={layer.locked}>{layer.name}{layer.locked ? ' (locked)' : !layer.visible ? ' (hidden)' : ''}</option>
+        {/each}
+      </select></label>
       {#if audioPlacementError}<p id="audio-placement-error" role="alert">{audioPlacementError}</p>{/if}
       <div class="button-row"><button type="submit" class="primary-button">{audioPlacement.action} clip</button>
         <button type="button" onclick={dismissAudioPlacement}>Cancel</button></div>

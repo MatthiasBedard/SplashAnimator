@@ -1,13 +1,14 @@
 import {expect,type Page} from '@playwright/test';
 import type {Project} from '../packages/document/src';
 
-export async function duplicateAudioClipFromTimeline(page: Page, project: Project, layer = false) {
+export async function duplicateAudioClipFromTimeline(page: Page, project: Project, layer = false, destinationLayerId?: string) {
  const timeline = page.getByLabel('Timeline frames', { exact: true });
  const waveform = page.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
  const origin = layer ? timeline : waveform;
  const clip = project.audioClips![0];
  const dialog = page.getByRole('dialog', { name: 'Duplicate audio clip', exact: true });
  const destination = dialog.getByLabel('Destination frame', { exact: true });
+ const layerChoice = dialog.getByRole('combobox', { name: 'Destination layer', exact: true });
  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1') ?? 'null')?.project as Project | undefined);
  const before = await read();
  const open = async () => {
@@ -17,6 +18,11 @@ export async function duplicateAudioClipFromTimeline(page: Page, project: Projec
   await expect(destination).toBeFocused();
  };
  await open();
+ await expect(layerChoice).toHaveValue(clip.layerId ?? '');
+ if (destinationLayerId !== undefined) {
+  await expect(layerChoice.getByRole('option', { name: 'Locked audio (locked)', exact: true })).toHaveJSProperty('disabled', true);
+  await layerChoice.selectOption(destinationLayerId);
+ }
  await destination.fill('25');
  await destination.press('Enter');
  await expect(dialog.getByRole('alert')).toContainText('whole frame');
@@ -24,6 +30,8 @@ export async function duplicateAudioClipFromTimeline(page: Page, project: Projec
  await expect(origin).toBeFocused();
  expect(await read()).toEqual(before);
  await open();
+ await expect(layerChoice).toHaveValue(clip.layerId ?? '');
+ if (destinationLayerId !== undefined) await layerChoice.selectOption(destinationLayerId);
  await destination.fill('7');
  await dialog.getByRole('button', { name: 'Duplicate clip', exact: true }).press('Enter');
  await expect(dialog).toHaveCount(0);
@@ -32,7 +40,8 @@ export async function duplicateAudioClipFromTimeline(page: Page, project: Projec
  await expect.poll(async () => (await read())?.audioClips?.length).toBe(2);
  const copy = (await read())!.audioClips![1];
  expect(copy.id).not.toBe(clip.id);
- const expected = { ...project, audioClips: [clip, { ...clip, id: copy.id, startFrame: 6 }] };
+ const expected = { ...project, audioClips: [clip, { ...clip, id: copy.id, startFrame: 6,
+  ...(destinationLayerId === undefined ? {} : { layerId: destinationLayerId }) }] };
  expect(await read()).toEqual(expected);
  await origin.press('Control+z');
  await expect.poll(read).toEqual(project);
@@ -41,7 +50,7 @@ export async function duplicateAudioClipFromTimeline(page: Page, project: Projec
  return expected;
 }
 
-export async function moveAudioClipFromTimeline(page: Page, project: Project, layer = false) {
+export async function moveAudioClipFromTimeline(page: Page, project: Project, layer = false, destinationLayerId?: string) {
  const timeline = page.getByLabel('Timeline frames', { exact: true });
  const waveform = page.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
  const origin = layer ? timeline : waveform;
@@ -67,13 +76,16 @@ export async function moveAudioClipFromTimeline(page: Page, project: Project, la
  await expect(origin).toBeFocused();
  expect(await read()).toEqual(before);
  await open();
- await destination.fill('7');
+ const destinationFrame = destinationLayerId === undefined ? 7 : clip.startFrame + 1;
+ if (destinationLayerId === undefined) await destination.fill(String(destinationFrame));
+ else await dialog.getByRole('combobox', { name: 'Destination layer', exact: true }).selectOption(destinationLayerId);
  await destination.press('Enter');
  await expect(dialog).toHaveCount(0);
  await expect(origin).toBeFocused();
- await expect(waveform).toHaveAttribute('aria-valuenow', '7');
+ await expect(waveform).toHaveAttribute('aria-valuenow', String(destinationFrame));
  const expected = structuredClone(project);
- expected.audioClips![0].startFrame = 6;
+ expected.audioClips![0].startFrame = destinationFrame - 1;
+ if (destinationLayerId !== undefined) expected.audioClips![0].layerId = destinationLayerId;
  await expect.poll(read).toEqual(expected);
  await origin.press('Control+z');
  await expect.poll(read).toEqual(project);
