@@ -4,7 +4,7 @@
   import {createAudioPlayback,applyPlaybackPrecision} from '../../../packages/audio/src/playback';
   import type {Project} from '../../../packages/document/src';
   import type {mixTimelinePcm} from '../../../packages/audio/src/pcm';
-  import {audioSampleRange} from '../../../packages/audio/src/pcm';
+  import {audioExportSampleRates,audioSampleRange} from '../../../packages/audio/src/pcm';
   let {fps,duration,sourceName,presentationProject,savedProject,loadSaved,followFrame,releaseFrame,draft=false,reduceClipping}:{fps:number;duration:number;sourceName?:string;presentationProject?:Project;savedProject?:Project;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>;followFrame?:(frame:number)=>void;releaseFrame?:()=>void;draft?:boolean;reduceClipping?:(peak:number)=>void}=$props();
   let rangeFirst=$state(1),rangeLast=$state(1),preparedFirst=$state(1),preparedLast=$state(1),rangeInitialized=false;
   $effect(()=>{if(!rangeInitialized){rangeLast=duration;preparedLast=duration;useFolder=(!!sourceName||draft)&&!!loadSaved;rangeInitialized=true;}});
@@ -105,7 +105,7 @@
     if(!savedProject&&selected&&(selected.size<12||selected.size>64*1024*1024)){error='WAV file must be between 12 bytes and 64 MiB.';return;}
     if(!savedProject&&(!Number.isFinite(fadeInMs)||!Number.isFinite(fadeOutMs)||fadeInMs<0||fadeOutMs<0)){error='Choose nonnegative finite fade durations.';return;}
     const rate=targetRate==='source'?undefined:Number(targetRate);
-    if(rate!==undefined&&![8000,11025,16000,22050,44100,48000,96000].includes(rate)){error='Choose a supported output rate.';return;}
+    if(rate!==undefined&&!audioExportSampleRates.includes(rate)){error='Choose a supported output rate.';return;}
     let conversion='';
     const fadeIn=fadeInMs,fadeOut=fadeOutMs;
     const at=start-1,level=gain,controller=new AbortController();job=controller;busy=true;status='Preparing audio...';
@@ -214,7 +214,7 @@
 <label>Audio fade out (ms) <input type="number" min="0" step="1" bind:value={fadeOutMs} onchange={()=>{invalidate();status='Prepare the changed fades.';}}/></label>
 <p>Linear fades use the source WAV endpoints, rounded to the nearest sample. Zero disables a fade; overlapping fades multiply. Each fade must fit the source duration.</p>
 {/if}
-<label>Audio output sample rate <select bind:value={targetRate} onchange={()=>{invalidate();status='Prepare the changed sample rate.';}}><option value="source">Keep source rate</option>{#each [8000,11025,16000,22050,44100,48000,96000] as rate}<option value={String(rate)}>{rate} Hz</option>{/each}</select></label>
+<label>Audio output sample rate <select bind:value={targetRate} onchange={()=>{invalidate();status='Prepare the changed sample rate.';}}><option value="source">Keep source rate</option>{#each audioExportSampleRates as rate}<option value={String(rate)}>{rate} Hz</option>{/each}</select></label>
 <p>Optional browser resampling affects preview and WAV download. At 11025 Hz, PCM16 WAV uses one quarter of the sample storage of 44100 Hz; 22050 Hz uses half. Duration and channel count stay the same. Frequencies above half the selected sample rate cannot be retained (5512.5 Hz at 11025 Hz output). Cancel discards results; native rendering may finish in the background before another conversion can start.</p>
 <fieldset><legend>Audio range (inclusive document frames)</legend>
 <label>Audio range first frame <input type="number" min="1" max={duration} step="1" bind:value={rangeFirst} onchange={()=>{invalidate();status='Prepare the changed range.';}}/></label>

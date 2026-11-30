@@ -15,6 +15,91 @@ import {auFixture} from '../au-fixture';
 import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture} from '../aiff-fixture';
 import {timelinePanFixture,verifyTimelinePanPlayback} from '../timeline-pan-playback';
 
+for (const loopToEnd of [false, true]) {
+ test(`cuts ${loopToEnd ? 'scene-end loops' : 'finite repeats'} at a frame-aligned repeat restart`, async ({ page }) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing fixture.');
+  const { project, bytes } = audioFadeFixture();
+  project.fps = 20;
+  const clip = project.audioClips![0];
+  Object.assign(clip, {
+   startFrame: 1, endSamples: 2000, repeatCount: 3, loopToEnd,
+   ...(loopToEnd ? {} : { layerId: project.layers[0].id }),
+   fadeInSamples: 80, fadeOutSamples: 100,
+   volumeEnvelope: [{ sample: 0, gain: .5 }, { sample: 1200, gain: 1 }],
+   balanceEnvelope: [{ sample: 0, balance: -1 }, { sample: 1300, balance: 1 }],
+  });
+  const folder = 'C:/SplashTests/RepeatCut.spl';
+  await page.addInitScript(({ project, bytes, folder, license }) => {
+   if (window !== window.top) return;
+   localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+   Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+    invoke: async (command: string, args?: unknown) => {
+     if (command === 'read_license') return license;
+     if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+     if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+     return null;
+    } });
+  }, { project, bytes: [...bytes], folder, license });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  const surface = loopToEnd ? page.getByRole('slider', { name: 'Audio waveform timeline position' }) : timeline;
+  const menuAt = (frame: number) => surface.click({ button: 'right', position: { x: frame * 18 + 8, y: loopToEnd ? 16 : 40 } });
+  const wave = async (rate: number) => {
+   await page.getByRole('button', { name: 'Control', exact: true }).click();
+   await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+   const dialog = page.getByRole('dialog');
+   await dialog.getByLabel('Audio output sample rate').selectOption(String(rate), { timeout: 5000 });
+   await dialog.getByLabel('Use project folder WAV files').check();
+   await dialog.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+   await expect(dialog.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+   const ready = page.waitForEvent('download');
+   await dialog.getByRole('button', { name: 'Download prepared WAV', exact: true }).click();
+   const output = await readFile((await (await ready).path())!);
+   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+   return output;
+  };
+  const original = await recovery(page);
+  const before = [await wave(8000), await wave(48000)];
+  await menuAt(4);
+  await expect(page.getByRole('menuitem', { name: 'Split audio', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  const expectedLeft = { ...clip, repeatCount: 1 };
+  delete expectedLeft.loopToEnd;
+  const edge = loopToEnd ? 'start' : 'end';
+  await menuAt(5);
+  await page.getByRole('menuitem', { name: `Trim audio ${edge} here`, exact: true }).click();
+  expect((await recovery(page) as Project).audioClips).toEqual([
+   loopToEnd ? { ...clip, startFrame: 5 } : expectedLeft,
+  ]);
+  await timeline.press('Control+z');
+  await expect.poll(() => recovery(page)).toEqual(original);
+  await menuAt(5);
+  await page.getByRole('menuitem', { name: 'Split audio', exact: true }).click({ timeout: 3500 });
+  const after = await recovery(page) as Project;
+  const [left, right] = after.audioClips!;
+  expect(left).toEqual(expectedLeft);
+  expect(right.id).not.toBe(clip.id);
+  expect(right).toEqual({ ...clip, id: right.id, startFrame: 5, repeatCount: loopToEnd ? 3 : 2 });
+  const result = [await wave(8000), await wave(48000)];
+  for (const [index, file] of result.entries()) {
+   expect(file.equals(before[index])).toBe(true);
+   const decoded = await page.evaluate(async data => {
+    const audio = await new OfflineAudioContext(2, 1, data.rate).decodeAudioData(Uint8Array.from(data.bytes).buffer);
+    return { frames: audio.length, channels: audio.numberOfChannels, peak: Math.max(...audio.getChannelData(0).slice(0, data.rate / 2)) };
+   }, { bytes: [...file], rate: index === 0 ? 8000 : 48000 });
+   expect(decoded.frames).toBe(project.duration * (index === 0 ? 8000 : 48000) / project.fps);
+   expect(decoded.channels).toBe(2);
+   expect(decoded.peak).toBeGreaterThan(.03);
+  }
+  await timeline.press('Control+z');
+  await expect.poll(() => recovery(page)).toEqual(original);
+  await timeline.press('Control+Shift+z');
+  await expect.poll(() => recovery(page)).toEqual(after);
+ });
+}
+
 test('mutes and solos an audio clip directly from the timeline and exports the chosen mix', async ({ page }) => {
  const { project, bytes } = timelineMixControlFixture(), folder = 'C:/SplashTests/TimelineMix.spl';
  const license = process.env.SPLASH_TEST_LICENSE;

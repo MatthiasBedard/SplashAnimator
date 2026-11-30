@@ -36,7 +36,7 @@ const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
 const license = process.env.SPLASH_NATIVE_PROJECT_TEST_LICENSE_FILE;
 const fixtureName = 'Native project acceptance';
 
-for (const operation of ['split', 'trim', 'remove', 'waveform trim'] as const) test(operation === 'remove'
+for (const operation of ['split', 'repeat split', 'trim', 'remove', 'waveform trim'] as const) test(operation === 'remove'
  ? 'Windows remove audio preserves source bytes and layers after save and reopen'
  : operation === 'waveform trim' ? 'Windows waveform trim preserves exact samples and source bytes after save and reopen'
  : `Windows ${operation} audio preserves clip effects and source bytes after save and reopen`, async ({ playwright }) => {
@@ -53,6 +53,11 @@ for (const operation of ['split', 'trim', 'remove', 'waveform trim'] as const) t
     clip.fadeInSamples = 80;
     clip.fadeOutSamples = 100;
     clip.volumeEnvelope = [{ sample: 0, gain: .5 }, { sample: 1500, gain: 1 }];
+  }
+  const repeated = operation === 'repeat split';
+  if (repeated) {
+    project.fps = 20;
+    Object.assign(clip, { startFrame: 1, endSamples: 2000, repeatCount: 3 });
   }
   const folder = path.join(root, fixtureName + '.spl');
   await mkdir(folder);
@@ -122,17 +127,21 @@ for (const operation of ['split', 'trim', 'remove', 'waveform trim'] as const) t
     await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   }
   const expected: Project = await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project);
-  const tailNumber = operation === 'split' ? 2 : 1;
+  const tailNumber = operation === 'split' || repeated ? 2 : 1;
   expect(expected.audioClips).toHaveLength(tailNumber);
-  if (operation === 'split') {
+  if (repeated) {
+    const [left, right] = expected.audioClips!;
+    expect(left).toEqual({ ...clip, repeatCount: 1 });
+    expect(right).toEqual({ ...clip, id: right.id, startFrame: 5, repeatCount: 2 });
+  } else if (operation === 'split') {
     expect(expected.audioClips![0]).toMatchObject({ endSamples: 1067, fadeInSamples: 80, layerId: clip.layerId });
   } else {
     expect(expected.audioClips![0].id).toBe(clip.id);
   }
   expect(expected.audioClips![tailNumber - 1]).toMatchObject({
-    startFrame: 5, offsetSamples: 1067, fadeOutSamples: 100, layerId: clip.layerId,
+    startFrame: 5, offsetSamples: repeated ? 400 : 1067, fadeOutSamples: 100, layerId: clip.layerId,
   });
-  if (operation === 'trim') {
+  if (operation === 'trim' || repeated) {
     await timeline.press('Control+z');
     await expect.poll(() => projectSnapshot(page)).toEqual(project);
     await timeline.press('Control+Shift+z');
@@ -143,7 +152,8 @@ for (const operation of ['split', 'trim', 'remove', 'waveform trim'] as const) t
   await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
   await openNativeProject(app, folder);
   await open();
-  await expect(dialog.getByLabel(`Clip ${tailNumber} offset samples`, { exact: true })).toHaveValue('1067');
+  await expect(dialog.getByLabel(`Clip ${tailNumber} offset samples`, { exact: true })).toHaveValue(repeated ? '400' : '1067');
+  if (repeated) await expect(dialog.getByLabel('Clip 2 total plays', { exact: true })).toHaveValue('2');
   expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
  } finally {
   await app?.close();

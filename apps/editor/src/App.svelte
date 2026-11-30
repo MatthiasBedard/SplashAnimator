@@ -161,7 +161,7 @@
   import type {SampledStageDrag,SampledStageProposal,SampledNodeSelection,SampledCompoundSelection,SampledCompoundAnchorSelection,SampledPivotSelection,SampledGroupWaypointRoute,SampledRootWaypointRoute,SampledRootTrajectorySelection,SampledGroupTrajectorySelection,SampledGroupWaypointSelection,SampledRootWaypointSelection,SampledTangentSelection} from './sampled-stage-drag';
   import HierarchyPlacement, {type HierarchyTarget} from './HierarchyPlacement.svelte';
   import {setAudioClips,setAudioMix,type AudioClip,setFrameScript} from '../../../packages/document/src';
-  import { canSplitAudioClip, splitAudioClip } from '../../../packages/audio/src/split-clip';
+  import { audioClipCutRates, canSplitAudioClip, splitAudioClip } from '../../../packages/audio/src/split-clip';
   import { audioSampleRange } from '../../../packages/audio/src/pcm';
   import { waveformClipSamples } from './audio-waveform';
   import OpacityChannel from './OpacityChannel.svelte';
@@ -433,10 +433,11 @@
         ? [{ clip, audio, visible: layer?.visible ?? true, number: index + 1 }]
         : [];
     });
+    const outputRates = audioClipCutRates(project.assets);
     const shown = candidates.slice(0, 8).map(({ clip, audio, visible, number }) => ({
       id: clip.id, owner: clip.layerId, muted: clip.muted, solo: clip.solo,
       label: candidates.length > 1 ? `${audio.name} (clip ${number})` : audio.name,
-      canTrim: visible && canSplitAudioClip(clip, audio, project.fps, at),
+      canTrim: visible && canSplitAudioClip(clip, audio, project.fps, at, outputRates),
     }));
     const actions = [
       ...shown.map(({ id, label }) => ({ label: `Edit audio clip: ${label}`, run: () => openAudioClipsAt(at, id) })),
@@ -501,10 +502,11 @@
     const layer = owner === undefined ? undefined : project.layers.find(layer => layer.id === owner);
     if (owner !== undefined && (!layer || layer.locked || !layer.visible)) return [];
     const assets = new Map(project.assets.map(asset => [asset.id, asset.audio]));
+    const outputRates = audioClipCutRates(project.assets);
     const candidates = project.audioClips.flatMap((clip, index) => {
       if (clip.layerId !== owner) return [];
       const audio = assets.get(clip.assetId);
-      return audio && canSplitAudioClip(clip, audio, project.fps, at)
+      return audio && canSplitAudioClip(clip, audio, project.fps, at, outputRates)
         ? [{ id: clip.id, name: audio.name, number: index + 1 }] : [];
     });
     const actions = candidates.slice(0, 8).map(({ id, name, number }) => ({
@@ -529,7 +531,7 @@
       const audio = project.assets.find(asset => asset.id === clip.assetId)?.audio;
       if (!audio) throw Error('The clip source is unavailable.');
       const rightId = action === 'split' ? crypto.randomUUID() : clip.id;
-      const [left, right] = splitAudioClip(clip, audio, project.fps, at, rightId);
+      const [left, right] = splitAudioClip(clip, audio, project.fps, at, rightId, audioClipCutRates(project.assets));
       const parts = action === 'split' ? [left, right] : [action === 'start' ? right : left];
       const before = clone(project);
       setAudioClips(project, [...clips.slice(0, index), ...parts, ...clips.slice(index + 1)]);

@@ -1,3 +1,5 @@
+export const audioExportSampleRates: readonly number[] = [8000, 11025, 16000, 22050, 44100, 48000, 96000];
+
 /** Absolute frame boundaries avoid accumulating per-frame sample rounding. */
 export function audioSampleRange(startFrame:number,endFrame:number,fps:number,sampleRate:number){
   if(!Number.isSafeInteger(startFrame)||!Number.isSafeInteger(endFrame)||startFrame<0||endFrame<=startFrame||

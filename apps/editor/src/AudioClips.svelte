@@ -2,7 +2,7 @@
  import {tick,untrack} from 'svelte';
  import {SvelteSet} from 'svelte/reactivity';
  import {clone,setAudioMix,type Project,type AudioClip} from '../../../packages/document/src';
- import {splitAudioClip} from '../../../packages/audio/src/split-clip';
+ import {audioClipCutRates,splitAudioClip} from '../../../packages/audio/src/split-clip';
  import AudioPreview from './AudioPreview.svelte';
  import AudioEnvelope from './AudioEnvelope.svelte';
  import AudioSourceTrim from './AudioSourceTrim.svelte';
@@ -94,7 +94,7 @@
      const audio = assets.find(asset => asset.id === clip.assetId)?.audio;
      if (!audio) throw Error('The clip source is unavailable.');
      const rightId = action === 'split' ? crypto.randomUUID() : clip.id;
-     const [before, after] = splitAudioClip(draft[index], audio, snapshot.fps, at, rightId);
+     const [before, after] = splitAudioClip(draft[index], audio, snapshot.fps, at, rightId, audioClipCutRates(snapshot.assets));
      const replacement = action === 'split' ? [before, after] : [action === 'start' ? after : before];
      setAudioMix(candidate, [...draft.slice(0, index), ...replacement, ...draft.slice(index + 1)], masterVolume / 100);
      clips.splice(index, 1, ...replacement);
