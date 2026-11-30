@@ -30,8 +30,27 @@ export function publishFrameAnnotations(output: AnnotationTables, prepared: Anno
   else delete output.frameScripts;
 }
 
+/** Apply the same time mapping used to place keys, before publishing the edit. */
+export function retimeFrameAnnotations(
+  source: Project, output: Project, times: ReadonlyMap<string, (frame: number) => number | undefined>,
+) {
+  if (!source.frameLabels?.length && !source.frameScripts?.length) return;
+  const before = new Map(source.layers.map(layer => [layer.id, layer]));
+  const after = new Map(output.layers.map(layer => [layer.id, layer]));
+  mapFrameAnnotations(source, output, entry => {
+    if (entry.layerId === undefined) return entry;
+    const time = times.get(entry.layerId), owner = before.get(entry.layerId);
+    if (!time || !owner || !hasAnnotationKey(owner, entry.frame)) return entry;
+    const frame = time(entry.frame), destination = after.get(entry.layerId);
+    if (frame === undefined || !destination || !hasAnnotationKey(destination, frame))
+      throw Error('This time edit would discard a keyframe label or script.');
+    return { ...entry, frame };
+  });
+}
+
 export function moveFrameAnnotations(
-  source: Project, output: AnnotationTables, mappings: readonly { sourceId: string; targetId: string }[],
+  source: AnnotationTables & Pick<Project, 'layers'>,
+  output: AnnotationTables, mappings: readonly { sourceId: string; targetId: string }[],
   start: number, end: number, at: number,
 ) {
   if (!source.frameLabels?.length && !source.frameScripts?.length) return;

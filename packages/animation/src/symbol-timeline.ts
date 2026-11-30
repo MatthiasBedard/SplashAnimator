@@ -1,5 +1,6 @@
 import { requireOwnedMotionInterior } from './motion-ownership';
 import { copyLayerArtwork, distributeLayerArtwork } from './layers';
+import { moveFrameAnnotations, publishFrameAnnotations } from './frame-annotations';
 import {
   keyEveryFrame,
   copyLayerFrames,
@@ -92,6 +93,10 @@ export function transferSymbolKey(
       ...clone(to.keys.filter((k) => !(same && move && k.frame === source))),
       { frame: target, shapes: inserted },
     ].sort((a, b) => a.frame - b.frame),
+  );
+  if (move) moveFrameAnnotations(
+    { ...definition.timeline, layers: [from] }, result.timeline,
+    [{ sourceId: layerId, targetId: destinationLayerId }], source, source, target,
   );
   return result;
 }
@@ -296,11 +301,7 @@ export function editSymbolTracks(
   if (action !== 'keys') {
     const targets = layerIds.map(layerId => writable(definition, layerId));
     const project = symbolClipboardProject(definition, symbols ?? [], assets);
-    if (action === 'remove') {
-      project.frameLabels = definition.timeline?.frameLabels;
-      project.frameComments = definition.timeline?.frameComments;
-      project.frameScripts = definition.timeline?.frameScripts;
-    }
+    if (action === 'remove') project.frameComments = definition.timeline?.frameComments;
     const validateLibrary = symbols !== undefined || targets.some(track => track.motionSpans?.length);
     if (validateLibrary) validateProject(project);
     else if (symbolArtworkCount(definition) > MAX_SYMBOL_ARTWORK)
@@ -359,24 +360,32 @@ export function retimeSymbolTracks(
 
 export type SymbolTrackClip = { tracks: { layerId: string; clip: FrameClip }[] };
 function symbolClipboardProject(definition: SymbolDefinition, symbols: SymbolDefinition[], assets: Project['assets']) {
+  const timeline = definition.timeline;
+  // The edited symbol's scripts live on the temporary root during preparation.
+  const editing = timeline?.frameScripts ? { ...definition, timeline: { ...timeline, frameScripts: undefined } } : definition;
   return {
-    ...newProject(), duration: definition.timeline?.duration ?? 1, assets,
-    symbols: currentSymbolLibrary(definition, symbols),
+    ...newProject(), duration: timeline?.duration ?? 1, assets,
+    symbols: currentSymbolLibrary(editing, symbols),
     layers: symbolLayers(definition).map(layer => ({ ...layer })),
-  };
+    frameLabels: timeline?.frameLabels,
+    frameScripts: timeline?.frameScripts,
+  } satisfies Project;
 }
 
 function finishSymbolClipboardEdit(definition: SymbolDefinition, project: ReturnType<typeof symbolClipboardProject>, validateLibrary = true) {
   const [base, ...additional] = project.layers;
   assertSymbolHasArtwork(project.layers);
   const timeline = { ...definition.timeline, duration: project.duration, keys: base.keys.slice(1) };
+  publishFrameAnnotations(timeline, project);
   if (additional.length || definition.timeline?.layers) timeline.layers = additional;
   if (base.motionSpans !== undefined) timeline.motionSpans = base.motionSpans;
   else delete timeline.motionSpans;
   const result = { ...definition, shapes: base.keys[0].shapes, timeline };
   if (base.keys[0].openMotionTween) result.openMotionTween = base.keys[0].openMotionTween;
   else delete result.openMotionTween;
-  if (validateLibrary) validateProject({ ...project, symbols: currentSymbolLibrary(result, project.symbols) });
+  if (validateLibrary) validateProject({
+    ...project, frameScripts: undefined, symbols: currentSymbolLibrary(result, project.symbols),
+  });
   else if (symbolArtworkCount(result) > MAX_SYMBOL_ARTWORK)
     throw new Error('Edit exceeds the symbol artwork budget.');
   return clone(result);
@@ -436,7 +445,8 @@ export function insertSymbolTracks(
   if (destinations.length !== tracks.length || new Set(destinations).size !== destinations.length)
     throw new Error('Choose one distinct destination per copied track.');
   const targets = destinations.map(layerId => writable(definition, layerId));
-  if (symbols !== undefined || tracks.some(t => t.clip.motionSpans !== undefined) || targets.some(t => t.motionSpans?.length)) {
+  if (symbols !== undefined || definition.timeline?.frameLabels?.length || definition.timeline?.frameScripts?.length ||
+      tracks.some(t => t.clip.motionSpans !== undefined) || targets.some(t => t.motionSpans?.length)) {
     const project = symbolClipboardProject(definition, symbols ?? [], assets);
     if (!Number.isSafeInteger(at) || at < 0 || at > project.duration ||
         !Number.isSafeInteger(length) || length < 1 || project.duration + length > 10000)
@@ -454,7 +464,7 @@ export function insertSymbolTracks(
       ...targets[i], keys: clip.keys, motionSpans: clip.motionSpans,
     }));
     // Admit original clipboard values and recipe ranges before JSON cloning or ID remapping.
-    validateProject({ ...project, duration: length, layers: clips });
+    validateProject({ ...project, duration: length, layers: clips, frameLabels: undefined, frameScripts: undefined });
     const routed = clips.map((layer, i) => {
       for (const span of layer.motionSpans ?? []) requireOwnedMotionInterior(layer, span);
       const copy = copyLayerArtwork(layer).layer;
@@ -542,6 +552,10 @@ export function transferSymbolTracks(
     }
     placeMotionFrameClip(project, target, duration, at, routed, !move, 'Destination range');
   }
+  if (move) moveFrameAnnotations(
+    { ...definition.timeline, layers: sources }, project,
+    layerIds.map((sourceId, index) => ({ sourceId, targetId: destinations[index] })), start, end, at,
+  );
   return finishSymbolClipboardEdit(definition, project, validateLibrary);
 }
 

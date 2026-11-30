@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { newLayer, newProject, setFrameScript, validateProject } from '../packages/document/src';
 import { prepareFrameLabel, validateFrameLabels } from '../packages/document/src/frame-labels';
 import { finishSymbolScene, prepareSymbolScene } from '../apps/editor/src/symbol-scene-scope';
-import { editRootExposure, relocateFrameKeys, removeLayerKeyframes } from '../packages/animation/src/timeline';
+import { editLayerFrameRanges, editRootExposure, relocateFrameKeys, removeLayerKeyframes, retimeLayerFrameRanges } from '../packages/animation/src/timeline';
 
 it('validates ordered labels and prepares detached add, rename and removal', () => {
   const original = [{ frame: 2, name: 'Reveal' }];
@@ -62,4 +62,38 @@ it('validates original getters without reading them and keeps root and symbol na
   expect(finishSymbolScene(definition, original, scene.project).timeline?.frameLabels)
     .toEqual([{ frame: 1, name: 'Reveal' }, { frame: 3, name: 'Start' }]);
   expect(project.frameLabels).toEqual([{ frame: 0, name: 'Start' }]);
+});
+
+it('keeps labels and scripts with their exposure starts through reversal and retiming', () => {
+  const project = newProject();
+  project.duration = 14;
+  const owner = project.layers[0], other = newLayer('Other');
+  owner.keys.push(...[2, 5, 9].map(frame => ({ frame, shapes: [] })));
+  other.keys.push({ frame: 8, shapes: [] });
+  project.layers.push(other);
+  project.frameLabels = [{ frame: 2, name: 'Cue', layerId: owner.id }, { frame: 8, name: 'Other', layerId: other.id }];
+  setFrameScript(project, 2, 'state.hit=true;', owner.id);
+  setFrameScript(project, 9, 'state.tail=true;', owner.id);
+
+  editLayerFrameRanges(project, [owner.id], 1, 7, 'reverse');
+  // Frame 2 started a three-frame exposure, which now occupies frames 4–6.
+  expect(project.frameLabels.map(label => label.frame)).toEqual([4, 8]);
+  expect(project.frameScripts?.map(script => script.frame)).toEqual([4, 9]);
+  retimeLayerFrameRanges(project, [owner.id], 1, 7, 14);
+  expect(project.frameLabels).toEqual([{ frame: 7, name: 'Cue', layerId: owner.id }, { frame: 8, name: 'Other', layerId: other.id }]);
+  expect(project.frameScripts?.map(script => script.frame)).toEqual([7, 16]);
+  expect(owner.keys.map(key => key.frame)).toEqual([0, 1, 7, 13, 15, 16]);
+});
+
+it('rolls back a time edit whose label would collide with a label on another layer', () => {
+  const project = newProject();
+  project.duration = 10;
+  const owner = project.layers[0], other = newLayer('Other');
+  owner.keys.push({ frame: 2, shapes: [] }, { frame: 5, shapes: [] });
+  other.keys.push({ frame: 4, shapes: [] });
+  project.layers.push(other);
+  project.frameLabels = [{ frame: 2, name: 'Cue', layerId: owner.id }, { frame: 4, name: 'Other', layerId: other.id }];
+  const before = structuredClone(project);
+  expect(() => editLayerFrameRanges(project, [owner.id], 1, 7, 'reverse')).toThrow('already has a frame label');
+  expect(project).toEqual(before);
 });

@@ -1,7 +1,7 @@
 import { liveNumericChannels, liveColorChannels } from '../../document/src/live-motion';
 import { copyLayerArtwork } from './layers';
 import { planAudioFrameAnchors } from './audio-frame-anchors';
-import { mapFrameAnnotations, moveFrameAnnotations, publishFrameAnnotations } from './frame-annotations';
+import { mapFrameAnnotations, moveFrameAnnotations, publishFrameAnnotations, retimeFrameAnnotations } from './frame-annotations';
 import { graphicFrameAtAge } from './motion-symbols';
 import { createBasicMotionSpan, reverseBasicMotionSpan } from './motion-spans';
 import { clearFrames, copyFrames, placeFrameClip, moveFrames as moveExposures, type FrameClip } from './frame-exposures';
@@ -87,16 +87,20 @@ function reverseLayerFrameRanges(project: Project, ids: string[], start: number,
   const captured = guarded ? validateProject(project) : project;
   const mirror = (frame: number) => start + end - frame;
   const definitions = new Map(captured.symbols?.map(symbol => [symbol.id, symbol]));
+  const keyTimes = new Map<string, (frame: number) => number | undefined>();
 
   const layers = project.layers.map((source, index) => {
     if (!selected.has(source.id)) return source;
     const layer = captured.layers[index];
     const clip = copyFrames(layer, start, end);
     const keys = new Map(layer.keys.filter(k => k.frame < start || k.frame > end).map(k => [k.frame, k]));
+    const origins = new Map<number, number>();
+    const motionDestinations = new Map<number, number>();
     for (const [i, key] of clip.keys.entries()) {
       // Reverse whole held exposures. Their lengths stay with their artwork.
       const frame = start + clip.duration - (clip.keys[i + 1]?.frame ?? clip.duration);
       keys.set(frame, { ...key, frame });
+      origins.set(frame, key.frame + start);
     }
     if (end + 1 < project.duration && !keys.has(end + 1)) {
       const held = keyAt(layer, end + 1);
@@ -114,6 +118,8 @@ function reverseLayerFrameRanges(project: Project, ids: string[], start: number,
               motionInteriorBaseline([{frame:joint, shapes:reflected.shapes}]))
             throw new Error('Reversal would replace a shared remembered endpoint.');
           keys.set(joint, authored);
+          origins.set(joint, joint);
+          motionDestinations.set(joint, joint);
         }
         return span;
       }
@@ -125,7 +131,12 @@ function reverseLayerFrameRanges(project: Project, ids: string[], start: number,
       reverseBasicMotionSpan({ ...captured, layers:[draft], duration:span.end + 1 }, [layer.id], span.start, span.end);
       const offset = start + end - span.start - span.end;
       const reversed = draft.keys.map(key => ({ ...key, frame:key.frame + offset }));
-      for (const key of reversed) keys.set(key.frame, key);
+      for (const key of reversed) {
+        keys.set(key.frame, key);
+        const origin = mirror(key.frame);
+        origins.set(key.frame, origin);
+        if (motionDestinations.get(origin) !== origin) motionDestinations.set(origin, key.frame);
+      }
       return { ...draft.motionSpans[0], start:mirror(span.end), end:mirror(span.start),
         baseline:motionInteriorBaseline(reversed.slice(1, -1)) };
     });
@@ -139,10 +150,18 @@ function reverseLayerFrameRanges(project: Project, ids: string[], start: number,
         ...binding, start:Math.min(binding.start, mirror(last)), end:Math.max(binding.end, mirror(first)),
       }]);
     }
+    const destinations = new Map<number, number>();
+    for (const [frame, origin] of origins)
+      if (frame === origin || !destinations.has(origin)) destinations.set(origin, frame);
+    // A reversed hold can duplicate an endpoint. Its annotation follows the motion key.
+    for (const [origin, frame] of motionDestinations)
+      if (origins.get(frame) === origin) destinations.set(origin, frame);
+    keyTimes.set(layer.id, frame => frame < start || frame > end ? frame : destinations.get(frame));
     return { ...layer, keys:[...keys.values()].sort((a,b) => a.frame-b.frame),
       ...(recipes ? { motionSpans:recipes.sort((a,b) => a.start-b.start) } : {}) };
   });
   const candidate = { ...project, layers };
+  retimeFrameAnnotations(project, candidate, keyTimes);
   if (ownedAudio) publishAudioClips(candidate, captured.audioClips!.map(clip => ({
     ...clip,
     startFrame: clip.layerId !== undefined && selected.has(clip.layerId) &&
@@ -155,6 +174,7 @@ function reverseLayerFrameRanges(project: Project, ids: string[], start: number,
     if (layers[index].motionSpans) layer.motionSpans = layers[index].motionSpans;
   }
   if (ownedAudio) publishAudioClips(project, candidate.audioClips!);
+  publishFrameAnnotations(project, candidate);
 }
 function shortenAutomaticMotion(
   project: Project, layer: Layer, span: BasicMotionSpan, start: number, end: number,
@@ -837,6 +857,7 @@ export function retimeLayerFrameRanges(
     project.layers.some(layer => selected.has(layer.id) && layer.motionSpans?.length);
   const captured = guarded ? validateProject(project) : project;
   const duration = project.duration + Math.max(0, delta);
+  const keyTimes = new Map<string, (frame: number) => number>();
   const layers = project.layers.map((source, index) => {
     if (!selected.has(source.id)) return source;
     const layer = guarded ? captured.layers[index] : clone(source);
@@ -858,6 +879,7 @@ export function retimeLayerFrameRanges(
       if (frame === end && movesEndpoint) return start + length - 1;
       return start + Math.floor((frame - start) * length / oldLength);
     };
+    keyTimes.set(layer.id, mapped);
     if (start === end && movesEndpoint)
       throw new Error('Select the complete remembered motion span to retime its endpoint.');
     const resized = new Set(contained);
@@ -919,6 +941,7 @@ export function retimeLayerFrameRanges(
     return next;
   });
   const candidate = { ...project, duration, layers };
+  retimeFrameAnnotations(project, candidate, keyTimes);
   // Scale cue starts like exposure starts. Sound samples retain their playback
   // rate and source trim; compressed cues may intentionally overlap.
   if (ownedAudio) publishAudioClips(candidate, captured.audioClips!.map(clip => {
@@ -936,6 +959,7 @@ export function retimeLayerFrameRanges(
   }
   project.duration = duration;
   if (ownedAudio) publishAudioClips(project, candidate.audioClips!);
+  publishFrameAnnotations(project, candidate);
 }
 
 export type LayerFrameClip = { projectId: string; tracks: { layerId: string; clip: FrameClip }[]; audioClips?:AudioClip[] };

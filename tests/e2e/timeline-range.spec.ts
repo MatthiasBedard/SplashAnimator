@@ -2832,7 +2832,7 @@ for (const batch of [false,true]) test(`Duplicate frames preserves remembered ju
   for(const [i,l] of pasted.layers.entries()) expect(l.keys.find(k=>k.frame===17)?.shapes).toEqual(p.layers[i].keys[0].shapes);
 });
 
-async function openRootMotionRange(page: Page, batch: boolean) {
+async function openRootMotionRange(page: Page, batch: boolean, annotate = false) {
   const p=newProject();
   p.duration=18;
   if(batch) p.layers.push(newLayer('Second'));
@@ -2842,6 +2842,11 @@ async function openRootMotionRange(page: Page, batch: boolean) {
     layer.keys=[0,2,6,9,13].map(frame=>({frame,shapes:[{...art,x:frame*4}]}));
     createBasicMotionSpan(p,[layer.id],2,6,'linear');
     createBasicMotionSpan(p,[layer.id],9,13,'out');
+  }
+  if (annotate) {
+    const layerId = p.layers.at(-1)!.id;
+    p.frameLabels = [{ frame: 6, name: 'Motion endpoint', layerId }];
+    p.frameScripts = [{ frame: 6, source: 'state.endpoint=true;', layerId }];
   }
   await page.addInitScript(project=>localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null})),p);
   await page.goto('/');
@@ -2887,7 +2892,7 @@ for (const batch of [false,true]) test(`removing root frame ranges preserves sur
 });
 
 for (const batch of [false,true]) test(`retiming root frame ranges regenerates editable motion (batch ${batch})`, async ({page}) => {
-  const {p, read, select, click} = await openRootMotionRange(page, batch);
+  const {p, read, select, click} = await openRootMotionRange(page, batch, true);
 
   await page.getByLabel('Retimed range length',{exact:true}).fill('9');
   const retime = () => click(batch ? 'Retime frames on selected layers' : 'Retime frame range');
@@ -2896,9 +2901,12 @@ for (const batch of [false,true]) test(`retiming root frame ranges regenerates e
   expect(await read()).toEqual(p);
   await page.getByRole('alert').getByRole('button',{name:'Dismiss'}).click();
   await select(2,6);
+  if (batch) await click('Select all timeline layers');
   await retime();
   const stretched = await read();
   expect(stretched.duration).toBe(22);
+  expect(stretched.frameLabels).toEqual([{ ...p.frameLabels![0], frame: 10 }]);
+  expect(stretched.frameScripts).toEqual([{ ...p.frameScripts![0], frame: 10 }]);
   for (const [i,layer] of stretched.layers.entries()) {
     expect(layer.motionSpans!.map(s => [s.start,s.end])).toEqual([[2,10],[13,17]]);
     expect(layer.motionSpans!.map(s => s.id)).toEqual(p.layers[i].motionSpans!.map(s => s.id));
@@ -2912,15 +2920,18 @@ for (const batch of [false,true]) test(`retiming root frame ranges regenerates e
 });
 
 for (const batch of [false,true]) test(`root Reverse frames preserves editable motion (batch ${batch})`, async ({page}) => {
-  const {p,read,select,click} = await openRootMotionRange(page,batch);
+  const {p,read,select,click} = await openRootMotionRange(page,batch,true);
   const reverse = () => click(batch ? 'Reverse frames on selected layers' : 'Reverse frame range');
   await reverse();
   await expect(page.getByRole('alert')).toContainText('part of a remembered');
   expect(await read()).toEqual(p);
   await page.getByRole('alert').getByRole('button',{name:'Dismiss'}).click();
   await select(2,13);
+  if (batch) await click('Select all timeline layers');
   await reverse();
   const reversed = await read();
+  expect(reversed.frameLabels).toEqual([{ ...p.frameLabels![0], frame: 9 }]);
+  expect(reversed.frameScripts).toEqual([{ ...p.frameScripts![0], frame: 9 }]);
   for (const [i,layer] of reversed.layers.entries()) {
     const spans = p.layers[i].motionSpans!;
     expect(layer.motionSpans!.map(s => [s.start,s.end,s.ease,s.id])).toEqual([
