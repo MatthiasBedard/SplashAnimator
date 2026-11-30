@@ -3,6 +3,7 @@
  import {SvelteSet} from 'svelte/reactivity';
  import {clone,setAudioClips,type Project,type AudioClip} from '../../../packages/document/src';
  import AudioPreview from './AudioPreview.svelte';
+ import AudioEnvelope from './AudioEnvelope.svelte';
  let {snapshot,apply,loadSaved}:{snapshot:Project;apply:(clips:AudioClip[])=>void;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>}=$props();
  let preview=$state.raw<Project|undefined>();
  let soloId=$state<string|undefined>(),soloNumber=$state(0);
@@ -163,6 +164,10 @@
  <label>Clip {i+1} volume (%) <input type="number" min="0" max="1600" step="1" aria-invalid={invalidVolumes[clip.id]||undefined} value={invalidVolumes[clip.id]?volumeDrafts[clip.id]:Math.abs(clip.gain)*100} oninput={e=>volume(clip,e.currentTarget.valueAsNumber)}/></label>
  <label>Clip {i+1} volume slider <input type="range" min="0" max="1600" step="1" value={Math.abs(clip.gain)*100} aria-valuetext={`${Math.round(Math.abs(clip.gain)*100)} percent`} oninput={e=>volume(clip,e.currentTarget.valueAsNumber)}/></label>
  <button disabled={(clip.volumeEnvelope?.length??0)>=8||!audio||(clip.endSamples??audio.frames)<=clip.offsetSamples} onclick={()=>addEnvelopePoint(clip)}>Add clip {i+1} envelope point</button>
+ {#if audio}
+ <AudioEnvelope points={clip.volumeEnvelope??[]} span={(clip.endSamples??audio.frames)-clip.offsetSamples} clipNumber={i+1} disabled={locked}
+  change={(index,sample,gain)=>{const point=clip.volumeEnvelope?.[index];if(point){point.sample=sample;point.gain=gain;status='Unapplied changes.';}}}/>
+ {/if}
  {#each clip.volumeEnvelope??[] as point,j}
  <label>Clip {i+1} envelope point {j+1} sample <input type="number" min="0" step="1" value={point.sample} oninput={event=>{point.sample=event.currentTarget.valueAsNumber;status='Unapplied changes.';}}/></label>
  <label>Clip {i+1} envelope point {j+1} volume (%) <input type="number" min="0" max="100" step="any" value={point.gain*100} oninput={event=>{point.gain=event.currentTarget.valueAsNumber/100;status='Unapplied changes.';}}/></label>

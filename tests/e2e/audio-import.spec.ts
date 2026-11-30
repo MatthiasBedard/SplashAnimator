@@ -818,14 +818,38 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByLabel('Clip 1 envelope point 2 sample',{exact:true}).fill('0');
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
   await expect(page.getByRole('alert')).toContainText('envelope');
+  const graph=page.getByRole('group',{name:'Clip 1 volume envelope graph',exact:true});
+  await expect(graph.getByRole('status')).toContainText('Correct the envelope');
+  await expect(graph.getByRole('button')).toHaveCount(0);
   expect(await recovery(page)).toEqual(afterDrop);
   await page.getByLabel('Clip 1 envelope point 2 sample',{exact:true}).fill('2400');
   await page.getByRole('button',{name:'Add clip 1 envelope point',exact:true}).click();
   await page.getByRole('button',{name:'Remove clip 1 envelope point 3',exact:true}).click();
+  const firstHandle=graph.getByRole('button',{name:/^Clip 1 envelope point 1 graph handle/}),secondHandle=graph.getByRole('button',{name:/^Clip 1 envelope point 2 graph handle/});
+  await page.getByLabel('Clip 1 envelope point 2 sample',{exact:true}).fill('1');
+  await firstHandle.press('ArrowRight');await expect(page.getByLabel('Clip 1 envelope point 1 sample',{exact:true})).toHaveValue('0');
+  await page.getByLabel('Clip 1 envelope point 2 sample',{exact:true}).fill('2400');
+  await page.getByLabel('Clip 1 envelope point 1 volume (%)',{exact:true}).fill('25.5');
+  await firstHandle.press('ArrowRight');await expect(page.getByLabel('Clip 1 envelope point 1 sample',{exact:true})).toHaveValue('1');
+  await expect(page.getByLabel('Clip 1 envelope point 1 volume (%)',{exact:true})).toHaveValue('25.5');await firstHandle.press('ArrowLeft');
+  await firstHandle.scrollIntoViewIfNeeded();
+  const plot=await graph.locator('.plot').boundingBox();expect(plot).not.toBeNull();
+  const handle=await firstHandle.boundingBox();expect(handle).not.toBeNull();
+  await page.mouse.move(handle!.x+handle!.width/2,handle!.y+handle!.height/2);await page.mouse.down();
+  await page.mouse.move(plot!.x,plot!.y+plot!.height*.5,{steps:4});await page.mouse.up();
+  await expect(page.getByLabel('Clip 1 envelope point 1 volume (%)',{exact:true})).toHaveValue('50');
+  await expect(page.getByLabel('Clip 1 envelope point 1 sample',{exact:true})).toHaveValue('0');
+  await firstHandle.press('ArrowLeft');await expect(page.getByLabel('Clip 1 envelope point 1 sample',{exact:true})).toHaveValue('0');
+  await firstHandle.press('Shift+ArrowUp');await expect(page.getByLabel('Clip 1 envelope point 1 volume (%)',{exact:true})).toHaveValue('60');
+  await firstHandle.press('Shift+ArrowDown');
+  await secondHandle.press('ArrowRight');await expect(page.getByLabel('Clip 1 envelope point 2 sample',{exact:true})).toHaveValue('2401');
+  await secondHandle.press('ArrowLeft');
+  expect(await recovery(page)).toEqual(afterDrop);
+  await graph.screenshot({path:test.info().outputPath('audio-envelope-graph.png')});
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   const mixedProject=await recovery(page);
-  expect((mixedProject as Project).audioClips![0].volumeEnvelope).toEqual([{sample:0,gain:.25},{sample:2400,gain:1}]);
+  expect((mixedProject as Project).audioClips![0].volumeEnvelope).toEqual([{sample:0,gain:.5},{sample:2400,gain:1}]);
   await control.click();
   await page.getByRole('button',{name:'Preview saved audio...',exact:true}).click();
   await page.getByLabel('Use project folder WAV files').check();
@@ -845,7 +869,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
    // Reference the independently decoded sources and authored envelope, not the mixer.
    for(let c=0;c<2;c++)for(let i=0;i<final.length;i++){
     const phase=i%4800;
-    const left=i<9600?mono.getChannelData(0)[phase+4800]*Math.min(1,.25+.75*phase/2400)*.5*Math.min(1,phase/2399)*Math.min(1,(4799-phase)/4799):0;
+    const left=i<9600?mono.getChannelData(0)[phase+4800]*Math.min(1,.5+.5*phase/2400)*.5*Math.min(1,phase/2399)*Math.min(1,(4799-phase)/4799):0;
     const right=i<11520?stereo.getChannelData(c)[i]*16:0;
     const sum=left*(c===0?1:.5)+right*(c===0?.5:1),expected=Math.max(-1,Math.min(1,sum));
     if(Math.abs(sum)>1)clipped++;
