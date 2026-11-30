@@ -939,6 +939,9 @@
     try {
       const next = clone(draft);
       next.timeline!.layers = next.timeline!.layers!.filter((l) => l.id !== layerId);
+      const comments = next.timeline!.frameComments?.filter(comment => comment.layerId !== layerId);
+      if (comments?.length) next.timeline!.frameComments = comments;
+      else delete next.timeline!.frameComments;
       commit(next);
       layerId = '@base';
       selectedTracks = ['@base'];
@@ -1441,7 +1444,7 @@
       {frame}
       activeLayerName={layer.name}
       frameLabel={draft.timeline?.frameLabels?.find(label => label.frame === frame)?.name}
-      frameComment={draft.timeline?.frameComments?.find(comment => comment.frame === frame)?.text}
+      frameComment={draft.timeline?.frameComments?.find(comment => comment.frame === frame && comment.layerId === layerId)?.text}
       frameScript={draft.timeline?.frameScripts?.some(script => script.frame === frame)}
       frameSelection={{ start: futureBlock?.start ?? rangeStart, end: futureBlock?.end ?? rangeEnd, layers: blockSelected || rangeEnd > rangeStart ? selectedTracks.length : 1 }}
       {duration}

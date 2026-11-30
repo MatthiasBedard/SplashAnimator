@@ -1,19 +1,22 @@
 import { expect, it } from 'vitest';
-import { newProject, validateProject, type FrameComment } from '../packages/document/src';
+import { newLayer, newProject, validateProject, type FrameComment } from '../packages/document/src';
 import { MAX_FRAME_COMMENT_LENGTH, prepareFrameComment, validateFrameComments } from '../packages/document/src/frame-comments';
 import { disposeLayerScene, prepareLayerScene } from '../packages/animation/src/layer-scene';
 import { editLayerFrameRanges } from '../packages/animation/src/timeline';
 import { exportHTML } from '../packages/export-web/src';
 
 it('adds multiline comments in frame order, edits and removes them without sharing records', () => {
-  const original = [{ frame: 4, text: 'Hold this pose' }];
-  const withComment = prepareFrameComment(original, 8, 1, ' Beat one\n\tThen pause ');
-  expect(withComment).toEqual([{ frame: 1, text: ' Beat one\n\tThen pause ' }, ...original]);
+  const original = [{ frame: 4, text: 'Hold this pose', layerId: 'art' }];
+  const withComment = prepareFrameComment(original, 8, 1, ' Beat one\n\tThen pause ', 'art');
+  expect(withComment).toEqual([{ frame: 1, text: ' Beat one\n\tThen pause ', layerId: 'art' }, ...original]);
   expect(withComment?.[1]).not.toBe(original[0]);
-  expect(prepareFrameComment(withComment, 8, 4, 'Slower')).toEqual([
-    { frame: 1, text: ' Beat one\n\tThen pause ' }, { frame: 4, text: 'Slower' },
+  expect(prepareFrameComment(withComment, 8, 4, 'Slower', 'art')).toEqual([
+    { frame: 1, text: ' Beat one\n\tThen pause ', layerId: 'art' }, { frame: 4, text: 'Slower', layerId: 'art' },
   ]);
-  expect(prepareFrameComment(original, 8, 4, null)).toBeUndefined();
+  const both = prepareFrameComment(original, 8, 4, 'Separate cue', 'camera');
+  expect(both).toEqual([...original, { frame: 4, text: 'Separate cue', layerId: 'camera' }]);
+  expect(prepareFrameComment(both, 8, 4, null, 'camera')).toEqual(original);
+  expect(prepareFrameComment(original, 8, 4, null, 'art')).toBeUndefined();
 });
 
 it('rejects getters, invalid frames, duplicate positions and oversized comments on original data', () => {
@@ -22,12 +25,15 @@ it('rejects getters, invalid frames, duplicate positions and oversized comments 
   Object.defineProperty(original, 'frameComments', { enumerable: true, get() { reads++; return []; } });
   expect(() => validateProject(original)).toThrow();
   expect(() => validateFrameComments([{ frame: 0, get text() { reads++; return 'text'; } }], 2)).toThrow();
+  expect(() => validateFrameComments([{ frame: 0, text: 'text', get layerId() { reads++; return 'art'; } }], 2)).toThrow();
   expect(reads).toBe(0);
   const oversized = 'x'.repeat(MAX_FRAME_COMMENT_LENGTH + 1);
   for (const comments of [
     [{ frame: 0, text: oversized }], [{ frame: 0, text: '\n\t' }], [{ frame: -1, text: 'Text' }],
     [{ frame: 2, text: 'Text' }], [{ frame: 0, text: 'Text\x00' }],
     [{ frame: 0, text: 'First' }, { frame: 0, text: 'Second' }],
+    [{ frame: 0, text: 'First', layerId: 'art' }, { frame: 0, text: 'Second', layerId: 'art' }],
+    [{ frame: 0, text: 'First', layerId: '' }],
   ]) expect(() => validateFrameComments(comments, 2)).toThrow();
 });
 
@@ -53,14 +59,24 @@ it('keeps comments out of one-frame admission and standalone playback data', () 
   expect(exportHTML(project)).toBe(html);
 });
 
-it('retains a timeline comment when a layer range at that position is removed', () => {
+it('moves and deletes only comments on edited keys', () => {
   const project = newProject();
   project.duration = 8;
-  project.frameComments = [{ frame: 2, text: 'A cue for every layer' }];
   const layer = project.layers[0];
-  layer.keys.push({ frame: 4, shapes: [] });
+  const other = newLayer('Other');
+  other.keys.push({ frame: 4, shapes: [] });
+  project.layers.push(other);
+  layer.keys.push({ frame: 2, shapes: [] }, { frame: 4, shapes: [] });
+  project.frameComments = [
+    { frame: 2, text: 'Deleted cue', layerId: layer.id },
+    { frame: 4, text: 'Moving cue', layerId: layer.id },
+    { frame: 4, text: 'Other cue', layerId: other.id },
+  ];
   editLayerFrameRanges(project, [layer.id], 2, 3, 'remove');
   expect(layer.keys.map(key => key.frame)).toEqual([0, 2, 6]);
   expect(project.duration).toBe(8);
-  expect(project.frameComments).toEqual([{ frame: 2, text: 'A cue for every layer' }]);
+  expect(project.frameComments).toEqual([
+    { frame: 2, text: 'Moving cue', layerId: layer.id },
+    { frame: 4, text: 'Other cue', layerId: other.id },
+  ]);
 });

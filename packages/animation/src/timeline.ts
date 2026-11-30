@@ -228,10 +228,9 @@ function durationAfterFrameRemoval(
     const removed = selected.has(layer.id) ? Math.max(0, Math.min(end + 1, length) - start) : 0;
     duration = Math.max(duration, length - removed);
   }
-  for (const entries of [project.frameLabels, project.frameScripts])
+  for (const entries of [project.frameLabels, project.frameScripts, project.frameComments])
     for (const entry of entries ?? [])
       if (entry.layerId === undefined || !selected.has(entry.layerId)) duration = Math.max(duration, entry.frame + 1);
-  for (const entry of project.frameComments ?? []) duration = Math.max(duration, entry.frame + 1);
   for (const binding of project.opacityBindings ?? []) duration = Math.max(duration, binding.end + 1);
   for (const frame of Object.values(buttonStates ?? {})) duration = Math.max(duration, frame + 1);
 
@@ -711,6 +710,7 @@ export function pasteFrames(project: Project, layerId: string, at: number, clip:
     project.audioClips?.some(clip => clip.layerId !== undefined) ||
     project.frameLabels?.some(label => label.layerId === layerId) ||
     project.frameScripts?.some(script => script.layerId === layerId) ||
+    project.frameComments?.some(comment => comment.layerId === layerId) ||
     project.opacityBindings !== undefined ||
     clip.motionSpans !== undefined ||
     project.layers.find((l) => l.id === layerId)?.motionSpans?.length

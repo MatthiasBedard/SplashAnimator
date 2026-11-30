@@ -18,6 +18,7 @@ export function symbolMultiFrameProject(
   project.layers = clone(symbolLayers(definition));
   if (definition.timeline?.frameLabels) project.frameLabels = clone(definition.timeline.frameLabels);
   if (definition.timeline?.frameScripts) project.frameScripts = clone(definition.timeline.frameScripts);
+  if (definition.timeline?.frameComments) project.frameComments = clone(definition.timeline.frameComments);
   project.assets = assets;
   project.symbols = symbols.map((s) => s.id !== definition.id ? s : definition.timeline?.frameScripts
     ? { ...definition, timeline: { ...definition.timeline, frameScripts: undefined } }
@@ -38,6 +39,8 @@ export function symbolFromMultiFrameProject(definition: SymbolDefinition, projec
     else delete result.timeline.frameLabels;
     if (project.frameScripts) result.timeline.frameScripts = clone(project.frameScripts);
     else delete result.timeline.frameScripts;
+    if (project.frameComments) result.timeline.frameComments = clone(project.frameComments);
+    else delete result.timeline.frameComments;
     if (result.timeline.layers)
       result.timeline.layers = clone(project.layers.filter((l) => l.id !== '@base'));
   }

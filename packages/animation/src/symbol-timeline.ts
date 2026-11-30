@@ -301,7 +301,6 @@ export function editSymbolTracks(
   if (action !== 'keys') {
     const targets = layerIds.map(layerId => writable(definition, layerId));
     const project = symbolClipboardProject(definition, symbols ?? [], assets);
-    if (action === 'remove') project.frameComments = definition.timeline?.frameComments;
     const validateLibrary = symbols !== undefined || targets.some(track => track.motionSpans?.length);
     if (validateLibrary) validateProject(project);
     else if (symbolArtworkCount(definition) > MAX_SYMBOL_ARTWORK)
@@ -369,6 +368,7 @@ function symbolClipboardProject(definition: SymbolDefinition, symbols: SymbolDef
     layers: symbolLayers(definition).map(layer => ({ ...layer })),
     frameLabels: timeline?.frameLabels,
     frameScripts: timeline?.frameScripts,
+    frameComments: timeline?.frameComments,
   } satisfies Project;
 }
 
@@ -446,6 +446,7 @@ export function insertSymbolTracks(
     throw new Error('Choose one distinct destination per copied track.');
   const targets = destinations.map(layerId => writable(definition, layerId));
   if (symbols !== undefined || definition.timeline?.frameLabels?.length || definition.timeline?.frameScripts?.length ||
+      definition.timeline?.frameComments?.length ||
       tracks.some(t => t.clip.motionSpans !== undefined) || targets.some(t => t.motionSpans?.length)) {
     const project = symbolClipboardProject(definition, symbols ?? [], assets);
     if (!Number.isSafeInteger(at) || at < 0 || at > project.duration ||
@@ -464,7 +465,8 @@ export function insertSymbolTracks(
       ...targets[i], keys: clip.keys, motionSpans: clip.motionSpans,
     }));
     // Admit original clipboard values and recipe ranges before JSON cloning or ID remapping.
-    validateProject({ ...project, duration: length, layers: clips, frameLabels: undefined, frameScripts: undefined });
+    validateProject({ ...project, duration: length, layers: clips,
+      frameLabels: undefined, frameScripts: undefined, frameComments: undefined });
     const routed = clips.map((layer, i) => {
       for (const span of layer.motionSpans ?? []) requireOwnedMotionInterior(layer, span);
       const copy = copyLayerArtwork(layer).layer;

@@ -220,12 +220,14 @@ describe('real .spl directory persistence', () => {
     const { project, store } = await fixture();
     const p = newProject('Comments');
     p.duration = 8;
-    p.frameComments = [{ frame: 2, text: 'Scene cue\nThen cut' }];
+    p.layers[0].keys.push({ frame: 2, shapes: [] });
+    p.frameComments = [{ frame: 2, text: 'Scene cue\nThen cut', layerId: p.layers[0].id }];
     p.symbols = [{
       id: 'clip', name: 'Clip', width: 12, height: 12,
       shapes: [{ id: 'art', kind: 'rectangle', x: 0, y: 0, width: 12, height: 12,
         rotation: 0, fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [] }],
-      timeline: { duration: 4, keys: [], frameComments: [{ frame: 2, text: 'Local cue\nHold' }] },
+      timeline: { duration: 4, keys: [{ frame: 2, shapes: [] }],
+        frameComments: [{ frame: 2, text: 'Local cue\nHold', layerId: '@base' }] },
     }];
     const saved = JSON.parse(await saveProject(store, p, null));
     expect(saved.document.frameComments).toEqual(p.frameComments);

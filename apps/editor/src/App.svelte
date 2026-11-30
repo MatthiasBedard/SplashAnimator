@@ -4063,7 +4063,7 @@
     if (busy || pendingDrawingJobs || playing || preview || gesture || stageText || modal ||
         !Number.isSafeInteger(at) || at < 0 || at >= project.duration) return;
     const original = kind === 'label' ? project.frameLabels?.find(label => label.frame === at)?.name
-      : project.frameComments?.find(comment => comment.frame === at)?.text;
+      : project.frameComments?.find(comment => comment.frame === at && comment.layerId === layerId)?.text;
     return { project, history, revision: historyTick, at, playhead: frame, scope: scopedSymbol,
       kind, original, layer: layerId, stamp: selectionTrajectoryStamp(project) };
   }
@@ -4098,18 +4098,19 @@
     current();
     const source = owner.project;
     const existingLabel = source.frameLabels?.find(entry => entry.frame === owner.at);
-    const labelLayer = owner.kind === 'label' && text !== null
-      ? source.layers.find(layer => layer.id === (existingLabel?.layerId ?? owner.layer)) : undefined;
-    if (owner.kind === 'label' && text !== null && !labelLayer)
-      throw Error('Choose an existing layer for the frame label.');
+    const annotationLayer = text !== null
+      ? source.layers.find(layer => layer.id === (owner.kind === 'label' ? existingLabel?.layerId ?? owner.layer : owner.layer))
+      : undefined;
+    if (text !== null && !annotationLayer)
+      throw Error(`Choose an existing layer for the frame ${owner.kind}.`);
     const annotation = owner.kind === 'label'
-      ? { kind: owner.kind, next: prepareFrameLabel(source.frameLabels, source.duration, owner.at, text, labelLayer?.id) }
-      : { kind: owner.kind, next: prepareFrameComment(source.frameComments, source.duration, owner.at, text) };
-    const needsKey = labelLayer && !hasAnnotationKey(labelLayer, owner.at);
+      ? { kind: owner.kind, next: prepareFrameLabel(source.frameLabels, source.duration, owner.at, text, annotationLayer?.id) }
+      : { kind: owner.kind, next: prepareFrameComment(source.frameComments, source.duration, owner.at, text, owner.layer) };
+    const needsKey = annotationLayer && !hasAnnotationKey(annotationLayer, owner.at);
     if (!needsKey && JSON.stringify(annotation.next) === JSON.stringify(annotation.kind === 'label' ? source.frameLabels : source.frameComments)) return;
     const before = clone(source);
-    const candidate = needsKey && labelLayer
-      ? prepareTimelineFrameInsertion(before, labelLayer.id, owner.at, 'key', current, scopedSymbol?.session.id)
+    const candidate = needsKey && annotationLayer
+      ? prepareTimelineFrameInsertion(before, annotationLayer.id, owner.at, 'key', current, scopedSymbol?.session.id)
       : clone(before);
     if (annotation.kind === 'label') {
       if (annotation.next) candidate.frameLabels = annotation.next;
@@ -10546,7 +10547,7 @@
     const openMotion = openMotionAt(activeLayer, frame);
     return { key, openMotion, span, kind: openMotion ? 'motion' as const : span && tweenCellKind(span),
       label: project.frameLabels?.find(label => label.frame === frame)?.name,
-      comment: project.frameComments?.find(comment => comment.frame === frame)?.text,
+      comment: project.frameComments?.find(comment => comment.frame === frame && comment.layerId === layerId)?.text,
       scripted: project.frameScripts?.some(script => script.frame === frame) ?? false };
   });
   const multiLayers = $derived(crossLayerMode?project.layers.filter(l=>l.visible&&!l.locked).map(l=>l.id):selectedBatchLayers.length ? selectedBatchLayers : [layerId]);
@@ -17347,7 +17348,7 @@
         blocked={navigationBlocked} change={value=>{pan=value;hover=null;}}/>
       </div>
       {#snippet bottomTimeline()}
-      <TimelinePanel showTitle={false} inert={pendingDrawingJobs || bottomCollapsed || activeBottomTab !== 'workspace'} bind:canvas={timelineCanvas} bind:layerList {frame} activeLayerName={activeLayer.name} frameLabel={project.frameLabels?.find(label => label.frame === frame)?.name} frameComment={project.frameComments?.find(comment => comment.frame === frame)?.text} frameScript={project.frameScripts?.some(script => script.frame === frame)} duration={project.duration} fps={project.fps} playing={playing||!!timelineAudio} {onion} height={timelineArtworkHeight} {frameStart} {layerStart}
+      <TimelinePanel showTitle={false} inert={pendingDrawingJobs || bottomCollapsed || activeBottomTab !== 'workspace'} bind:canvas={timelineCanvas} bind:layerList {frame} activeLayerName={activeLayer.name} frameLabel={project.frameLabels?.find(label => label.frame === frame)?.name} frameComment={project.frameComments?.find(comment => comment.frame === frame && comment.layerId === layerId)?.text} frameScript={project.frameScripts?.some(script => script.frame === frame)} duration={project.duration} fps={project.fps} playing={playing||!!timelineAudio} {onion} height={timelineArtworkHeight} {frameStart} {layerStart}
         frameSelection={{start:futureTimelineBlock?.start??rangeStart,end:futureTimelineBlock?.end??rangeEnd,layers:timelineBlockSelected||(dragBatchFrames&&rangeEnd>rangeStart)?selectedBatchLayers.length:1}}
         {cellWidth} frameLimit={scopedSymbol?10000:100000}
         canZoom={()=>!timelineScrub.active&&!timelineDrag&&!timelineEdit.active&&!gesture&&!hierarchyDrag&&!modal&&!contextMenu&&!busy}

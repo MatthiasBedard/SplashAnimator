@@ -51,25 +51,31 @@ it('moves symbol labels and scripts with their owning exposure through time edit
   symbol.timeline!.frameLabels = [{ frame: 2, name: 'Blue', layerId: '@base' }];
   // A valid body over half the project budget must only be counted once.
   symbol.timeline!.frameScripts = [{ frame: 2, source: '// ' + 'x'.repeat(132000), layerId: '@base' }];
+  symbol.timeline!.frameComments = [{ frame: 2, text: 'Blue cue', layerId: '@base' }];
   const original = structuredClone(symbol);
   const reversed = reverseSymbolFrames(symbol, '@base', 1, 7, [symbol]);
   expect(reversed.timeline?.keys.find(key => key.frame === 4)?.shapes[0].fill).toBe('#0000ff');
   expect(reversed.timeline?.frameLabels).toEqual([{ ...original.timeline!.frameLabels![0], frame: 4 }]);
   expect(reversed.timeline?.frameScripts).toEqual([{ ...original.timeline!.frameScripts![0], frame: 4 }]);
+  expect(reversed.timeline?.frameComments).toEqual([{ ...original.timeline!.frameComments![0], frame: 4 }]);
   const retimed = retimeSymbolTracks(reversed, ['@base'], 1, 7, 14, [reversed]);
   expect(retimed.timeline?.keys.find(key => key.frame === 7)?.shapes[0].fill).toBe('#0000ff');
   expect(retimed.timeline?.frameLabels).toEqual([{ ...original.timeline!.frameLabels![0], frame: 7 }]);
   expect(retimed.timeline?.frameScripts).toEqual([{ ...original.timeline!.frameScripts![0], frame: 7 }]);
+  expect(retimed.timeline?.frameComments).toEqual([{ ...original.timeline!.frameComments![0], frame: 7 }]);
   expect(symbol).toEqual(original);
 });
 
 it('moves an annotation through both symbol key and range transfers', () => {
   const symbol = definition();
   symbol.timeline!.frameLabels = [{ frame: 2, name: 'Blue', layerId: '@base' }];
+  symbol.timeline!.frameComments = [{ frame: 2, text: 'Blue cue', layerId: '@base' }];
   const moved = transferSymbolKey(symbol, 2, 4, true);
   expect(moved.timeline?.frameLabels).toEqual([{ frame: 4, name: 'Blue', layerId: '@base' }]);
+  expect(moved.timeline?.frameComments).toEqual([{ frame: 4, text: 'Blue cue', layerId: '@base' }]);
   const transferred = transferSymbolFrames(moved, '@base', 4, 4, '@base', 6, true);
   expect(transferred.timeline?.frameLabels).toEqual([{ frame: 6, name: 'Blue', layerId: '@base' }]);
+  expect(transferred.timeline?.frameComments).toEqual([{ frame: 6, text: 'Blue cue', layerId: '@base' }]);
 });
 
 it('shortens a symbol tail while retaining frame notes and button state mappings', () => {

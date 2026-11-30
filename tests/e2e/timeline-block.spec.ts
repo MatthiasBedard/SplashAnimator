@@ -259,12 +259,12 @@ test('frame label and comment dialogs support keyboard editing and return to the
   await expect(comment.getByRole('button', { name: 'Save frame comment', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(f.timeline).toBeFocused();
-  expect(await f.read()).toEqual({ ...labeled, frameComments: [{ frame: 0, text: 'Hold the pose\nThen move left' }] });
+  expect(await f.read()).toEqual({ ...labeled, frameComments: [{ frame: 0, text: 'Hold the pose\nThen move left', layerId: 'track0' }] });
   await page.keyboard.press('Control+z');
   await expect.poll(f.read).toEqual(labeled);
 });
 
-test('scene frame comments survive layer edits, Undo and recovery', async ({ page }) => {
+test('scene frame comments follow their keyframes through edits, Undo and recovery', async ({ page }) => {
   const f = await setup(page);
   const contextAt = async (frame: number, item: string) => {
     const { x, y } = await f.point(frame, 0);
@@ -284,14 +284,18 @@ test('scene frame comments survive layer edits, Undo and recovery', async ({ pag
   expect(await f.read()).toEqual(f.p);
   await field.fill(text);
   await dialog.getByRole('button', { name: 'Save frame comment' }).click();
-  const comments = [{ frame: 2, text }], saved = { ...f.p, frameComments: comments };
+  const comments = [{ frame: 2, text, layerId: 'track3' }], saved = { ...f.p, frameComments: comments };
   await expect.poll(f.read).toEqual(saved);
   const current = page.getByLabel('Current frame comment');
   await expect(current).toHaveAttribute('title', text);
-  await expect.poll(() => f.timeline.evaluate((node: HTMLCanvasElement) => {
+  const marker = (at: number, y: number) => f.timeline.evaluate((node: HTMLCanvasElement, { at, y }) => {
     const d = node.width / node.getBoundingClientRect().width;
-    return Array.from(node.getContext('2d')!.getImageData(Math.floor(42 * d), Math.floor(3 * d), 1, 1).data);
-  })).toEqual([112, 217, 239, 255]);
+    return Array.from(node.getContext('2d')!.getImageData(Math.floor((18 * at + 4) * d), Math.floor(y * d), 1, 1).data);
+  }, { at, y });
+  const cyan = [112, 217, 239, 255];
+  await expect.poll(() => marker(2, 28)).toEqual(cyan);
+  await expect.poll(() => marker(2, 3)).not.toEqual(cyan);
+  await expect.poll(() => marker(2, 56)).not.toEqual(cyan);
 
   const reopened = await open(2);
   await reopened.getByRole('textbox').fill('Revised');
@@ -314,14 +318,16 @@ test('scene frame comments survive layer edits, Undo and recovery', async ({ pag
   await contextAt(2, 'Remove keyframes');
   const removed = await f.read();
   expect(removed.layers[3].keys.some(key => key.frame === 2)).toBe(false);
-  expect(removed.frameComments).toEqual(comments);
+  expect(removed.frameComments).toBeUndefined();
   await f.timeline.press('Control+z');
   await expect.poll(f.read).toEqual(saved);
 
   await f.drag(2, 0, 5, 1);
   await f.drag(3, 0, 9, 1);
   expect((await f.read()).layers[2].keys.find(key => key.frame === 8)?.shapes[0].x).toBe(122);
-  expect((await f.read()).frameComments).toEqual(comments);
+  expect((await f.read()).frameComments).toEqual([{ frame: 8, text, layerId: 'track2' }]);
+  await expect.poll(() => marker(8, 56)).toEqual(cyan);
+  await expect.poll(() => marker(2, 28)).not.toEqual(cyan);
   await f.timeline.press('Control+z');
   await f.drag(2, 0, 5, 1);
   await f.timeline.press('Control+c');
@@ -339,14 +345,14 @@ test('scene frame comments survive layer edits, Undo and recovery', async ({ pag
   const duration = page.getByRole('spinbutton', { name: 'Frames', exact: true });
   await duration.fill('18');
   await duration.press('Tab');
-  await expect(page.getByRole('alert')).toContainText('Remove frame comments beyond the new duration first.');
+  await expect(page.getByRole('alert')).toContainText('Remove keyframes beyond the new duration first.');
   await expect(duration).toHaveValue('24');
-  expect((await f.read()).frameComments).toEqual([...comments, { frame: 18, text: 'Final cue' }]);
+  expect((await f.read()).frameComments).toEqual([...comments, { frame: 18, text: 'Final cue', layerId: 'track3' }]);
   await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await duration.fill('19');
   await duration.press('Tab');
   expect((await f.read()).duration).toBe(19);
-  expect((await f.read()).frameComments?.at(-1)).toEqual({ frame: 18, text: 'Final cue' });
+  expect((await f.read()).frameComments?.at(-1)).toEqual({ frame: 18, text: 'Final cue', layerId: 'track3' });
   await f.timeline.press('Control+z');
   await f.timeline.press('Control+z');
   await expect.poll(f.read).toEqual(saved);

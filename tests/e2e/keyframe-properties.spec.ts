@@ -11,7 +11,7 @@ test('Keyframe properties target the selected key and reuse frame history and sc
     id: 'art', kind: 'rectangle', x: 20, y: 20, width: 50, height: 30, rotation: 0,
     fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [],
   }] });
-  project.frameComments = [{ frame: 3, text: 'Start the movement' }];
+  project.frameComments = [{ frame: 3, text: 'Start the movement', layerId: layer.id }];
   project.frameLabels = [{ frame: 0, name: 'Opening' }];
   await page.addInitScript(project => {
     localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
@@ -66,7 +66,7 @@ test('Keyframe properties target the selected key and reuse frame history and sc
   await page.keyboard.insertText('Then move left');
   expect(await read()).toEqual(labeled);
   await comment.press('Tab');
-  const annotated = { ...labeled, frameComments: [{ frame: 3, text: 'Hold the pose\nThen move left' }] };
+  const annotated = { ...labeled, frameComments: [{ frame: 3, text: 'Hold the pose\nThen move left', layerId: layer.id }] };
   expect(await read()).toEqual(annotated);
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await timeline.press('Control+z');

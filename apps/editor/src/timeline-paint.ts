@@ -75,13 +75,8 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
   ctx.scale(dpr, dpr);
   ctx.font = '10px system-ui';
   const count = Math.ceil(width / cellWidth);
-  const commented = new Set(frameComments?.map(comment => comment.frame));
   const annotationRow = (entry: { frame: number; layerId?: string }) =>
     layers.findIndex(layer => layer.id === entry.layerId && hasAnnotationKey(layer, entry.frame));
-  const paintComment = (x: number, current = false) => {
-    ctx.fillStyle = forcedColors && current ? 'HighlightText' : colors.timelineComment;
-    ctx.fillRect(x + 2, 2, Math.min(10, cellWidth - 3), 3);
-  };
   const inset = (value: number) => value * cellWidth / DEFAULT_FRAME_WIDTH;
   const tweenSpans = layers.map((layer) =>
     layer.folderRowId ? [] : [...(layer.liveMotionSpans ?? []), ...(layer.motionSpans ?? [])],
@@ -93,7 +88,6 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
     ctx.fillRect(x, 0, cellWidth, 25);
     ctx.fillStyle = colors.timelineRulerText;
     if (f === 0 || (f + 1) % 5 === 0) ctx.fillText(String(f + 1), x + 2, 16);
-    if (commented.has(f)) paintComment(x);
     layers.forEach((l, row) => {
       const y = 25 + row * 28;
       const held = f < duration && !l.folderRowId ? timelineHeldKey(l, f) : undefined;
@@ -200,7 +194,6 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
   ctx.fillStyle = forcedColors ? 'HighlightText' : '#251a20';
   if (forcedColors) ctx.fillRect(line, 23, 1, lineHeight);
   ctx.fillText(String(frame + 1), x + 3, 16);
-  if (commented.has(frame)) paintComment(x, true);
   if (frameLabels?.length) {
     ctx.fillStyle = colors.timelineLabel;
     const placed = frameLabels.map(label => ({ label, row: annotationRow(label) }));
@@ -250,5 +243,14 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
     ctx.fillRect(left, top, 7, 9);
     ctx.fillStyle = '#ecfeff';
     ctx.fillText('S', left + 1, top + 7);
+  }
+  for (const comment of frameComments ?? []) {
+    const at = comment.frame;
+    if (at < frameStart || at >= frameStart + count || at >= duration) continue;
+    const row = annotationRow(comment);
+    if (row < 0) continue;
+    const left = (at - frameStart) * cellWidth;
+    ctx.fillStyle = colors.timelineComment;
+    ctx.fillRect(left + 2, 25 + row * 28 + (cellWidth < 14 ? 12 : 2), Math.min(6, cellWidth - 3), 3);
   }
 }
