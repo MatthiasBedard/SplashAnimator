@@ -220,7 +220,11 @@ function durationAfterFrameRemoval(
       if(clip.layerId!==undefined&&selected.has(clip.layerId)&&clip.startFrame>=start&&clip.startFrame<=end)continue;
       const asset = audio.get(clip.assetId);
       if (!asset) return project.duration;
-      const length = Math.ceil(((clip.endSamples ?? asset.frames) - clip.offsetSamples) * project.fps / asset.sampleRate);
+      const span=(clip.endSamples??asset.frames)-clip.offsetSamples;
+      // Surviving audio keeps its entire authored playback, including repeats.
+      // A scene-end loop occupies the existing tail rather than only one source play.
+      if(clip.loopToEnd&&span>0)return project.duration;
+      const length = Math.ceil(span * (clip.repeatCount??1) * project.fps / asset.sampleRate);
       duration = Math.max(duration, clip.startFrame + Math.max(1, length));
     }
   }

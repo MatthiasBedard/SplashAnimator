@@ -138,6 +138,18 @@ it('trims only as far as unaffected keys, absolute cues and audio allow', () => 
   expect(project.duration).toBe(10);
   validateProject(project);
 });
+it('keeps repeated and looping audio when removing the artwork tail',()=>{
+  const project=newProject();project.duration=24;project.fps=24;project.schemaVersion=70;
+  project.assets=[{id:'sound',path:'assets/audio/sound.wav',audio:{name:'Sound',format:'pcm16-wav',sampleRate:8000,channels:1,frames:4000}}];
+  project.audioClips=[{id:'clip',assetId:'sound',startFrame:3,offsetSamples:400,endSamples:2400,gain:1,repeatCount:3}];
+  const before=clone(project);
+  editLayerFrameRanges(project,[project.layers[0].id],6,23,'remove');
+  expect(project.duration).toBe(21);expect(project.audioClips).toEqual(before.audioClips);validateProject(project);
+  const loop=clone(before);loop.audioClips![0].loopToEnd=true;
+  editLayerFrameRanges(loop,[loop.layers[0].id],6,23,'remove');expect(loop.duration).toBe(24);validateProject(loop);
+  const removed=clone(loop);removed.audioClips![0].layerId=removed.layers[0].id;removed.audioClips![0].startFrame=7;
+  editLayerFrameRanges(removed,[removed.layers[0].id],6,23,'remove');expect(removed.duration).toBe(6);expect(removed.audioClips??[]).toHaveLength(0);validateProject(removed);
+});
 it('rejects locked, invalid and excessive edits without changing the project and navigates keys', () => {
   const p = setup();
   expect(adjacentKey(p.layers[0], 4, -1)).toBe(3);
