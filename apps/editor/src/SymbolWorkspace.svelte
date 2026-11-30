@@ -580,7 +580,7 @@
           throw Error('Choose enough destination symbol layers for the copied frame block.');
         const prepared = 'kind' in clipboard
           ? fromProject(prepareAnimatedFramePaste($state.snapshot(symbolMultiFrameProject(draft, symbols, assets)), frame, targets, clipboard))
-          : insertSymbolTracks(next, frame, clipboard, targets, symbols, assets);
+          : insertSymbolTracks(next, frame, clipboard, targets, symbols, assets, { holdPastedArtwork: true });
         active();
         commit(prepared, active);
         selectedTracks = targets;

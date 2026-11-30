@@ -3797,6 +3797,28 @@ test('native symbol playhead scrubbing and frame-context insertion edit the same
   expect(await f.read()).toEqual(out);
 });
 
+test('pasting frames in a symbol holds the pasted artwork without an extra key', async ({ page }) => {
+  const f = await setup(page, true);
+  await f.open('stage');
+  const timeline = f.workspace.getByLabel('Timeline frames', { exact: true });
+  await f.frame(4);
+  await timeline.press('Control+c');
+  await timeline.click({ button: 'right', position: { x: 2 * 18 + 8, y: 39 } });
+  await page.getByRole('menuitem', { name: 'Paste frames', exact: true }).click();
+  await expect(f.workspace.getByRole('button', { name: 'Undo symbol timeline change' })).toBeEnabled();
+  await timeline.press('Control+z');
+  await expect(f.workspace.getByRole('button', { name: 'Undo symbol timeline change' })).toBeDisabled();
+  await timeline.press('Control+Shift+z');
+  await f.save();
+  const saved = await f.read();
+  const keys = saved.symbols![0].timeline!.keys;
+  expect(keys.map(key => key.frame)).toEqual([2, 5]);
+  expect(keys[0].shapes[0].fill).toBe('#0000ff');
+  expect(keys[1]).toEqual({ ...f.definition.timeline!.keys[0], frame: 5 });
+  expect(saved.symbols![0].shapes).toEqual(f.definition.shapes);
+  expect(saved.layers).toEqual(f.p.layers);
+});
+
 test('shrinking a keyboard symbol range to its anchor releases the frame grab', async ({ page }) => {
   const f = await setup(page, true);
   await f.open('stage');

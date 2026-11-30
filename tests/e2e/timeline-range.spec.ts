@@ -2531,7 +2531,7 @@ test('blank keys and pasted exposures preserve root opacity lifetimes, clipboard
   await command('Paste frames');
   const pasted = await read();
   expect(pasted.layers[0].keys.find(k=>k.frame===7)?.shapes).toEqual([art]);
-  expect(pasted.layers[0].keys.find(k=>k.frame===8)?.shapes).toEqual(layer.keys[1].shapes);
+  expect(pasted.layers[0].keys.map(key=>key.frame)).toEqual([0,2,7]);
   expect(pasted.duration).toBe(11);
   expect(pasted.opacityBindings).toEqual(p.opacityBindings);
   await cell(8);

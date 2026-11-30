@@ -599,6 +599,8 @@ test('multi-layer Copy and Paste route the whole block to the clicked destinatio
   const out = await f.read();
   expect(out.layers[1].keys.find((k) => k.frame === 14)!.shapes[0].x).toBe(122);
   expect(out.layers[0].keys.find((k) => k.frame === 14)!.shapes[0].x).toBe(82);
+  expect(out.layers[1].keys.map(key => key.frame)).toEqual([0, 2, 4, 6, 8, 12, 14, 16]);
+  expect(out.layers[0].keys.map(key => key.frame)).toEqual([0, 2, 4, 6, 8, 12, 14, 16]);
   expect(out.layers[3]).toEqual(f.p.layers[3]);
   expect(out.layers[2]).toEqual(f.p.layers[2]);
 });
@@ -689,7 +691,11 @@ for (const command of ['Shift+F5', 'context menu'] as const) {
     await expect.poll(f.read).toEqual(expected);
   });
 }
-test('cutting one key leaves a held frame and Paste frames adds no blank key', async ({ page }) => {
+for (const destination of [
+  { at: 21, name: 'blank hold' },
+  { at: 9, name: 'painted hold' },
+  { at: 12, name: 'cell with an authored key' },
+]) test(`cutting one key and pasting into a ${destination.name} adds no trailing key`, async ({ page }) => {
   const f = await setup(page, undefined, undefined, true);
   const original = f.p.layers[3];
   const menu = async (at: number, command: string) => {
@@ -701,10 +707,13 @@ test('cutting one key leaves a held frame and Paste frames adds no blank key', a
   const cut = structuredClone(f.p);
   cut.layers[3].keys = original.keys.filter(key => key.frame !== 2);
   await expect.poll(f.read).toEqual(cut);
-  await menu(21, 'Paste frames');
+  await menu(destination.at, 'Paste frames');
   const pasted = structuredClone(cut);
   pasted.duration++;
-  pasted.layers[3].keys.push({ ...original.keys[1], frame: 21 });
+  pasted.layers[3].keys = [
+    ...cut.layers[3].keys.map(key => key.frame < destination.at ? key : { ...key, frame: key.frame + 1 }),
+    { ...original.keys[1], frame: destination.at },
+  ].sort((a, b) => a.frame - b.frame);
   await expect.poll(f.read).toEqual(pasted);
   await f.timeline.press('Control+z');
   await expect.poll(f.read).toEqual(cut);

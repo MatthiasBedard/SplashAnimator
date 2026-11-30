@@ -703,7 +703,7 @@ export function removeLayerKeyframes(project: Project, ids: readonly string[], s
   publishFrameAnnotations(project, candidate);
 }
 
-type FramePasteOptions = { holdPastedArtwork?: boolean };
+export type FramePasteOptions = { holdPastedArtwork?: boolean };
 
 export function pasteFrames(project: Project, layerId: string, at: number, clip: FrameClip, options?: FramePasteOptions) {
   if (
@@ -750,11 +750,8 @@ function pastedKeys(layer: Layer, duration: number, at: number, clip: FrameClip,
     frame: k.frame >= at ? k.frame + clip.duration : k.frame,
   }));
   keys.push(...clip.keys.map((k) => ({ ...k, frame: at + k.frame })));
-  if (at < duration && !keys.some((k) => k.frame === at + clip.duration)) {
-    const displaced = keyAt(layer, at).shapes;
-    if (!options?.holdPastedArtwork || displaced.length)
-      keys.push({ frame: at + clip.duration, shapes: clone(displaced) });
-  }
+  if (!options?.holdPastedArtwork && at < duration && !keys.some((k) => k.frame === at + clip.duration))
+    keys.push({ frame: at + clip.duration, shapes: clone(keyAt(layer, at).shapes) });
   return keys.sort((a, b) => a.frame - b.frame);
 }
 /** One bounded edge-scroll step; invoked at a fixed cadence, not pointer-event frequency. */

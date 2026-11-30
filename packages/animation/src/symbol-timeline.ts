@@ -10,6 +10,7 @@ import {
   pasteLayerFrames,
   retimeLayerFrameRanges,
   type FrameClip,
+  type FramePasteOptions,
 } from './timeline';
 import {
   assertSymbolHasArtwork,
@@ -189,8 +190,9 @@ export function insertSymbolFrames(
   clip: FrameClip,
   symbols?: SymbolDefinition[],
   assets: Project['assets'] = [],
+  options?: FramePasteOptions,
 ): SymbolDefinition {
-  return insertSymbolTracks(definition, at, { tracks: [{ layerId, clip }] }, [layerId], symbols, assets);
+  return insertSymbolTracks(definition, at, { tracks: [{ layerId, clip }] }, [layerId], symbols, assets, options);
 }
 
 function insertSymbolArtworkFrames(
@@ -198,6 +200,7 @@ function insertSymbolArtworkFrames(
   layerId: string,
   at: number,
   clip: FrameClip,
+  options?: FramePasteOptions,
 ): SymbolDefinition {
   const duration = definition.timeline?.duration ?? 1;
   if (
@@ -228,7 +231,7 @@ function insertSymbolArtworkFrames(
     frame: k.frame >= at ? k.frame + clip.duration : k.frame,
   }));
   keys.push(...copyKeys(clip.keys).map((k) => ({ ...k, frame: at + k.frame })));
-  if (at < duration && !keys.some((k) => k.frame === at + clip.duration))
+  if (!options?.holdPastedArtwork && at < duration && !keys.some((k) => k.frame === at + clip.duration))
     keys.push({ frame: at + clip.duration, shapes: clone(keyAt(track, at).shapes) });
   result.timeline = {
     ...result.timeline,
@@ -433,6 +436,7 @@ export function insertSymbolTracks(
   destinations = clipboard.tracks.map((t) => t.layerId),
   symbols?: SymbolDefinition[],
   assets: Project['assets'] = [],
+  options?: FramePasteOptions,
 ): SymbolDefinition {
   const tracks = clipboard.tracks,
     length = tracks[0]?.clip.duration;
@@ -456,7 +460,7 @@ export function insertSymbolTracks(
       n + symbolArtworks(symbol).reduce((sum, shapes) => sum + shapes.length, 0), 0);
     for (const [i, {clip}] of tracks.entries()) {
       count += clip.keys.reduce((sum,key) => sum + key.shapes.length, 0);
-      if (at < project.duration && !targets[i].keys.some(key => key.frame === at))
+      if (!options?.holdPastedArtwork && at < project.duration && !targets[i].keys.some(key => key.frame === at))
         count += keyAt(targets[i], at).shapes.length;
     }
     if (count > MAX_SYMBOL_ARTWORK) throw new Error('Insertion exceeds the project symbol artwork budget.');
@@ -472,12 +476,12 @@ export function insertSymbolTracks(
       const copy = copyLayerArtwork(layer).layer;
       return { layerId: destinations[i], clip: {duration:length, keys:copy.keys, motionSpans:copy.motionSpans} };
     });
-    pasteLayerFrames(project, at, {projectId:project.id, tracks:routed});
+    pasteLayerFrames(project, at, {projectId:project.id, tracks:routed}, options);
     return finishSymbolClipboardEdit(definition, project);
   }
   const prepared = tracks.map(({ clip }, index) => {
     const layerId = destinations[index];
-    const changed = insertSymbolArtworkFrames(isolatedTrack(definition, layerId), layerId, at, clip);
+    const changed = insertSymbolArtworkFrames(isolatedTrack(definition, layerId), layerId, at, clip, options);
     return { layerId, keys: symbolLayers(changed).find((l) => l.id === layerId)!.keys };
   });
   const result = clone(definition);

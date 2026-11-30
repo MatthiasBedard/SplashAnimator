@@ -1076,10 +1076,10 @@
       error = String(e);
     }
   }
-  function pasteTracks(at = insertAt - 1) {
+  function pasteTracks(at = insertAt - 1, holdPastedArtwork = false) {
     if (!trackClipboard) return;
     mutate(() => {
-      draft = insertSymbolTracks(draft, at, trackClipboard!, trackDestinations, symbols, assets);
+      draft = insertSymbolTracks(draft, at, trackClipboard!, trackDestinations, symbols, assets, { holdPastedArtwork });
       frame = at;
       rangeStart = at + 1;
       rangeEnd = at + trackClipboard!.tracks[0].clip.duration;
@@ -1131,7 +1131,7 @@
       return;
     }
     if (action === 'paste' && clipboardKind === 'tracks') {
-      pasteTracks(frame);
+      pasteTracks(frame, true);
       return;
     }
     if (selectedTracks.length > 1 && selectedTracks.includes(layerId) && action !== 'paste') {
@@ -1145,7 +1145,7 @@
     else if (action === 'clear') clearRange();
     else if (clipboard)
       mutate(() => {
-        draft = insertSymbolFrames(draft, layerId, frame, clipboard!, symbols, assets);
+        draft = insertSymbolFrames(draft, layerId, frame, clipboard!, symbols, assets, { holdPastedArtwork: true });
         rangeStart = frame + 1;
         rangeEnd = frame + clipboard!.duration;
       }, false);
