@@ -2,7 +2,7 @@
   import {untrack} from 'svelte';
   import {clone,type Project} from '../../../packages/document/src';
   import {audioDirectory} from './storage';
-  import {audioWaveformPath,waveformClipSamples,waveformProjectRange,waveformRepeatMarks} from './audio-waveform';
+  import {audioWaveformPath,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformStopMarkers} from './audio-waveform';
   import {DEFAULT_FRAME_WIDTH} from './timeline-zoom';
   import {audioSampleRange} from '../../../packages/audio/src/pcm';
   let {project,folder,width,frame,frameStart,cellWidth,edit,seek,refresh,openMenu,auditionAllowed=true}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void;seek:(frame:number)=>boolean;refresh?:()=>void;openMenu:(event:MouseEvent)=>void;auditionAllowed?:boolean}=$props();
@@ -90,10 +90,11 @@
   const boundaries=$derived(spans.map(span=>span.path).join(''));
   const repeatMarks=$derived(waveformRepeatMarks(spans.map(span=>span.timing),
     {frameStart,width,cellWidth,fps:project.fps,duration:project.duration,sampleRate:48000}));
+  const stopMarkers = $derived(waveformStopMarkers(project.audioClips ?? [], frameStart, cellWidth, width, project.duration));
   const currentSpans=$derived(spans.filter(({timing})=>timing.end>timing.start&&timing.start<Math.round((frame+1)*48000/project.fps)&&timing.end>Math.round(frame*48000/project.fps)));
-  const currentDescription=$derived(currentSpans.length
+  const currentDescription=$derived((currentSpans.length
     ?`At this frame: ${currentSpans.slice(0,8).map(span=>span.name).join(', ')}${currentSpans.length>8?` and ${currentSpans.length-8} more clips`:''}. Silent clips are included.`
-    :'No visible audio clips overlap this frame.');
+    :'No visible audio clips overlap this frame.') + (stopMarkers.some(marker => marker.frame === frame + 1) ? ' This frame has an audio stop.' : ''));
   $effect(()=>{
     void source;void retry;const retain=audibleSeek;
     const snapshot=untrack(()=>clone(project)),owner=folder,first=frameStart,end=last,count=pixels,cell=cellWidth;
@@ -135,7 +136,7 @@
     onpointerdown={beginSeek} onpointermove={event=>{if(seekPointer===event.pointerId)seekAtPointer(event);}}
     onpointerup={endSeek} onpointercancel={cancelSeek} onlostpointercapture={cancelSeek}>
     <svg aria-label="Scene audio waveform" role="img" {width} height="46" viewBox={`0 0 ${Math.max(1,width)} 46`}>
-      <title>{message}</title>
+      <title>{message}{stopMarkers.length ? ' Square markers show where clips stop.' : ''}</title>
       <path d={boundaries} class="bounds"/>
       <g>
         <title>Solid outlines: clips enabled by mix controls. Dashed outlines: muted, excluded by Solo or zero volume. Source silence, fades and envelopes may also produce silence.</title>
@@ -145,6 +146,11 @@
       <path d={`M0,23H${width}`} class="baseline"/>
       <path d={path} class="samples" data-waveform-samples/>
       <path d={repeatMarks} transform="translate(0,38) scale(1,6)" class="repeat-marks" data-waveform-repeat-marks/>
+      {#each stopMarkers as marker (marker.frame)}
+        <rect x={marker.x} y="3" width="6" height="6" class="stop-marker" data-waveform-stop-frame={marker.frame}>
+          <title>Audio stop at frame {marker.frame}</title>
+        </rect>
+      {/each}
       {#if frame>=frameStart&&(frame-frameStart)*cellWidth<width}<path d={`M${(frame-frameStart)*cellWidth+8*cellWidth/DEFAULT_FRAME_WIDTH+.5},0V46`} class="playhead" data-waveform-playhead/>{/if}
       {#if waveState!=='ready'}<text x="5" y="16">{message}</text>{/if}
     </svg>
@@ -161,6 +167,7 @@
   @media(forced-colors:active){.playhead{stroke:Highlight}.bounds{opacity:1}}
   .current-bounds{stroke-width:2}
   .repeat-marks{vector-effect:non-scaling-stroke;stroke-width:1.5;stroke-linecap:round}
+  .stop-marker{fill:currentColor}
   .silent-bounds{stroke-dasharray:4 3;stroke-width:1.5}
   .waveform{touch-action:none}
   button[aria-pressed='true']{outline:2px solid currentColor;outline-offset:-2px}

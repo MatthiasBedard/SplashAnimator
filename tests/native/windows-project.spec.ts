@@ -4,7 +4,7 @@ import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
 import { keyframeAudioFixture, placeSoundAtSelectedKeyframe, removeSoundAtSelectedKeyframe } from '../keyframe-audio';
-import { audioAssetStopFixture, audioClipStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers } from '../audio-clip-stop';
+import { audioAssetStopFixture, audioClipStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
 import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
 import {repeatWaveformFixture,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
@@ -413,6 +413,7 @@ for (const entireSound of [false, true]) test(entireSound
     const wave = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
     const layer = wave.locator(`[data-layer-audio="${project.layers[0].id}"]`);
     await expect(layer.locator('.bounds')).toHaveAttribute('d', 'M54,2H198V26H54Z');
+    await verifyStoppedWaveform(page, project, 198);
     await expect(wave).toHaveAttribute('data-layer-audio-state', 'ready');
     const shape = await layer.locator('[data-layer-audio-samples]').getAttribute('d');
     expect(shape).toBeTruthy();
@@ -422,6 +423,7 @@ for (const entireSound of [false, true]) test(entireSound
     await openNativeProject(app, folder);
     await expect(wave).toHaveAttribute('data-layer-audio-state', 'ready');
     await expect(layer.locator('[data-layer-audio-samples]')).toHaveAttribute('d', shape!);
+    await verifyStoppedWaveform(page, project, 198);
     for (const asset of project.assets) expect(await store.readAudio(asset.path)).toEqual(bytes);
   } finally {
     await app?.close();

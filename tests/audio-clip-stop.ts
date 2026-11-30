@@ -9,6 +9,21 @@ export function audioClipStopFixture() {
   return { project, bytes };
 }
 
+export function savedAudioStopFixture() {
+  const { project, bytes } = audioClipStopFixture();
+  project.schemaVersion = 73;
+  project.duration = 84;
+  project.fps = 29.97;
+  project.audioClips![0].playbackFrames = 8;
+  return { project, bytes };
+}
+
+export async function verifyStoppedWaveform(page: Page, project: Project, x: number) {
+  const layer = page.locator(`[data-layer-audio="${project.layers[0].id}"]`);
+  await expect(layer.locator('[data-layer-audio-stop-frame="12"]')).toHaveAttribute('x', String(x));
+  await expect(page.locator('[data-waveform-stop-frame="12"]')).toHaveAttribute('x', String(x));
+}
+
 export function audioAssetStopFixture(locked = false) {
   const { project, bytes } = audioClipStopFixture();
   const other = newLayer('Other sound layer');

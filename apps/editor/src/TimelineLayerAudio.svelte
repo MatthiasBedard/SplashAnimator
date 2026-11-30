@@ -3,7 +3,7 @@
  import {SvelteMap,SvelteSet} from 'svelte/reactivity';
  import {clone,type Project} from '../../../packages/document/src';
  import {audioDirectory} from './storage';
- import {audioWaveformPath,waveformClipSamples,waveformProjectRange,waveformRepeatMarks} from './audio-waveform';
+ import {audioWaveformPath,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformStopMarkers} from './audio-waveform';
  let {project,folder,width,height,frame,frameStart,cellWidth,layerIds,refresh=0}:{project:Project;folder:string|null;width:number;height:number;frame:number;frameStart:number;cellWidth:number;layerIds:(string|null)[];refresh?:number}=$props();
  let paths=$state.raw(new SvelteMap<string,string>()),failures=$state.raw(new SvelteMap<string,string>());
  let waveState=$state('loading'),message=$state('Preparing layer audio'),globalFailure=$state('');
@@ -16,7 +16,9 @@
    const soloing=project.audioClips?.some(clip=>clip.solo===true);
    return layerIds.flatMap((id,index)=>{
      if(!id)return [];
-     const clips=(project.audioClips??[]).filter(clip=>clip.layerId===id).flatMap(clip=>{
+     const owned = (project.audioClips ?? []).filter(clip => clip.layerId === id);
+     const stopMarkers = waveformStopMarkers(owned, frameStart, cellWidth, width, project.duration);
+     const clips=owned.flatMap(clip=>{
        const audio=assets.get(clip.assetId);if(!audio)return [];
        const timing=waveformClipSamples(clip,audio,project,48000);
        const left=Math.max(0,(clip.startFrame-frameStart)*cellWidth),right=Math.min(width,(Math.min(project.duration,timing.end/48000*project.fps)-frameStart)*cellWidth);
@@ -24,10 +26,10 @@
        const enabled=project.audioMasterGain!==0&&clip.gain!==0&&!clip.muted&&(!soloing||clip.solo===true);
        return [{name:audio.name,path:`M${left},2H${right}V26H${left}Z`,timing,enabled}];
      });
-     if(!clips.length)return [];
+     if (!clips.length && !stopMarkers.length) return [];
      const repeatMarks=waveformRepeatMarks(clips.map(clip=>clip.timing),
        {frameStart,width,cellWidth,fps:project.fps,duration:project.duration,sampleRate:48000});
-     return [{id,index,name:project.layers.find(layer=>layer.id===id)?.name??id,clips,repeatMarks}];
+     return [{id,index,name:project.layers.find(layer=>layer.id===id)?.name??id,clips,repeatMarks,stopMarkers}];
    });
  });
  const currentStart=$derived(Math.round(frame*48000/project.fps));
@@ -95,12 +97,17 @@
  <title>{message}</title>
  {#each rows as row (row.id)}
  {@const failure = failures.get(row.id) ?? globalFailure}
- <g transform={`translate(0,${25+row.index*28})`} data-layer-audio={row.id} aria-label={`${row.name}: ${row.clips.map(clip=>clip.name).join(', ')}${failure ? '. Audio unavailable. ' + failure : ''}`}>
+ <g transform={`translate(0,${25+row.index*28})`} data-layer-audio={row.id} aria-label={`${row.name}${row.clips.length ? ': ' + row.clips.map(clip=>clip.name).join(', ') : ''}${failure ? '. Audio unavailable. ' + failure : ''}`}>
   {#if failure}<title>{failure}</title>{/if}
   <path d={row.clips.map(clip=>clip.path).join('')} class="bounds"/>
   <path d={row.clips.filter(({enabled,timing})=>enabled&&timing.start<currentEnd&&timing.end>currentStart).map(clip=>clip.path).join('')} class="active" data-layer-audio-active/>
   <path d={paths.get(row.id)??''} transform="translate(0,10) scale(1,.35)" class="samples" data-layer-audio-samples/>
   <path d={row.repeatMarks} transform="translate(0,21) scale(1,5)" class="repeat-marks" data-layer-audio-repeat-marks/>
+  {#each row.stopMarkers as marker (marker.frame)}
+    <rect x={marker.x} y="3" width="6" height="6" class="stop-marker" data-layer-audio-stop-frame={marker.frame}>
+      <title>Audio stop at frame {marker.frame}</title>
+    </rect>
+  {/each}
   {#if failure}<text x="4" y="23">Audio unavailable</text>{/if}
  </g>
  {/each}
@@ -109,4 +116,5 @@
  .layer-audio{position:absolute;left:0;top:0;pointer-events:none;overflow:hidden;color:var(--accent-text,#8ac7ff)}
  path{fill:none;stroke:currentColor;stroke-width:1}.bounds{opacity:.45}.active{stroke-width:2}.samples{vector-effect:non-scaling-stroke}text{fill:currentColor;font-size:10px}
  .repeat-marks{vector-effect:non-scaling-stroke;stroke-width:1.5;stroke-linecap:round}
+ .stop-marker{fill:currentColor}
 </style>

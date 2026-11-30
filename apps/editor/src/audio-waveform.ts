@@ -1,14 +1,29 @@
 import {validateProject,type AudioClip,type Project} from '../../../packages/document/src';
 import {audioSampleRange} from '../../../packages/audio/src/pcm';
 
+export function audioClipStopFrame(clip: AudioClip) {
+  return clip.playbackFrames === undefined ? undefined : clip.startFrame + clip.playbackFrames;
+}
+
+export function waveformStopMarkers(clips: readonly AudioClip[], frameStart: number, cellWidth: number,
+  width: number, duration: number) {
+  const frames = new Set<number>();
+  for (const clip of clips) {
+    const at = audioClipStopFrame(clip);
+    if (at !== undefined && at >= frameStart && at < duration && (at - frameStart) * cellWidth < width)
+      frames.add(at);
+  }
+  return Array.from(frames).sort((a, b) => a - b).map(at => ({ frame: at + 1, x: (at - frameStart) * cellWidth }));
+}
+
 export function waveformClipSamples(clip: AudioClip, audio: { frames: number; sampleRate: number },
   { fps, duration }: Pick<Project, 'fps' | 'duration'>, sampleRate: number) {
   const start = Math.round(clip.startFrame * sampleRate / fps);
   const passSamples = Math.round((clip.endSamples ?? audio.frames) * sampleRate / audio.sampleRate) -
     Math.round(clip.offsetSamples * sampleRate / audio.sampleRate);
   let end = clip.loopToEnd ? Math.round(duration * sampleRate / fps) : start + passSamples * (clip.repeatCount ?? 1);
-  if (clip.playbackFrames !== undefined)
-    end = Math.min(end, Math.round((clip.startFrame + clip.playbackFrames) * sampleRate / fps));
+  const stopFrame = audioClipStopFrame(clip);
+  if (stopFrame !== undefined) end = Math.min(end, Math.round(stopFrame * sampleRate / fps));
   return { start, end, passSamples };
 }
 

@@ -16,7 +16,57 @@ import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,p
 import {timelinePanFixture,verifyTimelinePanPlayback} from '../timeline-pan-playback';
 import { openExportSettings } from './export-settings';
 import { timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
-import { audioAssetStopFixture, audioClipStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers } from '../audio-clip-stop';
+import { audioAssetStopFixture, audioClipStopFixture, savedAudioStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
+
+test('shows editable waveform Stop markers on the exact frame through scroll and zoom', async ({ page }) => {
+  const { project, bytes } = savedAudioStopFixture();
+  const folder = 'C:/SplashTests/StopMarker.spl';
+  await page.addInitScript(({ project, bytes, folder }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        return null;
+      },
+    });
+  }, { project, bytes: [...bytes], folder });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await verifyStoppedWaveform(page, project, 198);
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  const lane = page.locator('[data-waveform-state]');
+  const rail = page.getByLabel('Timeline scroll', { exact: true });
+  await rail.evaluate(element => { element.scrollLeft = 5 * 18; });
+  await expect(lane).toHaveAttribute('data-start-frame', '5');
+  await verifyStoppedWaveform(page, project, 108);
+  const box = (await timeline.boundingBox())!;
+  await page.mouse.move(box.x + 1, box.y + 10);
+  await page.mouse.wheel(0, -100);
+  await verifyStoppedWaveform(page, project, 144);
+  await rail.evaluate(element => { element.scrollLeft = 11 * 24; });
+  await expect(lane).toHaveAttribute('data-start-frame', '11');
+  await verifyStoppedWaveform(page, project, 0);
+
+  const expected = structuredClone(project);
+  delete expected.audioClips![0].playbackFrames;
+  const clear = page.getByRole('menuitem', { name: 'Clear audio stop: Tone', exact: true });
+  await timeline.click({ button: 'right', position: { x: 8, y: 40 } });
+  await clear.click();
+  await expect(page.locator('[data-waveform-stop-frame]')).toHaveCount(0);
+  await expect(page.locator('[data-layer-audio-stop-frame]')).toHaveCount(0);
+  expect(await recovery(page)).toEqual(expected);
+  await timeline.press('Control+z');
+  await verifyStoppedWaveform(page, project, 0);
+  const mix = page.getByRole('slider', { name: 'Audio waveform timeline position' });
+  await mix.click({ button: 'right', position: { x: 8, y: 16 } });
+  await clear.click();
+  expect(await recovery(page)).toEqual(expected);
+  await timeline.press('Control+z');
+  expect(await recovery(page)).toEqual(project);
+  await verifyStoppedWaveform(page, project, 0);
+});
 
 for (const locked of [false, true]) test(`stops earlier instances of one Library sound across layers${locked ? ' with atomic locked-layer rejection' : ''}`, async ({ page }, testInfo) => {
   const { project, bytes } = audioAssetStopFixture(locked);

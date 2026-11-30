@@ -1,8 +1,15 @@
 import {describe,it,expect} from 'vitest';
-import {audioWaveformPath,waveformClipSamples,waveformProjectRange,waveformRepeatMarks} from '../apps/editor/src/audio-waveform';
+import {audioWaveformPath,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformStopMarkers} from '../apps/editor/src/audio-waveform';
 import {newProject,clone} from '../packages/document/src';
 import {mixTimelinePcm} from '../packages/audio/src/pcm';
 const signal=()=>new AbortController().signal;
+it('places one stop marker per visible frame and retains the viewport left edge', () => {
+  const clip = { id: 'stop', assetId: 'a', startFrame: 2, offsetSamples: 0, gain: 1 };
+  const clips = [clip, { ...clip, playbackFrames: 3 }, { ...clip, playbackFrames: 6 },
+    { ...clip, startFrame: 4, playbackFrames: 4 }, { ...clip, playbackFrames: 8 }, { ...clip, playbackFrames: 10 }];
+  expect(waveformStopMarkers(clips, 8, 24, 48, 16)).toEqual([{ frame: 9, x: 0 }]);
+  expect(waveformStopMarkers(clips, 8, 18, 60, 12)).toEqual([{ frame: 9, x: 0 }, { frame: 11, x: 36 }]);
+});
 describe('waveform viewport selection',()=>{
   it('retains a loop near the scene end after finite repeats would have finished',()=>{
     const p=newProject();p.schemaVersion=70;p.fps=29.97;p.duration=200;
