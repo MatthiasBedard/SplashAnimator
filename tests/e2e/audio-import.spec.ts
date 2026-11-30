@@ -3,6 +3,47 @@ import {readFile} from 'node:fs/promises';
 import {newProject,type Project} from '../../packages/document/src';
 import {decodePcm16Wav} from '../../packages/audio/src/wav';
 import {pcm16WavFixture} from '../wav-fixture';
+import {pcm16AiffFixture} from '../aiff-fixture';
+test('imports PCM16 AIFF onto the timeline as exact WAV and rejects AIFF-C without writes',async({page})=>{
+ const license=process.env.SPLASH_TEST_LICENSE;test.skip(!license,'Run with the isolated licensing fixture.');
+ const project=newProject(),folder='C:/SplashTests/Aiff.spl';
+ await page.addInitScript(({license,project,folder})=>{
+  if(window!==window.top)return;
+  localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder,manifest:null}));
+  const audio=new Map<string,Uint8Array>();Reflect.set(window,'importedAudio',audio);
+  Reflect.set(window,'__TAURI_INTERNALS__',{metadata:{currentWindow:{label:'main'}},invoke:async(command:string,args?:unknown)=>{
+   if(command==='read_license')return license;
+   if(command==='project_operation')return (args as {request:{op:string}}).request.op==='select'?folder:false;
+   if(command==='project_audio_write'){
+    const bytes=new Uint8Array(args as ArrayBuffer),end=4+new DataView(bytes.buffer).getUint32(0,true),owner=JSON.parse(new TextDecoder().decode(bytes.subarray(4,end)));
+    if(owner.project!==folder||audio.has(owner.path))throw Error('Invalid test asset write.');audio.set(owner.path,bytes.slice(end));return null;
+   }
+   if(command==='project_audio_read'){const {owner} = args as {owner:{path:string}};return audio.get(owner.path)!.slice().buffer;}
+   return null;
+  }});
+ },{license,project,folder});
+ await page.goto('/');
+ const splash=page.getByRole('button',{name:'Open editor',exact:true}),recover=page.getByRole('button',{name:'Recover changes',exact:true});
+ await expect(splash.or(recover).first()).toBeVisible();if(await splash.isVisible())await splash.click();await recover.click();
+ await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Import audio...',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Import audio',exact:true}),input=dialog.getByLabel('Audio file'),submit=dialog.getByRole('button',{name:'Import audio asset',exact:true});
+ await dialog.getByLabel('Place on timeline at frame 1',{exact:true}).check();
+ const channels=[Array.from({length:4410},(_,i)=>i%2?32767:-32768),Array.from({length:4410},(_,i)=>i%3?1234:-2345)],source=pcm16AiffFixture(channels,3),broken=source.slice();broken[11]=67;
+ await input.setInputFiles({name:'compressed.aiff',mimeType:'audio/aiff',buffer:Buffer.from(broken)});await submit.click();await expect(dialog.getByRole('alert')).toContainText('AIFF-C');
+ expect(await page.evaluate(()=>Reflect.get(window,'importedAudio').size)).toBe(0);expect((await recovery(page)).assets).toEqual([]);
+ await input.setInputFiles({name:'stereo.AIF',mimeType:'audio/aiff',buffer:Buffer.from(source)});await submit.click();await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
+ const loaded=await recovery(page) as Project,asset=loaded.assets[0];
+ expect(asset.audio).toEqual({name:'stereo.AIF',format:'pcm16-wav',sampleRate:44100,channels:2,frames:4410});
+ expect(loaded.audioClips?.[0]).toMatchObject({assetId:asset.id,layerId:project.layers[0].id,startFrame:0});
+ const stored=await page.evaluate(path=>Array.from((Reflect.get(window,'importedAudio') as Map<string,Uint8Array>).get(path)!),asset.path);
+ const decoded=decodePcm16Wav(Uint8Array.from(stored));expect(decoded.channels.map(c=>Array.from(c))).toEqual(channels.map(c=>c.map(n=>n/32768)));
+ await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
+ await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
+ await expect(page.locator('[data-waveform-samples]')).not.toHaveAttribute('d','');
+ await page.getByLabel('Drawing stage',{exact:true}).focus();await page.keyboard.press('Control+z');
+ await expect.poll(async()=>(await recovery(page)).assets.length).toBe(0);await page.keyboard.press('Control+Shift+z');
+ await expect.poll(async()=>(await recovery(page)).assets.length).toBe(1);
+});
 async function saved(page:Page){
  await page.goto('/');await page.getByLabel('Drawing stage').focus();await page.keyboard.press('Control+s');
  const folder=`Audio-import-${Date.now()}.spl`;await page.getByLabel('Project name').fill(folder.slice(0,-4));await page.getByRole('button',{name:'Save project folder',exact:true}).click();await expect(page.getByText('Saved to folder',{exact:true})).toBeVisible();

@@ -5,6 +5,12 @@ type WavResult=ReturnType<typeof decodePcm16Wav>;
  * disposable trusted worker. Caller buffers never detach. Copy and output scans are synchronous.
  */
 export async function decodePcm16WavAsync(bytes:Uint8Array,job:WavWorkerOptions={}):Promise<WavResult>{
+ return decodePcm16Async(bytes,job,'wav');
+}
+export async function decodePcm16AiffAsync(bytes:Uint8Array,job:WavWorkerOptions={}):Promise<WavResult>{
+ return decodePcm16Async(bytes,job,'aiff');
+}
+async function decodePcm16Async(bytes:Uint8Array,job:WavWorkerOptions,format:'wav'|'aiff'):Promise<WavResult>{
   const {signal,timeoutMs=10000,maxInputBytes=64*1024*1024,maxPcmBytes=128*1024*1024,maxChunks=10000}=job;
   signal?.throwIfAborted();
   if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000)throw new Error('Invalid WAV worker deadline.');
@@ -46,7 +52,7 @@ export async function decodePcm16WavAsync(bytes:Uint8Array,job:WavWorkerOptions=
       worker.onerror=event=>{event.preventDefault();finish(new Error('WAV decoder worker failed.'));};
       worker.onmessageerror=()=>finish(new Error('WAV worker response could not be read.'));
       if(signal?.aborted){abort();return;}
-      worker.postMessage({bytes:snapshot,options:{maxInputBytes,maxPcmBytes,maxChunks}},[snapshot.buffer]);
+      worker.postMessage({bytes:snapshot,options:{maxInputBytes,maxPcmBytes,maxChunks},format},[snapshot.buffer]);
     }catch(error){finish(error);}
   });
 }

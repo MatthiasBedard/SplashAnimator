@@ -1,6 +1,7 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {decodePcm16Wav} from '../packages/audio/src/wav';
-import {decodePcm16WavAsync} from '../packages/audio/src/wav-async';
+import {decodePcm16WavAsync,decodePcm16AiffAsync} from '../packages/audio/src/wav-async';
+import {pcm16AiffFixture} from './aiff-fixture';
 import {pcm16WavFixture} from './wav-fixture';
 class FakeWorker{
  static instances:FakeWorker[]=[];
@@ -8,6 +9,13 @@ class FakeWorker{
  terminate=vi.fn();postMessage=vi.fn();constructor(){FakeWorker.instances.push(this);}
 }
 afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();FakeWorker.instances=[];});
+it('routes AIFF through the bounded worker and terminates it on cancellation',async()=>{
+ vi.stubGlobal('Worker',FakeWorker);const source=pcm16AiffFixture([[0,-32768,32767]]),controller=new AbortController();
+ const pending=decodePcm16AiffAsync(source,{signal:controller.signal,maxPcmBytes:12}),worker=FakeWorker.instances[0];
+ const [message]=worker.postMessage.mock.calls[0];expect(message.format).toBe('aiff');expect(message.options.maxPcmBytes).toBe(12);expect(message.bytes).toEqual(source);expect(message.bytes.buffer).not.toBe(source.buffer);
+ const assertion=expect(pending).rejects.toThrow('cancel AIFF');controller.abort(new Error('cancel AIFF'));await assertion;
+ expect(worker.terminate).toHaveBeenCalledOnce();expect(worker.onmessage).toBeNull();expect(source.byteLength).toBe(60);
+});
 it('snapshots only admitted bytes and transfers owned copies without detaching caller buffers',async()=>{
  vi.stubGlobal('Worker',FakeWorker);const wav=pcm16WavFixture([[-32768,32767]]),backing=new Uint8Array(1024);backing.set(wav,10);
  const input=backing.subarray(10,10+wav.length),pending=decodePcm16WavAsync(input,{maxInputBytes:wav.length}),worker=FakeWorker.instances[0];

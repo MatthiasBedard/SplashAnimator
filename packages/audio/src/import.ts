@@ -1,6 +1,7 @@
 import {id,setAudioClips,validateProject,type Project,type AudioAsset} from '../../document/src';
 import type {AudioAssetStore} from '../../document/src/storage';
-import {decodePcm16WavAsync} from './wav-async';
+import {decodePcm16WavAsync,decodePcm16AiffAsync} from './wav-async';
+import {encodePcm16WavAsync} from './wav-encode-async';
 import {audioImportFormat} from './import-formats';
 export interface PreparedAudioImport {
  baseSignature:string;nextProject:Project;assetId:string;path:string;payload:Blob;
@@ -76,6 +77,12 @@ export async function prepareAudioImport(project:Project,file:Blob,name:string,o
    const {transcodeCompressedAudio}=await wait(import('./compressed-audio-async'));
    // Do not transfer a caller's retained input buffer.
    preparedAudio=await wait(transcodeCompressedAudio(buffer.slice(0),format,remainingPcm,deadline,controller.signal));
+  }else if(format==='aiff'){
+   const left=deadline-Date.now();if(left<1)throw new Error('Audio import timed out.');
+   const decoded=await wait(decodePcm16AiffAsync(new Uint8Array(buffer),{signal:controller.signal,timeoutMs:left,maxPcmBytes:remainingPcm}));
+   const encodeLeft=deadline-Date.now();if(encodeLeft<1)throw new Error('Audio import timed out.');
+   const wav=await wait(encodePcm16WavAsync(decoded.channels,decoded.sampleRate,{signal:controller.signal,timeoutMs:encodeLeft}));
+   preparedAudio={payload:new Blob([wav as Uint8Array<ArrayBuffer>],{type:'audio/wav'}),sampleRate:decoded.sampleRate,channels:decoded.channels.length as 1|2,frames:decoded.frames};
   }else{
    // Blob snapshots bytes independently of a loader's retained ArrayBuffer.
    const payload=new Blob([buffer],{type:'audio/wav'});
