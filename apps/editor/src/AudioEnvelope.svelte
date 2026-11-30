@@ -1,6 +1,8 @@
 <script lang="ts">
  type Point={sample:number;gain:number};
- let {points,span,clipNumber,disabled=false,change}:{points:Point[];span:number;clipNumber:number;disabled?:boolean;change:(index:number,sample:number,gain:number)=>void}=$props();
+ let {points,span,clipNumber,disabled=false,mode='volume',change}:{points:Point[];span:number;clipNumber:number;disabled?:boolean;mode?:'volume'|'balance';change:(index:number,sample:number,gain:number)=>void}=$props();
+ const balanced=$derived(mode==='balance');
+ const percent=(gain:number)=>Math.round((balanced?gain*2-1:gain)*100);
  let plot=$state<HTMLDivElement>();
  let drag:{pointer:number;index:number}|undefined;
  const valid=$derived(Number.isSafeInteger(span)&&span>0&&points.length<=8&&points.every((p,i)=>Number.isSafeInteger(p.sample)&&p.sample>=0&&p.sample<span&&(!i||p.sample>points[i-1].sample)&&Number.isFinite(p.gain)&&p.gain>=0&&p.gain<=1));
@@ -14,7 +16,8 @@
  function move(event:PointerEvent){
   if(!drag||event.pointerId!==drag.pointer||disabled||!plot)return;
   const bounds=plot.getBoundingClientRect();if(!bounds.width||!bounds.height)return;
-  update(drag.index,(event.clientX-bounds.left)/bounds.width*extent,Math.round((1-(event.clientY-bounds.top)/bounds.height)*100)/100);
+  const scale=balanced?200:100;
+  update(drag.index,(event.clientX-bounds.left)/bounds.width*extent,Math.round((1-(event.clientY-bounds.top)/bounds.height)*scale)/scale);
  }
  function start(event:PointerEvent,index:number){
   if(disabled||!valid||event.button!==0)return;
@@ -25,18 +28,19 @@
  function key(event:KeyboardEvent,index:number){
   const point=points[index];if(!point||disabled||!valid)return;
   const step=event.shiftKey?10:1;
+  const scale=balanced?200:100;
   if(event.key==='ArrowLeft')update(index,point.sample-step,point.gain);
   else if(event.key==='ArrowRight')update(index,point.sample+step,point.gain);
-  else if(event.key==='ArrowUp')update(index,point.sample,Math.round((point.gain+step/100)*1000000)/1000000);
-  else if(event.key==='ArrowDown')update(index,point.sample,Math.round((point.gain-step/100)*1000000)/1000000);
+  else if(event.key==='ArrowUp')update(index,point.sample,Math.round((point.gain+step/scale)*1000000)/1000000);
+  else if(event.key==='ArrowDown')update(index,point.sample,Math.round((point.gain-step/scale)*1000000)/1000000);
   else return;
   event.preventDefault();event.stopPropagation();
  }
 </script>
-<div class="envelope" role="group" aria-label={`Clip ${clipNumber} volume envelope graph`}>
- <p>Drag a point left/right for time and up/down for volume. Arrow keys move one sample or 1%; Shift moves ten. Points cannot cross. This curve multiplies clip volume and fades.</p>
+<div class="envelope" role="group" aria-label={`Clip ${clipNumber} ${mode} envelope graph`}>
+ <p>{balanced?'Drag left/right for time; up moves sound toward the right channel and down toward the left. The middle line is centered balance.':'Drag a point left/right for time and up/down for volume.'} Arrow keys move one sample or 1%; Shift moves ten. Points cannot cross. {balanced?'Balance points replace static balance.':'This curve multiplies clip volume and fades.'}</p>
  {#if !valid}<p role="status">Correct the envelope points or source trim in the numeric controls to edit the graph.</p>{:else}
- <div class="labels"><span>100%</span><span>Trimmed source · samples 0–{span-1}</span></div>
+ <div class="labels"><span>{balanced?'Right · 100%':'100%'}</span><span>Trimmed source · samples 0–{span-1}</span></div>
  <div class="frame">
   <div class="plot" bind:this={plot}>
    <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
@@ -45,13 +49,13 @@
    </svg>
    {#each points as point,index}
     <button type="button" {disabled} class="handle" style:left={`${point.sample/extent*100}%`} style:top={`${100-point.gain*100}%`}
-     aria-label={`Clip ${clipNumber} envelope point ${index+1} graph handle, sample ${point.sample}, volume ${Math.round(point.gain*100)} percent`}
-     title={`Point ${index+1}: sample ${point.sample}, ${Math.round(point.gain*100)}%`}
+     aria-label={`Clip ${clipNumber} ${balanced?'balance ':''}envelope point ${index+1} graph handle, sample ${point.sample}, ${mode} ${percent(point.gain)} percent`}
+     title={`Point ${index+1}: sample ${point.sample}, ${percent(point.gain)}%`}
      onpointerdown={event=>start(event,index)} onpointermove={move} onpointerup={end} onpointercancel={end} onlostpointercapture={end} onkeydown={event=>key(event,index)}>{index+1}</button>
    {/each}
   </div>
  </div>
- <div class="labels"><span>0%</span><span>{points.length?'Levels hold before the first and after the last point.':'Add an envelope point to shape the volume.'}</span></div>
+ <div class="labels"><span>{balanced?'Left · -100%':'0%'}</span><span>{points.length?'Levels hold before the first and after the last point.':balanced?'Add a balance point to move sound between channels.':'Add an envelope point to shape the volume.'}</span></div>
  {/if}
 </div>
 <style>

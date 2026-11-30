@@ -1035,6 +1035,9 @@ test('Windows audio import retains keyboard focus and reopens placed clips with 
     await page.getByLabel('Clip 1 stereo balance',{exact:true}).fill('-50');
     await page.getByRole('button',{name:'Add clip 1 balance point',exact:true}).click();await page.getByLabel('Clip 1 balance point 1 balance (%)',{exact:true}).fill('-100');
     await page.getByRole('button',{name:'Add clip 1 balance point',exact:true}).click();await page.getByLabel('Clip 1 balance point 2 sample',{exact:true}).fill('2400');await page.getByLabel('Clip 1 balance point 2 balance (%)',{exact:true}).fill('100');
+    const balanceGraph=page.getByRole('group',{name:'Clip 1 balance envelope graph',exact:true}),balanceHandle=balanceGraph.getByRole('button',{name:/^Clip 1 balance envelope point 1 graph handle/});
+    await balanceHandle.press('ArrowRight');await expect(page.getByLabel('Clip 1 balance point 1 sample',{exact:true})).toHaveValue('1');await balanceHandle.press('ArrowLeft');
+    await balanceHandle.press('ArrowUp');await expect(page.getByLabel('Clip 1 balance point 1 balance (%)',{exact:true})).toHaveValue('-99');await balanceHandle.press('ArrowDown');
     await page.getByRole('button',{name:'Add clip 1 envelope point',exact:true}).click();
     await page.getByLabel('Clip 1 envelope point 1 volume (%)',{exact:true}).fill('25');
     await page.getByRole('button',{name:'Add clip 1 envelope point',exact:true}).click();

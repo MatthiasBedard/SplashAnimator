@@ -186,6 +186,10 @@
  <label>Clip {i+1} volume (%) <input type="number" min="0" max="1600" step="1" aria-invalid={invalidVolumes[clip.id]||undefined} value={invalidVolumes[clip.id]?volumeDrafts[clip.id]:Math.abs(clip.gain)*100} oninput={e=>volume(clip,e.currentTarget.valueAsNumber)}/></label>
  <label>Clip {i+1} volume slider <input type="range" min="0" max="1600" step="1" value={Math.abs(clip.gain)*100} aria-valuetext={`${Math.round(Math.abs(clip.gain)*100)} percent`} oninput={e=>volume(clip,e.currentTarget.valueAsNumber)}/></label>
  <button disabled={(clip.balanceEnvelope?.length??0)>=8||!audio||(clip.endSamples??audio.frames)<=clip.offsetSamples} onclick={()=>addBalancePoint(clip)}>Add clip {i+1} balance point</button>
+ {#if audio&&clip.balanceEnvelope?.length}
+ <AudioEnvelope mode="balance" points={clip.balanceEnvelope.map(point=>({sample:point.sample,gain:(point.balance+1)/2}))} span={(clip.endSamples??audio.frames)-clip.offsetSamples} clipNumber={i+1} disabled={locked}
+  change={(index,sample,gain)=>{const point=clip.balanceEnvelope?.[index];if(point){point.sample=sample;if(gain!==(point.balance+1)/2)point.balance=Math.round((gain*2-1)*1000000)/1000000;status='Unapplied changes.';}}}/>
+ {/if}
  {#each clip.balanceEnvelope??[] as point,j}
  <label>Clip {i+1} balance point {j+1} sample <input type="number" min="0" step="1" value={point.sample} oninput={event=>{point.sample=event.currentTarget.valueAsNumber;status='Unapplied changes.';}}/></label>
  <label>Clip {i+1} balance point {j+1} balance (%) <input type="number" min="-100" max="100" step="any" value={point.balance*100} oninput={event=>{point.balance=event.currentTarget.valueAsNumber/100;status='Unapplied changes.';}}/></label>
