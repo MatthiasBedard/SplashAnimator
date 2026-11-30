@@ -3,6 +3,7 @@ import {pcm16WavFixture} from './wav-fixture';
 
 export async function prepareHalfRateAudio(page:Page){
  await page.evaluate(()=>{
+  Reflect.set(window,'showSaveFilePicker',async()=>({createWritable:async()=>{const chunks:number[]=[];return new WritableStream<Uint8Array>({write(bytes){chunks.push(...bytes);},close(){Reflect.set(window,'precisionSaved',chunks);}});}}));
   const Base=window.AudioContext,sources:AudioBufferSourceNode[]=[],contexts:AudioContext[]=[],gains:GainNode[]=[];
   Reflect.set(window,'rateGains',gains);Reflect.set(window,'rateStarts',0);
   Reflect.set(window,'rateSources',sources);Reflect.set(window,'rateContexts',contexts);
@@ -66,4 +67,18 @@ export async function prepareHalfRateAudio(page:Page){
  await expect(dialog.getByRole('status')).toHaveText('Audio seeked and paused.');expect(await page.evaluate(()=>Reflect.get(window,'rateStarts'))).toBe(5);
  await expect.poll(()=>page.evaluate(()=>(Reflect.get(window,'rateContexts') as AudioContext[]).every(context=>context.state==='closed'))).toBe(true);
  return dialog;
+}
+
+export async function verifyPcm24Export(page:Page){
+ const dialog=page.getByRole('dialog',{name:'Preview audio',exact:true});
+ await dialog.getByLabel('WAV export precision',{exact:true}).selectOption('24');
+ await dialog.getByRole('button',{name:'Save prepared WAV to file...',exact:true}).click();
+ await expect(dialog.getByRole('status')).toHaveText('WAV file saved. PCM24 quantization; no dithering.');
+ const saved=await page.evaluate(async()=>{
+  const bytes=Uint8Array.from(Reflect.get(window,'precisionSaved') as number[]),v=new DataView(bytes.buffer),context=new OfflineAudioContext(1,1,22050),decoded=await context.decodeAudioData(bytes.slice().buffer),source=(Reflect.get(window,'rateSources') as AudioBufferSourceNode[])[0].buffer!.getChannelData(0);let error=0;
+  decoded.getChannelData(0).forEach((sample,i)=>error=Math.max(error,Math.abs(sample-source[i])));
+  return {bits:v.getUint16(34,true),size:bytes.length,data:v.getUint32(40,true),rate:decoded.sampleRate,frames:decoded.length,error,bytes:[...bytes]};
+ });
+ expect(saved).toMatchObject({bits:24,size:66194,data:66150,rate:22050,frames:22050});expect(saved.error).toBeLessThanOrEqual(1/8388608);
+ await dialog.getByLabel('WAV export precision',{exact:true}).selectOption('16');return saved.bytes;
 }

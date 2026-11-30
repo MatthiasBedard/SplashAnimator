@@ -1,7 +1,7 @@
 import {moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset} from '../audio-fade-preset';
 import {timelineAudioStateFixture,verifyTimelineAudioState} from '../timeline-audio-state';
-import {prepareHalfRateAudio} from '../audio-preview-rate';
+import {prepareHalfRateAudio,verifyPcm24Export} from '../audio-preview-rate';
 import {test,expect,type Page} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {newProject,type Project} from '../../packages/document/src';
@@ -61,6 +61,7 @@ test('audio preview exports 22050 Hz WAV with retained pitch and duration',async
  },{project,license});
  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
  const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1')),dialog=await prepareHalfRateAudio(page);
+ const pcm24=await verifyPcm24Export(page);await dialog.getByLabel('WAV export precision',{exact:true}).selectOption('24');const pcm24Pending=page.waitForEvent('download');await dialog.getByRole('button',{name:'Download prepared WAV',exact:true}).click();expect([...await readFile((await (await pcm24Pending).path())!)]).toEqual(pcm24);await dialog.getByLabel('WAV export precision',{exact:true}).selectOption('16');
  const pending=page.waitForEvent('download');await dialog.getByRole('button',{name:'Download prepared WAV',exact:true}).click();
  const bytes=await readFile((await (await pending).path())!),pcm=decodePcm16Wav(bytes);
  expect(pcm.sampleRate).toBe(22050);expect(pcm.frames).toBe(22050);expect(bytes.length).toBe(44144);

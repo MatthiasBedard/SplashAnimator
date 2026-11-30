@@ -9,6 +9,7 @@
   let rangeFirst=$state(1),rangeLast=$state(1),preparedFirst=$state(1),preparedLast=$state(1),rangeInitialized=false;
   $effect(()=>{if(!rangeInitialized){rangeLast=duration;preparedLast=duration;useFolder=(!!sourceName||draft)&&!!loadSaved;rangeInitialized=true;}});
   let targetRate=$state('source'),conversionNote=$state('');
+  let wavBitDepth=$state<16|24>(16);
   let fadeInMs=$state(0),fadeOutMs=$state(0);
   let outputChannels=$state<'source'|'mono'|'stereo'>('source');
   let useFolder=$state(false),followRoot=$state(false);
@@ -136,30 +137,31 @@
   let committing=$state(false);
   async function download(save=false){
     const prepared=result;if(!license.canSaveNow()||!prepared||busy||exporting||(save&&!savePicker))return;
+    const bitDepth=wavBitDepth;
     const controller=new AbortController();exportJob=controller;exporting=true;error='';status='Encoding WAV...';
     let destination:ReturnType<typeof import('../../../packages/export-video/src/media-destination').createMediaWritableDestination>|undefined;
     let deadline=0,timer:ReturnType<typeof setTimeout>|undefined;
     let rejectWait:(reason:unknown)=>void=()=>{};const stopped=new Promise<never>((_,reject)=>{rejectWait=reject;});void stopped.catch(()=>{});const abort=()=>rejectWait(controller.signal.reason);controller.signal.addEventListener('abort',abort,{once:true});
     const active=()=>{controller.signal.throwIfAborted();license.assertOutputAllowed();if(!alive||exportJob!==controller||result!==prepared)throw new Error('Stale audio export.');};
     try{
-      const handle=save?await savePicker!.call(window,{suggestedName:'splash-audio.wav',types:[{description:'PCM16 WAV audio',accept:{'audio/wav':['.wav']}}]}):undefined;active();
+      const handle=save?await savePicker!.call(window,{suggestedName:'splash-audio.wav',types:[{description:`PCM${bitDepth} WAV audio`,accept:{'audio/wav':['.wav']}}]}):undefined;active();
       deadline=Date.now()+10000;timer=setTimeout(()=>controller.abort(new Error('Audio export timed out.')),10000);
       if(handle){
-        const [{createMediaWritableDestination},{streamPcm16Wav}]=await Promise.all([import('../../../packages/export-video/src/media-destination'),import('../../../packages/audio/src/wav-chunk-async')]);active();
+        const [{createMediaWritableDestination},{streamPcmWav}]=await Promise.all([import('../../../packages/export-video/src/media-destination'),import('../../../packages/audio/src/wav-chunk-async')]);active();
         destination=createMediaWritableDestination(await handle.createWritable(),64*1024*1024);active();
         const sink=destination;status='Streaming WAV file...';
-        const receipt=await streamPcm16Wav(prepared.channels,prepared.sampleRate,async(bytes,signal)=>{
+        const receipt=await streamPcmWav(prepared.channels,prepared.sampleRate,async(bytes,signal)=>{
           active();await sink.write(bytes,signal);active();
-        },{signal:controller.signal,timeoutMs:Math.max(1,deadline-Date.now())});active();
+        },{signal:controller.signal,timeoutMs:Math.max(1,deadline-Date.now()),bitDepth});active();
         clearTimeout(timer);committing=true;status='Finishing WAV file...';
         await destination.commit(receipt,controller.signal);destination=undefined;
-        if(alive&&exportJob===controller)status='WAV file saved. PCM16 quantization; no dithering.';
+        if(alive&&exportJob===controller)status=`WAV file saved. PCM${bitDepth} quantization; no dithering.`;
         return;
       }
-      const work=async()=>{const {encodePcm16WavAsync}=await import('../../../packages/audio/src/wav-encode-async');active();return encodePcm16WavAsync(prepared.channels,prepared.sampleRate,{signal:controller.signal,timeoutMs:Math.max(1,deadline-Date.now())});};
+      const work=async()=>{const {encodePcmWavAsync}=await import('../../../packages/audio/src/wav-encode-async');active();return encodePcmWavAsync(prepared.channels,prepared.sampleRate,{signal:controller.signal,timeoutMs:Math.max(1,deadline-Date.now()),bitDepth});};
       const bytes=await Promise.race([work(),stopped]);active();if(Date.now()>=deadline)throw new Error('Audio export timed out.');
       const url=URL.createObjectURL(new Blob([new Uint8Array(bytes)],{type:'audio/wav'}));
-      try{const link=document.createElement('a');link.href=url;link.download='splash-audio.wav';link.click();status='WAV download started. PCM16 quantization; no dithering.';}
+      try{const link=document.createElement('a');link.href=url;link.download='splash-audio.wav';link.click();status=`WAV download started. PCM${bitDepth} quantization; no dithering.`;}
       finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
     }catch(e){if(alive&&exportJob===controller){error=String(e);status=save?'Audio export did not save.':'Audio export did not download.';}}
     finally{clearTimeout(timer);controller.signal.removeEventListener('abort',abort);try{await destination?.abort(new Error('Audio export did not commit.'));}catch(cleanup){if(alive&&exportJob===controller)error=`Audio destination cleanup failed: ${String(cleanup)}`;}if(exportJob===controller){exportJob=undefined;exporting=false;committing=false;}}
@@ -221,6 +223,8 @@
 <label><input type="checkbox" bind:checked={showPresentation} onchange={()=>{clearPresentation();if(showPresentation)void renderPresentation();}}/>Show animation with audio</label>
 {#if showPresentation}<p>Detached animation follows the audio frame, including nested movies. Buttons stay Up and scripts do not run. Rendering may lag playback.</p><canvas bind:this={presentationCanvas} aria-label="Audio animation preview" width="1" height="1"></canvas><p aria-label="Audio animation frame">{presentationFrame===null?'No animation frame displayed.':`Animation frame ${presentationFrame}`}</p>{/if}
 {/if}
+<label>WAV export precision <select aria-label="WAV export precision" bind:value={wavBitDepth} disabled={exporting}><option value={16}>16-bit PCM</option><option value={24}>24-bit PCM</option></select></label>
+<p>24-bit WAV retains more precision from mixing and effects and uses 50% more sample storage than 16-bit. It cannot restore detail lost during import. Both round without dither; this choice affects WAV download and file save only.</p>
 <div class="actions">
   <button bind:this={prepareButton} disabled={!ready||busy} onclick={prepare}>Prepare audio</button>
   <button bind:this={cancelButton} disabled={!busy} onclick={cancel}>Cancel audio preparation</button>

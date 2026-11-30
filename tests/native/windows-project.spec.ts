@@ -1,7 +1,7 @@
 import {moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset} from '../audio-fade-preset';
 import {timelineAudioStateFixture,verifyTimelineAudioState} from '../timeline-audio-state';
-import {prepareHalfRateAudio} from '../audio-preview-rate';
+import {prepareHalfRateAudio,verifyPcm24Export} from '../audio-preview-rate';
 import { expect, test, type Page } from '@playwright/test';
 import { execFile, spawn } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
@@ -80,13 +80,14 @@ test('Windows timeline shows why overlapping audio clips are silenced',async({pl
 });
 
 test('Windows audio preview schedules 22050 Hz output and releases playback',async({playwright})=>{
- test.skip(process.platform!=='win32'||!binary,'Requires the packaged Windows editor.');
+ test.skip(process.platform!=='win32'||!binary||!license,'Requires the packaged Windows editor.');
  const root=await mkdtemp(path.join(tmpdir(),'splash-native-audio-rate-'));let app:Awaited<ReturnType<typeof launchNative>>|undefined;
  try{
   app=await launchNative(playwright.chromium,root,'audio-rate');const {page}=app;
   await page.getByRole('button',{name:'Open editor',exact:true}).click();
+  await page.getByRole('button',{name:'Help',exact:true}).click();await page.getByRole('button',{name:'Register…',exact:true}).click();const registration=page.getByRole('dialog',{name:'Register Splash Animator',exact:true});await registration.getByLabel('Signed license code').fill(await readFile(license!,'utf8'));await registration.getByRole('button',{name:'Register license',exact:true}).click();await expect(registration.getByRole('status')).toContainText('License registered.');await page.keyboard.press('Escape');
   const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  const dialog=await prepareHalfRateAudio(page);await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
+  const dialog=await prepareHalfRateAudio(page);await writeFile(test.info().outputPath('export-pcm24.wav'),Uint8Array.from(await verifyPcm24Export(page)));await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
   expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
  }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 });
