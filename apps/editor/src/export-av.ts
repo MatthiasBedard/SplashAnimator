@@ -1,5 +1,5 @@
 import {validateProject,type Project} from '../../../packages/document/src';
-import {prepareProjectAudio} from '../../../packages/audio/src/project-preview';
+import {authoredProjectAudioChannels,prepareProjectAudio} from '../../../packages/audio/src/project-preview';
 import {audioSampleRange} from '../../../packages/audio/src/pcm';
 import {encodeAvWebm,encodeAvWebmToSink,type AvFrameSource,type AvNative} from '../../../packages/export-video/src/av-webm';
 import type {AvWebmSink} from '../../../packages/export-video/src/webm-av-sink';
@@ -31,7 +31,8 @@ async function withProjectAvCapture<T extends object>(project:Project,load:(path
   const frames=remembered?await Promise.race([prepareRememberedVideoProject(snapshot,'webm',{range:capturedRange as VideoCaptureOptions['range'],bitrate,keyFrameInterval,maxBytes},{signal:controller.signal,validate:active}),stopped]):snapshot;active();
   const opening=createVideoFrameReplay(frames,{start:capture.start,end:capture.end},{signal:controller.signal,timeoutMs:remaining(),validate:active});
   replay=opening instanceof Promise?await Promise.race([opening,stopped]):opening;active();
-  const mixed=await Promise.race([prepareProjectAudio(snapshot,async(path,scope)=>{active();const blob=await Promise.race([load(path,scope),stopped]);active();return blob;},{signal:controller.signal,timeoutMs:remaining(),startFrame:capture.start,endFrame:capture.end+1,sampleRate:48000,channelCount:audioChannels}),stopped]);active();
+  const channelCount=audioChannels??authoredProjectAudioChannels(snapshot);
+  const mixed=await Promise.race([prepareProjectAudio(snapshot,async(path,scope)=>{active();const blob=await Promise.race([load(path,scope),stopped]);active();return blob;},{signal:controller.signal,timeoutMs:remaining(),startFrame:capture.start,endFrame:capture.end+1,sampleRate:48000,channelCount}),stopped]);active();
   const expected=audioSampleRange(capture.start,capture.end+1,snapshot.fps,48000);
   if(mixed.sampleRate!==48000||mixed.startSample!==expected.start||mixed.endSample!==expected.end||mixed.channels.some(c=>c.length!==expected.end-expected.start))throw Error('Project AV mixed audio timing changed.');
   const delivery=deliver({settings:{width:capture.width,height:capture.height,frameCount:capture.count,rate:capture.rate,scale:capture.scale,bitrate:capture.bitrate,keyFrameInterval:capture.keyFrameInterval},channels:mixed.channels,audioBitrate,readFrame:async(index)=>{

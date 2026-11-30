@@ -5,6 +5,7 @@ import { pcm16WavFixture } from '../wav-fixture';
 import { openExportSettings } from './export-settings';
 
 const path = 'assets/audio/tone.wav';
+const stereoPath = 'assets/audio/stereo.wav';
 const frequency = 443;
 const sampleCount = 3200;
 const wav = pcm16WavFixture(
@@ -19,13 +20,13 @@ const wav = pcm16WavFixture(
 for (const { fullStereo, save } of [false, true].flatMap((fullStereo) =>
   [false, true].map((save) => ({ fullStereo, save })),
 )) {
-  test(`${fullStereo ? 'full stereo' : 'selected mono'} sparse WebM with audio ${save ? 'saves transactionally' : 'downloads'} with decoded picture and sound`, async ({
+  test(`${fullStereo ? 'full mixed mono and stereo' : 'selected mono'} sparse WebM with audio ${save ? 'saves transactionally' : 'downloads'} with decoded picture and sound`, async ({
     page,
   }) => {
     const license = process.env.SPLASH_TEST_LICENSE;
     test.skip(!license, 'Run with the isolated licensing fixture.');
     const project = livePresentationFixture('button');
-    const inputWav = fullStereo
+    const stereoWav = fullStereo
       ? pcm16WavFixture(
           [
             Array.from({ length: sampleCount }, (_, i) =>
@@ -37,7 +38,7 @@ for (const { fullStereo, save } of [false, true].flatMap((fullStereo) =>
           ],
           8000,
         )
-      : wav;
+      : undefined;
     const frameCount = fullStereo ? project.duration : 3;
     project.schemaVersion = fullStereo ? 67 : 62;
     project.assets = [
@@ -48,7 +49,7 @@ for (const { fullStereo, save } of [false, true].flatMap((fullStereo) =>
           name: 'Tone',
           format: 'pcm16-wav',
           sampleRate: 8000,
-          channels: fullStereo ? 2 : 1,
+          channels: 1,
           frames: sampleCount,
         },
       },
@@ -76,11 +77,14 @@ for (const { fullStereo, save } of [false, true].flatMap((fullStereo) =>
       },
     ];
     if (fullStereo) {
+      project.assets.push({ id: 'stereo', path: stereoPath,
+        audio: { name: 'Stereo', format: 'pcm16-wav', sampleRate: 8000, channels: 2, frames: sampleCount } });
       for (const clip of project.audioClips) clip.layerId = project.layers[0].id;
       project.audioClips.push({...project.audioClips[0],id:'muted',gain:16,muted:true});
+      project.audioClips[1].assetId = 'stereo';
       project.audioClips[1].repeatCount=2;
       project.audioClips[1].volumeEnvelope=[{sample:0,gain:.25},{sample:300,gain:1}];
-      project.audioClips[0].balance=-.5;project.audioClips[1].balance=.5;
+      if (save) project.audioClips.unshift(project.audioClips.splice(1, 1)[0]);
     }
     await page.addInitScript(
       ({ project, license }) => {
@@ -158,6 +162,7 @@ for (const { fullStereo, save } of [false, true].flatMap((fullStereo) =>
 
     const settings = await openExportSettings(page);
     await settings.getByLabel('Export format').selectOption('webm');
+    await expect(settings.getByLabel('WebM audio channels')).toHaveValue('preserve');
     await settings.getByLabel('Export start frame').fill('2');
     await settings.getByLabel('Export end frame').fill('4');
     await settings.getByRole('button', { name: 'Use frame range', exact: true }).click();
@@ -174,16 +179,20 @@ for (const { fullStereo, save } of [false, true].flatMap((fullStereo) =>
     });
     await dialog
       .getByLabel('WAV for ' + path)
-      .setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(inputWav) });
+      .setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(wav) });
+    if (stereoWav) await dialog.getByLabel('WAV for ' + stereoPath)
+      .setInputFiles({ name: 'stereo.wav', mimeType: 'audio/wav', buffer: Buffer.from(stereoWav) });
     const run = dialog.getByRole('button', { name: `${verb} WebM with audio`, exact: true });
     let downloads = 0;
     page.on('download', () => {
       downloads++;
     });
     await run.click();
-    await expect
-      .poll(() => page.evaluate(() => Reflect.get(window, 'sparseAvFixture').held))
-      .toBe(true);
+    await expect.poll(async () => {
+      const [failure] = await dialog.getByRole('alert').allTextContents();
+      if (failure) return failure;
+      return await page.evaluate(() => Reflect.get(window, 'sparseAvFixture').held) ? 'ready to cancel' : 'preparing';
+    }).toBe('ready to cancel');
     await dialog
       .getByRole('button', {
         name: `Cancel audio-video ${save ? 'save' : 'encoding'}`,
@@ -212,7 +221,7 @@ for (const { fullStereo, save } of [false, true].flatMap((fullStereo) =>
       ? Array.from(await readFile((await (await download).path())!))
       : undefined;
     const result = await page.evaluate(
-      async ({ bytes, sourceBytes, clips, fullStereo, frameCount }) => {
+      async ({ bytes, monoBytes, stereoBytes, clips, fullStereo, frameCount }) => {
         const { handle, aborts, closes } = Reflect.get(window, 'sparseAvFixture');
         const blob: Blob = bytes
           ? new Blob([new Uint8Array(bytes)], { type: 'video/webm' })
@@ -221,12 +230,12 @@ for (const { fullStereo, save } of [false, true].flatMap((fullStereo) =>
           await blob.arrayBuffer(),
         );
         // Decode the source separately: the oracle never calls the application's mixer.
-        const source = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(
-          new Uint8Array(sourceBytes).buffer,
-        );
+        const decoder = new OfflineAudioContext(2, 1, 48000);
+        const mono = await decoder.decodeAudioData(Uint8Array.from(monoBytes).buffer);
+        const stereo = stereoBytes ? await decoder.decodeAudioData(Uint8Array.from(stereoBytes).buffer) : undefined;
         const metrics = [];
         for (let channel = 0; channel < audio.numberOfChannels; channel++) {
-          const sourceData = source.getChannelData(channel);
+          const monoData = mono.getChannelData(0), stereoData = stereo?.getChannelData(channel);
           let xy = 0,
             xx = 0,
             yy = 0,
@@ -239,7 +248,8 @@ for (const { fullStereo, save } of [false, true].flatMap((fullStereo) =>
             for (const clip of clips) {
               if (clip.muted) continue;
               const elapsed = absoluteSample - clip.startFrame * 2000;
-              const sourceEnd = clip.endSamples === undefined ? source.length : clip.endSamples * 6;
+              const data = clip.assetId === 'stereo' ? stereoData! : monoData;
+              const sourceEnd = clip.endSamples === undefined ? data.length : clip.endSamples * 6;
               const span=sourceEnd-clip.offsetSamples*6;
               if (elapsed < 0 || elapsed >= span*(clip.repeatCount??1)) continue;
               const age=elapsed%span,sourceIndex=clip.offsetSamples*6+age;
@@ -249,8 +259,7 @@ for (const { fullStereo, save } of [false, true].flatMap((fullStereo) =>
               const fadeOut = clip.fadeOutSamples
                 ? Math.min(1, (sourceEnd - sourceIndex - 1) / (clip.fadeOutSamples * 6 - 1))
                 : 1;
-              const balance=clip.balance??0,level=channel===0?(balance>0?1-balance:1):(balance<0?1+balance:1);
-              reference += sourceData[sourceIndex] * clip.gain * level * fadeIn * fadeOut * (clip.volumeEnvelope ? Math.min(1,.25+.75*age/1800) : 1);
+              reference += data[sourceIndex] * clip.gain * fadeIn * fadeOut * (clip.volumeEnvelope ? Math.min(1,.25+.75*age/1800) : 1);
             }
             xy += data[i] * reference;
             xx += data[i] ** 2;
@@ -317,7 +326,8 @@ for (const { fullStereo, save } of [false, true].flatMap((fullStereo) =>
       },
       {
         bytes,
-        sourceBytes: Array.from(inputWav),
+        monoBytes: [...wav],
+        stereoBytes: stereoWav ? [...stereoWav] : undefined,
         clips: project.audioClips,
         fullStereo,
         frameCount,

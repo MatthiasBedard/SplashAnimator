@@ -5,9 +5,18 @@ vi.mock('../packages/audio/src/wav-async',async()=>{const {decodePcm16Wav}=await
 vi.mock('../packages/audio/src/pcm-async',async()=>{const {mixTimelinePcm}=await import('../packages/audio/src/pcm');return {mixTimelinePcmAsync:vi.fn(async(clips,options)=>mixTimelinePcm(clips,options))};});
 vi.mock('../packages/audio/src/resample',()=>({resamplePcm:vi.fn(async(channels:Float32Array[],sourceRate:number,targetRate:number)=>({channels:channels.map(c=>Float32Array.from({length:Math.round(c.length*targetRate/sourceRate)},(_,i)=>c[Math.min(c.length-1,Math.floor(i*sourceRate/targetRate))])),sampleRate:targetRate,frames:Math.round(channels[0].length*targetRate/sourceRate),peak:0.5,clippedSamples:0}))}));
 import {resamplePcm} from '../packages/audio/src/resample';
-import {prepareProjectAudio} from '../packages/audio/src/project-preview';
+import {authoredProjectAudioChannels,prepareProjectAudio} from '../packages/audio/src/project-preview';
 const fixture=()=>{const p=newProject();p.fps=100;p.duration=2;p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:160}}];p.audioClips=[{id:'c',assetId:'a',startFrame:0,offsetSamples:0,gain:1}];return p;};
 const blob=()=>new Blob([pcm16WavFixture([Array(160).fill(16384)])]);
+it('uses the authored clip layout and ignores unreferenced stereo library assets',()=>{
+ const p=fixture(),mono=p.audioClips![0];
+ p.assets.push({id:'stereo',path:'assets/audio/stereo.wav',audio:{...p.assets[0].audio!,channels:2}});
+ expect(authoredProjectAudioChannels(p)).toBe(1);
+ p.audioClips!.push({...mono,id:'stereo-clip',assetId:'stereo'});
+ expect(authoredProjectAudioChannels(p)).toBe(2);
+ p.audioClips!.reverse();expect(authoredProjectAudioChannels(p)).toBe(2);
+ p.audioClips=[{...mono,balanceEnvelope:[{sample:0,balance:-1}]}];expect(authoredProjectAudioChannels(p)).toBe(2);
+});
 it('maps balance points to stereo output and rejects collapsed output-rate points',async()=>{
  const p=fixture();p.schemaVersion=71;p.audioClips![0].balanceEnvelope=[{sample:0,balance:-1},{sample:80,balance:1}];
  const before=clone(p),full=await prepareProjectAudio(p,async()=>blob());expect(full.channels).toHaveLength(2);

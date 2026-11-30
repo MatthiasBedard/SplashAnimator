@@ -16,6 +16,22 @@ function setup(){mock.frames=[];mock.snapshots=[];mock.signals=[];mock.disposed=
 afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();});
 it('detaches original project/options/native dependencies and preserves absolute selected samples',async()=>{setup();const p=fixture(),Native=VideoEncoder,range={start:1,end:1};let release:(b:Blob)=>void=()=>{};const load=vi.fn(()=>new Promise<Blob>(r=>{release=r;})),options={range,progress:vi.fn()};const job=exportProjectAvWebm(p,load,new AbortController().signal,options);p.duration=1;p.fps=1;p.audioClips![0].gain=0;range.start=0;range.end=0;vi.stubGlobal('VideoEncoder',undefined);release(blob());const r=await job;expect([r.start,r.end,r.audioStartSample,r.audioEndSample,r.audioInputSampleCount]).toEqual([1,1,480,960,480]);expect(mock.frames).toEqual([1]);expect(load).toHaveBeenCalledTimes(1);expect(options.progress).toHaveBeenCalledWith(1,1);const pcm=vi.mocked(encodeAvWebm).mock.calls[0][1];expect(pcm[0][0]).toBeCloseTo(.5*480/1439);expect(pcm[0][479]).toBeCloseTo(.5*959/1439);expect(vi.mocked(encodeAvWebm).mock.calls[0][5]!.video.Encoder).toBe(Native);expect(mock.disposed).toBe(1);expect(mock.signals[0].aborted).toBe(true);});
 it('loads duplicate asset references once and honors explicit mono/stereo conversion',async()=>{setup();const p=fixture();delete p.audioClips![0].fadeInSamples;p.audioClips!.push({...p.audioClips![0],id:'second',gain:.5});const load=vi.fn(async()=>blob()),before=structuredClone(p);await exportProjectAvWebm(p,load,new AbortController().signal,{audioChannels:2});expect(load).toHaveBeenCalledTimes(1);const channels=vi.mocked(encodeAvWebm).mock.calls[0][1];expect(channels).toHaveLength(2);expect(channels[0][0]).toBe(.75);expect(channels[1][0]).toBe(.75);expect(p).toEqual(before);expect(mock.frames).toEqual([0,1,2]);});
+it('keeps the explicit mono override for a selected range with mixed source channels', async () => {
+ setup();
+ const p = fixture(), clip = p.audioClips![0];
+ delete clip.fadeInSamples;
+ const stereoPath = 'assets/audio/stereo.wav';
+ p.assets.push({ id: 'stereo', path: stereoPath, audio: { ...p.assets[0].audio!, channels: 2 } });
+ p.audioClips!.push({ ...clip, id: 'stereo-clip', assetId: 'stereo' });
+ const stereo = new Blob([pcm16WavFixture([Array(1440).fill(8192), Array(1440).fill(-16384)], 48000)]);
+ const load = async (path: string) => path === stereoPath ? stereo : blob();
+ const range = { start: 1, end: 1 };
+ await exportProjectAvWebm(p, load, new AbortController().signal, { range });
+ await exportProjectAvWebm(p, load, new AbortController().signal, { range, audioChannels: 1 });
+ const [authored, downmixed] = vi.mocked(encodeAvWebm).mock.calls.map(call => call[1]);
+ expect(authored).toEqual([new Float32Array(480).fill(.75), new Float32Array(480)]);
+ expect(downmixed).toEqual([new Float32Array(480).fill(.375)]);
+});
 for(const remembered of [false,true])it('keeps remembered evaluation explicit '+remembered,async()=>{setup();const p=fixture(),art:Vector={id:'ink',kind:'rectangle',x:0,y:0,width:1,height:1,rotation:0,fill:'#ff0000',stroke:'#000000',strokeWidth:0,points:[]};p.layers[0].keys=[{frame:0,shapes:[art]},{frame:2,shapes:[{...art,x:20}]}];createBasicMotionSpan(p,[p.layers[0].id],0,2,'linear');p.layers[0].keys[2].shapes[0].x=40;const before=structuredClone(p);await exportProjectAvWebm(p,async()=>blob(),new AbortController().signal,{remembered});const captured=mock.snapshots[0]as typeof p;expect(captured.layers[0].keys[1].shapes[0].x).toBe(remembered?20:10);expect(p).toEqual(before);});
 it('rejects actual WAV metadata mismatch and missing files before encoding',async()=>{setup();await expect(exportProjectAvWebm(fixture(),async()=>new Blob([pcm16WavFixture([[1,2,3]],48000)]),new AbortController().signal)).rejects.toThrow(/metadata mismatch/);await expect(exportProjectAvWebm(fixture(),async()=>{throw Error('asset missing');},new AbortController().signal)).rejects.toThrow('asset missing');expect(encodeAvWebm).not.toHaveBeenCalled();expect(mock.disposed).toBe(2);});
 it('uses the captured source validator and rejects source changes after progress',async()=>{setup();let valid=true;const options={validate:()=>{if(!valid)throw Error('source changed');},progress:()=>{valid=false;options.validate=()=>{};}};await expect(exportProjectAvWebm(fixture(),async()=>blob(),new AbortController().signal,options)).rejects.toThrow('source changed');expect(mock.disposed).toBe(1);expect(mock.signals[0].aborted).toBe(true);});

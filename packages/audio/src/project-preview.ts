@@ -3,6 +3,14 @@ import {audioSampleRange,type TimelinePcmClip} from './pcm';
 import {decodePcm16WavAsync} from './wav-async';
 import {mixTimelinePcmAsync} from './pcm-async';
 
+/** Select the authored mix layout without changing the strict preparation defaults. */
+export function authoredProjectAudioChannels(project: Pick<Project, 'audioClips' | 'assets'>): 1 | 2 {
+  const clips = project.audioClips ?? [];
+  if (clips.some(clip => (clip.balance ?? 0) !== 0 || clip.balanceEnvelope !== undefined)) return 2;
+  const referenced = new Set(clips.map(clip => clip.assetId));
+  return project.assets.some(asset => referenced.has(asset.id) && asset.audio?.channels === 2) ? 2 : 1;
+}
+
 export interface ProjectAudioJob {signal?:AbortSignal;timeoutMs?:number;startFrame?:number;endFrame?:number;channelCount?:1|2;sampleRate?:number}
 /** Loader must honor the signal where possible. Late results are ignored; no playback or writes.
  * Only referenced assets load, once each, serially. Blob admission precedes byte allocation.
