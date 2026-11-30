@@ -14,22 +14,30 @@
 
   const columns = 640;
   const edges = ['in', 'out'] as const;
+  const frames = $derived(audio.frames);
+  const sampleRate = $derived(audio.sampleRate);
+  const channelCount = $derived(audio.channels);
+  let samples = $state.raw<Float32Array[]>();
   let waveform = $state<string>();
   let issue = $state('');
   let plot = $state<HTMLDivElement>();
+  let zoom = $state(0), viewStart = $state(0);
+  const maxZoom = $derived(Math.ceil(Math.log2(frames)));
+  const visibleSamples = $derived(Math.max(1, Math.ceil(frames / 2 ** zoom)));
+  const viewEnd = $derived(viewStart + visibleSamples);
   const valid = $derived(Number.isSafeInteger(first) && Number.isSafeInteger(end) &&
-    Number.isSafeInteger(minimum) && first >= 0 && end <= audio.frames && end - first >= minimum);
+    Number.isSafeInteger(minimum) && first >= 0 && end <= frames && end - first >= minimum);
   let drag: { pointer: number; edge: 'in' | 'out'; x: number; sample: number } | undefined;
 
   $effect(() => {
-    const source = path, { frames, sampleRate, channels } = audio, read = load;
+    const source = path, expectedFrames = frames, expectedRate = sampleRate, expectedChannels = channelCount, read = load;
     const controller = new AbortController(), signal = controller.signal;
     const deadline = Date.now() + 10000;
     const timer = setTimeout(() => {
       issue = 'Source waveform preparation timed out.';
       controller.abort();
     }, 10000);
-    waveform = undefined;
+    samples = undefined;
     issue = '';
     void (async () => {
       try {
@@ -41,13 +49,12 @@
         const data = new Uint8Array(await blob.arrayBuffer());
         signal.throwIfAborted();
         if (data.length !== blob.size) throw Error('The source WAV size changed.');
-        const pcm = await decodePcm16WavAsync(data, { signal, maxPcmBytes: frames * channels * 4,
+        const pcm = await decodePcm16WavAsync(data, { signal, maxPcmBytes: expectedFrames * expectedChannels * 4,
           timeoutMs: Math.max(1, deadline - Date.now()) });
-        if (pcm.frames !== frames || pcm.sampleRate !== sampleRate || pcm.channels.length !== channels)
+        if (pcm.frames !== expectedFrames || pcm.sampleRate !== expectedRate || pcm.channels.length !== expectedChannels)
           throw Error('The source WAV does not match its library metadata.');
-        const result = await audioWaveformPath(pcm.channels, sampleRate, sampleRate / frames, 0, columns, columns, signal);
         signal.throwIfAborted();
-        waveform = result;
+        samples = pcm.channels;
       } catch (cause) {
         if (!signal.aborted) issue = cause instanceof Error ? cause.message : String(cause);
       } finally {
@@ -57,14 +64,59 @@
     return () => { clearTimeout(timer); controller.abort(); };
   });
 
-  function bounds(edge: 'in' | 'out') {
-    return edge === 'in' ? { low: 0, high: end - minimum } : { low: first + minimum, high: audio.frames };
+  $effect(() => {
+    const pcm = samples, left = viewStart, right = viewEnd, rate = sampleRate;
+    waveform = undefined;
+    if (!pcm) return;
+    const controller = new AbortController(), signal = controller.signal;
+    const range = pcm.map(channel => channel.subarray(left, right));
+    // One plot-wide cell maps the raster's columns to this source sample range.
+    void audioWaveformPath(range, rate, rate / (right - left), 0, columns, columns, signal)
+      .then(result => { if (!signal.aborted) waveform = result; })
+      .catch(cause => { if (!signal.aborted) issue = String(cause); });
+    return () => controller.abort();
+  });
+
+  function scroll(sample: number) {
+    viewStart = Math.max(0, Math.min(frames - visibleSamples, Math.round(sample)));
   }
 
-  function update(edge: 'in' | 'out', value: number) {
+  function centerOn(sample: number) {
+    scroll(sample - visibleSamples / 2);
+  }
+
+  function zoomTo(level: number) {
+    const center = zoom === 0 && valid ? (first + end) / 2 : (viewStart + viewEnd) / 2;
+    zoom = level;
+    centerOn(center);
+  }
+
+  function scrollKey(event: KeyboardEvent) {
+    const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+    if (!direction) return;
+    event.preventDefault();
+    scroll(viewStart + direction * Math.max(1, Math.round(visibleSamples / 8)));
+  }
+
+  function plotFraction(sample: number) {
+    return Math.max(0, Math.min(1, (sample - viewStart) / visibleSamples));
+  }
+
+  function viewTime(sample: number) {
+    return `${Number((sample / sampleRate).toFixed(6))} s`;
+  }
+
+  function bounds(edge: 'in' | 'out') {
+    return edge === 'in' ? { low: 0, high: end - minimum } : { low: first + minimum, high: frames };
+  }
+
+  function update(edge: 'in' | 'out', value: number, follow = false) {
     if (!valid) return;
     const { low, high } = bounds(edge);
-    change(edge, Math.max(low, Math.min(high, Math.round(value))));
+    const sample = Math.max(low, Math.min(high, Math.round(value)));
+    change(edge, sample);
+    if (follow && sample < viewStart) scroll(sample);
+    if (follow && sample > viewEnd) scroll(sample - visibleSamples);
   }
 
   function start(event: PointerEvent, edge: 'in' | 'out', sample: number) {
@@ -79,7 +131,10 @@
   function move(event: PointerEvent) {
     if (!drag || drag.pointer !== event.pointerId || !plot) return;
     const width = plot.getBoundingClientRect().width;
-    if (width) update(drag.edge, drag.sample + (event.clientX - drag.x) * audio.frames / width);
+    if (width) {
+      const target = drag.sample + (event.clientX - drag.x) * visibleSamples / width;
+      update(drag.edge, Math.max(viewStart, Math.min(viewEnd, target)));
+    }
   }
 
   function stop(event: PointerEvent) {
@@ -88,10 +143,10 @@
 
   function key(event: KeyboardEvent, edge: 'in' | 'out', sample: number) {
     const step = event.shiftKey ? 10 : 1, { low, high } = bounds(edge);
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') update(edge, sample - step);
-    else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') update(edge, sample + step);
-    else if (event.key === 'Home') update(edge, low);
-    else if (event.key === 'End') update(edge, high);
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') update(edge, sample - step, true);
+    else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') update(edge, sample + step, true);
+    else if (event.key === 'Home') update(edge, low, true);
+    else if (event.key === 'End') update(edge, high, true);
     else return;
     event.preventDefault();
     event.stopPropagation();
@@ -101,35 +156,51 @@
 <section aria-label={`Clip ${clipNumber} source trim waveform`}>
   {#if issue}
     <p role="status">{issue} You can still enter trim points below.</p>
-  {:else if waveform === undefined}
+  {:else if !samples}
     <p role="status">Preparing source waveform…</p>
   {:else}
     <p>Drag In and Out to trim. Arrow keys move one sample, and Shift moves ten.</p>
-    <div class="plot" bind:this={plot} data-source-trim-plot>
+    <div class="view-controls">
+      <button type="button" disabled={zoom >= maxZoom} onclick={() => zoomTo(zoom + 1)}>Zoom in</button>
+      <button type="button" disabled={zoom === 0} onclick={() => zoomTo(zoom - 1)}>Zoom out</button>
+      <button type="button" disabled={zoom === 0} onclick={() => zoomTo(0)}>Fit source</button>
+      {#if zoom && valid}
+        <button type="button" onclick={() => centerOn(first)}>Center on In</button>
+        <button type="button" onclick={() => centerOn(end)}>Center on Out</button>
+      {/if}
+    </div>
+    <div class="plot" bind:this={plot} data-source-trim-plot data-source-trim-range={`${viewStart}:${viewEnd}`}>
       <svg viewBox={`0 0 ${columns} 46`} preserveAspectRatio="none" aria-hidden="true">
         <path class="axis" d={`M0 23H${columns}`} />
-        <path class="wave" d={waveform} data-source-trim-samples />
+        <path class="wave" d={waveform ?? ''} data-source-trim-samples />
         {#if valid}
-          <rect x="0" y="0" width={first / audio.frames * columns} height="46" />
-          <rect x={end / audio.frames * columns} y="0" width={(audio.frames - end) / audio.frames * columns} height="46" />
+          <rect x="0" y="0" width={plotFraction(first) * columns} height="46" />
+          <rect x={plotFraction(end) * columns} y="0" width={(1 - plotFraction(end)) * columns} height="46" />
         {/if}
       </svg>
       {#if valid}
-        {#each edges as edge}
+        {#each edges as edge (edge)}
           {@const sample = edge === 'in' ? first : end}
           {@const { low, high } = bounds(edge)}
+          {#if sample >= viewStart && sample <= viewEnd}
           <div role="slider" tabindex="0" class="handle" class:out={edge === 'out'}
-            style:left={`${sample / audio.frames * 100}%`}
+            style:left={`${plotFraction(sample) * 100}%`}
             aria-label={`Clip ${clipNumber} waveform ${edge} point`}
             aria-valuemin={low} aria-valuemax={high} aria-valuenow={sample}
-            aria-valuetext={`Sample ${sample}, ${(sample / audio.sampleRate).toFixed(4)} seconds`}
+            aria-valuetext={`Sample ${sample}, ${(sample / sampleRate).toFixed(4)} seconds`}
             onpointerdown={event => start(event, edge, sample)} onpointermove={move}
             onpointerup={stop} onpointercancel={stop} onlostpointercapture={stop}
             onkeydown={event => key(event, edge, sample)}>{edge === 'in' ? 'In' : 'Out'}</div>
+          {/if}
         {/each}
       {/if}
     </div>
-    <div class="time"><span>0 s</span><span>{(audio.frames / audio.sampleRate).toFixed(3)} s</span></div>
+    <div class="time"><span>{viewTime(viewStart)}</span><span>{viewTime(viewEnd)}</span></div>
+    {#if zoom}
+      <input class="scroll" type="range" min="0" max={frames - visibleSamples} value={viewStart}
+        aria-label="Source waveform scroll" aria-valuetext={`${viewTime(viewStart)} to ${viewTime(viewEnd)}`}
+        oninput={event => scroll(event.currentTarget.valueAsNumber)} onkeydown={scrollKey} />
+    {/if}
     {#if !valid}<p role="status">Adjust the numeric trim or effects to restore the handles.</p>{/if}
   {/if}
 </section>
@@ -137,6 +208,8 @@
 <style>
   section { max-width: 640px; margin: 8px 0; padding: 0 18px; }
   p, .time { font-size: .85rem; }
+  .view-controls { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+  .scroll { width: 100%; margin: 3px 0 0; }
   .plot { position: relative; height: 104px; background: var(--surface-dark, #20242b); }
   svg { width: 100%; height: 100%; display: block; }
   path { fill: none; vector-effect: non-scaling-stroke; }
