@@ -14,6 +14,7 @@
   let useFolder=$state(false),followRoot=$state(false);
   let previewVolume=$state(100),previewMuted=$state(false);
   let previewLoop=$state(false);
+  let audibleSeek=$state(false);
   function updatePreviewVolume(){try{playback?.setVolume(previewMuted?0:previewVolume/100);if(auditionGain)auditionGain.gain.value=previewMuted?0:previewVolume/100;}catch(cause){stop();error=String(cause);}}
   let auditioning=$state(false),auditionContext:AudioContext|undefined,auditionSource:AudioBufferSourceNode|undefined,auditionGain:GainNode|undefined;
   function stopAudition(){
@@ -235,7 +236,9 @@
 <label><input type="checkbox" checked={previewLoop} onchange={event=>{previewLoop=event.currentTarget.checked;stop();status='Loop setting changed. Press Play to listen from the start of the prepared range.';}}/>Loop prepared range</label>
 <p>Loop repeats the prepared frame range while listening, including any silence. Changing it stops playback. Saved clips and exports do not repeat.</p>
 <p>Preview volume and mute affect listening only. Saved clip levels and WAV exports keep their prepared volume.</p>
-<label>Audio position (seek and pause) <input type="range" min={preparedFirst} max={preparedLast} step="1" disabled={!result||busy} value={currentFrame} aria-valuetext={`Frame ${currentFrame}, ${((currentFrame-1)/fps).toFixed(3)} seconds`} oninput={event=>{seekFrame=event.currentTarget.valueAsNumber;seek();}}/></label>
+<label><input type="checkbox" bind:checked={audibleSeek} onchange={()=>{stopAudition();status=audibleSeek?'Audible seeking enabled. Move the position slider to audition frames.':'Audible seeking disabled.';}}/>Audition while seeking</label>
+<p>When enabled, moving the position slider by mouse or keyboard pauses normal playback and auditions the new frame once. Moving again replaces the previous audition. Preview volume and mute apply. Turn it off for silent seeking; the document and WAV export are unchanged.</p>
+<label>Audio position (seek and pause) <input type="range" min={preparedFirst} max={preparedLast} step="1" disabled={!result||busy} value={currentFrame} aria-valuetext={`Frame ${currentFrame}, ${((currentFrame-1)/fps).toFixed(3)} seconds`} oninput={event=>{seekFrame=event.currentTarget.valueAsNumber;seek();if(audibleSeek)void auditionFrame();}}/></label>
 <label>Audio seek frame <input type="number" min={preparedFirst} max={preparedLast} step="1" disabled={!result||busy} bind:value={seekFrame}/></label>
 <button disabled={!result||busy} onclick={seek}>Seek audio and pause</button>
 <button disabled={!result||busy||playing} onclick={auditionFrame}>Audition current frame</button>

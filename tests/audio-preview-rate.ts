@@ -48,5 +48,22 @@ export async function prepareHalfRateAudio(page:Page){
  await expect.poll(()=>page.evaluate(()=>(Reflect.get(window,'rateContexts') as AudioContext[]).every(context=>context.state==='closed'))).toBe(true);
  expect(await page.evaluate(()=>Reflect.get(window,'rateStarts'))).toBe(3);
  await expect(dialog.getByRole('status')).toHaveText('Audio seeked and paused.');
+ await dialog.getByLabel('Mute preview',{exact:true}).uncheck();
+ await dialog.getByLabel('Audio seek frame',{exact:true}).fill('7');await dialog.getByRole('button',{name:'Seek audio and pause',exact:true}).click();
+ await dialog.getByLabel('Audition while seeking',{exact:true}).check();
+ const position=dialog.getByLabel('Audio position (seek and pause)',{exact:true});
+ await position.press('ArrowRight');await expect(dialog.getByRole('status')).toHaveText('Frame audition ended.');
+ expect(await page.evaluate(()=>Reflect.get(window,'rateStarts'))).toBe(4);
+ const scrub=await page.evaluate(()=>{const sources=Reflect.get(window,'rateSources') as AudioBufferSourceNode[],full=sources[0].buffer!,short=sources.at(-1)!.buffer!,start=Math.round(7*22050/24),end=Math.round(8*22050/24);let error=0;short.getChannelData(0).forEach((sample,i)=>error=Math.max(error,Math.abs(sample-full.getChannelData(0)[start+i])));return {frames:short.length,expected:end-start,error,gain:(Reflect.get(window,'rateGains') as GainNode[]).at(-1)!.gain.value};});
+ expect(scrub).toEqual({frames:scrub.expected,expected:scrub.expected,error:0,gain:1});
+ const bounds=await position.boundingBox();if(!bounds)throw Error('Audio seek slider missing.');
+ await position.click({position:{x:bounds.width*.6,y:bounds.height/2}});await expect(dialog.getByRole('status')).toHaveText('Frame audition ended.');
+ expect(await page.evaluate(()=>Reflect.get(window,'rateStarts'))).toBe(5);
+ await page.evaluate(()=>Reflect.set(window,'holdRateResume',true));await position.press('ArrowLeft');
+ await expect(dialog.getByRole('status')).toHaveText('Starting frame audition...');
+ await dialog.getByLabel('Audition while seeking',{exact:true}).uncheck();await position.press('ArrowRight');
+ await page.evaluate(()=>{Reflect.set(window,'holdRateResume',false);Reflect.get(window,'releaseRateResume')();});
+ await expect(dialog.getByRole('status')).toHaveText('Audio seeked and paused.');expect(await page.evaluate(()=>Reflect.get(window,'rateStarts'))).toBe(5);
+ await expect.poll(()=>page.evaluate(()=>(Reflect.get(window,'rateContexts') as AudioContext[]).every(context=>context.state==='closed'))).toBe(true);
  return dialog;
 }
