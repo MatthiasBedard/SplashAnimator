@@ -3,7 +3,7 @@ import {decodePcmAiff} from '../packages/audio/src/aiff';
 import {encodePcm16Wav} from '../packages/audio/src/wav-encode';
 import {decodePcm16Wav} from '../packages/audio/src/wav';
 import {audioImportFormat} from '../packages/audio/src/import-formats';
-import {float32AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture} from './aiff-fixture';
+import {muLawAifcFixture,float32AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture} from './aiff-fixture';
 it('decodes AIFF-C sowt PCM with little-endian samples and unchanged big-endian headers',()=>{
  for(const bits of [16] as const)for(const count of [1,2]){
   const values=[-(2**(bits-1)),-1,0,1,Math.min(0x123456,2**(bits-1)-1)],samples=Array.from({length:count},()=>values);
@@ -124,4 +124,32 @@ it('imports normalized big-endian float32 AIFF-C and rejects non-finite and over
   const wrongDepth = float32AifcFixture([[0]]);
   new DataView(wrongDepth.buffer).setUint16(26, 16);
   expect(() => decodePcmAiff(wrongDepth)).toThrow(/32-bit/);
+});
+
+it('decodes AIFF-C mu-law bytes to exact PCM16 and validates the encoded sound extent', () => {
+  const codes = [0x00, 0x0f, 0x7e, 0x7f, 0x80, 0x8f, 0xfe, 0xff];
+  const expected = [-32124, -16764, -8, 0, 32124, 16764, 8, 0];
+  for (const channels of [[codes.slice(0, -1)], [codes, [...codes].reverse()]]) {
+    const input = muLawAifcFixture(channels, 2);
+    const original = input.slice();
+    for (const [encoding, bits] of [['ulaw', 8], ['ULAW', 16]] as const) {
+      const variant = input.slice();
+      variant.set(new TextEncoder().encode(encoding), 38);
+      new DataView(variant.buffer).setUint16(26, bits);
+      const decoded = decodePcmAiff(variant);
+      expect(decoded.channels.map(channel => [...channel].map(value => value * 32768))).toEqual(
+        channels.map(channel => channel.map(code => expected[codes.indexOf(code)])),
+      );
+    }
+    expect(input).toEqual(original);
+    expect(() => decodePcmAiff(input, { maxPcmBytes: channels.length * channels[0].length * 4 - 1 })).toThrow(/budget/);
+    for (let length = 0; length < input.length; length++) {
+      expect(() => decodePcmAiff(input.slice(0, length))).toThrow();
+    }
+    new DataView(input.buffer).setUint32(22, channels[0].length + 1);
+    expect(() => decodePcmAiff(input)).toThrow(/inconsistent/);
+  }
+  const wrongDepth = muLawAifcFixture([[0]]);
+  new DataView(wrongDepth.buffer).setUint16(26, 24);
+  expect(() => decodePcmAiff(wrongDepth)).toThrow(/sample size/);
 });

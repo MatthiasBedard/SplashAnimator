@@ -40,3 +40,10 @@ export function float32AifcFixture(channels: readonly number[][], offset = 0) {
       view.setFloat32(74 + offset + (frame * channels.length + channel) * 4, channels[channel][frame]);
   return bytes;
 }
+
+export function muLawAifcFixture(channels: readonly number[][], offset = 0) {
+  const bytes = pcmAifcFixture(channels, 8, offset);
+  bytes.set(new TextEncoder().encode('ulaw'), 38);
+  bytes.set(new TextEncoder().encode('G.711 mu-law  '), 43);
+  return bytes;
+}
