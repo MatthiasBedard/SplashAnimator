@@ -4,7 +4,8 @@
  import {clone,setAudioMix,type Project,type AudioClip} from '../../../packages/document/src';
  import AudioPreview from './AudioPreview.svelte';
  import AudioEnvelope from './AudioEnvelope.svelte';
- let {snapshot,apply,loadSaved}:{snapshot:Project;apply:(clips:AudioClip[],masterGain:number)=>void;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>}=$props();
+ let {snapshot,currentFrame,apply,loadSaved}:{snapshot:Project;currentFrame?:number;apply:(clips:AudioClip[],masterGain:number)=>void;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>}=$props();
+ const placementFrame=$derived(typeof currentFrame==='number'&&Number.isSafeInteger(currentFrame)&&currentFrame>=0&&currentFrame<snapshot.duration?currentFrame:undefined);
  let preview=$state.raw<Project|undefined>();
  let soloId=$state<string|undefined>(),soloNumber=$state(0);
  const soloSelection=new SvelteSet<string>();
@@ -158,6 +159,7 @@
 </div>
 {:else}
 <p>Root timeline clips use existing WAV asset references. Start frames are one-based; offsets are source samples. Gain ranges from -16 to 16. Overlaps mix in list order. Closing discards unapplied changes.</p>
+{#if placementFrame!==undefined}<p>Move to frame {placementFrame+1} uses the root playhead position when this dialog opened. Only the clip's start frame changes; Apply commits the move.</p>{/if}
 <p>Volume is linear: 100% is the original level and 0% is silent. Boosting above 100% may clip. Volume changes preserve the polarity of a negative gain.</p>
 <label>Scene master volume (%) <input type="number" min="0" max="100" step="any" bind:value={masterVolume} oninput={()=>status='Unapplied changes.'}/></label>
 <label>Scene master volume slider <input type="range" min="0" max="100" step="1" bind:value={masterVolume} aria-valuetext={`${masterVolume}%`} oninput={()=>status='Unapplied changes.'}/></label>
@@ -180,6 +182,7 @@
  <label>Clip {i+1} asset <select bind:value={clip.assetId}>{#each assets as asset}<option value={asset.id}>{asset.audio!.name} — {asset.path}</option>{/each}</select></label>
  <label>Clip {i+1} timeline layer <select value={clip.layerId??''} onchange={event=>owner(clip,event.currentTarget.value)}><option value="">Scene audio (fixed frame)</option>{#each snapshot.layers as layer}<option value={layer.id} disabled={layer.locked}>{layer.name}{layer.locked?' (locked)':''}</option>{/each}</select></label>
  <label>Clip {i+1} start frame <input type="number" min="1" max={snapshot.duration} value={clip.startFrame+1} oninput={e=>clip.startFrame=e.currentTarget.valueAsNumber-1}/></label>
+ {#if placementFrame!==undefined}<button onclick={()=>{clip.startFrame=placementFrame!;status='Clip moved to the captured playhead frame in this draft.';}}>Move clip {i+1} to frame {placementFrame+1}</button>{/if}
  <label>Clip {i+1} offset samples <input type="number" min="0" step="1" bind:value={clip.offsetSamples}/></label>
  {#if audio}
  {@const remaining=((clip.endSamples??audio.frames)-clip.offsetSamples)/audio.sampleRate}

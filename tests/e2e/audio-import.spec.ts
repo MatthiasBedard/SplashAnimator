@@ -1,3 +1,4 @@
+import {moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset} from '../audio-fade-preset';
 import {timelineAudioStateFixture,verifyTimelineAudioState} from '../timeline-audio-state';
 import {prepareHalfRateAudio} from '../audio-preview-rate';
@@ -8,6 +9,20 @@ import {decodePcm16Wav} from '../../packages/audio/src/wav';
 import {pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture} from '../wav-fixture';
 import {pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture} from '../aiff-fixture';
 import {timelinePanFixture,verifyTimelinePanPlayback} from '../timeline-pan-playback';
+test('moves an audio clip to the playhead with retained trim and export timing',async({page})=>{
+ const {project,bytes}=audioFadeFixture(),folder='C:/SplashTests/ClipPosition.spl',license=process.env.SPLASH_TEST_LICENSE;
+ await page.addInitScript(({project,bytes,folder,license})=>{
+  if(window!==window.top)return;localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder,manifest:null}));
+  Reflect.set(window,'__TAURI_INTERNALS__',{metadata:{currentWindow:{label:'main'}},invoke:async(command:string,args?:unknown)=>command==='project_operation'?((args as {request:{op:string}}).request.op==='select'?folder:false):command==='read_license'?license:command==='project_audio_read'?Uint8Array.from(bytes).buffer:null});
+ },{project,bytes:[...bytes],folder,license});
+ await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();const expected=await moveAudioClipToPlayhead(page);const moved=structuredClone(project);moved.audioClips![0].startFrame=6;expect(expected).toEqual(moved);
+ await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved audio...',exact:true}).click();
+ await page.getByLabel('Use project folder WAV files').check();await page.getByRole('button',{name:'Prepare audio',exact:true}).click();await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+ const pending=page.waitForEvent('download');await page.getByRole('button',{name:'Download prepared WAV',exact:true}).click();const bytesOut=await readFile((await (await pending).path())!);
+ const actual=await page.evaluate(async bytes=>{const context=new OfflineAudioContext(1,1,8000),buffer=await context.decodeAudioData(Uint8Array.from(bytes).buffer);let error=0;buffer.getChannelData(0).forEach((value,i)=>{error=Math.max(error,Math.abs(value-(i>=2000&&i<6000?.125:0)));});return {frames:buffer.length,rate:buffer.sampleRate,error};},[...bytesOut]);
+ expect(actual).toMatchObject({frames:8000,rate:8000});expect(actual.error).toBeLessThan(1/32768);expect(await recovery(page)).toEqual(expected);
+});
+
 test('full-clip fade presets preserve trims repeats and decoded export levels',async({page})=>{
  const {project,bytes}=audioFadeFixture(),folder='C:/SplashTests/FadePreset.spl',license=process.env.SPLASH_TEST_LICENSE;
  await page.addInitScript(({project,bytes,folder,license})=>{
@@ -182,6 +197,7 @@ test('clears one clip effects with draft discard undo and unchanged timing in ex
  await open();const dialog=page.getByRole('dialog',{name:'Edit audio clips',exact:true}),clear=dialog.getByRole('button',{name:'Clear clip 1 effects',exact:true});
  await expect(dialog.getByRole('button',{name:'Clear clip 3 effects',exact:true})).toBeDisabled();
  await expect(dialog.getByRole('button',{name:'Fade in across clip 3',exact:true})).toBeDisabled();
+ await expect(dialog.getByRole('button',{name:'Move clip 3 to frame 1',exact:true})).toBeDisabled();
  await expect(dialog.getByRole('button',{name:'Fade out across clip 3',exact:true})).toBeDisabled();
  await clear.press('Enter');await expect(clear).toBeFocused();await expect(dialog.getByLabel('Clip 1 fade in samples',{exact:true})).toHaveValue('0');await expect(dialog.getByLabel('Clip 1 fade out samples',{exact:true})).toHaveValue('0');
  await expect(dialog.getByLabel('Clip 1 stereo balance',{exact:true})).toHaveValue('0');await expect(dialog.getByLabel('Clip 1 stereo balance',{exact:true})).toBeEnabled();
