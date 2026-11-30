@@ -326,12 +326,14 @@ for (const duplicate of [false, true]) test(`Windows timeline audio ${duplicate 
  }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 });
 
-test('Windows keyframe Library sound placement and removal survive save and reopen with the correct waveform', async ({ playwright }) => {
+for (const idle of [false, true]) test(idle
+  ? 'Windows keyframe Start-only sound survives save and reopen with its sync setting'
+  : 'Windows keyframe Library sound placement and removal survive save and reopen with the correct waveform', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-keyframe-sound-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
-    const { project, bytes } = keyframeAudioFixture();
+    const { project, bytes } = keyframeAudioFixture(idle);
     project.name = fixtureName;
     const folder = path.join(root, project.name + '.spl');
     await mkdir(folder);
@@ -345,16 +347,19 @@ test('Windows keyframe Library sound placement and removal survive save and reop
     await page.getByRole('button', { name: 'Help', exact: true }).click();
     await page.getByRole('button', { name: 'Register…', exact: true }).click();
     const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
-    await registration.getByLabel('Signed license code').fill(await readFile(license!, 'utf8'));
-    await registration.getByRole('button', { name: 'Register license', exact: true }).click();
-    await expect(registration.getByRole('status')).toContainText('License registered.');
+    const code = registration.getByLabel('Signed license code');
+    if (await code.isVisible()) {
+      await code.fill(await readFile(license!, 'utf8'));
+      await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+      await expect(registration.getByRole('status')).toContainText('License registered.');
+    }
     await page.keyboard.press('Escape');
     await openNativeProject(app, folder);
-    const expected = await placeSoundAtSelectedKeyframe(page, project);
+    const expected = await placeSoundAtSelectedKeyframe(page, project, idle);
     const waves = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
     const samples = waves.locator(`[data-layer-audio="${project.layers[0].id}"] [data-layer-audio-samples]`);
     await expect(waves).toHaveAttribute('data-layer-audio-state', 'ready');
-    await expect(samples).toHaveAttribute('d', /^M54\.5,/);
+    await expect(samples).toHaveAttribute('d', idle ? '' : /^M54\.5,/);
     const waveform = await samples.getAttribute('d');
     await page.keyboard.press('Control+s');
     await expect.poll(async () => (await loadProject(store)).project).toEqual(expected);
@@ -364,7 +369,7 @@ test('Windows keyframe Library sound placement and removal survive save and reop
     await expect(page.locator('[data-keyframe-properties]').getByRole('button', { name: 'Edit audio clip: Tone', exact: true })).toBeVisible();
     await expect(samples).toHaveAttribute('d', waveform!);
 
-    const removed = await removeSoundAtSelectedKeyframe(page, expected, expected.audioClips![0].id, 'Tone');
+    const removed = await removeSoundAtSelectedKeyframe(page, expected, expected.audioClips!.at(-1)!.id, 'Tone');
     await expect(samples).toHaveCount(0);
     await page.keyboard.press('Control+s');
     await expect.poll(async () => (await loadProject(store)).project).toEqual(removed);

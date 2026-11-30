@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
+import { readFile, writeFile } from 'node:fs/promises';
 import { newProject, type Project } from '../../packages/document/src';
+import { decodePcm16Wav } from '../../packages/audio/src/wav';
 import { keyframeAudioFixture, placeSoundAtSelectedKeyframe, removeSoundAtSelectedKeyframe } from '../keyframe-audio';
 
 test('Keyframe properties place and edit Library sound on the selected layer and frame', async ({ page }) => {
@@ -14,6 +16,43 @@ test('Keyframe properties place and edit Library sound on the selected layer and
   if (await splash.isVisible()) await splash.click();
   await recover.click();
   await placeSoundAtSelectedKeyframe(page, project);
+});
+
+test('Keyframe properties add a Start-only Library cue with one undo step', async ({ page }, testInfo) => {
+  const { project, bytes } = keyframeAudioFixture(true);
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing test fixture.');
+  const folder = 'C:/SplashTests/KeyframeStart.spl';
+  await page.addInitScript(({ project, bytes, license, folder }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'read_license') return license;
+        if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        return null;
+      },
+    });
+  }, { project, bytes: [...bytes], license, folder });
+  await page.goto('/');
+  const splash = page.getByRole('button', { name: 'Open editor', exact: true });
+  const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+  await expect(splash.or(recover).first()).toBeVisible();
+  if (await splash.isVisible()) await splash.click();
+  await recover.click();
+  await placeSoundAtSelectedKeyframe(page, project, true);
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+  await preview.getByLabel('Use project folder WAV files').check();
+  await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent('download'), preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click()]);
+  const exported = await readFile((await download.path())!);
+  await writeFile(testInfo.outputPath('keyframe-start.wav'), exported);
+  const expected = Float32Array.from({ length: 8000 }, (_, sample) => sample < 4000 ? .125 : 0);
+  expect(decodePcm16Wav(exported)).toMatchObject({ sampleRate: 8000, frames: 8000, channels: [expected] });
 });
 
 test('Keyframe properties remove only the chosen instance of an overlapping Library sound', async ({ page }) => {

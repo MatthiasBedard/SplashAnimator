@@ -2,9 +2,10 @@ import { expect, type Page } from '@playwright/test';
 import type { Project } from '../packages/document/src';
 import { audioFadeFixture } from './audio-fade-preset';
 
-export function keyframeAudioFixture() {
+export function keyframeAudioFixture(withOverlap = false) {
   const { project, bytes } = audioFadeFixture();
-  delete project.audioClips;
+  if (withOverlap) project.audioClips = [{ id: 'earlier', assetId: 'tone', startFrame: 0, offsetSamples: 0, gain: .5 }];
+  else delete project.audioClips;
   const layer = project.layers[0];
   layer.name = 'Sound layer';
   layer.keys.push({ frame: 3, shapes: [] });
@@ -12,11 +13,12 @@ export function keyframeAudioFixture() {
   return { project, bytes };
 }
 
-export async function placeSoundAtSelectedKeyframe(page: Page, source: Project) {
+export async function placeSoundAtSelectedKeyframe(page: Page, source: Project, idle = false) {
   const timeline = page.getByLabel('Timeline frames', { exact: true });
   const panel = page.locator('[data-keyframe-properties]');
   const sound = panel.getByLabel('Library sound', { exact: true });
   const place = panel.getByRole('button', { name: 'Add sound', exact: true });
+  const sync = panel.getByRole('combobox', { name: 'Sound sync mode', exact: true });
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
   const cell = (frame: number, y = 68) => timeline.click({ position: { x: 18 * frame + 8, y } });
 
@@ -24,21 +26,32 @@ export async function placeSoundAtSelectedKeyframe(page: Page, source: Project) 
   await expect(panel).toContainText('1 · Locked layer');
   await expect(sound).toBeDisabled();
   await expect(place).toBeDisabled();
+  if (idle) await expect(sync).toBeDisabled();
 
   await cell(0);
   await sound.selectOption('tone');
+  if (idle) {
+    await expect(sync).toHaveValue('overlap');
+    await sync.selectOption('if-idle');
+  }
   await cell(3);
   await expect(panel).toContainText('4 · Sound layer');
   await expect(sound).toHaveValue('');
   await expect(place).toBeDisabled();
   await sound.selectOption('tone');
+  if (idle) {
+    await expect(sync).toHaveValue('overlap');
+    await sync.selectOption('if-idle');
+  }
   await place.press('Enter');
   await expect(sound).toBeFocused();
   await expect(sound).toHaveValue('');
+  if (idle) await expect(sync).toHaveValue('overlap');
   const expected = await read();
-  expect(expected).toEqual({ ...source, audioClips: [{
+  expect(expected).toEqual({ ...source, schemaVersion: idle ? 74 : source.schemaVersion, audioClips: [...(source.audioClips ?? []), {
     id: expect.any(String), assetId: 'tone', layerId: source.layers[0].id,
     startFrame: 3, offsetSamples: 0, gain: 1,
+    ...(idle ? { startMode: 'if-idle' } : {}),
   }] });
 
   const edit = panel.getByRole('button', { name: 'Edit audio clip: Tone', exact: true });
@@ -48,10 +61,16 @@ export async function placeSoundAtSelectedKeyframe(page: Page, source: Project) 
   await expect(edit).toHaveCount(0);
   await timeline.press('Control+Shift+z');
   expect(await read()).toEqual(expected);
+  if (idle) {
+    await expect(panel.locator('small').filter({ hasText: 'Start only if idle' })).toBeVisible();
+    await expect(page.getByLabel('Visible audio clips at current frame')).toHaveAttribute('title', /sound already playing/);
+  }
   await edit.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
-  await expect(dialog.getByLabel('Clip 1 start frame', { exact: true })).toHaveValue('4');
-  await expect(dialog.getByRole('combobox', { name: 'Clip 1 timeline layer', exact: true })).toHaveValue(source.layers[0].id);
+  const number = expected.audioClips!.length;
+  await expect(dialog.getByLabel(`Clip ${number} start frame`, { exact: true })).toHaveValue('4');
+  await expect(dialog.getByRole('combobox', { name: `Clip ${number} timeline layer`, exact: true })).toHaveValue(source.layers[0].id);
+  if (idle) await expect(dialog.getByRole('checkbox', { name: `Start clip ${number} only if this sound is idle`, exact: true })).toBeChecked();
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await expect(edit).toBeFocused();
   expect(await read()).toEqual(expected);

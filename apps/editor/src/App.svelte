@@ -9340,12 +9340,14 @@
     const row=y<25?activeLayer:visibleLayers[Math.floor((y-25)/28)];
     return row&&!('folderRowId' in row&&row.folderRowId)&&!row.locked?row.id:undefined;
   }
-  function placeLibraryAudio(assetIds:string[],at=frame,owner=layerId){
+  function placeLibraryAudio(assetIds:string[],at=frame,owner=layerId,startMode?:AudioClip['startMode']){
     return !!edit('Place library audio on timeline',()=>{
       if(scopedSymbol)throw Error('Return to the scene timeline before placing audio.');
       const layer=project.layers.find(layer=>layer.id===owner);
       if(!layer||layer.locked)throw Error('Choose an unlocked timeline layer for the audio.');
-      setAudioClips(project,[...(project.audioClips??[]),...assetIds.map(assetId=>({id:id(),assetId,layerId:owner,startFrame:at,offsetSamples:0,gain:1}))]);
+      setAudioClips(project,[...(project.audioClips??[]),...assetIds.map(assetId=>({
+        id:id(),assetId,layerId:owner,startFrame:at,offsetSamples:0,gain:1,...(startMode === undefined ? {} : { startMode }),
+      }))]);
     },true);
   }
   function timelineAudioDragOver(e: DragEvent) {
@@ -10806,7 +10808,7 @@
     const assets = new Map(keyframeSoundAssets.map(asset => [asset.id, asset.name]));
     return (project.audioClips ?? []).flatMap((clip, index) =>
       clip.layerId === layerId && clip.startFrame === frame && assets.has(clip.assetId)
-        ? [{ id: clip.id, number: index + 1, name: assets.get(clip.assetId)! }] : []);
+        ? [{ id: clip.id, number: index + 1, name: assets.get(clip.assetId)!, startMode: clip.startMode }] : []);
   });
   const keyframeSoundBlocked = $derived(libraryActionBlocked() || !!modal || !!preview || !!stageText ||
     playing || !!timelineAudio || !!timelineDrag || timelineScrub.active || activeLayer.locked);
@@ -10814,9 +10816,9 @@
     const key = selectedKeyframe?.key;
     return !keyframeSoundBlocked && !scopedSymbol && layerId === owner && key?.frame === at && !key.endOfLayer;
   }
-  function addKeyframeSound(at: number, owner: string, asset: string) {
+  function addKeyframeSound(at: number, owner: string, asset: string, startMode: AudioClip['startMode']) {
     return canEditKeyframeSound(at, owner) && (project.audioClips?.length ?? 0) < 10000 &&
-      keyframeSoundAssets.some(item => item.id === asset) && placeLibraryAudio([asset], at, owner);
+      keyframeSoundAssets.some(item => item.id === asset) && placeLibraryAudio([asset], at, owner, startMode);
   }
   function editKeyframeSound(at: number, owner: string, clip?: string) {
     if (canEditKeyframeSound(at, owner) && (clip === undefined || keyframeSoundClips.some(item => item.id === clip)))
@@ -17881,7 +17883,7 @@
               {#key keyframeAnnotationContext}
                 <KeyframeAudio sounds={keyframeSoundAssets} clips={keyframeSoundClips} disabled={keyframeSoundBlocked}
                   addDisabled={(project.audioClips?.length ?? 0) >= 10000}
-                  add={asset => addKeyframeSound(at, owner, asset)} edit={clip => editKeyframeSound(at, owner, clip)}
+                  add={(asset, startMode) => addKeyframeSound(at, owner, asset, startMode)} edit={clip => editKeyframeSound(at, owner, clip)}
                   remove={clip => removeKeyframeSound(at, owner, clip)} />
               {/key}
             {/if}
