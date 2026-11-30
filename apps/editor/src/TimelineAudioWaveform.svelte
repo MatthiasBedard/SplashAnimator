@@ -47,6 +47,10 @@
     seekPointer=undefined;const target=event.currentTarget as HTMLElement;
     if(target.hasPointerCapture(event.pointerId))target.releasePointerCapture(event.pointerId);
   }
+  function cancelSeek(event:PointerEvent){
+    if(seekPointer!==event.pointerId)return;
+    endSeek(event);stopAudition();
+  }
   function seekKey(event:KeyboardEvent){
     const next=event.key==='Home'?0:event.key==='End'?project.duration-1:
       event.key==='ArrowLeft'?frame-1:event.key==='ArrowRight'?frame+1:undefined;
@@ -117,7 +121,7 @@
   <span id={descriptionId} class="audio-description">{currentDescription}</span>
   <div class="waveform" role="slider" tabindex="0" aria-label="Audio waveform timeline position" aria-valuemin="1" aria-valuemax={project.duration} aria-valuenow={frame+1} aria-valuetext={`Frame ${frame+1} of ${project.duration}`} title={audibleSeek?'Click or drag to seek, pause and audition one prepared frame. Frames outside the prepared view stay silent.':'Click or drag to seek and pause the timeline. Enable the musical-note button for audible seeking.'} onkeydown={seekKey}
     onpointerdown={beginSeek} onpointermove={event=>{if(seekPointer===event.pointerId)seekAtPointer(event);}}
-    onpointerup={endSeek} onpointercancel={event=>{endSeek(event);stopAudition();}} onlostpointercapture={endSeek}>
+    onpointerup={endSeek} onpointercancel={cancelSeek} onlostpointercapture={cancelSeek}>
     <svg aria-label="Scene audio waveform" role="img" {width} height="46" viewBox={`0 0 ${Math.max(1,width)} 46`}>
       <title>{message}</title>
       <path d={boundaries} class="bounds"/>

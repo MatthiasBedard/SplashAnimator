@@ -65,5 +65,23 @@ async function verifyRootAudioSeeking(page:Page){
  await lane.getByRole('button',{name:'Edit timeline audio clips',exact:true}).click();
  const started=await page.evaluate(()=>Reflect.get(window,'scrubStarts'));await page.evaluate(()=>{Reflect.set(window,'holdScrubResume',false);Reflect.get(window,'releaseScrubResume')();});
  await expect.poll(()=>page.evaluate(()=>(Reflect.get(window,'scrubContexts') as AudioContext[]).every(context=>context.state==='closed'))).toBe(true);
- expect(await page.evaluate(()=>Reflect.get(window,'scrubStarts'))).toBe(started);await page.keyboard.press('Escape');await toggle.click();
+ expect(await page.evaluate(()=>Reflect.get(window,'scrubStarts'))).toBe(started);await page.keyboard.press('Escape');
+ // A platform/competing gesture can release capture before pointerup. Pending audio must not outlive that drag.
+ await slider.evaluate(element=>element.addEventListener('pointerdown',event=>Reflect.set(window,'scrubPointerId',(event as PointerEvent).pointerId),{once:true}));
+ await page.evaluate(()=>{Reflect.set(window,'holdScrubResume',true);Reflect.deleteProperty(window,'releaseScrubResume');});
+ await page.mouse.move(box.x+5*18+9,box.y+20);await page.mouse.down();
+ await expect.poll(()=>page.evaluate(()=>typeof Reflect.get(window,'releaseScrubResume'))).toBe('function');
+ const beforeLoss=await page.evaluate(()=>Reflect.get(window,'scrubStarts'));
+ await slider.evaluate(element=>element.releasePointerCapture(Reflect.get(window,'scrubPointerId')));
+ await page.mouse.move(box.x+6*18+9,box.y+20);
+ await expect.poll(()=>page.evaluate(()=>(Reflect.get(window,'scrubContexts') as AudioContext[]).every(context=>context.state==='closed'))).toBe(true);
+ await page.evaluate(()=>{Reflect.set(window,'holdScrubResume',false);Reflect.get(window,'releaseScrubResume')();});
+ await page.mouse.up();expect(await page.evaluate(()=>Reflect.get(window,'scrubStarts'))).toBe(beforeLoss);
+ // Ordinary pointerup releases capture too, but must retain the accepted frame audition.
+ await page.evaluate(()=>{Reflect.set(window,'holdScrubResume',true);Reflect.deleteProperty(window,'releaseScrubResume');});
+ await page.mouse.move(box.x+7*18+9,box.y+20);await page.mouse.down();await page.mouse.up();
+ await expect.poll(()=>page.evaluate(()=>typeof Reflect.get(window,'releaseScrubResume'))).toBe('function');
+ await page.evaluate(()=>{Reflect.set(window,'holdScrubResume',false);Reflect.get(window,'releaseScrubResume')();});
+ await expect.poll(()=>page.evaluate(()=>Reflect.get(window,'scrubStarts'))).toBe(beforeLoss+1);
+ await toggle.click();
 }
