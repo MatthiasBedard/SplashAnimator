@@ -619,3 +619,22 @@ it('validates sound offsets, gain and permissions before updating detached state
   expect(()=>at(18).seekSamples(0)).toThrow(/Select a linked sound/);
   expect(()=>at(18).setVolume(.5)).toThrow(/Select a linked sound/);
 });
+
+it('starts a linked sound once across all voices without retriggering paused or looping selections',()=>{
+ const asset:SoundItem={id:'tone',kind:'audio',link:'fx.Tone',name:'Tone',format:'pcm16-wav',sampleRate:8000,channels:1,frames:800};
+ const other={...asset,id:'other',link:'fx.Other'},assets=new Map([['tone',asset],['other',other]]),state:ScriptState={};
+ const at=(tick:number)=>createScriptSoundChannels(state,scriptSoundKey,assets,tick,20,readScriptSound,scriptSoundPosition,readScriptSounds,createScriptSound);
+ at(0).setMasterVolume(.5);at(0).channel('music').playLooped('fx.Tone',.25);const initial=structuredClone(state);
+ expect(at(1).startLink('fx.Tone',100,1)).toBe(false);expect(state).toEqual(initial);
+ at(1).channel('music').pause();const paused=structuredClone(state);expect(at(50).startLink('fx.Tone')).toBe(false);expect(state).toEqual(paused);
+ for(const [link,offset,gain] of [['missing',0,1],['fx.Tone',800,1],['fx.Tone',0,NaN]] as const)expect(()=>at(50).startLink(link,offset,gain)).toThrow();expect(state).toEqual(paused);
+ expect(at(50).startLink('fx.Other',100,.5)).toBe(true);expect(at(50).masterVolume()).toBe(.5);expect(readScriptSounds(state[scriptSoundKey],assets).size).toBe(2);
+ const full=structuredClone(state);expect(at(51).startLink('fx.Other')).toBe(false);expect(state).toEqual(full);
+ expect(at(53).startLink('fx.Other')).toBe(true);expect(readScriptSounds(state[scriptSoundKey],assets).size).toBe(2);
+ at(54).stopLink('fx.Tone');expect(at(54).startLink('fx.Tone')).toBe(true);
+ at(54).channel('event2').seekSamples(800);expect(at(54).startLink('fx.Tone')).toBe(true);
+ for(let i=0;i<6;i++)at(54).channel('full'+i).playLooped('fx.Other');const bounded=structuredClone(state);
+ expect(at(54).startLink('fx.Other')).toBe(false);expect(state).toEqual(bounded);
+ at(54).stopLink('fx.Tone');at(54).channel('last').playLooped('fx.Other');const occupied=structuredClone(state);
+ expect(()=>at(54).startLink('fx.Tone')).toThrow(/8 channels/);expect(state).toEqual(occupied);
+});

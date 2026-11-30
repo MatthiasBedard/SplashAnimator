@@ -69,10 +69,7 @@ export function createScriptSoundChannels(state:ScriptState,key:string,assets:Re
     if(changed)publish(voices,gain);
     return changed;
   }
-  return Object.freeze({...channel(''),channel(name:string){
-    if(typeof name!=='string'||!/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(name))throw Error('Use a sound channel name with 1–32 letters, digits or underscores, starting with a letter.');
-    return channel(name);
-  },playEvent(link:string,offsetSamples=0,gain=1):string {
+  function playEvent(link:string,offsetSamples=0,gain=1):string {
     const asset=[...assets.values()].find(item=>item.link===link);
     if(typeof link!=='string'||!asset)throw Error('This sound link is unavailable in the script preview.');
     if(offsetSamples===asset.frames)throw Error('Script sound requires a valid sample offset and gain from 0 to 1.');
@@ -81,6 +78,19 @@ export function createScriptSoundChannels(state:ScriptState,key:string,assets:Re
     if(voices.size>=8)throw Error('Script sound supports at most 8 channels.');
     let name='';for(let i=1;i<=8;i++)if(!voices.has('event'+i)){name='event'+i;break;}
     voices.set(name,next);publish(voices,masterVolume());return name;
+
+  }
+  return Object.freeze({...channel(''),channel(name:string){
+    if(typeof name!=='string'||!/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(name))throw Error('Use a sound channel name with 1–32 letters, digits or underscores, starting with a letter.');
+    return channel(name);
+  },playEvent,startLink(link:string,offsetSamples=0,gain=1):boolean {
+    const asset=[...assets.values()].find(item=>item.link===link);
+    if(typeof link!=='string'||!asset)throw Error('This sound link is unavailable in the script preview.');
+    if(offsetSamples===asset.frames)throw Error('Script sound requires a valid sample offset and gain from 0 to 1.');
+    read([asset.id,tick+1,offsetSamples,gain],assets);
+    const voices=readMany(state[key],assets,read);
+    for(const sound of voices.values())if(sound[0]===asset.id&&(sound[6]||position(sound,tick,fps,asset)<asset.frames*(sound[5]??1)))return false;
+    playEvent(link,offsetSamples,gain);return true;
   },stopLink(link:string):number {
     const asset=[...assets.values()].find(item=>item.link===link);
     if(typeof link!=='string'||!asset)throw Error('This sound link is unavailable in the script preview.');

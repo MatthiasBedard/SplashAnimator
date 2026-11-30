@@ -3,7 +3,7 @@ import { extractWebDownload, readWebDownload } from './web-export-files';
 import { sourceEditor, fillSource, expectSource } from './monaco-source';
 import { expect, test, type Page } from '@playwright/test';
 import { newProject, type Vector } from '../../packages/document/src';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { encodePcm16Wav } from '../../packages/audio/src/wav-encode';
 import { decodePcm16Wav } from '../../packages/audio/src/wav';
 import { NodeDirectoryStore } from '../../packages/document/src/node-store';
@@ -1196,6 +1196,7 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
       if(input.multi==="groupResume")state.groupCount=sound.resumeAll();
       if(input.multi==="all")sound.stopAll();
       if(input.multi==="stopLink")state.stoppedCount=sound.stopLink("fx.Tone");
+      if(input.multi==="startLink")state.linkStarted=sound.startLink("fx.Tone",800,.5);
       state.musicStatus=a.status();state.effectStatus=b.status();
       state.masterVolume=sound.masterVolume();
     }
@@ -1391,6 +1392,15 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
   const stopDownload=page.waitForEvent('download');await control('Download script replay HTML').click();
   const stopHtml=await readFile((await (await stopDownload).path())!,'utf8'),stopWave=decodePcm16Wav(Buffer.from(stopHtml.match(/data:audio\/wav;base64,([A-Za-z0-9+/=]+)/)![1],'base64'));
   expect(stopWave.frames).toBe(2400);expect(stopWave.channels[0].every((value,index)=>Math.abs(value-(index>=800&&index<1600?(samples[index]*.5+samples[index-800]*.25)*.5:0))<.00005)).toBe(true);
+  await control('Reset script preview').click();
+  for(const [multi,started] of [['startLink',true],['startLink',false],['groupPause',false],['startLink',false],['stopLink',false],['startLink',true]] as const){
+    await dialog.getByLabel('Script input JSON').fill(JSON.stringify({multi}));await control('Send input and step').click();await expect(status).toHaveText('Completed 1 script tick.');
+    await expect(dialog.getByLabel('Script preview state')).toContainText('"linkStarted": '+started);
+  }
+  const linkedDownload=page.waitForEvent('download');await control('Download script replay HTML').click();
+  const linkedHtml=await readFile((await (await linkedDownload).path())!,'utf8'),linkedWave=decodePcm16Wav(Buffer.from(linkedHtml.match(/data:audio\/wav;base64,([A-Za-z0-9+/=]+)/)![1],'base64'));
+  await writeFile(testInfo.outputPath('start-link.wav'),Buffer.from(linkedHtml.match(/data:audio\/wav;base64,([A-Za-z0-9+/=]+)/)![1],'base64'));
+  expect(linkedWave.frames).toBe(5600);expect(linkedWave.channels[0].every((value,index)=>Math.abs(value-(index>=800&&index<2400?samples[index]*.5:index>=4800?samples[index-4000]*.5:0))<.00005)).toBe(true);
   await dialog.getByLabel('WAV for fx.Tone').setInputFiles({name:'tone.wav',mimeType:'audio/wav',buffer:Buffer.from(encodePcm16Wav([samples],8000))});
   await page.evaluate(()=>{
     const read=Blob.prototype.arrayBuffer;
@@ -1488,6 +1498,12 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
     expect(await player.evaluate(()=>Reflect.get(window,'audioProbe').starts.length)).toBe(beforeGroupPause+2);
     expect(await player.evaluate(()=>Reflect.get(window,'audioProbe').starts.slice(-2))).toEqual([{offset:.1,gain:.25,frames:4000},{offset:.1,gain:.125,frames:4000}]);
     expect(await player.evaluate(()=>Reflect.get(window,'audioProbe').loops.slice(-2))).toEqual([true,true]);
+    await player.reload();await expect(player.getByRole('status')).toContainText('Ready. Press Play scripts');
+    await deliver({multi:'startLink'},1);expect(await player.evaluate(()=>Reflect.get(window,'audioProbe').starts)).toEqual([{offset:.1,gain:.5,frames:4000}]);
+    await deliver({multi:'startLink'},2);expect(await player.evaluate(()=>Reflect.get(window,'audioProbe').starts)).toEqual([{offset:.1,gain:.5,frames:4000}]);
+    await deliver({multi:'groupPause'},3);const linkedStarts=await player.evaluate(()=>Reflect.get(window,'audioProbe').starts.length);
+    await deliver({multi:'startLink'},4);expect(await player.evaluate(()=>Reflect.get(window,'audioProbe').starts.length)).toBe(linkedStarts);
+    await deliver({multi:'stopLink'},5);await deliver({multi:'startLink'},6);expect(await player.evaluate(()=>Reflect.get(window,'audioProbe').starts)).toEqual([{offset:.1,gain:.5,frames:4000},{offset:.1,gain:.5,frames:4000}]);
     await player.evaluate(()=>dispatchEvent(new PageTransitionEvent('pagehide')));
     await expect.poll(()=>player.evaluate(()=>Reflect.get(window,'audioProbe').contexts[0].state)).toBe('closed');
     await expect(player.getByRole('button',{name:'Send JSON'})).toBeDisabled();

@@ -7,7 +7,7 @@ import {scriptFrameFactoryEnd,scriptFrameFactoryStart,scriptWorkStepName} from '
 const es5Library=readFileSync(createRequire(import.meta.url).resolve('typescript/lib/lib.es5.d.ts'),'utf8');
 
 it('admits only sound stage capabilities in sound-enabled standalone frames',()=>{
-  expect(compileFrameSource('stage.sound!.channel("music").playRepeated("fx.Tone",2); stage.sound!.setMasterVolume(.5); const started: boolean = stage.sound!.channel("effect").start("fx.Tone",0,.5); const stopped: number = stage.sound!.stopLink("fx.Tone"); const voice: string = stage.sound!.playEvent("fx.Tone"); stage.sound!.channel("music").playLooped("fx.Tone",.5); const paused: number = stage.sound!.pauseAll(); const resumed: number = stage.sound!.resumeAll();',es5Library,undefined,'sound').diagnostics).toEqual([]);
+  expect(compileFrameSource('stage.sound!.channel("music").playRepeated("fx.Tone",2); stage.sound!.setMasterVolume(.5); const started: boolean = stage.sound!.channel("effect").start("fx.Tone",0,.5); const linked: boolean = stage.sound!.startLink("fx.Tone",0,.5); const stopped: number = stage.sound!.stopLink("fx.Tone"); const voice: string = stage.sound!.playEvent("fx.Tone"); stage.sound!.channel("music").playLooped("fx.Tone",.5); const paused: number = stage.sound!.pauseAll(); const resumed: number = stage.sound!.resumeAll();',es5Library,undefined,'sound').diagnostics).toEqual([]);
   for(const source of ['stage.setVisible("x",false);','stage.library.get("x");','splashText.set("x","y");'])
     expect(compileFrameSource(source,es5Library,undefined,'sound').diagnostics.length).toBeGreaterThan(0);
 });
