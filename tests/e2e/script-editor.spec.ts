@@ -1383,11 +1383,11 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
     const player=await offline.newPage(),requests:string[]=[];
     player.on('request',request=>{if(/^https?:/.test(request.url()))requests.push(request.url());});
     await player.addInitScript(()=>{
-      const contexts:AudioContext[]=[],gains:GainNode[]=[],starts:{offset:number;gain:number;frames:number}[]=[];
+      const contexts:AudioContext[]=[],gains:GainNode[]=[],starts:{offset:number;gain:number;frames:number}[]=[],loops:boolean[]=[];
       const Original=AudioContext;window.AudioContext=class extends Original{constructor(options?:AudioContextOptions){super(options);contexts.push(this);}};
       const createGain=Original.prototype.createGain;Original.prototype.createGain=function(){const gain=createGain.call(this);gains.push(gain);return gain;};
-      const start=AudioBufferSourceNode.prototype.start;AudioBufferSourceNode.prototype.start=function(when=0,offset=0,duration?:number){starts.push({offset,gain:gains.at(-1)!.gain.value,frames:this.buffer!.length});return duration===undefined?start.call(this,when,offset):start.call(this,when,offset,duration);};
-      Reflect.set(window,'audioProbe',{contexts,starts});
+      const start=AudioBufferSourceNode.prototype.start;AudioBufferSourceNode.prototype.start=function(when=0,offset=0,duration?:number){starts.push({offset,gain:gains.at(-1)!.gain.value,frames:this.buffer!.length});loops.push(this.loop);return duration===undefined?start.call(this,when,offset):start.call(this,when,offset,duration);};
+      Reflect.set(window,'audioProbe',{contexts,starts,loops});
     });
     await player.goto(pathToFileURL(interactivePath).href);
     await expect(player.getByRole('status')).toContainText('Ready. Press Play scripts');
@@ -1403,6 +1403,34 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
     expect(await player.evaluate(()=>Reflect.get(window,'audioProbe').starts.length)).toBe(4);
     await player.evaluate(()=>{Object.defineProperty(document,'hidden',{get:()=>true,configurable:true});document.dispatchEvent(new Event('visibilitychange'));});
     await expect.poll(()=>player.evaluate(()=>Reflect.get(window,'audioProbe').contexts[0].state)).toBe('suspended');
+    await player.evaluate(()=>{Object.defineProperty(document,'hidden',{get:()=>false,configurable:true});document.dispatchEvent(new Event('visibilitychange'));});
+    expect(await player.evaluate(()=>Reflect.get(window,'audioProbe').contexts[0].state)).toBe('suspended');
+    const deliver=async(input:Record<string,unknown>,tick:number,frame=1)=>{
+      await player.getByLabel('Script input JSON').fill(JSON.stringify(input));await player.getByRole('button',{name:'Send JSON'}).click();
+      await expect(player.getByRole('status')).toHaveText(`Frame ${frame} · Tick ${tick}`);
+    };
+    await deliver({multi:'all'},4);
+    await deliver({repeat:true},5);
+    expect(await player.evaluate(()=>Reflect.get(window,'audioProbe').starts.at(-1))).toEqual({offset:0,gain:.125,frames:4000});
+    expect(await player.evaluate(()=>Reflect.get(window,'audioProbe').loops.at(-1))).toBe(true);
+    expect(await player.evaluate(()=>Reflect.get(window,'audioProbe').contexts[0].state)).toBe('running');
+    const beforePause=await player.evaluate(()=>Reflect.get(window,'audioProbe').starts.length);
+    await deliver({pause:true},6);await deliver({seekSeconds:.75},7);
+    expect(await player.evaluate(()=>Reflect.get(window,'audioProbe').starts.length)).toBe(beforePause);
+    await deliver({resume:true},8);
+    expect(await player.evaluate(()=>Reflect.get(window,'audioProbe').starts.at(-1))).toEqual({offset:.25,gain:.125,frames:4000});
+    await player.getByLabel('Script input JSON').fill('{"seekSeconds":1.1}');await player.getByRole('button',{name:'Send JSON'}).click();
+    await expect(player.getByRole('status')).toContainText('inside the playback duration');
+    await expect(player.locator('canvas')).toHaveAttribute('data-tick','8');
+    await expect.poll(()=>player.evaluate(()=>Reflect.get(window,'audioProbe').contexts[0].state)).toBe('suspended');
+    await deliver({volume:.25},9);
+    expect(await player.evaluate(()=>Reflect.get(window,'audioProbe').starts.at(-1))).toEqual({offset:.35,gain:.0625,frames:4000});
+    const beforeEnd=await player.evaluate(()=>Reflect.get(window,'audioProbe').starts.length);
+    await deliver({seekSeconds:1},10,2);
+    expect(await player.evaluate(()=>Reflect.get(window,'audioProbe').starts.length)).toBe(beforeEnd);
+    await player.evaluate(()=>dispatchEvent(new PageTransitionEvent('pagehide')));
+    await expect.poll(()=>player.evaluate(()=>Reflect.get(window,'audioProbe').contexts[0].state)).toBe('closed');
+    await expect(player.getByRole('button',{name:'Send JSON'})).toBeDisabled();
     expect(requests).toEqual([]);
   }finally{await offline.close();}
   expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(recovery);
