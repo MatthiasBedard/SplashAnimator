@@ -1,3 +1,6 @@
+export function pcm8WavFixture(samples:number[][],rate=8000,oddChunk=false,dataFirst=false){
+  return pcmWavFixture(samples,rate,oddChunk,dataFirst,8);
+}
 /** Author-owned PCM16 RIFF fixture; supports unknown odd chunks and data-first ordering. */
 export function pcm16WavFixture(samples:number[][],rate=8000,oddChunk=false,dataFirst=false){
   return pcmWavFixture(samples,rate,oddChunk,dataFirst,16);
@@ -13,7 +16,7 @@ export function extensibleWavFixture(samples:number[][],rate=8000,bits:16|24=24)
   bytes.set([1,0,0,0,0,0,16,0,128,0,0,170,0,56,155,113],44);
   return bytes;
 }
-function pcmWavFixture(samples:number[][],rate:number,oddChunk:boolean,dataFirst:boolean,bits:16|24){
+function pcmWavFixture(samples:number[][],rate:number,oddChunk:boolean,dataFirst:boolean,bits:8|16|24){
   const width=bits/8;
   const channelCount=samples.length,frames=samples[0].length,dataBytes=frames*channelCount*width;
   const bytes=new Uint8Array(44+dataBytes+dataBytes%2+(oddChunk?10:0)),view=new DataView(bytes.buffer);

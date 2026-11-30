@@ -19,7 +19,7 @@ import { loadProject, saveProject } from '../../packages/document/src/storage';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { addDenseTimeline, denseDrawingProject } from '../e2e/dense-drawing-project';
 import { expectSource, fillSource, sourceEditor } from '../e2e/monaco-source';
-import { pcm16WavFixture, pcm24WavFixture, extensibleWavFixture } from '../wav-fixture';
+import { pcm8WavFixture, pcm16WavFixture, pcm24WavFixture, extensibleWavFixture } from '../wav-fixture';
 import { pcm24AiffFixture } from '../aiff-fixture';
 import { timelinePanFixture, verifyTimelinePanPlayback } from '../timeline-pan-playback';
 
@@ -1015,7 +1015,7 @@ test('Windows Web folder export restores keyboard focus and retries through the 
   }
 });
 
-for(const stereoFormat of ['opus','aiff','ogg','wav','extensible.wav'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
+for(const stereoFormat of ['opus','aiff','ogg','wav','extensible.wav','pcm8.wav'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-wav-keys-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -1081,12 +1081,13 @@ for(const stereoFormat of ['opus','aiff','ogg','wav','extensible.wav'] as const)
     await dialog.getByLabel('Place on timeline at frame 7',{exact:true}).check();
     for (const [extension, channels] of [['mp3', 1], [stereoFormat, 2]] as const) {
       const pcm24=[Array.from({length:11520},(_,i)=>[-8388608,8388607,128,-129][i%4]),Array.from({length:11520},(_,i)=>i%2?456789:-345678)];
-      const source = extension==='extensible.wav'?Buffer.from(extensibleWavFixture(pcm24,48000)):extension==='wav'?Buffer.from(pcm24WavFixture(pcm24,48000,true,true)):extension==='aiff'?Buffer.from(pcm24AiffFixture(pcm24,3)):await readFile(new URL(`../fixtures/import-tone.${extension}`, import.meta.url));
+      const pcm8=[Array.from({length:11520},(_,i)=>[0,127,128,129,255][i%5]),Array.from({length:11520},(_,i)=>i%2?200:56)];
+      const source = extension==='pcm8.wav'?Buffer.from(pcm8WavFixture(pcm8,48000,true,true)):extension==='extensible.wav'?Buffer.from(extensibleWavFixture(pcm24,48000)):extension==='wav'?Buffer.from(pcm24WavFixture(pcm24,48000,true,true)):extension==='aiff'?Buffer.from(pcm24AiffFixture(pcm24,3)):await readFile(new URL(`../fixtures/import-tone.${extension}`, import.meta.url));
       if(extension==='aiff')source.set([0x40,0x0e,0xbb,0x80,0,0,0,0,0,0],28); // Exact 48000 Hz extended rate.
       const original=Buffer.from(source);
       await input.setInputFiles({
         name: `keyboard.${extension}`,
-        mimeType: extension === 'mp3' ? 'audio/mpeg' : extension==='aiff'?'audio/aiff':extension==='wav'||extension==='extensible.wav'?'audio/wav':'audio/ogg',
+        mimeType: extension === 'mp3' ? 'audio/mpeg' : extension==='aiff'?'audio/aiff':extension==='wav'||extension==='extensible.wav'||extension==='pcm8.wav'?'audio/wav':'audio/ogg',
         buffer: source,
       });
       await action.press('Enter');
@@ -1103,6 +1104,10 @@ for(const stereoFormat of ['opus','aiff','ogg','wav','extensible.wav'] as const)
         await writeFile(test.info().outputPath('imported-vorbis.wav'),wave);
         expect(wave.length-44).toBe(reference.length);
         for(let at=0;at<reference.length;at+=2)expect(Math.abs(wave.readInt16LE(44+at)-reference.readInt16LE(at))).toBeLessThanOrEqual(3);
+      }
+      if(extension==='pcm8.wav'){
+        await writeFile(test.info().outputPath('imported-pcm8.wav'),wave);
+        for(let frame=0;frame<11520;frame++)for(let channel=0;channel<2;channel++)expect(wave.readInt16LE(44+(frame*2+channel)*2)).toBe((pcm8[channel][frame]-128)*256);
       }
       if(extension==='aiff'||extension==='wav'||extension==='extensible.wav'){
         await writeFile(test.info().outputPath('imported-pcm24.wav'),wave);

@@ -1,6 +1,6 @@
 import type {decodePcm16Wav,WavDecodeOptions} from './wav';
 export interface WavWorkerOptions extends WavDecodeOptions {signal?:AbortSignal;timeoutMs?:number}
-type WavResult=ReturnType<typeof decodePcm16Wav>&{bitsPerSample?:16|24;extensible?:boolean};
+type WavResult=ReturnType<typeof decodePcm16Wav>&{bitsPerSample?:8|16|24;extensible?:boolean};
 /** Copies only the admitted view into an owned buffer, then transfers that snapshot to a
  * disposable trusted worker. Caller buffers never detach. Copy and output scans are synchronous.
  */
@@ -45,11 +45,11 @@ async function decodePcm16Async(bytes:Uint8Array,job:WavWorkerOptions,format:'wa
           if(!result||!Number.isInteger(result.sampleRate)||result.sampleRate<8000||result.sampleRate>192000||!Number.isSafeInteger(result.frames)||result.frames<1||
             !Array.isArray(result.channels)||(result.channels.length!==1&&result.channels.length!==2)||result.frames*result.channels.length*4>maxPcmBytes)
             throw new Error('Invalid WAV worker output.');
-          if(format==='wav-import'&&result.bitsPerSample!==16&&result.bitsPerSample!==24)throw new Error('Invalid WAV worker bit depth.');
+          if(format==='wav-import'&&result.bitsPerSample!==8&&result.bitsPerSample!==16&&result.bitsPerSample!==24)throw new Error('Invalid WAV worker bit depth.');
           if(format==='wav-import'&&typeof result.extensible!=='boolean')throw new Error('Invalid WAV worker format.');
           for(const channel of result.channels){
             if(!(channel instanceof Float32Array)||channel.length!==result.frames||channel.byteOffset!==0||bufferLength.call(channel.buffer)!==channel.byteLength)throw new Error('Invalid WAV worker channel.');
-            const maximum=format==='aiff'||(format==='wav-import'&&result.bitsPerSample===24)?8388607/8388608:32767/32768;
+            const maximum=format==='wav-import'&&result.bitsPerSample===8?127/128:format==='aiff'||(format==='wav-import'&&result.bitsPerSample===24)?8388607/8388608:32767/32768;
             for(const sample of channel)if(!Number.isFinite(sample)||sample< -1||sample>maximum)throw new Error('Invalid WAV worker samples.');
           }
           finish(undefined,result);

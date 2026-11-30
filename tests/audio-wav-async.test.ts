@@ -20,10 +20,10 @@ it('requires an explicit extensible format marker from import workers',async()=>
 });
 it('validates imported WAV bit depth and PCM24 bounds and cancels without detaching input',async()=>{
  vi.stubGlobal('Worker',FakeWorker);const bytes=pcm24WavFixture([[8388607]]),before=bytes.slice();
- for(const [bits,sample,valid] of [[24,8388607/8388608,true],[16,8388607/8388608,false],[24,1,false],[32,0,false],[undefined,0,false]] as const){
+ for(const [bits,sample,valid] of [[8,127/128,true],[8,32767/32768,false],[24,8388607/8388608,true],[16,8388607/8388608,false],[24,1,false],[32,0,false],[undefined,0,false]] as const){
   const pending=decodePcmWavImportAsync(bytes),worker=FakeWorker.instances.at(-1)!;
   expect(worker.postMessage.mock.calls[0][0].format).toBe('wav-import');
-  const assertion=valid?expect(pending).resolves.toMatchObject({bitsPerSample:24}):expect(pending).rejects.toThrow();
+  const assertion=valid?expect(pending).resolves.toMatchObject({bitsPerSample:bits}):expect(pending).rejects.toThrow();
   worker.onmessage!({data:{ok:true,result:{bitsPerSample:bits,extensible:false,sampleRate:8000,frames:1,channels:[new Float32Array([sample])]}}});
   await assertion;expect(worker.terminate).toHaveBeenCalledOnce();
  }
