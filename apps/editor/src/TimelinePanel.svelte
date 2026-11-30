@@ -125,6 +125,30 @@
   } = $props();
   const frameMax = $derived(timelineFrameMax(duration, width, cellWidth, frameLimit));
   let canvasFocused = $state(false);
+  let pan = $state<{ pointer: number; x: number; start: number; surface: HTMLCanvasElement } | null>(null);
+  function endPan(event?: PointerEvent) {
+    if (!pan || event && event.pointerId !== pan.pointer) return false;
+    const current = pan;
+    pan = null;
+    if (current.surface.hasPointerCapture(current.pointer)) current.surface.releasePointerCapture(current.pointer);
+    return true;
+  }
+  function pointerDown(event: PointerEvent) {
+    if (pan) return;
+    if (event.button !== 1) { down(event); return; }
+    event.preventDefault();
+    if (!event.isPrimary || inert || !canZoom() || !canvas) return;
+    canvas.focus();
+    canvas.setPointerCapture(event.pointerId);
+    pan = { pointer: event.pointerId, x: event.clientX, start: frameStart, surface: canvas };
+  }
+  function pointerMove(event: PointerEvent) {
+    if (!pan) { move(event); return; }
+    if (event.pointerId !== pan.pointer) return;
+    if (!(event.buttons & 4) || inert || !canZoom()) { endPan(event); return; }
+    event.preventDefault();
+    changeFrameStart(Math.max(0, Math.min(frameMax, pan.start + Math.round((pan.x - event.clientX) / cellWidth))));
+  }
   const selectionDescription = $derived.by(() => {
     if (!frameSelection) return '';
     const { start, end, layers } = frameSelection;
@@ -141,7 +165,7 @@
     function wheel(event: WheelEvent) {
       if (!event.deltaY || !element) return;
       event.preventDefault();
-      if (inert || !canZoom()) return;
+      if (inert || pan || !canZoom()) return;
       const box = element.getBoundingClientRect();
       const x = Math.max(0, Math.min(box.width - 1, event.clientX - box.left));
       const view = zoomTimeline(cellWidth, frameStart, x, event.deltaY, width, duration, frameLimit);
@@ -151,6 +175,9 @@
     return () => element.removeEventListener('wheel', wheel);
   });
 </script>
+
+<svelte:window onblur={() => endPan()} />
+<svelte:document onvisibilitychange={() => { if (document.hidden) endPan(); }} />
 
 <section {id} {inert} class="timeline" aria-label="Timeline" data-timeline-implementation="shared">
   {#if divider}{@render divider()}{/if}
@@ -182,7 +209,7 @@
   </div>
   <span class="timeline-accessible-text" id={`${id}-keyboard`}>
     Use Left and Right to move between frames, Home and End to go to the first or last frame,
-    and Up and Down to change layers.
+    and Up and Down to change layers. Drag with the middle mouse button to pan the timeline.
   </span>
   <span class="timeline-accessible-text" id={`${id}-position`} role="status"
     aria-live={canvasFocused && !playing && !inert ? 'polite' : 'off'} aria-atomic="true">{position}</span>
@@ -216,7 +243,7 @@
     <div class="frames" bind:clientWidth={width}>
       <canvas
         bind:this={canvas}
-        style={`width:100%;height:${height}px;touch-action:none`}
+        style={`width:100%;height:${height}px;touch-action:none${pan ? ';cursor:grabbing' : ''}`}
         aria-label="Timeline frames"
         aria-describedby={`${id}-position ${id}-keyboard`}
         data-context="timeline"
@@ -225,13 +252,14 @@
         ondragover={frameOver}
         ondrop={frameDrop}
         onkeydown={keys}
-        onpointerdown={down}
-        onpointermove={move}
-        onpointerup={up}
-        onpointercancel={cancel}
-        onlostpointercapture={cancel}
+        onpointerdown={pointerDown}
+        onpointermove={pointerMove}
+        onpointerup={event => { if (!endPan(event)) up(event); }}
+        onpointercancel={event => { if (!endPan(event)) cancel(event); }}
+        onlostpointercapture={event => { if (!endPan(event)) cancel(event); }}
+        onauxclick={event => { if (event.button === 1) event.preventDefault(); }}
         onfocus={() => { canvasFocused = true; }}
-        onblur={() => { canvasFocused = false; blur(); }}
+        onblur={() => { canvasFocused = false; endPan(); blur(); }}
       ></canvas>
       {#if frameOverlay}{@render frameOverlay(width)}{/if}
     </div>

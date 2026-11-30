@@ -2,6 +2,56 @@ import { test, expect } from '@playwright/test';
 import { newProject } from '../../packages/document/src';
 test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
+test('empty future frame clicks keep the scrolled timeline in place', async ({ page }) => {
+  const project = newProject();
+  project.duration = 100;
+  await page.addInitScript(project => localStorage.setItem('splash-recovery-v1',
+    JSON.stringify({ project, folder: null, manifest: null })), project);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const rail = page.getByLabel('Timeline scroll', { exact: true });
+  const frames = page.getByLabel('Timeline frames', { exact: true });
+  await rail.press('End');
+  await expect(rail).toHaveAttribute('aria-valuenow', '100');
+  const box = (await frames.boundingBox())!;
+  await page.mouse.move(box.x + 100, box.y + 39);
+  await page.mouse.down();
+  // Exercise the held-pointer autoscroll cadence, not only a fast click.
+  await page.waitForTimeout(250);
+  await expect(rail).toHaveAttribute('aria-valuenow', '100');
+  await page.mouse.up();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
+});
+
+test('middle drag pans the timeline both ways without editing or moving the playhead', async ({ page }) => {
+  const project = newProject();
+  project.duration = 200;
+  await page.addInitScript(project => localStorage.setItem('splash-recovery-v1',
+    JSON.stringify({ project, folder: null, manifest: null })), project);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const rail = page.getByLabel('Timeline scroll', { exact: true });
+  const frames = page.getByLabel('Timeline frames', { exact: true });
+  const box = (await frames.boundingBox())!;
+  await page.mouse.move(box.x + 400, box.y + 39);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(box.x + 220, box.y + 39, { steps: 5 });
+  await expect(rail).toHaveAttribute('aria-valuenow', '10');
+  await page.mouse.move(box.x + 310, box.y + 39, { steps: 5 });
+  await expect(rail).toHaveAttribute('aria-valuenow', '5');
+  await page.mouse.up({ button: 'middle' });
+  await page.mouse.move(box.x + 100, box.y + 39);
+  await expect(rail).toHaveAttribute('aria-valuenow', '5');
+  await expect(page.locator('.frame-readout')).toHaveText('Frame 1 / 200');
+  // Losing focus must end the gesture even if the mouse is still down.
+  await page.mouse.down({ button: 'middle' });
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await page.mouse.move(box.x + 50, box.y + 39);
+  await page.mouse.up({ button: 'middle' });
+  await expect(rail).toHaveAttribute('aria-valuenow', '5');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
+});
+
 test('wheel zoom keeps the pointed-at frame and moves keyframes at the new scale', async ({ page }) => {
   const project = newProject();
   project.duration = 200;
@@ -160,6 +210,14 @@ test('native timeline scrollbars independently scroll columns and synchronized l
   await page.mouse.up();
   await expect.poll(() => horizontal.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
   await expect(firstRow).toContainText('Track 19');
+  // Native thumb movement can still be settling after mouseup.
+  let lastOffset = -1, stableReads = 0;
+  await expect.poll(async () => {
+    const current = await horizontal.evaluate(el => el.scrollLeft);
+    stableReads = current === lastOffset ? stableReads + 1 : 0;
+    lastOffset = current;
+    return stableReads;
+  }, { intervals: [50] }).toBeGreaterThanOrEqual(3);
   const offset = await horizontal.evaluate((el) => Math.round(el.scrollLeft / 18));
   await page.mouse.click(b.x + 9, b.y + 10);
   await expect(page.getByLabel('Go to frame', { exact: true })).toHaveValue(String(offset + 1));

@@ -79,6 +79,9 @@ it('edge scrolling has a stationary middle and bounded endpoints', () => {
   expect(timelineScrollStep(0, -100, 600, 300)).toBe(0);
   expect(timelineScrollStep(267, 700, 600, 300)).toBe(267);
   expect(timelineScrollStep(0, 600, 600, 5)).toBe(0);
+  expect(timelineScrollStep(300, 200, 600, 300)).toBe(300);
+  expect(timelineScrollStep(300, 600, 600, 300)).toBe(300);
+  expect(timelineScrollStep(300, 0, 600, 300)).toBe(297);
 });
 
 const paint = (name: string): Vector => ({

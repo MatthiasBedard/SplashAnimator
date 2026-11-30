@@ -703,7 +703,9 @@ export function timelineScrollStep(
 ): number {
   if (![start, pointerX, width, duration, cellWidth].every(Number.isFinite) || width <= 0 || cellWidth <= 0) return start;
   const visible = Math.max(1, Math.floor(width / cellWidth)),
-    max = Math.max(0, duration - visible);
+    // The scrollbar permits viewing empty frames past the artwork. A held
+    // pointer must not clamp that existing view back to the last artwork page.
+    max = Math.max(start, 0, duration - visible);
   const direction = pointerX < 24 ? -1 : pointerX > width - 24 ? 1 : 0;
   const distance = direction < 0 ? 24 - pointerX : pointerX - (width - 24);
   const speed = direction ? Math.min(6, Math.max(1, Math.ceil(distance / 8))) : 0;
