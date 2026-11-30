@@ -1484,6 +1484,25 @@ test('Windows Web folder export restores keyboard focus and retries through the 
     expect(samples).toEqual([[0, 0], [8192, 0], [8192, 8192], [0, 8192], [0, 0]]);
     await rename(output, path.join(secondParent, `wav-${exportName}`));
 
+    await menu.getByRole('button', { name: 'Control', exact: true }).click();
+    await menu.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
+    const clips = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
+    await clips.getByLabel('Clip 1 volume (%)', { exact: true }).fill('400');
+    await clips.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
+    await clips.getByRole('button', { name: 'Close dialog', exact: true }).click();
+    await file.focus();
+    await openQuickExport();
+    await settings.getByLabel('HTML audio format', { exact: true }).selectOption('wav');
+    const guard = settings.getByRole('checkbox', { name: 'Stop export if the mix clips', exact: true });
+    await guard.check();
+    await exportAction.click();
+    await expect(settings.getByRole('alert')).toContainText(/channel samples would clip \(peak 2\.000\)/);
+    expect(await readdir(root)).not.toContain(exportName);
+    await page.keyboard.press('Escape');
+    await page.getByLabel('Drawing stage', { exact: true }).press('Control+z');
+    await expect.poll(() => projectSnapshot(page)).toEqual(draft);
+    await file.focus();
+
     await page.evaluate(() => {
       const Native = AudioEncoder;
       globalThis.AudioEncoder = class extends Native {
@@ -1498,6 +1517,8 @@ test('Windows Web folder export restores keyboard focus and retries through the 
     const bitrate = settings.getByLabel('HTML Opus target bitrate', { exact: true });
     await expect(bitrate).toHaveValue('128000');
     await bitrate.selectOption('192000');
+    await expect(guard).not.toBeChecked();
+    await guard.check();
     await exportAction.focus();
     await chooseDestination(root);
     await expect(settings).toHaveCount(0);

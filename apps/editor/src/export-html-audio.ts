@@ -10,7 +10,9 @@ export async function prepareHTMLSoundtrack(
   project: Project,
   format: HTMLSoundtrack['format'],
   load: (path: string, signal: AbortSignal) => Promise<Blob>,
-  { signal, opusBitrate = defaultOggOpusBitrate }: { signal: AbortSignal; opusBitrate?: number },
+  { signal, opusBitrate = defaultOggOpusBitrate, rejectClipping = false }: {
+    signal: AbortSignal; opusBitrate?: number; rejectClipping?: boolean;
+  },
 ): Promise<HTMLSoundtrack> {
   if (format !== 'wav' && format !== 'opus') throw Error('Invalid HTML audio format.');
   if (format === 'opus' && !oggOpusBitratePresets.includes(opusBitrate)) throw Error('Choose a supported Opus bitrate.');
@@ -19,6 +21,8 @@ export async function prepareHTMLSoundtrack(
     signal, timeoutMs: 60_000, sampleRate: 48_000, channelCount: authoredProjectAudioChannels(project),
   });
   signal.throwIfAborted();
+  if (rejectClipping && mixed.clippedSamples > 0)
+    throw Error(`${mixed.clippedSamples} channel samples would clip (peak ${mixed.peak.toFixed(3)}). Lower clip or scene master volume, or clear Stop export if the mix clips.`);
   const timeoutMs = deadline - Date.now();
   if (timeoutMs < 1) throw Error('HTML audio export timed out.');
   const options = { signal, timeoutMs, maxBytes: replayWaveByteLimit };

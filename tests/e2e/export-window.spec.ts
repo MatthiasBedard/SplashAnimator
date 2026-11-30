@@ -9,6 +9,7 @@ import { encodeEmbeddedFont } from '../../packages/document/src/embedded-font';
 import { pathToFileURL } from 'node:url';
 import { extractWebDownload, openWebExport, readWebDownload, readWebExport } from './web-export-files';
 import { exportHtmlFromShortcut, openHtmlShortcut } from './export-settings';
+import { audioClippingFixture } from '../audio-reduce-clipping';
 
 test('single-frame export publishes all seven file formats and keeps supported backgrounds transparent', async ({ page }) => {
   const f = await setup(page, true);
@@ -390,6 +391,7 @@ test(`HTML export embeds the selected ${mix} soundtrack format and follows the a
     const remembered = format === 'opus';
     const save = dialog.getByRole('button', { name: remembered ? 'Export remembered HTML animation…' : 'Export HTML animation…', exact: true });
     if (format !== 'none') {
+      await dialog.getByRole('checkbox', { name: 'Stop export if the mix clips', exact: true }).check();
       await expect(save).toBeDisabled();
       const input = dialog.getByLabel(`WAV for ${path}`);
       if (format === 'wav') {
@@ -505,6 +507,65 @@ test(`HTML export embeds the selected ${mix} soundtrack format and follows the a
   }
   expect(lengths.get('opus')!).toBeLessThan(lengths.get('wav')! / 2);
   expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(original);
+});
+
+test('HTML clipping protection stops WAV and Opus before publishing and allows retry', async ({ page }) => {
+  const token = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!token, 'Run with the isolated licensing test fixture.');
+  const { project, bytes } = audioClippingFixture();
+  await page.addInitScript(({ project, token }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-license-v1', token!);
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+  }, { project, token });
+  await page.goto('/');
+  const splash = page.getByRole('button', { name: 'Open editor', exact: true });
+  const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+  await expect(splash.or(recover).first()).toBeVisible();
+  if (await splash.isVisible()) await splash.click();
+  await recover.click();
+  const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+  const original = await recovery();
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('button', { name: 'Export…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
+  await dialog.getByLabel('Export format', { exact: true }).selectOption('html');
+  const format = dialog.getByLabel('HTML audio format', { exact: true });
+  const guard = dialog.getByRole('checkbox', { name: 'Stop export if the mix clips', exact: true });
+  const normal = dialog.getByRole('button', { name: 'Export HTML animation…', exact: true });
+  const remembered = dialog.getByRole('button', { name: 'Export remembered HTML animation…', exact: true });
+  await expect(guard).toHaveCount(0);
+  await format.selectOption('wav');
+  await expect(guard).toBeVisible();
+  await expect(guard).not.toBeChecked();
+  await guard.check();
+  await dialog.getByLabel(`WAV for ${project.assets[0].path}`).setInputFiles({
+    name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),
+  });
+  const rejectedDownloads: Download[] = [];
+  const track = (download: Download) => rejectedDownloads.push(download);
+  page.on('download', track);
+  await normal.click();
+  await expect(dialog.getByRole('alert')).toContainText('24000 channel samples would clip (peak 1.125)');
+  await format.selectOption('opus');
+  await expect(guard).toBeChecked();
+  await remembered.click();
+  await expect(dialog.getByRole('alert')).toContainText('24000 channel samples would clip (peak 1.125)');
+  await expect(guard).toBeEnabled();
+  expect(rejectedDownloads).toHaveLength(0);
+  page.off('download', track);
+  expect(await recovery()).toBe(original);
+
+  await format.selectOption('wav');
+  await guard.uncheck();
+  const [download] = await Promise.all([page.waitForEvent('download'), normal.click()]);
+  const files = await readWebDownload(download);
+  const wav = files.get('assets/audio/soundtrack.wav')!;
+  expect(wav.readUInt32LE(24)).toBe(48000);
+  expect(wav.readUInt32LE(40)).toBe(48000 * 2);
+  expect([5999, 6000, 17999, 18000, 29999, 30000].map(sample => wav.readInt16LE(44 + sample * 2)))
+    .toEqual([0, 32767, 32767, 32767, 32767, 0]);
+  expect(await recovery()).toBe(original);
 });
 
 async function setup(page: Page, live = false) {

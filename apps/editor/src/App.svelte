@@ -11712,6 +11712,7 @@
   let exportDialogOrigin: HTMLElement | undefined, exportActionFocus: HTMLElement | undefined;
   let htmlAudioFormat = $state<'none' | HTMLSoundtrack['format']>('none');
   let htmlOpusBitrate = $state(defaultOggOpusBitrate);
+  let htmlRejectClipping = $state(false);
   let htmlCanvasSizing = $state<WebCanvasSizing>('fit');
   let stillFrame = $state(1);
   let stillFormat = $state<StillFormat>('png');
@@ -11756,6 +11757,7 @@
     stillFrame = frame + 1;
     htmlAudioFormat = 'none';
     htmlOpusBitrate = defaultOggOpusBitrate;
+    htmlRejectClipping = false;
     htmlAudioFiles = {};appIncludeAudio=false;
     exportWindowOpen = true;
     modal = 'export';
@@ -12381,7 +12383,7 @@
   // remembered-motion evaluation, and the final publication check.
   async function downloadConfiguredHTML(remembered: boolean) {
     const format = htmlAudioFormat, sizing = htmlCanvasSizing;
-    const opusBitrate = htmlOpusBitrate;
+    const opusBitrate = htmlOpusBitrate, rejectClipping = htmlRejectClipping;
     if (!canPublishOutput() || busy || scopedSymbol || modal !== 'export' || !htmlAudioReady) return false;
     const original = project, folder = projectFolder, savedManifest = manifest;
     const revision = historyTick, signature = projectRenderSignature, files = htmlAudioFiles;
@@ -12396,6 +12398,7 @@
       if (htmlAudioExport !== job || modal !== 'export' || project !== original ||
           projectFolder !== folder || manifest !== savedManifest || historyTick !== revision ||
           projectRenderSignature !== signature || htmlAudioFormat !== format || htmlAudioFiles !== files || htmlCanvasSizing !== sizing ||
+          (format !== 'none' && htmlRejectClipping !== rejectClipping) ||
           (format === 'opus' && htmlOpusBitrate !== opusBitrate))
         throw Error('HTML export source or settings changed.');
     };
@@ -12415,7 +12418,7 @@
           const bytes = await store.readAudio(path, signal);
           active();
           return new Blob([new Uint8Array(bytes)], { type: 'audio/wav' });
-        }, { signal: job.signal, opusBitrate });
+        }, { signal: job.signal, opusBitrate, rejectClipping });
       }
       active();
       const { publishWebFolder } = await import('./export-web-folder');
@@ -20687,6 +20690,9 @@
                     <option value={bitrate}>{bitrate / 1000} kbps</option>
                   {/each}
                 </select></label>
+              {/if}
+              {#if htmlAudioFormat !== 'none'}
+                <label><input type="checkbox" bind:checked={htmlRejectClipping} disabled={busy} /> Stop export if the mix clips</label>
               {/if}
               {#if htmlAudioAssets.length&&!htmlAudioAutomatic}
                 <div hidden={htmlAudioFormat==='none'}>
