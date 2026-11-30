@@ -427,6 +427,38 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByRole('button',{name:'Return to audio edits',exact:true}).click();
   await expect(page.getByRole('button',{name:'Preview clip 1 solo',exact:true})).toBeFocused();
   await expect.poll(()=>page.evaluate(()=>(Reflect.get(window,'draftAudioContexts') as AudioContext[]).map(context=>context.state))).toEqual(['closed','closed']);
+  const groupPreview=page.getByRole('button',{name:'Preview selected clips',exact:true});
+  await expect(groupPreview).toBeDisabled();
+  await page.getByLabel('Select clip 1 for group preview',{exact:true}).check();
+  await page.getByLabel('Select clip 2 for group preview',{exact:true}).check();
+  const excludedVolume=await page.getByLabel('Clip 3 volume (%)',{exact:true}).inputValue();
+  await page.getByLabel('Clip 3 volume (%)',{exact:true}).fill('1601');await groupPreview.click();
+  await expect(page.getByRole('alert')).toContainText('before previewing audio clips');
+  await page.getByLabel('Clip 3 volume (%)',{exact:true}).fill(excludedVolume);
+  await groupPreview.click();
+  await expect(page.getByText('Group preview of clips 1, 2.',{exact:false})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Return to audio edits',exact:true})).toBeFocused();
+  await page.getByRole('button',{name:'Prepare audio',exact:true}).click();
+  await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+  const groupDownload=page.waitForEvent('download');await page.getByRole('button',{name:'Download prepared WAV',exact:true}).click();
+  const groupBytes=await readFile((await (await groupDownload).path())!);
+  const groupResult=await page.evaluate(async({bytes,path,startFrame})=>{
+    const context=new OfflineAudioContext(2,1,48000),output=await context.decodeAudioData(new Uint8Array(bytes).buffer);
+    const original=(Reflect.get(window,'importedAudio') as Map<string,Uint8Array>).get(path)!;
+    const source=await context.decodeAudioData(original.slice().buffer as ArrayBuffer);
+    let error=0,peak=0;
+    for(let c=0;c<2;c++)for(let i=0;i<output.length;i++){
+      const age=i-startFrame*2000,index=age+4800;
+      const expected=c===0&&age>=0&&index<source.length?source.getChannelData(0)[index]*Math.min(1,age/2399):0;
+      const actual=output.getChannelData(c)[i];error=Math.max(error,Math.abs(actual-expected));peak=Math.max(peak,Math.abs(actual));
+    }
+    return {error,peak,frames:output.length,channels:output.numberOfChannels};
+  },{bytes:Array.from(groupBytes),path:imported.assets[0].path,startFrame:imported.audioClips![0].startFrame});
+  expect(groupResult).toMatchObject({frames:400000,channels:2});expect(groupResult.error).toBeLessThan(.00004);expect(groupResult.peak).toBeGreaterThan(soloResult.peak*1.9);
+  await page.getByRole('button',{name:'Return to audio edits',exact:true}).click();await expect(groupPreview).toBeFocused();
+  await expect(page.getByLabel('Select clip 1 for group preview',{exact:true})).toBeChecked();
+  await page.getByRole('button',{name:'Clear group selection',exact:true}).click();await expect(groupPreview).toBeDisabled();
+  expect(await recovery(page)).toEqual(imported);
   await expect(page.getByLabel('Clip 1 volume (%)',{exact:true})).toHaveValue('50');
   expect(await recovery(page)).toEqual(imported);
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
