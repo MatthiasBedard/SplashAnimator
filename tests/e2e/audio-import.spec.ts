@@ -247,6 +247,88 @@ for(const bits of [8,16,24,32,'AIFC32','AIFCFloat','AIFCMuLaw','AIFCALaw','FLAC'
  await expect.poll(async()=>(await recovery(page)).assets.length).toBe(0);await page.keyboard.press('Control+Shift+z');
  await expect.poll(async()=>(await recovery(page)).assets.length).toBe(1);
 });
+test('splits a trimmed clip at the playhead and keeps its fades and envelopes in the exported WAV', async ({ page }) => {
+ const license = process.env.SPLASH_TEST_LICENSE;
+ test.skip(!license, 'Run with the isolated licensing fixture.');
+ const project = newProject(), folder = 'C:/SplashTests/Split.spl';
+ project.schemaVersion = 71;
+ project.duration = 16;
+ project.fps = 20;
+ project.assets = [{ id: 'tone', path: 'assets/audio/tone.wav',
+   audio: { name: 'Tone', format: 'pcm16-wav', sampleRate: 8000, channels: 1, frames: 4800 } }];
+ project.audioClips = [{ id: 'cue', assetId: 'tone', layerId: project.layers[0].id, startFrame: 1,
+   offsetSamples: 400, endSamples: 4400, gain: .6, fadeInSamples: 80, fadeOutSamples: 160,
+   volumeEnvelope: [{ sample: 0, gain: .25 }, { sample: 2600, gain: 1 }],
+   balanceEnvelope: [{ sample: 0, balance: -1 }, { sample: 3200, balance: 1 }] }];
+ const bytes = pcm16WavFixture([Array.from({ length: 4800 }, (_, i) => (i * 731) % 20000 - 10000)]);
+ await page.addInitScript(({ project, folder, license, bytes }) => {
+   if (window !== window.top) return;
+   if (!localStorage.getItem('splash-recovery-v1'))
+     localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+   Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+     invoke: async (command: string, args?: unknown) => {
+       if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+       if (command === 'read_license') return license;
+       if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+       return null;
+     } });
+ }, { project, folder, license, bytes: [...bytes] });
+ await page.goto('/');
+ await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+ const control = () => page.getByRole('button', { name: 'Control', exact: true }).click();
+ const wav = async () => {
+   await control();
+   await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+   await page.getByLabel('Use project folder WAV files').check();
+   await page.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+   await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+   const pending = page.waitForEvent('download');
+   await page.getByRole('button', { name: 'Download prepared WAV', exact: true }).click();
+   const output = await readFile((await (await pending).path())!);
+   await page.getByRole('dialog').getByRole('button', { name: 'Close dialog', exact: true }).click();
+   return output;
+ };
+ const original = await wav();
+ const timeline = page.getByLabel('Timeline frames', { exact: true });
+ await timeline.click({ position: { x: 5 * 18 + 8, y: 10 } });
+ const open = async () => {
+   await control();
+   await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
+ };
+ await open();
+ const dialog = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
+ const split = dialog.getByRole('button', { name: 'Split clip 1 at frame 6', exact: true });
+ await split.click();
+ await expect(dialog.getByLabel('Clip 2 offset samples')).toHaveValue('2000');
+ expect(await recovery(page)).toEqual(project);
+ await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+ await open();
+ await expect(dialog.getByLabel('Clip 2 offset samples')).toHaveCount(0);
+ await split.click();
+ await dialog.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
+ const applied = await recovery(page);
+ expect(applied.audioClips).toHaveLength(2);
+ expect(applied.audioClips[0]).toMatchObject({ endSamples: 2000, fadeInSamples: 80 });
+ expect(applied.audioClips[1]).toMatchObject({ startFrame: 5, offsetSamples: 2000, fadeOutSamples: 160 });
+ await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+ const exported = await wav();
+ expect(exported).toEqual(original);
+ const decoded = await page.evaluate(async base64 => {
+   const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0));
+   const context = new OfflineAudioContext(2, 1, 8000);
+   const audio = await context.decodeAudioData(bytes.buffer);
+   const samples = audio.getChannelData(0);
+   return { rate: audio.sampleRate, frames: audio.length, channels: audio.numberOfChannels,
+     silentLead: samples.slice(0, 400).every(sample => sample === 0), peak: Math.max(...samples.map(Math.abs)) };
+ }, exported.toString('base64'));
+ expect(decoded).toMatchObject({ rate: 8000, frames: 6400, channels: 2, silentLead: true });
+ expect(decoded.peak).toBeGreaterThan(.05);
+ await timeline.press('Control+z');
+ await expect.poll(() => recovery(page)).toEqual(project);
+ await timeline.press('Control+Shift+z');
+ await expect.poll(() => recovery(page)).toEqual(applied);
+});
+
 test('clears one clip effects with draft discard undo and unchanged timing in exported audio',async({page})=>{
  const license=process.env.SPLASH_TEST_LICENSE;test.skip(!license,'Run with the isolated licensing fixture.');
  const project=newProject(),folder='C:/SplashTests/Effects.spl';project.duration=40;project.fps=20;project.schemaVersion=71;project.audioMasterGain=.5;

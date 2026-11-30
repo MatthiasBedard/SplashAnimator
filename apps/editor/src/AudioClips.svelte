@@ -2,6 +2,7 @@
  import {tick} from 'svelte';
  import {SvelteSet} from 'svelte/reactivity';
  import {clone,setAudioMix,type Project,type AudioClip} from '../../../packages/document/src';
+ import {splitAudioClip} from '../../../packages/audio/src/split-clip';
  import AudioPreview from './AudioPreview.svelte';
  import AudioEnvelope from './AudioEnvelope.svelte';
  let {snapshot,currentFrame,apply,loadSaved}:{snapshot:Project;currentFrame?:number;apply:(clips:AudioClip[],masterGain:number)=>void;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>}=$props();
@@ -79,6 +80,27 @@
    status='Clip duplicated at the same start frame. Adjust its placement before Apply if needed.';
    await tick();
    clipList?.querySelector<HTMLSelectElement>(`[data-audio-clip="${CSS.escape(copy.id)}"] select`)?.focus();
+ }
+ async function split(clip: AudioClip) {
+   try {
+     if (placementFrame === undefined || clips.length >= 10000) return;
+     if (invalidVolumes[clip.id]) throw Error('Enter a valid clip volume before splitting.');
+     const candidate = clone(snapshot);
+     const index = clips.indexOf(clip);
+     const draft = $state.snapshot(clips);
+     setAudioMix(candidate, draft, masterVolume / 100);
+     const audio = assets.find(asset => asset.id === clip.assetId)?.audio;
+     if (!audio) throw Error('The clip source is unavailable.');
+     const rightId = crypto.randomUUID();
+     const parts = splitAudioClip(draft[index], audio, snapshot.fps, placementFrame, rightId);
+     setAudioMix(candidate, [...draft.slice(0, index), ...parts, ...draft.slice(index + 1)], masterVolume / 100);
+     clips.splice(index, 1, ...parts);
+     if (soloSelection.has(clip.id)) soloSelection.add(rightId);
+     error = '';
+     status = `Clip split at frame ${placementFrame + 1}. Apply to save the two clips.`;
+     await tick();
+     clipList?.querySelector<HTMLSelectElement>(`[data-audio-clip="${CSS.escape(rightId)}"] select`)?.focus();
+   } catch (cause) { error = String(cause); }
  }
  function commit(){try{
    if(clips.some(clip=>invalidVolumes[clip.id]))throw Error('Choose a finite volume from 0% to 1600% before applying audio clips.');
@@ -188,6 +210,7 @@
  <label>Clip {i+1} timeline layer <select value={clip.layerId??''} onchange={event=>owner(clip,event.currentTarget.value)}><option value="">Scene audio (fixed frame)</option>{#each snapshot.layers as layer}<option value={layer.id} disabled={layer.locked}>{layer.name}{layer.locked?' (locked)':''}</option>{/each}</select></label>
  <label>Clip {i+1} start frame <input type="number" min="1" max={snapshot.duration} value={clip.startFrame+1} oninput={e=>clip.startFrame=e.currentTarget.valueAsNumber-1}/></label>
  {#if placementFrame!==undefined}<button onclick={()=>{clip.startFrame=placementFrame!;status='Clip moved to the captured playhead frame in this draft.';}}>Move clip {i+1} to frame {placementFrame+1}</button>{/if}
+ {#if placementFrame!==undefined && placementFrame>clip.startFrame}<button disabled={clips.length>=10000} onclick={()=>split(clip)}>Split clip {i+1} at frame {placementFrame+1}</button>{/if}
  <label>Clip {i+1} offset samples <input type="number" min="0" step="1" bind:value={clip.offsetSamples}/></label>
  {#if audio}
  {@const remaining=((clip.endSamples??audio.frames)-clip.offsetSamples)/audio.sampleRate}

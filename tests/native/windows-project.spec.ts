@@ -34,6 +34,64 @@ const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
 const license = process.env.SPLASH_NATIVE_PROJECT_TEST_LICENSE_FILE;
 const fixtureName = 'Native project acceptance';
 
+test('Windows split audio preserves clip effects and source bytes after save and reopen', async ({ playwright }) => {
+ test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged editor and fixture license.');
+ const root = await mkdtemp(path.join(tmpdir(), 'splash-native-audio-split-'));
+ let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+ try {
+  const { project, bytes } = audioFadeFixture();
+  project.name = fixtureName;
+  const clip = project.audioClips![0];
+  delete clip.repeatCount;
+  clip.layerId = project.layers[0].id;
+  clip.fadeInSamples = 80;
+  clip.fadeOutSamples = 100;
+  clip.volumeEnvelope = [{ sample: 0, gain: .5 }, { sample: 1500, gain: 1 }];
+  const folder = path.join(root, fixtureName + '.spl');
+  await mkdir(folder);
+  const store = new NodeDirectoryStore(folder);
+  await store.writeNewAudio(project.assets[0].path, bytes);
+  await saveProject(store, project, null);
+  app = await launchNative(playwright.chromium, root, 'audio-split');
+  const { page } = app;
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+  await page.getByRole('button', { name: 'Help', exact: true }).click();
+  await page.getByRole('button', { name: 'Register…', exact: true }).click();
+  const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+  await registration.getByLabel('Signed license code').fill(await readFile(license!, 'utf8'));
+  await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+  await expect(registration.getByRole('status')).toContainText('License registered.');
+  await page.keyboard.press('Escape');
+  await openNativeProject(app, folder);
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  await timeline.click({ position: { x: 5 * 18 + 8, y: 10 } });
+  const open = async () => {
+   await page.getByRole('button', { name: 'Control', exact: true }).click();
+   await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
+  };
+  await open();
+  const dialog = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
+  await dialog.getByRole('button', { name: 'Split clip 1 at frame 6', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  const expected: Project = await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project);
+  expect(expected.audioClips).toHaveLength(2);
+  expect(expected.audioClips![0]).toMatchObject({ endSamples: 1067, fadeInSamples: 80, layerId: clip.layerId });
+  expect(expected.audioClips![1]).toMatchObject({ startFrame: 5, offsetSamples: 1067, fadeOutSamples: 100, layerId: clip.layerId });
+  await page.keyboard.press('Control+s');
+  await expect.poll(async () => (await loadProject(store)).project).toEqual(expected);
+  await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
+  await openNativeProject(app, folder);
+  await open();
+  await expect(dialog.getByLabel('Clip 2 offset samples', { exact: true })).toHaveValue('1067');
+  expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
+ } finally {
+  await app?.close();
+  await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+ }
+});
+
 test('Windows clip movement to playhead survives save and reopen',async({playwright})=>{
  test.skip(process.platform!=='win32'||!binary||!license,'Requires the packaged editor and fixture license.');
  const root=await mkdtemp(path.join(tmpdir(),'splash-native-clip-position-'));let app:Awaited<ReturnType<typeof launchNative>>|undefined;
