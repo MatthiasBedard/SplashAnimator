@@ -2495,6 +2495,15 @@ test('script dock tabs expose one keyboard stop and named panels', async ({ page
     await artwork.press('End');
     await expect(script).toBeFocused();
     await expect(script).toHaveAttribute('aria-selected', 'true');
+    if (dock === 'timeline') {
+      await page.getByRole('button', { name: 'Collapse timeline dock', exact: true }).click();
+      await expect(d).toBeHidden();
+      await expect(script).toHaveAttribute('aria-selected', 'true');
+      await page.getByRole('button', { name: 'Window', exact: true }).click();
+      await page.getByRole('button', { name: 'Script Editor', exact: true }).click();
+      await expectSource(sourceEditor(d), 'const draft =');
+      await expect(page.getByRole('button', { name: 'Collapse timeline dock', exact: true })).toBeVisible();
+    }
   }
   expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(before);
 });

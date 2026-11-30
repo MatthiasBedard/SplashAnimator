@@ -7,6 +7,7 @@
   let {
     id = 'timeline-panel',
     inert = false,
+    showTitle = true,
     width = $bindable(0),
     canvas = $bindable(),
     layerList = $bindable(),
@@ -66,6 +67,7 @@
   }: {
     id?: string;
     inert?: boolean;
+    showTitle?: boolean;
     width?: number;
     canvas?: HTMLCanvasElement;
     layerList?: HTMLDivElement;
@@ -182,7 +184,7 @@
 <section {id} {inert} class="timeline" aria-label="Timeline" data-timeline-implementation="shared">
   {#if divider}{@render divider()}{/if}
   <div class="panel-heading" onfocusin={revealToolbarFocus}>
-    <strong>TIMELINE</strong><span class="frame-readout"
+    {#if showTitle}<strong>TIMELINE</strong>{/if}<span class="frame-readout"
       >Frame {frame + 1} <span>/ {duration}</span></span
     >
     {#if frameLabel}<span title={frameLabel} aria-label="Current frame label" style="color:#ffd277;max-width:10rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{frameLabel}</span>{/if}
@@ -266,6 +268,7 @@
     <TimelineScrollbar
       label="Timeline layer scroll"
       controls={id}
+      {inert}
       vertical
       value={layerStart}
       max={layerMax}
@@ -289,6 +292,7 @@
     <TimelineScrollbar
       label="Timeline scroll"
       controls={id}
+      {inert}
       value={frameStart}
       max={frameMax}
       step={cellWidth}

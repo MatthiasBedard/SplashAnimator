@@ -1,6 +1,7 @@
 export type WorkspaceSizeKey = 'tools' | 'inspector' | 'timeline';
 export type WorkspaceSizes = Record<WorkspaceSizeKey, number>;
 export const DEFAULT_WORKSPACE_SIZES: WorkspaceSizes = { tools: 84, inspector: 262, timeline: 267 };
+export const BOTTOM_DOCK_HEADER_HEIGHT = 31;
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
 /** Clamp the displayed layout, retaining stored preferences for a larger window. */
 export function workspaceSizing(

@@ -3,6 +3,7 @@
     label,
     controls,
     vertical = false,
+    inert = false,
     value,
     max,
     step,
@@ -11,6 +12,7 @@
     label: string;
     controls: string;
     vertical?: boolean;
+    inert?: boolean;
     value: number;
     max: number;
     step: number;
@@ -20,14 +22,16 @@
   let rail: HTMLDivElement;
   let width = $state(0),
     height = $state(0);
+  const viewport = $derived(vertical ? height : width);
   $effect(() => {
+    if (!rail || inert || !viewport) return;
     const offset = Math.max(0, Math.min(max, value)) * step;
-    if (rail) {
-      if (vertical) rail.scrollTop = offset;
-      else rail.scrollLeft = offset;
-    }
+    if (vertical) rail.scrollTop = offset;
+    else rail.scrollLeft = offset;
   });
   function scroll() {
+    // A hidden rail can emit a native scroll event with its offset reset to zero.
+    if (inert || !viewport || !rail.getClientRects().length) return;
     const next = Math.max(
       0,
       Math.min(max, Math.round((vertical ? rail.scrollTop : rail.scrollLeft) / step)),
@@ -35,7 +39,7 @@
     if (next !== value) change(next);
   }
   function keys(event: KeyboardEvent) {
-    const page = Math.max(1, Math.floor((vertical ? height : width) / step));
+    const page = Math.max(1, Math.floor(viewport / step));
     const next =
       event.key === 'Home'
         ? 0

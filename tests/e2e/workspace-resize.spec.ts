@@ -57,6 +57,61 @@ async function setup(page: Page) {
   }
   return { project, read, prefs, handles, panels, size, drag };
 }
+
+test('the bottom dock collapses to its tabs and restores the timeline layout', async ({ page }) => {
+  const f = await setup(page);
+  const dock = page.locator('.bottom-dock');
+  const collapse = page.getByRole('button', { name: 'Collapse timeline dock', exact: true });
+  const expand = page.getByRole('button', { name: 'Expand timeline dock', exact: true });
+  const timelineTab = page.getByRole('tab', { name: 'Timeline', exact: true });
+  const stage = page.locator('.canvas-frame');
+  const frames = page.getByLabel('Timeline frames', { exact: true });
+  const readout = page.locator('.frame-readout');
+  const frameScroll = page.getByLabel('Timeline scroll', { exact: true });
+  const layerScroll = page.getByLabel('Timeline layer scroll', { exact: true });
+  await expect(timelineTab).toHaveAttribute('aria-selected', 'true');
+  await f.handles.timeline.press('ArrowUp');
+  const height = await f.size('timeline');
+  for (let i = 0; i < 4; i++) await frames.press('ArrowRight');
+  await expect(readout).toHaveText('Frame 5 / 48');
+  await frameScroll.press('PageDown');
+  await layerScroll.press('ArrowDown');
+  const frameOffset = await frameScroll.getAttribute('aria-valuenow');
+  const layerOffset = await layerScroll.getAttribute('aria-valuenow');
+  expect(Number(frameOffset)).toBeGreaterThan(0);
+  expect(Number(layerOffset)).toBeGreaterThan(0);
+  const stageHeight = (await stage.boundingBox())!.height;
+  const dockBox = (await dock.boundingBox())!;
+  const buttonBox = (await collapse.boundingBox())!;
+  expect(dockBox.x + dockBox.width - buttonBox.x - buttonBox.width).toBeLessThan(10);
+
+  await collapse.press('Enter');
+  await expect(expand).toBeFocused();
+  await expect(expand).toHaveAttribute('aria-expanded', 'false');
+  await expect(timelineTab).toBeVisible();
+  await expect(f.panels.timeline).toBeHidden();
+  await expect(f.handles.timeline).toHaveCount(0);
+  await expect.poll(async () => (await stage.boundingBox())!.height - stageHeight).toBe(height);
+  await expect.poll(async () => JSON.parse((await f.prefs())!).bottomCollapsed).toBe(true);
+  expect(await f.read()).toEqual(f.project);
+
+  await expand.press('Space');
+  await expect(collapse).toBeFocused();
+  await expect.poll(() => f.size('timeline')).toBe(height);
+  await expect(readout).toHaveText('Frame 5 / 48');
+  await expect(frameScroll).toHaveAttribute('aria-valuenow', frameOffset!);
+  await expect(layerScroll).toHaveAttribute('aria-valuenow', layerOffset!);
+  await expect.poll(() => frameScroll.evaluate(rail => rail.scrollLeft)).toBe(Number(frameOffset) * 18);
+  await expect.poll(() => layerScroll.evaluate(rail => rail.scrollTop)).toBe(Number(layerOffset) * 28);
+
+  await collapse.click();
+  await page.reload();
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(expand).toBeVisible();
+  await timelineTab.click();
+  await expect(collapse).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(() => f.size('timeline')).toBe(height);
+});
 for (const [key, dx, dy, initial, final] of [
   ['tools', 70, 0, 84, 154],
   ['inspector', -100, 0, 262, 362],

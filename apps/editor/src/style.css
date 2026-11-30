@@ -784,7 +784,8 @@ kbd {
 .inspector-tabs strong {
   font-weight: 550;
 }
-.inspector-toggle {
+.inspector-toggle,
+.timeline-dock-toggle {
   width: 28px;
   height: 27px;
   margin-inline-start: auto;
@@ -1295,7 +1296,6 @@ dd {
 .script-tabs{display:flex;flex:none;min-height:25px;background:#22252b;border-bottom:1px solid #15181c}
 .script-tabs button{border-radius:0;padding:4px 12px;border-bottom:2px solid transparent}
 .script-tabs button[aria-selected=true]{background:#30343c;border-bottom-color:var(--accent);color:#fff}
-.script-timeline-slot{position:relative;flex:none;min-width:0}
 .script-surface{position:absolute;inset:0;z-index:3;min-width:0;min-height:0}
 .script-surface[hidden]{display:none}
 .script-covered>:not(.script-surface){visibility:hidden}

@@ -43,6 +43,7 @@
   import { collectProjectSwatches, type ColorTarget } from './color-swatches';
   import PanelWorkspace from './PanelWorkspace.svelte';
   import WorkspaceDivider from './WorkspaceDivider.svelte';
+  import BottomDock from './BottomDock.svelte';
   import { createCanvasPan } from './canvas-pan';
   import { createCanvasTouch } from './canvas-touch';
   import { createStagePointer } from './stage-pointer';
@@ -55,7 +56,7 @@
   import { CANVAS_ZOOM_CEILING, CANVAS_ZOOM_FLOOR, EDITOR_PREFERENCES_CONTEXT, EDITOR_PREFERENCES_KEY,
     loadEditorPreferences, normalizeEditorPreferences, type TouchMode } from './editor-preferences';
   import { exportShortcuts, loadShortcuts, shortcutDisplay, shortcutForKey, shortcutText, SHORTCUTS_KEY, toolShortcut, type ShortcutAction, type ShortcutOverrides } from './editor-shortcuts';
-  import { workspaceSizing, DEFAULT_WORKSPACE_SIZES, type WorkspaceSizeKey } from './workspace-sizes';
+  import { BOTTOM_DOCK_HEADER_HEIGHT, workspaceSizing, DEFAULT_WORKSPACE_SIZES, type WorkspaceSizeKey } from './workspace-sizes';
   import {PANEL_CATALOG,PANEL_LAYOUT_KEY,loadPanelLayout,defaultPanelLayout,togglePanel} from './panel-layout';
   let panelLayout=$state.raw(loadPanelLayout());
   let workspaceManagerOpen=$state(false);
@@ -96,6 +97,7 @@
   }
   const inspectorLeft=$derived(panelLayout.sidebarDock==='left');
   const inspectorCollapsed=$derived.by(() => panelLayout.sidebarCollapsed === true && !symbolEditing?.workspace);
+  const bottomCollapsed = $derived(panelLayout.bottomCollapsed === true);
   const inspectorRailWidth = 36;
   function closeWorkspaceManager(){
     workspaceManagerOpen=false;
@@ -108,10 +110,10 @@
   const workspace = $derived.by(() => workspaceSizing(
     { ...panelLayout.sizes, ...(workspacePreview ? { [workspacePreview.key]: workspacePreview.value } : {}) },
     workspaceBounds.width - (panelLayout.sidebarVisible && inspectorCollapsed ? inspectorRailWidth : 0),
-    workspaceBounds.height,
+    workspaceBounds.height - (symbolEditing?.workspace ? 0 : BOTTOM_DOCK_HEADER_HEIGHT),
     panelLayout.sidebarVisible && !inspectorCollapsed,
   ));
-  const workspaceContext = $derived(JSON.stringify([workspaceBounds, panelLayout.sidebarVisible, inspectorCollapsed, panelLayout.sidebarDock, panelLayout.sizes]));
+  const workspaceContext = $derived(JSON.stringify([workspaceBounds, panelLayout.sidebarVisible, inspectorCollapsed, panelLayout.sidebarDock, bottomCollapsed, panelLayout.sizes]));
   function previewWorkspace(key: WorkspaceSizeKey, value: number | null) {
     if (value === null) { if (workspacePreview?.key === key) workspacePreview = null; }
     else workspacePreview = { key, value };
@@ -3630,6 +3632,9 @@
   let scriptDock=$state<ScriptDock>(localStorage.getItem('splash-script-dock')==='timeline'?'timeline':'canvas');
   let panelScratch=$state(false);
   let panelOpen=$state(false),panelSelected=$state(false),panelFloating=$state(false),panelDetached=$state(false),panelError=$state('');
+  const scriptInBottomDock = $derived(panelOpen && !panelFloating && scriptDock === 'timeline');
+  let bottomTab = $state('workspace');
+  const activeBottomTab = $derived(bottomTab === 'script' && !scriptInBottomDock ? 'workspace' : bottomTab);
   let scriptWindow:ReturnType<typeof openScriptWindow>|undefined;
   let detachedScriptOwner:typeof history|undefined;
   let afterBrowserScriptReturn:(()=>void)|undefined;
@@ -3714,6 +3719,29 @@
   let scriptPanel = $state.raw<ReturnType<typeof ScriptPanel>>();
   function closeScriptPanel(){if(panelScratch)scriptDraft=frameSourceDraft;panelScratch=false;scriptWindow?.dispose();scriptWindow=undefined;afterBrowserScriptReturn=undefined;panelDetached=false;panelFloating=false;panelOpen=false;panelSelected=false;panelError='';}
   onDestroy(()=>scriptWindow?.dispose());
+  function setBottomCollapsed(collapsed: boolean) {
+    if (collapsed === bottomCollapsed) return;
+    if (collapsed) {
+      if (activeBottomTab === 'script') {
+        if (scriptPanel?.compositionBlocksSwitch()) return;
+        void scriptPanel?.flush();
+      }
+      endTimelineScrub();
+      timelineEdit.cancel();
+    }
+    panelLayout = { ...panelLayout, bottomCollapsed: collapsed };
+  }
+  function selectBottomTab(id: string) {
+    if (id !== 'script' && activeBottomTab === 'script')
+      void scriptPanel?.flush();
+    bottomTab = id;
+    setBottomCollapsed(false);
+  }
+  function revealScriptPanel() {
+    panelSelected = true;
+    if (scriptInBottomDock) selectBottomTab('script');
+    scriptWindow?.focus();
+  }
   function moveScriptDockTab(event:KeyboardEvent){
     const focused=event.currentTarget;
     if(!(focused instanceof HTMLButtonElement)||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
@@ -3739,6 +3767,7 @@
     panelFloating=where==='floating';panelSelected=true;
     if(where!=='floating'){
       scriptDock=where;
+      if (where === 'timeline') selectBottomTab('script');
       localStorage.setItem('splash-script-dock',where);
     }
   }
@@ -3831,7 +3860,7 @@
       }catch(cause){error=String(cause);return;}
     }
     if(panelOpen&&!panelScratch&&frameSourceProject===project&&frameSourceTarget===target&&!location){
-      scriptSessionView.workspace.active='';menu='';modal=null;panelSelected=true;scriptWindow?.focus();return;
+      scriptSessionView.workspace.active='';menu='';modal=null;revealScriptPanel();return;
     }
     if(returnDetachedScriptDraft(()=>openFrameSource(target,location,attach)))return;
     const panelLocation=panelOpen&&!panelFloating?scriptDock:'floating';
@@ -15559,7 +15588,7 @@
   // Keep the frame canvas aligned with the layer list while sampling the
   // visible timeline window. Editing commands own document changes.
   function renderTimeline() {
-    if(!timelineCanvas)return;
+    if(!timelineCanvas || bottomCollapsed || activeBottomTab !== 'workspace')return;
     paintTimeline(timelineCanvas,{width:timelineWidth,height:timelineArtworkHeight,layers:visibleLayers,duration:project.duration,frame,frameLabels:project.frameLabels,frameComments:project.frameComments,frameScripts:project.frameScripts,frameStart,cellWidth,layerId,start:futureTimelineBlock?.start??rangeStart,end:futureTimelineBlock?.end??rangeEnd,selectedTracks:selectedBatchLayers,blockSelected:timelineBlockSelected,multiTrack:dragBatchFrames||timelineBlockSelected,hideGeneratedKeyMarkers:!!scopedSymbol,
       timelineDrag:timelineDrag?{...timelineDrag,targets:timelineDrag.block?timelineBlockMappings(timelineDrag,expandedLayers).map(m=>m.targetId):undefined}:null,timelineContextCell:(contextMenu?timelineContextCell:null)??futureTimelineCell});
   }
@@ -15628,18 +15657,22 @@
   onMount(() => {
     viewWidth = viewport.clientWidth;
     viewHeight = viewport.clientHeight;
-    timelineWidth = timelineCanvas.parentElement!.clientWidth;
+    const timelineFrames = timelineCanvas.parentElement!;
+    const measureTimeline = () => {
+      if (timelineFrames.clientWidth) timelineWidth = timelineFrames.clientWidth;
+    };
+    measureTimeline();
     const observer = new ResizeObserver(() => {
       endCanvasPan();
       cancelSampledStageDrag();
       viewWidth = viewport.clientWidth;
       viewHeight = viewport.clientHeight;
-      timelineWidth = timelineCanvas.parentElement!.clientWidth;
+      measureTimeline();
       const width = workspaceEditor.clientWidth, height = workspaceArea.clientHeight;
       if (workspaceBounds.width !== width || workspaceBounds.height !== height) workspaceBounds = { width, height };
     });
     observer.observe(viewport);
-    observer.observe(timelineCanvas.parentElement!);
+    observer.observe(timelineFrames);
     observer.observe(workspaceEditor);
     observer.observe(workspaceArea);
     fit();
@@ -16286,7 +16319,7 @@
             {:else if name === 'Window'}
               {#if desktop}<button onclick={() => { menu = ''; helpDialog = 'plugins'; }}>Plugins…</button>{/if}
               <button disabled={documentActionBlocked()} onclick={event => openSceneManager(event.currentTarget)}>Scenes…</button>
-              <button disabled={busy} onclick={()=>{if(panelOpen){menu='';panelSelected=true;scriptWindow?.focus();}else openFrameSource();}}>Script Editor{#if shortcutLabel('script')} <kbd aria-hidden="true">{shortcutLabel('script')}</kbd>{/if}</button>
+              <button disabled={busy} onclick={()=>{if(panelOpen){menu='';revealScriptPanel();}else openFrameSource();}}>Script Editor{#if shortcutLabel('script')} <kbd aria-hidden="true">{shortcutLabel('script')}</kbd>{/if}</button>
               {#if !desktop}
                 <button disabled={busy} onclick={()=>openBrowserScriptPanel('popup')}>Pop Out Script Editor</button>
                 {#if supportsScriptPictureInPicture()}
@@ -16597,13 +16630,13 @@
       </button><span class="tool-mode">{(tool==='path' ? !pencilObjects : activeLayer.drawingMode==='merge') ? 'MERGE' : 'OBJ'}</span>
     </aside>
     <WorkspaceDivider label="Resize drawing tools" controls="drawing-tools-panel" value={workspace.tools} min={64} max={workspace.toolsMax} defaultValue={DEFAULT_WORKSPACE_SIZES.tools} context={workspaceContext} canStart={() => canResizeWorkspace('tools')} preview={value => previewWorkspace('tools', value)} commit={value => commitWorkspace('tools', value)} />
-    {#snippet scriptTimelineDivider()}<WorkspaceDivider label="Resize timeline" controls="timeline-panel" orientation="horizontal" reverse value={workspace.timeline} min={130} max={workspace.timelineMax} defaultValue={DEFAULT_WORKSPACE_SIZES.timeline} context={workspaceContext} canStart={() => canResizeWorkspace('timeline')} preview={value => previewWorkspace('timeline', value)} commit={value => commitWorkspace('timeline', value)} />{/snippet}
-    {#snippet scriptTabs(dock:ScriptDock)}
-      {#if panelOpen&&!panelFloating&&scriptDock===dock}
-        <div class="script-tabs" data-script-panel role="tablist" aria-label={dock+' workspace'}>
-          <button role="tab" id={dock+'-workspace-tab'} aria-controls={dock+'-workspace-panel'} aria-selected={!panelSelected}
-            tabindex={panelSelected?-1:0} onclick={()=>{void scriptPanel?.flush();panelSelected=false;}} onkeydown={moveScriptDockTab}>{dock==='canvas'?'Canvas':'Timeline'}</button>
-          <button role="tab" id={dock+'-script-tab'} aria-controls={dock+'-script-panel'} aria-selected={panelSelected}
+    {#snippet timelineDivider()}<WorkspaceDivider label="Resize timeline" controls="timeline-dock-body" orientation="horizontal" reverse value={workspace.timeline} min={130} max={workspace.timelineMax} defaultValue={DEFAULT_WORKSPACE_SIZES.timeline} context={workspaceContext} canStart={() => canResizeWorkspace('timeline')} preview={value => previewWorkspace('timeline', value)} commit={value => commitWorkspace('timeline', value)} />{/snippet}
+    {#snippet canvasScriptTabs()}
+      {#if panelOpen&&!panelFloating&&scriptDock==='canvas'}
+        <div class="script-tabs" data-script-panel role="tablist" aria-label="canvas workspace">
+          <button role="tab" id="canvas-workspace-tab" aria-controls="canvas-workspace-panel" aria-selected={!panelSelected}
+            tabindex={panelSelected?-1:0} onclick={()=>{void scriptPanel?.flush();panelSelected=false;}} onkeydown={moveScriptDockTab}>Canvas</button>
+          <button role="tab" id="canvas-script-tab" aria-controls="canvas-script-panel" aria-selected={panelSelected}
             tabindex={panelSelected?0:-1} onclick={()=>panelSelected=true} onkeydown={moveScriptDockTab}>Script Editor</button>
         </div>
       {/if}
@@ -16619,16 +16652,15 @@
     {#if panelOpen&&panelFloating&&!desktop&&!panelDetached}
       <ScriptFloatingSurface>{@render scriptEditor('floating')}</ScriptFloatingSurface>
     {/if}
-    {#snippet scriptSurface(dock:ScriptDock)}
-      {#if panelOpen&&!panelFloating&&scriptDock===dock}
-        <div class="script-surface" role="tabpanel" id={dock+'-script-panel'} aria-labelledby={dock+'-script-tab'} hidden={!panelSelected}>
-          {#if dock==='timeline'}{@render scriptTimelineDivider()}{/if}
-          {@render scriptEditor(dock)}
+    {#snippet canvasScriptSurface()}
+      {#if panelOpen&&!panelFloating&&scriptDock==='canvas'}
+        <div class="script-surface" role="tabpanel" id="canvas-script-panel" aria-labelledby="canvas-script-tab" hidden={!panelSelected}>
+          {@render scriptEditor('canvas')}
         </div>
       {/if}
     {/snippet}
     <section class="work-area" bind:this={workspaceArea}>
-      {@render scriptTabs('canvas')}
+      {@render canvasScriptTabs()}
       <div class="stage-toolbar" inert={pendingDrawingJobs} onfocusin={revealToolbarFocus}>
         <span class="scene-icon">▣</span>
         {#if scopedSymbol}
@@ -16970,7 +17002,7 @@
         </div>
       {/if}
       <div class="canvas-frame" class:script-covered={panelOpen&&!panelFloating&&scriptDock==='canvas'&&panelSelected}>
-      {@render scriptSurface('canvas')}
+      {@render canvasScriptSurface()}
       <div class="viewport" bind:this={viewport} id="canvas-workspace-panel"
         role={panelOpen&&!panelFloating&&scriptDock==='canvas'?'tabpanel':undefined}
         aria-labelledby={panelOpen&&!panelFloating&&scriptDock==='canvas'?'canvas-workspace-tab':undefined}>
@@ -17057,12 +17089,8 @@
       <CanvasScrollbars {pan} width={viewWidth} height={viewHeight} documentWidth={stageFootprint.width} documentHeight={stageFootprint.height} {zoom}
         blocked={navigationBlocked} change={value=>{pan=value;hover=null;}}/>
       </div>
-      {@render scriptTabs('timeline')}
-      <div class="script-timeline-slot" class:script-covered={panelOpen&&!panelFloating&&scriptDock==='timeline'&&panelSelected}>
-      {@render scriptSurface('timeline')}
-      <div id="timeline-workspace-panel" role={panelOpen&&!panelFloating&&scriptDock==='timeline'?'tabpanel':undefined}
-        aria-labelledby={panelOpen&&!panelFloating&&scriptDock==='timeline'?'timeline-workspace-tab':undefined}>
-      <TimelinePanel inert={pendingDrawingJobs||panelOpen&&!panelFloating&&scriptDock==='timeline'&&panelSelected} bind:canvas={timelineCanvas} bind:layerList {frame} activeLayerName={activeLayer.name} frameLabel={project.frameLabels?.find(label => label.frame === frame)?.name} frameComment={project.frameComments?.find(comment => comment.frame === frame)?.text} frameScript={project.frameScripts?.some(script => script.frame === frame)} duration={project.duration} fps={project.fps} playing={playing||!!timelineAudio} {onion} height={timelineArtworkHeight} {frameStart} {layerStart}
+      {#snippet bottomTimeline()}
+      <TimelinePanel showTitle={false} inert={pendingDrawingJobs || bottomCollapsed || activeBottomTab !== 'workspace'} bind:canvas={timelineCanvas} bind:layerList {frame} activeLayerName={activeLayer.name} frameLabel={project.frameLabels?.find(label => label.frame === frame)?.name} frameComment={project.frameComments?.find(comment => comment.frame === frame)?.text} frameScript={project.frameScripts?.some(script => script.frame === frame)} duration={project.duration} fps={project.fps} playing={playing||!!timelineAudio} {onion} height={timelineArtworkHeight} {frameStart} {layerStart}
         frameSelection={{start:futureTimelineBlock?.start??rangeStart,end:futureTimelineBlock?.end??rangeEnd,layers:timelineBlockSelected||(dragBatchFrames&&rangeEnd>rangeStart)?selectedBatchLayers.length:1}}
         {cellWidth} frameLimit={scopedSymbol?10000:100000}
         canZoom={()=>!timelineScrub.active&&!timelineDrag&&!timelineEdit.active&&!gesture&&!hierarchyDrag&&!modal&&!contextMenu&&!busy}
@@ -17080,9 +17108,6 @@
         {/snippet}
         {#snippet frameOverlay(width)}
           {#if !scopedSymbol&&project.audioClips?.some(clip=>clip.layerId!==undefined)}<TimelineLayerAudio refresh={layerAudioRefresh} {project} folder={projectFolder} {width} height={timelineArtworkHeight} {frame} {frameStart} {cellWidth} layerIds={visibleLayers.map(layer=>layer.folderRowId?null:layer.id)}/>{/if}
-        {/snippet}
-        {#snippet divider()}
-        {@render scriptTimelineDivider()}
         {/snippet}
         {#snippet rows()}
             {#each visibleLayers as layer}<div
@@ -17147,8 +17172,15 @@
               </div>{/each}
         {/snippet}
       </TimelinePanel>
-      </div>
-      </div>
+      {/snippet}
+      {#snippet bottomScript()}{@render scriptEditor('timeline')}{/snippet}
+      <BottomDock
+        tabs={[{ id: 'workspace', label: 'Timeline', content: bottomTimeline },
+          ...(scriptInBottomDock ? [{ id: 'script', label: 'Script Editor', content: bottomScript }] : [])]}
+        active={activeBottomTab}
+        collapsed={bottomCollapsed} select={selectBottomTab}
+        toggle={() => setBottomCollapsed(!bottomCollapsed)} divider={timelineDivider}
+      />
     </section>
     {#if panelLayout.sidebarVisible && !inspectorCollapsed}<WorkspaceDivider label="Resize properties sidebar" controls="properties-sidebar" reverse={!inspectorLeft} offset={inspectorLeft?workspace.tools:0} value={workspace.inspector} min={workspace.inspectorMin} max={workspace.inspectorMax} defaultValue={DEFAULT_WORKSPACE_SIZES.inspector} context={workspaceContext} canStart={() => canResizeWorkspace('inspector')} preview={value => previewWorkspace('inspector', value)} commit={value => commitWorkspace('inspector', value)} />{/if}
     <aside id="properties-sidebar" class="inspector" aria-label="Properties" class:workspace-hidden={!panelLayout.sidebarVisible} inert={!panelLayout.sidebarVisible || pendingDrawingJobs}

@@ -43,6 +43,7 @@ export interface PanelLayout {
   version: 1;
   sidebarVisible: boolean;
   sidebarCollapsed?: boolean;
+  bottomCollapsed?: boolean;
   sidebarDock?: 'left' | 'right';
   hidden: PanelId[];
   collapsed: PanelId[];
@@ -82,6 +83,7 @@ export function readPanelLayout(value: string | null, strict = false): PanelLayo
       data.version !== 1 ||
       typeof data.sidebarVisible !== 'boolean' ||
       (data.sidebarCollapsed !== undefined && typeof data.sidebarCollapsed !== 'boolean') ||
+      (data.bottomCollapsed !== undefined && typeof data.bottomCollapsed !== 'boolean') ||
       (data.sidebarDock !== undefined && data.sidebarDock !== 'left' && data.sidebarDock !== 'right') ||
       !validList(data.hidden) ||
       !validList(data.collapsed) ||
