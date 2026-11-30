@@ -20091,7 +20091,7 @@
           {:else if exportFormat==='webm'}
             The WebM video commands export silent video. Use the commands labelled with project audio to include the soundtrack, for either the full timeline or selected range.
           {:else if exportFormat==='wav'}
-            Export the project soundtrack as PCM16 WAV audio. In the preparation dialog, choose the audio range, sample rate and channels, then download or save the prepared WAV. Preparation does not start playback or change your project.
+            Export the project soundtrack as uncompressed WAV audio. In the preparation dialog, choose 8-, 16- or 24-bit PCM precision, the audio range, sample rate and channels, then download or save the prepared WAV. The default is 16-bit. Enable Listen at WAV export precision to audition the chosen quality before saving. Preparation does not start playback or change your project.
           {:else if exportFormat==='html'}
             {htmlAudioFormat==='none'?'This HTML export has no audio selected. Choose WAV or Opus below to include the project soundtrack.':'This HTML export includes the project soundtrack. Viewers must press Play to start audio.'}
           {:else if ['windows-app','android-app','ios-app'].includes(exportFormat)}

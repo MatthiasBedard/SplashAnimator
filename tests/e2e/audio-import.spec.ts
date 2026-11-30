@@ -1003,7 +1003,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect(guidance).toContainText('Viewers must press Play');
   expect(await recovery(page)).toEqual(afterDrop);
   await exporter.getByLabel('Export format',{exact:true}).selectOption('wav');
-  await expect(guidance).toContainText('PCM16 WAV');
+  await expect(guidance).toContainText('8-, 16- or 24-bit PCM precision');
   await expect(exporter.getByLabel('Export start frame',{exact:true})).toHaveCount(0);
   await exporter.getByRole('button',{name:'Prepare WAV audio…',exact:true}).click();
   await page.getByLabel('Use project folder WAV files').check();
