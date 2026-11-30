@@ -24,6 +24,7 @@ export async function verifyTimelineAudioState(page:Page,original:Project){
  await waveform.press('Shift+F10');
  const menu = page.getByRole('menu', { name: 'Editing actions' });
  await expect(menu.getByRole('menuitem', { name: /^Edit audio clip: Tone/ })).toHaveCount(3);
+ await expect(menu.getByRole('menuitem', { name: /^Move audio clip: Tone/ })).toHaveCount(3);
  await menu.getByRole('menuitem', { name: 'Edit audio clip: Tone (clip 2)', exact: true }).click();
  const dialog = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
  await expect(dialog.getByRole('combobox', { name: 'Clip 2 asset', exact: true })).toBeFocused();

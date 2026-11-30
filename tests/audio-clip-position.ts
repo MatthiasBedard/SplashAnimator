@@ -1,4 +1,46 @@
 import {expect,type Page} from '@playwright/test';
+import type {Project} from '../packages/document/src';
+
+export async function moveAudioClipFromTimeline(page: Page, project: Project, layer = false) {
+ const timeline = page.getByLabel('Timeline frames', { exact: true });
+ const waveform = page.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
+ const origin = layer ? timeline : waveform;
+ const clip = project.audioClips![0];
+ const dialog = page.getByRole('dialog', { name: 'Move audio clip', exact: true });
+ const destination = dialog.getByLabel('Destination frame', { exact: true });
+ const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1') ?? 'null')?.project);
+ const before = await read();
+ const open = async () => {
+  await origin.click({ button: 'right', position: { x: clip.startFrame * 18 + 8, y: layer ? 40 : 16 } });
+  const command = page.getByRole('menuitem', { name: 'Move audio clip: Tone…', exact: true });
+  await expect(command).toBeVisible();
+  await command.press('Enter');
+  await expect(destination).toBeFocused();
+  await expect(destination).toHaveValue(String(clip.startFrame + 1));
+ };
+ await open();
+ await destination.fill('0');
+ await destination.press('Enter');
+ await expect(dialog.getByRole('alert')).toContainText('whole frame');
+ expect(await read()).toEqual(before);
+ await destination.press('Escape');
+ await expect(origin).toBeFocused();
+ expect(await read()).toEqual(before);
+ await open();
+ await destination.fill('7');
+ await destination.press('Enter');
+ await expect(dialog).toHaveCount(0);
+ await expect(origin).toBeFocused();
+ await expect(waveform).toHaveAttribute('aria-valuenow', '7');
+ const expected = structuredClone(project);
+ expected.audioClips![0].startFrame = 6;
+ await expect.poll(read).toEqual(expected);
+ await origin.press('Control+z');
+ await expect.poll(read).toEqual(project);
+ await origin.press('Control+Shift+z');
+ await expect.poll(read).toEqual(expected);
+ return expected;
+}
 
 export async function moveAudioClipToPlayhead(page:Page){
  const timeline=page.getByLabel('Timeline frames',{exact:true});
