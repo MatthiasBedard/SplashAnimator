@@ -15,11 +15,11 @@ test('moves an audio clip to the playhead with retained trim and export timing',
   if(window!==window.top)return;localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder,manifest:null}));
   Reflect.set(window,'__TAURI_INTERNALS__',{metadata:{currentWindow:{label:'main'}},invoke:async(command:string,args?:unknown)=>command==='project_operation'?((args as {request:{op:string}}).request.op==='select'?folder:false):command==='read_license'?license:command==='project_audio_read'?Uint8Array.from(bytes).buffer:null});
  },{project,bytes:[...bytes],folder,license});
- await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();const expected=await moveAudioClipToPlayhead(page);const moved=structuredClone(project);moved.audioClips![0].startFrame=6;expect(expected).toEqual(moved);
+ await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();const expected=await moveAudioClipToPlayhead(page);const moved=structuredClone(project);moved.audioClips![0].startFrame=6;expect({...expected,audioClips:expected.audioClips.slice(0,1)}).toEqual(moved);
  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved audio...',exact:true}).click();
  await page.getByLabel('Use project folder WAV files').check();await page.getByRole('button',{name:'Prepare audio',exact:true}).click();await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();
  const pending=page.waitForEvent('download');await page.getByRole('button',{name:'Download prepared WAV',exact:true}).click();const bytesOut=await readFile((await (await pending).path())!);
- const actual=await page.evaluate(async bytes=>{const context=new OfflineAudioContext(1,1,8000),buffer=await context.decodeAudioData(Uint8Array.from(bytes).buffer);let error=0;buffer.getChannelData(0).forEach((value,i)=>{error=Math.max(error,Math.abs(value-(i>=2000&&i<6000?.125:0)));});return {frames:buffer.length,rate:buffer.sampleRate,error};},[...bytesOut]);
+ const actual=await page.evaluate(async bytes=>{const context=new OfflineAudioContext(1,1,8000),buffer=await context.decodeAudioData(Uint8Array.from(bytes).buffer);let error=0;buffer.getChannelData(0).forEach((value,i)=>{error=Math.max(error,Math.abs(value-(i>=2000&&i<6000?.375:0)));});return {frames:buffer.length,rate:buffer.sampleRate,error};},[...bytesOut]);
  expect(actual).toMatchObject({frames:8000,rate:8000});expect(actual.error).toBeLessThan(1/32768);expect(await recovery(page)).toEqual(expected);
 });
 

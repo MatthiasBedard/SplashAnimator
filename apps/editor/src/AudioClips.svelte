@@ -48,7 +48,7 @@
  async function add(){
    if(!assets.length||clips.length>=10000)return;
    const id=crypto.randomUUID();
-   clips.push({id,assetId:assets[0].id,startFrame:0,offsetSamples:0,gain:1});
+   clips.push({id,assetId:assets[0].id,startFrame:placementFrame??0,offsetSamples:0,gain:1});
    status='Unapplied changes.';
    await tick();
    clipList?.querySelector<HTMLSelectElement>(`[data-audio-clip="${CSS.escape(id)}"] select`)?.focus();
@@ -159,7 +159,7 @@
 </div>
 {:else}
 <p>Root timeline clips use existing WAV asset references. Start frames are one-based; offsets are source samples. Gain ranges from -16 to 16. Overlaps mix in list order. Closing discards unapplied changes.</p>
-{#if placementFrame!==undefined}<p>Move to frame {placementFrame+1} uses the root playhead position when this dialog opened. Only the clip's start frame changes; Apply commits the move.</p>{/if}
+{#if placementFrame!==undefined}<p>New clips start at frame {placementFrame+1}. Move to frame {placementFrame+1} uses the root playhead position when this dialog opened. Only the clip's start frame changes; Apply commits the move.</p>{/if}
 <p>Volume is linear: 100% is the original level and 0% is silent. Boosting above 100% may clip. Volume changes preserve the polarity of a negative gain.</p>
 <label>Scene master volume (%) <input type="number" min="0" max="100" step="any" bind:value={masterVolume} oninput={()=>status='Unapplied changes.'}/></label>
 <label>Scene master volume slider <input type="range" min="0" max="100" step="1" bind:value={masterVolume} aria-valuetext={`${masterVolume}%`} oninput={()=>status='Unapplied changes.'}/></label>

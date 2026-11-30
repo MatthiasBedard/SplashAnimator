@@ -14,5 +14,15 @@ export async function moveAudioClipToPlayhead(page:Page){
  const expected=await read();expect(expected.audioClips[0]).toMatchObject({startFrame:6,offsetSamples:400,endSamples:2400,gain:.5,repeatCount:2});
  await page.getByLabel('Drawing stage',{exact:true}).press('Control+z');expect((await read()).audioClips[0].startFrame).toBe(3);
  await page.keyboard.press('Control+Shift+z');expect(await read()).toEqual(expected);
- return expected;
+ await open();await dialog.getByRole('button',{name:'Add audio clip',exact:true}).press('Enter');
+ await expect(dialog.getByLabel('Clip 2 start frame',{exact:true})).toHaveValue('7');
+ await expect(dialog.locator('[data-audio-clip]').nth(1).locator('select').first()).toBeFocused();
+ await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();expect(await read()).toEqual(expected);
+ await open();await expect(dialog.getByLabel('Clip 2 start frame',{exact:true})).toHaveCount(0);
+ await dialog.getByRole('button',{name:'Add audio clip',exact:true}).click();await dialog.getByRole('button',{name:'Apply audio clips',exact:true}).click();await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
+ const added=await read();expect(added.audioClips[1]).toMatchObject({assetId:expected.assets[0].id,startFrame:6,offsetSamples:0,gain:1});
+ expect({...added,audioClips:added.audioClips.slice(0,1)}).toEqual(expected);
+ await page.getByLabel('Drawing stage',{exact:true}).press('Control+z');expect(await read()).toEqual(expected);
+ await page.keyboard.press('Control+Shift+z');expect(await read()).toEqual(added);
+ return added;
 }
