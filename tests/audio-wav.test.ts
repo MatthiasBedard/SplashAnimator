@@ -1,6 +1,6 @@
 import {expect,it} from 'vitest';
 import {decodePcm16Wav,decodePcmWav} from '../packages/audio/src/wav';
-import {pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture} from './wav-fixture';
+import {float32WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture} from './wav-fixture';
 it('imports extensible PCM16 and PCM24 with standard or unspecified channel layouts',()=>{
  for(const bits of [16,24] as const)for(const channels of [1,2])for(const unspecified of [false,true]){
   const samples=Array.from({length:channels},(_,c)=>[-(2**(bits-1)),c,2**(bits-1)-1]),bytes=extensibleWavFixture(samples,48000,bits);
@@ -81,4 +81,15 @@ it('imports unsigned PCM8 exactly without weakening stored PCM16 admission',()=>
   expect(()=>decodePcmWav(bytes,{maxPcmBytes:samples.length*samples[0].length*4-1})).toThrow(/budget/);
   for(let n=0;n<bytes.length;n++)expect(()=>decodePcmWav(bytes.slice(0,n))).toThrow();
  }
+});
+
+it('imports normalized float32 WAV without weakening stored PCM16 or integer container admission',()=>{
+ for(const channels of [[[-1,-.5,0,.5,1]],[[-1,0,1],[.125,-.25,.75]]]){
+  const bytes=float32WavFixture(channels,48000,true,true),before=bytes.slice(),decoded=decodePcmWav(bytes);
+  expect(decoded.bitsPerSample).toBe(32);expect(decoded.channels.map(c=>Array.from(c))).toEqual(channels);expect(bytes).toEqual(before);
+  expect(()=>decodePcm16Wav(bytes)).toThrow(/PCM16/);expect(()=>decodePcmWav(bytes,{maxPcmBytes:channels.length*channels[0].length*4-1})).toThrow(/budget/);
+  for(let n=0;n<bytes.length;n++)expect(()=>decodePcmWav(bytes.slice(0,n))).toThrow();
+ }
+ for(const value of [NaN,Infinity,-Infinity,1.01,-1.01])expect(()=>decodePcmWav(float32WavFixture([[value]]))).toThrow(/finite|range/);
+ const integer=float32WavFixture([[0]]);integer[20]=1;expect(()=>decodePcmWav(integer)).toThrow();
 });

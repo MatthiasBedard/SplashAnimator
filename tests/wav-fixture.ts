@@ -1,3 +1,4 @@
+export function float32WavFixture(samples:number[][],rate=8000,oddChunk=false,dataFirst=false){return pcmWavFixture(samples,rate,oddChunk,dataFirst,32);}
 export function pcm8WavFixture(samples:number[][],rate=8000,oddChunk=false,dataFirst=false){
   return pcmWavFixture(samples,rate,oddChunk,dataFirst,8);
 }
@@ -16,14 +17,14 @@ export function extensibleWavFixture(samples:number[][],rate=8000,bits:16|24=24)
   bytes.set([1,0,0,0,0,0,16,0,128,0,0,170,0,56,155,113],44);
   return bytes;
 }
-function pcmWavFixture(samples:number[][],rate:number,oddChunk:boolean,dataFirst:boolean,bits:8|16|24){
+function pcmWavFixture(samples:number[][],rate:number,oddChunk:boolean,dataFirst:boolean,bits:8|16|24|32){
   const width=bits/8;
   const channelCount=samples.length,frames=samples[0].length,dataBytes=frames*channelCount*width;
   const bytes=new Uint8Array(44+dataBytes+dataBytes%2+(oddChunk?10:0)),view=new DataView(bytes.buffer);
   const text=(at:number,value:string)=>{for(let i=0;i<value.length;i++)bytes[at+i]=value.charCodeAt(i);};
   text(0,'RIFF');view.setUint32(4,bytes.length-8,true);text(8,'WAVE');let at=12;
   if(oddChunk){text(at,'JUNK');view.setUint32(at+4,1,true);bytes[at+8]=123;at+=10;}
-  const fmt=()=>{text(at,'fmt ');view.setUint32(at+4,16,true);view.setUint16(at+8,1,true);view.setUint16(at+10,channelCount,true);view.setUint32(at+12,rate,true);view.setUint32(at+16,rate*channelCount*width,true);view.setUint16(at+20,channelCount*width,true);view.setUint16(at+22,bits,true);at+=24;};
-  const data=()=>{text(at,'data');view.setUint32(at+4,dataBytes,true);for(let i=0;i<frames;i++)for(let c=0;c<channelCount;c++){const start=at+8+(i*channelCount+c)*width,value=samples[c][i];for(let byte=0;byte<width;byte++)bytes[start+byte]=(value>>(byte*8))&255;}at+=8+dataBytes+dataBytes%2;};
+  const fmt=()=>{text(at,'fmt ');view.setUint32(at+4,16,true);view.setUint16(at+8,bits===32?3:1,true);view.setUint16(at+10,channelCount,true);view.setUint32(at+12,rate,true);view.setUint32(at+16,rate*channelCount*width,true);view.setUint16(at+20,channelCount*width,true);view.setUint16(at+22,bits,true);at+=24;};
+  const data=()=>{text(at,'data');view.setUint32(at+4,dataBytes,true);for(let i=0;i<frames;i++)for(let c=0;c<channelCount;c++){const start=at+8+(i*channelCount+c)*width,value=samples[c][i];if(bits===32)view.setFloat32(start,value,true);else for(let byte=0;byte<width;byte++)bytes[start+byte]=(value>>(byte*8))&255;}at+=8+dataBytes+dataBytes%2;};
   if(dataFirst){data();fmt();}else{fmt();data();}return bytes;
 }
