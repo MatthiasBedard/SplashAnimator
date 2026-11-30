@@ -719,7 +719,8 @@
 {/if}
 {#if soundLinks.length}
   <label><input type="checkbox" bind:checked={soundEnabled} disabled={busy||!!snapshot} /> Enable scripted sound</label>
-  {#if soundEnabled}<p><code>stage.sound.status()</code> reports stopped, playing, paused or ended on the preview tick clock. Check for ended to advance a sound sequence. Seeking to the source endpoint also reports ended. Recorded replays preserve the resulting sound and artwork; they do not execute your scripts.</p>{/if}
+  {#if soundEnabled}<p><code>stage.sound.playRepeated("fx.Tone", 3, 0.5)</code> plays a linked WAV three times at half volume. Total plays accepts 1–10000. Positions and seeks count across all repetitions; pause, resume and volume preserve the remaining playback.</p>{/if}
+  {#if soundEnabled}<p><code>stage.sound.status()</code> reports stopped, playing, paused or ended on the preview tick clock. Check for ended to advance a sound sequence. Seeking to the playback endpoint also reports ended. Recorded replays preserve the resulting sound and artwork; they do not execute your scripts.</p>{/if}
   {#if soundEnabled&&!soundLoader}
     {#each soundLinks as link (link.path)}
       <label>WAV for {link.name} <input type="file" accept=".wav,audio/wav" disabled={busy||!!snapshot} onchange={event=>chooseSound(link.path,event)} /></label>

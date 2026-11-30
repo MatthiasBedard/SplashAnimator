@@ -56,10 +56,10 @@ export function createScriptSoundPreview(context:AudioContext, project:ScriptSou
       if(renderingReplay)throw Error('A replay sound render is still finishing.');
       const entries=schedule(cues,fps,10000,lastTick);
       const voices=entries.flatMap(({entry,sample,sound,tick},index)=>{
-        if(!entry||entry[4]||!sound||sample>=sound.frames)return [];
+        if(!entry||entry[4]||!sound||sample>=sound.frames*(entry[5]??1))return [];
         const buffer=retained.get(sound.id);
         if(!buffer)throw Error('Replay sound exceeds the retained PCM budget.');
-        return [{buffer,sample,tick,gain:entry[3],end:entries[index+1]?.tick??lastTick+1}];
+        return [{buffer,sample,tick,gain:entry[3],plays:entry[5]??1,end:entries[index+1]?.tick??lastTick+1}];
       });
       if(!voices.length)return undefined;
       const rate=outputRate??Math.max(...voices.map(voice=>voice.buffer.sampleRate));
@@ -71,9 +71,10 @@ export function createScriptSoundPreview(context:AudioContext, project:ScriptSou
       for(const voice of voices){
         const source=offline.createBufferSource(),gain=offline.createGain();
         source.buffer=voice.buffer;gain.gain.value=voice.gain;
+        source.loop=voice.plays>1;source.loopStart=0;source.loopEnd=voice.buffer.duration;
         source.connect(gain);gain.connect(offline.destination);
-        source.start(at(voice.tick),voice.sample/voice.buffer.sampleRate);
-        source.stop(at(voice.end));
+        source.start(at(voice.tick),(voice.sample%voice.buffer.length)/voice.buffer.sampleRate);
+        source.stop(Math.min(at(voice.end),at(voice.tick)+(voice.buffer.length*voice.plays-voice.sample)/voice.buffer.sampleRate));
       }
       let abort=()=>{};
       const stopped=new Promise<never>((_,reject)=>{
@@ -103,7 +104,7 @@ export function createScriptSoundPreview(context:AudioContext, project:ScriptSou
       try{
         let bytesReserved=0;
         for(const {entry,sound,sample} of entries){
-          if(!sound||entry?.[4]||sample>=sound.frames||buffers.has(sound.id))continue;
+          if(!sound||entry?.[4]||sample>=sound.frames*(entry?.[5]??1)||buffers.has(sound.id))continue;
           const pcmBytes=sound.frames*sound.channels*4;
           bytesReserved+=pcmBytes;
           if(bytesReserved>pcmLimit)throw Error('Script sound schedule exceeds the PCM budget.');
@@ -134,10 +135,11 @@ export function createScriptSoundPreview(context:AudioContext, project:ScriptSou
         try{
           for(const [index,{tick,entry,sound,sample}] of entries.entries()){
             const buffer=sound&&buffers.get(sound.id);
-            if(!sound||!buffer||!entry||entry[4]||sample>=sound.frames)continue;
+            if(!sound||!buffer||!entry||entry[4]||sample>=sound.frames*(entry[5]??1))continue;
             const source=context.createBufferSource(),gain=context.createGain(),voice={source,gain};
             candidate.voices.add(voice);
             source.buffer=buffer;gain.gain.value=entry[3];
+            source.loop=(entry[5]??1)>1;source.loopStart=0;source.loopEnd=buffer.duration;
             source.connect(gain);gain.connect(candidate.bus);
             source.onended=()=>{
               if(!candidate.voices.delete(voice))return;
@@ -147,9 +149,10 @@ export function createScriptSoundPreview(context:AudioContext, project:ScriptSou
                 if(active===candidate)active=undefined;
               }
             };
-            source.start(now+(tick-first)/fps,sample/sound.sampleRate);
+            source.start(now+(tick-first)/fps,(sample%sound.frames)/sound.sampleRate);
             const next=entries[index+1];
-            if(next)source.stop(now+(next.tick-first)/fps);
+            const end=now+(tick-first)/fps+(sound.frames*(entry[5]??1)-sample)/sound.sampleRate;
+            source.stop(next?Math.min(end,now+(next.tick-first)/fps):end);
           }
           if(candidate.voices.size)candidate.bus.connect(context.destination);
         }catch(error){dispose(candidate);throw error;}

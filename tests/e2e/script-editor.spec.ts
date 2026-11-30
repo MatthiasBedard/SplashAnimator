@@ -1179,6 +1179,7 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
   project.frameScripts=[{frame:0,source:`
     const sound=stage!.sound!;
     if(input.play===true)sound.play("fx.Tone",800,.5);
+    if(input.repeat===true)sound.playRepeated("fx.Tone",2,.5);
     if(input.pause===true)sound.pause();
     if(input.resume===true)sound.resume();
     if(typeof input.seek==="number")sound.seekSamples(input.seek);
@@ -1309,6 +1310,20 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
   }
   await expect(dialog.getByLabel('Script preview state')).toContainText('"completed": true');
   await expect(dialog.getByLabel('Script preview state')).toContainText('"soundSeconds": 0.5');
+  await control('Reset script preview').click();
+  await expect(status).toHaveText('Reset to the initial preview state.');
+  for(const [index,input] of [{repeat:true},...Array.from({length:11},()=>({}))].entries()){
+    await dialog.getByLabel('Script input JSON').fill(JSON.stringify(input));
+    await control('Send input and step').click();
+    await expect(status).toHaveText('Completed 1 script tick.');
+    await expect(dialog.getByLabel('Script preview state')).toContainText(`"soundStatus": "${index===11?'ended':'playing'}"`);
+  }
+  const repeatedDownload=page.waitForEvent('download');
+  await control('Download script replay HTML').click();
+  const repeatedHtml=await readFile((await (await repeatedDownload).path())!,'utf8');
+  const repeatedWave=decodePcm16Wav(Buffer.from(repeatedHtml.match(/data:audio\/wav;base64,([A-Za-z0-9+/=]+)/)![1],'base64'));
+  expect(repeatedWave).toMatchObject({frames:10400,sampleRate:8000});
+  expect(repeatedWave.channels[0].every((value,index)=>Math.abs(value-(index>=800&&index<8800?samples[(index-800)%4000]*.5:0))<.00005)).toBe(true);
   expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(recovery);
 });
 

@@ -5,30 +5,31 @@ export const scriptSoundKey = '$splashSound';
 export const MAX_SCRIPT_SOUND_CUES = 256;
 export type ScriptSoundCue = {tick:number; value:ScriptValue};
 type PlayingSound = [assetId:string, tick:number, offsetSamples:number, gain:number];
-export type ScriptSound = PlayingSound | [...PlayingSound, paused:true];
+export type ScriptSound = PlayingSound | [...PlayingSound, paused:true] | [...PlayingSound, paused:boolean, totalPlays:number];
 export type SoundItem = Extract<ScriptLibraryItem,{kind:'audio'}>;
 
 /** Validated gain-only changes retain the original sample clock and pause state. */
 export function sameScriptSoundOrigin(a:ScriptSound|undefined,b:ScriptSound|undefined):boolean {
-  return !!a&&!!b&&a[0]===b[0]&&a[1]===b[1]&&a[2]===b[2]&&a[4]===b[4];
+  return !!a&&!!b&&a[0]===b[0]&&a[1]===b[1]&&a[2]===b[2]&&a[4]===b[4]&&a[5]===b[5];
 }
 
 export function readScriptSound(value: unknown, assets: ReadonlyMap<string,SoundItem>): ScriptSound | undefined {
   if (value===undefined) return undefined;
-  if (!Array.isArray(value) || (value.length!==4 && value.length!==5)) throw Error('Invalid script sound state.');
-  const [id,tick,offset,gain,paused]=[0,1,2,3,4].map(index=>Object.getOwnPropertyDescriptor(value,index)?.value);
+  if (!Array.isArray(value) || (value.length!==4 && value.length!==5 && value.length!==6)) throw Error('Invalid script sound state.');
+  const [id,tick,offset,gain,paused,plays]=[0,1,2,3,4,5].map(index=>Object.getOwnPropertyDescriptor(value,index)?.value);
   if (value.length===5 && paused!==true) throw Error('Invalid script sound pause state.');
+  if(value.length===6&&(typeof paused!=='boolean'||!Number.isInteger(plays)||plays<1||plays>10000))throw Error('Script sound total plays must be an integer from 1 to 10000.');
   const asset=typeof id==='string' ? assets.get(id) : undefined;
   if (!asset) throw Error('This sound is unavailable in the script preview.');
   if (!Number.isSafeInteger(tick) || tick<0 || !Number.isSafeInteger(offset) || offset<0 ||
-      offset>asset.frames || typeof gain!=='number' || !Number.isFinite(gain) || gain<0 || gain>1)
+      offset>asset.frames*(plays??1) || typeof gain!=='number' || !Number.isFinite(gain) || gain<0 || gain>1)
     throw Error('Script sound requires a valid sample offset and gain from 0 to 1.');
-  return paused ? [id,tick,offset,gain,true] : [id,tick,offset,gain];
+  return value.length===6 ? [id,tick,offset,gain,paused,plays] : paused ? [id,tick,offset,gain,true] : [id,tick,offset,gain];
 }
 
 export function scriptSoundPosition(sound: ScriptSound, tick: number, fps: number, asset: SoundItem) {
   if (sound[4]) return sound[2];
-  return Math.min(asset.frames,sound[2]+Math.floor((Math.max(0,tick-sound[1])*asset.sampleRate)/fps));
+  return Math.min(asset.frames*(sound[5]??1),sound[2]+Math.floor((Math.max(0,tick-sound[1])*asset.sampleRate)/fps));
 }
 
 export function createScriptSound(
@@ -42,11 +43,15 @@ export function createScriptSound(
     if(!sound)throw Error('Select a linked sound before changing playback.');
     return sound;
   }
+  function update(sound:ScriptSound,origin:number,offset:number,gain:number,paused:boolean) {
+    const entry:ScriptSound=sound.length===6?[sound[0],origin,offset,gain,paused,sound[5]]:paused?[sound[0],origin,offset,gain,true]:[sound[0],origin,offset,gain];
+    state[key]=read(entry,assets)!;
+  }
   return Object.freeze({
     status(): 'stopped'|'playing'|'paused'|'ended' {
       const sound=current();
       if(!sound)return 'stopped';
-      if(position(sound,tick,fps,assets.get(sound[0])!)>=assets.get(sound[0])!.frames)return 'ended';
+      if(position(sound,tick,fps,assets.get(sound[0])!)>=assets.get(sound[0])!.frames*(sound[5]??1))return 'ended';
       return sound[4]?'paused':'playing';
     },
     play(link:string, offsetSamples=0, gain=1) {
@@ -55,32 +60,35 @@ export function createScriptSound(
       if (offsetSamples===asset.frames) throw Error('Script sound requires a valid sample offset and gain from 0 to 1.');
       state[key]=read([asset.id,tick+1,offsetSamples,gain],assets)!;
     },
+    playRepeated(link:string,totalPlays:number,gain=1) {
+      const asset=links.get(link);
+      if(!asset)throw Error('This sound link is unavailable in the script preview.');
+      state[key]=read([asset.id,tick+1,0,gain,false,totalPlays],assets)!;
+    },
     stop(){delete state[key];},
     setVolume(gain:number){
       const sound=active();
-      state[key]=read(sound[4]?[sound[0],sound[1],sound[2],gain,true]:[sound[0],sound[1],sound[2],gain],assets)!;
+      update(sound,sound[1],sound[2],gain,!!sound[4]);
     },
     pause(){
       const sound=active();
       if(sound[4])return;
-      state[key]=[sound[0],tick+1,position(sound,tick,fps,assets.get(sound[0])!),sound[3],true];
+      update(sound,tick+1,position(sound,tick,fps,assets.get(sound[0])!),sound[3],true);
     },
     resume(){
       const sound=active();
-      if(!sound[4]||sound[2]===assets.get(sound[0])!.frames)return;
-      state[key]=[sound[0],tick+1,sound[2],sound[3]];
+      if(!sound[4]||sound[2]===assets.get(sound[0])!.frames*(sound[5]??1))return;
+      update(sound,tick+1,sound[2],sound[3],false);
     },
     seekSamples(offsetSamples:number){
       const sound=active();
-      const entry=[sound[0],tick+1,offsetSamples,sound[3]];
-      state[key]=read(sound[4]?[...entry,true]:entry,assets)!;
+      update(sound,tick+1,offsetSamples,sound[3],!!sound[4]);
     },
     seekSeconds(seconds:number){
       const sound=active(),asset=assets.get(sound[0])!;
-      if(!Number.isFinite(seconds)||seconds<0||seconds>asset.frames/asset.sampleRate)
-        throw Error('Choose a sound position in seconds inside the source duration.');
-      const entry=[sound[0],tick+1,Math.round(seconds*asset.sampleRate),sound[3]];
-      state[key]=read(sound[4]?[...entry,true]:entry,assets)!;
+      if(!Number.isFinite(seconds)||seconds<0||seconds>asset.frames*(sound[5]??1)/asset.sampleRate)
+        throw Error('Choose a sound position in seconds inside the playback duration.');
+      update(sound,tick+1,Math.round(seconds*asset.sampleRate),sound[3],!!sound[4]);
     },
     positionSeconds(){
       const sound=current();

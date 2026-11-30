@@ -48,22 +48,24 @@ interface SplashStage {
   readonly library: SplashLibrary;
   /** Available only when sound is enabled for the explicit preview. */
   readonly sound?: {
-    /** Logical tick-clock status. Ended includes seeking to the source endpoint, even while paused.
+    /** Logical tick-clock status. Ended includes seeking to the playback endpoint, even while paused.
      * Read each tick to detect completion; this is not an audio-device callback. Muting still plays. */
     status(): "stopped" | "playing" | "paused" | "ended";
     /** Replace the current voice with a linked WAV, starting at a zero-based sample. */
     play(link: string, offsetSamples?: number, gain?: number): void;
+    /** Play the entire linked WAV 1..10000 times. Position and seeks count across all repetitions. */
+    playRepeated(link: string, totalPlays: number, gain?: number): void;
     stop(): void;
     /** Change the current voice volume from 0 (silent) to 1 without seeking or resuming. */
     setVolume(gain: number): void;
     /** Freeze the current logical sample position until resumed. */
     pause(): void;
     resume(): void;
-    /** Seek to a zero-based sample or the endpoint, preserving the paused state. */
+    /** Seek to a zero-based playback sample or the endpoint, preserving pause. Repeats use cumulative samples. */
     seekSamples(offsetSamples: number): void;
-    /** Seek in source seconds, rounded to the nearest sample, preserving paused state. */
+    /** Seek in cumulative playback seconds, rounded to the nearest sample, preserving paused state. */
     seekSeconds(seconds: number): void;
-    /** Logical source position in seconds, or undefined when no sound is selected. */
+    /** Logical playback position in seconds across repetitions, or undefined when no sound is selected. */
     positionSeconds(): number | undefined;
     /** Logical sample position on the preview tick clock. */
     positionSamples(): number | undefined;
