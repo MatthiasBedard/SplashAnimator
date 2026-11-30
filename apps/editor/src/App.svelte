@@ -357,7 +357,7 @@
     if(JSON.stringify(lockedClips(clips))!==JSON.stringify(lockedClips(project.audioClips??[])))throw new Error('Unlock the layer before changing its audio clips.');
     const before=clone(project);setAudioMix(project,clips,masterGain);changed(before,'Edit audio clips');audioClipSnapshot=clone(project);
   }
-  function timelineAudioEditActions(at: number, layerId?: string): ContextAction[] {
+  function timelineAudioClipActions(at: number, layerId?: string): ContextAction[] {
     if (scopedSymbol || at < 0 || at >= project.duration || !project.audioClips?.length) return [];
     const range = audioSampleRange(at, at + 1, project.fps, 48000);
     const assets = new Map(project.assets.map(asset => [asset.id, asset.audio]));
@@ -369,16 +369,36 @@
       if (!audio) return [];
       const { start, end } = waveformClipSamples(clip, audio, project, 48000);
       return end > start && start < range.end && end > range.start
-        ? [{ id: clip.id, name: audio.name, number: index + 1 }]
+        ? [{ id: clip.id, owner: clip.layerId, name: audio.name, number: index + 1 }]
         : [];
     });
-    const actions = candidates.slice(0, 8).map(({ id, name, number }) => ({
-      label: `Edit audio clip: ${name}${candidates.length > 1 ? ` (clip ${number})` : ''}`,
-      run: () => openAudioClipsAt(at, id),
+    const shown = candidates.slice(0, 8).map(candidate => ({
+      ...candidate,
+      label: candidates.length > 1 ? `${candidate.name} (clip ${candidate.number})` : candidate.name,
     }));
-    if (layerId !== undefined && candidates.length > actions.length)
+    const actions = [
+      ...shown.map(({ id, label }) => ({ label: `Edit audio clip: ${label}`, run: () => openAudioClipsAt(at, id) })),
+      ...shown.map(({ id, owner, label }) => ({ label: `Remove audio clip: ${label}`, run: () => removeTimelineAudio(id, owner) })),
+    ];
+    if (layerId !== undefined && candidates.length > shown.length)
       actions.push({ label: 'Edit audio clips…', run: () => openAudioClipsAt(at) });
     return actions;
+  }
+  function removeTimelineAudio(id: string, owner: string | undefined) {
+    if (busy || gesture || preview || playing || timelineDrag || modal || scopedSymbol) return;
+    try {
+      const clips = project.audioClips ?? [];
+      const clip = clips.find(clip => clip.id === id);
+      const layer = owner === undefined ? undefined : project.layers.find(layer => layer.id === owner);
+      if (!clip || clip.layerId !== owner) throw Error('This audio clip is no longer on the timeline.');
+      if (owner !== undefined && (!layer || layer.locked)) throw Error('Unlock the layer before removing its audio clip.');
+      const before = clone(project);
+      setAudioClips(project, clips.filter(clip => clip.id !== id));
+      recordChange(before, 'Remove audio clip');
+      if (!project.audioClips?.length) timelineCanvas?.focus({ preventScroll: true });
+    } catch (cause) {
+      error = String(cause);
+    }
   }
   function timelineAudioSplitActions(owner: string | undefined, at: number): ContextAction[] {
     if (scopedSymbol || at >= project.duration || !project.audioClips?.length ||
@@ -5857,7 +5877,7 @@
       const at = keyboardOrigin ? frame
         : frameStart + Math.floor((e.clientX - origin.getBoundingClientRect().left) / cellWidth);
       contextReturn = origin;
-      const items = [...timelineAudioEditActions(at), ...timelineAudioSplitActions(undefined, at)];
+      const items = [...timelineAudioClipActions(at), ...timelineAudioSplitActions(undefined, at)];
       items.push({ label: 'Edit audio clips…', run: () => openAudioClipsAt(at) });
       contextMenu = { x: e.clientX, y: e.clientY, items, project: project.id, revision: historyTick };
       return;
@@ -6041,7 +6061,7 @@
         crossLayerMode || (timelineBlockSelected && project.layers.some(layer =>
           selectedBatchLayers.includes(layer.id) && layer.locked));
       items = [
-        ...timelineAudioEditActions(timelineAt, layerId),
+        ...timelineAudioClipActions(timelineAt, layerId),
         ...timelineAudioSplitActions(layerId, timelineAt),
         { label: 'Convert to motion tween', disabled: conversionBlocked, run:()=>convertTimelineTween('motion') },
         { label: 'Convert to shape tween', disabled: conversionBlocked, run:()=>convertTimelineTween('shape') },

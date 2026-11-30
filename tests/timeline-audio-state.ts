@@ -1,5 +1,5 @@
 import {expect,test,type Page} from '@playwright/test';
-import {newProject} from '../packages/document/src';
+import {newProject,type Project} from '../packages/document/src';
 import {pcm16WavFixture} from './wav-fixture';
 
 export function timelineAudioStateFixture(){
@@ -13,7 +13,7 @@ export function timelineAudioStateFixture(){
  return {project,bytes};
 }
 
-export async function verifyTimelineAudioState(page:Page){
+export async function verifyTimelineAudioState(page:Page,original:Project){
  const lane=page.locator('[data-waveform-state]'),description=lane.getByLabel('Visible audio clips at current frame');
  await expect(lane).toHaveAttribute('data-waveform-state','ready');
  await expect(description).toHaveAttribute('title',/excluded by Solo/);
@@ -31,6 +31,19 @@ export async function verifyTimelineAudioState(page:Page){
  await expect(dialog.getByLabel('Mute clip 2', { exact: true })).toBeChecked();
  await page.keyboard.press('Escape');
  await expect(waveform).toBeFocused();
+ const readProject = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1') ?? 'null')?.project as Project | undefined);
+ const withoutMuted = { ...original, audioClips: original.audioClips!.filter(clip => clip.id !== 'muted') };
+ await waveform.press('Shift+F10');
+ await menu.getByRole('menuitem', { name: 'Remove audio clip: Tone (clip 2)', exact: true }).click();
+ await expect.poll(readProject).toEqual(withoutMuted);
+ await expect(description).not.toHaveAttribute('title', /\bmuted\b/);
+ await expect(waveform).toBeFocused();
+ await waveform.press('Control+z');
+ await expect.poll(readProject).toEqual(original);
+ await waveform.press('Control+Shift+z');
+ await expect.poll(readProject).toEqual(withoutMuted);
+ await waveform.press('Control+z');
+ await expect.poll(readProject).toEqual(original);
  const edit=async()=>{await lane.getByRole('button',{name:'Edit timeline audio clips',exact:true}).click();};
  await edit();await page.getByLabel('Solo clip 4 in project mix',{exact:true}).uncheck();await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();await page.keyboard.press('Escape');
  await expect(description).toHaveAttribute('title',/clip volume 0/);

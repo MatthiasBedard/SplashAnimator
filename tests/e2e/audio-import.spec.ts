@@ -92,7 +92,7 @@ test('timeline waveform distinguishes muted zero-volume and Solo-excluded clips'
   if(window!==window.top)return;localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder,manifest:null}));
   Reflect.set(window,'__TAURI_INTERNALS__',{metadata:{currentWindow:{label:'main'}},invoke:async(command:string,args?:unknown)=>command==='project_operation'?((args as {request:{op:string}}).request.op==='select'?folder:false):command==='read_license'?license:command==='project_audio_read'?Uint8Array.from(bytes).buffer:null});
  },{project,bytes:[...bytes],folder,license});
- await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();await verifyTimelineAudioState(page);
+ await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();await verifyTimelineAudioState(page,project);
 });
 
 test('audio preview exports 22050 Hz WAV with retained pitch and duration',async({page})=>{
@@ -419,7 +419,19 @@ for (const owner of ['layer', 'scene'] as const) test(`splits a trimmed ${owner}
  await clipMenu(11);
  await expect(page.getByRole('menu', { name: 'Editing actions' })).toBeVisible();
  await expect(editClip).toHaveCount(0);
+ await expect(page.getByRole('menuitem', { name: /^Remove audio clip/ })).toHaveCount(0);
  await page.keyboard.press('Escape');
+ if (owner === 'layer') {
+   await clipMenu(1);
+   await page.getByRole('menuitem', { name: 'Remove audio clip: Tone', exact: true }).click();
+   const afterRemoval = structuredClone(project);
+   delete afterRemoval.audioClips;
+   await expect.poll(() => recovery(page)).toEqual(afterRemoval);
+   await expect(page.getByRole('slider', { name: 'Audio waveform timeline position' })).toHaveCount(0);
+   await expect(timeline).toBeFocused();
+   await timeline.press('Control+z');
+   await expect.poll(() => recovery(page)).toEqual(project);
+ }
  await timeline.click({ position: { x: 5 * 18 + 8, y: 10 } });
  const open = async () => {
    await control();

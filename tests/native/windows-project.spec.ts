@@ -34,7 +34,9 @@ const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
 const license = process.env.SPLASH_NATIVE_PROJECT_TEST_LICENSE_FILE;
 const fixtureName = 'Native project acceptance';
 
-for (const operation of ['split', 'trim'] as const) test(`Windows ${operation} audio preserves clip effects and source bytes after save and reopen`, async ({ playwright }) => {
+for (const operation of ['split', 'trim', 'remove'] as const) test(operation === 'remove'
+ ? 'Windows remove audio preserves source bytes and layers after save and reopen'
+ : `Windows ${operation} audio preserves clip effects and source bytes after save and reopen`, async ({ playwright }) => {
  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged editor and fixture license.');
  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-audio-cut-'));
  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -69,6 +71,22 @@ for (const operation of ['split', 'trim'] as const) test(`Windows ${operation} a
   await page.keyboard.press('Escape');
   await openNativeProject(app, folder);
   const timeline = page.getByLabel('Timeline frames', { exact: true });
+  if (operation === 'remove') {
+    const waveform = page.getByRole('slider', { name: 'Audio waveform timeline position' });
+    await waveform.click({ button: 'right', position: { x: 5 * 18 + 8, y: 16 } });
+    await page.getByRole('menuitem', { name: 'Remove audio clip: Tone', exact: true }).click();
+    await expect(waveform).toHaveCount(0);
+    await expect(timeline).toBeFocused();
+    const expected = structuredClone(project);
+    delete expected.audioClips;
+    await page.keyboard.press('Control+s');
+    await expect.poll(async () => (await loadProject(store)).project).toEqual(expected);
+    await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
+    await openNativeProject(app, folder);
+    await expect(waveform).toHaveCount(0);
+    expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
+    return;
+  }
   await timeline.click({ position: { x: 5 * 18 + 8, y: 10 } });
   const open = async () => {
    await page.getByRole('button', { name: 'Control', exact: true }).click();
@@ -188,7 +206,7 @@ test('Windows timeline shows why overlapping audio clips are silenced',async({pl
   const folder=path.join(root,project.name+'.spl');await mkdir(folder);const store=new NodeDirectoryStore(folder);
   await store.writeNewAudio(project.assets[0].path,bytes);await saveProject(store,project,null);
   app=await launchNative(playwright.chromium,root,'audio-state');await app.page.setViewportSize({width:1280,height:900});await app.page.getByRole('button',{name:'Open editor',exact:true}).click();await openNativeProject(app,folder);
-  await verifyTimelineAudioState(app.page);expect((await loadProject(store)).project).toEqual(project);expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
+  await verifyTimelineAudioState(app.page,project);expect((await loadProject(store)).project).toEqual(project);expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
  }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 });
 
