@@ -1,5 +1,6 @@
 import { id, migrateProject, safePath, type Project, type Layer, type Vector } from './index';
 import { EMBEDDED_FONT_PAYLOAD_LIMIT } from './embedded-font';
+import { MAX_BITMAP_DATA_URL_LENGTH } from './bitmap-limits';
 import { projectScenes } from './scenes';
 export type CommitReceipt = { warning: string | null };
 
@@ -274,7 +275,8 @@ export async function loadProject(store: DirectoryStore, autosave = false): Prom
       const visual = asset.bitmap ?? asset.font!;
       const type = asset.font ? 'Font' : 'Bitmap';
       const content = await store.read(asset.path);
-      if (content.length > (asset.font ? EMBEDDED_FONT_PAYLOAD_LIMIT + 100 : 2800100))
+      const payloadLimit = asset.font ? EMBEDDED_FONT_PAYLOAD_LIMIT : MAX_BITMAP_DATA_URL_LENGTH;
+      if (content.length > payloadLimit + 100)
         throw new Error(`${type} asset exceeds size limit.`);
       const payload = JSON.parse(content) as { dataUrl?: string };
       if (typeof payload.dataUrl !== 'string')

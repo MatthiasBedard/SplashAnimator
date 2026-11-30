@@ -2,6 +2,7 @@ import { appendHistory, HISTORY_BYTE_LIMIT, HistoryCapture, HistoryEntry, histor
 import {validateSavedLayerMasks} from './layer-masks';
 import { validateBoneAttachment, validateBoneBinding, type BoneAttachment, type BoneBinding } from './bone-binding';
 import { EMBEDDED_FONT_PROJECT_BYTES, validateEmbeddedFont, type EmbeddedFont } from './embedded-font';
+import { MAX_BITMAP_DATA_URL_LENGTH, MAX_PROJECT_BITMAP_DATA_URL_LENGTH } from './bitmap-limits';
 import { rejectUnversionedRestrictedArcs } from './motion-restricted-arc';
 import { resolveGuideArtwork, validatePositionTiming, validateGradientColorTracks, liveNumericChannels, validateLiveColorKeys, liveColorChannels, type LiveColorKey, validateLiveNumericKeys, type LiveNumericKey, validateLiveMotionData, validateLiveMotionLayer, preflightLiveGraphicSource, type LiveMotionSpan } from './live-motion';
 export type { LiveMotionSpan } from './live-motion';
@@ -1113,7 +1114,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
       if (b.dataUrl !== undefined) {
         assert(
           typeof b.dataUrl === 'string' &&
-            b.dataUrl.length <= 2800000 &&
+            b.dataUrl.length <= MAX_BITMAP_DATA_URL_LENGTH &&
             /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(b.dataUrl),
           'bitmap PNG payload',
         );
@@ -1133,7 +1134,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
       }
     }
   });
-  assert(bitmapBytes <= 8000000, 'bitmap project budget');
+  assert(bitmapBytes <= MAX_PROJECT_BITMAP_DATA_URL_LENGTH, 'bitmap project budget');
   validateAudioClips(p.audioClips,p.duration,p.assets,p.schemaVersion,p.layers);
   if(p.audioMasterGain!==undefined){
     assert(p.schemaVersion>=69,'audio master volume requires schema 69');

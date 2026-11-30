@@ -1,4 +1,5 @@
 import { MAX_VECTOR_POINTS, type BitmapAsset, type Vector } from '../../../packages/document/src';
+import { MAX_BITMAP_DATA_URL_LENGTH } from '../../../packages/document/src/bitmap-limits';
 import { validateLiveGraphicData } from '../../../packages/document/src/live-motion';
 import { bitmapDimensions } from './bitmap';
 import { BITMAP_TRACE_DETAILS, type BitmapTraceDetail } from '../../../packages/geometry/src/bitmap-trace';
@@ -24,7 +25,7 @@ export function isFullBitmapPlacement(shape: Vector) {
 export async function prepareBitmapTrace(bitmap: BitmapAsset, detail: BitmapTraceDetail, signal: AbortSignal) {
   signal.throwIfAborted();
   if (!BITMAP_TRACE_DETAILS.includes(detail) || !bitmap.dataUrl?.startsWith('data:image/png;base64,') ||
-      bitmap.dataUrl.length > 2800000)
+      bitmap.dataUrl.length > MAX_BITMAP_DATA_URL_LENGTH)
     throw Error('Invalid bitmap or trace detail.');
   const bytes = Uint8Array.from(atob(bitmap.dataUrl.slice(22)), character => character.charCodeAt(0));
   const size = bitmapDimensions(bytes);

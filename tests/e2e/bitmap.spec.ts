@@ -2,6 +2,8 @@ import { openLibraryRecord } from './library-helpers';
 import { test, expect } from '@playwright/test';
 import { promises as fs } from 'node:fs';
 import { newProject, type Project, type Vector } from '../../packages/document/src';
+import { createDirectory, NodeDirectoryStore } from '../../packages/document/src/node-store';
+import { loadProject, saveProject } from '../../packages/document/src/storage';
 
 test('copy selection to system PNG preserves transparency, group pixels and clipboard on a stale pick', async ({
   page, context,
@@ -243,6 +245,80 @@ test('bitmap library rejects disguised SVG without changing the project', async 
   await expect(page.getByRole('alert')).toContainText('Only PNG, JPEG and WebP');
   await expect(page.getByLabel('Bitmap name', { exact: true })).toHaveCount(0);
 });
+
+for (const { width, height, exceedsOldSourceLimit } of [
+  { width: 900, height: 900, exceedsOldSourceLimit: false },
+  { width: 1500, height: 1200, exceedsOldSourceLimit: true },
+]) {
+  test(`bitmap library imports and recovers a large ${width} × ${height} PNG`, async ({ page }, testInfo) => {
+    const openEditor = async () => {
+      const open = page.getByRole('button', { name: 'Open editor', exact: true });
+      const menu = page.getByRole('navigation', { name: 'Application menu', exact: true });
+      await expect(open.or(menu).first()).toBeVisible();
+      if (await open.isVisible()) await open.click();
+    };
+    await page.goto('/');
+    await openEditor();
+    const encoded = await page.evaluate(({ width, height }) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext('2d', { alpha: false })!;
+      const pixels = context.createImageData(width, height);
+      let seed = 0x12345678;
+      for (let i = 0; i < pixels.data.length; i += 4) {
+        seed ^= seed << 13;
+        seed ^= seed >>> 17;
+        seed ^= seed << 5;
+        pixels.data[i] = seed & 255;
+        pixels.data[i + 1] = (seed >>> 8) & 255;
+        pixels.data[i + 2] = (seed >>> 16) & 255;
+        pixels.data[i + 3] = 255;
+      }
+      context.putImageData(pixels, 0, 0);
+      return canvas.toDataURL('image/png').split(',')[1];
+    }, { width, height });
+    const buffer = Buffer.from(encoded, 'base64');
+    expect(buffer.byteLength).toBeGreaterThan(2_100_000);
+    expect(buffer.byteLength > 4_000_000).toBe(exceedsOldSourceLimit);
+    const name = 'Detailed artwork.png';
+    await page.getByLabel('Import bitmap', { exact: true }).setInputFiles({
+      name, mimeType: 'image/png', buffer,
+    });
+    const row = page.getByRole('option', { name: 'Library item ' + name, exact: true });
+    await expect(row.or(page.getByRole('alert')).first()).toBeVisible();
+    expect(await page.getByRole('alert').allTextContents()).toEqual([]);
+    await row.click();
+    const image = page.getByRole('img', { name: 'Library preview ' + name, exact: true });
+    await expect.poll(() => image.evaluate(async (element: HTMLImageElement) => {
+      await element.decode();
+      return [element.naturalWidth, element.naturalHeight];
+    })).toEqual([width, height]);
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('splash-recovery-v1') !== null)).toBe(true);
+    await page.reload();
+    await openEditor();
+    await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+    await row.click();
+    await expect(image).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    if (exceedsOldSourceLimit) {
+      const destination = testInfo.outputPath('Large bitmap.spl');
+      await fs.mkdir(testInfo.outputDir, { recursive: true });
+      await createDirectory(destination);
+      const store = new NodeDirectoryStore(destination);
+      const dataUrl = (await image.getAttribute('src'))!;
+      expect(dataUrl.length).toBeGreaterThan(5 * 1024 * 1024);
+      const project = newProject();
+      project.assets.push({
+        id: 'large',
+        path: 'assets/bitmaps/large.json',
+        bitmap: { name, width, height, dataUrl },
+      });
+      await saveProject(store, project, null);
+      expect((await loadProject(store)).project.assets).toEqual(project.assets);
+    }
+  });
+}
 
 for (const format of ['jpeg', 'webp'])
   test(`bitmap library normalizes ${format} pixels to PNG`, async ({ page }) => {

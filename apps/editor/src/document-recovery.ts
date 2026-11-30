@@ -3,6 +3,91 @@ import type { EditorRecovery } from './editor-state-types';
 
 export const DOCUMENT_RECOVERY_KEY = 'splash-recovery-v1';
 const DISCARDED_AUTOSAVES_KEY = 'splash-discarded-autosaves-v1';
+const RECOVERY_OVERFLOW = 'indexeddb:v1';
+const RECOVERY_STORE = 'snapshots';
+
+type OverflowWrite = { value: string | null; revision: number; onError?: () => void };
+let overflowWrite: OverflowWrite | undefined;
+let flushingOverflow = false;
+let recoveryRevision = 0;
+
+function openRecoveryDatabase() {
+  return new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open('splash-document-recovery', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(RECOVERY_STORE);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function withRecoveryStore<T>(
+  mode: IDBTransactionMode,
+  run: (store: IDBObjectStore) => IDBRequest<T>,
+): Promise<T> {
+  const database = await openRecoveryDatabase();
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const transaction = database.transaction(RECOVERY_STORE, mode);
+      const request = run(transaction.objectStore(RECOVERY_STORE));
+      transaction.oncomplete = () => resolve(request.result);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  } finally {
+    database.close();
+  }
+}
+
+async function flushRecoveryOverflow() {
+  if (flushingOverflow) return;
+  flushingOverflow = true;
+  try {
+    // Keep at most one pending snapshot while the current transaction commits.
+    while (overflowWrite) {
+      const { value, revision, onError } = overflowWrite;
+      overflowWrite = undefined;
+      try {
+        if (value === null) {
+          await withRecoveryStore('readwrite', store => store.delete(DOCUMENT_RECOVERY_KEY));
+        } else {
+          await withRecoveryStore('readwrite', store => store.put(value, DOCUMENT_RECOVERY_KEY));
+          if (recoveryRevision === revision) localStorage.setItem(DOCUMENT_RECOVERY_KEY, RECOVERY_OVERFLOW);
+        }
+      } catch {
+        if (recoveryRevision === revision) onError?.();
+      }
+    }
+  } finally {
+    flushingOverflow = false;
+  }
+}
+
+/** Use the existing synchronous cache when it fits and IndexedDB for larger projects. */
+export function cacheDocumentRecovery(value: string | null, onError: () => void) {
+  const revision = ++recoveryRevision;
+  const hadOverflow = localStorage.getItem(DOCUMENT_RECOVERY_KEY) === RECOVERY_OVERFLOW;
+  try {
+    if (value === null) localStorage.removeItem(DOCUMENT_RECOVERY_KEY);
+    else localStorage.setItem(DOCUMENT_RECOVERY_KEY, value);
+  } catch (cause) {
+    if (value === null || !(cause instanceof DOMException) || cause.name !== 'QuotaExceededError') throw cause;
+    overflowWrite = { value, revision, onError };
+    void flushRecoveryOverflow();
+    return;
+  }
+  if (hadOverflow || flushingOverflow) {
+    overflowWrite = { value: null, revision };
+    void flushRecoveryOverflow();
+  }
+}
+
+export async function readCachedDocumentRecovery(): Promise<EditorRecovery[]> {
+  const cached = localStorage.getItem(DOCUMENT_RECOVERY_KEY);
+  if (!cached) return [];
+  if (cached !== RECOVERY_OVERFLOW) return readDocumentRecovery(cached);
+  const overflow: unknown = await withRecoveryStore('readonly', store => store.get(DOCUMENT_RECOVERY_KEY));
+  if (typeof overflow !== 'string') throw Error('Missing document recovery snapshot.');
+  return readDocumentRecovery(overflow);
+}
 
 function discardedAutosaves(storage: Pick<Storage, 'getItem'>) {
   let saved: unknown;

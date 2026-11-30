@@ -1,7 +1,10 @@
 import { id, type Asset } from '../../../packages/document/src';
+import { MAX_BITMAP_FILE_BYTES, MAX_BITMAP_FILE_MIB } from '../../../packages/document/src/bitmap-limits';
 /** Browser codecs decode raster formats; re-encode to a bounded, script-free PNG. */
 export async function decodeBitmap(file: File, format?: 'png'): Promise<Asset> {
-  if (!file.size || file.size > 4000000) throw new Error('Choose an image smaller than 4 MB.');
+  if (!file.size) throw new Error('The image file is empty.');
+  if (file.size > MAX_BITMAP_FILE_BYTES)
+    throw new Error(`Image file exceeds ${MAX_BITMAP_FILE_MIB} MiB.`);
   bitmapDimensions(new Uint8Array(await file.arrayBuffer()), format);
   const image = await createImageBitmap(file);
   try {
@@ -11,8 +14,17 @@ export async function decodeBitmap(file: File, format?: 'png'): Promise<Asset> {
     canvas.width = image.width;
     canvas.height = image.height;
     canvas.getContext('2d')!.drawImage(image, 0, 0);
-    const dataUrl = canvas.toDataURL('image/png');
-    if (dataUrl.length > 2800000) throw new Error('Decoded PNG exceeds the 2 MB asset budget.');
+    const png = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(result => result ? resolve(result) : reject(Error('The image could not be encoded as PNG.')), 'image/png');
+    });
+    if (png.size > MAX_BITMAP_FILE_BYTES)
+      throw new Error(`The re-encoded PNG exceeds ${MAX_BITMAP_FILE_MIB} MiB. Reduce the image dimensions and try again.`);
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(png);
+    });
     const assetId = id();
     return {
       id: assetId,

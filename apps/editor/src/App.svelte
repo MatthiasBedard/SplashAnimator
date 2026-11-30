@@ -155,7 +155,7 @@
   import {validateLiveMotionData,validateLiveGraphicData} from '../../../packages/document/src/live-motion';
   import {createLatestFrameTask} from './latest-frame-task';
   import type {EditorAudioPreviewConfig,EditorPenSource,EditorRecovery,EditorHierarchyDrag,EditorScriptProgramSnapshot,EditorRememberedPreview,EditorContextMenu,EditorTimelineDrag,SymbolEditingSession,EditorGesture,PNGSavePicker} from './editor-state-types';
-  import { DOCUMENT_RECOVERY_KEY, encodeDocumentRecovery, isDiscardedAutosave, packDocumentRecovery, readDocumentRecovery, rememberDiscardedAutosave } from './document-recovery';
+  import { cacheDocumentRecovery, encodeDocumentRecovery, isDiscardedAutosave, packDocumentRecovery, readCachedDocumentRecovery, rememberDiscardedAutosave } from './document-recovery';
   import type {SampledStageDrag,SampledStageProposal,SampledNodeSelection,SampledCompoundSelection,SampledCompoundAnchorSelection,SampledPivotSelection,SampledGroupWaypointRoute,SampledRootWaypointRoute,SampledRootTrajectorySelection,SampledGroupTrajectorySelection,SampledGroupWaypointSelection,SampledRootWaypointSelection,SampledTangentSelection} from './sampled-stage-drag';
   import HierarchyPlacement, {type HierarchyTarget} from './HierarchyPlacement.svelte';
   import {setAudioClips,setAudioMix,type AudioClip,setFrameScript} from '../../../packages/document/src';
@@ -3433,7 +3433,10 @@
     status = 'Editing ' + scope.session.definition.name;
   }
   function writeProjectRecovery(value: string) {
-    if (!scopedSymbol) localStorage.setItem(DOCUMENT_RECOVERY_KEY, packDocumentRecovery(value, parkedRecovery())!);
+    if (!scopedSymbol) cacheDocumentRecovery(packDocumentRecovery(value, parkedRecovery()), reportRecoveryWriteFailure);
+  }
+  function reportRecoveryWriteFailure() {
+    status = 'Recovery cache is full; save the project folder.';
   }
   function parkedRecovery(): EditorRecovery[] {
     return [
@@ -3446,9 +3449,7 @@
     if (scopedSymbol) return;
     try {
       const snapshot = dirty ? JSON.stringify({ project, folder: projectFolder, manifest }) : null;
-      const value = packDocumentRecovery(snapshot, parkedRecovery());
-      if (value) localStorage.setItem(DOCUMENT_RECOVERY_KEY, value);
-      else localStorage.removeItem(DOCUMENT_RECOVERY_KEY);
+      cacheDocumentRecovery(packDocumentRecovery(snapshot, parkedRecovery()), reportRecoveryWriteFailure);
     } catch {
       status = 'Recovery cache is full; save the project folders.';
     }
@@ -15642,14 +15643,11 @@
     observer.observe(workspaceEditor);
     observer.observe(workspaceArea);
     fit();
-    try {
-      const cached = localStorage.getItem(DOCUMENT_RECOVERY_KEY);
-      if (cached) {
-        [recovery, ...recoveryQueue] = readDocumentRecovery(cached);
-      }
-    } catch {
+    void readCachedDocumentRecovery().then(entries => {
+      if (entries.length) [recovery, ...recoveryQueue] = entries;
+    }).catch(() => {
       error = 'Recovery cache could not be read. Saved project folders are unaffected.';
-    }
+    });
     let raf = 0,
       started = 0,
       startFrame = 0,
