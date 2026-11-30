@@ -3,7 +3,21 @@ import {decodePcmAiff} from '../packages/audio/src/aiff';
 import {encodePcm16Wav} from '../packages/audio/src/wav-encode';
 import {decodePcm16Wav} from '../packages/audio/src/wav';
 import {audioImportFormat} from '../packages/audio/src/import-formats';
-import {pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture} from './aiff-fixture';
+import {pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture} from './aiff-fixture';
+it('accepts uncompressed AIFF-C with bounded version and compression metadata',()=>{
+ for(const bits of [8,16,24] as const)for(const count of [1,2]){
+  const samples=Array.from({length:count},()=>[-(2**(bits-1)),-1,0,1,2**(bits-1)-1]),bytes=pcmAifcFixture(samples,bits,3),before=bytes.slice();
+  expect(decodePcmAiff(bytes).channels.map(c=>[...c])).toEqual(samples.map(c=>c.map(n=>n/2**(bits-1))));expect(bytes).toEqual(before);
+  expect(()=>decodePcmAiff(bytes,{maxPcmBytes:count*20-1})).toThrow(/budget/);
+  for(let n=0;n<bytes.length;n++)expect(()=>decodePcmAiff(bytes.slice(0,n))).toThrow();
+ }
+ const bytes=pcmAifcFixture([[0,1,-1]]);
+ for(const mutate of [(v:DataView)=>v.setUint8(38,77),(v:DataView)=>v.setUint8(42,255),(v:DataView)=>v.setUint8(57,1),(v:DataView)=>v.setUint32(bytes.length-4,0)]){
+  const invalid=bytes.slice();mutate(new DataView(invalid.buffer));expect(()=>decodePcmAiff(invalid)).toThrow(/AIFF-C/);
+ }
+ const missing=bytes.slice(0,-12);new DataView(missing.buffer).setUint32(4,missing.length-8);expect(()=>decodePcmAiff(missing)).toThrow(/version/);
+ const duplicate=new Uint8Array(bytes.length+12);duplicate.set(bytes);duplicate.set(bytes.subarray(-12),bytes.length);new DataView(duplicate.buffer).setUint32(4,duplicate.length-8);expect(()=>decodePcmAiff(duplicate)).toThrow(/version/);
+});
 it('decodes signed PCM24 including low bits and rounds explicitly to project PCM16',()=>{
  const left=[-8388608,-8388607,-257,-129,-128,-1,0,1,127,128,129,8388607],right=[1,-1,128,-128,0,8388607,-8388608,257,-257,129,-129,456789];
  for(const channels of [[left],[left,right]])for(const offset of [0,3]){
@@ -26,7 +40,7 @@ it('preserves every mono/stereo signed PCM sample through WAV normalization, off
   expect(decodePcm16Wav(encodePcm16Wav(decoded.channels,decoded.sampleRate))).toEqual(decoded);
   backing.fill(0);expect(decoded.channels[0][0]).toBe(-1);
  }
- expect(['sound.AIF','sound.AIFF','sound.aifc'].map(audioImportFormat)).toEqual(['aiff','aiff',undefined]);
+ expect(['sound.AIF','sound.AIFF','sound.aifc'].map(audioImportFormat)).toEqual(['aiff','aiff','aiff']);
 });
 it('rejects unsupported encodings, fractional rates, inconsistent lengths and original budgets',()=>{
  const mutations=[(v:DataView)=>v.setUint16(26,32),(v:DataView)=>v.setUint16(26,24),(v:DataView)=>v.setUint16(20,3),(v:DataView)=>v.setUint32(22,4),

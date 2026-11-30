@@ -1,9 +1,9 @@
 export type CompressedAudioFormat = 'mp3' | 'opus' | 'ogg';
-export const audioImportAccept = '.wav,.aif,.aiff,.mp3,.opus,.ogg,.oga,audio/wav,audio/aiff,audio/x-aiff,audio/mpeg,audio/opus,audio/ogg';
+export const audioImportAccept = '.wav,.aif,.aiff,.aifc,.mp3,.opus,.ogg,.oga,audio/wav,audio/aiff,audio/x-aiff,audio/mpeg,audio/opus,audio/ogg';
 
 export function audioImportFormat(name: string): 'wav' | 'aiff' | CompressedAudioFormat | undefined {
   if (/\.wav$/i.test(name)) return 'wav';
-  if (/\.aiff?$/i.test(name)) return 'aiff';
+  if (/\.(?:aif|aiff|aifc)$/i.test(name)) return 'aiff';
   if (/\.mp3$/i.test(name)) return 'mp3';
   if (/\.opus$/i.test(name)) return 'opus';
   if (/\.(?:ogg|oga)$/i.test(name)) return 'ogg';
