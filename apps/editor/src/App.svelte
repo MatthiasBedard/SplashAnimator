@@ -17076,7 +17076,7 @@
         listOver={e=>{if(hierarchyDrag)hierarchyPointerY=e.clientY;}} listLeave={e=>{if(!(e.relatedTarget instanceof Node)||!(e.currentTarget as HTMLDivElement).contains(e.relatedTarget)){hierarchyPointerY=null;hierarchyDrop=null;}}}
         rootOver={e=>{if(hierarchyDrag)e.preventDefault();}} rootDrop={e=>dropHierarchy(e)}>
         {#snippet audioLane(width)}
-          {#if timelineAudioLaneHeight}<TimelineAudioWaveform {project} folder={projectFolder} {width} {frame} {frameStart} {cellWidth} edit={openAudioClips} refresh={()=>layerAudioRefresh++} seek={next=>{if(canResizeWorkspace('timeline')&&!modal)transportTimeline(next);}}/>{/if}
+          {#if timelineAudioLaneHeight}<TimelineAudioWaveform {project} folder={projectFolder} {width} {frame} {frameStart} {cellWidth} edit={openAudioClips} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>{/if}
         {/snippet}
         {#snippet frameOverlay(width)}
           {#if !scopedSymbol&&project.audioClips?.some(clip=>clip.layerId!==undefined)}<TimelineLayerAudio refresh={layerAudioRefresh} {project} folder={projectFolder} {width} height={timelineArtworkHeight} {frame} {frameStart} {cellWidth} layerIds={visibleLayers.map(layer=>layer.folderRowId?null:layer.id)}/>{/if}

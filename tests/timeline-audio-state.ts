@@ -32,4 +32,38 @@ export async function verifyTimelineAudioState(page:Page){
  await page.getByLabel('Drawing stage',{exact:true}).focus();await page.keyboard.press('Control+z');
  await expect(lane.locator('[data-current-enabled-audio-spans]')).not.toHaveAttribute('d','');
  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
+ await verifyRootAudioSeeking(page);
+ expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
+}
+
+async function verifyRootAudioSeeking(page:Page){
+ const lane=page.locator('[data-waveform-state]'),toggle=page.getByRole('button',{name:'Audition timeline seeking',exact:true}),slider=page.getByRole('slider',{name:'Audio waveform timeline position',exact:true});
+ await expect(toggle).toHaveAttribute('aria-pressed','false');
+ await page.evaluate(()=>{
+  const Base=window.AudioContext,contexts:AudioContext[]=[],sources:AudioBufferSourceNode[]=[];Reflect.set(window,'scrubContexts',contexts);Reflect.set(window,'scrubSources',sources);Reflect.set(window,'scrubStarts',0);
+  window.AudioContext=class extends Base{
+   constructor(options?:AudioContextOptions){super(options);contexts.push(this);}
+   override resume(){if(Reflect.get(window,'holdScrubResume'))return new Promise<void>(resolve=>Reflect.set(window,'releaseScrubResume',resolve));return super.resume();}
+   override createBufferSource(){const source=super.createBufferSource(),start=source.start.bind(source);source.start=(...args:[number?,number?,number?])=>{Reflect.set(window,'scrubStarts',Reflect.get(window,'scrubStarts')+1);start(...args);};sources.push(source);return source;}
+  };
+ });
+ await slider.press('ArrowRight');expect(await page.evaluate(()=>Reflect.get(window,'scrubStarts'))).toBe(0);
+ await toggle.click();await expect(toggle).toHaveAttribute('data-audition-ready','true');await slider.press('ArrowRight');
+ await expect.poll(()=>page.evaluate(()=>Reflect.get(window,'scrubStarts'))).toBe(1);
+ const actual=await page.evaluate(()=>{const buffer=(Reflect.get(window,'scrubSources') as AudioBufferSourceNode[])[0].buffer!;let error=0;for(let c=0;c<buffer.numberOfChannels;c++)for(const value of buffer.getChannelData(c))error=Math.max(error,Math.abs(value-.5));return {rate:buffer.sampleRate,frames:buffer.length,channels:buffer.numberOfChannels,error};});
+ expect(actual).toEqual({rate:48000,frames:2000,channels:2,error:0});
+ await page.evaluate(()=>Reflect.set(window,'holdScrubResume',true));await slider.press('ArrowRight');
+ await expect.poll(()=>page.evaluate(()=>(Reflect.get(window,'scrubSources') as AudioBufferSourceNode[]).length)).toBe(2);
+ await toggle.click();await page.evaluate(()=>{Reflect.set(window,'holdScrubResume',false);Reflect.get(window,'releaseScrubResume')();});
+ await expect.poll(()=>page.evaluate(()=>(Reflect.get(window,'scrubContexts') as AudioContext[]).every(context=>context.state==='closed'))).toBe(true);
+ expect(await page.evaluate(()=>Reflect.get(window,'scrubStarts'))).toBe(1);
+ await slider.press('ArrowRight');expect(await page.evaluate(()=>Reflect.get(window,'scrubStarts'))).toBe(1);
+ await toggle.click();await expect(toggle).toHaveAttribute('data-audition-ready','true');
+ const box=(await slider.boundingBox())!;await page.mouse.move(box.x+5*18+9,box.y+20);await page.mouse.down();await page.mouse.move(box.x+7*18+9,box.y+20);await page.mouse.up();
+ await expect(slider).toHaveAttribute('aria-valuenow','8');await expect.poll(()=>page.evaluate(()=>Reflect.get(window,'scrubStarts'))).toBeGreaterThan(1);
+ await page.evaluate(()=>Reflect.set(window,'holdScrubResume',true));await slider.press('ArrowRight');
+ await lane.getByRole('button',{name:'Edit timeline audio clips',exact:true}).click();
+ const started=await page.evaluate(()=>Reflect.get(window,'scrubStarts'));await page.evaluate(()=>{Reflect.set(window,'holdScrubResume',false);Reflect.get(window,'releaseScrubResume')();});
+ await expect.poll(()=>page.evaluate(()=>(Reflect.get(window,'scrubContexts') as AudioContext[]).every(context=>context.state==='closed'))).toBe(true);
+ expect(await page.evaluate(()=>Reflect.get(window,'scrubStarts'))).toBe(started);await page.keyboard.press('Escape');await toggle.click();
 }

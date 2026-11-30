@@ -4,8 +4,34 @@
   import {audioDirectory} from './storage';
   import {audioWaveformPath,waveformProjectRange} from './audio-waveform';
   import {DEFAULT_FRAME_WIDTH} from './timeline-zoom';
-  let {project,folder,width,frame,frameStart,cellWidth,edit,seek,refresh}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void;seek:(frame:number)=>void;refresh?:()=>void}=$props();
-  const moveTo=(value:number)=>seek(Math.max(0,Math.min(project.duration-1,value)));
+  import {audioSampleRange} from '../../../packages/audio/src/pcm';
+  let {project,folder,width,frame,frameStart,cellWidth,edit,seek,refresh,auditionAllowed=true}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void;seek:(frame:number)=>boolean;refresh?:()=>void;auditionAllowed?:boolean}=$props();
+  let audibleSeek=$state(false);
+  let auditionCache=$state.raw<{channels:Float32Array[];sampleRate:number;first:number;end:number;fps:number}|undefined>();
+  let auditionContext:AudioContext|undefined,auditionSource:AudioBufferSourceNode|undefined,auditionFrame=-1;
+  function stopAudition(){
+    const context=auditionContext,node=auditionSource;auditionContext=undefined;auditionSource=undefined;auditionFrame=-1;
+    if(node){node.onended=null;try{node.stop();}catch{/* Already ended. */}node.disconnect();}
+    if(context)void context.close().catch(()=>{});
+  }
+  async function audition(at:number){
+    stopAudition();const cache=auditionCache;
+    if(!audibleSeek||!auditionAllowed||!cache||at<cache.first||at>=cache.end)return;
+    let context:AudioContext|undefined;
+    try{
+      const whole=audioSampleRange(cache.first,cache.end,cache.fps,cache.sampleRate),part=audioSampleRange(at,at+1,cache.fps,cache.sampleRate);
+      context=new AudioContext({sampleRate:cache.sampleRate});auditionContext=context;auditionFrame=at;
+      const buffer=context.createBuffer(cache.channels.length,part.end-part.start,cache.sampleRate);
+      cache.channels.forEach((channel,index)=>buffer.getChannelData(index).set(channel.subarray(part.start-whole.start,part.end-whole.start)));
+      const node=context.createBufferSource();node.buffer=buffer;node.connect(context.destination);auditionSource=node;
+      node.onended=()=>{if(auditionContext===context)stopAudition();};
+      await context.resume();
+      if(auditionContext!==context||auditionCache!==cache||!audibleSeek||!auditionAllowed)return;
+      node.start();
+    }catch(cause){if(auditionContext===context){stopAudition();message=`Frame audition failed: ${String(cause)}`;}}
+  }
+  const moveTo=(value:number)=>{const next=Math.max(0,Math.min(project.duration-1,value));if(seek(next))void audition(next);};
+  $effect(()=>{if(!auditionAllowed||frame!==auditionFrame)stopAudition();});
   let seekPointer:number|undefined;
   function seekAtPointer(event:PointerEvent){
     const box=(event.currentTarget as HTMLElement).getBoundingClientRect();
@@ -57,10 +83,10 @@
     ?`At this frame: ${currentSpans.slice(0,8).map(span=>span.name).join(', ')}${currentSpans.length>8?` and ${currentSpans.length-8} more clips`:''}. Silent clips are included.`
     :'No visible audio clips overlap this frame.');
   $effect(()=>{
-    void source;void retry;
+    void source;void retry;const retain=audibleSeek;
     const snapshot=untrack(()=>clone(project)),owner=folder,first=frameStart,end=last,count=pixels,cell=cellWidth;
     const controller=new AbortController(),signal=controller.signal;
-    path='';waveState='loading';message='Preparing waveform…';
+    stopAudition();auditionCache=undefined;path='';waveState='loading';message='Preparing waveform…';
     const timeout=setTimeout(()=>{path='';waveState='error';message='Waveform preparation timed out. Refresh to retry.';controller.abort();},15000);
     const timer=setTimeout(()=>{void (async()=>{
       try{
@@ -75,20 +101,23 @@
           {signal,startFrame:first,endFrame:end,sampleRate:48000,channelCount:2});
         const next=await audioWaveformPath(mixed.channels,mixed.sampleRate,snapshot.fps,first,cell,count,signal);
         signal.throwIfAborted();path=next;waveState='ready';message='Combined scene audio. Clip outlines show source spans.';
+        if(retain)auditionCache={channels:mixed.channels,sampleRate:mixed.sampleRate,first,end,fps:snapshot.fps};
       }catch(cause){
         if(signal.aborted)return;
         path='';waveState='error';message=String(cause);
       }finally{clearTimeout(timeout);}
     })();},120);
-    return ()=>{clearTimeout(timer);clearTimeout(timeout);controller.abort();};
+    return ()=>{clearTimeout(timer);clearTimeout(timeout);controller.abort();stopAudition();auditionCache=undefined;};
   });
 </script>
+<svelte:window onblur={stopAudition}/>
+<svelte:document onvisibilitychange={()=>{if(document.hidden)stopAudition();}}/>
 <div class="audio-lane" data-waveform-state={waveState} data-start-frame={frameStart} title={message}>
-  <div class="audio-label"><button aria-label="Edit timeline audio clips" title="Edit audio placement, volume, source in points and fades" onclick={edit}>Scene audio</button><span aria-label="Visible audio clips at current frame" aria-describedby={descriptionId} title={currentDescription}>{currentSpans.length} clips</span><button aria-label="Refresh audio waveform" onclick={()=>{retry++;refresh?.();}}>↻</button></div>
+  <div class="audio-label"><button aria-label="Edit timeline audio clips" title="Edit audio placement, volume, source in points and fades" onclick={edit}>Scene audio</button><span aria-label="Visible audio clips at current frame" aria-describedby={descriptionId} title={currentDescription}>{currentSpans.length} clips</span><button aria-label="Audition timeline seeking" aria-pressed={audibleSeek} data-audition-ready={!!auditionCache} title="Audition each frame when seeking this waveform. Uses the scene mix; moving again replaces the sound. Does not change exports." onclick={()=>{stopAudition();audibleSeek=!audibleSeek;}}>♪</button><button aria-label="Refresh audio waveform" onclick={()=>{retry++;refresh?.();}}>↻</button></div>
   <span id={descriptionId} class="audio-description">{currentDescription}</span>
-  <div class="waveform" role="slider" tabindex="0" aria-label="Audio waveform timeline position" aria-valuemin="1" aria-valuemax={project.duration} aria-valuenow={frame+1} aria-valuetext={`Frame ${frame+1} of ${project.duration}`} title="Click or drag to seek and pause the timeline. Seeking does not play audio." onkeydown={seekKey}
+  <div class="waveform" role="slider" tabindex="0" aria-label="Audio waveform timeline position" aria-valuemin="1" aria-valuemax={project.duration} aria-valuenow={frame+1} aria-valuetext={`Frame ${frame+1} of ${project.duration}`} title={audibleSeek?'Click or drag to seek, pause and audition one prepared frame. Frames outside the prepared view stay silent.':'Click or drag to seek and pause the timeline. Enable the musical-note button for audible seeking.'} onkeydown={seekKey}
     onpointerdown={beginSeek} onpointermove={event=>{if(seekPointer===event.pointerId)seekAtPointer(event);}}
-    onpointerup={endSeek} onpointercancel={endSeek} onlostpointercapture={endSeek}>
+    onpointerup={endSeek} onpointercancel={event=>{endSeek(event);stopAudition();}} onlostpointercapture={endSeek}>
     <svg aria-label="Scene audio waveform" role="img" {width} height="46" viewBox={`0 0 ${Math.max(1,width)} 46`}>
       <title>{message}</title>
       <path d={boundaries} class="bounds"/>
@@ -114,4 +143,5 @@
   .current-bounds{stroke-width:2}
   .silent-bounds{stroke-dasharray:4 3;stroke-width:1.5}
   .waveform{touch-action:none}
+  button[aria-pressed='true']{outline:2px solid currentColor;outline-offset:-2px}
 </style>
