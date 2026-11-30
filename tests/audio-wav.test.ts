@@ -93,3 +93,15 @@ it('imports normalized float32 WAV without weakening stored PCM16 or integer con
  for(const value of [NaN,Infinity,-Infinity,1.01,-1.01])expect(()=>decodePcmWav(float32WavFixture([[value]]))).toThrow(/finite|range/);
  const integer=float32WavFixture([[0]]);integer[20]=1;expect(()=>decodePcmWav(integer)).toThrow();
 });
+
+it('imports extensible IEEE float with full GUID precision and speaker-mask admission',()=>{
+ for(const channels of [[[-1,0,.5,1]],[[-1,0,.5,1],[1,.25,0,-1]]])for(const unspecified of [false,true]){
+  const bytes=extensibleWavFixture(channels,48000,32);if(unspecified)new DataView(bytes.buffer).setUint32(40,0,true);
+  const before=bytes.slice(),decoded=decodePcmWav(bytes);expect(decoded.bitsPerSample).toBe(32);expect(decoded.extensible).toBe(true);
+  expect(decoded.channels.map(c=>Array.from(c))).toEqual(channels);expect(bytes).toEqual(before);expect(()=>decodePcm16Wav(bytes)).toThrow();
+ }
+ for(const [at,value] of [[36,21],[38,24],[40,12],[44,1],[48,1],[59,0]]){
+  const bytes=extensibleWavFixture([[0],[0]],48000,32);bytes[at]=value;expect(()=>decodePcmWav(bytes)).toThrow();
+ }
+ for(const value of [NaN,Infinity,1.01])expect(()=>decodePcmWav(extensibleWavFixture([[value]],48000,32))).toThrow(/finite|range/);
+});
