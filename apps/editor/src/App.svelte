@@ -174,6 +174,7 @@
   import {startTimelineAudioLoop} from '../../../packages/audio/src/playback';
   let libraryAudioFile=$state.raw<File|undefined>();
   const audioImportAvailable=desktop||(import.meta.env.DEV&&location.origin==='http://127.0.0.1:1420');
+  type TimelineAudioRange = { startFrame: number; endFrame: number };
   type TimelineAudioJob = {
     controller: AbortController;
     context: AudioContext;
@@ -181,6 +182,8 @@
     folder: string;
     revision: number;
     first: number;
+    cursor: number;
+    range?: TimelineAudioRange;
     loop?: ReturnType<typeof startTimelineAudioLoop>;
   };
   let timelineAudio=$state.raw<TimelineAudioJob|undefined>();
@@ -196,16 +199,36 @@
   function ownsTimelineAudio(owner:TimelineAudioJob){
     return timelineAudio===owner&&project===owner.source&&projectFolder===owner.folder&&historyTick===owner.revision&&
       !busy&&!gesture&&!timelineDrag&&!timelineScrub.active&&!timelineEdit.active&&!penDraft&&!modal&&!preview&&!scopedSymbol&&!sampledStageMode&&
-      (owner.loop?playing:frame===owner.first);
+      (owner.loop?playing:frame===owner.cursor);
   }
   function toggleTimelinePlayback(){
-    if(playing||timelineAudio){playing=false;stopTimelineAudio();return;}
+    if(playing||timelineAudio){
+      const owner=timelineAudio;
+      playing=false;
+      stopTimelineAudio();
+      if(owner?.range&&owner.source===project&&owner.revision===historyTick)frame=owner.cursor;
+      return;
+    }
     if(!audioImportAvailable||!projectFolder||!project.audioClips?.length||scopedSymbol||sampledStageMode||preview){playing=true;return;}
+    startTimelineAudio(projectFolder);
+  }
+  function canLoopSelectedTimelineAudio(){
+    return !!(audioImportAvailable&&projectFolder&&project.audioClips?.length&&!scopedSymbol&&!sampledStageMode&&!preview&&
+      !playing&&!timelineAudio&&!busy&&!gesture&&!timelineDrag&&!timelineScrub.active&&!timelineEdit.active&&
+      !penDraft&&!modal&&!pendingDrawingJobs&&!futureTimelineBlock&&rangeStart<rangeEnd&&rangeEnd<project.duration);
+  }
+  function loopSelectedTimelineAudio(){
+    if(!projectFolder||!canLoopSelectedTimelineAudio())return;
+    startTimelineAudio(projectFolder,{startFrame:rangeStart,endFrame:rangeEnd+1});
+    menu='';
+  }
+  function startTimelineAudio(folder: string, range?: TimelineAudioRange){
     if(busy||gesture||timelineDrag||penDraft||modal)return;
     try{
       const snapshot=clone($state.snapshot(project));
       const context=new AudioContext();
-      const owner:TimelineAudioJob={context,controller:new AbortController(),source:project,folder:projectFolder,revision:historyTick,first:frame};
+      const owner:TimelineAudioJob={context,controller:new AbortController(),source:project,folder,revision:historyTick,
+        first:range?.startFrame??frame,cursor:frame,range};
       timelineAudio=owner;
       error='';
       status='Preparing timeline audio…';
@@ -229,11 +252,13 @@
           const bytes=await store.readAudio(path,loadSignal);
           active();
           return new Blob([new Uint8Array(bytes)],{type:'audio/wav'});
-        },{signal,timeoutMs:60000,sampleRate:owner.context.sampleRate,channelCount});
+        },{signal,timeoutMs:60000,sampleRate:owner.context.sampleRate,channelCount,...owner.range});
       };
       const [mixed]=await Promise.all([prepare(),resumed]);
       active();
-      owner.loop=startTimelineAudioLoop(owner.context,mixed.channels,snapshot.fps,snapshot.duration,owner.first);
+      owner.loop=startTimelineAudioLoop(owner.context,mixed.channels,{
+        fps:snapshot.fps,firstFrame:owner.first,...(owner.range??{startFrame:0,endFrame:snapshot.duration}),
+      });
       playing=true;status='Playing timeline audio.';
     }catch(cause){
       if(timelineAudio===owner){stopTimelineAudio();error=String(cause);}
@@ -10424,11 +10449,11 @@
   let frameAnchor = $state<number | null>(null);
   let frameAnchorLayer = $state('');
   const rangeStart = $derived(
-    crossLayerMode?frame:futureTimelineBlock ? Math.min(futureTimelineBlock.start, project.duration - 1) :
-    frameAnchor !== null && frameAnchorLayer === layerId ? Math.min(frameAnchor, frame) : frame,
+    timelineAudio?.range?.startFrame ?? (crossLayerMode?frame:futureTimelineBlock ? Math.min(futureTimelineBlock.start, project.duration - 1) :
+    frameAnchor !== null && frameAnchorLayer === layerId ? Math.min(frameAnchor, frame) : frame),
   );
   const rangeEnd = $derived(
-    crossLayerMode?frame:futureTimelineBlock ? Math.min(futureTimelineBlock.end, project.duration - 1) :
+    timelineAudio?.range ? timelineAudio.range.endFrame - 1 : crossLayerMode?frame:futureTimelineBlock ? Math.min(futureTimelineBlock.end, project.duration - 1) :
     frameAnchor !== null && frameAnchorLayer === layerId ? Math.max(frameAnchor, frame) : frame,
   );
   let batchLayers = $state<string[]>([]);
@@ -16621,7 +16646,8 @@
                   toggleTimelinePlayback();
                   menu = '';
                 }}>{playing || timelineAudio ? 'Stop' : 'Play'}{#if shortcutLabel('play')} <kbd>{shortcutLabel('play')}</kbd>{/if}</button
-              ><button disabled={pendingDrawingJobs} onclick={()=>testMovie(false,applicationMenuTrigger('Control')??undefined)}>Test movie{#if shortcutLabel('testMovie')} <kbd>{shortcutLabel('testMovie')}</kbd>{/if}</button>
+              ><button disabled={!canLoopSelectedTimelineAudio()} onclick={loopSelectedTimelineAudio}>Loop selected frames with audio</button>
+              <button disabled={pendingDrawingJobs} onclick={()=>testMovie(false,applicationMenuTrigger('Control')??undefined)}>Test movie{#if shortcutLabel('testMovie')} <kbd>{shortcutLabel('testMovie')}</kbd>{/if}</button>
               <button disabled={busy||!!timelineDrag||!!penDraft||!!pendingDrawingJobs} onclick={()=>testMovie(true,applicationMenuTrigger('Control')??undefined)}>Test remembered movie…</button>
               <button onclick={openScriptScratch}>Check frame TypeScript…</button>
               <button disabled={busy} onclick={()=>openFrameSource()}>Edit current frame source…</button>

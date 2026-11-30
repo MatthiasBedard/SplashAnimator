@@ -60,7 +60,7 @@ it('rejects invalid original PCM before creating platform buffers',()=>{
 
 it('uses the original rounded sample for playback start and wraps the visual frame with the audio buffer',()=>{
  const {context,nodes}=fixture();
- const loop=startTimelineAudioLoop(context as unknown as AudioContext,[new Float32Array(1335)],29.97,5,2);
+ const loop=startTimelineAudioLoop(context as unknown as AudioContext,[new Float32Array(1335)],{fps:29.97,startFrame:0,endFrame:5,firstFrame:2});
  expect(nodes[0]).toMatchObject({loop:true});
  expect(nodes[0].start).toHaveBeenCalledWith(0,534/8000);
  expect(loop.position()).toEqual({frame:2,absoluteFrame:2});
@@ -74,4 +74,19 @@ it('uses the original rounded sample for playback start and wraps the visual fra
  expect(nodes[0].stop).toHaveBeenCalledOnce();
  expect(nodes[0].disconnect).toHaveBeenCalledOnce();
  expect(()=>loop.position()).toThrow();
+});
+
+it('loops only a selected fractional-rate range on the absolute frame boundaries', () => {
+ const {context,nodes}=fixture();
+ const options = {fps:29.97,startFrame:2,endFrame:5,firstFrame:3};
+ const loop = startTimelineAudioLoop(context as unknown as AudioContext, [new Float32Array(801)], options);
+ expect(nodes[0].start).toHaveBeenCalledWith(0, (801 - 534) / 8000);
+ expect(loop.position()).toEqual({frame:3,absoluteFrame:3});
+ context.currentTime = (534 - .25) / 8000;
+ expect(loop.position()).toEqual({frame:4,absoluteFrame:4});
+ context.currentTime = (534 + .25) / 8000;
+ expect(loop.position()).toEqual({frame:2,absoluteFrame:5});
+ expect(() => startTimelineAudioLoop(context as unknown as AudioContext, [new Float32Array(801)],
+   {...options,firstFrame:0})).toThrow(/position/);
+ loop.stop();
 });

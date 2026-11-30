@@ -251,6 +251,87 @@ for(const bits of [8,16,24,32,'AIFC32','AIFCFloat','AIFCFloat64','AIFCMuLaw','AI
  await expect.poll(async()=>(await recovery(page)).assets.length).toBe(0);await page.keyboard.press('Control+Shift+z');
  await expect.poll(async()=>(await recovery(page)).assets.length).toBe(1);
 });
+test('loops the selected timeline range with the saved audio mix and restores the selection on Stop', async ({ page }) => {
+ const project = newProject(), folder = 'C:/SplashTests/SelectedLoop.spl';
+ project.duration = 12;
+ project.fps = 29.97;
+ project.schemaVersion = 70;
+ project.assets = [{ id: 'tone', path: 'assets/audio/tone.wav',
+   audio: { name: 'Tone', format: 'pcm16-wav', sampleRate: 8000, channels: 1, frames: 800 } }];
+ project.audioClips = [{ id: 'loop', assetId: 'tone', layerId: project.layers[0].id, startFrame: 1,
+   offsetSamples: 100, endSamples: 700, loopToEnd: true, gain: .5 }];
+ const samples = Array.from({ length: 800 }, (_, sample) => sample * 2 - 600);
+ const bytes = pcm16WavFixture([samples]);
+ await page.addInitScript(({ project, folder, bytes }) => {
+   if (window !== window.top) return;
+   localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+   Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+     invoke: async (command: string, args?: unknown) => {
+       if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+       if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+       return null;
+     } });
+   const clock = { time: 0, buffers: [] as { samples: number[]; loop: boolean; offset: number }[], stopped: 0, closed: 0 };
+   Reflect.set(window, 'selectionAudioClock', clock);
+   window.AudioContext = class {
+     sampleRate = 8000;
+     state = 'running';
+     destination = {};
+     get currentTime() { return clock.time; }
+     async resume() {}
+     async close() { this.state = 'closed'; clock.closed++; }
+     createBuffer(channels: number, length: number, sampleRate: number) {
+       return new AudioBuffer({ numberOfChannels: channels, length, sampleRate });
+     }
+     createBufferSource() {
+       return {
+         buffer: null as AudioBuffer | null, loop: false,
+         connect() {}, disconnect() {}, stop() { clock.stopped++; },
+         start(_when: number, offset: number) {
+           clock.buffers.push({ samples: Array.from(this.buffer!.getChannelData(0)), loop: this.loop, offset });
+         },
+       };
+     }
+   } as unknown as typeof AudioContext;
+ }, { project, folder, bytes: [...bytes] });
+ await page.goto('/');
+ const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+ const splash = page.getByRole('button', { name: 'Open editor', exact: true });
+ await expect(recover.or(splash).first()).toBeVisible();
+ if (await splash.isVisible()) await splash.click();
+ await recover.click();
+ const timeline = page.getByLabel('Timeline frames', { exact: true });
+ const waveform = page.getByRole('slider', { name: 'Audio waveform timeline position' });
+ await timeline.click({ position: { x: 2 * 18 + 8, y: 40 } });
+ await timeline.click({ position: { x: 4 * 18 + 8, y: 40 }, modifiers: ['Shift'] });
+ const control = page.getByRole('button', { name: 'Control', exact: true });
+ await control.click();
+ const command = page.getByRole('button', { name: 'Loop selected frames with audio', exact: true });
+ await expect(command).toBeEnabled();
+ await command.click();
+ const records = () => page.evaluate(() => Reflect.get(window, 'selectionAudioClock').buffers as
+   { samples: number[]; loop: boolean; offset: number }[]);
+ await expect.poll(async () => (await records()).length).toBe(1);
+ const expected = Array.from({ length: 1335 - 534 }, (_, sample) => samples[100 + (534 + sample - 267) % 600] / 65536);
+ expect((await records())[0]).toEqual({ samples: expected, loop: true, offset: 0 });
+ await expect(waveform).toHaveAttribute('aria-valuenow', '3');
+ const clock = (time: number) => page.evaluate(time => { Reflect.get(window, 'selectionAudioClock').time = time; }, time);
+ await clock((expected.length - .25) / 8000);
+ await expect(waveform).toHaveAttribute('aria-valuenow', '5');
+ await clock((expected.length + .25) / 8000);
+ await expect(waveform).toHaveAttribute('aria-valuenow', '3');
+ await control.click();
+ await page.getByRole('button', { name: /^Stop(?:$|\s)/ }).first().click();
+ await expect(waveform).toHaveAttribute('aria-valuenow', '5');
+ expect(await page.evaluate(() => {
+   const { stopped, closed } = Reflect.get(window, 'selectionAudioClock');
+   return { stopped, closed };
+ })).toEqual({ stopped: 1, closed: 1 });
+ await control.click();
+ await expect(command).toBeEnabled();
+ expect(await recovery(page)).toEqual(project);
+});
+
 for (const owner of ['layer', 'scene'] as const) test(`splits a trimmed ${owner} clip and keeps its fades and envelopes in the exported WAV`, async ({ page }) => {
  const license = process.env.SPLASH_TEST_LICENSE;
  test.skip(!license, 'Run with the isolated licensing fixture.');

@@ -39,4 +39,25 @@ export async function verifyTimelinePanPlayback(page:Page){
  expect(result).toMatchObject({channels:2,frames:96000,rate:48000,loop:true});expect(result.maxError).toBeLessThan(1e-7);
  await page.getByRole('button',{name:'Stop playback',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>(Reflect.get(window,'timelinePanContexts') as AudioContext[]).map(context=>context.state))).toEqual(['closed']);
+
+ const timeline = page.getByLabel('Timeline frames', { exact: true });
+ await timeline.click({ position: { x: 5 * 18 + 8, y: 40 } });
+ await timeline.click({ position: { x: 8 * 18 + 8, y: 40 }, modifiers: ['Shift'] });
+ await page.getByRole('button', { name: 'Control', exact: true }).click();
+ await page.getByRole('button', { name: 'Loop selected frames with audio', exact: true }).click();
+ await expect(page.getByRole('button', { name: 'Stop playback', exact: true })).toBeVisible();
+ await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'timelinePanSources') as AudioBufferSourceNode[]).length)).toBe(2);
+ const selected = await page.evaluate(() => {
+  const [full, range] = Reflect.get(window, 'timelinePanSources') as AudioBufferSourceNode[];
+  const audio = range.buffer!;
+  const sameSamples = Array.from({ length: audio.numberOfChannels }, (_, channel) =>
+    audio.getChannelData(channel).every((value, sample) => value === full.buffer!.getChannelData(channel)[12000 + sample]),
+  ).every(Boolean);
+  return { frames: audio.length, channels: audio.numberOfChannels, loop: range.loop, sameSamples };
+ });
+ expect(selected).toEqual({ frames: 9600, channels: 2, loop: true, sameSamples: true });
+ await page.getByRole('button', { name: 'Stop playback', exact: true }).click();
+ await expect(page.getByRole('slider', { name: 'Audio waveform timeline position' })).toHaveAttribute('aria-valuenow', '9');
+ await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'timelinePanContexts') as AudioContext[]).map(context => context.state)))
+  .toEqual(['closed', 'closed']);
 }

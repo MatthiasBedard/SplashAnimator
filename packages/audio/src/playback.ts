@@ -64,11 +64,14 @@ export function createAudioPlayback(context:AudioContext,channels:readonly Float
 }
 
 /** A single hardware-clock loop keeps visual wrap and waveform wrap on the same sample. */
-export function startTimelineAudioLoop(context:AudioContext,channels:readonly Float32Array[],fps:number,duration:number,firstFrame:number){
- const rate=context.sampleRate,{end:frames}=audioSampleRange(0,duration,fps,rate);
- if(context.state!=='running'||fps>rate||!Number.isSafeInteger(firstFrame)||firstFrame<0||firstFrame>=duration)
+export function startTimelineAudioLoop(
+ context:AudioContext,channels:readonly Float32Array[],
+ {fps,startFrame,endFrame,firstFrame}:Pick<AudioTransportConfig,'fps'|'startFrame'|'endFrame'>&{firstFrame:number},
+){
+ const rate=context.sampleRate,range=audioSampleRange(startFrame,endFrame,fps,rate),frames=range.end-range.start;
+ if(context.state!=='running'||fps>rate||!Number.isSafeInteger(firstFrame)||firstFrame<startFrame||firstFrame>=endFrame)
   throw Error('Invalid timeline audio playback position or context.');
- const firstSample=Math.round(firstFrame*rate/fps);
+ const firstSample=Math.round(firstFrame*rate/fps)-range.start;
  const buffer=playbackBuffer(context,channels,frames,rate);
  const node=context.createBufferSource();
  node.buffer=buffer;
@@ -81,8 +84,8 @@ export function startTimelineAudioLoop(context:AudioContext,channels:readonly Fl
   position(){
    if(stopped||context.state==='closed')throw Error('Timeline audio playback has ended.');
    const absolute=firstSample+Math.floor(Math.max(0,context.currentTime-initialTime)*rate);
-   const frame=audioFrameAtSample(absolute%frames,0,duration,fps,rate);
-   return {frame,absoluteFrame:Math.floor(absolute/frames)*duration+frame};
+   const frame=audioFrameAtSample(range.start+absolute%frames,startFrame,endFrame,fps,rate);
+   return {frame,absoluteFrame:Math.floor(absolute/frames)*(endFrame-startFrame)+frame};
   },
   stop(){
    if(stopped)return;
