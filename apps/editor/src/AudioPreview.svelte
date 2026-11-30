@@ -92,6 +92,8 @@
     const old=context;context=undefined;if(old)void old.close().catch(e=>{if(alive)error=String(e);});
   }
   const opusEncodingAvailable=typeof globalThis.AudioEncoder?.isConfigSupported==='function'&&typeof globalThis.AudioData==='function';
+  const opusBitrates=[64000,128000,192000,256000];
+  let opusBitrate=$state(128000);
   let exporting=$state(false),exportLabel=$state<'WAV'|'Opus'>('WAV');let exportJob:AbortController|undefined;
   function invalidate(){if(!committing){exportJob?.abort(new Error('Audio export cancelled.'));exportJob=undefined;exporting=false;}job?.abort(new Error('Audio preparation cancelled.'));job=undefined;busy=false;stop();result=null;conversionNote='';error='';}
   function select(event:Event){invalidate();file=(event.currentTarget as HTMLInputElement).files?.[0]??null;status=file?'Ready to prepare.':'Choose a PCM16 WAV file.';}
@@ -143,7 +145,8 @@
   async function download(save=false,format:'wav'|'opus'='wav'){
     const prepared=result;if(!license.canSaveNow()||!prepared||busy||exporting||(save&&!savePicker))return;
     if(format==='opus'&&(!opusEncodingAvailable||prepared.sampleRate!==48000))return;
-    const bitDepth=wavBitDepth;
+    const bitDepth=wavBitDepth,bitrate=opusBitrate;
+    if(format==='opus'&&!opusBitrates.includes(bitrate)){error='Choose a supported Opus bitrate.';return;}
     const label=format==='opus'?'Opus':'WAV';
     const filename=`splash-audio.${format}`,mime=format==='opus'?'audio/ogg':'audio/wav';
     const description=format==='opus'?'Ogg Opus audio':`PCM${bitDepth} WAV audio`;
@@ -164,7 +167,7 @@
       const work=async()=>{
         if(format==='opus'){
           const {encodeOggOpus}=await import('../../../packages/export-video/src/ogg-opus');
-          return encodeOggOpus(prepared.channels,{signal:controller.signal,timeoutMs:remaining(),maxBytes:64*1024*1024});
+          return encodeOggOpus(prepared.channels,{signal:controller.signal,timeoutMs:remaining(),maxBytes:64*1024*1024,bitrate});
         }
         const {encodePcmWavAsync}=await import('../../../packages/audio/src/wav-encode-async');
         return encodePcmWavAsync(prepared.channels,prepared.sampleRate,{signal:controller.signal,timeoutMs:remaining(),bitDepth});
@@ -172,7 +175,7 @@
       // WAV can stream directly. Opus must complete successfully before opening a writer.
       const bytes=!save||format==='opus'?await Promise.race([work(),stopped]):undefined;
       active();
-      const detail=format==='opus'?'48 kHz at a target of 128 kbps.':`PCM${bitDepth} quantization; no dithering.`;
+      const detail=format==='opus'?`48 kHz at a target of ${bitrate/1000} kbps.`:`PCM${bitDepth} quantization; no dithering.`;
       if(handle){
         const {createMediaWritableDestination}=await Promise.race([import('../../../packages/export-video/src/media-destination'),stopped]);
         const opening=Promise.resolve().then(()=>{active();return openWritable!.call(handle);}).then(async stream=>{
@@ -276,6 +279,11 @@
 <p>8-bit WAV uses half the sample storage of 16-bit but introduces more quantization noise. 24-bit WAV retains more precision from mixing and effects and uses 50% more sample storage than 16-bit. It cannot restore detail lost during import. All options round without dither; this choice affects WAV download and file save. Enable precision audition below to hear the quantization before export.</p>
 <label><input type="checkbox" bind:checked={listenAtExportPrecision} onchange={()=>{stop();status='Listening precision changed. Press Play to listen.';}}/>Listen at WAV export precision</label>
 <p>When enabled, playback and frame audition use the selected PCM precision. Preview volume and mute still apply. Turning this option on or off, or changing precision while enabled, stops listening. Prepared audio, original files and exported bytes are unchanged by this listening option.</p>
+{#if opusEncodingAvailable}
+  <label>Opus target bitrate <select aria-label="Opus target bitrate" bind:value={opusBitrate} disabled={busy||exporting}>
+    {#each opusBitrates as bitrate}<option value={bitrate}>{bitrate/1000} kbps</option>{/each}
+  </select></label>
+{/if}
 <div class="actions">
   <button bind:this={prepareButton} disabled={!ready||busy} onclick={prepare}>Prepare audio</button>
   <button bind:this={cancelButton} disabled={!busy} onclick={cancel}>Cancel audio preparation</button>

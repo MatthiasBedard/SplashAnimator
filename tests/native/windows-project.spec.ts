@@ -97,8 +97,12 @@ test('Windows exports audio-only Opus from the project mix', async ({ playwright
     await dialog.getByLabel('Use project folder WAV files').check();
     await dialog.getByRole('button', { name: 'Prepare audio', exact: true }).click();
     await expect(dialog.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+    const bitrate = dialog.getByLabel('Opus target bitrate', { exact: true });
+    await expect(bitrate).toHaveValue('128000');
+    await bitrate.selectOption('192000');
     await dialog.getByRole('button', { name: 'Download prepared Opus', exact: true }).click();
     await expect(dialog.getByRole('status')).toContainText('Opus download started.');
+    await expect(dialog.getByRole('status')).toContainText('192 kbps');
     const artifact = await page.evaluate(async () => {
       const blob: Blob = Reflect.get(window, 'nativeOpusBlob');
       const bytes = await blob.arrayBuffer();
@@ -118,6 +122,7 @@ test('Windows exports audio-only Opus from the project mix', async ({ playwright
     expect(artifact.error).toBeLessThan(.16);
     await dialog.getByRole('button', { name: 'Save prepared Opus to file...', exact: true }).click();
     await expect(dialog.getByRole('status')).toContainText('Opus file saved.');
+    await expect(dialog.getByRole('status')).toContainText('192 kbps');
     const saved = await page.evaluate(async () => {
       const blob: Blob = Reflect.get(window, 'nativeOpusSaved');
       return [...new Uint8Array(await blob.arrayBuffer())];

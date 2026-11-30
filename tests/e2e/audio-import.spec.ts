@@ -37,6 +37,15 @@ test('saves and downloads an audio-only Opus soundtrack for the full timeline an
   await page.addInitScript(({ project, files, license, folder }) => {
     if (window !== window.top) return;
     localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    const Native = AudioEncoder;
+    const opuses: AudioEncoderConfig[] = [];
+    Reflect.set(window, 'audioOnlyOpusConfigs', opuses);
+    globalThis.AudioEncoder = class extends Native {
+      override configure(config: AudioEncoderConfig) {
+        if (config.codec === 'opus') opuses.push(config);
+        super.configure(config);
+      }
+    };
     const save = { handle: undefined as FileSystemFileHandle | undefined,
       opens: 0, closes: 0, aborts: 0, hold: false, release: undefined as (() => void) | undefined,
       name: '', types: undefined as unknown, activated: false };
@@ -83,6 +92,8 @@ test('saves and downloads an audio-only Opus soundtrack for the full timeline an
   };
   const download = dialog.getByRole('button', { name: 'Download prepared Opus', exact: true });
   const save = dialog.getByRole('button', { name: 'Save prepared Opus to file...', exact: true });
+  const bitrate = dialog.getByLabel('Opus target bitrate', { exact: true });
+  await expect(bitrate).toHaveValue('128000', { timeout: 4000 });
   const savedFile = () => page.evaluate(async () => {
     const state = Reflect.get(window, 'opusSave');
     return {
@@ -99,6 +110,15 @@ test('saves and downloads an audio-only Opus soundtrack for the full timeline an
       await dialog.getByLabel('Audio range last frame').fill('6');
     }
     await prepare();
+    let defaultBytes: number | undefined;
+    if (!selected) {
+      const pending = page.waitForEvent('download');
+      await download.click();
+      defaultBytes = (await readFile((await (await pending).path())!)).length;
+      await expect(dialog.getByRole('status')).toContainText('128 kbps');
+    }
+    const target = selected ? 64000 : 256000;
+    await bitrate.selectOption(String(target));
     await expect(save).toBeEnabled({ timeout: 4000 });
     const downloadsBeforeSave = downloads;
     if (selected) {
@@ -107,7 +127,7 @@ test('saves and downloads an audio-only Opus soundtrack for the full timeline an
         const original = AudioEncoder.isConfigSupported;
         Reflect.set(window, 'restoreOpusEncoder', () => { AudioEncoder.isConfigSupported = original; });
         AudioEncoder.isConfigSupported = config => config.codec === 'opus'
-          ? Promise.resolve({ supported: false, config })
+          ? Promise.resolve({ supported: true, config: { ...config, bitrate: 128000 } })
           : original.call(AudioEncoder, config);
       });
       await save.click();
@@ -129,6 +149,7 @@ test('saves and downloads an audio-only Opus soundtrack for the full timeline an
     }
     await save.click();
     await expect(dialog.getByRole('status')).toContainText('Opus file saved');
+    await expect(dialog.getByRole('status')).toContainText(`${target / 1000} kbps`);
     const saved = await savedFile();
     expect(saved).toMatchObject({
       opens: selected ? 3 : 1, closes: selected ? 2 : 1, aborts: selected ? 1 : 0,
@@ -145,6 +166,10 @@ test('saves and downloads an audio-only Opus soundtrack for the full timeline an
     await received.saveAs(file);
     const audioBytes = await readFile(file);
     expect(audioBytes.equals(Buffer.from(saved.data))).toBe(true);
+    if (defaultBytes !== undefined) expect(audioBytes.length).toBeGreaterThan(defaultBytes);
+    expect(await page.evaluate(() => Reflect.get(window, 'audioOnlyOpusConfigs').at(-1))).toMatchObject({
+      codec: 'opus', numberOfChannels: 2, sampleRate: 48000, bitrate: target,
+    });
     const bytes = audioBytes.toString('base64');
     const decoded = await page.evaluate(async ({ bytes, source, selected }) => {
       const raw = Uint8Array.from(atob(bytes), value => value.charCodeAt(0));
