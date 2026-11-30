@@ -142,42 +142,75 @@
   let committing=$state(false);
   async function download(save=false,format:'wav'|'opus'='wav'){
     const prepared=result;if(!license.canSaveNow()||!prepared||busy||exporting||(save&&!savePicker))return;
-    if(format==='opus'&&(!opusEncodingAvailable||prepared.sampleRate!==48000||save))return;
+    if(format==='opus'&&(!opusEncodingAvailable||prepared.sampleRate!==48000))return;
     const bitDepth=wavBitDepth;
     const label=format==='opus'?'Opus':'WAV';
+    const filename=`splash-audio.${format}`,mime=format==='opus'?'audio/ogg':'audio/wav';
+    const description=format==='opus'?'Ogg Opus audio':`PCM${bitDepth} WAV audio`;
     const controller=new AbortController();exportJob=controller;exporting=true;exportLabel=label;error='';status=`Encoding ${label}...`;
     let destination:ReturnType<typeof import('../../../packages/export-video/src/media-destination').createMediaWritableDestination>|undefined;
     let deadline=0,timer:ReturnType<typeof setTimeout>|undefined;
     let rejectWait:(reason:unknown)=>void=()=>{};const stopped=new Promise<never>((_,reject)=>{rejectWait=reject;});void stopped.catch(()=>{});const abort=()=>rejectWait(controller.signal.reason);controller.signal.addEventListener('abort',abort,{once:true});
-    const active=()=>{controller.signal.throwIfAborted();license.assertOutputAllowed();if(!alive||exportJob!==controller||result!==prepared)throw new Error('Stale audio export.');};
+    const expire=()=>controller.abort(new Error('Audio export timed out.'));
+    const active=()=>{if(deadline&&Date.now()>=deadline)expire();controller.signal.throwIfAborted();license.assertOutputAllowed();if(!alive||exportJob!==controller||result!==prepared)throw new Error('Stale audio export.');};
+    const remaining=()=>{active();return Math.max(1,deadline-Date.now());};
     try{
-      const handle=save?await savePicker!.call(window,{suggestedName:'splash-audio.wav',types:[{description:`PCM${bitDepth} WAV audio`,accept:{'audio/wav':['.wav']}}]}):undefined;active();
-      deadline=Date.now()+10000;timer=setTimeout(()=>controller.abort(new Error('Audio export timed out.')),10000);
-      if(handle){
-        const [{createMediaWritableDestination},{streamPcmWav}]=await Promise.all([import('../../../packages/export-video/src/media-destination'),import('../../../packages/audio/src/wav-chunk-async')]);active();
-        destination=createMediaWritableDestination(await handle.createWritable(),64*1024*1024);active();
-        const sink=destination;status='Streaming WAV file...';
-        const receipt=await streamPcmWav(prepared.channels,prepared.sampleRate,async(bytes,signal)=>{
-          active();await sink.write(bytes,signal);active();
-        },{signal:controller.signal,timeoutMs:Math.max(1,deadline-Date.now()),bitDepth});active();
-        clearTimeout(timer);committing=true;status='Finishing WAV file...';
-        await destination.commit(receipt,controller.signal);destination=undefined;
-        if(alive&&exportJob===controller)status=`WAV file saved. PCM${bitDepth} quantization; no dithering.`;
-        return;
-      }
+      // Invoke the picker in the click gesture. Its wait time is outside encoding and writing.
+      const handle=save?await Promise.race([savePicker!.call(window,{suggestedName:filename,types:[{description,accept:{[mime]:[`.${format}`]}}]}),stopped]):undefined;
+      active();
+      const openWritable=handle?.createWritable;
+      if(save&&(!handle||typeof openWritable!=='function'))throw new Error('Invalid audio save destination.');
+      deadline=Date.now()+10000;timer=setTimeout(expire,10000);
       const work=async()=>{
         if(format==='opus'){
           const {encodeOggOpus}=await import('../../../packages/export-video/src/ogg-opus');
-          active();
-          return encodeOggOpus(prepared.channels,{signal:controller.signal,timeoutMs:Math.max(1,deadline-Date.now()),maxBytes:64*1024*1024});
+          return encodeOggOpus(prepared.channels,{signal:controller.signal,timeoutMs:remaining(),maxBytes:64*1024*1024});
         }
         const {encodePcmWavAsync}=await import('../../../packages/audio/src/wav-encode-async');
-        active();
-        return encodePcmWavAsync(prepared.channels,prepared.sampleRate,{signal:controller.signal,timeoutMs:Math.max(1,deadline-Date.now()),bitDepth});
+        return encodePcmWavAsync(prepared.channels,prepared.sampleRate,{signal:controller.signal,timeoutMs:remaining(),bitDepth});
       };
-      const bytes=await Promise.race([work(),stopped]);active();if(Date.now()>=deadline)throw new Error('Audio export timed out.');
-      const url=URL.createObjectURL(new Blob([new Uint8Array(bytes)],{type:format==='opus'?'audio/ogg':'audio/wav'}));
-      try{const link=document.createElement('a');link.href=url;link.download=`splash-audio.${format}`;link.click();status=format==='opus'?'Opus download started. 48 kHz at a target of 128 kbps.':`WAV download started. PCM${bitDepth} quantization; no dithering.`;}
+      // WAV can stream directly. Opus must complete successfully before opening a writer.
+      const bytes=!save||format==='opus'?await Promise.race([work(),stopped]):undefined;
+      active();
+      const detail=format==='opus'?'48 kHz at a target of 128 kbps.':`PCM${bitDepth} quantization; no dithering.`;
+      if(handle){
+        const {createMediaWritableDestination}=await Promise.race([import('../../../packages/export-video/src/media-destination'),stopped]);
+        const opening=Promise.resolve().then(()=>{active();return openWritable!.call(handle);}).then(async stream=>{
+          let sink:ReturnType<typeof createMediaWritableDestination>;
+          try{sink=createMediaWritableDestination(stream,64*1024*1024);}
+          catch(cause){
+            try{await stream.abort(cause);}
+            catch(cleanup){throw new AggregateError([cause,cleanup],'Audio destination admission and cleanup failed.');}
+            throw cause;
+          }
+          try{active();destination=sink;return sink;}
+          catch(cause){
+            try{await sink.abort(cause);}
+            catch(cleanup){throw new AggregateError([cause,cleanup],'Audio destination admission and cleanup failed.');}
+            throw cause;
+          }
+        });
+        const sink=await Promise.race([opening,stopped]);active();
+        let receipt:{bytesWritten:number};
+        if(bytes){
+          status='Writing Opus file...';
+          await sink.write(bytes,controller.signal);
+          receipt={bytesWritten:bytes.length};
+        }else{
+          const {streamPcmWav}=await Promise.race([import('../../../packages/audio/src/wav-chunk-async'),stopped]);
+          status='Streaming WAV file...';
+          receipt=await streamPcmWav(prepared.channels,prepared.sampleRate,async(chunk,signal)=>{
+            active();await sink.write(chunk,signal);active();
+          },{signal:controller.signal,timeoutMs:remaining(),bitDepth});
+        }
+        active();clearTimeout(timer);committing=true;status=`Finishing ${label} file...`;
+        await sink.commit(receipt,controller.signal);destination=undefined;
+        if(alive&&exportJob===controller)status=`${label} file saved. ${detail}`;
+        return;
+      }
+      if(!bytes)throw new Error('Audio encoding did not produce a file.');
+      const url=URL.createObjectURL(new Blob([new Uint8Array(bytes)],{type:mime}));
+      try{const link=document.createElement('a');link.href=url;link.download=filename;link.click();status=`${label} download started. ${detail}`;}
       finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
     }catch(e){if(alive&&exportJob===controller){error=String(e);status=save?'Audio export did not save.':'Audio export did not download.';}}
     finally{clearTimeout(timer);controller.signal.removeEventListener('abort',abort);try{await destination?.abort(new Error('Audio export did not commit.'));}catch(cleanup){if(alive&&exportJob===controller)error=`Audio destination cleanup failed: ${String(cleanup)}`;}if(exportJob===controller){exportJob=undefined;exporting=false;committing=false;}}
@@ -250,6 +283,7 @@
   <button disabled={!license.savingAllowed||!result||busy||exporting||!savePicker} onclick={()=>download(true)}>Save prepared WAV to file...</button>
   {#if opusEncodingAvailable||exportOpus}
     <button disabled={!license.savingAllowed||!opusEncodingAvailable||result?.sampleRate!==48000||busy||exporting} onclick={()=>download(false,'opus')}>Download prepared Opus</button>
+    <button disabled={!license.savingAllowed||!opusEncodingAvailable||result?.sampleRate!==48000||busy||exporting||!savePicker} onclick={()=>download(true,'opus')}>Save prepared Opus to file...</button>
   {/if}
   {#if exporting&&!committing}<button onclick={()=>exportJob?.abort(new Error('Audio export cancelled.'))}>Cancel {exportLabel} export</button>{/if}
   <button bind:this={playButton} disabled={!result||busy||playing} onclick={play}>Play audio</button>
@@ -257,7 +291,7 @@
   <button bind:this={stopButton} disabled={!hasPlayback&&!presentationActive&&!auditioning} onclick={()=>{stop();status='Audio stopped.';}}>Stop audio</button>
 </div>
 {#if exportOpus&&!opusEncodingAvailable}<p>Opus export requires a browser with WebCodecs audio encoding.</p>
-{:else if opusEncodingAvailable&&result&&result.sampleRate!==48000}<p>Prepare at 48000 Hz to download Opus.</p>{/if}
+{:else if opusEncodingAvailable&&result&&result.sampleRate!==48000}<p>Prepare at 48000 Hz to export Opus.</p>{/if}
 <label>Preview volume <input type="range" min="0" max="100" step="1" value={previewVolume} aria-valuetext={`${previewVolume} percent`} oninput={event=>{previewVolume=event.currentTarget.valueAsNumber;updatePreviewVolume();}}/> {previewVolume}%</label>
 <label><input type="checkbox" checked={previewMuted} onchange={event=>{previewMuted=event.currentTarget.checked;updatePreviewVolume();}}/>Mute preview</label>
 <label><input type="checkbox" checked={previewLoop} onchange={event=>{previewLoop=event.currentTarget.checked;stop();status='Loop setting changed. Press Play to listen from the start of the prepared range.';}}/>Loop prepared range</label>

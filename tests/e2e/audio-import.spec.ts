@@ -7,7 +7,7 @@ import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMi
 import {repeatWaveformFixture,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import {test,expect,type Page} from '@playwright/test';
-import {readFile} from 'node:fs/promises';
+import {readFile,writeFile} from 'node:fs/promises';
 import {newLayer,newProject,type Project} from '../../packages/document/src';
 import {decodePcm16Wav} from '../../packages/audio/src/wav';
 import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture,g711WavFixture} from '../wav-fixture';
@@ -16,7 +16,7 @@ import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,p
 import {timelinePanFixture,verifyTimelinePanPlayback} from '../timeline-pan-playback';
 import { openExportSettings } from './export-settings';
 
-test('downloads an audio-only Opus soundtrack for the full timeline and a selected range', async ({ page }, testInfo) => {
+test('saves and downloads an audio-only Opus soundtrack for the full timeline and a selected range', async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
   const project = newProject();
@@ -37,6 +37,28 @@ test('downloads an audio-only Opus soundtrack for the full timeline and a select
   await page.addInitScript(({ project, files, license, folder }) => {
     if (window !== window.top) return;
     localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    const save = { handle: undefined as FileSystemFileHandle | undefined,
+      opens: 0, closes: 0, aborts: 0, hold: false, release: undefined as (() => void) | undefined,
+      name: '', types: undefined as unknown, activated: false };
+    Reflect.set(window, 'opusSave', save);
+    Reflect.set(window, 'showSaveFilePicker', async (options: { suggestedName: string; types: unknown }) => {
+      save.name = options.suggestedName;
+      save.types = options.types;
+      save.activated = navigator.userActivation.isActive;
+      save.handle ??= await (await navigator.storage.getDirectory()).getFileHandle('soundtrack.opus', { create: true });
+      return { async createWritable() {
+        save.opens++;
+        const file = await save.handle!.createWritable();
+        return new WritableStream({
+          async write(bytes: Uint8Array<ArrayBuffer>) {
+            await file.write(bytes);
+            if (save.hold) await new Promise<void>(resolve => { save.release = resolve; });
+          },
+          async abort(reason) { save.aborts++; await file.abort(reason); },
+          async close() { await file.close(); save.closes++; },
+        });
+      } };
+    });
     Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
       invoke: async (command: string, args?: unknown) => {
         if (command === 'read_license') return license;
@@ -60,16 +82,27 @@ test('downloads an audio-only Opus soundtrack for the full timeline and a select
     await expect(dialog.getByText(/Audio prepared. Playback starts/)).toBeVisible();
   };
   const download = dialog.getByRole('button', { name: 'Download prepared Opus', exact: true });
+  const save = dialog.getByRole('button', { name: 'Save prepared Opus to file...', exact: true });
+  const savedFile = () => page.evaluate(async () => {
+    const state = Reflect.get(window, 'opusSave');
+    return {
+      data: [...new Uint8Array(await (await state.handle.getFile()).arrayBuffer())],
+      opens: state.opens, closes: state.closes, aborts: state.aborts, name: state.name,
+      types: state.types, activated: state.activated,
+    } as { data: number[]; opens: number; closes: number; aborts: number; name: string; types: unknown; activated: boolean };
+  });
+  let downloads = 0;
+  page.on('download', () => { downloads++; });
   for (const selected of [false, true]) {
     if (selected) {
       await dialog.getByLabel('Audio range first frame').fill('3');
       await dialog.getByLabel('Audio range last frame').fill('6');
     }
     await prepare();
+    await expect(save).toBeEnabled({ timeout: 4000 });
+    const downloadsBeforeSave = downloads;
     if (selected) {
-      let files = 0;
-      const count = () => { files++; };
-      page.on('download', count);
+      const previous = await savedFile();
       await page.evaluate(() => {
         const original = AudioEncoder.isConfigSupported;
         Reflect.set(window, 'restoreOpusEncoder', () => { AudioEncoder.isConfigSupported = original; });
@@ -77,19 +110,42 @@ test('downloads an audio-only Opus soundtrack for the full timeline and a select
           ? Promise.resolve({ supported: false, config })
           : original.call(AudioEncoder, config);
       });
-      await download.click();
+      await save.click();
       await expect(dialog.getByRole('alert')).toContainText('Opus configuration is unsupported');
-      expect(files).toBe(0);
-      page.off('download', count);
+      expect(await savedFile()).toEqual(previous);
       await page.evaluate(() => Reflect.get(window, 'restoreOpusEncoder')());
+      await page.evaluate(() => { Reflect.get(window, 'opusSave').hold = true; });
+      await save.click();
+      await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, 'opusSave').release)).toBe('function');
+      await dialog.getByRole('button', { name: 'Cancel Opus export', exact: true }).click();
+      await page.evaluate(() => {
+        const state = Reflect.get(window, 'opusSave');
+        state.hold = false;
+        state.release();
+      });
+      await expect(dialog.getByRole('alert')).toContainText('Audio export cancelled.');
+      const cancelled = await savedFile();
+      expect(cancelled).toEqual({ ...previous, opens: 2, aborts: 1 });
     }
+    await save.click();
+    await expect(dialog.getByRole('status')).toContainText('Opus file saved');
+    const saved = await savedFile();
+    expect(saved).toMatchObject({
+      opens: selected ? 3 : 1, closes: selected ? 2 : 1, aborts: selected ? 1 : 0,
+      activated: true, name: 'splash-audio.opus',
+      types: [{ description: 'Ogg Opus audio', accept: { 'audio/ogg': ['.opus'] } }],
+    });
+    expect(downloads).toBe(downloadsBeforeSave);
+    await writeFile(testInfo.outputPath(selected ? 'saved-selected.opus' : 'saved-full.opus'), Buffer.from(saved.data));
     const ready = page.waitForEvent('download');
     await download.click();
     const received = await ready;
     expect(received.suggestedFilename()).toBe('splash-audio.opus');
     const file = testInfo.outputPath(selected ? 'selected.opus' : 'full.opus');
     await received.saveAs(file);
-    const bytes = (await readFile(file)).toString('base64');
+    const audioBytes = await readFile(file);
+    expect(audioBytes.equals(Buffer.from(saved.data))).toBe(true);
+    const bytes = audioBytes.toString('base64');
     const decoded = await page.evaluate(async ({ bytes, source, selected }) => {
       const raw = Uint8Array.from(atob(bytes), value => value.charCodeAt(0));
       const audio = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(raw.buffer);

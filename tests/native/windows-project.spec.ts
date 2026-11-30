@@ -67,6 +67,15 @@ test('Windows exports audio-only Opus from the project mix', async ({ playwright
     await openNativeProject(app, folder);
     const before = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
     await page.evaluate(() => {
+      Reflect.set(window, 'showSaveFilePicker', async () => ({
+        async createWritable() {
+          const chunks: Uint8Array<ArrayBuffer>[] = [];
+          return new WritableStream<Uint8Array>({
+            write(chunk) { chunks.push(Uint8Array.from(chunk)); },
+            close() { Reflect.set(window, 'nativeOpusSaved', new Blob(chunks, { type: 'audio/ogg' })); },
+          });
+        },
+      }));
       const create = URL.createObjectURL.bind(URL);
       URL.createObjectURL = (source) => {
         if (source instanceof Blob && source.type === 'audio/ogg')
@@ -107,6 +116,14 @@ test('Windows exports audio-only Opus from the project mix', async ({ playwright
     expect(artifact).toMatchObject({ frames: 48000, rate: 48000, channels: 1, filename: 'splash-audio.opus' });
     await writeFile(testInfo.outputPath('native-project.opus'), Uint8Array.from(artifact.bytes));
     expect(artifact.error).toBeLessThan(.16);
+    await dialog.getByRole('button', { name: 'Save prepared Opus to file...', exact: true }).click();
+    await expect(dialog.getByRole('status')).toContainText('Opus file saved.');
+    const saved = await page.evaluate(async () => {
+      const blob: Blob = Reflect.get(window, 'nativeOpusSaved');
+      return [...new Uint8Array(await blob.arrayBuffer())];
+    });
+    expect(saved).toEqual(artifact.bytes);
+    await writeFile(testInfo.outputPath('native-saved.opus'), Uint8Array.from(saved));
     expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(before);
     expect((await loadProject(store)).project).toEqual(project);
     expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
