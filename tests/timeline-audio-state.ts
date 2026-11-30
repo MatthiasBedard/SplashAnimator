@@ -166,4 +166,48 @@ async function verifyRootAudioSeeking(page:Page){
  await page.mouse.click(box.x+7*18+9,box.y+20);await expect(slider).toHaveAttribute('aria-valuenow','8');
  await expect.poll(()=>page.evaluate(()=>Reflect.get(window,'scrubStarts'))).toBe(beforeBlur+1);
  await toggle.click();
+
+ const timeline = page.getByLabel('Timeline frames', { exact: true });
+ const ruler = (await timeline.boundingBox())!;
+ const pointer = (frame: number) => page.mouse.move(ruler.x + frame * 18 + 9, ruler.y + 10);
+ const starts = () => page.evaluate(() => Reflect.get(window, 'scrubStarts') as number);
+ await pointer(4);
+ await page.mouse.down();
+ await page.mouse.up();
+ await expect(slider).toHaveAttribute('aria-valuenow', '5');
+ expect(await starts()).toBe(beforeBlur + 1);
+
+ await toggle.click();
+ await expect(toggle).toHaveAttribute('data-audition-ready', 'true');
+ await pointer(5);
+ await page.mouse.down();
+ await expect.poll(starts).toBe(beforeBlur + 2);
+ await pointer(7);
+ await expect(slider).toHaveAttribute('aria-valuenow', '8');
+ await expect.poll(starts).toBe(beforeBlur + 3);
+ await pointer(5);
+ await expect(slider).toHaveAttribute('aria-valuenow', '6');
+ await expect.poll(starts).toBe(beforeBlur + 4);
+ await page.mouse.up();
+ expect(await starts()).toBe(beforeBlur + 4);
+ const rulerAudio = await page.evaluate(() => {
+  const source = (Reflect.get(window, 'scrubSources') as AudioBufferSourceNode[]).at(-1)!;
+  const audio = source.buffer!;
+  return { frames: audio.length, rate: audio.sampleRate, channelCount: audio.numberOfChannels,
+    exact: [0, 1].every(channel => audio.getChannelData(channel).every(sample => sample === .5)) };
+ });
+ expect(rulerAudio).toEqual({ frames: 2000, rate: 48000, channelCount: 2, exact: true });
+
+ // Escape cancels an audition whose AudioContext has yet to resume.
+ await page.evaluate(() => { Reflect.set(window, 'holdScrubResume', true); Reflect.deleteProperty(window, 'releaseScrubResume'); });
+ await pointer(6);
+ await page.mouse.down();
+ await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, 'releaseScrubResume'))).toBe('function');
+ await timeline.press('Escape');
+ await page.evaluate(() => { Reflect.set(window, 'holdScrubResume', false); Reflect.get(window, 'releaseScrubResume')(); });
+ await page.mouse.up();
+ await expect.poll(() => page.evaluate(() =>
+  (Reflect.get(window, 'scrubContexts') as AudioContext[]).every(context => context.state === 'closed'))).toBe(true);
+ expect(await starts()).toBe(beforeBlur + 4);
+ await toggle.click();
 }

@@ -9,12 +9,12 @@
   let audibleSeek=$state(false);
   let auditionCache=$state.raw<{channels:Float32Array[];sampleRate:number;first:number;end:number;fps:number}|undefined>();
   let auditionContext:AudioContext|undefined,auditionSource:AudioBufferSourceNode|undefined,auditionFrame=-1;
-  function stopAudition(){
+  export function stopAudition(){
     const context=auditionContext,node=auditionSource;auditionContext=undefined;auditionSource=undefined;auditionFrame=-1;
     if(node){node.onended=null;try{node.stop();}catch{/* Already ended. */}node.disconnect();}
     if(context)void context.close().catch(()=>{});
   }
-  async function audition(at:number){
+  export async function auditionFrameAt(at:number){
     stopAudition();const cache=auditionCache;
     if(!audibleSeek||!auditionAllowed||!cache||at<cache.first||at>=cache.end)return;
     let context:AudioContext|undefined;
@@ -30,7 +30,7 @@
       node.start();
     }catch(cause){if(auditionContext===context){stopAudition();message=`Frame audition failed: ${String(cause)}`;}}
   }
-  const moveTo=(value:number)=>{const next=Math.max(0,Math.min(project.duration-1,value));if(seek(next))void audition(next);};
+  const moveTo=(value:number)=>{const next=Math.max(0,Math.min(project.duration-1,value));if(seek(next))void auditionFrameAt(next);};
   $effect(()=>{if(!auditionAllowed||frame!==auditionFrame)stopAudition();});
   let seekPointer:number|undefined;
   let seekTarget:HTMLElement|undefined;
@@ -128,7 +128,7 @@
 <svelte:window onblur={interruptSeek}/>
 <svelte:document onvisibilitychange={()=>{if(document.hidden)interruptSeek();}}/>
 <div class="audio-lane" data-waveform-state={waveState} data-start-frame={frameStart} title={message}>
-  <div class="audio-label"><div class="audio-edit"><button aria-label="Edit timeline audio clips" title="Edit audio placement, volume, source in points and fades" onclick={edit}>Scene audio</button>{#if waveState==='ready'&&clippingWarning}<button class="clipping-warning" aria-label="Edit clipped timeline audio" title={clippingWarning} onclick={edit}>Clipping</button>{/if}</div><span aria-label="Visible audio clips at current frame" aria-describedby={descriptionId} title={currentDescription}>{currentSpans.length} clips</span><button aria-label="Audition timeline seeking" aria-pressed={audibleSeek} data-audition-ready={!!auditionCache} title="Audition each frame when seeking this waveform. Uses the scene mix; moving again replaces the sound. Does not change exports." onclick={()=>{stopAudition();audibleSeek=!audibleSeek;}}>♪</button><button aria-label="Refresh audio waveform" onclick={()=>{retry++;refresh?.();}}>↻</button></div>
+  <div class="audio-label"><div class="audio-edit"><button aria-label="Edit timeline audio clips" title="Edit audio placement, volume, source in points and fades" onclick={edit}>Scene audio</button>{#if waveState==='ready'&&clippingWarning}<button class="clipping-warning" aria-label="Edit clipped timeline audio" title={clippingWarning} onclick={edit}>Clipping</button>{/if}</div><span aria-label="Visible audio clips at current frame" aria-describedby={descriptionId} title={currentDescription}>{currentSpans.length} clips</span><button aria-label="Audition timeline seeking" aria-pressed={audibleSeek} data-audition-ready={!!auditionCache} title="Audition each frame when dragging the ruler or seeking this waveform. Uses the scene mix; moving again replaces the sound. Does not change exports." onclick={()=>{stopAudition();audibleSeek=!audibleSeek;}}>♪</button><button aria-label="Refresh audio waveform" onclick={()=>{retry++;refresh?.();}}>↻</button></div>
   <span id={descriptionId} class="audio-description">{currentDescription}</span>
   <div class="waveform" role="slider" tabindex="0" aria-label="Audio waveform timeline position" aria-valuemin="1" aria-valuemax={project.duration} aria-valuenow={frame+1} aria-valuetext={`Frame ${frame+1} of ${project.duration}`} title={audibleSeek?'Click or drag to seek, pause and audition one prepared frame. Frames outside the prepared view stay silent.':'Click or drag to seek and pause the timeline. Enable the musical-note button for audible seeking.'} onkeydown={seekKey} data-context="sceneAudio" oncontextmenu={openMenu}
     onpointerdown={beginSeek} onpointermove={event=>{if(seekPointer===event.pointerId)seekAtPointer(event);}}

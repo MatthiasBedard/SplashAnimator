@@ -9714,11 +9714,14 @@
   let dragBatchFrames = $state(false);
   let dragAcrossLayers = $state(false);
   let timelineDrag = $state<EditorTimelineDrag | null>(null);
+  let timelineWaveform = $state<ReturnType<typeof TimelineAudioWaveform>>();
   const timelineScrub=createTimelineScrub({
     surface:()=>timelineCanvas,
     read:()=>({project,revision:historyTick,blocked:!!(busy||gesture||penDraft),frameStart,cellWidth,duration:project.duration}),
     scroll:start=>{frameStart=start;},
     seek:navigateFrame,
+    audition:at=>{if(frame===at)void timelineWaveform?.auditionFrameAt(at);},
+    interruptAudition:()=>timelineWaveform?.stopAudition(),
   });
   const endTimelineScrub=timelineScrub.end;
 
@@ -17280,7 +17283,7 @@
         listOver={e=>{if(hierarchyDrag)hierarchyPointerY=e.clientY;}} listLeave={e=>{if(!(e.relatedTarget instanceof Node)||!(e.currentTarget as HTMLDivElement).contains(e.relatedTarget)){hierarchyPointerY=null;hierarchyDrop=null;}}}
         rootOver={e=>{if(hierarchyDrag)e.preventDefault();}} rootDrop={e=>dropHierarchy(e)}>
         {#snippet audioLane(width)}
-          {#if timelineAudioLaneHeight}<TimelineAudioWaveform {project} folder={projectFolder} {width} {frame} {frameStart} {cellWidth} edit={openAudioClips} openMenu={event=>openContext(event,'sceneAudio')} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>{/if}
+          {#if timelineAudioLaneHeight}<TimelineAudioWaveform bind:this={timelineWaveform} {project} folder={projectFolder} {width} {frame} {frameStart} {cellWidth} edit={openAudioClips} openMenu={event=>openContext(event,'sceneAudio')} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>{/if}
         {/snippet}
         {#snippet frameOverlay(width)}
           {#if !scopedSymbol&&project.audioClips?.some(clip=>clip.layerId!==undefined)}<TimelineLayerAudio refresh={layerAudioRefresh} {project} folder={projectFolder} {width} height={timelineArtworkHeight} {frame} {frameStart} {cellWidth} layerIds={visibleLayers.map(layer=>layer.folderRowId?null:layer.id)}/>{/if}

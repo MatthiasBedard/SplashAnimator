@@ -9,20 +9,27 @@ type ScrubHost<T> = {
   read: () => Source<T>;
   scroll: (frameStart: number) => void;
   seek: (frame: number, extend: boolean, reveal: boolean) => void;
+  audition?: (frame: number) => void;
+  interruptAudition?: () => void;
 };
 type ScrubPointer = Pick<PointerEvent, 'pointerId' | 'clientX' | 'shiftKey'>;
 type Session<T> = { surface: Surface; pointer: number; document: T; revision: number;
-  extend: boolean; x: number; time: number };
+  extend: boolean; x: number; time: number; auditionFrame?: number };
 
 export function createTimelineScrub<T>(host: ScrubHost<T>) {
   let active: Session<T> | undefined;
 
-  function end(pointer = active?.pointer) {
-    const session = active;
-    if (!session || session.pointer !== pointer) return;
+  function release(session: Session<T>) {
     active = undefined;
     if (session.surface.hasPointerCapture(session.pointer))
       session.surface.releasePointerCapture(session.pointer);
+  }
+
+  function end(pointer = active?.pointer) {
+    const session = active;
+    if (!session || session.pointer !== pointer) return;
+    host.interruptAudition?.();
+    release(session);
   }
 
   function current(session: Session<T>) {
@@ -41,7 +48,14 @@ export function createTimelineScrub<T>(host: ScrubHost<T>) {
     const source = current(session);
     if (!source) return;
     const x = Math.max(0, Math.min(rect.width - 1, clientX - rect.left));
-    host.seek(source.frameStart + Math.floor(x / source.cellWidth), session.extend, false);
+    const at = source.frameStart + Math.floor(x / source.cellWidth);
+    host.seek(at, session.extend, false);
+    const frame = Math.max(0, Math.min(source.duration - 1, at));
+    // Edge-scroll ticks and pointerup can seek the same frame without replaying it.
+    if (session.auditionFrame !== frame) {
+      session.auditionFrame = frame;
+      host.audition?.(frame);
+    }
   }
 
   function start(event: ScrubPointer, time: number, rulerLeft: number) {
@@ -76,7 +90,7 @@ export function createTimelineScrub<T>(host: ScrubHost<T>) {
     if (!session) return false;
     if (event.pointerId === session.pointer) {
       seek(session, event.clientX);
-      if (active === session) end(session.pointer);
+      if (active === session) release(session);
     }
     return true;
   }
