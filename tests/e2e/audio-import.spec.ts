@@ -3,8 +3,8 @@ import {readFile} from 'node:fs/promises';
 import {newProject,type Project} from '../../packages/document/src';
 import {decodePcm16Wav} from '../../packages/audio/src/wav';
 import {pcm16WavFixture} from '../wav-fixture';
-import {pcm16AiffFixture} from '../aiff-fixture';
-test('imports PCM16 AIFF onto the timeline as exact WAV and rejects AIFF-C without writes',async({page})=>{
+import {pcm16AiffFixture,pcm24AiffFixture} from '../aiff-fixture';
+for(const bits of [16,24])test(`imports PCM${bits} AIFF onto the timeline as normalized WAV and rejects AIFF-C without writes`,async({page})=>{
  const license=process.env.SPLASH_TEST_LICENSE;test.skip(!license,'Run with the isolated licensing fixture.');
  const project=newProject(),folder='C:/SplashTests/Aiff.spl';
  await page.addInitScript(({license,project,folder})=>{
@@ -28,7 +28,9 @@ test('imports PCM16 AIFF onto the timeline as exact WAV and rejects AIFF-C witho
  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Import audio...',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Import audio',exact:true}),input=dialog.getByLabel('Audio file'),submit=dialog.getByRole('button',{name:'Import audio asset',exact:true});
  await dialog.getByLabel('Place on timeline at frame 1',{exact:true}).check();
- const channels=[Array.from({length:4410},(_,i)=>i%2?32767:-32768),Array.from({length:4410},(_,i)=>i%3?1234:-2345)],source=pcm16AiffFixture(channels,3),broken=source.slice();broken[11]=67;
+ const channels=bits===16?[Array.from({length:4410},(_,i)=>i%2?32767:-32768),Array.from({length:4410},(_,i)=>i%3?1234:-2345)]:[Array.from({length:4410},(_,i)=>[-8388608,8388607,-129,128,1,0][i%6]),Array.from({length:4410},(_,i)=>i%3?345678:-456789)];
+ const source=(bits===16?pcm16AiffFixture:pcm24AiffFixture)(channels,3),before=source.slice(),broken=source.slice();broken[11]=67;
+ await expect(dialog).toContainText('24-bit AIFF samples are rounded to 16-bit without dither');
  await input.setInputFiles({name:'compressed.aiff',mimeType:'audio/aiff',buffer:Buffer.from(broken)});await submit.click();await expect(dialog.getByRole('alert')).toContainText('AIFF-C');
  expect(await page.evaluate(()=>Reflect.get(window,'importedAudio').size)).toBe(0);expect((await recovery(page)).assets).toEqual([]);
  await input.setInputFiles({name:'stereo.AIF',mimeType:'audio/aiff',buffer:Buffer.from(source)});await submit.click();await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
@@ -36,7 +38,7 @@ test('imports PCM16 AIFF onto the timeline as exact WAV and rejects AIFF-C witho
  expect(asset.audio).toEqual({name:'stereo.AIF',format:'pcm16-wav',sampleRate:44100,channels:2,frames:4410});
  expect(loaded.audioClips?.[0]).toMatchObject({assetId:asset.id,layerId:project.layers[0].id,startFrame:0});
  const stored=await page.evaluate(path=>Array.from((Reflect.get(window,'importedAudio') as Map<string,Uint8Array>).get(path)!),asset.path);
- const decoded=decodePcm16Wav(Uint8Array.from(stored));expect(decoded.channels.map(c=>Array.from(c))).toEqual(channels.map(c=>c.map(n=>n/32768)));
+ const decoded=decodePcm16Wav(Uint8Array.from(stored));expect(decoded.channels.map(c=>Array.from(c))).toEqual(channels.map(c=>c.map(n=>{const q=Math.min(32767,Math.max(-32768,Math.floor(n/(bits===24?256:1)+.5)));return q===0?0:q/32768;})));expect(source).toEqual(before);
  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
  await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
  await expect(page.locator('[data-waveform-samples]')).not.toHaveAttribute('d','');

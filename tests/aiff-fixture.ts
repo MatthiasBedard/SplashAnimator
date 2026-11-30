@@ -1,11 +1,20 @@
 /** Independent PCM16 fixture with the standard 44100 Hz extended-rate bytes. */
 export function pcm16AiffFixture(channels:readonly number[][],offset=0){
- const frames=channels[0].length,bytes=new Uint8Array(54+offset+frames*channels.length*2+(offset%2)),view=new DataView(bytes.buffer);
+ return pcmAiffFixture(channels,offset,16);
+}
+export function pcm24AiffFixture(channels:readonly number[][],offset=0){
+ return pcmAiffFixture(channels,offset,24);
+}
+function pcmAiffFixture(channels:readonly number[][],offset:number,bits:16|24){
+ const frames=channels[0].length,width=bits/8,size=offset+frames*channels.length*width,bytes=new Uint8Array(54+size+size%2),view=new DataView(bytes.buffer);
  const text=(at:number,value:string)=>bytes.set(new TextEncoder().encode(value),at);
  text(0,'FORM');view.setUint32(4,bytes.length-8);text(8,'AIFF');text(12,'COMM');view.setUint32(16,18);
- view.setUint16(20,channels.length);view.setUint32(22,frames);view.setUint16(26,16);
+ view.setUint16(20,channels.length);view.setUint32(22,frames);view.setUint16(26,bits);
  bytes.set([0x40,0x0e,0xac,0x44,0,0,0,0,0,0],28);
- text(38,'SSND');view.setUint32(42,8+offset+frames*channels.length*2);view.setUint32(46,offset);
- for(let i=0;i<frames;i++)for(let c=0;c<channels.length;c++)view.setInt16(54+offset+(i*channels.length+c)*2,channels[c][i]);
+ text(38,'SSND');view.setUint32(42,8+size);view.setUint32(46,offset);
+ for(let i=0;i<frames;i++)for(let c=0;c<channels.length;c++){
+  const at=54+offset+(i*channels.length+c)*width,value=channels[c][i];
+  if(bits===16)view.setInt16(at,value);else{bytes[at]=(value>>>16)&255;bytes[at+1]=(value>>>8)&255;bytes[at+2]=value&255;}
+ }
  return bytes;
 }

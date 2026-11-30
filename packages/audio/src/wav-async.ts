@@ -7,7 +7,7 @@ type WavResult=ReturnType<typeof decodePcm16Wav>;
 export async function decodePcm16WavAsync(bytes:Uint8Array,job:WavWorkerOptions={}):Promise<WavResult>{
  return decodePcm16Async(bytes,job,'wav');
 }
-export async function decodePcm16AiffAsync(bytes:Uint8Array,job:WavWorkerOptions={}):Promise<WavResult>{
+export async function decodePcmAiffAsync(bytes:Uint8Array,job:WavWorkerOptions={}):Promise<WavResult>{
  return decodePcm16Async(bytes,job,'aiff');
 }
 async function decodePcm16Async(bytes:Uint8Array,job:WavWorkerOptions,format:'wav'|'aiff'):Promise<WavResult>{
@@ -44,7 +44,8 @@ async function decodePcm16Async(bytes:Uint8Array,job:WavWorkerOptions,format:'wa
             throw new Error('Invalid WAV worker output.');
           for(const channel of result.channels){
             if(!(channel instanceof Float32Array)||channel.length!==result.frames||channel.byteOffset!==0||bufferLength.call(channel.buffer)!==channel.byteLength)throw new Error('Invalid WAV worker channel.');
-            for(const sample of channel)if(!Number.isFinite(sample)||sample< -1||sample>32767/32768)throw new Error('Invalid WAV worker samples.');
+            const maximum=format==='aiff'?8388607/8388608:32767/32768;
+            for(const sample of channel)if(!Number.isFinite(sample)||sample< -1||sample>maximum)throw new Error('Invalid WAV worker samples.');
           }
           finish(undefined,result);
         }catch(error){finish(error);}

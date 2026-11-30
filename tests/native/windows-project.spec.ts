@@ -19,6 +19,7 @@ import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { addDenseTimeline, denseDrawingProject } from '../e2e/dense-drawing-project';
 import { expectSource, fillSource, sourceEditor } from '../e2e/monaco-source';
 import { pcm16WavFixture } from '../wav-fixture';
+import { pcm24AiffFixture } from '../aiff-fixture';
 
 const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
@@ -918,7 +919,7 @@ test('Windows Web folder export restores keyboard focus and retries through the 
   }
 });
 
-test('Windows audio import retains keyboard focus and reopens placed clips with saved assets', async ({ playwright }) => {
+for(const stereoFormat of ['opus','aiff'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-wav-keys-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -982,11 +983,14 @@ test('Windows audio import retains keyboard focus and reopens placed clips with 
     for(let i=0;i<6;i++)await timeline.press('ArrowRight');
     await open();
     await dialog.getByLabel('Place on timeline at frame 7',{exact:true}).check();
-    for (const [extension, channels] of [['mp3', 1], ['opus', 2]] as const) {
-      const source = await readFile(new URL(`../fixtures/import-tone.${extension}`, import.meta.url));
+    for (const [extension, channels] of [['mp3', 1], [stereoFormat, 2]] as const) {
+      const pcm24=[Array.from({length:11520},(_,i)=>[-8388608,8388607,128,-129][i%4]),Array.from({length:11520},(_,i)=>i%2?456789:-345678)];
+      const source = extension==='aiff'?Buffer.from(pcm24AiffFixture(pcm24,3)):await readFile(new URL(`../fixtures/import-tone.${extension}`, import.meta.url));
+      if(extension==='aiff')source.set([0x40,0x0e,0xbb,0x80,0,0,0,0,0,0],28); // Exact 48000 Hz extended rate.
+      const original=Buffer.from(source);
       await input.setInputFiles({
         name: `keyboard.${extension}`,
-        mimeType: extension === 'mp3' ? 'audio/mpeg' : 'audio/ogg',
+        mimeType: extension === 'mp3' ? 'audio/mpeg' : extension==='aiff'?'audio/aiff':'audio/ogg',
         buffer: source,
       });
       await action.press('Enter');
@@ -998,6 +1002,11 @@ test('Windows audio import retains keyboard focus and reopens placed clips with 
       const wave = await readFile(path.join(folder, imported.path));
       expect(wave.toString('ascii', 0, 12)).toMatch(/^RIFF....WAVE$/s);
       expect(wave.readUInt32LE(40)).toBe(11520 * channels * 2);
+      if(extension==='aiff'){
+        await writeFile(test.info().outputPath('imported-pcm24.wav'),wave);
+        for(let frame=0;frame<11520;frame++)for(let channel=0;channel<2;channel++)expect(wave.readInt16LE(44+(frame*2+channel)*2)).toBe(Math.min(32767,Math.max(-32768,Math.floor(pcm24[channel][frame]/256+.5))));
+      }
+      expect(source).toEqual(original);
     }
     const placed=await projectSnapshot(page);
     expect(placed.audioClips).toHaveLength(2);
