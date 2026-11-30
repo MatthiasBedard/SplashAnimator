@@ -4,6 +4,7 @@
   import {createAudioPlayback} from '../../../packages/audio/src/playback';
   import type {Project} from '../../../packages/document/src';
   import type {mixTimelinePcm} from '../../../packages/audio/src/pcm';
+  import {audioSampleRange} from '../../../packages/audio/src/pcm';
   let {fps,duration,sourceName,presentationProject,savedProject,loadSaved,followFrame,releaseFrame,draft=false}:{fps:number;duration:number;sourceName?:string;presentationProject?:Project;savedProject?:Project;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>;followFrame?:(frame:number)=>void;releaseFrame?:()=>void;draft?:boolean}=$props();
   let rangeFirst=$state(1),rangeLast=$state(1),preparedFirst=$state(1),preparedLast=$state(1),rangeInitialized=false;
   $effect(()=>{if(!rangeInitialized){rangeLast=duration;preparedLast=duration;useFolder=(!!sourceName||draft)&&!!loadSaved;rangeInitialized=true;}});
@@ -13,7 +14,31 @@
   let useFolder=$state(false),followRoot=$state(false);
   let previewVolume=$state(100),previewMuted=$state(false);
   let previewLoop=$state(false);
-  function updatePreviewVolume(){try{playback?.setVolume(previewMuted?0:previewVolume/100);}catch(cause){stop();error=String(cause);}}
+  function updatePreviewVolume(){try{playback?.setVolume(previewMuted?0:previewVolume/100);if(auditionGain)auditionGain.gain.value=previewMuted?0:previewVolume/100;}catch(cause){stop();error=String(cause);}}
+  let auditioning=$state(false),auditionContext:AudioContext|undefined,auditionSource:AudioBufferSourceNode|undefined,auditionGain:GainNode|undefined;
+  function stopAudition(){
+    const source=auditionSource,audio=auditionContext;auditionSource=undefined;auditionContext=undefined;auditioning=false;
+    if(source){source.onended=null;try{source.stop();}catch{/* Already ended. */}source.disconnect();}
+    auditionGain?.disconnect();auditionGain=undefined;if(audio)void audio.close().catch(()=>{});
+  }
+  async function auditionFrame(){
+    const prepared=result,frame=currentFrame;if(!prepared||busy||playing)return;
+    stopAudition();error='';let ownedContext:AudioContext|undefined;
+    try{
+      const whole=audioSampleRange(preparedFirst-1,preparedLast,fps,prepared.sampleRate),part=audioSampleRange(frame-1,frame,fps,prepared.sampleRate);
+      if(part.start<whole.start||part.end>whole.end)throw Error('Choose a frame inside the prepared range.');
+      const audio=new AudioContext({sampleRate:prepared.sampleRate});ownedContext=audio;auditionContext=audio;auditioning=true;
+      const buffer=audio.createBuffer(prepared.channels.length,part.end-part.start,prepared.sampleRate);
+      prepared.channels.forEach((channel,index)=>buffer.copyToChannel(channel.slice(part.start-whole.start,part.end-whole.start),index));
+      const source=audio.createBufferSource(),gain=audio.createGain();auditionSource=source;auditionGain=gain;
+      source.buffer=buffer;gain.gain.value=previewMuted?0:previewVolume/100;source.connect(gain);gain.connect(audio.destination);
+      source.onended=()=>{if(auditionSource===source){stopAudition();status='Frame audition ended.';}};
+      status='Starting frame audition...';await audio.resume();
+      if(!alive||auditionContext!==audio)return;
+      if(audio.state!=='running')throw Error('Audio context did not resume.');
+      source.start();status='Auditioning current frame.';
+    }catch(cause){if(alive&&(!ownedContext||auditionContext===ownedContext)){stopAudition();error=String(cause);status='Frame audition failed.';}}
+  }
   let showPresentation=$state(false),presentationFrame=$state<number|null>(null);
   let presentationCanvas=$state<HTMLCanvasElement>();
   let presentation:ReturnType<typeof import('./frame-presentation').createFramePresentation>|undefined,presentationVersion=0;
@@ -56,6 +81,7 @@
     });
   }
   function stop(){
+    stopAudition();
     followAction(pauseButton,playButton);followAction(stopButton,playButton);
     version++;playing=false;releaseFrame?.();clearPresentation();
     if(animation!==undefined)cancelAnimationFrame(animation);animation=undefined;playback?.dispose();playback=undefined;hasPlayback=false;seekFrame=preparedFirst;currentFrame=preparedFirst;
@@ -148,11 +174,12 @@
   }
   function seek(){
     try{if(!result||!Number.isSafeInteger(seekFrame)||seekFrame<preparedFirst||seekFrame>preparedLast)throw new Error('Choose a frame inside the prepared range.');
-      if(playback)playback.seek(seekFrame-1);version++;playing=false;currentFrame=seekFrame;publishFrame();if(animation!==undefined)cancelAnimationFrame(animation);animation=undefined;error='';status='Audio seeked and paused.';
+      stopAudition();if(playback)playback.seek(seekFrame-1);version++;playing=false;currentFrame=seekFrame;publishFrame();if(animation!==undefined)cancelAnimationFrame(animation);animation=undefined;error='';status='Audio seeked and paused.';
     }catch(e){error=String(e);}
   }
   async function play(){
     const prepared=result;if(!prepared||busy||playing)return;error='';const token=++version;
+    stopAudition();
     try{
       if(!playback){const audio=new AudioContext({sampleRate:prepared.sampleRate});context=audio;playback=createAudioPlayback(audio,prepared.channels,{startFrame:preparedFirst-1,endFrame:preparedLast,fps,sampleRate:prepared.sampleRate,loop:previewLoop});playback.seek(currentFrame-1);hasPlayback=true;}
       playback.setVolume(previewMuted?0:previewVolume/100);
@@ -201,7 +228,7 @@
   {#if exporting&&!committing}<button onclick={()=>exportJob?.abort(new Error('Audio export cancelled.'))}>Cancel WAV export</button>{/if}
   <button bind:this={playButton} disabled={!result||busy||playing} onclick={play}>Play audio</button>
   <button bind:this={pauseButton} disabled={!playing} onclick={pause}>Pause audio</button>
-  <button bind:this={stopButton} disabled={!hasPlayback&&!presentationActive} onclick={()=>{stop();status='Audio stopped.';}}>Stop audio</button>
+  <button bind:this={stopButton} disabled={!hasPlayback&&!presentationActive&&!auditioning} onclick={()=>{stop();status='Audio stopped.';}}>Stop audio</button>
 </div>
 <label>Preview volume <input type="range" min="0" max="100" step="1" value={previewVolume} aria-valuetext={`${previewVolume} percent`} oninput={event=>{previewVolume=event.currentTarget.valueAsNumber;updatePreviewVolume();}}/> {previewVolume}%</label>
 <label><input type="checkbox" checked={previewMuted} onchange={event=>{previewMuted=event.currentTarget.checked;updatePreviewVolume();}}/>Mute preview</label>
@@ -211,6 +238,8 @@
 <label>Audio position (seek and pause) <input type="range" min={preparedFirst} max={preparedLast} step="1" disabled={!result||busy} value={currentFrame} aria-valuetext={`Frame ${currentFrame}, ${((currentFrame-1)/fps).toFixed(3)} seconds`} oninput={event=>{seekFrame=event.currentTarget.valueAsNumber;seek();}}/></label>
 <label>Audio seek frame <input type="number" min={preparedFirst} max={preparedLast} step="1" disabled={!result||busy} bind:value={seekFrame}/></label>
 <button disabled={!result||busy} onclick={seek}>Seek audio and pause</button>
+<button disabled={!result||busy||playing} onclick={auditionFrame}>Audition current frame</button>
+<p>Audition plays only the current frame once, using preview volume and mute. Seek to inspect another frame. It leaves the playhead and prepared WAV unchanged, even when Loop prepared range is enabled.</p>
 {#if result}<p aria-label="Audio playback position">Audio frame {currentFrame} of {duration}</p>{/if}
 <p role="status">{status}</p>
 {#if conversionNote}<p>{conversionNote}</p>{/if}

@@ -3,11 +3,14 @@ import {pcm16WavFixture} from './wav-fixture';
 
 export async function prepareHalfRateAudio(page:Page){
  await page.evaluate(()=>{
-  const Base=window.AudioContext,sources:AudioBufferSourceNode[]=[],contexts:AudioContext[]=[];
+  const Base=window.AudioContext,sources:AudioBufferSourceNode[]=[],contexts:AudioContext[]=[],gains:GainNode[]=[];
+  Reflect.set(window,'rateGains',gains);Reflect.set(window,'rateStarts',0);
   Reflect.set(window,'rateSources',sources);Reflect.set(window,'rateContexts',contexts);
   window.AudioContext=class extends Base{
    constructor(options?:AudioContextOptions){super(options);contexts.push(this);}
-   override createBufferSource(){const source=super.createBufferSource();sources.push(source);return source;}
+   override createGain(){const gain=super.createGain();gains.push(gain);return gain;}
+   override resume(){if(Reflect.get(window,'holdRateResume'))return new Promise<void>(resolve=>Reflect.set(window,'releaseRateResume',resolve));return super.resume();}
+   override createBufferSource(){const source=super.createBufferSource(),start=source.start.bind(source);source.start=(...args:[number?,number?,number?])=>{Reflect.set(window,'rateStarts',Reflect.get(window,'rateStarts')+1);start(...args);};sources.push(source);return source;}
   };
  });
  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview audio...',exact:true}).click();
@@ -27,5 +30,23 @@ export async function prepareHalfRateAudio(page:Page){
  expect(actual).toMatchObject({rate:22050,frames:22050,channels:1});expect(actual.error).toBeLessThan(.002);
  await dialog.getByRole('button',{name:'Stop audio',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>(Reflect.get(window,'rateContexts') as AudioContext[]).map(context=>context.state))).toEqual(['closed']);
+ await dialog.getByLabel('Audio seek frame',{exact:true}).fill('7');await dialog.getByRole('button',{name:'Seek audio and pause',exact:true}).click();
+ await dialog.getByRole('button',{name:'Audition current frame',exact:true}).press('Enter');
+ await expect(dialog.getByRole('status')).toHaveText('Frame audition ended.');
+ const frame=await page.evaluate(()=>{const sources=Reflect.get(window,'rateSources') as AudioBufferSourceNode[],full=sources[0].buffer!,short=sources.at(-1)!.buffer!;const start=Math.round(6*22050/24),end=Math.round(7*22050/24);let error=0;short.getChannelData(0).forEach((sample,i)=>error=Math.max(error,Math.abs(sample-full.getChannelData(0)[start+i])));return {frames:short.length,expected:end-start,loop:sources.at(-1)!.loop,error};});
+ expect(frame.frames).toBe(frame.expected);expect(frame.loop).toBe(false);expect(frame.error).toBe(0);
+ await expect(dialog.getByLabel('Audio playback position')).toContainText('Audio frame 7 of');
+ await expect.poll(()=>page.evaluate(()=>(Reflect.get(window,'rateContexts') as AudioContext[]).map(context=>context.state))).toEqual(['closed','closed']);
+ await dialog.getByLabel('Mute preview',{exact:true}).check();await dialog.getByLabel('Loop prepared range',{exact:true}).check();
+ await dialog.getByRole('button',{name:'Audition current frame',exact:true}).click();await expect(dialog.getByRole('status')).toHaveText('Frame audition ended.');
+ expect(await page.evaluate(()=>(Reflect.get(window,'rateGains') as GainNode[]).at(-1)!.gain.value)).toBe(0);
+ expect(await page.evaluate(()=>(Reflect.get(window,'rateSources') as AudioBufferSourceNode[]).at(-1)!.loop)).toBe(false);
+ await page.evaluate(()=>Reflect.set(window,'holdRateResume',true));await dialog.getByRole('button',{name:'Audition current frame',exact:true}).click();
+ await expect(dialog.getByRole('status')).toHaveText('Starting frame audition...');
+ await dialog.getByRole('button',{name:'Seek audio and pause',exact:true}).click();
+ await page.evaluate(()=>{Reflect.set(window,'holdRateResume',false);Reflect.get(window,'releaseRateResume')();});
+ await expect.poll(()=>page.evaluate(()=>(Reflect.get(window,'rateContexts') as AudioContext[]).every(context=>context.state==='closed'))).toBe(true);
+ expect(await page.evaluate(()=>Reflect.get(window,'rateStarts'))).toBe(3);
+ await expect(dialog.getByRole('status')).toHaveText('Audio seeked and paused.');
  return dialog;
 }
