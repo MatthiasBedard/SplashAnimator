@@ -136,3 +136,22 @@ async function verifyExportPrecisionListening(page:Page,bytes:number[]){
  await dialog.getByRole('button',{name:'Stop audio',exact:true}).click();await expect.poll(()=>page.evaluate(()=>(Reflect.get(window,'rateContexts') as AudioContext[]).every(context=>context.state==='closed'))).toBe(true);
  await dialog.getByRole('button',{name:'Save prepared WAV to file...',exact:true}).click();await expect(dialog.getByRole('status')).toHaveText('WAV file saved. PCM8 quantization; no dithering.');expect(await page.evaluate(()=>Reflect.get(window,'precisionSaved'))).toEqual(bytes);
 }
+
+export async function verifyQuarterRateAudio(page:Page){
+ const dialog=page.getByRole('dialog',{name:'Preview audio',exact:true});
+ await expect(dialog.getByLabel('Audio output sample rate').locator('option[value="11025"]')).toHaveCount(1);
+ await dialog.getByLabel('Audio range first frame',{exact:true}).fill('1');await dialog.getByLabel('Audio range last frame',{exact:true}).fill('24');
+ await dialog.getByLabel('Audio output sample rate').selectOption('11025');await dialog.getByLabel('WAV export precision',{exact:true}).selectOption('16');
+ await expect(dialog.getByRole('button',{name:'Download prepared WAV',exact:true})).toBeDisabled();
+ await dialog.getByRole('button',{name:'Prepare audio',exact:true}).click();await expect(dialog.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+ await dialog.getByRole('button',{name:'Play audio',exact:true}).click();await expect(dialog.getByRole('status')).toHaveText('Playing audio.');
+ const tone=await page.evaluate(()=>{const buffer=(Reflect.get(window,'rateSources') as AudioBufferSourceNode[]).at(-1)!.buffer!,samples=buffer.getChannelData(0);let error=0;for(let i=32;i<samples.length-32;i++)error=Math.max(error,Math.abs(samples[i]-.5*Math.sin(2*Math.PI*441*i/11025)));return {rate:buffer.sampleRate,frames:buffer.length,error};});
+ expect(tone).toMatchObject({rate:11025,frames:11025});expect(tone.error).toBeLessThan(.002);
+ await dialog.getByRole('button',{name:'Stop audio',exact:true}).click();
+ const save=async()=>{await dialog.getByRole('button',{name:'Save prepared WAV to file...',exact:true}).click();await expect(dialog.getByRole('status')).toHaveText('WAV file saved. PCM16 quantization; no dithering.');return page.evaluate(()=>Reflect.get(window,'precisionSaved') as number[]);};
+ const full=await save();expect(full.length).toBe(22094);
+ await dialog.getByLabel('Audio range first frame',{exact:true}).fill('8');await dialog.getByLabel('Audio range last frame',{exact:true}).fill('8');await dialog.getByRole('button',{name:'Prepare audio',exact:true}).click();await expect(dialog.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+ const selected=await save();expect(selected.length).toBe(962);expect(selected.slice(44)).toEqual(full.slice(44+3216*2,44+3675*2));
+ const decoded=await page.evaluate(async({full,selected})=>{const context=new OfflineAudioContext(1,1,11025),whole=await context.decodeAudioData(Uint8Array.from(full).buffer),part=await context.decodeAudioData(Uint8Array.from(selected).buffer);let error=0;part.getChannelData(0).forEach((v,i)=>error=Math.max(error,Math.abs(v-whole.getChannelData(0)[3216+i])));return {rate:whole.sampleRate,full:whole.length,selected:part.length,error};},{full,selected});
+ expect(decoded).toEqual({rate:11025,full:11025,selected:459,error:0});return {full,selected};
+}

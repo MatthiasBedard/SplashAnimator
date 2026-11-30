@@ -2,7 +2,7 @@ import {dropFlacOnTimeline} from '../audio-file-drop';
 import {moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset} from '../audio-fade-preset';
 import {timelineAudioStateFixture,verifyTimelineAudioState} from '../timeline-audio-state';
-import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export} from '../audio-preview-rate';
+import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import { expect, test, type Page } from '@playwright/test';
 import { execFile, spawn } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
@@ -88,7 +88,7 @@ test('Windows audio preview schedules 22050 Hz output and releases playback',asy
   await page.getByRole('button',{name:'Open editor',exact:true}).click();
   await page.getByRole('button',{name:'Help',exact:true}).click();await page.getByRole('button',{name:'Register…',exact:true}).click();const registration=page.getByRole('dialog',{name:'Register Splash Animator',exact:true});await registration.getByLabel('Signed license code').fill(await readFile(license!,'utf8'));await registration.getByRole('button',{name:'Register license',exact:true}).click();await expect(registration.getByRole('status')).toContainText('License registered.');await page.keyboard.press('Escape');
   const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  const dialog=await prepareHalfRateAudio(page),pcm8=await verifyPcm8Export(page),full=await verifyPcm24Export(page);await writeFile(test.info().outputPath('export-pcm8.wav'),Uint8Array.from(pcm8));await writeFile(test.info().outputPath('export-pcm24.wav'),Uint8Array.from(full));await writeFile(test.info().outputPath('selected-pcm24.wav'),Uint8Array.from(await verifyPcm24Selection(page,full)));await writeFile(test.info().outputPath('selected-pcm8.wav'),Uint8Array.from(await verifyPcm8Export(page,pcm8)));await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
+  const dialog=await prepareHalfRateAudio(page),pcm8=await verifyPcm8Export(page),full=await verifyPcm24Export(page);await writeFile(test.info().outputPath('export-pcm8.wav'),Uint8Array.from(pcm8));await writeFile(test.info().outputPath('export-pcm24.wav'),Uint8Array.from(full));await writeFile(test.info().outputPath('selected-pcm24.wav'),Uint8Array.from(await verifyPcm24Selection(page,full)));await writeFile(test.info().outputPath('selected-pcm8.wav'),Uint8Array.from(await verifyPcm8Export(page,pcm8)));const quarter=await verifyQuarterRateAudio(page);await writeFile(test.info().outputPath('quarter-rate.wav'),Uint8Array.from(quarter.full));await writeFile(test.info().outputPath('quarter-rate-selected.wav'),Uint8Array.from(quarter.selected));await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
   expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
  }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 });

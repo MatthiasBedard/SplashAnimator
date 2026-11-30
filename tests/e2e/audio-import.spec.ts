@@ -2,7 +2,7 @@ import {dropFlacOnTimeline} from '../audio-file-drop';
 import {moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset} from '../audio-fade-preset';
 import {timelineAudioStateFixture,verifyTimelineAudioState} from '../timeline-audio-state';
-import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export} from '../audio-preview-rate';
+import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import {test,expect,type Page} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {newProject,type Project} from '../../packages/document/src';
@@ -74,6 +74,7 @@ test('audio preview exports 22050 Hz WAV with retained pitch and duration',async
  },[...bytes]);expect(decoded).toMatchObject({frames:22050,rate:22050});expect(decoded.error).toBeLessThan(.002);
  const selected24=await verifyPcm24Selection(page,pcm24);const selectedDownload=page.waitForEvent('download');await dialog.getByRole('button',{name:'Download prepared WAV',exact:true}).click();expect([...await readFile((await (await selectedDownload).path())!)]).toEqual(selected24);
  const selected8=await verifyPcm8Export(page,pcm8);const selected8Download=page.waitForEvent('download');await dialog.getByRole('button',{name:'Download prepared WAV',exact:true}).click();expect([...await readFile((await (await selected8Download).path())!)]).toEqual(selected8);
+ const quarter=await verifyQuarterRateAudio(page);const quarterDownload=page.waitForEvent('download');await dialog.getByRole('button',{name:'Download prepared WAV',exact:true}).click();expect([...await readFile((await (await quarterDownload).path())!)]).toEqual(quarter.selected);
  await dialog.getByLabel('Audio output sample rate').selectOption('source');await expect(dialog.getByRole('button',{name:'Download prepared WAV',exact:true})).toBeDisabled();
  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
 });
