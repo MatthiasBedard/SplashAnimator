@@ -257,8 +257,19 @@ function removeLayerFrameRanges(
       .filter(key => key.frame < length)
       .filter((key) => key.frame < start || key.frame > end)
       .map((key) => (key.frame > end ? { ...key, frame: key.frame - count } : key));
-    if (start < tail && !keys.some((key) => key.frame === start))
-      keys.push({ frame: start, shapes: clone(keyAt(layer, end + 1).shapes) });
+    if (start < tail && !keys.some(key => key.frame === start)) {
+      const following = keyAt(layer, end + 1);
+      const previous = start > 0 ? keyAt(layer, start - 1) : undefined;
+      // A cut inside the same exposure already closes naturally. Two empty
+      // holds also join, provided neither changes the layer's active cells.
+      const joins = previous && (previous === following ||
+        (!previous.shapes.length && !following.shapes.length && previous.endOfLayer === following.endOfLayer));
+      if (!joins) keys.push({
+        frame: start,
+        shapes: clone(following.shapes),
+        ...(following.endOfLayer ? { endOfLayer: true as const } : {}),
+      });
+    }
     if (tail < duration) keys.push({ frame: tail, shapes: [], endOfLayer: true });
     if (!keys.length) keys.push({ frame: 0, shapes: [] });
     keys.sort((a, b) => a.frame - b.frame);

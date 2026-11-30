@@ -531,6 +531,39 @@ test('multi-layer Copy and Paste route the whole block to the clicked destinatio
   expect(out.layers[3]).toEqual(f.p.layers[3]);
   expect(out.layers[2]).toEqual(f.p.layers[2]);
 });
+test('Delete frames closes painted and empty holds without authoring new keys', async ({ page }) => {
+  const f = await setup(page, undefined, undefined, true);
+  const remove = async (at: number, throughMenu: boolean) => {
+    const point = await f.point(at, 0);
+    await page.mouse.click(point.x, point.y, { button: throughMenu ? 'right' : 'left' });
+    if (throughMenu) await page.getByRole('menuitem', { name: 'Delete frames', exact: true }).click();
+    else await f.timeline.press('Shift+F5');
+  };
+  const expected = structuredClone(f.p);
+  expected.schemaVersion = 72;
+  expected.layers[3].keys = expected.layers[3].keys.map(key =>
+    key.frame > 9 ? { ...key, frame: key.frame - 1 } : key);
+  expected.layers[3].keys.push({ frame: 23, shapes: [], endOfLayer: true });
+  await remove(9, true);
+  await expect.poll(f.read).toEqual(expected);
+
+  const shortened = structuredClone(expected);
+  shortened.layers[3].keys.at(-1)!.frame = 22;
+  await remove(20, false);
+  await expect.poll(f.read).toEqual(shortened);
+  await f.timeline.press('Control+z');
+  await expect.poll(f.read).toEqual(expected);
+  await f.timeline.press('Control+Shift+z');
+  await expect.poll(f.read).toEqual(shortened);
+
+  // Deleting the blank hold's first frame still leaves later blank frames.
+  // Their boundary keeps the previous artwork from extending into them.
+  const retainedBlank = structuredClone(shortened);
+  retainedBlank.layers[3].keys.at(-1)!.frame = 21;
+  await remove(19, true);
+  await expect.poll(f.read).toEqual(retainedBlank);
+});
+
 for (const command of ['Shift+F5', 'context menu'] as const) {
   test(`${command} shortens only its layer after deleting trailing blank frames`, async ({ page }) => {
     const f = await setup(page, undefined, undefined, true);
