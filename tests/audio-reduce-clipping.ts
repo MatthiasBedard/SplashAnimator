@@ -8,6 +8,41 @@ export function audioClippingFixture(){
  return {project,bytes};
 }
 
+export async function rejectClippedAudioExport(page: Page) {
+  await page.evaluate(() => {
+    Reflect.set(window, 'clippedAudioPickerCalls', 0);
+    Reflect.set(window, 'showSaveFilePicker', async () => {
+      Reflect.set(window, 'clippedAudioPickerCalls', Number(Reflect.get(window, 'clippedAudioPickerCalls')) + 1);
+      throw Error('A clipped export opened a file picker.');
+    });
+  });
+  const before = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+  const guard = dialog.getByRole('checkbox', { name: 'Stop export if the mix clips', exact: true });
+  await expect(guard).not.toBeChecked();
+  await guard.check();
+  await dialog.getByLabel('Use project folder WAV files').check();
+  await dialog.getByLabel('Audio output sample rate').selectOption('48000');
+  await dialog.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await expect(dialog.getByText(/Peak 1\.125 · 24000 clipped samples/)).toBeVisible();
+  let downloads = 0;
+  const track = () => { downloads++; };
+  page.on('download', track);
+  for (const name of ['Download prepared WAV', 'Save prepared WAV to file...', 'Download prepared Opus', 'Save prepared Opus to file...']) {
+    await dialog.getByRole('button', { name, exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('24000 channel samples would clip (peak 1.125)');
+    await expect(dialog.getByRole('status')).toContainText('Audio export stopped.');
+  }
+  page.off('download', track);
+  expect(downloads).toBe(0);
+  expect(await page.evaluate(() => Reflect.get(window, 'clippedAudioPickerCalls'))).toBe(0);
+  await expect(dialog.getByRole('button', { name: 'Play audio', exact: true })).toBeEnabled();
+  expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(before);
+  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+}
+
 export async function reduceDraftClipping(page:Page){
  const open=async()=>{await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();};
  const snapshot=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('splash-recovery-v1')!).project);

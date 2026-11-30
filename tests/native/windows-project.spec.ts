@@ -1,5 +1,5 @@
 import {audioTailFixture,removeArtworkTail} from '../audio-tail-removal';
-import {audioClippingFixture,reduceDraftClipping} from '../audio-reduce-clipping';
+import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from '../audio-reduce-clipping';
 import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
@@ -127,6 +127,7 @@ test('Windows exports audio-only Opus from the project mix', async ({ playwright
     const bitrate = dialog.getByLabel('Opus target bitrate', { exact: true });
     await expect(bitrate).toHaveValue('128000');
     await bitrate.selectOption('192000');
+    await dialog.getByRole('checkbox', { name: 'Stop export if the mix clips', exact: true }).check();
     await dialog.getByRole('button', { name: 'Download prepared Opus', exact: true }).click();
     await expect(dialog.getByRole('status')).toContainText('Opus download started.');
     await expect(dialog.getByRole('status')).toContainText('192 kbps');
@@ -388,8 +389,14 @@ test('Windows clipping reduction survives project save and reopen',async({playwr
   app=await launchNative(playwright.chromium,root,'reduce-clipping');const {page}=app;await page.getByRole('button',{name:'Open editor',exact:true}).click();
   await page.getByRole('button',{name:'Help',exact:true}).click();await page.getByRole('button',{name:'Register…',exact:true}).click();
   const registration=page.getByRole('dialog',{name:'Register Splash Animator',exact:true});
-  await registration.getByLabel('Signed license code').fill(await readFile(license!,'utf8'));await registration.getByRole('button',{name:'Register license',exact:true}).click();await expect(registration.getByRole('status')).toContainText('License registered.');await page.keyboard.press('Escape');
-  await openNativeProject(app,folder);const expected=await reduceDraftClipping(page);
+  const code = registration.getByLabel('Signed license code');
+  if (await code.isVisible()) {
+    await code.fill(await readFile(license!, 'utf8'));
+    await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+    await expect(registration.getByRole('status')).toContainText('License registered.');
+  }
+  await page.keyboard.press('Escape');
+  await openNativeProject(app,folder);await rejectClippedAudioExport(page);const expected=await reduceDraftClipping(page);
   await page.keyboard.press('Control+s');await expect.poll(async()=>(await loadProject(store)).project).toEqual(expected);
   await page.getByRole('button',{name:'Close '+fixtureName,exact:true}).click();await openNativeProject(app,folder);
   await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();

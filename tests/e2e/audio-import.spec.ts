@@ -1,5 +1,5 @@
 import {audioTailFixture,removeArtworkTail} from '../audio-tail-removal';
-import {audioClippingFixture,reduceDraftClipping} from '../audio-reduce-clipping';
+import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from '../audio-reduce-clipping';
 import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline,moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
@@ -425,15 +425,19 @@ test('moves an audio clip to the playhead with retained trim and export timing',
  await verifyOutput(.375);expect(await recovery(page)).toEqual(expected);
 });
 
-test('reduces draft clipping without changing clip edits or exported timing',async({page})=>{
+test('protects audio-only exports from clipping and exports the corrected draft mix',async({page})=>{
  const {project,bytes}=audioClippingFixture(),folder='C:/SplashTests/Clipping.spl',license=process.env.SPLASH_TEST_LICENSE;
  await page.addInitScript(({project,bytes,folder,license})=>{
   if(window!==window.top)return;localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder,manifest:null}));
   Reflect.set(window,'__TAURI_INTERNALS__',{metadata:{currentWindow:{label:'main'}},invoke:async(command:string,args?:unknown)=>command==='project_operation'?((args as {request:{op:string}}).request.op==='select'?folder:false):command==='read_license'?license:command==='project_audio_read'?Uint8Array.from(bytes).buffer:null});
  },{project,bytes:[...bytes],folder,license});
- await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();const expected=await reduceDraftClipping(page);
+ await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
+ await rejectClippedAudioExport(page);
+ const expected=await reduceDraftClipping(page);
  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved audio...',exact:true}).click();
  await page.getByLabel('Use project folder WAV files').check();await page.getByRole('button',{name:'Prepare audio',exact:true}).click();await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+ const guard=page.getByRole('checkbox',{name:'Stop export if the mix clips',exact:true});
+ await expect(guard).not.toBeChecked();await guard.check();
  const pending=page.waitForEvent('download');await page.getByRole('button',{name:'Download prepared WAV',exact:true}).click();const exported=await readFile((await (await pending).path())!),output=decodePcm16Wav(exported);
  expect(output.frames).toBe(8000);expect(output.channels).toHaveLength(1);
  for(let i=0;i<8000;i++){const value=i<1000||i>=5000?0:.99;expect(Math.abs(output.channels[0][i]-value)).toBeLessThanOrEqual(1/32768);}

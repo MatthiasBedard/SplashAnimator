@@ -95,6 +95,7 @@
   }
   const opusEncodingAvailable=typeof globalThis.AudioEncoder?.isConfigSupported==='function'&&typeof globalThis.AudioData==='function';
   let opusBitrate=$state(defaultOggOpusBitrate);
+  let rejectClipping=$state(false);
   let exporting=$state(false),exportLabel=$state<'WAV'|'Opus'>('WAV');let exportJob:AbortController|undefined;
   function invalidate(){if(!committing){exportJob?.abort(new Error('Audio export cancelled.'));exportJob=undefined;exporting=false;}job?.abort(new Error('Audio preparation cancelled.'));job=undefined;busy=false;stop();result=null;conversionNote='';error='';}
   function select(event:Event){invalidate();file=(event.currentTarget as HTMLInputElement).files?.[0]??null;status=file?'Ready to prepare.':'Choose a PCM16 WAV file.';}
@@ -146,6 +147,11 @@
   async function download(save=false,format:'wav'|'opus'='wav'){
     const prepared=result;if(!license.canSaveNow()||!prepared||busy||exporting||(save&&!savePicker))return;
     if(format==='opus'&&(!opusEncodingAvailable||prepared.sampleRate!==48000))return;
+    if (rejectClipping && prepared.clippedSamples > 0) {
+      error = `${prepared.clippedSamples} channel samples would clip (peak ${prepared.peak.toFixed(3)}). Lower the gain or scene master volume and prepare again, or clear Stop export if the mix clips.`;
+      status = 'Audio export stopped.';
+      return;
+    }
     const bitDepth=wavBitDepth,bitrate=opusBitrate;
     if(format==='opus'&&!oggOpusBitratePresets.includes(bitrate)){error='Choose a supported Opus bitrate.';return;}
     const label=format==='opus'?'Opus':'WAV';
@@ -286,6 +292,7 @@
     {#each oggOpusBitratePresets as bitrate}<option value={bitrate}>{bitrate/1000} kbps</option>{/each}
   </select></label>
 {/if}
+<label><input type="checkbox" bind:checked={rejectClipping} disabled={busy||exporting} /> Stop export if the mix clips</label>
 <div class="actions">
   <button bind:this={prepareButton} disabled={!ready||busy} onclick={prepare}>Prepare audio</button>
   <button bind:this={cancelButton} disabled={!busy} onclick={cancel}>Cancel audio preparation</button>
