@@ -4475,6 +4475,15 @@ test('shared symbol frame label stays local until Save and is separately undoabl
   await expect(label).toHaveCount(0);
   await timeline.press('Control+Shift+z');
   await expect(label).toHaveText('Inside');
+  await page.getByRole('button', { name: 'Advanced symbol timeline tools…', exact: true }).click();
+  const advanced = page.getByRole('dialog', { name: 'Symbol timeline', exact: true });
+  const badge = advanced.locator('.label-badge').filter({ hasText: 'Inside' });
+  await expect(badge).toBeVisible();
+  expect(await badge.evaluate(element => ({
+    bottom: getComputedStyle(element).bottom,
+    flagWidth: getComputedStyle(element, '::before').width,
+  }))).toEqual({ bottom: '0px', flagWidth: '6px' });
+  await advanced.getByRole('button', { name: 'Cancel symbol timeline', exact: true }).click();
   // The held cell gained a key when the label was added. The key and label move together.
   const box = (await timeline.boundingBox())!;
   const x = (frame: number) => box.x + 18 * frame + 8;

@@ -214,12 +214,16 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
       const right = Math.min(width, (next - frameStart) * cellWidth);
       if (right <= 0) continue;
       const top = 25 + row * 28;
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(Math.max(0, left), top, right - Math.max(0, left), 15);
-      ctx.clip();
-      ctx.fillText(label.name, left + 2, top + 12);
-      ctx.restore();
+      const textLeft = left + 9, clipLeft = Math.max(0, textLeft);
+      if (clipLeft < right) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(clipLeft, top + 19, right - clipLeft, 8);
+        ctx.clip();
+        ctx.font = '8px system-ui';
+        ctx.fillText(label.name, textLeft, top + 26);
+        ctx.restore();
+      }
       if (left >= 0) {
         const flag = top + 20;
         ctx.fillRect(left + 1, flag, 1, 6);

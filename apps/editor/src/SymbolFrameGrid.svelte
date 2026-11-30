@@ -400,7 +400,7 @@
                   ondblclick={() => exposure(row.layer.id, cell.frame)}
                   oncontextmenu={(event) => contextScript?.(event, row.layer.id, cell.frame)}
                   onkeydown={(e) => keyboard(e, row.layer.id, cell.frame)}
-                  >{cell.key ? (cell.blank ? '○' : '●') : cell.blank ? '·' : '—'}{#if cell.key && label?.layerId === row.layer.id}<span class="label-badge" title={label.name}>{label.name}</span>{/if}{#if hasScript}<span class="script-badge" title="Frame script" aria-hidden="true">S</span>{/if}</button
+                  >{cell.key ? (cell.blank ? '○' : '●') : cell.blank ? '·' : '—'}{#if cell.key && label?.layerId === row.layer.id}<span class="label-badge" title={label.name}><span>{label.name}</span></span>{/if}{#if hasScript}<span class="script-badge" title="Frame script" aria-hidden="true">S</span>{/if}</button
                 ></td
               >
             {/each}
@@ -502,12 +502,26 @@
   }
   .label-badge {
     position: absolute;
-    inset: 1px 9px auto 2px;
+    inset: auto 1px 0 1px;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    color: #ffd277;
+    font: 8px/8px system-ui;
+    text-align: start;
+  }
+  .label-badge::before {
+    content: '';
+    flex: 0 0 6px;
+    height: 6px;
+    background: currentColor;
+    clip-path: polygon(0 0, 30% 0, 100% 32%, 30% 65%, 30% 100%, 0 100%);
+  }
+  .label-badge span {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: #ffd277;
-    font: 9px/11px system-ui;
   }
   td button.selected {
     background: #346591;

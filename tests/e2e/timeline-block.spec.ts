@@ -365,7 +365,7 @@ test('scene frame comments follow their keyframes through edits, Undo and recove
   await recoveryPage.close();
 });
 
-test('stage frame label text crosses holds and stops at the next artwork keyframe', async ({ page }) => {
+test('stage frame label text sits beside its flag and stops at the next artwork keyframe', async ({ page }) => {
   const f = await setup(page, undefined, [
     { frame: 2, name: 'MMMMMMMMMMMMMMMMMMMM', layerId: 'track3' },
     { frame: 8, name: 'Unassigned' },
@@ -381,11 +381,12 @@ test('stage frame label text crosses holds and stops at the next artwork keyfram
     },
     { left, top, width, height },
   );
-  await expect.poll(() => goldPixels(54, 25, 18, 14)).toBeGreaterThan(0);
-  expect(await goldPixels(72, 25, 18, 14)).toBe(0);
+  await expect.poll(() => goldPixels(45, 44, 9, 8)).toBeGreaterThan(0);
+  expect(await goldPixels(54, 44, 18, 8)).toBeGreaterThan(0);
+  expect(await goldPixels(72, 44, 18, 8)).toBe(0);
+  expect(await goldPixels(36, 25, 36, 19)).toBe(0);
   expect(await goldPixels(36, 0, 36, 25)).toBe(0);
   expect(await goldPixels(37, 45, 1, 6)).toBe(6);
-  expect(await goldPixels(55, 45, 1, 6)).toBe(0);
   expect(await goldPixels(8 * 18, 25, 18, 27)).toBe(0);
 });
 
@@ -450,12 +451,14 @@ test('label text and script badge render on the owning keyframe and move togethe
   const markers = (frame: number, row: number) => f.timeline.evaluate(
     (canvas: HTMLCanvasElement, { frame, row }) => {
       const top = row < 0 ? 0 : 25 + 28 * row;
-      const bytes = canvas.getContext('2d')!.getImageData(18 * frame, top, 18, 15).data;
+      const ctx = canvas.getContext('2d')!;
+      const labelBytes = ctx.getImageData(18 * frame + 9, top + 19, 9, 8).data;
+      const scriptBytes = ctx.getImageData(18 * frame, top, 18, 15).data;
       let gold = false, script = false;
-      for (let i = 0; i < bytes.length; i += 4) {
-        gold ||= bytes[i] > 220 && bytes[i + 1] > 175 && bytes[i + 2] < 150;
-        script ||= bytes[i] === 22 && bytes[i + 1] === 78 && bytes[i + 2] === 99;
-      }
+      for (let i = 0; i < labelBytes.length; i += 4)
+        gold ||= labelBytes[i] > 220 && labelBytes[i + 1] > 175 && labelBytes[i + 2] < 150;
+      for (let i = 0; i < scriptBytes.length; i += 4)
+        script ||= scriptBytes[i] === 22 && scriptBytes[i + 1] === 78 && scriptBytes[i + 2] === 99;
       return { gold, script };
     }, { frame, row },
   );
