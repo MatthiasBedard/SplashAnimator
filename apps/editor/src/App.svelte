@@ -11867,50 +11867,70 @@
   let videoExportLabel = $state('IVF');
   let videoAudioBitrate=$state(128000),videoAudioChannels=$state<'preserve'|'mono'|'stereo'>('preserve');
   const videoAudioAvailable=videoEncodingAvailable&&typeof globalThis.AudioEncoder!=='undefined'&&typeof globalThis.AudioData!=='undefined';
-  let videoAudioConfig=$state<{id:number;save:boolean;assets:{path:string;name:string}[];automatic:boolean;summary:string}|null>(null),videoAudioFailure=$state('');
+  const mp4AudioAvailable=mp4EncodingAvailable&&videoAudioAvailable&&typeof globalThis.AudioEncoder.isConfigSupported==='function';
+  type VideoAudioFormat='webm'|'mp4';
+  let videoAudioConfig=$state<{id:number;save:boolean;format:VideoAudioFormat;assets:{path:string;name:string}[];automatic:boolean;summary:string}|null>(null),videoAudioFailure=$state('');
   let videoAudioSerial=0;
   let videoAudioJob=$state<AbortController|null>(null);
-  let videoAudioOwner:{id:number;save:boolean;picker:typeof gifSavePicker;snapshot:Project;range:{start:number;end:number}|undefined;bitrate:number;keyFrameInterval:number;audioBitrate:number;audioChannels:1|2|undefined;remembered:boolean;active:(controller?:AbortController)=>void;load?:((path:string,signal:AbortSignal)=>Promise<Blob>)}|undefined;
+  let videoAudioOwner:{id:number;save:boolean;format:VideoAudioFormat;picker:typeof gifSavePicker;snapshot:Project;range:{start:number;end:number}|undefined;bitrate:number;keyFrameInterval:number;audioBitrate:number;audioChannels:1|2|undefined;remembered:boolean;active:(controller?:AbortController)=>void;load?:((path:string,signal:AbortSignal)=>Promise<Blob>)}|undefined;
   function closeVideoAudio(id:number){if(!videoAudioOwner||videoAudioOwner.id!==id)return;if(videoAudioJob&&videoExport===videoAudioJob)videoAudioJob.abort();videoAudioOwner=undefined;videoAudioConfig=null;if(modal==='videoAudioExport')modal=exportWindowOpen?'export':null;}
   function videoAudioCloseFor(id:number){return()=>closeVideoAudio(id);}
-  function openVideoAudio(selected=false,save=false){
+  function openVideoAudio(selected=false,save=false,format:VideoAudioFormat='webm'){
     if (!canPublishOutput()) return;
     if(busy||desktop||!videoAudioAvailable||(save&&!gifSavePicker)||gesture||timelineDrag||penDraft||pendingDrawingJobs||preview)return;
+    if(format==='mp4'&&(!mp4AudioAvailable||save||symbolEditing||sampledStageMode))return;
     menu='';
     try{
       playing=false;const original=project,folder=projectFolder,savedManifest=manifest,revision=historyTick,range=selected?{start:rangeStart,end:rangeEnd}:undefined;
-      const bitrate=videoBitrate,keyFrameInterval=videoKeyFrameInterval,audioBitrate=videoAudioBitrate,audioChannels=videoAudioChannels==='preserve'?undefined:videoAudioChannels==='mono'?1:videoAudioChannels==='stereo'?2:0,remembered=videoRemembered;
+      const bitrate=videoBitrate,keyFrameInterval=videoKeyFrameInterval,audioBitrate=format==='mp4'?128000:videoAudioBitrate,
+        audioChannels=format==='mp4'||videoAudioChannels==='preserve'?undefined:videoAudioChannels==='mono'?1:videoAudioChannels==='stereo'?2:0,remembered=videoRemembered;
       if(!Number.isSafeInteger(keyFrameInterval)||keyFrameInterval<1||keyFrameInterval>300)throw Error('Video keyframe interval must be a whole number from 1 to 300.');
       if(![64000,128000,192000,256000].includes(audioBitrate)||audioChannels===0)throw Error('Invalid WebM audio bitrate or channel choice.');
-      const options=()=>JSON.stringify([videoRemembered,videoBitrate,videoKeyFrameInterval,videoAudioBitrate,videoAudioChannels,selected?rangeStart:null,selected?rangeEnd:null]),expected=options();
+      const options=()=>JSON.stringify([videoRemembered,videoBitrate,videoKeyFrameInterval,format==='webm'?videoAudioBitrate:null,format==='webm'?videoAudioChannels:null,selected?rangeStart:null,selected?rangeEnd:null]),expected=options();
       const snapshot=structuredClone($state.snapshot(project)),signature=JSON.stringify(snapshot),references=new Set(snapshot.audioClips?.map(c=>c.assetId)??[]);
       if(!references.size)throw Error('Project has no audio clips.');
       const assets=snapshot.assets.filter(a=>references.has(a.id)).map(a=>({path:a.path,name:a.audio?.name??a.path}));
       const store=audioImportAvailable&&folder?audioDirectory(folder):undefined;
-      const owner:NonNullable<typeof videoAudioOwner>={id:++videoAudioSerial,save,picker:save?gifSavePicker:undefined,snapshot,range,bitrate,keyFrameInterval,audioBitrate,audioChannels,remembered,
+      const owner:NonNullable<typeof videoAudioOwner>={id:++videoAudioSerial,save,format,picker:save?gifSavePicker:undefined,snapshot,range,bitrate,keyFrameInterval,audioBitrate,audioChannels,remembered,
         active:controller=>{license.assertOutputAllowed();controller?.signal.throwIfAborted();if(videoAudioOwner!==owner||modal!=='videoAudioExport'||project!==original||projectFolder!==folder||manifest!==savedManifest||historyTick!==revision||projectRenderSignature!==signature||options()!==expected||(controller&&videoAudioJob!==controller))throw Error('Audio-video source, folder or options changed. Export was not published.');},
         load:store?async(path,signal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}):undefined};
-      videoAudioOwner=owner;videoAudioFailure='';videoAudioConfig={id:owner.id,save,assets,automatic:!!owner.load,summary:`${selected?`Frames ${range!.start+1}-${range!.end+1}`:'Full timeline'} · VP8 video and 48 kHz Opus audio · ${audioBitrate/1000} kbps · ${audioChannels===1?'mono':audioChannels===2?'stereo':'authored channels and stereo balance'}${remembered?' · remembered motion':''} · buttons Up`};
+      const codecs=format==='mp4'?'H.264 video and 48 kHz AAC audio':'VP8 video and 48 kHz Opus audio';
+      videoAudioOwner=owner;videoAudioFailure='';videoAudioConfig={id:owner.id,save,format,assets,automatic:!!owner.load,summary:`${selected?`Frames ${range!.start+1}-${range!.end+1}`:'Full timeline'} · ${codecs} · ${audioBitrate/1000} kbps · ${audioChannels===1?'mono':audioChannels===2?'stereo':'authored channels and stereo balance'}${remembered?' · remembered motion':''} · buttons Up`};
       status=save?'Choose project WAV files, then save.':'Choose project WAV files, then export.';modal='videoAudioExport';owner.active();
     }catch(e){error=String(e);}
   }
   async function downloadVideoAudio(files:Map<string,File>,rejectClipping:boolean){
     if (!canPublishOutput()) return;
     const owner=videoAudioOwner;if(!owner||busy||desktop)return;
+    const label=owner.format==='mp4'?'MP4':'WebM';
     const capturedFiles=new Map(files),controller=new AbortController();let begun:number|undefined,timer:ReturnType<typeof setTimeout>|undefined,timedOut=false,committing=false;
-    const timeout=()=>{if(controller.signal.aborted)return;timedOut=true;controller.abort(Error('WebM audio export timed out.'));};let rejectWait:(e:unknown)=>void=()=>{};const stopped=new Promise<never>((_,reject)=>{rejectWait=reject;});void stopped.catch(()=>{});const stop=()=>rejectWait(controller.signal.reason);controller.signal.addEventListener('abort',stop,{once:true});const active=()=>{if(begun!==undefined&&performance.now()-begun>=60000)timeout();owner.active(controller);if(begun!==undefined&&performance.now()-begun>=60000)timeout();controller.signal.throwIfAborted();};
-    videoAudioJob=controller;videoExport=controller;videoExportLabel='WebM audio';busy=true;videoAudioFailure='';
+    const timeout=()=>{if(controller.signal.aborted)return;timedOut=true;controller.abort(Error(`${label} audio export timed out.`));};let rejectWait:(e:unknown)=>void=()=>{};const stopped=new Promise<never>((_,reject)=>{rejectWait=reject;});void stopped.catch(()=>{});const stop=()=>rejectWait(controller.signal.reason);controller.signal.addEventListener('abort',stop,{once:true});const active=()=>{if(begun!==undefined&&performance.now()-begun>=60000)timeout();owner.active(controller);if(begun!==undefined&&performance.now()-begun>=60000)timeout();controller.signal.throwIfAborted();};
+    videoAudioJob=controller;videoExport=controller;videoExportLabel=`${label} audio`;busy=true;videoAudioFailure='';
     let destination:ReturnType<typeof import('../../../packages/export-video/src/media-destination').createMediaWritableDestination>|undefined;
     try{
-      active();const filename=`${owner.snapshot.name.replace(/[^a-zA-Z0-9 _-]/g,'_')}${owner.remembered?'-remembered':''}-audio.webm`;
+      active();const filename=`${owner.snapshot.name.replace(/[^a-zA-Z0-9 _-]/g,'_')}${owner.remembered?'-remembered':''}-audio.${owner.format}`;
       // Preserve transient user activation; picker time is outside encoding/writing.
       const handle=owner.save?await Promise.race([owner.picker!.call(window,{suggestedName:filename,types:[{description:'WebM video with Opus audio',accept:{'video/webm':['.webm']}}]}),stopped]):undefined;
       const openWritable=handle?.createWritable;
       if(owner.save&&(!handle||typeof openWritable!=='function'))throw Error('Invalid WebM audio save destination.');
-      active();begun=performance.now();timer=setTimeout(timeout,60000);status='Preparing WebM project audio…';
-      const api=await Promise.race([import('./export-av'),stopped]);active();
+      active();begun=performance.now();timer=setTimeout(timeout,60000);status=`Preparing ${label} project audio…`;
       const load=async(path:string,signal:AbortSignal)=>{active();const file=capturedFiles.get(path);if(file)return file;if(!owner.load)throw Error(`Choose the WAV for ${path}.`);const blob=await owner.load(path,signal);active();return blob;};
-      const capture={range:owner.range,bitrate:owner.bitrate,keyFrameInterval:owner.keyFrameInterval,audioBitrate:owner.audioBitrate,audioChannels:owner.audioChannels,rejectClipping,remembered:owner.remembered,timeoutMs:Math.max(1,Math.ceil(60000-(performance.now()-begun))),validate:()=>active(),progress:(done:number,total:number)=>{active();status=`Rendering WebM audio-video: ${done} / ${total}`;}};
+      const capture={range:owner.range,bitrate:owner.bitrate,keyFrameInterval:owner.keyFrameInterval,remembered:owner.remembered,timeoutMs:Math.max(1,Math.ceil(60000-(performance.now()-begun))),validate:()=>active(),progress:(done:number,total:number)=>{active();status=`Rendering ${label} audio-video: ${done} / ${total}`;}};
+      const download=(bytes:Uint8Array)=>{
+        active();
+        const url=URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>],{type:`video/${owner.format}`})),link=document.createElement('a');link.href=url;link.download=filename;
+        try{active();link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){URL.revokeObjectURL(url);throw e;}
+      };
+      if(owner.format==='mp4'){
+        const {exportProjectMp4}=await Promise.race([import('./export-mp4'),stopped]);active();
+        const result=await exportProjectMp4(owner.snapshot,controller.signal,{...capture,audio:{load,rejectClipping}});
+        if(!result.audio)throw Error('MP4 export did not produce the project audio track.');
+        download(result.bytes);
+        status=`Exported ${result.frameCount} MP4 frames · H.264 video · 48 kHz AAC ${result.audio.channels===1?'mono':'stereo'} · ${result.audio.inputSampleCount} samples · ${result.audio.clippedSamples} clipped samples · buttons Up`;
+        return;
+      }
+      const api=await Promise.race([import('./export-av'),stopped]);active();
+      const webmCapture={...capture,audioBitrate:owner.audioBitrate,audioChannels:owner.audioChannels,rejectClipping};
       let result:Awaited<ReturnType<typeof api.exportProjectAvWebm>>|Awaited<ReturnType<typeof api.exportProjectAvWebmToSink>>;
       if(handle){
         let closed=false,reason:unknown;
@@ -11930,18 +11950,17 @@
             status='Writing WebM audio file…';await destination.write(chunk,signal);active();
           },
           async abort(error){closed=true;reason=error;await destination?.abort(error);},
-        },capture);
+        },webmCapture);
         const receipt={bytesWritten:result.bytesWritten};active();if(!destination)throw Error('WebM audio output did not open a destination.');
         // Receipt/source admission ends at close; keep job ownership until it settles.
         if(timer!==undefined)clearTimeout(timer);timer=undefined;committing=true;videoExport=null;status='Finishing WebM audio file…';
         await destination.commit(receipt,controller.signal);destination=undefined;
       }else{
-        const complete=await api.exportProjectAvWebm(owner.snapshot,load,controller.signal,capture);result=complete;active();
-        const url=URL.createObjectURL(new Blob([complete.bytes as Uint8Array<ArrayBuffer>],{type:'video/webm'})),link=document.createElement('a');link.href=url;link.download=filename;
-        try{active();link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){URL.revokeObjectURL(url);throw e;}
+        const complete=await api.exportProjectAvWebm(owner.snapshot,load,controller.signal,webmCapture);result=complete;
+        download(complete.bytes);
       }
       status=`${owner.save?'Saved':'Exported'} ${owner.remembered?'remembered ':''}${result.frameCount} WebM frames · VP8 video · ${result.keyFrames} key / ${result.deltaFrames} delta · 48 kHz Opus ${result.audioTrack.channels===1?'mono':'stereo'} at target ${owner.audioBitrate/1000} kbps · ${result.audioInputSampleCount} samples · ${result.resampling.assets} resampled assets · ${result.audioClippedSamples} clipped samples · buttons Up`;
-    }catch(e){if(videoAudioJob===controller){if((controller.signal.aborted&&!timedOut&&e===controller.signal.reason)||(begun===undefined&&e instanceof DOMException&&e.name==='AbortError'))status='WebM audio export cancelled';else if(videoAudioOwner===owner)videoAudioFailure=String(e);else error=String(e);}}
+    }catch(e){if(videoAudioJob===controller){if((controller.signal.aborted&&!timedOut&&e===controller.signal.reason)||(begun===undefined&&e instanceof DOMException&&e.name==='AbortError'))status=`${label} audio export cancelled`;else if(videoAudioOwner===owner)videoAudioFailure=String(e);else error=String(e);}}
     finally{
       try{await destination?.abort(Error('WebM audio output did not commit.'));}catch(e){if(videoAudioJob===controller){if(videoAudioOwner===owner)videoAudioFailure=`WebM audio destination cleanup failed: ${String(e)}`;else error=String(e);}}
       if(timer!==undefined)clearTimeout(timer);controller.signal.removeEventListener('abort',stop);
@@ -20528,7 +20547,13 @@
           {:else if exportFormat==='ivf'}
             IVF contains video only and cannot carry an audio track. Choose WebM with project audio to keep the soundtrack.
           {:else if exportFormat==='mp4'}
-            This browser MP4 exporter produces silent video. MP4 can carry audio, but this export path does not support it yet. Choose WebM with project audio, or a desktop FFmpeg format with Include project audio enabled.
+            {#if desktop}
+              Use a desktop FFmpeg format with Include project audio enabled.
+            {:else if !mp4AudioAvailable}
+              This browser does not provide the encoding APIs for MP4 with audio. Choose WebM with project audio or use desktop FFmpeg.
+            {:else}
+              Choose an MP4 command labelled with project audio to include the timeline mix as 48 kHz AAC. Project scripts do not run. The silent MP4 commands export video alone.
+            {/if}
           {:else if exportFormat==='webm'}
             The WebM video commands export silent video. Use the commands labelled with project audio to include the soundtrack, for either the full timeline or selected range.
           {:else if exportFormat==='wav'}
@@ -20540,7 +20565,7 @@
           {:else if exportFormat==='ffmpeg'}
             Audio is optional. Enable Include project audio when creating a bundle or capturing the desktop timeline; leaving it unchecked produces silent output. Encoding an existing bundle uses the audio already included in that bundle.
           {:else}
-            Audio support depends on the export path. Images, GIF and IVF are silent. Browser MP4 currently omits audio. For sound, choose HTML with WAV or Opus, WebM with project audio, or enable project audio in FFmpeg output.
+            Images, GIF and IVF are silent. For sound, choose MP4 or WebM with project audio, HTML with WAV or Opus, or enable project audio in FFmpeg output.
           {/if}
         </p>
 {#if exportFormat==='all'||exportFormat==='wav'}<fieldset><legend>WAV audio</legend>
@@ -20682,6 +20707,8 @@
 
 </fieldset>{/if}
 {#if license.savingAllowed && (exportFormat==='all'||exportFormat==='mp4')}<fieldset><legend>MP4 video</legend>
+              <button disabled={busy||desktop||!mp4AudioAvailable||!project.audioClips?.length} title="Download H.264 video with 48 kHz AAC project audio. Requires browser H.264 and AAC encoding." onclick={()=>openVideoAudio(false,false,'mp4')}>Export MP4 with project audio…</button>
+              <button disabled={busy||desktop||!mp4AudioAvailable||!project.audioClips?.length} title="Download selected frames with their project audio." onclick={()=>openVideoAudio(true,false,'mp4')}>Export selected MP4 with project audio…</button>
 <button disabled={busy||desktop||!mp4EncodingAvailable} title="Browser Baseline H.264 MP4; document background; no audio; codec support depends on the browser" onclick={()=>runConfiguredExport(()=>downloadMp4())}>Export silent MP4 video…</button>
               <button disabled={busy||desktop||!mp4EncodingAvailable} title="Selected frames as silent Baseline H.264 MP4" onclick={()=>runConfiguredExport(()=>downloadMp4(true))}>Export selected silent MP4 range…</button>
               <button disabled={busy||desktop||!mp4EncodingAvailable||!gifSavePicker} title="Save complete silent MP4 through a transactional browser file destination" onclick={()=>runConfiguredExport(()=>downloadMp4(false,true))}>Save silent MP4 video to file…</button>
@@ -20724,7 +20751,7 @@
 {/if}
 {#if modal==='ffmpegExport'&&ffmpegConfig}{#key ffmpegConfig.id}<FFmpegExport save={ffmpegConfig.save} finalizing={ffmpegFinalizing} assets={ffmpegConfig.assets} automatic={ffmpegConfig.automatic} summary={ffmpegConfig.summary} working={!!ffmpegJob} message={status} failure={ffmpegFailure} start={downloadFFmpeg} cancel={()=>ffmpegJob?.abort()} close={ffmpegCloseFor(ffmpegConfig.id)}/>{/key}
 {:else if modal==='nativeFFmpeg'}<NativeFFmpegExport capture={nativeCapture} validate={()=>{license.assertOutputAllowed();nativeCapture?.validate();}} close={()=>{nativeCapture=undefined;modal=exportWindowOpen?'export':null;}}/>
-{:else if modal==='videoAudioExport'&&videoAudioConfig}{#key videoAudioConfig.id}<VideoAudioExport assets={videoAudioConfig.assets} automatic={videoAudioConfig.automatic} summary={videoAudioConfig.summary} save={videoAudioConfig.save} encoding={!!videoAudioJob} cancellable={!!videoAudioJob&&videoExport===videoAudioJob} message={status} failure={videoAudioFailure} start={downloadVideoAudio} cancel={()=>{if(videoAudioJob&&videoExport===videoAudioJob)videoAudioJob.abort();}} close={videoAudioCloseFor(videoAudioConfig.id)}/>{/key}
+{:else if modal==='videoAudioExport'&&videoAudioConfig}{#key videoAudioConfig.id}<VideoAudioExport assets={videoAudioConfig.assets} automatic={videoAudioConfig.automatic} summary={videoAudioConfig.summary} save={videoAudioConfig.save} format={videoAudioConfig.format} encoding={!!videoAudioJob} cancellable={!!videoAudioJob&&videoExport===videoAudioJob} message={status} failure={videoAudioFailure} start={downloadVideoAudio} cancel={()=>{if(videoAudioJob&&videoExport===videoAudioJob)videoAudioJob.abort();}} close={videoAudioCloseFor(videoAudioConfig.id)}/>{/key}
 {:else if modal==='open'||modal==='save'}
   <ProjectFileDialog kind={modal} bind:name={saveName} {folders} {desktop} copy={!!projectFolder}
     {busy} {error} save={()=>save(true)} {open} close={()=>closeProjectFileDialog()}/>

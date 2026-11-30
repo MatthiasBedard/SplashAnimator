@@ -8,6 +8,223 @@ import { openExportSettings } from './export-settings';
 const path = 'assets/audio/tone.wav';
 const stereoPath = 'assets/audio/stereo.wav';
 const frequency = 443;
+
+for (const selected of [false, true]) {
+  test(`browser MP4 downloads ${selected ? 'selected range' : 'full timeline'} with synchronized project audio`, async ({
+    page,
+  }, testInfo) => {
+    const license = process.env.SPLASH_TEST_LICENSE;
+    test.skip(!license, 'Run with the isolated licensing fixture.');
+    const project = newProject();
+    Object.assign(project, { width: 32, height: 32, duration: 8, fps: 24, schemaVersion: 70 });
+    const square: Vector = {
+      id: 'square',
+      kind: 'rectangle',
+      x: 0,
+      y: 0,
+      width: 32,
+      height: 32,
+      rotation: 0,
+      fill: '#ff0000',
+      stroke: '#000000',
+      strokeWidth: 0,
+      points: [],
+    };
+    project.layers[0].keys = [
+      { frame: 0, shapes: [square] },
+      { frame: 4, shapes: [{ ...square, fill: '#00ff00' }] },
+    ];
+    const source = [360, 720].map((frequency) =>
+      Array.from({ length: 5600 }, (_, i) =>
+        Math.round(10000 * Math.sin((i * 2 * Math.PI * frequency) / 48000)),
+      ),
+    );
+    const input = pcm16WavFixture(source, 48000);
+    project.assets = [
+      {
+        id: 'tone',
+        path,
+        audio: {
+          name: 'Tone',
+          format: 'pcm16-wav',
+          sampleRate: 48000,
+          channels: 2,
+          frames: source[0].length,
+        },
+      },
+    ];
+    const cue = {
+      id: 'loop',
+      assetId: 'tone',
+      startFrame: 2,
+      offsetSamples: 400,
+      endSamples: 5200,
+      gain: 0.6,
+    };
+    project.audioClips = [
+      { ...cue, loopToEnd: true },
+      { ...cue, id: 'overlap', gain: 0.4 },
+    ];
+    await page.addInitScript(
+      ({ project, license }) => {
+        if (window !== window.top) return;
+        localStorage.setItem('splash-license-v1', license!);
+        localStorage.setItem(
+          'splash-recovery-v1',
+          JSON.stringify({ project, folder: null, manifest: null }),
+        );
+      },
+      { project, license },
+    );
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+    const recovery = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+    const settings = await openExportSettings(page);
+    await settings.getByLabel('Export format').selectOption('mp4');
+    if (selected) {
+      await settings.getByLabel('Export start frame').fill('2');
+      await settings.getByLabel('Export end frame').fill('6');
+      await settings.getByRole('button', { name: 'Use frame range', exact: true }).click();
+    }
+    await settings
+      .getByRole('button', {
+        name: selected
+          ? 'Export selected MP4 with project audio…'
+          : 'Export MP4 with project audio…',
+        exact: true,
+      })
+      .click({ timeout: 3500 });
+    const dialog = page.getByRole('dialog', { name: 'Export MP4 with project audio', exact: true });
+    await dialog.getByLabel('WAV for ' + path).setInputFiles({
+      name: 'tone.wav',
+      mimeType: 'audio/wav',
+      buffer: Buffer.from(input),
+    });
+    const exportMp4 = dialog.getByRole('button', { name: 'Export MP4 with audio', exact: true });
+    if (selected) {
+      let unintendedDownloads = 0;
+      const countDownload = () => {
+        unintendedDownloads++;
+      };
+      page.on('download', countDownload);
+      await page.evaluate(() => {
+        const original = AudioEncoder.isConfigSupported;
+        Reflect.set(window, 'restoreAacSupport', () => {
+          AudioEncoder.isConfigSupported = original;
+        });
+        AudioEncoder.isConfigSupported = (config) =>
+          config.codec === 'mp4a.40.2'
+            ? Promise.resolve({ supported: false, config })
+            : original.call(AudioEncoder, config);
+      });
+      await exportMp4.click();
+      await expect(dialog.getByRole('alert')).toContainText(
+        'does not support 48 kHz AAC-LC encoding',
+      );
+      expect(unintendedDownloads).toBe(0);
+      page.off('download', countDownload);
+      await page.evaluate(() => Reflect.get(window, 'restoreAacSupport')());
+    }
+    const ready = page.waitForEvent('download');
+    await exportMp4.click();
+    const frameCount = selected ? 5 : 8;
+    await expect(dialog.getByRole('status')).toContainText(`Exported ${frameCount} MP4 frames`);
+    const download = await ready;
+    expect(download.suggestedFilename()).toMatch(/-audio\.mp4$/);
+    const artifact = testInfo.outputPath('project-audio.mp4');
+    await download.saveAs(artifact);
+    const file = (await readFile(artifact)).toString('base64');
+    const expectedStart = selected ? 2000 : 4000;
+    const decoded = await page.evaluate(
+      async ({ file, source, expectedStart }) => {
+        const bytes = Uint8Array.from(atob(file), (character) => character.charCodeAt(0));
+        const audio = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(
+          bytes.buffer.slice(0),
+        );
+        let leadingPeak = 0;
+        const channelErrors = source.map((expected, channel) => {
+          const actual = audio.getChannelData(channel);
+          let error = 0,
+            energy = 0;
+          for (let i = 0; i < expectedStart - 400; i++)
+            leadingPeak = Math.max(leadingPeak, Math.abs(actual[i]));
+          for (let i = expectedStart + 600; i < actual.length - 500; i++) {
+            const relative = i - expectedStart;
+            if (relative % 4800 < 240 || relative % 4800 > 4560) continue;
+            const sample =
+              (expected[400 + (relative % 4800)] / 32768) * (relative < 4800 ? 1 : 0.6);
+            error += (sample - actual[i]) ** 2;
+            energy += sample ** 2;
+          }
+          return Math.sqrt(error / energy);
+        });
+        const video = document.createElement('video');
+        video.muted = true;
+        document.body.append(video);
+        const url = URL.createObjectURL(new Blob([bytes], { type: 'video/mp4' }));
+        const once = (name: string) =>
+          new Promise<void>((resolve, reject) => {
+            video.addEventListener(name, () => resolve(), { once: true });
+            video.addEventListener(
+              'error',
+              () => reject(Error(video.error?.message ?? 'MP4 playback failed.')),
+              { once: true },
+            );
+          });
+        try {
+          const ready = once('loadeddata');
+          video.src = url;
+          await ready;
+          const canvas = new OffscreenCanvas(32, 32).getContext('2d')!;
+          const frame = async (time: number, channel: number) => {
+            const seeked = once('seeked');
+            video.currentTime = time;
+            await seeked;
+            const deadline = performance.now() + 1000;
+            let color: number[] = [];
+            do {
+              canvas.drawImage(video, 0, 0);
+              color = [...canvas.getImageData(16, 16, 1, 1).data];
+              if (color[channel] > 240) break;
+              await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+            } while (performance.now() < deadline);
+            return color;
+          };
+          const green = await frame(0.19, 1);
+          const red = await frame(0.03, 0);
+          return {
+            channelErrors,
+            leadingPeak,
+            length: audio.length,
+            channels: audio.numberOfChannels,
+            rate: audio.sampleRate,
+            duration: video.duration,
+            green,
+            red,
+          };
+        } finally {
+          video.removeAttribute('src');
+          video.load();
+          video.remove();
+          URL.revokeObjectURL(url);
+        }
+      },
+      { file, source, expectedStart },
+    );
+    expect(decoded).toMatchObject({ channels: 2, rate: 48000 });
+    // Chromium converts the exact presentation duration through microseconds before PCM trimming.
+    expect(decoded.length).toBeGreaterThanOrEqual(frameCount * 2000 - 1);
+    expect(decoded.length).toBeLessThanOrEqual(frameCount * 2000);
+    expect(decoded.leadingPeak).toBeLessThan(0.02);
+    for (const error of decoded.channelErrors) expect(error).toBeLessThan(0.2);
+    expect(decoded.duration).toBeCloseTo(frameCount / 24, 4);
+    expect(decoded.green[1]).toBeGreaterThan(240);
+    expect(decoded.green[0]).toBeLessThan(15);
+    expect(decoded.red[0]).toBeGreaterThan(240);
+    expect(decoded.red[1]).toBeLessThan(15);
+    expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(recovery);
+  });
+}
 const sampleCount = 3200;
 const wav = pcm16WavFixture(
   [

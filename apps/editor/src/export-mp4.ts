@@ -1,4 +1,10 @@
 import { validateProject, type Project } from '../../../packages/document/src';
+import { audioSampleRange } from '../../../packages/audio/src/pcm';
+import {
+  authoredProjectAudioChannels,
+  prepareProjectAudio,
+} from '../../../packages/audio/src/project-preview';
+import { aacSampleRate, encodeAac } from '../../../packages/export-video/src/aac';
 import { encodeAvcMp4 } from '../../../packages/export-video/src/avc-mp4';
 import { createVideoFrameReplay } from './video-frame-replay';
 import { prepareRememberedVideoProject } from './remembered-video';
@@ -7,8 +13,12 @@ import { videoCaptureSettings, type VideoCaptureOptions } from './video-settings
 export interface Mp4CaptureOptions extends VideoCaptureOptions {
   remembered?: boolean;
   validate?: () => void;
+  audio?: {
+    load: (path: string, signal: AbortSignal) => Promise<Blob>;
+    rejectClipping: boolean;
+  };
 }
-/** Detached script-free silent MP4 capture. Integer replay starts at frame zero
+/** Detached script-free MP4 capture. Integer replay starts at frame zero
  * even for selected ranges, retaining nested clocks and default button Up.
  * No authoring/history writes, downloads, sinks or silent codec fallback. */
 export async function exportProjectMp4(
@@ -26,13 +36,18 @@ export async function exportProjectMp4(
     progress,
     remembered = false,
     validate,
+    audio,
   } = options;
+  const loadAudio = audio?.load;
+  const rejectClipping = audio?.rejectClipping;
   if (
     !(signal instanceof AbortSignal) ||
     typeof remembered !== 'boolean' ||
     (range !== undefined && (!range || typeof range !== 'object' || Array.isArray(range))) ||
     (progress !== undefined && typeof progress !== 'function') ||
-    (validate !== undefined && typeof validate !== 'function')
+    (validate !== undefined && typeof validate !== 'function') ||
+    (audio !== undefined &&
+      (typeof loadAudio !== 'function' || typeof rejectClipping !== 'boolean'))
   )
     throw Error('Invalid project MP4 capture options.');
   signal.throwIfAborted();
@@ -98,6 +113,55 @@ export async function exportProjectMp4(
       () => controller.abort(Error('Project MP4 capture timed out.')),
       remaining(),
     );
+    const mix = loadAudio
+      ? await Promise.race([
+          prepareProjectAudio(
+            snapshot,
+            async (path, scope) => {
+              active();
+              const blob = await Promise.race([loadAudio(path, scope), stopped]);
+              active();
+              return blob;
+            },
+            {
+              signal: controller.signal,
+              timeoutMs: remaining(),
+              startFrame: capture.start,
+              endFrame: capture.end + 1,
+              sampleRate: aacSampleRate,
+              channelCount: authoredProjectAudioChannels(snapshot),
+            },
+          ),
+          stopped,
+        ])
+      : undefined;
+    let encodedAudio;
+    if (mix) {
+      active();
+      if (rejectClipping && mix.clippedSamples > 0)
+        throw Error(
+          `${mix.clippedSamples} channel samples would clip (peak ${mix.peak.toFixed(3)}). Lower clip or scene master volume, or clear Stop export if the mix clips.`,
+        );
+      const expected = audioSampleRange(
+        capture.start,
+        capture.end + 1,
+        snapshot.fps,
+        aacSampleRate,
+      );
+      if (
+        mix.sampleRate !== aacSampleRate ||
+        mix.startSample !== expected.start ||
+        mix.endSample !== expected.end ||
+        mix.channels.some((channel) => channel.length !== expected.end - expected.start)
+      )
+        throw Error('Project MP4 mixed audio timing changed.');
+      encodedAudio = await encodeAac(mix.channels, 128000, {
+        signal: controller.signal,
+        timeoutMs: remaining(),
+        maxBytes: capture.maxBytes,
+      });
+      active();
+    }
     const frames = remembered
       ? await Promise.race([
           prepareRememberedVideoProject(
@@ -148,6 +212,7 @@ export async function exportProjectMp4(
         timeoutMs: remaining(),
         maxBytes: capture.maxBytes,
         validate: active,
+        audio: encodedAudio,
       },
       native,
     );
@@ -158,6 +223,15 @@ export async function exportProjectMp4(
       start: capture.start,
       end: capture.end,
       remembered,
+      ...(encodedAudio && mix
+        ? {
+            audio: {
+              channels: encodedAudio.channels,
+              inputSampleCount: encodedAudio.inputSampleCount,
+              clippedSamples: mix.clippedSamples,
+            },
+          }
+        : {}),
     });
     active();
     return result;

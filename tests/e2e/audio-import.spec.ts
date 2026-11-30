@@ -1593,7 +1593,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByRole('button',{name:'Export…',exact:true}).click();
   const exporter=page.getByRole('dialog',{name:'Export',exact:true});
   const guidance=exporter.getByLabel('Export audio guidance',{exact:true});
-  for(const [format,notice] of [['gif','cannot contain audio'],['png','cannot contain audio'],['still','cannot contain audio'],['ivf','cannot carry an audio track'],['mp4','does not support it yet'],['webm','commands labelled with project audio'],['ffmpeg','leaving it unchecked produces silent output'],['html','no audio selected']]){
+  for(const [format,notice] of [['gif','cannot contain audio'],['png','cannot contain audio'],['still','cannot contain audio'],['ivf','cannot carry an audio track'],['mp4','timeline mix as 48 kHz AAC'],['webm','commands labelled with project audio'],['ffmpeg','leaving it unchecked produces silent output'],['html','no audio selected']]){
    await exporter.getByLabel('Export format',{exact:true}).selectOption(format);
    await expect(guidance).toContainText(notice);
   }
