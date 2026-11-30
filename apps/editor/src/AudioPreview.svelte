@@ -9,7 +9,7 @@
   let rangeFirst=$state(1),rangeLast=$state(1),preparedFirst=$state(1),preparedLast=$state(1),rangeInitialized=false;
   $effect(()=>{if(!rangeInitialized){rangeLast=duration;preparedLast=duration;useFolder=(!!sourceName||draft)&&!!loadSaved;rangeInitialized=true;}});
   let targetRate=$state('source'),conversionNote=$state('');
-  let wavBitDepth=$state<16|24>(16);
+  let wavBitDepth=$state<8|16|24>(16);
   let fadeInMs=$state(0),fadeOutMs=$state(0);
   let outputChannels=$state<'source'|'mono'|'stereo'>('source');
   let useFolder=$state(false),followRoot=$state(false);
@@ -223,8 +223,8 @@
 <label><input type="checkbox" bind:checked={showPresentation} onchange={()=>{clearPresentation();if(showPresentation)void renderPresentation();}}/>Show animation with audio</label>
 {#if showPresentation}<p>Detached animation follows the audio frame, including nested movies. Buttons stay Up and scripts do not run. Rendering may lag playback.</p><canvas bind:this={presentationCanvas} aria-label="Audio animation preview" width="1" height="1"></canvas><p aria-label="Audio animation frame">{presentationFrame===null?'No animation frame displayed.':`Animation frame ${presentationFrame}`}</p>{/if}
 {/if}
-<label>WAV export precision <select aria-label="WAV export precision" bind:value={wavBitDepth} disabled={exporting}><option value={16}>16-bit PCM</option><option value={24}>24-bit PCM</option></select></label>
-<p>24-bit WAV retains more precision from mixing and effects and uses 50% more sample storage than 16-bit. It cannot restore detail lost during import. Both round without dither; this choice affects WAV download and file save only.</p>
+<label>WAV export precision <select aria-label="WAV export precision" bind:value={wavBitDepth} disabled={exporting}><option value={8}>8-bit PCM (smaller, lower quality)</option><option value={16}>16-bit PCM</option><option value={24}>24-bit PCM</option></select></label>
+<p>8-bit WAV uses half the sample storage of 16-bit but introduces more quantization noise. 24-bit WAV retains more precision from mixing and effects and uses 50% more sample storage than 16-bit. It cannot restore detail lost during import. All options round without dither; this choice affects WAV download and file save only.</p>
 <div class="actions">
   <button bind:this={prepareButton} disabled={!ready||busy} onclick={prepare}>Prepare audio</button>
   <button bind:this={cancelButton} disabled={!busy} onclick={cancel}>Cancel audio preparation</button>

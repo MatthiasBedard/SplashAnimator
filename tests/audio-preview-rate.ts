@@ -101,3 +101,20 @@ export async function verifyPcm24Selection(page:Page,full:number[]){
  expect(selected.bytes.slice(44,44+selected.data)).toEqual(full.slice(44+selected.start*3,44+selected.end*3));
  return selected.bytes;
 }
+
+export async function verifyPcm8Export(page:Page,full?:number[]){
+ const dialog=page.getByRole('dialog',{name:'Preview audio',exact:true});
+ await dialog.getByLabel('WAV export precision',{exact:true}).selectOption('8');
+ await dialog.getByRole('button',{name:'Save prepared WAV to file...',exact:true}).click();
+ await expect(dialog.getByRole('status')).toHaveText('WAV file saved. PCM8 quantization; no dithering.');
+ const saved=await page.evaluate(async full=>{
+  const bytes=Uint8Array.from(Reflect.get(window,'precisionSaved') as number[]),v=new DataView(bytes.buffer),context=new OfflineAudioContext(1,1,22050),decoded=await context.decodeAudioData(bytes.slice().buffer);
+  const source=full?(await context.decodeAudioData(Uint8Array.from(full).buffer)).getChannelData(0):(Reflect.get(window,'rateSources') as AudioBufferSourceNode[])[0].buffer!.getChannelData(0);
+  const start=full?6431:0;let error=0;
+  decoded.getChannelData(0).forEach((sample,i)=>error=Math.max(error,Math.abs(sample-source[start+i])));
+  return {bytes:[...bytes],bits:v.getUint16(34,true),size:bytes.length,data:v.getUint32(40,true),frames:decoded.length,rate:decoded.sampleRate,pad:bytes.at(-1),error};
+ },full);
+ if(full){expect(saved).toMatchObject({bits:8,size:964,data:919,frames:919,rate:22050,pad:0,error:0});expect(saved.bytes.slice(44,963)).toEqual(full.slice(44+6431,44+7350));}
+ else {expect(saved).toMatchObject({bits:8,size:22094,data:22050,frames:22050,rate:22050});expect(saved.error).toBeLessThanOrEqual(1/128);}
+ return saved.bytes;
+}

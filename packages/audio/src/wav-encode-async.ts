@@ -5,7 +5,7 @@ export interface WavEncodeWorkerOptions extends WavEncodeOptions {signal?:AbortS
 export async function encodePcmWavAsync(channels:readonly Float32Array[],sampleRate:number,job:WavEncodeWorkerOptions={}):Promise<Uint8Array>{
  const {signal,timeoutMs=10000,maxBytes=64*1024*1024,clampDecoded=false,bitDepth=16}=job,deadline=Date.now()+timeoutMs;
  signal?.throwIfAborted();
- if(bitDepth!==16&&bitDepth!==24)throw new Error('Invalid WAV bit depth.');
+ if(bitDepth!==8&&bitDepth!==16&&bitDepth!==24)throw new Error('Invalid WAV bit depth.');
  if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000)throw new Error('Invalid WAV encoding deadline.');
  if(!Number.isInteger(sampleRate)||sampleRate<8000||sampleRate>192000||!Number.isSafeInteger(maxBytes)||maxBytes<44||maxBytes>64*1024*1024)throw new Error('Invalid WAV encoding options.');
  if(!Array.isArray(channels)||channels.length<1||channels.length>2)throw new Error('Invalid WAV channels.');
@@ -13,6 +13,7 @@ export async function encodePcmWavAsync(channels:readonly Float32Array[],sampleR
  let frames=0;
  for(const source of sources){if(tag.call(source)!=='Float32Array'||!source.length||(frames&&frames!==source.length))throw new Error('Invalid WAV channel lengths.');bufferLength.call(source.buffer);frames=source.length;}
  const dataBytes=frames*sources.length*(bitDepth/8),size=44+dataBytes+dataBytes%2;
+ if(frames*sources.length*4>128*1024*1024)throw new Error('WAV source PCM exceeds byte budget.');
  if(!Number.isSafeInteger(size)||size>maxBytes)throw new Error('WAV output exceeds byte budget.');
  const snapshots=sources.map(source=>new Float32Array(source));
  signal?.throwIfAborted();const left=deadline-Date.now();if(left<1)throw new Error('WAV encoding timed out.');
