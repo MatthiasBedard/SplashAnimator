@@ -6,6 +6,12 @@ import {createDebugLocalReader,debugLocalLimit,decodeDebugLocals} from '../packa
 import {scriptFrameFactoryEnd,scriptFrameFactoryStart,scriptWorkStepName} from '../packages/scripting/src/script-execution-host';
 const es5Library=readFileSync(createRequire(import.meta.url).resolve('typescript/lib/lib.es5.d.ts'),'utf8');
 
+it('admits only sound stage capabilities in sound-enabled standalone frames',()=>{
+  expect(compileFrameSource('stage.sound!.channel("music").playRepeated("fx.Tone",2); stage.sound!.setMasterVolume(.5);',es5Library,undefined,'sound').diagnostics).toEqual([]);
+  for(const source of ['stage.setVisible("x",false);','stage.library.get("x");','splashText.set("x","y");'])
+    expect(compileFrameSource(source,es5Library,undefined,'sound').diagnostics.length).toBeGreaterThan(0);
+});
+
 it('checks standalone frames against timeline, runtime, state and JSON input',()=>{
   const compile=(source:string)=>compileFrameSource(source,es5Library,undefined,true);
   expect(compile('if(input.next === true) timeline.gotoAndStop("Done");state.value=runtime.random();').body).toBeDefined();

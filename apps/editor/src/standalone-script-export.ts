@@ -3,6 +3,10 @@ import workerAsset from '../../../packages/scripting/src/quickjs-frame-worker.ts
 import { compileScriptProgram } from '../../../packages/scripting/src/compile-program';
 import { exportInteractiveArtworkHTML } from '../../../packages/export-web/src';
 import type { Project } from '@splash/document';
+import {captureScriptLibrary} from '../../../packages/scripting/src/stage-library';
+import {decodePcm16WavAsync} from '../../../packages/audio/src/wav-async';
+import type {PackedScriptSound} from './standalone-script-sound';
+import type {ScriptSoundLoader} from './script-sound-preview';
 
 async function readBundledRuntime(path: string, signal: AbortSignal) {
   const url = new URL(path, location.href);
@@ -38,16 +42,38 @@ canvas{max-height:100%}.script-controls{padding:12px;display:grid;gap:8px;justif
 <form id="script-input"><label>Script input JSON <input maxlength="65536" value="{}"></label> <button disabled>Send JSON</button></form>
 <p id="script-status" role="status">Preparing script playback…</p></section>`;
 
-export async function buildInteractiveScriptHTML(project: Project, signal: AbortSignal, validate: () => void) {
+export async function buildInteractiveScriptHTML(project: Project, signal: AbortSignal, validate: () => void,loadSound?:ScriptSoundLoader) {
   const active = () => { signal.throwIfAborted();validate();signal.throwIfAborted(); };
+  async function interruptible<T>(operation:Promise<T>):Promise<T>{
+    signal.throwIfAborted();
+    let abort=()=>{};
+    const cancelled=new Promise<never>((_,reject)=>{abort=()=>reject(signal.reason);signal.addEventListener('abort',abort,{once:true});});
+    try{return await Promise.race([operation,cancelled]);}finally{signal.removeEventListener('abort',abort);}
+  }
   active();
   if (import.meta.env.DEV) throw Error('Interactive HTML requires a built editor.');
   const sources = project.frameScripts ?? [];
   if (!sources.length) throw Error('Attach at least one main-timeline script before exporting.');
+  const sounds:PackedScriptSound[]=[];
+  let sourceBytes=0,pcmBytes=0;
+  if(loadSound)for(const item of captureScriptLibrary(project,[]).filter(item=>item.kind==='audio')){
+    active();
+    if(sounds.length>=256)throw Error('Published sound supports at most 256 linked WAV files.');
+    pcmBytes+=item.frames*item.channels*4;
+    if(pcmBytes>128*1024*1024)throw Error('Published sound exceeds the PCM budget.');
+    const blob=await interruptible(loadSound(project.assets.find(asset=>asset.id===item.id)!.path,signal));active();
+    sourceBytes+=blob.size;
+    if(sourceBytes>24*1024*1024)throw Error('Published sound sources exceed 24 MiB.');
+    const bytes=new Uint8Array(await interruptible(blob.arrayBuffer()));active();
+    const wav=await decodePcm16WavAsync(bytes,{signal,maxPcmBytes:item.frames*item.channels*4});active();
+    if(wav.frames!==item.frames||wav.sampleRate!==item.sampleRate||wav.channels.length!==item.channels)throw Error('Published WAV does not match its captured metadata.');
+    let base64='';for(let i=0;i<bytes.length;i+=24576)base64+=btoa(String.fromCharCode(...bytes.subarray(i,i+24576)));
+    sounds.push({item,bytes:base64});
+  }
   const { program, diagnostics } = await compileScriptProgram({
     duration: project.duration, fps: project.fps, seed: 0,
     ...(project.frameLabels ? { frameLabels: project.frameLabels } : {}),
-  }, sources, { signal, standalone: true });
+  }, sources, { signal, standalone: loadSound?'sound':true });
   active();
   if (!program) {
     const first = diagnostics[0];
@@ -57,7 +83,7 @@ export async function buildInteractiveScriptHTML(project: Project, signal: Abort
     readBundledRuntime(runtimeAsset, signal), readBundledRuntime(workerAsset, signal),
   ]);
   active();
-  const data = JSON.stringify({ config: program.config, frames: program.frames, worker }).replace(/</g, '\\u003c');
+  const data = JSON.stringify({ config: program.config, frames: program.frames, worker,...(loadSound?{sounds}:{}) }).replace(/</g, '\\u003c');
   const html = exportInteractiveArtworkHTML(project)
     .replace('<meta charset="utf-8">', `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">`)
     .replace(/<\/html>$/, () => `${transport}<script id="script-program" type="application/json">${data}</script><script>${runtime.replace(/<\/script/gi, '<\\/script')}</script></html>`);

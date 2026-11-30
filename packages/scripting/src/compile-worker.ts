@@ -8,7 +8,8 @@ self.onmessage=(event:MessageEvent<unknown>)=>{
     const input=event.data;
     const source=typeof input==='string'?input:(input as {source?:unknown}|null)?.source;
     const line=typeof input==='string'?undefined:(input as {breakpointLine?:unknown}|null)?.breakpointLine;
-    const standalone=typeof input!=='string'&&(input as {standalone?:unknown}|null)?.standalone===true;
+    const mode=typeof input==='string'?false:(input as {standalone?:unknown}|null)?.standalone;
+    const standalone=mode==='sound'?'sound':mode===true;
     if(typeof source!=='string'||line!==undefined&&(typeof line!=='number'||!Number.isSafeInteger(line)||line<1))
       throw new Error('Invalid compiler request.');
     const response=JSON.stringify(compileFrameSource(source,es5Library,line,standalone));

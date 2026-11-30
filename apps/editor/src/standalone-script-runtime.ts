@@ -1,5 +1,7 @@
 import { createScriptSession, type ScriptFrameSource } from '../../../packages/scripting/src/session';
 import { cloneScriptState, type ScriptState, type ScriptTimelineConfig } from '../../../packages/scripting/src/timeline';
+import {captureStagePlacements} from '../../../packages/scripting/src/stage-placements';
+import {createStandaloneScriptSound,type PackedScriptSound} from './standalone-script-sound';
 
 type ScriptArtwork = HTMLCanvasElement & { splashPresentScriptFrame?: (frame: number, tick: number) => void };
 const canvas = document.querySelector<ScriptArtwork>('canvas')!;
@@ -11,16 +13,21 @@ const field = form.querySelector<HTMLInputElement>('input')!;
 const send = form.querySelector<HTMLButtonElement>('button')!;
 const entry = document.querySelector('#script-program')!;
 
-try {
+void (async()=>{try {
   const program = JSON.parse(entry.textContent ?? '') as {
-    config: ScriptTimelineConfig; frames: ScriptFrameSource[]; worker: string;
+    config: ScriptTimelineConfig; frames: ScriptFrameSource[]; worker: string;sounds?:PackedScriptSound[];
   };
   entry.remove();
+  const audio=program.sounds?createStandaloneScriptSound(program.sounds):undefined;
+  const placements=program.sounds?await captureStagePlacements([],{
+    symbols:[],assets:program.sounds.map(({item},index)=>({id:item.id,path:`assets/audio/${index}.wav`,audio:{name:item.name,format:item.format,sampleRate:item.sampleRate,channels:item.channels,frames:item.frames}})),
+    libraryLinks:program.sounds.map(({item})=>({id:item.id,kind:'audio' as const,name:item.link})),
+  }):undefined;
   const session = createScriptSession(program.config, program.frames, {}, 'entry',
-    undefined, undefined, undefined, false, undefined, true,
+    undefined, audio?{width:canvas.width,height:canvas.height,layerCount:0}:undefined, placements, !!audio, undefined, true,
     () => new Worker(url, { name: 'Splash bounded standalone script' }));
   const url = URL.createObjectURL(new Blob([program.worker], { type: 'text/javascript' }));
-  let ready = false, playing = false, closed = false;
+  let ready = false, playing = false, closed = false,soundNeedsSync=true;
   let pending: AbortController | undefined, timer: ReturnType<typeof setTimeout> | undefined;
   const controls = () => {
     play.disabled = !ready || closed;
@@ -33,9 +40,13 @@ try {
     if (!ready || closed || pending) return;
     const started = performance.now();
     const current = session.checkpoint().timeline;
+    const before=session.checkpoint();
     const job = new AbortController();
+    const deadline=setTimeout(()=>job.abort(Error('Script playback preparation timed out.')),10000);
     pending = job;controls();
     try {
+      if(audio)await Promise.race([audio.activate(),new Promise<never>((_,reject)=>job.signal.addEventListener('abort',()=>reject(job.signal.reason),{once:true}))]);
+      job.signal.throwIfAborted();
       const result = await session.runWithPresentation(1, {
         signal: job.signal, timeoutMs: 1000,
         ...(changePlaying !== undefined ? { playback: [{ tick: current.tick, playing: changePlaying }] } : {}),
@@ -43,14 +54,18 @@ try {
       });
       job.signal.throwIfAborted();
       const next = result.checkpoint.timeline;
+      const publish=audio&&(result.soundCues?.length||soundNeedsSync)?audio.prepare(result.checkpoint.state,next.tick,program.config.fps):undefined;
+      job.signal.throwIfAborted();publish?.();
+      soundNeedsSync=false;
       canvas.splashPresentScriptFrame!(next.frame, next.tick);
       status.textContent = label(next.frame, next.tick);
       if (!next.playing) stop();
       if (playing) timer = setTimeout(() => void advance(), Math.max(0, 1000 / program.config.fps - (performance.now() - started)));
     } catch (error) {
+      session.restore(before);audio?.pause();soundNeedsSync=true;
       stop();
       if (!closed) status.textContent = job.signal.aborted ? 'Script playback paused.' : String(error).slice(0, 2000);
-    } finally { pending = undefined; controls(); }
+    } finally { clearTimeout(deadline);pending = undefined; controls(); }
   }
   function artworkReady() {
     ready = canvas.dataset.scriptArtwork === 'ready' && typeof canvas.splashPresentScriptFrame === 'function';
@@ -60,7 +75,7 @@ try {
   if (canvas.dataset.scriptArtwork) artworkReady();
   else canvas.addEventListener('splash-script-artwork', artworkReady, { once: true });
   play.onclick = () => {
-    if (playing) { stop(); pending?.abort(); controls(); return; }
+    if (playing) { stop(); pending?.abort();audio?.pause();soundNeedsSync=true; controls(); return; }
     if (pending) return;
     playing = true;
     void advance(undefined, true);
@@ -76,8 +91,9 @@ try {
     } catch (error) { status.textContent = String(error).slice(0, 2000); }
   };
   addEventListener('pagehide', () => {
-    closed = true;stop();pending?.abort();URL.revokeObjectURL(url);controls();
+    closed = true;stop();pending?.abort();audio?.close();URL.revokeObjectURL(url);controls();
   }, { once: true });
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){stop();pending?.abort();audio?.pause();soundNeedsSync=true;controls();}});
 } catch (error) {
   status.textContent = String(error).slice(0, 2000);
-}
+}})();

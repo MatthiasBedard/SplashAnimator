@@ -647,17 +647,20 @@
   async function downloadInteractiveHTML(){
     if(busy||scope!=='main'||!artwork||!sources.length)return;
     const job=new AbortController();
+    const files=soundFiles,withSound=soundEnabled;
     controller=job;busy=true;status='Preparing interactive script HTML…';
     const active=()=>{
       job.signal.throwIfAborted();validateCurrent();license.assertOutputAllowed();
       if(controller!==job)throw Error('Script preview changed during export.');
+      if(soundFiles!==files||soundEnabled!==withSound)throw Error('Script sound sources changed during export.');
     };
     const timer=setTimeout(()=>job.abort(Error('Interactive HTML export timed out.')),60000);
     try{
       active();
       const source=$state.snapshot(artwork);
       const {buildInteractiveScriptHTML}=await import('./standalone-script-export');
-      const html=await buildInteractiveScriptHTML(source,job.signal,active);
+      const load:ScriptSoundLoader|undefined=withSound?(soundLoader??(async path=>{const file=files[path];if(!file)throw Error('Select a WAV file for each linked script sound.');return file;})):undefined;
+      const html=await buildInteractiveScriptHTML(source,job.signal,active,load);
       active();
       const url=URL.createObjectURL(new Blob([html],{type:'text/html'}));
       try{
@@ -898,6 +901,7 @@
 <p aria-label="Retained script JSON inputs">{events.length} JSON inputs retained. Checkpoints include this history; Reset clears it.</p>
 <button disabled={busy||!snapshot} onclick={()=>replayHistory()}>Replay retained script history</button>
 {#if scope==='main'&&sources.length}
+  <p>Interactive HTML runs saved main-timeline scripts. Enable scripted sound and select its linked WAV files to include audio. Viewers must press a playback control to start sound. Other editor-only stage APIs remain unavailable.</p>
   <button disabled={busy||!license.savingAllowed||import.meta.env.DEV}
     title={import.meta.env.DEV?'Requires a built editor':'Download interactive HTML for saved scripts using timeline, runtime, state and JSON input'}
     onclick={downloadInteractiveHTML}>Download interactive script HTML</button>

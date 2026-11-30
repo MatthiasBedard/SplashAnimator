@@ -1005,6 +1005,7 @@ async function openReplayProject(page: Page) {
 
 test('interactive script HTML runs saved input offline in the bounded engine', async ({ page }, testInfo) => {
   test.skip(!process.env.SPLASH_TEST_LICENSE, 'Run with the isolated licensing fixture.');
+  await page.addInitScript(token=>localStorage.setItem('splash-license-v1',token),process.env.SPLASH_TEST_LICENSE!);
   const project = newProject();
   project.name = 'Portable script';project.width=40;project.height=24;project.duration=3;
   const art = { id:'sample',kind:'rectangle' as const,x:0,y:0,width:20,height:20,rotation:0,stroke:'#000000',strokeWidth:0,points:[] };
@@ -1069,6 +1070,7 @@ test('interactive script HTML runs saved input offline in the bounded engine', a
 
 test('interactive script HTML rejects editor-only APIs before publication', async ({page}) => {
   test.skip(!process.env.SPLASH_TEST_LICENSE,'Run with the isolated licensing fixture.');
+  await page.addInitScript(token=>localStorage.setItem('splash-license-v1',token),process.env.SPLASH_TEST_LICENSE!);
   const project=newProject();
   project.frameScripts=[{frame:0,source:'stage?.setVisible("Actor", false);'}];
   await page.addInitScript(project=>localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null})),project);
@@ -1084,6 +1086,7 @@ test('interactive script HTML rejects editor-only APIs before publication', asyn
 
 test('interactive script HTML cancels or rejects missing runtime bytes before publication', async ({page}) => {
   test.skip(!process.env.SPLASH_TEST_LICENSE,'Run with the isolated licensing fixture.');
+  await page.addInitScript(token=>localStorage.setItem('splash-license-v1',token),process.env.SPLASH_TEST_LICENSE!);
   const project=newProject();
   project.frameScripts=[{frame:0,source:'timeline.stop();'}];
   await page.addInitScript(project=>localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null})),project);
@@ -1354,6 +1357,54 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
     const expected=part===1?(samples[800+i]*.5+samples[i]*.25)*.5:part===2?(samples[1600+i]*.5+samples[800+i]*.25)*.25:part===5?samples[1600+i]*.5:0;
     return Math.abs(value-expected)<.00005;
   })).toBe(true);
+  await dialog.getByLabel('WAV for fx.Tone').setInputFiles({name:'tone.wav',mimeType:'audio/wav',buffer:Buffer.from(encodePcm16Wav([samples],8000))});
+  await page.evaluate(()=>{
+    const read=Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer=function(){
+      if(this instanceof File&&this.name==='tone.wav'){
+        Blob.prototype.arrayBuffer=read;document.body.dataset.interactiveSound='waiting';
+        return new Promise<ArrayBuffer>((resolve,reject)=>document.addEventListener('release-interactive-sound',()=>{read.call(this).then(resolve,reject);},{once:true}));
+      }
+      return read.call(this);
+    };
+  });
+  const beforeInteractive=downloads;await control('Download interactive script HTML').click();
+  await expect(page.locator('body')).toHaveAttribute('data-interactive-sound','waiting');
+  await control('Cancel script preview').click();await expect(status).toContainText(/cancel/i);
+  expect(downloads).toBe(beforeInteractive);
+  await page.evaluate(()=>document.dispatchEvent(new Event('release-interactive-sound')));
+  const interactiveDownload=page.waitForEvent('download');await control('Download interactive script HTML').click();
+  const interactive=await interactiveDownload,interactivePath=testInfo.outputPath('interactive-sound.html');await interactive.saveAs(interactivePath);
+  const interactiveHtml=await readFile(interactivePath,'utf8');
+  const packed=JSON.parse(interactiveHtml.match(/<script id="script-program" type="application\/json">([\s\S]*?)<\/script>/)![1]);
+  expect(decodePcm16Wav(Buffer.from(packed.sounds[0].bytes,'base64')).channels[0]).toEqual(decodePcm16Wav(encodePcm16Wav([samples],8000)).channels[0]);
+  const offline=await page.context().browser()!.newContext({offline:true});
+  try{
+    const player=await offline.newPage(),requests:string[]=[];
+    player.on('request',request=>{if(/^https?:/.test(request.url()))requests.push(request.url());});
+    await player.addInitScript(()=>{
+      const contexts:AudioContext[]=[],gains:GainNode[]=[],starts:{offset:number;gain:number;frames:number}[]=[];
+      const Original=AudioContext;window.AudioContext=class extends Original{constructor(options?:AudioContextOptions){super(options);contexts.push(this);}};
+      const createGain=Original.prototype.createGain;Original.prototype.createGain=function(){const gain=createGain.call(this);gains.push(gain);return gain;};
+      const start=AudioBufferSourceNode.prototype.start;AudioBufferSourceNode.prototype.start=function(when=0,offset=0,duration?:number){starts.push({offset,gain:gains.at(-1)!.gain.value,frames:this.buffer!.length});return duration===undefined?start.call(this,when,offset):start.call(this,when,offset,duration);};
+      Reflect.set(window,'audioProbe',{contexts,starts});
+    });
+    await player.goto(pathToFileURL(interactivePath).href);
+    await expect(player.getByRole('status')).toContainText('Ready. Press Play scripts');
+    expect(await player.evaluate(()=>Reflect.get(window,'audioProbe').contexts.length)).toBe(0);
+    await player.getByLabel('Script input JSON').fill('{"multi":"start"}');await player.getByRole('button',{name:'Send JSON'}).click();
+    await expect(player.getByRole('status')).toHaveText('Frame 1 · Tick 1');
+    expect(await player.evaluate(()=>Reflect.get(window,'audioProbe').starts)).toEqual([{offset:0,gain:.125,frames:4000},{offset:.1,gain:.25,frames:4000}]);
+    await player.getByLabel('Script input JSON').fill('{"multi":"volume"}');await player.getByRole('button',{name:'Send JSON'}).click();
+    await expect(player.getByRole('status')).toHaveText('Frame 1 · Tick 2');
+    expect(await player.evaluate(()=>Reflect.get(window,'audioProbe').starts.slice(-2))).toEqual([{offset:.1,gain:.0625,frames:4000},{offset:.2,gain:.125,frames:4000}]);
+    await player.getByLabel('Script input JSON').fill('{}');await player.getByRole('button',{name:'Send JSON'}).click();
+    await expect(player.getByRole('status')).toHaveText('Frame 1 · Tick 3');
+    expect(await player.evaluate(()=>Reflect.get(window,'audioProbe').starts.length)).toBe(4);
+    await player.evaluate(()=>{Object.defineProperty(document,'hidden',{get:()=>true,configurable:true});document.dispatchEvent(new Event('visibilitychange'));});
+    await expect.poll(()=>player.evaluate(()=>Reflect.get(window,'audioProbe').contexts[0].state)).toBe('suspended');
+    expect(requests).toEqual([]);
+  }finally{await offline.close();}
   expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(recovery);
 });
 
