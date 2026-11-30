@@ -16,7 +16,7 @@
      if(!id)return [];
      const clips=(project.audioClips??[]).filter(clip=>clip.layerId===id).flatMap(clip=>{
        const audio=assets.get(clip.assetId);if(!audio)return [];
-       const start=Math.round(clip.startFrame*48000/project.fps),end=start+(Math.round((clip.endSamples??audio.frames)*48000/audio.sampleRate)-Math.round(clip.offsetSamples*48000/audio.sampleRate))*(clip.repeatCount??1);
+       const start=Math.round(clip.startFrame*48000/project.fps),end=clip.loopToEnd?Math.round(project.duration*48000/project.fps):start+(Math.round((clip.endSamples??audio.frames)*48000/audio.sampleRate)-Math.round(clip.offsetSamples*48000/audio.sampleRate))*(clip.repeatCount??1);
        const left=Math.max(0,(clip.startFrame-frameStart)*cellWidth),right=Math.min(width,(Math.min(project.duration,end/48000*project.fps)-frameStart)*cellWidth);
        if(end<=start||right<=left)return [];
        return [{id:clip.id,name:audio.name,path:`M${left},2H${right}V26H${left}Z`,active:project.audioMasterGain!==0&&!clip.muted&&(!soloing||clip.solo===true)&&start<Math.round((frame+1)*48000/project.fps)&&end>Math.round(frame*48000/project.fps)}];

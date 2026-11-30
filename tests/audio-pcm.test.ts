@@ -2,6 +2,21 @@ import {expect,it} from 'vitest';
 import {audioSampleRange,mixTimelinePcm,type TimelinePcmClip} from '../packages/audio/src/pcm';
 const options={startFrame:0,endFrame:4,fps:8000,sampleRate:8000,channelCount:1 as const};
 const clip=(samples:number[],startFrame=0,gain=1):TimelinePcmClip=>({startFrame,gain,sampleRate:8000,channels:[new Float32Array(samples)]});
+it('loops trimmed PCM through the requested end with original phase and bounded storage',()=>{
+ const source={...clip([1,.25,-.5,.75,-1],1),offsetSamples:1,endSamples:4,repeatCount:1,loopToEnd:true};
+ const before=structuredClone(source),full=mixTimelinePcm([source],{...options,endFrame:12});
+ expect(full.channels[0]).toEqual(new Float32Array([0,.25,-.5,.75,.25,-.5,.75,.25,-.5,.75,.25,-.5]));
+ expect(mixTimelinePcm([source],{...options,startFrame:5,endFrame:11}).channels[0]).toEqual(full.channels[0].slice(5,11));
+ const long=mixTimelinePcm([{...source,startFrame:0}],{...options,startFrame:30001,endFrame:30004});
+ expect(long.channels[0]).toEqual(new Float32Array([-.5,.75,.25]));expect(source).toEqual(before);
+ for(const loopToEnd of [null,1,'true'])expect(()=>mixTimelinePcm([{...source,loopToEnd:loopToEnd as unknown as boolean}],options)).toThrow(/loop/);
+ expect(()=>mixTimelinePcm([{...source,endSamples:1}],options)).toThrow(/nonempty/);
+ expect(()=>mixTimelinePcm([{...source,repeatCount:NaN}],options)).toThrow(/repeat/);
+ expect(()=>mixTimelinePcm([{...source,channels:[new Float32Array([NaN,.25,-.5,.75,-1])]}],options)).toThrow(/finite/);
+ expect(()=>mixTimelinePcm([source],{...options,maxBytes:1})).toThrow(/budget/);
+ const faded={...source,fadeInSamples:2,fadeOutSamples:2,volumeEnvelope:[{sample:0,gain:.5}]};
+ expect(mixTimelinePcm([faded],{...options,endFrame:8}).channels[0]).toEqual(new Float32Array([0,0,-.25,0,0,-.25,0,0]));
+});
 it('interpolates trimmed volume points, holds outer levels and restarts repeats without range resets',()=>{
  const source={...clip(Array(12).fill(1),1),offsetSamples:2,endSamples:10,repeatCount:2,
   volumeEnvelope:[{sample:1,gain:.5},{sample:3,gain:1},{sample:5,gain:0}]};

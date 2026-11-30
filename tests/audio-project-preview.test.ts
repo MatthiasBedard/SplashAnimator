@@ -8,6 +8,15 @@ import {resamplePcm} from '../packages/audio/src/resample';
 import {prepareProjectAudio} from '../packages/audio/src/project-preview';
 const fixture=()=>{const p=newProject();p.fps=100;p.duration=2;p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:160}}];p.audioClips=[{id:'c',assetId:'a',startFrame:0,offsetSamples:0,gain:1}];return p;};
 const blob=()=>new Blob([pcm16WavFixture([Array(160).fill(16384)])]);
+it('prepares looped trimmed sources at fractional FPS without restarting selected ranges',async()=>{
+ const p=fixture();p.schemaVersion=70;p.fps=29.97;p.duration=4;p.audioClips![0]={...p.audioClips![0],startFrame:1,offsetSamples:3,endSamples:10,loopToEnd:true,repeatCount:1};
+ const bytes=pcm16WavFixture([Array.from({length:160},(_,i)=>i*100)]),load=async()=>new Blob([bytes]),before=clone(p);
+ const full=await prepareProjectAudio(p,load),selected=await prepareProjectAudio(p,load,{startFrame:2,endFrame:4});
+ const start=Math.round(8000/29.97);
+ for(let i=0;i<full.channels[0].length;i++)expect(full.channels[0][i]).toBe(i<start?0:Math.fround((((i-start)%7)+3)*100/32768));
+ expect(selected.channels[0]).toEqual(full.channels[0].slice(Math.round(2*8000/29.97)));expect(p).toEqual(before);
+ p.schemaVersion=69;await expect(prepareProjectAudio(p,load)).rejects.toThrow(/schema 70/);
+});
 it('attenuates the scene mix before clipping and validates master volume before reads',async()=>{
  const p=fixture();p.schemaVersion=69;p.audioMasterGain=.25;p.audioClips![0].gain=2;p.audioClips!.push({...p.audioClips![0],id:'other'});
  const before=clone(p),load=vi.fn(async()=>blob());

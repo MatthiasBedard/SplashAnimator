@@ -2,6 +2,14 @@ import {expect,it} from 'vitest';
 import {newProject,validateProject,migrateProject,setAudioClips,setAudioMix,clone,History,type AudioClip} from '../packages/document/src';
 const project=()=>{const p=newProject();p.assets=[{id:'sound',path:'assets/audio/sound.wav',audio:{name:'Sound',format:'pcm16-wav' as const,sampleRate:8000,channels:1 as const,frames:8000}}];return p;};
 const clip=():AudioClip=>({id:'clip',assetId:'sound',startFrame:4,offsetSamples:12,gain:0.5});
+it('versions looping, rejects invalid and empty loops atomically and preserves master edits',()=>{
+ const p=project();setAudioClips(p,[{...clip(),loopToEnd:true,repeatCount:3}]);expect(p.schemaVersion).toBe(70);
+ expect(()=>validateProject({...p,schemaVersion:69})).toThrow(/schema 70/);const before=clone(p);
+ for(const loopToEnd of [null,1,'true']){expect(()=>setAudioClips(p,[{...clip(),loopToEnd:loopToEnd as unknown as boolean}])).toThrow(/loop/);expect(p).toEqual(before);}
+ expect(()=>setAudioClips(p,[{...clip(),loopToEnd:true,endSamples:12}])).toThrow(/nonempty/);expect(p).toEqual(before);
+ setAudioMix(p,p.audioClips!,.5);expect(p.schemaVersion).toBe(70);expect(p.audioMasterGain).toBe(.5);
+ setAudioClips(p,[{...clip(),repeatCount:3}]);expect(p.schemaVersion).toBe(70);expect(p.audioClips![0].loopToEnd).toBeUndefined();
+});
 it('commits master volume and clip edits atomically and retains schema after reset',()=>{
  const p=project();setAudioMix(p,[clip()],.25);expect(p.schemaVersion).toBe(69);expect(p.audioMasterGain).toBe(.25);
  expect(()=>validateProject({...p,schemaVersion:68})).toThrow(/schema 69/);const before=clone(p);

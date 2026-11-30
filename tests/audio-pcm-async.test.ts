@@ -9,6 +9,13 @@ class FakeWorker{
  terminate=vi.fn();postMessage=vi.fn();constructor(){FakeWorker.instances.push(this);}
 }
 afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();FakeWorker.instances=[];});
+it('snapshots the loop flag and preserves selected-range phase through the worker',async()=>{
+ vi.stubGlobal('Worker',FakeWorker);const source=[{...clips()[0],loopToEnd:true}];
+ const pending=mixTimelinePcmAsync(source,{...options,startFrame:3,endFrame:6}),worker=FakeWorker.instances[0];
+ const payload=worker.postMessage.mock.calls[0][0];source[0].loopToEnd=false;expect(payload.clips[0].loopToEnd).toBe(true);
+ worker.onmessage!({data:{ok:true,result:mixTimelinePcm(payload.clips,payload.options)}});
+ expect((await pending).channels[0]).toEqual(new Float32Array([-.5,.5,-.5]));expect(worker.terminate).toHaveBeenCalledOnce();
+});
 it('detaches volume point records before the worker and bounds their clone size',async()=>{
  vi.stubGlobal('Worker',FakeWorker);
  const source=[{...clips()[0],volumeEnvelope:[{sample:0,gain:.5},{sample:1,gain:0}]}];

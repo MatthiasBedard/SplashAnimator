@@ -33,7 +33,7 @@ export async function mixTimelinePcmAsync(clips:readonly TimelinePcmClip[],setti
     return {volumeEnvelope:volumeEnvelope?.map((point:{sample:number;gain:number})=>{
       if(!point||typeof point!=='object'||Array.isArray(point))throw new Error('Invalid audio volume envelope point.');
       return {sample:point.sample,gain:point.gain};
-    }),fadeInSamples:clip.fadeInSamples,fadeOutSamples:clip.fadeOutSamples,startFrame:clip.startFrame,offsetSamples:clip.offsetSamples,endSamples:clip.endSamples,repeatCount:clip.repeatCount,balance:clip.balance,gain:clip.gain,sampleRate:clip.sampleRate,channels};
+    }),fadeInSamples:clip.fadeInSamples,fadeOutSamples:clip.fadeOutSamples,startFrame:clip.startFrame,offsetSamples:clip.offsetSamples,endSamples:clip.endSamples,repeatCount:clip.repeatCount,loopToEnd:clip.loopToEnd,balance:clip.balance,gain:clip.gain,sampleRate:clip.sampleRate,channels};
   });
   signal?.throwIfAborted();
   return new Promise((resolve,reject)=>{

@@ -231,7 +231,7 @@ export type Layer = {
 };
 export type BitmapAsset = { name: string; width: number; height: number; dataUrl?: string };
 export type AudioAsset = {name:string;format:'pcm16-wav';sampleRate:number;channels:1|2;frames:number};
-export type AudioClip = {id:string;assetId:string;layerId?:string;startFrame:number;offsetSamples:number;endSamples?:number;gain:number;muted?:boolean;solo?:boolean;repeatCount?:number;balance?:number;volumeEnvelope?:{sample:number;gain:number}[];fadeInSamples?:number;fadeOutSamples?:number};
+export type AudioClip = {id:string;assetId:string;layerId?:string;startFrame:number;offsetSamples:number;endSamples?:number;gain:number;muted?:boolean;solo?:boolean;repeatCount?:number;loopToEnd?:boolean;balance?:number;volumeEnvelope?:{sample:number;gain:number}[];fadeInSamples?:number;fadeOutSamples?:number};
 export type Asset = { id: string; path: string; bitmap?: BitmapAsset; audio?:AudioAsset; font?:EmbeddedFont };
 export type ButtonStates = { up: number; over: number; down: number; hit: number };
 export type SymbolDefinition = {
@@ -305,7 +305,7 @@ export type Project = {
   multiFramePivot?: { x: number; y: number };
   symbols?: SymbolDefinition[];
   folders?: LayerFolder[];
-  schemaVersion: 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69;
+  schemaVersion: 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70;
   scenes?: SceneCatalog;
   id: string;
   name: string;
@@ -414,7 +414,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
   const p = input as Project;
   validateLibraryOrganization(p);
   preflightLiveGraphicSource(p);
-  assert(p.schemaVersion === 59 || p.schemaVersion === 60 || p.schemaVersion === 61 || p.schemaVersion === 62 || p.schemaVersion === 63 || p.schemaVersion === 64 || p.schemaVersion === 65 || p.schemaVersion === 66 || p.schemaVersion === 67 || p.schemaVersion === 68 || p.schemaVersion === 69, 'unsupported schema version');
+  assert(p.schemaVersion === 59 || p.schemaVersion === 60 || p.schemaVersion === 61 || p.schemaVersion === 62 || p.schemaVersion === 63 || p.schemaVersion === 64 || p.schemaVersion === 65 || p.schemaVersion === 66 || p.schemaVersion === 67 || p.schemaVersion === 68 || p.schemaVersion === 69 || p.schemaVersion === 70, 'unsupported schema version');
   validateSavedLayerMasks(p);
   assert(!('restrictedArc' in p), 'restricted arc timing belongs to independent group bindings');
   assert(!('liveMotionSpans' in p), 'live motion spans belong to root layers');
@@ -1725,9 +1725,11 @@ function validateAudioClips(clips:unknown,duration:number,assets:Asset[],schemaV
     if(clip.solo!==undefined){assert(schemaVersion>=68,'audio solo requires schema 68');assert(typeof clip.solo==='boolean','audio clip solo');}
     if(clip.repeatCount!==undefined){assert(schemaVersion>=65,'audio repeats require schema 65');assert(Number.isSafeInteger(clip.repeatCount)&&clip.repeatCount>=1&&clip.repeatCount<=10000,'audio clip repeat count');}
     if(clip.balance!==undefined){assert(schemaVersion>=66,'audio balance requires schema 66');assert(typeof clip.balance==='number'&&Number.isFinite(clip.balance)&&Math.abs(clip.balance)<=1,'audio clip balance');}
+    if(clip.loopToEnd!==undefined){assert(schemaVersion>=70,'audio looping requires schema 70');assert(typeof clip.loopToEnd==='boolean','audio clip loop flag');}
     if(clip.endSamples!==undefined)assert(schemaVersion>=62,'audio out points require schema 62');
     const end=clip.endSamples===undefined?asset.frames:clip.endSamples;
     assert(Number.isSafeInteger(end)&&end>=clip.offsetSamples&&end<=asset.frames,'audio clip source out point');
+    if(clip.loopToEnd)assert(end>clip.offsetSamples,'audio looping requires a nonempty source span');
     if(clip.volumeEnvelope!==undefined){
       assert(schemaVersion>=67,'audio volume envelopes require schema 67');
       assert(Array.isArray(clip.volumeEnvelope)&&clip.volumeEnvelope.length>=1&&clip.volumeEnvelope.length<=8,'audio volume envelope point count');
@@ -1743,7 +1745,7 @@ function validateAudioClips(clips:unknown,duration:number,assets:Asset[],schemaV
 /** Validates the original project and proposed references before the only write. */
 export function setAudioClips(project:Project,clips:readonly AudioClip[]):void {
   validateProject(project);
-  const required=clips.some(clip=>clip.solo!==undefined)?68:clips.some(clip=>clip.volumeEnvelope!==undefined)?67:clips.some(clip=>clip.balance!==undefined)?66:clips.some(clip=>clip.repeatCount!==undefined)?65:clips.some(clip=>clip.muted!==undefined)?64:clips.some(clip=>clip.layerId!==undefined)?63:clips.some(clip=>clip.endSamples!==undefined)?62:project.schemaVersion;
+  const required=clips.some(clip=>clip.loopToEnd!==undefined)?70:clips.some(clip=>clip.solo!==undefined)?68:clips.some(clip=>clip.volumeEnvelope!==undefined)?67:clips.some(clip=>clip.balance!==undefined)?66:clips.some(clip=>clip.repeatCount!==undefined)?65:clips.some(clip=>clip.muted!==undefined)?64:clips.some(clip=>clip.layerId!==undefined)?63:clips.some(clip=>clip.endSamples!==undefined)?62:project.schemaVersion;
   const schemaVersion=required>project.schemaVersion?required:project.schemaVersion;
   const next=validateProject({...project,schemaVersion,audioClips:clips});
   if(next.audioClips!.length)project.audioClips=next.audioClips;else delete project.audioClips;
@@ -1754,7 +1756,7 @@ export function setAudioMix(project:Project,clips:readonly AudioClip[],masterGai
   const candidate=validateProject(project);
   assert(typeof masterGain==='number'&&Number.isFinite(masterGain)&&masterGain>=0&&masterGain<=1,'audio master volume must be from 0 to 1');
   if(masterGain===1)delete candidate.audioMasterGain;
-  else{candidate.audioMasterGain=masterGain;candidate.schemaVersion=69;}
+  else{candidate.audioMasterGain=masterGain;if(candidate.schemaVersion<69)candidate.schemaVersion=69;}
   setAudioClips(candidate,clips);
   if(candidate.audioClips)project.audioClips=candidate.audioClips;else delete project.audioClips;
   if(candidate.audioMasterGain===undefined)delete project.audioMasterGain;else project.audioMasterGain=candidate.audioMasterGain;

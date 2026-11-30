@@ -888,28 +888,32 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByLabel('Scene master volume (%)',{exact:true}).fill('50');
   await page.getByLabel('Scene master volume slider',{exact:true}).press('ArrowRight');await expect(page.getByLabel('Scene master volume (%)',{exact:true})).toHaveValue('51');
   await page.getByLabel('Scene master volume slider',{exact:true}).press('ArrowLeft');
+  await page.getByLabel('Loop clip 1 to scene end',{exact:true}).check();await expect(page.getByLabel('Clip 1 total plays',{exact:true})).toBeDisabled();
   await page.getByLabel('Solo clip 1 in project mix',{exact:true}).check();expect(await recovery(page)).toEqual(mixedProject);
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
-  const soloProject=await recovery(page) as Project;expect(soloProject.schemaVersion).toBe(69);expect(soloProject.audioMasterGain).toBe(.5);expect(soloProject.audioClips![0].solo).toBe(true);
+  const soloProject=await recovery(page) as Project;expect(soloProject.schemaVersion).toBe(70);expect(soloProject.audioClips![0].loopToEnd).toBe(true);expect(soloProject.audioMasterGain).toBe(.5);expect(soloProject.audioClips![0].solo).toBe(true);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
   await control.click();await page.getByRole('button',{name:'Preview saved audio...',exact:true}).click();
   await page.getByLabel('Use project folder WAV files').check();await page.getByLabel('Audio output sample rate').selectOption('48000');await page.getByLabel('Audio output channels').selectOption('stereo');
-  await page.getByLabel('Audio range first frame',{exact:true}).fill('7');await page.getByLabel('Audio range last frame',{exact:true}).fill('12');await page.getByLabel('Audio range last frame',{exact:true}).blur();
+  await page.getByLabel('Audio range first frame',{exact:true}).fill('8');await page.getByLabel('Audio range last frame',{exact:true}).fill('12');await page.getByLabel('Audio range last frame',{exact:true}).blur();
   const soloWave=await exportWave();
   const soloError=await page.evaluate(async({wave,path})=>{
    const context=new OfflineAudioContext(2,1,48000),output=await context.decodeAudioData(Uint8Array.from(atob(wave),c=>c.charCodeAt(0)).buffer);
    const files=Reflect.get(window,'importedAudio') as Map<string,Uint8Array>,source=await context.decodeAudioData(files.get(path)!.slice().buffer as ArrayBuffer);
    let error=0;for(let c=0;c<2;c++)for(let i=0;i<output.length;i++){
-    const phase=i%4800,expected=i<9600?source.getChannelData(0)[phase+4800]*Math.min(1,.5+.5*phase/2400)*.5*Math.min(1,phase/2399)*Math.min(1,(4799-phase)/4799)*(c===0?1:.5)*.5:0;
+    const phase=(i+2000)%4800,expected=source.getChannelData(0)[phase+4800]*Math.min(1,.5+.5*phase/2400)*.5*Math.min(1,phase/2399)*Math.min(1,(4799-phase)/4799)*(c===0?1:.5)*.5;
     error=Math.max(error,Math.abs(output.getChannelData(c)[i]-expected));
    }
    return {error,frames:output.length,channels:output.numberOfChannels};
   },{wave:soloWave,path:afterDrop.assets[0].path});
-  expect(soloError.frames).toBe(12000);expect(soloError.channels).toBe(2);expect(soloError.error).toBeLessThan(.00004);expect(await recovery(page)).toEqual(soloProject);
+  expect(soloError.frames).toBe(10000);expect(soloError.channels).toBe(2);expect(soloError.error).toBeLessThan(.00004);expect(await recovery(page)).toEqual(soloProject);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await page.getByRole('button',{name:'Edit timeline audio clips',exact:true}).click();await expect(page.getByLabel('Solo clip 1 in project mix',{exact:true})).toBeChecked();
   await expect(page.getByLabel('Scene master volume (%)',{exact:true})).toHaveValue('50');
+  await expect(page.getByLabel('Loop clip 1 to scene end',{exact:true})).toBeChecked();
+  await page.getByLabel('Loop clip 1 to scene end',{exact:true}).uncheck();await expect(page.getByLabel('Clip 1 total plays',{exact:true})).toBeEnabled();await expect(page.getByLabel('Clip 1 total plays',{exact:true})).toHaveValue('2');
+  await page.getByLabel('Loop clip 1 to scene end',{exact:true}).check();
   await page.getByLabel('Scene master volume (%)',{exact:true}).fill('0');await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');await expect(page.locator('[data-waveform-samples]')).toHaveAttribute('d','');

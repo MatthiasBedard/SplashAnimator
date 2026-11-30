@@ -20,6 +20,8 @@ export interface TimelinePcmClip {
   /** Total plays of the trimmed source, 1..10000 (default 1). Fades restart each
    * play; repeats are contiguous samples, not rounded to timeline frames. */
   repeatCount?:number;
+  /** Repeat the trimmed source through the requested timeline end without expanding PCM. */
+  loopToEnd?:boolean;
   gain?:number;
   /** Linear stereo balance: -1 keeps left only, 0 preserves both, 1 keeps right
    * only. Mono sources duplicate before balance; mono output averages afterward. */
@@ -73,6 +75,8 @@ export function mixTimelinePcm(clips:readonly TimelinePcmClip[],options:Timeline
     if(!Number.isSafeInteger(endSamples)||endSamples<offset||endSamples>frames)throw new Error('Invalid audio clip source out point.');
     const repeatCount=clip.repeatCount===undefined?1:clip.repeatCount;
     if(!Number.isSafeInteger(repeatCount)||repeatCount<1||repeatCount>10000)throw new Error('Invalid audio clip repeat count.');
+    if(clip.loopToEnd!==undefined&&typeof clip.loopToEnd!=='boolean')throw new Error('Invalid audio clip loop flag.');
+    if(clip.loopToEnd&&endSamples===offset)throw new Error('Audio looping requires a nonempty source span.');
     const rawEnvelope=clip.volumeEnvelope;
     if(rawEnvelope!==undefined&&(!Array.isArray(rawEnvelope)||rawEnvelope.length<1||rawEnvelope.length>8))throw new Error('Invalid audio volume envelope.');
     const envelope=(rawEnvelope??[]).map((point:{sample:number;gain:number})=>{
@@ -93,7 +97,7 @@ export function mixTimelinePcm(clips:readonly TimelinePcmClip[],options:Timeline
     const at=Math.round(clip.startFrame*sampleRate/fps);
     const span=endSamples-offset,total=span*repeatCount;
     if(!Number.isSafeInteger(at)||!Number.isSafeInteger(total)||!Number.isSafeInteger(at+total))throw new Error('Audio clip exceeds numeric timing limits.');
-    return {channels,gain,offset,fadeIn,fadeOut,at,span,left,right,envelope,end:at+total};
+    return {channels,gain,offset,fadeIn,fadeOut,at,span,left,right,envelope,end:clip.loopToEnd?Math.max(at,range.end):at+total};
   });
   if(!Number.isSafeInteger(work)||work>maxWorkSamples)throw new Error('Audio mixing exceeds the synchronous work budget.');
   for(const clip of prepared)for(const channel of clip.channels)for(const sample of channel)

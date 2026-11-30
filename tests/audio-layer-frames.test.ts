@@ -13,6 +13,12 @@ function fixture() {
   return p;
 }
 const anchors=(p:ReturnType<typeof fixture>)=>Object.fromEntries(p.audioClips!.map(c=>[c.id,c.startFrame]));
+it('pastes looped clips into an older schema and keeps them during master edits',()=>{
+ const p=fixture();setAudioClips(p,p.audioClips!.map(c=>({...c,loopToEnd:true,repeatCount:3})));
+ const copied=copyLayerFrames(p,[p.layers[0].id],4,8);delete p.audioClips;p.schemaVersion=62;
+ pasteLayerFrames(p,10,copied);expect(p.schemaVersion).toBe(70);expect(p.audioClips!.every(c=>c.loopToEnd&&c.repeatCount===3)).toBe(true);
+ setAudioMix(p,p.audioClips!,.5);expect(p.schemaVersion).toBe(70);expect(validateProject(p)).toEqual(p);
+});
 it('keeps destination scene master volume when pasting audio frames',()=>{
  const p=fixture(),copy=copyLayerFrames(p,[p.layers[0].id],4,8);setAudioMix(p,p.audioClips!,.25);
  pasteLayerFrames(p,10,copy);expect(p.schemaVersion).toBe(69);expect(p.audioMasterGain).toBe(.25);expect(validateProject(p)).toEqual(p);

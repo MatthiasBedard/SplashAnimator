@@ -4,6 +4,14 @@ import {newProject,clone} from '../packages/document/src';
 import {mixTimelinePcm} from '../packages/audio/src/pcm';
 const signal=()=>new AbortController().signal;
 describe('waveform viewport selection',()=>{
+  it('retains a loop near the scene end after finite repeats would have finished',()=>{
+    const p=newProject();p.schemaVersion=70;p.fps=29.97;p.duration=200;
+    p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:160}}];
+    p.audioClips=[{id:'c',assetId:'a',startFrame:1,offsetSamples:80,endSamples:160,gain:1,repeatCount:3,loopToEnd:true}];
+    const before=clone(p);expect(waveformProjectRange(p,199,200,48000).audioClips).toEqual(p.audioClips);
+    expect(waveformProjectRange(p,0,1,48000).audioClips).toEqual([]);expect(p).toEqual(before);
+    delete p.audioClips[0].loopToEnd;expect(waveformProjectRange(p,199,200,48000).audioClips).toEqual([]);
+  });
   it('retains global solo silence when the solo is offscreen or on another layer',()=>{
     const p=newProject();p.schemaVersion=68;p.duration=200;
     p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:8000}}];

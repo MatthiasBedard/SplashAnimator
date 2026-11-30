@@ -26,7 +26,7 @@
       if(!audio)return [];
       const left=(clip.startFrame-frameStart)*cellWidth;
       const startSample=Math.round(clip.startFrame*48000/project.fps);
-      const endSample=startSample+(Math.round((clip.endSamples??audio.frames)*48000/audio.sampleRate)-Math.round(clip.offsetSamples*48000/audio.sampleRate))*(clip.repeatCount??1);
+      const endSample=clip.loopToEnd?Math.round(project.duration*48000/project.fps):startSample+(Math.round((clip.endSamples??audio.frames)*48000/audio.sampleRate)-Math.round(clip.offsetSamples*48000/audio.sampleRate))*(clip.repeatCount??1);
       const right=Math.min(project.duration,endSample/48000*project.fps)-frameStart;
       const end=right*cellWidth;
       if(end<=0||left>=width||end<=left)return [];
