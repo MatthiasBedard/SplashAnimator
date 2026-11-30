@@ -3,7 +3,7 @@ import {decodePcmAiff} from '../packages/audio/src/aiff';
 import {encodePcm16Wav} from '../packages/audio/src/wav-encode';
 import {decodePcm16Wav} from '../packages/audio/src/wav';
 import {audioImportFormat} from '../packages/audio/src/import-formats';
-import {pcm16AiffFixture,pcm24AiffFixture} from './aiff-fixture';
+import {pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture} from './aiff-fixture';
 it('decodes signed PCM24 including low bits and rounds explicitly to project PCM16',()=>{
  const left=[-8388608,-8388607,-257,-129,-128,-1,0,1,127,128,129,8388607],right=[1,-1,128,-128,0,8388607,-8388608,257,-257,129,-129,456789];
  for(const channels of [[left],[left,right]])for(const offset of [0,3]){
@@ -51,5 +51,15 @@ it('skips padded metadata and accepts sound before common while rejecting duplic
  for(const chunk of [original.subarray(12,38),original.subarray(38)]){
   const duplicate=new Uint8Array(original.length+chunk.length);duplicate.set(original);duplicate.set(chunk,original.length);new DataView(duplicate.buffer).setUint32(4,duplicate.length-8);
   expect(()=>decodePcmAiff(duplicate)).toThrow(/duplicate/);
+ }
+});
+
+it('imports signed PCM8 AIFF with offsets padding and exact normalized sample values',()=>{
+ for(const channels of [[[-128,-1,0,1,127]],[[-128,0,127],[127,0,-128]]])for(const offset of [0,3]){
+  const bytes=pcm8AiffFixture(channels,offset),before=bytes.slice(),decoded=decodePcmAiff(bytes);
+  expect(decoded.channels.map(c=>Array.from(c))).toEqual(channels.map(c=>c.map(v=>v/128)));
+  expect(decodePcm16Wav(encodePcm16Wav(decoded.channels,decoded.sampleRate))).toEqual(decoded);expect(bytes).toEqual(before);
+  expect(()=>decodePcmAiff(bytes,{maxPcmBytes:channels.length*channels[0].length*4-1})).toThrow(/budget/);
+  for(let n=0;n<bytes.length;n++)expect(()=>decodePcmAiff(bytes.slice(0,n))).toThrow();
  }
 });

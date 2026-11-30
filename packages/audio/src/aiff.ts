@@ -1,5 +1,5 @@
 import type {WavDecodeOptions} from './wav';
-/** Strict uncompressed, big-endian PCM16/24 AIFF. Admit all chunks and budgets before allocating PCM. */
+/** Strict uncompressed, big-endian PCM8/16/24 AIFF. Admit all chunks and budgets before allocating PCM. */
 export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
  const {maxInputBytes=64*1024*1024,maxPcmBytes=128*1024*1024,maxChunks=10000}=options;
  for(const [value,limit] of [[maxInputBytes,64*1024*1024],[maxPcmBytes,128*1024*1024],[maxChunks,10000]])
@@ -24,7 +24,7 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
    const shift=63-(exponent-16383),mantissa=(BigInt(high)<<32n)|BigInt(low);
    if(exponent<16395||exponent>16400||(high&0x80000000)===0||mantissa%(1n<<BigInt(shift))!==0n)throw new Error('Unsupported AIFF sample rate.');
    const sampleRate=Number(mantissa>>BigInt(shift));
-   if((bits!==16&&bits!==24)||(count!==1&&count!==2)||!frames||sampleRate<8000||sampleRate>192000)throw new Error('AIFF requires mono or stereo 16-bit or 24-bit PCM at 8000–192000 Hz.');
+   if((bits!==8&&bits!==16&&bits!==24)||(count!==1&&count!==2)||!frames||sampleRate<8000||sampleRate>192000)throw new Error('AIFF requires mono or stereo 8-bit, 16-bit or 24-bit PCM at 8000–192000 Hz.');
    if(frames*count*4>maxPcmBytes)throw new Error('AIFF decoded PCM exceeds the byte budget.');
    format={count,frames,sampleRate,width:bits/8};
   }else if(kind==='SSND'){
@@ -39,7 +39,7 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
  const {frames,sampleRate,count,width}=format,channels=Array.from({length:count},()=>new Float32Array(frames));
  for(let frame=0;frame<frames;frame++)for(let channel=0;channel<count;channel++){
   const at=data.at+(frame*count+channel)*width;
-  channels[channel][frame]=width===2?view.getInt16(at)/32768:(view.getInt8(at)*65536+view.getUint16(at+1))/8388608;
+  channels[channel][frame]=width===1?view.getInt8(at)/128:width===2?view.getInt16(at)/32768:(view.getInt8(at)*65536+view.getUint16(at+1))/8388608;
  }
  return {frames,sampleRate,channels};
 }

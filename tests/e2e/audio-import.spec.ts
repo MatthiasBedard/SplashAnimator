@@ -6,7 +6,7 @@ import {readFile} from 'node:fs/promises';
 import {newProject,type Project} from '../../packages/document/src';
 import {decodePcm16Wav} from '../../packages/audio/src/wav';
 import {pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture} from '../wav-fixture';
-import {pcm16AiffFixture,pcm24AiffFixture} from '../aiff-fixture';
+import {pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture} from '../aiff-fixture';
 import {timelinePanFixture,verifyTimelinePanPlayback} from '../timeline-pan-playback';
 test('full-clip fade presets preserve trims repeats and decoded export levels',async({page})=>{
  const {project,bytes}=audioFadeFixture(),folder='C:/SplashTests/FadePreset.spl',license=process.env.SPLASH_TEST_LICENSE;
@@ -102,7 +102,7 @@ test('timeline playback preserves animated stereo balance on a mono source',asyn
  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
  await verifyTimelinePanPlayback(page);expect(await recovery(page)).toEqual(project);
 });
-for(const bits of [16,24,'WAV8','WAV24','Extensible16','Extensible24','Vorbis'] as const)test(`imports ${bits==='WAV8'?'PCM8 WAV':bits==='Vorbis'?'Ogg Vorbis':bits==='WAV24'?'PCM24 WAV':bits==='Extensible16'?'extensible PCM16 WAV':bits==='Extensible24'?'extensible PCM24 WAV':`PCM${bits} AIFF`} onto the timeline as normalized WAV and rejects AIFF-C without writes`,async({page})=>{
+for(const bits of [8,16,24,'WAV8','WAV24','Extensible16','Extensible24','Vorbis'] as const)test(`imports ${bits==='WAV8'?'PCM8 WAV':bits==='Vorbis'?'Ogg Vorbis':bits==='WAV24'?'PCM24 WAV':bits==='Extensible16'?'extensible PCM16 WAV':bits==='Extensible24'?'extensible PCM24 WAV':`PCM${bits} AIFF`} onto the timeline as normalized WAV and rejects AIFF-C without writes`,async({page})=>{
  const license=process.env.SPLASH_TEST_LICENSE;test.skip(!license,'Run with the isolated licensing fixture.');
  const project=newProject(),folder='C:/SplashTests/Aiff.spl';
  await page.addInitScript(({license,project,folder})=>{
@@ -126,8 +126,8 @@ for(const bits of [16,24,'WAV8','WAV24','Extensible16','Extensible24','Vorbis'] 
  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Import audio...',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Import audio',exact:true}),input=dialog.getByLabel('Audio file'),submit=dialog.getByRole('button',{name:'Import audio asset',exact:true});
  await dialog.getByLabel('Place on timeline at frame 1',{exact:true}).check();
- const channels=bits==='WAV8'?[Array.from({length:4410},(_,i)=>[0,127,128,129,255][i%5]),Array.from({length:4410},(_,i)=>i%2?200:56)]:bits===16||bits==='Extensible16'?[Array.from({length:4410},(_,i)=>i%2?32767:-32768),Array.from({length:4410},(_,i)=>i%3?1234:-2345)]:[Array.from({length:4410},(_,i)=>[-8388608,8388607,-129,128,1,0][i%6]),Array.from({length:4410},(_,i)=>i%3?345678:-456789)];
- const source=bits==='WAV8'?pcm8WavFixture(channels,44100,true,true):bits==='Vorbis'?await readFile(new URL('../fixtures/import-tone.ogg',import.meta.url)):bits==='Extensible16'||bits==='Extensible24'?extensibleWavFixture(channels,44100,bits==='Extensible16'?16:24):bits==='WAV24'?pcm24WavFixture(channels,44100,true,true):(bits===16?pcm16AiffFixture:pcm24AiffFixture)(channels,3),before=Uint8Array.from(source),broken=pcm16AiffFixture([[0]]);broken[11]=67;
+ const channels=bits===8?[Array.from({length:4410},(_,i)=>[-128,-1,0,1,127][i%5]),Array.from({length:4410},(_,i)=>i%2?72:-72)]:bits==='WAV8'?[Array.from({length:4410},(_,i)=>[0,127,128,129,255][i%5]),Array.from({length:4410},(_,i)=>i%2?200:56)]:bits===16||bits==='Extensible16'?[Array.from({length:4410},(_,i)=>i%2?32767:-32768),Array.from({length:4410},(_,i)=>i%3?1234:-2345)]:[Array.from({length:4410},(_,i)=>[-8388608,8388607,-129,128,1,0][i%6]),Array.from({length:4410},(_,i)=>i%3?345678:-456789)];
+ const source=bits==='WAV8'?pcm8WavFixture(channels,44100,true,true):bits==='Vorbis'?await readFile(new URL('../fixtures/import-tone.ogg',import.meta.url)):bits==='Extensible16'||bits==='Extensible24'?extensibleWavFixture(channels,44100,bits==='Extensible16'?16:24):bits==='WAV24'?pcm24WavFixture(channels,44100,true,true):(bits===8?pcm8AiffFixture:bits===16?pcm16AiffFixture:pcm24AiffFixture)(channels,3),before=Uint8Array.from(source),broken=pcm16AiffFixture([[0]]);broken[11]=67;
  await expect(dialog).toContainText('24-bit WAV and AIFF samples are rounded to 16-bit without dither');
  await input.setInputFiles({name:'compressed.aiff',mimeType:'audio/aiff',buffer:Buffer.from(broken)});await submit.click();await expect(dialog.getByRole('alert')).toContainText('AIFF-C');
  expect(await page.evaluate(()=>Reflect.get(window,'importedAudio').size)).toBe(0);expect((await recovery(page)).assets).toEqual([]);
@@ -152,7 +152,7 @@ for(const bits of [16,24,'WAV8','WAV24','Extensible16','Extensible24','Vorbis'] 
  if(bits==='Vorbis'){
   const reference=await readFile(new URL('../fixtures/import-tone-vorbis.pcm',import.meta.url));
   for(let frame=0;frame<reference.length/4;frame++)for(let channel=0;channel<2;channel++)expect(Math.abs(decoded.channels[channel][frame]-reference.readInt16LE(frame*4+channel*2)/32768)).toBeLessThan(.0001);
- }else expect(decoded.channels.map(c=>Array.from(c))).toEqual(channels.map(c=>c.map(n=>{const q=bits==='WAV8'?(n-128)*256:Math.min(32767,Math.max(-32768,Math.floor(n/(bits===24||bits==='WAV24'||bits==='Extensible24'?256:1)+.5)));return q===0?0:q/32768;})));
+ }else expect(decoded.channels.map(c=>Array.from(c))).toEqual(channels.map(c=>c.map(n=>{const q=bits===8?n*256:bits==='WAV8'?(n-128)*256:Math.min(32767,Math.max(-32768,Math.floor(n/(bits===24||bits==='WAV24'||bits==='Extensible24'?256:1)+.5)));return q===0?0:q/32768;})));
  expect(Uint8Array.from(source)).toEqual(before);
  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
  await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
