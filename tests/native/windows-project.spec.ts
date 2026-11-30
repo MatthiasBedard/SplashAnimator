@@ -1571,6 +1571,9 @@ test('Windows Web folder export restores keyboard focus and retries through the 
     });
     await openQuickExport();
     await settings.getByLabel('HTML audio format', { exact: true }).selectOption('opus');
+    const channels = settings.getByLabel('HTML audio channels', { exact: true });
+    await expect(channels).toHaveValue('preserve');
+    await channels.selectOption('mono');
     const bitrate = settings.getByLabel('HTML Opus target bitrate', { exact: true });
     await expect(bitrate).toHaveValue('128000');
     await bitrate.selectOption('192000');
@@ -1581,30 +1584,27 @@ test('Windows Web folder export restores keyboard focus and retries through the 
     await expect(settings).toHaveCount(0);
     await expect(file).toBeFocused();
     expect(await page.evaluate(() => Reflect.get(window, 'nativeHtmlOpusConfig'))).toMatchObject({
-      codec: 'opus', bitrate: 192000, sampleRate: 48000, numberOfChannels: 2,
+      codec: 'opus', bitrate: 192000, sampleRate: 48000, numberOfChannels: 1,
     });
     expect(await readFile(path.join(output, 'index.html'), 'utf8')).toContain('assets/audio/soundtrack.ogg');
     const opus = await readFile(path.join(output, 'assets', 'audio', 'soundtrack.ogg'));
     await writeFile(testInfo.outputPath('native-html-soundtrack.ogg'), opus);
     const decoded = await page.evaluate(async ({ bytes, tone, at }) => {
-      const result = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(new Uint8Array(bytes).buffer);
-      const errors = Array.from({ length: result.numberOfChannels }, (_, channel) => {
-        let delta = 0, energy = 0;
-        const samples = result.getChannelData(channel);
-        for (let sample = 0; sample < samples.length; sample++) {
-          const input = sample - at;
-          const balance = Math.min(1, input / 2000 - 1);
-          const scale = channel === 0 ? 1 - Math.max(0, balance) : 1 + Math.min(0, balance);
-          const expected = (tone[input] ?? 0) / 65536 * scale;
-          delta += (samples[sample] - expected) ** 2;
-          energy += expected ** 2;
-        }
-        return Math.sqrt(delta / energy);
-      });
-      return { frames: result.length, channels: result.numberOfChannels, rate: result.sampleRate, errors };
+      const result = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(new Uint8Array(bytes).buffer);
+      let delta = 0, energy = 0;
+      const samples = result.getChannelData(0);
+      for (let sample = 0; sample < samples.length; sample++) {
+        const input = sample - at;
+        const balance = Math.min(1, input / 2000 - 1);
+        const scale = 1 - Math.abs(balance) / 2;
+        const expected = (tone[input] ?? 0) / 65536 * scale;
+        delta += (samples[sample] - expected) ** 2;
+        energy += expected ** 2;
+      }
+      return { frames: result.length, channels: result.numberOfChannels, rate: result.sampleRate, error: Math.sqrt(delta / energy) };
     }, { bytes: [...opus], tone, at });
-    expect(decoded).toMatchObject({ frames: Math.round(project.duration * 48000 / project.fps), channels: 2, rate: 48000 });
-    for (const error of decoded.errors) expect(error).toBeLessThan(.12);
+    expect(decoded).toMatchObject({ frames: Math.round(project.duration * 48000 / project.fps), channels: 1, rate: 48000 });
+    expect(decoded.error).toBeLessThan(.12);
     expect(await store.readAudio(audioPath)).toEqual(sourceAudio);
     expect(await projectSnapshot(page)).toEqual(draft);
     expect(await loadProject(store)).toEqual(before);

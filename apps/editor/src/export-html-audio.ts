@@ -6,19 +6,23 @@ import { defaultOggOpusBitrate, oggOpusBitratePresets } from '../../../packages/
 import { replayWaveByteLimit } from '../../../packages/export-web/src/replay-wave';
 import type { HTMLSoundtrack } from '../../../packages/export-web/src/html-soundtrack';
 
+export type HTMLAudioChannels = 'preserve' | 'mono' | 'stereo';
+
 export async function prepareHTMLSoundtrack(
   project: Project,
   format: HTMLSoundtrack['format'],
   load: (path: string, signal: AbortSignal) => Promise<Blob>,
-  { signal, opusBitrate = defaultOggOpusBitrate, rejectClipping = false }: {
-    signal: AbortSignal; opusBitrate?: number; rejectClipping?: boolean;
+  { signal, opusBitrate = defaultOggOpusBitrate, rejectClipping = false, channels = 'preserve' }: {
+    signal: AbortSignal; opusBitrate?: number; rejectClipping?: boolean; channels?: HTMLAudioChannels;
   },
 ): Promise<HTMLSoundtrack> {
   if (format !== 'wav' && format !== 'opus') throw Error('Invalid HTML audio format.');
   if (format === 'opus' && !oggOpusBitratePresets.includes(opusBitrate)) throw Error('Choose a supported Opus bitrate.');
+  if (channels !== 'preserve' && channels !== 'mono' && channels !== 'stereo') throw Error('Choose a supported HTML audio channel layout.');
+  const channelCount = channels === 'mono' ? 1 : channels === 'stereo' ? 2 : authoredProjectAudioChannels(project);
   const deadline = Date.now() + 60_000;
   const mixed = await prepareProjectAudio(project, load, {
-    signal, timeoutMs: 60_000, sampleRate: 48_000, channelCount: authoredProjectAudioChannels(project),
+    signal, timeoutMs: 60_000, sampleRate: 48_000, channelCount,
   });
   signal.throwIfAborted();
   if (rejectClipping && mixed.clippedSamples > 0)

@@ -636,6 +636,7 @@
   import {prepareRememberedPNGProject} from './remembered-png';
   import {exportRememberedWebFolder} from '../../../packages/export-web/src/remembered';
   import type { HTMLSoundtrack } from '../../../packages/export-web/src/html-soundtrack';
+  import type { HTMLAudioChannels } from './export-html-audio';
   import { defaultOggOpusBitrate, oggOpusBitratePresets } from '../../../packages/export-video/src/ogg-opus-presets';
   import { bakeRememberedTimeline,prepareRememberedTimelineCapture } from "../../../packages/animation/src/motion-capture";
   import ScriptProgramCheck from "./ScriptProgramCheck.svelte";
@@ -11745,6 +11746,7 @@
   }
   let exportDialogOrigin: HTMLElement | undefined, exportActionFocus: HTMLElement | undefined;
   let htmlAudioFormat = $state<'none' | HTMLSoundtrack['format']>('none');
+  let htmlAudioChannels = $state<HTMLAudioChannels>('preserve');
   let htmlOpusBitrate = $state(defaultOggOpusBitrate);
   let htmlRejectClipping = $state(false);
   let htmlCanvasSizing = $state<WebCanvasSizing>('fit');
@@ -11790,6 +11792,7 @@
     exportRangeEnd = project.duration;
     stillFrame = frame + 1;
     htmlAudioFormat = 'none';
+    htmlAudioChannels = 'preserve';
     htmlOpusBitrate = defaultOggOpusBitrate;
     htmlRejectClipping = false;
     htmlAudioFiles = {};appIncludeAudio=false;
@@ -12417,7 +12420,7 @@
   // remembered-motion evaluation, and the final publication check.
   async function downloadConfiguredHTML(remembered: boolean) {
     const format = htmlAudioFormat, sizing = htmlCanvasSizing;
-    const opusBitrate = htmlOpusBitrate, rejectClipping = htmlRejectClipping;
+    const opusBitrate = htmlOpusBitrate, rejectClipping = htmlRejectClipping, channels = htmlAudioChannels;
     if (!canPublishOutput() || busy || scopedSymbol || modal !== 'export' || !htmlAudioReady) return false;
     const original = project, folder = projectFolder, savedManifest = manifest;
     const revision = historyTick, signature = projectRenderSignature, files = htmlAudioFiles;
@@ -12432,7 +12435,7 @@
       if (htmlAudioExport !== job || modal !== 'export' || project !== original ||
           projectFolder !== folder || manifest !== savedManifest || historyTick !== revision ||
           projectRenderSignature !== signature || htmlAudioFormat !== format || htmlAudioFiles !== files || htmlCanvasSizing !== sizing ||
-          (format !== 'none' && htmlRejectClipping !== rejectClipping) ||
+          (format !== 'none' && (htmlRejectClipping !== rejectClipping || htmlAudioChannels !== channels)) ||
           (format === 'opus' && htmlOpusBitrate !== opusBitrate))
         throw Error('HTML export source or settings changed.');
     };
@@ -12452,7 +12455,7 @@
           const bytes = await store.readAudio(path, signal);
           active();
           return new Blob([new Uint8Array(bytes)], { type: 'audio/wav' });
-        }, { signal: job.signal, opusBitrate, rejectClipping });
+        }, { signal: job.signal, opusBitrate, rejectClipping, channels });
       }
       active();
       const { publishWebFolder } = await import('./export-web-folder');
@@ -20735,6 +20738,11 @@
                 </select></label>
               {/if}
               {#if htmlAudioFormat !== 'none'}
+                <label>Audio channels<select aria-label="HTML audio channels" disabled={busy} bind:value={htmlAudioChannels}>
+                  <option value="preserve">Authored channels and balance</option>
+                  <option value="mono">Convert to mono</option>
+                  <option value="stereo">Convert to stereo</option>
+                </select></label>
                 <label><input type="checkbox" bind:checked={htmlRejectClipping} disabled={busy} /> Stop export if the mix clips</label>
               {/if}
               {#if htmlAudioAssets.length&&!htmlAudioAutomatic}

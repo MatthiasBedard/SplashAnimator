@@ -317,13 +317,20 @@ test('standalone tween moves shared movie artwork while its local clock keeps ru
   }
 });
 
-for (const mix of ['mono', 'stereo', 'panned mono'] as const)
-test(`HTML export embeds the selected ${mix} soundtrack format and follows the audio clock`, async ({ page }) => {
+for (const { mix, layout } of [
+  { mix: 'mono', layout: 'preserve' },
+  { mix: 'stereo', layout: 'preserve' },
+  { mix: 'panned mono', layout: 'preserve' },
+  { mix: 'stereo', layout: 'mono' },
+  { mix: 'mono', layout: 'stereo' },
+] as const)
+test(`HTML export embeds the selected ${mix} soundtrack format and follows the audio clock${layout === 'preserve' ? '' : ` with forced ${layout}`}`, async ({ page }) => {
   const token = process.env.SPLASH_TEST_LICENSE;
   test.skip(!token, 'Run with the isolated licensing test fixture.');
   const project = newProject();
   const inputChannels = mix === 'stereo' ? 2 : 1;
-  const channels = mix === 'mono' ? 1 : 2;
+  const authoredChannels = mix === 'mono' ? 1 : 2;
+  const channels = layout === 'mono' ? 1 : layout === 'stereo' ? 2 : authoredChannels;
   project.schemaVersion = mix === 'panned mono' ? 71 : mix === 'stereo' ? 67 : 62;
   project.width = 64;
   project.height = 48;
@@ -339,10 +346,10 @@ test(`HTML export embeds the selected ${mix} soundtrack format and follows the a
     { id: 'cue', assetId: 'voice', startFrame: 2, offsetSamples: 4800, endSamples: 19200, gain: .5, fadeInSamples: 2400, fadeOutSamples: 4800 },
     { id: 'overlap', assetId: 'voice', startFrame: 4, offsetSamples: 9600, endSamples: 14400, gain: .25, fadeInSamples: 1200, fadeOutSamples: 1200 },
   ];
-  if (channels === 2) for (const clip of project.audioClips) clip.layerId = project.layers[0].id;
-  if (channels === 2) project.audioClips.push({...project.audioClips[0],id:'muted',gain:16,muted:true});
-  if (channels === 2) project.audioClips[0].repeatCount=2;
-  if (channels === 2) project.audioClips[0].volumeEnvelope=[{sample:0,gain:.25},{sample:7200,gain:1}];
+  if (authoredChannels === 2) for (const clip of project.audioClips) clip.layerId = project.layers[0].id;
+  if (authoredChannels === 2) project.audioClips.push({...project.audioClips[0],id:'muted',gain:16,muted:true});
+  if (authoredChannels === 2) project.audioClips[0].repeatCount=2;
+  if (authoredChannels === 2) project.audioClips[0].volumeEnvelope=[{sample:0,gain:.25},{sample:7200,gain:1}];
   if (mix === 'stereo') {project.audioClips[0].balance=-.5;project.audioClips[1].balance=.5;}
   if (mix === 'panned mono') project.audioClips[0].balanceEnvelope = [{ sample: 0, balance: -1 }, { sample: 7200, balance: 1 }];
   const wav = Buffer.from(encodePcm16Wav(Array.from({ length: inputChannels }, (_, channel) =>
@@ -380,8 +387,15 @@ test(`HTML export embeds the selected ${mix} soundtrack format and follows the a
     const codec = dialog.getByLabel('HTML audio format');
     await expect(codec).toHaveValue('none');
     await codec.selectOption(format);
+    const outputChannels = dialog.getByLabel('HTML audio channels', { exact: true });
+    if (format === 'none') await expect(outputChannels).toHaveCount(0);
+    else {
+      await expect(outputChannels).toHaveValue('preserve');
+      await outputChannels.selectOption(layout);
+    }
     const bitrate = dialog.getByLabel('HTML Opus target bitrate', { exact: true });
-    const target = mix === 'stereo' ? 256000 : 128000;
+    const customBitrate = mix === 'stereo' && layout === 'preserve';
+    const target = customBitrate ? 256000 : 128000;
     if (format === 'opus') {
       await expect(bitrate).toHaveValue('128000');
       await bitrate.selectOption(String(target));
@@ -419,7 +433,7 @@ test(`HTML export embeds the selected ${mix} soundtrack format and follows the a
         await expect(dialog).toBeVisible();
       }
     }
-    if (format === 'opus' && mix === 'stereo') {
+    if (format === 'opus' && customBitrate) {
       await page.evaluate(() => {
         const native = AudioEncoder.isConfigSupported;
         AudioEncoder.isConfigSupported = async config => {
@@ -458,7 +472,8 @@ test(`HTML export embeds the selected ${mix} soundtrack format and follows the a
       const sourceBuffer = await audio.decodeAudioData(new Uint8Array(sourceBytes).buffer);
       const metrics = Array.from({ length: buffer.numberOfChannels }, (_, channel) => {
       const samples = buffer.getChannelData(channel);
-      const source = sourceBuffer.getChannelData(sourceBuffer.numberOfChannels === 1 ? 0 : channel);
+      const sourceLeft = sourceBuffer.getChannelData(0);
+      const sourceRight = sourceBuffer.getChannelData(sourceBuffer.numberOfChannels - 1);
       let maxError=0,squaredError=0,energy=0;
       for(let i=0;i<samples.length;i++){
         let expected=0;
@@ -468,8 +483,10 @@ test(`HTML export embeds the selected ${mix} soundtrack format and follows the a
           if(elapsed<0||elapsed>=span*(clip.repeatCount??1))continue;
           const age=elapsed%span,index=age+clip.offsetSamples;
           const balance=clip.balanceEnvelope?Math.min(1,-1+2*age/7200):clip.balance??0;
-          const level=channel===0?(balance>0?1-balance:1):(balance<0?1+balance:1);
-          expected+=source[index]*(clip.volumeEnvelope?Math.min(1,.25+.75*age/7200):1)*clip.gain*level*Math.min(1,age/(clip.fadeInSamples!-1))*Math.min(1,(end-index-1)/(clip.fadeOutSamples!-1));
+          const left = sourceLeft[index] * (balance > 0 ? 1 - balance : 1);
+          const right = sourceRight[index] * (balance < 0 ? 1 + balance : 1);
+          const value = buffer.numberOfChannels === 1 ? (left + right) / 2 : channel === 0 ? left : right;
+          expected+=value*(clip.volumeEnvelope?Math.min(1,.25+.75*age/7200):1)*clip.gain*Math.min(1,age/(clip.fadeInSamples!-1))*Math.min(1,(end-index-1)/(clip.fadeOutSamples!-1));
         }
         maxError=Math.max(maxError,Math.abs(samples[i]-expected));
         squaredError+=(samples[i]-expected)**2;energy+=expected**2;
@@ -485,7 +502,7 @@ test(`HTML export embeds the selected ${mix} soundtrack format and follows the a
     expect(decoded.channels).toBe(channels);
     for (const metric of decoded.metrics) {
       expect(metric.silence).toBeLessThan(0.005);
-      expect(metric.tone).toBeGreaterThan(channels===2?0.05:0.1);
+      expect(metric.tone).toBeGreaterThan(mix === 'mono' ? 0.1 : 0.05);
       expect(metric.tail).toBeLessThan(0.003);
       expect(metric.maxError).toBeLessThan(format==='wav'?0.00004:0.05);
       expect(metric.relativeError).toBeLessThan(0.12);
