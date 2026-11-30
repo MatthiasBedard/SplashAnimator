@@ -54,7 +54,7 @@
   import PreferencesWindow from './PreferencesWindow.svelte';
   import CodeEditorPreferences from './CodeEditorPreferences.svelte';
   import { CANVAS_ZOOM_CEILING, CANVAS_ZOOM_FLOOR, EDITOR_PREFERENCES_CONTEXT, EDITOR_PREFERENCES_KEY,
-    loadEditorPreferences, normalizeEditorPreferences, type TouchMode } from './editor-preferences';
+    SNAP_DISTANCE_MAX, SNAP_DISTANCE_MIN, loadEditorPreferences, normalizeEditorPreferences, type TouchMode } from './editor-preferences';
   import { exportShortcuts, loadShortcuts, shortcutDisplay, shortcutForKey, shortcutText, SHORTCUTS_KEY, toolShortcut, type ShortcutAction, type ShortcutOverrides } from './editor-shortcuts';
   import { BOTTOM_DOCK_HEADER_HEIGHT, workspaceSizing, DEFAULT_WORKSPACE_SIZES, type WorkspaceSizeKey } from './workspace-sizes';
   import {PANEL_CATALOG,PANEL_LAYOUT_KEY,loadPanelLayout,defaultPanelLayout,togglePanel} from './panel-layout';
@@ -70,7 +70,7 @@
   function currentEditorPreferences() {
     return normalizeEditorPreferences({
       pinchZoom, singleTouch, wheelZoom: wheelZoomByDefault, minCanvasZoom, maxCanvasZoom,
-      rulersVisible, guidesVisible, snapObjects, snapGrid, snapGuides,
+      rulersVisible, guidesVisible, snapObjects, snapGrid, snapGuides, snapDistance,
       pressureSize, minimumSize, brushResponse, tiltNib, twistNib, brushScreenSize, brushSize,
       pressureOpacity, contactOpacityMinimum, contactOpacityResponse,
       stabilization, brushSmoothing, brushOptimize, pencilSmoothing, pencilOptimize, removeCoveredStrokes,
@@ -1932,7 +1932,7 @@
   import { canSmoothVector } from '../../../packages/geometry/src/smooth-selection';
   import { BrushPreview } from '../../../packages/stage/src/brush-preview';
   import { snapAxis, gridLines, snapAngle, snapRay } from '../../../packages/geometry/src/snapping';
-  import { indexCurveSnapTargets } from '../../../packages/geometry/src/curve-snap';
+  import { indexDrawingSnapTargets, type DrawingSnapKind, type DrawingSnapResolver } from '../../../packages/geometry/src/drawing-snap';
   import type { BrushPaintMode } from '../../../packages/geometry/src/brush-paint';
   import { wrapText } from '../../../packages/geometry/src/text-layout';
   import {
@@ -1968,15 +1968,15 @@
     snapGuides = $state(initialPreferences.snapGuides);
   let gridSpacingX = $state(20),
     gridSpacingY = $state(20),
-    snapDistance = $state(6),
+    snapDistance = $state(initialPreferences.snapDistance),
     angleIncrement = $state(0);
   let rulersVisible = $state(initialPreferences.rulersVisible);
   let guidesVisible = $state(initialPreferences.guidesVisible),
     guidesLocked = $state(false);
   let snapLines = $state<{ x?: number; y?: number; angle?: { anchor: Point; point: Point; angle: number };
     transformAngle?: { at: Point; degrees: number }; geometry?: {
-    kind: 'crossing' | 'tangent'; point: Point; pointer: Point; anchor?: Point;
-    owner: ReturnType<typeof indexCurveSnapTargets>;
+    kind: DrawingSnapKind; point: Point; pointer: Point; anchor?: Point;
+    owner: DrawingSnapResolver;
   } }>({});
 
   let brushObjects = $state(false);
@@ -5016,6 +5016,10 @@
     input.value = String(next);
     return next;
   }
+  function snapDistancePreference(input: HTMLInputElement) {
+    snapDistance = Math.round(preferenceNumber(input, snapDistance, SNAP_DISTANCE_MIN, SNAP_DISTANCE_MAX));
+    input.value = String(snapDistance);
+  }
   function zoomPreference(input: HTMLInputElement, current: number, min: number, max: number) {
     const percent = preferenceNumber(input, canvasZoomPercent(current), canvasZoomPercent(min), canvasZoomPercent(max));
     const next = Math.round(percent * 10) / 10;
@@ -5181,12 +5185,20 @@
       draft?.points.at(-1),
     );
   }
-  function snapPosition(p: Point, alt: boolean, moving: Vector[] = []) {
+  /** Axis snapping to guides, grid and (optionally) object bounds. Freehand
+   * Pencil endpoints pass objectAxes=false: bounds axes would pull them sideways. */
+  function snapPosition(p: Point, alt: boolean, moving: Vector[] = [], objectAxes = true) {
     snapLines = {};
     if (alt) return p;
     const targets: { x: number[]; y: number[] } = { x: [], y: [] };
     if (snapGuides && guidesVisible)
       for (const guide of project.guides ?? []) targets[guide.axis].push(guide.position);
+    if (!objectAxes) {
+      const x = snapAxis([p.x], targets.x, snapDistance / zoom, snapGrid ? gridSpacingX : 0);
+      const y = snapAxis([p.y], targets.y, snapDistance / zoom, snapGrid ? gridSpacingY : 0);
+      snapLines = { x: x.target, y: y.target };
+      return { ...p, x: p.x + x.delta, y: p.y + y.delta };
+    }
     // A cached preview already owns original artwork/selection and checks its
     // source, history and view before every movement and final publication.
     // Retain only geometry; live guide/grid/tolerance preferences stay below.
@@ -5274,9 +5286,11 @@
     if (angular && result.degrees !== undefined) snapLines = { transformAngle: { at: pointer, degrees: result.degrees } };
     return result;
   }
-  const penSnapTargets = $derived.by(() => {
+  // Shared by Line, Pencil and Pen: anchors, crossings, tangents and the
+  // nearest place on existing lines, captured once per artwork source.
+  const drawingSnapTargets = $derived.by(() => {
     const masked = new Set(stageMasks.flatMap(mask => [mask.maskLayerId, ...mask.layerIds]));
-    return indexCurveSnapTargets(project.layers.flatMap(layer => {
+    return indexDrawingSnapTargets(project.layers.flatMap(layer => {
       if (!layer.visible || masked.has(layer.id) || (groupScope.length && layer.id !== layerId) ||
           layer.liveMotionSpans?.some(span => span.start < frame && frame < span.end)) return [];
       return keyAt(layer, frame).shapes.filter(shape => inScope(shape, groupScope));
@@ -5286,6 +5300,31 @@
     const last = penDraft?.nodes?.at(index);
     return penDraft && last && !last.out && !penSmoothing ? worldPoint(penDraft, last) : undefined;
   }
+  type DrawingSnapOptions = {
+    /** Only show the artwork cue; do not fall back to guide/grid axes. */
+    hoverOnly?: boolean;
+    /** Previous point of the segment being drawn, enabling tangent targets. */
+    anchor?: Point;
+    /** Include object-bounds axes in the guide/grid fallback. */
+    objectAxes?: boolean;
+    /** Reject a target that would change what the gesture does. */
+    accept?: (target: Point) => boolean;
+  };
+  /** One snapping path for the drawing tools. Artwork targets (when Snap to
+   * objects is on) win over guide/grid axes; Alt bypasses everything. The
+   * threshold is the shared Snap distance in screen pixels. */
+  function snapDrawingPosition(p: Point, alt: boolean, options: DrawingSnapOptions = {}) {
+    if (snapObjects && !alt && activeLayer.visible && !activeLayer.locked) {
+      const owner = drawingSnapTargets, target = owner(p, snapDistance / zoom, options.anchor);
+      if (target && (options.accept?.(target.point) ?? true)) {
+        snapLines = { geometry: { ...target, pointer: p, owner, anchor: options.anchor } };
+        return { ...p, ...target.point };
+      }
+    }
+    if (!options.hoverOnly) return snapPosition(p, alt, [], options.objectAxes ?? true);
+    snapLines = {};
+    return p;
+  }
   function snapPenPosition(p: Point, alt: boolean, hoverOnly = false) {
     if (snapObjects && !alt && activeLayer.visible && !activeLayer.locked) {
       const action = (point: Point) => penDraft ? penPreview(penDraft, point, zoom)?.kind : undefined;
@@ -5294,12 +5333,7 @@
         snapLines = {};
         return p;
       }
-      const anchor = penTangentAnchor();
-      const owner = penSnapTargets, target = owner(p, snapDistance / zoom, anchor);
-      if (target && action(target.point) === raw) {
-        snapLines = { geometry: { ...target, pointer: p, owner, anchor } };
-        return { ...p, ...target.point };
-      }
+      return snapDrawingPosition(p, alt, { hoverOnly, anchor: penTangentAnchor(), accept: q => action(q) === raw });
     }
     if (!hoverOnly) return snapPosition(p, alt);
     snapLines = {};
@@ -6878,7 +6912,8 @@
       }
     }
     if (tool === 'pen' && !temporarySelect) p = snapPenPosition(p, e.altKey || (e.shiftKey && !!penDraft));
-    else if (['rectangle', 'rounded', 'ellipse', 'line', 'star'].includes(tool))
+    else if (tool === 'line') p = snapDrawingPosition(p, e.altKey);
+    else if (['rectangle', 'rounded', 'ellipse', 'star'].includes(tool))
       p = snapPosition(p, e.altKey);
     if (eyedrop) {
       if (e.altKey || eyedropperSource === 'rendered') {
@@ -7239,6 +7274,8 @@
     }
     const kind: Vector['kind'] =
       tool === 'rounded' ? 'rectangle' : tool === 'star' ? 'polygon' : (tool as Vector['kind']);
+    // Pencil strokes start on the snapped point; only their two ends snap.
+    if (kind === 'path') p = snapDrawingPosition(p, e.altKey, { objectAxes: false });
     const fillShape = kind === 'rectangle' || kind === 'ellipse' || kind === 'polygon';
     draft = {
       id: id(),
@@ -7303,6 +7340,8 @@
     hoverShift = e.shiftKey;
     if (tool === 'pen') rawPenHover = p;
     if (tool === 'pen' && !gesture && !penDraft && !temporarySelectionCursor && snapObjects) snapPenPosition(p, e.altKey, true);
+    if ((tool === 'line' || tool === 'path') && !gesture && !temporarySelectionCursor && snapObjects)
+      snapDrawingPosition(p, e.altKey, { hoverOnly: true });
     hover = tool === 'pen' && penDraft && !gesture ? snapPenPosition(p, e.altKey) : p;
     if(!gesture)selectionTransformHover=crossLayerMode?(tool==='select'&&multiHandles&&!playing&&!polygonLasso.length?crossTransformHit(ordinaryTransformPoint(e,sampleRect),ordinaryTransformView(sampleRect),e.ctrlKey||e.metaKey):null):canDragTransformSelection&&!multiFrame&&!activeLayer.locked&&activeLayer.visible&&ordinaryTransformFrame?ordinaryTransformHit(ordinaryTransformPoint(e,sampleRect),ordinaryTransformView(sampleRect),e.ctrlKey||e.metaKey):null;
     if (!gesture || e.pointerId !== stageDispatch.pointer) return;
@@ -7717,8 +7756,15 @@
             return;
         }
         if (draft.kind === 'brush' && draft.points.length !== count) brushSampleRevision++;
+        // Preview where the Pencil end will land; samples stay unsnapped.
+        if (draft.kind === 'path') {
+          if (e.shiftKey) snapLines = {};
+          else snapDrawingPosition(p, e.altKey, { objectAxes: false });
+        }
       } else {
-        if (!e.shiftKey) p = snapPosition(p, e.altKey);
+        if (!e.shiftKey)
+          p = draft.kind === 'line' ? snapDrawingPosition(p, e.altKey, { anchor: g.start }) : snapPosition(p, e.altKey);
+        else snapLines = {};
         let dx = p.x - g.start.x,
           dy = p.y - g.start.y;
         if (e.shiftKey && draft.kind === 'line') {
@@ -7951,7 +7997,10 @@
     }
     if (g.kind === 'draw' && draft) {
       if (draft.kind === 'path' || draft.kind === 'brush') {
-        const q = point(e);
+        let q = point(e);
+        // A Pencil end joins existing artwork exactly; Shift keeps its axis lock.
+        if (draft.kind === 'path' && !e.shiftKey) q = snapDrawingPosition(q, e.altKey, { objectAxes: false });
+        if (draft.kind === 'path') snapLines = {};
         if (
           !recordGestureSample(
             draft.points,
@@ -7987,6 +8036,7 @@
         gesture = null;
         stageDispatch.release();
         draft = null;
+        snapLines = {};
         enqueueDrawing({ kind: 'shape', shape: completed, removeCoveredStrokes });
         return;
       }
@@ -15628,14 +15678,24 @@
     ctx.strokeStyle = '#ed428b';
     const geometrySnap = snapLines.geometry;
     const tangentAnchor = geometrySnap?.kind === 'tangent' ? penTangentAnchor(gesture?.kind === 'pen' ? -2 : -1) : undefined;
-    const showGeometrySnap = geometrySnap && tool === 'pen' && snapObjects && !hoverAlt && !penAnchorHover && !(penDraft && hoverShift) &&
-      activeLayer.visible && !activeLayer.locked && geometrySnap.owner === penSnapTargets &&
-      (geometrySnap.kind === 'crossing' || (tangentAnchor && geometrySnap.anchor?.x === tangentAnchor.x &&
-        geometrySnap.anchor.y === tangentAnchor.y));
+    const drawingAnchor = gesture?.kind === 'draw' && draft?.kind === 'line' ? gesture.start : undefined;
+    const showGeometrySnap = geometrySnap && snapObjects && !hoverAlt &&
+      activeLayer.visible && !activeLayer.locked && geometrySnap.owner === drawingSnapTargets && (
+        tool === 'pen'
+          ? !penAnchorHover && !(penDraft && hoverShift) &&
+            (geometrySnap.kind !== 'tangent' || (tangentAnchor && geometrySnap.anchor?.x === tangentAnchor.x &&
+              geometrySnap.anchor.y === tangentAnchor.y))
+          : (tool === 'line' || tool === 'path') && !(gesture && hoverShift) &&
+            (geometrySnap.kind !== 'tangent' || (drawingAnchor && geometrySnap.anchor?.x === drawingAnchor.x &&
+              geometrySnap.anchor.y === drawingAnchor.y)));
     if (showGeometrySnap) {
       const { x, y } = geometrySnap.point, size = 6 / zoom;
       ctx.beginPath();
-      if (geometrySnap.kind === 'tangent' && geometrySnap.anchor) {
+      if (geometrySnap.kind === 'anchor') {
+        ctx.rect(x - size * .75, y - size * .75, size * 1.5, size * 1.5);
+      } else if (geometrySnap.kind === 'path') {
+        ctx.arc(x, y, size * .75, 0, Math.PI * 2);
+      } else if (geometrySnap.kind === 'tangent' && geometrySnap.anchor) {
         const dx = x - geometrySnap.anchor.x, dy = y - geometrySnap.anchor.y;
         const length = Math.hypot(dx, dy), sx = dx * size / length, sy = dy * size / length;
         ctx.moveTo(x - sx, y - sy);
@@ -16508,6 +16568,10 @@
         <label>Snap to guides <input type="checkbox" bind:checked={snapGuides} /></label>
         <label>Snap to objects <input type="checkbox" bind:checked={snapObjects} /></label>
         <label>Snap to grid <input type="checkbox" bind:checked={snapGrid} /></label>
+        <label>Snap distance in screen pixels <input aria-label="Preferred snap distance" type="number" step="1"
+          min={SNAP_DISTANCE_MIN} max={SNAP_DISTANCE_MAX} value={snapDistance}
+          onchange={e => snapDistancePreference(e.currentTarget)} /></label>
+        <p class="hint">Applies to selection, Line, Pencil and Pen snapping. Hold Alt to bypass snapping.</p>
       </div>
     {/snippet}
     {#snippet touch()}
@@ -16777,13 +16841,13 @@
                 >Snap distance (px)<input
                   aria-label="Snap distance"
                   type="number"
-                  min="1"
-                  max="32"
+                  min={SNAP_DISTANCE_MIN}
+                  max={SNAP_DISTANCE_MAX}
                   value={snapDistance}
                   onchange={(e) => {
                     snapDistance = Math.max(
-                      1,
-                      Math.min(32, Math.round(Number(e.currentTarget.value) || 6)),
+                      SNAP_DISTANCE_MIN,
+                      Math.min(SNAP_DISTANCE_MAX, Math.round(Number(e.currentTarget.value) || 6)),
                     );
                     e.currentTarget.value = String(snapDistance);
                   }}
@@ -17180,6 +17244,16 @@
           <label><input aria-label="Pencil simplify amount" title="Simplify the new stroke on release, before merging. Higher values simplify more; earlier artwork keeps its existing shape." type="number" min="0" max="200" step="1" disabled={pencilMode!=='smooth'} bind:value={pencilSmoothing}/> %</label>
           <label title="Reduce unnecessary anchors and fit curves after Simplify. Optimize applies only to the new stroke."><input aria-label="Pencil optimize" type="checkbox" bind:checked={pencilOptimize}/>Optimize</label>
           <label title="Keep each new Pencil stroke as a separate object instead of merging it with earlier artwork."><input aria-label="Separate Pencil objects" type="checkbox" bind:checked={pencilObjects} />Object drawing</label>
+        {/if}
+        {#if tool === 'line' || tool === 'path' || tool === 'pen'}
+          <label title="Snap new points to existing anchors, crossings and lines. This is the same setting as Snap to objects. Hold Alt to bypass."
+            ><input aria-label="Snap drawing to artwork" type="checkbox" bind:checked={snapObjects} />Snap</label>
+          <label title="How close the pointer must be, in screen pixels, before a point snaps. Shared by every snapping tool."
+            >Distance <input aria-label="Drawing snap distance slider" type="range" step="1"
+              min={SNAP_DISTANCE_MIN} max={SNAP_DISTANCE_MAX} bind:value={snapDistance} /></label>
+          <label><input aria-label="Drawing snap distance" title="Snap distance in screen pixels" type="number" step="1"
+            min={SNAP_DISTANCE_MIN} max={SNAP_DISTANCE_MAX} value={snapDistance}
+            onchange={e => snapDistancePreference(e.currentTarget)} /> px</label>
         {/if}
         {#if ['brush', 'pen', 'rectangle', 'rounded', 'ellipse', 'star'].includes(tool)}
           <label title="In Merge Drawing, new solid fills and Normal Brush paint remove the portions of earlier lines they cover.">
