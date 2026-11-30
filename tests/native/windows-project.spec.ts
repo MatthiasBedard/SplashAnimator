@@ -3,7 +3,7 @@ import {audioClippingFixture,reduceDraftClipping} from '../audio-reduce-clipping
 import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
-import { keyframeAudioFixture, placeSoundAtSelectedKeyframe } from '../keyframe-audio';
+import { keyframeAudioFixture, placeSoundAtSelectedKeyframe, removeSoundAtSelectedKeyframe } from '../keyframe-audio';
 import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
 import {repeatWaveformFixture,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
@@ -323,7 +323,7 @@ for (const duplicate of [false, true]) test(`Windows timeline audio ${duplicate 
  }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 });
 
-test('Windows keyframe Library sound placement survives save and reopen with its waveform', async ({ playwright }) => {
+test('Windows keyframe Library sound placement and removal survive save and reopen with the correct waveform', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-keyframe-sound-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -360,6 +360,18 @@ test('Windows keyframe Library sound placement survives save and reopen with its
     await page.getByLabel('Timeline frames', { exact: true }).click({ position: { x: 62, y: 68 } });
     await expect(page.locator('[data-keyframe-properties]').getByRole('button', { name: 'Edit audio clip: Tone', exact: true })).toBeVisible();
     await expect(samples).toHaveAttribute('d', waveform!);
+
+    const removed = await removeSoundAtSelectedKeyframe(page, expected, expected.audioClips![0].id, 'Tone');
+    await expect(samples).toHaveCount(0);
+    await page.keyboard.press('Control+s');
+    await expect.poll(async () => (await loadProject(store)).project).toEqual(removed);
+    await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
+    await openNativeProject(app, folder);
+    await page.getByLabel('Timeline frames', { exact: true }).click({ position: { x: 62, y: 68 } });
+    const panel = page.locator('[data-keyframe-properties]');
+    await expect(panel.getByRole('button', { name: 'Remove audio clip: Tone', exact: true })).toHaveCount(0);
+    await expect(panel.getByRole('combobox', { name: 'Library sound', exact: true }).getByRole('option', { name: 'Tone', exact: true })).toHaveCount(1);
+    await expect(samples).toHaveCount(0);
     expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
   } finally {
     await app?.close();

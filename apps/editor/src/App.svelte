@@ -482,8 +482,8 @@
       error = String(cause);
     }
   }
-  function removeTimelineAudio(id: string, owner: string | undefined) {
-    if (busy || gesture || preview || playing || timelineDrag || modal || scopedSymbol) return;
+  function removeTimelineAudio(id: string, owner: string | undefined, focusTimelineWhenEmpty = true) {
+    if (busy || gesture || preview || playing || timelineDrag || modal || scopedSymbol) return false;
     try {
       const clips = project.audioClips ?? [];
       const clip = clips.find(clip => clip.id === id);
@@ -493,9 +493,11 @@
       const before = clone(project);
       setAudioClips(project, clips.filter(clip => clip.id !== id));
       recordChange(before, 'Remove audio clip');
-      if (!project.audioClips?.length) timelineCanvas?.focus({ preventScroll: true });
+      if (focusTimelineWhenEmpty && !project.audioClips?.length) timelineCanvas?.focus({ preventScroll: true });
+      return true;
     } catch (cause) {
       error = String(cause);
+      return false;
     }
   }
   function timelineAudioSplitActions(owner: string | undefined, at: number): ContextAction[] {
@@ -10750,6 +10752,10 @@
     if (canEditKeyframeSound(at, owner) && (clip === undefined || keyframeSoundClips.some(item => item.id === clip)))
       openAudioClipsAt(at, clip);
   }
+  function removeKeyframeSound(at: number, owner: string, clip: string) {
+    return canEditKeyframeSound(at, owner) && keyframeSoundClips.some(item => item.id === clip) &&
+      removeTimelineAudio(clip, owner, false);
+  }
   const multiLayers = $derived(crossLayerMode?project.layers.filter(l=>l.visible&&!l.locked).map(l=>l.id):selectedBatchLayers.length ? selectedBatchLayers : [layerId]);
   const rangeGhosts = $derived.by(() => {
     if (!multiFrame || crossLayerMode) return [];
@@ -17803,7 +17809,8 @@
               {#key keyframeAnnotationContext}
                 <KeyframeAudio sounds={keyframeSoundAssets} clips={keyframeSoundClips} disabled={keyframeSoundBlocked}
                   addDisabled={(project.audioClips?.length ?? 0) >= 10000}
-                  add={asset => addKeyframeSound(at, owner, asset)} edit={clip => editKeyframeSound(at, owner, clip)} />
+                  add={asset => addKeyframeSound(at, owner, asset)} edit={clip => editKeyframeSound(at, owner, clip)}
+                  remove={clip => removeKeyframeSound(at, owner, clip)} />
               {/key}
             {/if}
           </div>

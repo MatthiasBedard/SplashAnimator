@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { newProject, type Project } from '../../packages/document/src';
-import { keyframeAudioFixture, placeSoundAtSelectedKeyframe } from '../keyframe-audio';
+import { keyframeAudioFixture, placeSoundAtSelectedKeyframe, removeSoundAtSelectedKeyframe } from '../keyframe-audio';
 
 test('Keyframe properties place and edit Library sound on the selected layer and frame', async ({ page }) => {
   const { project } = keyframeAudioFixture();
@@ -14,6 +14,37 @@ test('Keyframe properties place and edit Library sound on the selected layer and
   if (await splash.isVisible()) await splash.click();
   await recover.click();
   await placeSoundAtSelectedKeyframe(page, project);
+});
+
+test('Keyframe properties remove only the chosen instance of an overlapping Library sound', async ({ page }) => {
+  const { project } = keyframeAudioFixture();
+  const cue = { assetId: 'tone', startFrame: 3, offsetSamples: 0, gain: .5 };
+  const owned = { ...cue, layerId: project.layers[0].id };
+  project.audioClips = [
+    { ...owned, id: 'keep' }, { ...owned, id: 'chosen', offsetSamples: 400, endSamples: 2400, repeatCount: 2 },
+    { ...owned, id: 'another-frame', startFrame: 0 }, { ...cue, id: 'locked', layerId: project.layers[1].id, startFrame: 0 },
+    { ...cue, id: 'scene' },
+  ];
+  await page.addInitScript(project => {
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+  }, project);
+  await page.goto('/');
+  const splash = page.getByRole('button', { name: 'Open editor', exact: true });
+  const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+  await expect(splash.or(recover).first()).toBeVisible();
+  if (await splash.isVisible()) await splash.click();
+  await recover.click();
+
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  const panel = page.locator('[data-keyframe-properties]');
+  await timeline.click({ position: { x: 62, y: 68 } });
+  await removeSoundAtSelectedKeyframe(page, project, 'chosen', 'Tone (clip 2)');
+  const remove = panel.getByRole('button', { name: 'Remove audio clip: Tone', exact: true });
+  await expect(remove).toBeEnabled();
+  await expect(panel.getByRole('button', { name: /^Remove audio clip:/ })).toHaveCount(1);
+  await timeline.click({ position: { x: 8, y: 40 } });
+  await expect(panel).toContainText('1 · Locked layer');
+  await expect(remove).toBeDisabled();
 });
 
 test('Keyframe properties target the selected key and reuse frame history and script authoring', async ({ page }) => {

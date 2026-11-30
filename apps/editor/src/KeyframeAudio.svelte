@@ -1,11 +1,14 @@
 <script lang="ts">
-  let { sounds, clips, disabled, addDisabled, add, edit }: {
+  import { tick } from 'svelte';
+
+  let { sounds, clips, disabled, addDisabled, add, edit, remove }: {
     sounds: { id: string; name: string }[];
     clips: { id: string; name: string; number: number }[];
     disabled: boolean;
     addDisabled: boolean;
     add: (id: string) => boolean;
     edit: (id?: string) => void;
+    remove: (id: string) => boolean;
   } = $props();
 
   let chosenSound = $state('');
@@ -17,14 +20,25 @@
     chosenSound = '';
     picker.focus({ preventScroll: true });
   }
+
+  async function removeSound(id: string) {
+    if (disabled || !remove(id)) return;
+    await tick();
+    picker?.focus({ preventScroll: true });
+  }
 </script>
 
 <section aria-label="Keyframe sound">
   <h4>Sound</h4>
   {#each clips.slice(0, 8) as clip (clip.id)}
-    <button type="button" {disabled} onclick={() => edit(clip.id)}>
-      Edit audio clip: {clip.name}{clips.length > 1 ? ` (clip ${clip.number})` : ''}
-    </button>
+    {@const label = clips.length > 1 ? `${clip.name} (clip ${clip.number})` : clip.name}
+    <div class="clip">
+      <span>{label}</span>
+      <div class="actions">
+        <button type="button" aria-label={`Edit audio clip: ${label}`} {disabled} onclick={() => edit(clip.id)}>Edit</button>
+        <button type="button" aria-label={`Remove audio clip: ${label}`} {disabled} onclick={() => removeSound(clip.id)}>Remove</button>
+      </div>
+    </div>
   {/each}
   {#if clips.length > 8}
     <button type="button" {disabled} onclick={() => edit()}>Edit all audio clips…</button>
@@ -43,6 +57,8 @@
 <style>
   section { display: grid; gap: 6px; margin-top: 10px; }
   h4 { margin: 0; }
+  .clip, .actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .clip { justify-content: space-between; overflow-wrap: anywhere; }
   form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
   select { min-width: 0; }
   button { overflow-wrap: anywhere; }

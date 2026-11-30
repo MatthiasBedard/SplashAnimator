@@ -57,3 +57,30 @@ export async function placeSoundAtSelectedKeyframe(page: Page, source: Project) 
   expect(await read()).toEqual(expected);
   return expected;
 }
+
+export async function removeSoundAtSelectedKeyframe(page: Page, source: Project, clipId: string, name: string) {
+  const panel = page.locator('[data-keyframe-properties]');
+  const sound = panel.getByLabel('Library sound', { exact: true });
+  const remove = panel.getByRole('button', { name: `Remove audio clip: ${name}`, exact: true });
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+  const expected = { ...source };
+  const retained = source.audioClips!.filter(clip => clip.id !== clipId);
+  if (retained.length) expected.audioClips = retained;
+  else delete expected.audioClips;
+
+  await expect(remove).toBeVisible();
+  await sound.selectOption('tone');
+  await remove.press('Enter');
+  await expect(sound).toBeFocused();
+  await expect(sound).toHaveValue('tone');
+  expect(await read()).toEqual(expected);
+  await expect(remove).toHaveCount(0);
+  await timeline.press('Control+z');
+  expect(await read()).toEqual(source);
+  await expect(remove).toBeVisible();
+  await timeline.press('Control+Shift+z');
+  expect(await read()).toEqual(expected);
+  await expect(remove).toHaveCount(0);
+  return expected;
+}
