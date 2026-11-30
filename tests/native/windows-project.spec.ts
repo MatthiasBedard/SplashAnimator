@@ -3,6 +3,7 @@ import {audioClippingFixture,reduceDraftClipping} from '../audio-reduce-clipping
 import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
+import { keyframeAudioFixture, placeSoundAtSelectedKeyframe } from '../keyframe-audio';
 import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
 import {repeatWaveformFixture,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
@@ -320,6 +321,50 @@ for (const duplicate of [false, true]) test(`Windows timeline audio ${duplicate 
   if (duplicate) await expect(page.getByLabel('Clip 1 start frame',{exact:true})).toHaveValue('4');
   expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
  }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
+});
+
+test('Windows keyframe Library sound placement survives save and reopen with its waveform', async ({ playwright }) => {
+  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged editor and fixture license.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-keyframe-sound-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const { project, bytes } = keyframeAudioFixture();
+    project.name = fixtureName;
+    const folder = path.join(root, project.name + '.spl');
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    await store.writeNewAudio(project.assets[0].path, bytes);
+    await saveProject(store, project, null);
+
+    app = await launchNative(playwright.chromium, root, 'keyframe-sound');
+    const { page } = app;
+    await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('button', { name: 'Register…', exact: true }).click();
+    const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+    await registration.getByLabel('Signed license code').fill(await readFile(license!, 'utf8'));
+    await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+    await expect(registration.getByRole('status')).toContainText('License registered.');
+    await page.keyboard.press('Escape');
+    await openNativeProject(app, folder);
+    const expected = await placeSoundAtSelectedKeyframe(page, project);
+    const waves = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+    const samples = waves.locator(`[data-layer-audio="${project.layers[0].id}"] [data-layer-audio-samples]`);
+    await expect(waves).toHaveAttribute('data-layer-audio-state', 'ready');
+    await expect(samples).toHaveAttribute('d', /^M54\.5,/);
+    const waveform = await samples.getAttribute('d');
+    await page.keyboard.press('Control+s');
+    await expect.poll(async () => (await loadProject(store)).project).toEqual(expected);
+    await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
+    await openNativeProject(app, folder);
+    await page.getByLabel('Timeline frames', { exact: true }).click({ position: { x: 62, y: 68 } });
+    await expect(page.locator('[data-keyframe-properties]').getByRole('button', { name: 'Edit audio clip: Tone', exact: true })).toBeVisible();
+    await expect(samples).toHaveAttribute('d', waveform!);
+    expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
 });
 
 test('Windows clipping reduction survives project save and reopen',async({playwright})=>{

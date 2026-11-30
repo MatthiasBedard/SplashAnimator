@@ -1,5 +1,20 @@
 import { expect, test } from '@playwright/test';
 import { newProject, type Project } from '../../packages/document/src';
+import { keyframeAudioFixture, placeSoundAtSelectedKeyframe } from '../keyframe-audio';
+
+test('Keyframe properties place and edit Library sound on the selected layer and frame', async ({ page }) => {
+  const { project } = keyframeAudioFixture();
+  await page.addInitScript(project => {
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+  }, project);
+  await page.goto('/');
+  const splash = page.getByRole('button', { name: 'Open editor', exact: true });
+  const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+  await expect(splash.or(recover).first()).toBeVisible();
+  if (await splash.isVisible()) await splash.click();
+  await recover.click();
+  await placeSoundAtSelectedKeyframe(page, project);
+});
 
 test('Keyframe properties target the selected key and reuse frame history and script authoring', async ({ page }) => {
   const project = newProject();

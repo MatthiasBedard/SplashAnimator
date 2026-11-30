@@ -169,6 +169,7 @@
   import AudioPreview from './AudioPreview.svelte';
   import VideoAudioExport from './VideoAudioExport.svelte';
   import AudioClips from './AudioClips.svelte';
+  import KeyframeAudio from './KeyframeAudio.svelte';
   import AudioImport from './AudioImport.svelte';
   import TimelineAudioWaveform from './TimelineAudioWaveform.svelte';
   import TimelineLayerAudio from './TimelineLayerAudio.svelte';
@@ -9268,7 +9269,7 @@
     return row&&!('folderRowId' in row&&row.folderRowId)&&!row.locked?row.id:undefined;
   }
   function placeLibraryAudio(assetIds:string[],at=frame,owner=layerId){
-    edit('Place library audio on timeline',()=>{
+    return !!edit('Place library audio on timeline',()=>{
       if(scopedSymbol)throw Error('Return to the scene timeline before placing audio.');
       const layer=project.layers.find(layer=>layer.id===owner);
       if(!layer||layer.locked)throw Error('Choose an unlocked timeline layer for the audio.');
@@ -10722,6 +10723,33 @@
       comment: project.frameComments?.find(comment => comment.frame === frame && comment.layerId === layerId)?.text,
       scripted: project.frameScripts?.some(script => script.frame === frame) ?? false };
   });
+  const keyframeSoundAssets = $derived.by(() => project.assets.flatMap(asset => {
+    if (!asset.audio) return [];
+    const folderId = libraryItemFolder(project, 'audio', asset.id);
+    const folder = libraryFolders.find(entry => entry.id === folderId);
+    return [{ id: asset.id, name: folder ? `${folder.path} / ${asset.audio.name}` : asset.audio.name }];
+  }).sort((a, b) => a.name.localeCompare(b.name)));
+  const keyframeSoundClips = $derived.by(() => {
+    if (!selectedKeyframe || scopedSymbol) return [];
+    const assets = new Map(keyframeSoundAssets.map(asset => [asset.id, asset.name]));
+    return (project.audioClips ?? []).flatMap((clip, index) =>
+      clip.layerId === layerId && clip.startFrame === frame && assets.has(clip.assetId)
+        ? [{ id: clip.id, number: index + 1, name: assets.get(clip.assetId)! }] : []);
+  });
+  const keyframeSoundBlocked = $derived(libraryActionBlocked() || !!modal || !!preview || !!stageText ||
+    playing || !!timelineAudio || !!timelineDrag || timelineScrub.active || activeLayer.locked);
+  function canEditKeyframeSound(at: number, owner: string) {
+    const key = selectedKeyframe?.key;
+    return !keyframeSoundBlocked && !scopedSymbol && layerId === owner && key?.frame === at && !key.endOfLayer;
+  }
+  function addKeyframeSound(at: number, owner: string, asset: string) {
+    return canEditKeyframeSound(at, owner) && (project.audioClips?.length ?? 0) < 10000 &&
+      keyframeSoundAssets.some(item => item.id === asset) && placeLibraryAudio([asset], at, owner);
+  }
+  function editKeyframeSound(at: number, owner: string, clip?: string) {
+    if (canEditKeyframeSound(at, owner) && (clip === undefined || keyframeSoundClips.some(item => item.id === clip)))
+      openAudioClipsAt(at, clip);
+  }
   const multiLayers = $derived(crossLayerMode?project.layers.filter(l=>l.visible&&!l.locked).map(l=>l.id):selectedBatchLayers.length ? selectedBatchLayers : [layerId]);
   const rangeGhosts = $derived.by(() => {
     if (!multiFrame || crossLayerMode) return [];
@@ -17728,6 +17756,7 @@
       {#if selectedKeyframe && !playing && !timelineDrag}
         {@const settings = selectedKeyframe}
         {@const at = settings.key.frame}
+        {@const owner = activeLayer.id}
         {@const commandsBlocked = busy || !!modal || !!penDraft || !!preview || !!stageText}
         {@const tweenBlocked = commandsBlocked || activeLayer.locked || sampledStageMode || !!liveCurveConfig || multiFrame}
         <DockPanel id="keyframe" heading="Keyframe">
@@ -17770,6 +17799,13 @@
                 <button type="button" disabled={tweenBlocked} onclick={() => insertTimelineCell(kind === 'motion' ? 'remove-motion' : 'remove-shape', at, true)}>Remove {kind} tween</button>
               {/if}
             </div>
+            {#if !scopedSymbol && !settings.key.endOfLayer && keyframeSoundAssets.length}
+              {#key keyframeAnnotationContext}
+                <KeyframeAudio sounds={keyframeSoundAssets} clips={keyframeSoundClips} disabled={keyframeSoundBlocked}
+                  addDisabled={(project.audioClips?.length ?? 0) >= 10000}
+                  add={asset => addKeyframeSound(at, owner, asset)} edit={clip => editKeyframeSound(at, owner, clip)} />
+              {/key}
+            {/if}
           </div>
         </DockPanel>
       {/if}
