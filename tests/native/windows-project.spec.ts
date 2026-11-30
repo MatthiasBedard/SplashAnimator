@@ -1157,8 +1157,16 @@ test('Windows Web folder export restores keyboard focus and retries through the 
       rotation: 0, points: [], fill: '#ff0000', stroke: '#000000', strokeWidth: 0,
     }];
     project.frameScripts = [{ frame: 0, source: 'globalThis.unexpectedNativeExportScript = true;' }];
+    project.schemaVersion = 71;
+    const audioPath = 'assets/audio/pan.wav';
+    const sourceAudio = pcm16WavFixture([Array(4800).fill(16384)], 48000);
+    project.assets = [{ id: 'pan', path: audioPath,
+      audio: { name: 'Pan', format: 'pcm16-wav', sampleRate: 48000, channels: 1, frames: 4800 } }];
+    project.audioClips = [{ id: 'pan-clip', assetId: 'pan', startFrame: 1, offsetSamples: 0, gain: .5,
+      balanceEnvelope: [{ sample: 0, balance: -1 }, { sample: 4000, balance: 1 }] }];
     await mkdir(folder);
     const store = new NodeDirectoryStore(folder);
+    await store.writeNewAudio(audioPath, sourceAudio);
     await saveProject(store, project, null);
     const before = await loadProject(store);
 
@@ -1216,6 +1224,8 @@ test('Windows Web folder export restores keyboard focus and retries through the 
     expect(JSON.parse(quick.trim().slice('globalThis.animation = '.length, -1)).layers[0].keys[0].shapes[0])
       .toMatchObject({ x: 151, fill: '#ff0000' });
     expect(quick).not.toContain('unexpectedNativeExportScript');
+    // The fixture confirms the picker's initial folder. Keep the first export and free its name for the WAV export.
+    await rename(output, path.join(secondParent, exportName));
 
     await page.keyboard.press('ArrowDown');
     for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
@@ -1226,15 +1236,25 @@ test('Windows Web folder export restores keyboard focus and retries through the 
     const action = exporter.getByRole('button', { name: 'Export HTML animation…', exact: true });
     await expect(format).toBeFocused();
     await format.selectOption('html');
+    await exporter.getByLabel('HTML audio format', { exact: true }).selectOption('wav');
     await action.focus();
     await chooseDestination();
     await expect(action).toBeFocused();
     await expect(format).toHaveValue('html');
-    expect(await readdir(secondParent)).not.toContain(exportName);
-    await chooseDestination(secondParent);
+    expect(await readdir(root)).not.toContain(exportName);
+    await chooseDestination(root);
     await expect(exporter).toHaveCount(0);
     await expect(file).toBeFocused();
-    expect(await readFile(path.join(secondParent, exportName, 'data', 'animation.js'), 'utf8')).toBe(quick);
+    expect(await readFile(path.join(output, 'data', 'animation.js'), 'utf8')).toBe(quick);
+    expect(await readFile(path.join(output, 'index.html'), 'utf8')).toContain('assets/audio/soundtrack.wav');
+    const soundtrack = await readFile(path.join(output, 'assets', 'audio', 'soundtrack.wav'));
+    expect(soundtrack.readUInt16LE(22)).toBe(2);
+    expect(soundtrack.readUInt32LE(24)).toBe(48000);
+    const at = Math.round(48000 / project.fps);
+    const samples = [at - 1, at, at + 2000, at + 4000, at + 4800].map(index =>
+      [soundtrack.readInt16LE(44 + index * 4), soundtrack.readInt16LE(46 + index * 4)]);
+    expect(samples).toEqual([[0, 0], [8192, 0], [8192, 8192], [0, 8192], [0, 0]]);
+    expect(await store.readAudio(audioPath)).toEqual(sourceAudio);
     expect(await projectSnapshot(page)).toEqual(draft);
     expect(await loadProject(store)).toEqual(before);
   } finally {

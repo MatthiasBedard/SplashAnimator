@@ -316,12 +316,14 @@ test('standalone tween moves shared movie artwork while its local clock keeps ru
   }
 });
 
-for (const channels of [1, 2] as const)
-test(`HTML export embeds the selected ${channels === 1 ? 'mono' : 'stereo'} soundtrack format and follows the audio clock`, async ({ page }) => {
+for (const mix of ['mono', 'stereo', 'panned mono'] as const)
+test(`HTML export embeds the selected ${mix} soundtrack format and follows the audio clock`, async ({ page }) => {
   const token = process.env.SPLASH_TEST_LICENSE;
   test.skip(!token, 'Run with the isolated licensing test fixture.');
   const project = newProject();
-  project.schemaVersion = channels === 2 ? 67 : 62;
+  const inputChannels = mix === 'stereo' ? 2 : 1;
+  const channels = mix === 'mono' ? 1 : 2;
+  project.schemaVersion = mix === 'panned mono' ? 71 : mix === 'stereo' ? 67 : 62;
   project.width = 64;
   project.height = 48;
   project.duration = 12;
@@ -331,7 +333,7 @@ test(`HTML export embeds the selected ${channels === 1 ? 'mono' : 'stereo'} soun
   project.layers[0].keys = [{ frame: 0, shapes: [red] }, { frame: 3, shapes: [{ ...red, fill: '#00ff00' }] }];
   project.frameScripts = [{ frame: 3, source: 'globalThis.unexpectedFrameScript = true' }];
   const rate = 48000, frames = rate / 2, path = 'assets/audio/voice.wav';
-  project.assets = [{ id: 'voice', path, audio: { name: 'voice.wav', format: 'pcm16-wav', sampleRate: rate, frames, channels } }];
+  project.assets = [{ id: 'voice', path, audio: { name: 'voice.wav', format: 'pcm16-wav', sampleRate: rate, frames, channels: inputChannels } }];
   project.audioClips = [
     { id: 'cue', assetId: 'voice', startFrame: 2, offsetSamples: 4800, endSamples: 19200, gain: .5, fadeInSamples: 2400, fadeOutSamples: 4800 },
     { id: 'overlap', assetId: 'voice', startFrame: 4, offsetSamples: 9600, endSamples: 14400, gain: .25, fadeInSamples: 1200, fadeOutSamples: 1200 },
@@ -339,8 +341,10 @@ test(`HTML export embeds the selected ${channels === 1 ? 'mono' : 'stereo'} soun
   if (channels === 2) for (const clip of project.audioClips) clip.layerId = project.layers[0].id;
   if (channels === 2) project.audioClips.push({...project.audioClips[0],id:'muted',gain:16,muted:true});
   if (channels === 2) project.audioClips[0].repeatCount=2;
-  if (channels === 2) {project.audioClips[0].volumeEnvelope=[{sample:0,gain:.25},{sample:7200,gain:1}];project.audioClips[0].balance=-.5;project.audioClips[1].balance=.5;}
-  const wav = Buffer.from(encodePcm16Wav(Array.from({ length: channels }, (_, channel) =>
+  if (channels === 2) project.audioClips[0].volumeEnvelope=[{sample:0,gain:.25},{sample:7200,gain:1}];
+  if (mix === 'stereo') {project.audioClips[0].balance=-.5;project.audioClips[1].balance=.5;}
+  if (mix === 'panned mono') project.audioClips[0].balanceEnvelope = [{ sample: 0, balance: -1 }, { sample: 7200, balance: 1 }];
+  const wav = Buffer.from(encodePcm16Wav(Array.from({ length: inputChannels }, (_, channel) =>
     Float32Array.from({ length: frames }, (_, i) =>
       (channel ? 0.35 : 0.45) * Math.sin(2 * Math.PI * (channel ? 733 : 440) * i / rate))), rate));
   await page.addInitScript(({ project, token }) => {
@@ -414,7 +418,7 @@ test(`HTML export embeds the selected ${channels === 1 ? 'mono' : 'stereo'} soun
       const sourceBuffer = await audio.decodeAudioData(new Uint8Array(sourceBytes).buffer);
       const metrics = Array.from({ length: buffer.numberOfChannels }, (_, channel) => {
       const samples = buffer.getChannelData(channel);
-      const source = sourceBuffer.getChannelData(channel);
+      const source = sourceBuffer.getChannelData(sourceBuffer.numberOfChannels === 1 ? 0 : channel);
       let maxError=0,squaredError=0,energy=0;
       for(let i=0;i<samples.length;i++){
         let expected=0;
@@ -423,7 +427,8 @@ test(`HTML export embeds the selected ${channels === 1 ? 'mono' : 'stereo'} soun
           const elapsed=i-clip.startFrame*4800,end=clip.endSamples!,span=end-clip.offsetSamples;
           if(elapsed<0||elapsed>=span*(clip.repeatCount??1))continue;
           const age=elapsed%span,index=age+clip.offsetSamples;
-          const balance=clip.balance??0,level=channel===0?(balance>0?1-balance:1):(balance<0?1+balance:1);
+          const balance=clip.balanceEnvelope?Math.min(1,-1+2*age/7200):clip.balance??0;
+          const level=channel===0?(balance>0?1-balance:1):(balance<0?1+balance:1);
           expected+=source[index]*(clip.volumeEnvelope?Math.min(1,.25+.75*age/7200):1)*clip.gain*level*Math.min(1,age/(clip.fadeInSamples!-1))*Math.min(1,(end-index-1)/(clip.fadeOutSamples!-1));
         }
         maxError=Math.max(maxError,Math.abs(samples[i]-expected));

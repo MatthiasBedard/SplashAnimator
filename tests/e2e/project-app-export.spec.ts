@@ -312,11 +312,16 @@ test('exports an iPhone and iPad Xcode kit with local touch playback', async ({ 
 
 for(const target of ['windows','android','ios'] as const)test(`${target} app kit includes decoded authored audio and user-gesture playback under its CSP`,async({page,browser})=>{
   const license=process.env.SPLASH_TEST_LICENSE;test.skip(!license,'Requires the isolated licensing fixture.');
-  const project=livePresentationFixture('button');Object.assign(project,{schemaVersion:67,fps:10,duration:12});
-  const source=[443,733].map(hz=>Array.from({length:12000},(_,i)=>Math.round(12000*Math.sin(i*2*Math.PI*hz/48000))));
+  const animatedPan=target==='ios', inputChannels=animatedPan?1:2;
+  const project=livePresentationFixture('button');Object.assign(project,{schemaVersion:animatedPan?71:67,fps:10,duration:12});
+  const source=(animatedPan?[443]:[443,733]).map(hz=>Array.from({length:12000},(_,i)=>Math.round(12000*Math.sin(i*2*Math.PI*hz/48000))));
   const wav=pcm16WavFixture(source,48000),path='assets/audio/tone.wav';
-  project.assets=[{id:'tone',path,audio:{name:'Tone',format:'pcm16-wav',sampleRate:48000,channels:2,frames:12000}}];
+  project.assets=[{id:'tone',path,audio:{name:'Tone',format:'pcm16-wav',sampleRate:48000,channels:inputChannels,frames:12000}}];
   project.audioClips=[{id:'cue',assetId:'tone',layerId:project.layers[0].id,startFrame:2,offsetSamples:4800,endSamples:9600,gain:.5,repeatCount:3,balance:-.5,fadeInSamples:100,volumeEnvelope:[{sample:0,gain:.25},{sample:2400,gain:1}]},{id:'overlap',assetId:'tone',startFrame:4,offsetSamples:0,endSamples:2400,gain:.25,repeatCount:2,balance:.5},{id:'mute',assetId:'tone',startFrame:0,offsetSamples:0,gain:16,muted:true}];
+  if (animatedPan) {
+    project.audioClips.forEach(clip => delete clip.balance);
+    project.audioClips[0].balanceEnvelope = [{ sample: 0, balance: -1 }, { sample: 2400, balance: 1 }];
+  }
   project.frameScripts=[{frame:0,source:'globalThis.forbiddenAppAudioScript=true;'}];
   await page.addInitScript(({project,license})=>{if(location.pathname!=='/')return;localStorage.setItem('splash-license-v1',license!);localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null}));
     const post=Worker.prototype.postMessage;Reflect.set(window,'holdAppAudioWorker',true);
@@ -345,7 +350,7 @@ for(const target of ['windows','android','ios'] as const)test(`${target} app kit
     const result=await player.locator('audio').evaluate(async(media:HTMLAudioElement,{source,clips})=>{
       const bytes=Uint8Array.from(atob(media.src.split(',')[1]),c=>c.charCodeAt(0));const context=new OfflineAudioContext(2,1,48000),buffer=await context.decodeAudioData(bytes.buffer);let error=0,peak=0;
       for(let c=0;c<2;c++)for(let i=0;i<buffer.length;i++){
-        let expected=0;for(const clip of clips){if(clip.muted)continue;const elapsed=i-clip.startFrame*4800,span=clip.endSamples!-clip.offsetSamples;if(elapsed<0||elapsed>=span*(clip.repeatCount??1))continue;const age=elapsed%span,level=c===0?1-Math.max(0,clip.balance??0):1+Math.min(0,clip.balance??0);expected+=source[c][clip.offsetSamples+age]/32768*clip.gain*level*(clip.fadeInSamples?Math.min(1,age/99):1)*(clip.volumeEnvelope?Math.min(1,.25+.75*age/2400):1);}
+        let expected=0;for(const clip of clips){if(clip.muted)continue;const elapsed=i-clip.startFrame*4800,span=clip.endSamples!-clip.offsetSamples;if(elapsed<0||elapsed>=span*(clip.repeatCount??1))continue;const age=elapsed%span,balance=clip.balanceEnvelope?Math.min(1,-1+2*age/2400):clip.balance??0,level=c===0?1-Math.max(0,balance):1+Math.min(0,balance);expected+=source[source.length===1?0:c][clip.offsetSamples+age]/32768*clip.gain*level*(clip.fadeInSamples?Math.min(1,age/99):1)*(clip.volumeEnvelope?Math.min(1,.25+.75*age/2400):1);}
         error=Math.max(error,Math.abs(buffer.getChannelData(c)[i]-expected));peak=Math.max(peak,Math.abs(expected));
       }return {frames:buffer.length,channels:buffer.numberOfChannels,error,peak,paused:media.paused};
     },{source,clips:project.audioClips});

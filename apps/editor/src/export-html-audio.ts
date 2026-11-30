@@ -14,9 +14,10 @@ export async function prepareHTMLSoundtrack(
   if (format !== 'wav' && format !== 'opus') throw Error('Invalid HTML audio format.');
   const deadline = Date.now() + 60_000;
   const referenced = new Set(project.audioClips?.map(clip => clip.assetId));
-  const channelCount = project.audioClips?.some(clip => (clip.balance??0)!==0) || project.assets.some(asset => referenced.has(asset.id) && asset.audio?.channels === 2) ? 2 : 1;
+  const usesStereo = project.audioClips?.some(clip => (clip.balance ?? 0) !== 0 || clip.balanceEnvelope !== undefined) ||
+    project.assets.some(asset => referenced.has(asset.id) && asset.audio?.channels === 2);
   const mixed = await prepareProjectAudio(project, load, {
-    signal, timeoutMs: 60_000, sampleRate: 48_000, channelCount,
+    signal, timeoutMs: 60_000, sampleRate: 48_000, channelCount: usesStereo ? 2 : 1,
   });
   signal.throwIfAborted();
   const timeoutMs = deadline - Date.now();
