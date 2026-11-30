@@ -1,3 +1,4 @@
+import {audioFadeFixture,applyAudioFadePreset} from '../audio-fade-preset';
 import {timelineAudioStateFixture,verifyTimelineAudioState} from '../timeline-audio-state';
 import {prepareHalfRateAudio} from '../audio-preview-rate';
 import {test,expect,type Page} from '@playwright/test';
@@ -7,6 +8,26 @@ import {decodePcm16Wav} from '../../packages/audio/src/wav';
 import {pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture} from '../wav-fixture';
 import {pcm16AiffFixture,pcm24AiffFixture} from '../aiff-fixture';
 import {timelinePanFixture,verifyTimelinePanPlayback} from '../timeline-pan-playback';
+test('full-clip fade presets preserve trims repeats and decoded export levels',async({page})=>{
+ const {project,bytes}=audioFadeFixture(),folder='C:/SplashTests/FadePreset.spl',license=process.env.SPLASH_TEST_LICENSE;
+ await page.addInitScript(({project,bytes,folder,license})=>{
+  if(window!==window.top)return;localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder,manifest:null}));
+  Reflect.set(window,'__TAURI_INTERNALS__',{metadata:{currentWindow:{label:'main'}},invoke:async(command:string,args?:unknown)=>command==='project_operation'?((args as {request:{op:string}}).request.op==='select'?folder:false):command==='read_license'?license:command==='project_audio_read'?Uint8Array.from(bytes).buffer:null});
+ },{project,bytes:[...bytes],folder,license});
+ await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();const expected=await applyAudioFadePreset(page);
+ await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved audio...',exact:true}).click();
+ await page.getByLabel('Use project folder WAV files').check();await page.getByRole('button',{name:'Prepare audio',exact:true}).click();await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+ const pending=page.waitForEvent('download');await page.getByRole('button',{name:'Download prepared WAV',exact:true}).click();const exported=await readFile((await (await pending).path())!),output=decodePcm16Wav(exported);
+ expect(output.frames).toBe(8000);expect(output.channels).toHaveLength(1);
+ for(let i=0;i<8000;i++){const phase=(i-1000)%2000,value=i<1000||i>=5000?0:.125*phase/1999*(phase<1900?1:(1999-phase)/99);expect(Math.abs(output.channels[0][i]-value)).toBeLessThanOrEqual(1/32768);}
+ const decoded=await page.evaluate(async bytes=>{
+  const context=new OfflineAudioContext(1,1,8000),buffer=await context.decodeAudioData(Uint8Array.from(bytes).buffer),samples=buffer.getChannelData(0);let error=0;
+  for(let i=0;i<samples.length;i++){const phase=(i-1000)%2000,value=i<1000||i>=5000?0:.125*phase/1999*(phase<1900?1:(1999-phase)/99);error=Math.max(error,Math.abs(samples[i]-value));}
+  return {frames:buffer.length,channels:buffer.numberOfChannels,rate:buffer.sampleRate,error};
+ },[...exported]);expect(decoded).toMatchObject({frames:8000,channels:1,rate:8000});expect(decoded.error).toBeLessThan(1/32768);
+ expect(await recovery(page)).toEqual(expected);
+});
+
 test('timeline waveform distinguishes muted zero-volume and Solo-excluded clips',async({page})=>{
  const {project,bytes}=timelineAudioStateFixture(),folder='C:/SplashTests/AudioState.spl',license=process.env.SPLASH_TEST_LICENSE;
  await page.addInitScript(({project,bytes,folder,license})=>{
@@ -160,6 +181,8 @@ test('clears one clip effects with draft discard undo and unchanged timing in ex
  const open=async()=>{await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();};
  await open();const dialog=page.getByRole('dialog',{name:'Edit audio clips',exact:true}),clear=dialog.getByRole('button',{name:'Clear clip 1 effects',exact:true});
  await expect(dialog.getByRole('button',{name:'Clear clip 3 effects',exact:true})).toBeDisabled();
+ await expect(dialog.getByRole('button',{name:'Fade in across clip 3',exact:true})).toBeDisabled();
+ await expect(dialog.getByRole('button',{name:'Fade out across clip 3',exact:true})).toBeDisabled();
  await clear.press('Enter');await expect(clear).toBeFocused();await expect(dialog.getByLabel('Clip 1 fade in samples',{exact:true})).toHaveValue('0');await expect(dialog.getByLabel('Clip 1 fade out samples',{exact:true})).toHaveValue('0');
  await expect(dialog.getByLabel('Clip 1 stereo balance',{exact:true})).toHaveValue('0');await expect(dialog.getByLabel('Clip 1 stereo balance',{exact:true})).toBeEnabled();
  await expect(dialog.getByLabel('Clip 1 envelope point 1 sample',{exact:true})).toHaveCount(0);await expect(dialog.getByLabel('Clip 1 balance point 1 sample',{exact:true})).toHaveCount(0);

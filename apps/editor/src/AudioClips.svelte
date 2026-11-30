@@ -135,6 +135,12 @@
    clip[key]=Number.isFinite(seconds)&&seconds>=0&&seconds<=remaining?Math.round(seconds*audio.sampleRate):NaN;
    status='Unapplied changes.';
  }
+ function fadeAcross(clip:AudioClip,key:'fadeInSamples'|'fadeOutSamples'){
+   const audio=assets.find(asset=>asset.id===clip.assetId)?.audio;
+   const end=clip.endSamples??audio?.frames,span=(end??0)-clip.offsetSamples;
+   if(!audio||!Number.isSafeInteger(clip.offsetSamples)||clip.offsetSamples<0||typeof end!=='number'||!Number.isSafeInteger(end)||end>audio.frames||!Number.isSafeInteger(span)||span<2){error='Choose a valid source trim with at least two samples before applying a full-clip fade.';return;}
+   clip[key]=span;error='';status='Full-clip fade set in this draft. Other effects are retained.';
+ }
  function sourceOutPoint(clip:AudioClip,seconds:number){
    const audio=assets.find(asset=>asset.id===clip.assetId)?.audio;
    if(!audio)return;
@@ -222,6 +228,9 @@
  {/each}
  <label>Clip {i+1} fade in samples <input type="number" min="0" step="1" value={clip.fadeInSamples??0} oninput={e=>clip.fadeInSamples=e.currentTarget.valueAsNumber}/></label>
  <label>Clip {i+1} fade out samples <input type="number" min="0" step="1" value={clip.fadeOutSamples??0} oninput={e=>clip.fadeOutSamples=e.currentTarget.valueAsNumber}/></label>
+ <button onclick={()=>fadeAcross(clip,'fadeInSamples')}>Fade in across clip {i+1}</button>
+ <button onclick={()=>fadeAcross(clip,'fadeOutSamples')}>Fade out across clip {i+1}</button>
+ <p>Full-clip fades span the current source in/out points and restart each repeat. They set only the chosen fade; the opposite fade, envelopes and other effects remain and multiply together. Fade lengths remain editable and do not automatically follow later trim changes.</p>
  {#if audio}
  <label>Clip {i+1} fade in (seconds) <input type="number" min="0" max={Math.max(0,(clip.endSamples??audio.frames)-clip.offsetSamples)/audio.sampleRate} step="any" value={(clip.fadeInSamples??0)/audio.sampleRate} oninput={e=>fadeSeconds(clip,'fadeInSamples',e.currentTarget.valueAsNumber)}/></label>
  <label>Clip {i+1} fade out (seconds) <input type="number" min="0" max={Math.max(0,(clip.endSamples??audio.frames)-clip.offsetSamples)/audio.sampleRate} step="any" value={(clip.fadeOutSamples??0)/audio.sampleRate} oninput={e=>fadeSeconds(clip,'fadeOutSamples',e.currentTarget.valueAsNumber)}/></label>
