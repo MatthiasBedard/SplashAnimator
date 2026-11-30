@@ -97,7 +97,7 @@ export function prepareAnimatedFramePaste(source: Project, at: number, targets: 
       if (next.duration > source.duration || extendedTracks.has(layer.id))
         setLayerFrameCount(layer, lengths.get(layer.id)!, next.duration);
     }
-    if (next.layers.some(layer => layer.keys.at(-1)?.endOfLayer)) next.schemaVersion = 72;
+    if (next.schemaVersion < 72 && next.layers.some(layer => layer.keys.at(-1)?.endOfLayer)) next.schemaVersion = 72;
   }
   const activeTargets = new Set(targets.filter((_, index) => originals.layers[index].keys.length ||
     originals.audioClips.some(clip => clip.layerId === originals.layers[index].id)));

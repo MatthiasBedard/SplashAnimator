@@ -214,6 +214,10 @@
  <label>Clip {i+1} asset <select bind:value={clip.assetId}>{#each assets as asset}<option value={asset.id}>{asset.audio!.name} — {asset.path}</option>{/each}</select></label>
  <label>Clip {i+1} timeline layer <select value={clip.layerId??''} onchange={event=>owner(clip,event.currentTarget.value)}><option value="">Scene audio (fixed frame)</option>{#each snapshot.layers as layer}<option value={layer.id} disabled={layer.locked}>{layer.name}{layer.locked?' (locked)':''}</option>{/each}</select></label>
  <label>Clip {i+1} start frame <input type="number" min="1" max={snapshot.duration} value={clip.startFrame+1} oninput={e=>clip.startFrame=e.currentTarget.valueAsNumber-1}/></label>
+ {#if clip.playbackFrames !== undefined}
+   <p>Playback stops before frame {clip.startFrame + clip.playbackFrames + 1}.</p>
+   <button onclick={()=>{delete clip.playbackFrames;status='Playback limit cleared in this draft.';}}>Clear clip {i+1} playback limit</button>
+ {/if}
  {#if placementFrame!==undefined}<button onclick={()=>{clip.startFrame=placementFrame!;status='Clip moved to the captured playhead frame in this draft.';}}>Move clip {i+1} to frame {placementFrame+1}</button>{/if}
  {#if placementFrame!==undefined && placementFrame>clip.startFrame}
    <button title="Start at the playhead and keep the remaining sound in place" onclick={()=>editAtPlayhead(clip,'start')}>Trim start of clip {i+1} to frame {placementFrame+1}</button>

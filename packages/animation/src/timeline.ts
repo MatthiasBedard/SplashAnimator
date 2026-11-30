@@ -245,8 +245,9 @@ function durationAfterFrameRemoval(
       const span=(clip.endSamples??asset.frames)-clip.offsetSamples;
       // Surviving audio keeps its entire authored playback, including repeats.
       // A scene-end loop occupies the existing tail rather than only one source play.
-      if(clip.loopToEnd&&span>0)return project.duration;
-      const length = Math.ceil(span * (clip.repeatCount??1) * project.fps / asset.sampleRate);
+      if(clip.loopToEnd&&span>0&&clip.playbackFrames===undefined)return project.duration;
+      const sourceLength = Math.ceil(span * (clip.repeatCount??1) * project.fps / asset.sampleRate);
+      const length = clip.loopToEnd ? (clip.playbackFrames ?? sourceLength) : Math.min(sourceLength, clip.playbackFrames ?? sourceLength);
       duration = Math.max(duration, clip.startFrame + Math.max(1, length));
     }
   }
@@ -379,7 +380,7 @@ function removeLayerFrameRanges(
     if (count > MAX_SYMBOL_ARTWORK) throw Error('Motion would exceed the existing project symbol artwork budget.');
   }
   const candidate = { ...project, layers, duration };
-  if (layers.some(layer => layer.keys.some(key => key.endOfLayer))) candidate.schemaVersion = 72;
+  if (candidate.schemaVersion < 72 && layers.some(layer => layer.keys.some(key => key.endOfLayer))) candidate.schemaVersion = 72;
   mapFrameAnnotations(project, candidate, entry => {
     if (!entry.layerId || !selected.has(entry.layerId) || entry.frame < start) return entry;
     if (entry.frame <= end) return null;
@@ -1234,7 +1235,7 @@ export function pasteLayerFrames(project: Project, at: number, clipboard: LayerF
     layers,
     duration,
   };
-  if (placeInEmptyTime && layers.some(layer => layer.keys.at(-1)?.endOfLayer)) candidate.schemaVersion = 72;
+  if (candidate.schemaVersion < 72 && placeInEmptyTime && layers.some(layer => layer.keys.at(-1)?.endOfLayer)) candidate.schemaVersion = 72;
   const pastedLayers = new Set(clipboard.tracks.map(track => track.layerId));
   mapFrameAnnotations(project, candidate, entry =>
     entry.layerId && pastedLayers.has(entry.layerId) && entry.frame >= at
@@ -1252,7 +1253,8 @@ export function pasteLayerFrames(project: Project, at: number, clipboard: LayerF
       ? planAudioFrameAnchors(project.audioClips??[],inserting,project.duration,candidate.duration,{kind:'insert',at,count})
       : project.audioClips??[];
     publishAudioClips(candidate,[...shifted,...incoming]);
-    if(incoming.length && candidate.schemaVersion < 72)candidate.schemaVersion=incoming.some(clip=>clip.balanceEnvelope!==undefined)||candidate.schemaVersion===71?71:incoming.some(clip=>clip.loopToEnd!==undefined)||candidate.schemaVersion===70?70:candidate.schemaVersion===69?69:incoming.some(clip=>clip.solo!==undefined)||candidate.schemaVersion===68?68:incoming.some(clip=>clip.volumeEnvelope!==undefined)||candidate.schemaVersion===67?67:incoming.some(clip=>clip.balance!==undefined)||candidate.schemaVersion===66?66:incoming.some(clip=>clip.repeatCount!==undefined)||candidate.schemaVersion===65?65:incoming.some(clip=>clip.muted!==undefined)||candidate.schemaVersion===64?64:63;
+    if (incoming.some(clip => clip.playbackFrames !== undefined)) candidate.schemaVersion = 73;
+    else if(incoming.length && candidate.schemaVersion < 72)candidate.schemaVersion=incoming.some(clip=>clip.balanceEnvelope!==undefined)||candidate.schemaVersion===71?71:incoming.some(clip=>clip.loopToEnd!==undefined)||candidate.schemaVersion===70?70:candidate.schemaVersion===69?69:incoming.some(clip=>clip.solo!==undefined)||candidate.schemaVersion===68?68:incoming.some(clip=>clip.volumeEnvelope!==undefined)||candidate.schemaVersion===67?67:incoming.some(clip=>clip.balance!==undefined)||candidate.schemaVersion===66?66:incoming.some(clip=>clip.repeatCount!==undefined)||candidate.schemaVersion===65?65:incoming.some(clip=>clip.muted!==undefined)||candidate.schemaVersion===64?64:63;
   }
   const next = validateProject(candidate);
   for (const track of clipboard.tracks) {

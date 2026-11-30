@@ -6,7 +6,9 @@ export function waveformClipSamples(clip: AudioClip, audio: { frames: number; sa
   const start = Math.round(clip.startFrame * sampleRate / fps);
   const passSamples = Math.round((clip.endSamples ?? audio.frames) * sampleRate / audio.sampleRate) -
     Math.round(clip.offsetSamples * sampleRate / audio.sampleRate);
-  const end = clip.loopToEnd ? Math.round(duration * sampleRate / fps) : start + passSamples * (clip.repeatCount ?? 1);
+  let end = clip.loopToEnd ? Math.round(duration * sampleRate / fps) : start + passSamples * (clip.repeatCount ?? 1);
+  if (clip.playbackFrames !== undefined)
+    end = Math.min(end, Math.round((clip.startFrame + clip.playbackFrames) * sampleRate / fps));
   return { start, end, passSamples };
 }
 

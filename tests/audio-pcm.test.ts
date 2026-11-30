@@ -2,6 +2,15 @@ import {expect,it} from 'vitest';
 import {audioSampleRange,mixTimelinePcm,type TimelinePcmClip} from '../packages/audio/src/pcm';
 const options={startFrame:0,endFrame:4,fps:8000,sampleRate:8000,channelCount:1 as const};
 const clip=(samples:number[],startFrame=0,gain=1):TimelinePcmClip=>({startFrame,gain,sampleRate:8000,channels:[new Float32Array(samples)]});
+it('limits playback at an absolute frame boundary without restarting repeated samples', () => {
+  const settings = { ...options, endFrame: 12 };
+  const source = { ...clip([.25, .5, .75], 1), loopToEnd: true, playbackFrames: 5 };
+  const mixed = mixTimelinePcm([source], settings);
+  expect([...mixed.channels[0]]).toEqual([0, .25, .5, .75, .25, .5, 0, 0, 0, 0, 0, 0]);
+  expect(mixTimelinePcm([source], { ...settings, startFrame: 3 }).channels[0]).toEqual(mixed.channels[0].slice(3));
+  for (const playbackFrames of [-1, 0, 1.5, 100001, NaN])
+    expect(() => mixTimelinePcm([{ ...source, playbackFrames }], settings)).toThrow(/playback length/);
+});
 it('animates balance with held edges, trimmed loop phase and explicit mono folding',()=>{
  const source={...clip([0,1,1,1,1,1,1,0],1),offsetSamples:1,endSamples:7,loopToEnd:true,balance:.75,
   balanceEnvelope:[{sample:1,balance:-1},{sample:3,balance:1}]};

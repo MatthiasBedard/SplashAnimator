@@ -431,14 +431,15 @@
       if (!audio) return [];
       const { start, end } = waveformClipSamples(clip, audio, project, 48000);
       return end > start && start < range.end && end > range.start
-        ? [{ clip, audio, visible: layer?.visible ?? true, number: index + 1 }]
+        ? [{ clip, audio, visible: layer?.visible ?? true, number: index + 1, canStop: at > clip.startFrame && range.start < end }]
         : [];
     });
     const outputRates = audioClipCutRates(project.assets);
-    const shown = candidates.slice(0, 8).map(({ clip, audio, visible, number }) => ({
+    const shown = candidates.slice(0, 8).map(({ clip, audio, visible, number, canStop }) => ({
       id: clip.id, owner: clip.layerId, muted: clip.muted, solo: clip.solo,
       label: candidates.length > 1 ? `${audio.name} (clip ${number})` : audio.name,
       canTrim: visible && canSplitAudioClip(clip, audio, project.fps, at, outputRates),
+      canStop: visible && canStop,
     }));
     const actions = [
       ...shown.map(({ id, label }) => ({ label: `Edit audio clip: ${label}`, run: () => openAudioClipsAt(at, id) })),
@@ -455,6 +456,9 @@
         label: `Trim audio ${edge} here${candidates.length > 1 ? `: ${label}` : ''}`,
         run: () => cutTimelineAudio(id, owner, at, edge),
       }))),
+      ...shown.filter(item => item.canStop).map(({ id, owner, label }) => ({
+        label: `Stop audio clip here: ${label}`, run: () => stopClipAtFrame(id, owner, at),
+      })),
       ...shown.map(({ id, owner, label }) => ({ label: `Remove audio clip: ${label}`, run: () => removeTimelineAudio(id, owner) })),
     ];
     if (layerId !== undefined && candidates.length > shown.length)
@@ -498,6 +502,23 @@
     } catch (cause) {
       error = String(cause);
       return false;
+    }
+  }
+  function stopClipAtFrame(id: string, owner: string | undefined, at: number) {
+    if (busy || gesture || preview || playing || timelineAudio || timelineDrag || modal || scopedSymbol) return;
+    const clips = project.audioClips ?? [];
+    const clip = clips.find(item => item.id === id && item.layerId === owner);
+    const audio = project.assets.find(asset => asset.id === clip?.assetId)?.audio;
+    if (!clip || !audio || at <= clip.startFrame || at >= project.duration ||
+        (owner !== undefined && !project.layers.some(layer => layer.id === owner && layer.visible && !layer.locked))) return;
+    const { end } = waveformClipSamples(clip, audio, project, 48000);
+    if (audioSampleRange(at, at + 1, project.fps, 48000).start >= end) return;
+    try {
+      const before = clone(project);
+      setAudioClips(project, clips.map(item => item === clip ? { ...item, playbackFrames: at - clip.startFrame } : item));
+      recordChange(before, 'Stop audio clip at frame');
+    } catch (cause) {
+      error = String(cause);
     }
   }
   function timelineAudioSplitActions(owner: string | undefined, at: number): ContextAction[] {

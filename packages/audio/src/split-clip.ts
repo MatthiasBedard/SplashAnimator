@@ -35,7 +35,8 @@ export function audioClipCutRates(assets: readonly Asset[]) {
 function splitOffset(
   clip: AudioClip, metadata: ClipSource, fps: number, frame: number, outputRates: Iterable<number>,
 ) {
-  if (!Number.isSafeInteger(frame) || frame <= clip.startFrame)
+  if (!Number.isSafeInteger(frame) || frame <= clip.startFrame ||
+      (clip.playbackFrames !== undefined && frame >= clip.startFrame + clip.playbackFrames))
     return 'Choose a frame inside the clip.';
   const bounds = audioSampleRange(clip.startFrame, frame, fps, metadata.sampleRate);
   const at = bounds.end - bounds.start;
@@ -84,7 +85,9 @@ export function splitAudioClip(
     const played = at / length;
     const left = { ...clip, repeatCount: played };
     delete left.loopToEnd;
+    delete left.playbackFrames;
     const right = { ...clip, id: rightId, startFrame: frame };
+    if (clip.playbackFrames !== undefined) right.playbackFrames = clip.playbackFrames - (frame - clip.startFrame);
     if (!clip.loopToEnd) right.repeatCount = clip.repeatCount! - played;
     for (const part of [left, right]) {
       if (clip.volumeEnvelope) part.volumeEnvelope = clip.volumeEnvelope.map(point => ({ ...point }));
@@ -95,6 +98,8 @@ export function splitAudioClip(
   const boundary = clip.offsetSamples + at;
   const left: AudioClip = { ...clip, endSamples: boundary };
   const right: AudioClip = { ...clip, id: rightId, startFrame: frame, offsetSamples: boundary };
+  delete left.playbackFrames;
+  if (clip.playbackFrames !== undefined) right.playbackFrames = clip.playbackFrames - (frame - clip.startFrame);
   delete left.fadeOutSamples;
   delete right.fadeInSamples;
   for (const [part, first, last] of [[left, 0, at - 1], [right, at, length - 1]] as const) {

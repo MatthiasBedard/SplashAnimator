@@ -16,6 +16,63 @@ import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,p
 import {timelinePanFixture,verifyTimelinePanPlayback} from '../timeline-pan-playback';
 import { openExportSettings } from './export-settings';
 import { timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
+import { audioClipStopFixture, stopClipDuringRepeat } from '../audio-clip-stop';
+
+test('stops a layered audio clip during a repeat without changing retained faded samples', async ({ page }, testInfo) => {
+  const { project, bytes } = audioClipStopFixture();
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing test fixture.');
+  const folder = 'C:/SplashTests/AudioStop.spl';
+  await page.addInitScript(({ project, bytes, license, folder }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'read_license') return license;
+        if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        return null;
+      },
+    });
+  }, { project, bytes: [...bytes], license, folder });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const expected = await stopClipDuringRepeat(page, project);
+  const wave = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+  await expect(wave).toHaveAttribute('data-layer-audio-state', 'ready');
+  await expect(wave.locator('.bounds')).toHaveAttribute('d', 'M54,2H198V26H54Z');
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+  await preview.getByLabel('Use project folder WAV files').check();
+  await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'), preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click(),
+  ]);
+  const exported = await readFile((await download.path())!);
+  await writeFile(testInfo.outputPath('stopped-clip.wav'), exported);
+  const output = decodePcm16Wav(exported);
+  expect(output.frames).toBe(8000);
+  const source = output.channels[0];
+  let maxError = 0;
+  for (let sample = 0; sample < source.length; sample++) {
+    const age = (sample - 1000) % 2000;
+    const value = sample < 1000 || sample >= 3667 ? 0 : .125 * Math.min(1, age / 799) * Math.min(1, (1999 - age) / 199);
+    maxError = Math.max(maxError, Math.abs(source[sample] - value));
+  }
+  expect(maxError).toBeLessThan(1 / 32768);
+  expect(await recovery(page)).toEqual(expected);
+  await preview.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
+  await expect(editor.getByText('Playback stops before frame 12.', { exact: true })).toBeVisible();
+  await editor.getByRole('button', { name: 'Clear clip 1 playback limit', exact: true }).click();
+  expect(await recovery(page)).toEqual(expected);
+  await editor.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
+  expect(await recovery(page)).toEqual({ ...project, schemaVersion: 73 });
+});
 
 test('previews a single saved audio clip from its timeline context', async ({ page }) => {
   const { project, bytes, source } = timelineClipAuditionFixture();

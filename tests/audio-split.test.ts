@@ -43,16 +43,19 @@ it('splits finite repeats and scene-end loops without changing their native mix'
   const mix = (clips: AudioClip[]) => mixTimelinePcm(clips.map(cue => ({
     ...cue, channels, sampleRate: metadata.sampleRate,
   })), { startFrame: 0, endFrame: 20, fps: 20, sampleRate: metadata.sampleRate, channelCount: 2, convertChannels: true });
-  const variants: AudioClip[] = [repeated, { ...repeated, loopToEnd: true }];
+  const variants: AudioClip[] = [repeated, { ...repeated, loopToEnd: true },
+    { ...repeated, loopToEnd: true, playbackFrames: 6 }];
   for (const cue of variants) {
     expect(canSplitAudioClip(cue, metadata, 20, 5)).toBe(true);
     const [left, right] = splitAudioClip(cue, metadata, 20, 5, 'right');
     expect(left).toEqual({ ...repeated, repeatCount: 1 });
-    expect(right).toEqual({ ...cue, id: 'right', startFrame: 5, repeatCount: cue.loopToEnd ? 3 : 2 });
+    expect(right).toEqual({ ...cue, id: 'right', startFrame: 5, repeatCount: cue.loopToEnd ? 3 : 2,
+      ...(cue.playbackFrames === undefined ? {} : { playbackFrames: 2 }) });
     expect(mix([left, right]).channels).toEqual(mix([cue]).channels);
     expect(left.volumeEnvelope).not.toBe(right.volumeEnvelope);
     expect(left.balanceEnvelope?.[0]).not.toBe(right.balanceEnvelope?.[0]);
   }
+  expect(canSplitAudioClip({ ...repeated, playbackFrames: 4 }, metadata, 20, 5)).toBe(false);
 });
 
 it('rejects repeat boundaries that would shift samples at a supported export rate', () => {

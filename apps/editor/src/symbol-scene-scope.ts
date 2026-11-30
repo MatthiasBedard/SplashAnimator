@@ -86,7 +86,7 @@ export function composeScopedSymbolProject(source: Project, definitions: readonl
   const existingIds = new Set(existing.map(definition => definition.id));
   const additions = definitions.filter(definition => !existingIds.has(definition.id));
   const symbols = [...existing.map(definition => replacements.get(definition.id) ?? definition), ...additions];
-  const schemaVersion = definitions.some(d => symbolLayers(d).some(layer => layer.keys.some(key => key.endOfLayer)))
+  const schemaVersion = source.schemaVersion < 72 && definitions.some(d => symbolLayers(d).some(layer => layer.keys.some(key => key.endOfLayer)))
     ? 72 : source.schemaVersion === 59 && definitions.some(d => d.timeline?.layerMasks) ? 60 : source.schemaVersion;
   validateProject({ ...source, schemaVersion, assets: [...source.assets, ...bitmaps], symbols });
   const candidate = clone(source);

@@ -4,6 +4,7 @@ import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
 import { keyframeAudioFixture, placeSoundAtSelectedKeyframe, removeSoundAtSelectedKeyframe } from '../keyframe-audio';
+import { audioClipStopFixture, stopClipDuringRepeat } from '../audio-clip-stop';
 import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
 import {repeatWaveformFixture,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
@@ -373,6 +374,51 @@ test('Windows keyframe Library sound placement and removal survive save and reop
     await expect(panel.getByRole('button', { name: 'Remove audio clip: Tone', exact: true })).toHaveCount(0);
     await expect(panel.getByRole('combobox', { name: 'Library sound', exact: true }).getByRole('option', { name: 'Tone', exact: true })).toHaveCount(1);
     await expect(samples).toHaveCount(0);
+    expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test('Windows saves and reopens a clip stopped during a repeat', async ({ playwright }) => {
+  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-clip-stop-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const { project, bytes } = audioClipStopFixture();
+    project.name = fixtureName;
+    const folder = path.join(root, project.name + '.spl');
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    await store.writeNewAudio(project.assets[0].path, bytes);
+    await saveProject(store, project, null);
+    app = await launchNative(playwright.chromium, root, 'clip-stop');
+    const { page } = app;
+    await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('button', { name: 'Register…', exact: true }).click();
+    const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+    const code = registration.getByLabel('Signed license code');
+    if (await code.isVisible()) {
+      await code.fill(await readFile(license!, 'utf8'));
+      await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+      await expect(registration.getByRole('status')).toContainText('License registered.');
+    }
+    await page.keyboard.press('Escape');
+    await openNativeProject(app, folder);
+    const expected = await stopClipDuringRepeat(page, project);
+    const wave = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+    await expect(wave.locator('.bounds')).toHaveAttribute('d', 'M54,2H198V26H54Z');
+    await expect(wave).toHaveAttribute('data-layer-audio-state', 'ready');
+    const shape = await wave.locator('[data-layer-audio-samples]').getAttribute('d');
+    expect(shape).toBeTruthy();
+    await page.keyboard.press('Control+s');
+    await expect.poll(async () => (await loadProject(store)).project).toEqual(expected);
+    await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
+    await openNativeProject(app, folder);
+    await expect(wave).toHaveAttribute('data-layer-audio-state', 'ready');
+    await expect(wave.locator('[data-layer-audio-samples]')).toHaveAttribute('d', shape!);
     expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
   } finally {
     await app?.close();

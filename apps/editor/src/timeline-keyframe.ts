@@ -329,7 +329,7 @@ export function prepareTimelineFrameInsertion(
         const length = track.id === layerId ? nextLength : layerFrameCount(source.layers[i], source.duration);
         setLayerFrameCount(track, length, duration);
       }
-      if (candidate.layers.some(track => track.keys.some(key => key.endOfLayer))) candidate.schemaVersion = 72;
+      if (candidate.schemaVersion < 72 && candidate.layers.some(track => track.keys.some(key => key.endOfLayer))) candidate.schemaVersion = 72;
     }
     validateProject(candidate);
     validateLiveGraphicData(candidate);
