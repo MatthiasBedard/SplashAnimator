@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { livePresentationFixture } from '../live-motion-presentation-fixture';
 import { newProject, type Vector } from '../../packages/document/src';
@@ -9,8 +9,10 @@ const path = 'assets/audio/tone.wav';
 const stereoPath = 'assets/audio/stereo.wav';
 const frequency = 443;
 
-for (const selected of [false, true]) {
-  test(`browser MP4 downloads ${selected ? 'selected range' : 'full timeline'} with synchronized project audio`, async ({
+for (const { selected, save } of [false, true].flatMap((selected) =>
+  [false, true].map((save) => ({ selected, save })),
+)) {
+  test(`browser MP4 ${save ? 'saves' : 'downloads'} ${selected ? 'selected range' : 'full timeline'} with synchronized project audio`, async ({
     page,
   }, testInfo) => {
     const license = process.env.SPLASH_TEST_LICENSE;
@@ -66,15 +68,68 @@ for (const selected of [false, true]) {
       { ...cue, id: 'overlap', gain: 0.4 },
     ];
     await page.addInitScript(
-      ({ project, license }) => {
+      ({ project, license, save }) => {
         if (window !== window.top) return;
         localStorage.setItem('splash-license-v1', license!);
         localStorage.setItem(
           'splash-recovery-v1',
           JSON.stringify({ project, folder: null, manifest: null }),
         );
+        if (!save) return;
+        const state = {
+          handle: undefined as FileSystemFileHandle | undefined,
+          hold: false,
+          release: undefined as (() => void) | undefined,
+          activePicker: false,
+          filename: '',
+          types: undefined as unknown,
+          opens: 0,
+          aborts: 0,
+          closes: 0,
+        };
+        Reflect.set(window, 'mp4AudioSave', state);
+        Reflect.set(
+          window,
+          'showSaveFilePicker',
+          async (options: { suggestedName: string; types: unknown }) => {
+            state.activePicker = navigator.userActivation.isActive;
+            state.filename = options.suggestedName;
+            state.types = options.types;
+            if (!state.handle) {
+              state.handle = await (
+                await navigator.storage.getDirectory()
+              ).getFileHandle('project-audio.mp4', { create: true });
+              const seed = await state.handle.createWritable();
+              await seed.write('previous MP4');
+              await seed.close();
+            }
+            return {
+              async createWritable() {
+                state.opens++;
+                const writer = await state.handle!.createWritable();
+                return new WritableStream({
+                  async write(bytes: Uint8Array<ArrayBuffer>) {
+                    await writer.write(bytes);
+                    if (state.hold)
+                      await new Promise<void>((resolve) => {
+                        state.release = resolve;
+                      });
+                  },
+                  async abort(reason) {
+                    state.aborts++;
+                    await writer.abort(reason);
+                  },
+                  async close() {
+                    await writer.close();
+                    state.closes++;
+                  },
+                });
+              },
+            };
+          },
+        );
       },
-      { project, license },
+      { project, license, save },
     );
     await page.goto('/');
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
@@ -88,19 +143,21 @@ for (const selected of [false, true]) {
     }
     await settings
       .getByRole('button', {
-        name: selected
-          ? 'Export selected MP4 with project audio…'
-          : 'Export MP4 with project audio…',
+        name: `${save ? 'Save' : 'Export'}${selected ? ' selected' : ''} MP4 with project audio${save ? ' to file' : ''}…`,
         exact: true,
       })
       .click({ timeout: 3500 });
-    const dialog = page.getByRole('dialog', { name: 'Export MP4 with project audio', exact: true });
+    const action = save ? 'Save' : 'Export';
+    const dialog = page.getByRole('dialog', {
+      name: `${action} MP4 with project audio`,
+      exact: true,
+    });
     await dialog.getByLabel('WAV for ' + path).setInputFiles({
       name: 'tone.wav',
       mimeType: 'audio/wav',
       buffer: Buffer.from(input),
     });
-    const exportMp4 = dialog.getByRole('button', { name: 'Export MP4 with audio', exact: true });
+    const exportMp4 = dialog.getByRole('button', { name: `${action} MP4 with audio`, exact: true });
     if (selected) {
       let unintendedDownloads = 0;
       const countDownload = () => {
@@ -122,17 +179,85 @@ for (const selected of [false, true]) {
         'does not support 48 kHz AAC-LC encoding',
       );
       expect(unintendedDownloads).toBe(0);
+      if (save)
+        expect(
+          await page.evaluate(async () => {
+            const state = Reflect.get(window, 'mp4AudioSave');
+            return { opens: state.opens, contents: await (await state.handle.getFile()).text() };
+          }),
+        ).toEqual({ opens: 0, contents: 'previous MP4' });
       page.off('download', countDownload);
       await page.evaluate(() => Reflect.get(window, 'restoreAacSupport')());
     }
-    const ready = page.waitForEvent('download');
-    await exportMp4.click();
+    if (save && selected) {
+      await page.evaluate(() => {
+        Reflect.get(window, 'mp4AudioSave').hold = true;
+      });
+      await exportMp4.click();
+      await expect
+        .poll(() => page.evaluate(() => typeof Reflect.get(window, 'mp4AudioSave').release))
+        .toBe('function');
+      await dialog.getByRole('button', { name: 'Cancel audio-video save', exact: true }).click();
+      await page.evaluate(() => {
+        const state = Reflect.get(window, 'mp4AudioSave');
+        state.hold = false;
+        state.release();
+      });
+      await expect(dialog.getByRole('status')).toContainText('MP4 audio export cancelled');
+      expect(
+        await page.evaluate(async () => {
+          const state = Reflect.get(window, 'mp4AudioSave');
+          return {
+            aborts: state.aborts,
+            closes: state.closes,
+            contents: await (await state.handle.getFile()).text(),
+          };
+        }),
+      ).toEqual({ aborts: 1, closes: 0, contents: 'previous MP4' });
+    }
     const frameCount = selected ? 5 : 8;
-    await expect(dialog.getByRole('status')).toContainText(`Exported ${frameCount} MP4 frames`);
-    const download = await ready;
-    expect(download.suggestedFilename()).toMatch(/-audio\.mp4$/);
     const artifact = testInfo.outputPath('project-audio.mp4');
-    await download.saveAs(artifact);
+    if (save) {
+      let downloads = 0;
+      page.on('download', () => {
+        downloads++;
+      });
+      await exportMp4.click();
+      await expect(dialog.getByRole('status')).toContainText(`Saved ${frameCount} MP4 frames`);
+      const result = await page.evaluate(async () => {
+        const { handle, activePicker, filename, types, opens, closes, aborts } = Reflect.get(
+          window,
+          'mp4AudioSave',
+        );
+        const file = await handle.getFile();
+        return {
+          bytes: [...new Uint8Array(await file.arrayBuffer())],
+          activePicker,
+          filename,
+          types,
+          opens,
+          closes,
+          aborts,
+        };
+      });
+      expect(result).toMatchObject({
+        activePicker: true,
+        opens: selected ? 2 : 1,
+        closes: 1,
+        aborts: selected ? 1 : 0,
+        types: [{ description: 'MP4 video with AAC audio', accept: { 'video/mp4': ['.mp4'] } }],
+      });
+      expect(result.filename).toMatch(/-audio\.mp4$/);
+      expect(downloads).toBe(0);
+      await writeFile(artifact, Buffer.from(result.bytes));
+    } else {
+      const ready = page.waitForEvent('download');
+      await exportMp4.click();
+      await expect(dialog.getByRole('status')).toContainText(`Exported ${frameCount} MP4 frames`);
+      const download = await ready;
+      expect(download.suggestedFilename()).toMatch(/-audio\.mp4$/);
+      await download.saveAs(artifact);
+    }
     const file = (await readFile(artifact)).toString('base64');
     const expectedStart = selected ? 2000 : 4000;
     const decoded = await page.evaluate(
