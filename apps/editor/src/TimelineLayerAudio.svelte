@@ -19,7 +19,7 @@
        const start=Math.round(clip.startFrame*48000/project.fps),end=clip.loopToEnd?Math.round(project.duration*48000/project.fps):start+(Math.round((clip.endSamples??audio.frames)*48000/audio.sampleRate)-Math.round(clip.offsetSamples*48000/audio.sampleRate))*(clip.repeatCount??1);
        const left=Math.max(0,(clip.startFrame-frameStart)*cellWidth),right=Math.min(width,(Math.min(project.duration,end/48000*project.fps)-frameStart)*cellWidth);
        if(end<=start||right<=left)return [];
-       return [{id:clip.id,name:audio.name,path:`M${left},2H${right}V26H${left}Z`,active:project.audioMasterGain!==0&&!clip.muted&&(!soloing||clip.solo===true)&&start<Math.round((frame+1)*48000/project.fps)&&end>Math.round(frame*48000/project.fps)}];
+       return [{id:clip.id,name:audio.name,path:`M${left},2H${right}V26H${left}Z`,active:project.audioMasterGain!==0&&clip.gain!==0&&!clip.muted&&(!soloing||clip.solo===true)&&start<Math.round((frame+1)*48000/project.fps)&&end>Math.round(frame*48000/project.fps)}];
      });
      return clips.length?[{id,index,name:project.layers.find(layer=>layer.id===id)?.name??id,clips}]:[];
    });
@@ -47,7 +47,7 @@
          const path=await audioWaveformPath(mixed.channels,mixed.sampleRate,snapshot.fps,first,cell,count,signal);
          signal.throwIfAborted();paths={...paths,[id]:path};
        }
-       signal.throwIfAborted();waveState='ready';message='Layer audio waveforms. Outlines show clip spans; bright outlines overlap the current frame.';
+       signal.throwIfAborted();waveState='ready';message='Layer audio waveforms. Outlines show clip spans; bright outlines overlap the current frame and are enabled by volume, mute and Solo controls. Source silence and effects may still be silent.';
      }catch(cause){if(!signal.aborted){paths={};waveState='error';message=String(cause);}}
      finally{clearTimeout(timeout);}
    })(),60);

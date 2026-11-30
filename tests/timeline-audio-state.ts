@@ -6,7 +6,7 @@ export function timelineAudioStateFixture(){
  const project=newProject();project.duration=24;project.fps=24;project.schemaVersion=71;
  const bytes=pcm16WavFixture([Array(4000).fill(16384)]);
  project.assets=[{id:'tone',path:'assets/audio/tone.wav',audio:{name:'Tone',format:'pcm16-wav',sampleRate:8000,channels:1,frames:4000}}];
- project.audioClips=[{id:'enabled',assetId:'tone',startFrame:0,offsetSamples:0,gain:1},
+ project.audioClips=[{id:'enabled',assetId:'tone',layerId:project.layers[0].id,startFrame:0,offsetSamples:0,gain:1},
   {id:'muted',assetId:'tone',startFrame:0,offsetSamples:0,gain:1,muted:true},
   {id:'zero',assetId:'tone',startFrame:0,offsetSamples:0,gain:0},
   {id:'solo',assetId:'tone',startFrame:12,offsetSamples:0,gain:1,solo:true}];
@@ -26,6 +26,14 @@ export async function verifyTimelineAudioState(page:Page){
  await expect(lane.locator('[data-current-enabled-audio-spans]')).not.toHaveAttribute('d','');
  await expect(lane.locator('[data-current-silent-audio-spans]')).not.toHaveAttribute('d','');
  const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
+ const layerWaves=page.getByRole('img',{name:'Timeline layer audio waveforms',exact:true}),activeLayerAudio=layerWaves.locator('[data-layer-audio-active]');
+ await expect(layerWaves).toHaveAttribute('data-layer-audio-state','ready');await expect(activeLayerAudio).not.toHaveAttribute('d','');
+ await edit();await page.getByLabel('Clip 1 volume (%)',{exact:true}).fill('0');await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();await page.keyboard.press('Escape');
+ await expect(layerWaves).toHaveAttribute('data-layer-audio-state','ready');await expect(activeLayerAudio).toHaveAttribute('d','');
+ await expect(layerWaves.locator('[data-layer-audio-samples]')).toHaveAttribute('d','');
+ await expect(layerWaves.locator('.bounds')).not.toHaveAttribute('d','');
+ await page.getByLabel('Drawing stage',{exact:true}).press('Control+z');await expect(activeLayerAudio).not.toHaveAttribute('d','');
+ expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
  const clipping=lane.getByRole('button',{name:'Edit clipped timeline audio',exact:true});
  await expect(clipping).toHaveCount(0);
  await edit();await page.getByLabel('Clip 1 volume (%)',{exact:true}).fill('300');await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();await page.keyboard.press('Escape');
