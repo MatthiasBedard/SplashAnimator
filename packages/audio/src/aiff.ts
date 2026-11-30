@@ -1,6 +1,6 @@
 import type {WavDecodeOptions} from './wav';
-/** Strict PCM8/16/24/32 AIFF/AIFF-C NONE, PCM16 sowt, float32 fl32 or G.711 A-law/mu-law.
- * PCM32 is rounded to project PCM16 before Float32 storage to avoid double rounding. */
+/** Strict PCM8/16/24/32 AIFF/AIFF-C NONE, PCM16 sowt, fl32/fl64 or G.711 A-law/mu-law.
+ * PCM32 and fl64 are rounded to project PCM16 before Float32 storage to avoid double rounding. */
 export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
  const {maxInputBytes=64*1024*1024,maxPcmBytes=128*1024*1024,maxChunks=10000}=options;
  for(const [value,limit] of [[maxInputBytes,64*1024*1024],[maxPcmBytes,128*1024*1024],[maxChunks,10000]])
@@ -21,16 +21,16 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
   if(kind==='COMM'){
    if(format||(!aifc&&size!==18)||(aifc&&size<24))throw new Error('Invalid or duplicate AIFF/AIFF-C common chunk.');
    const encoding=aifc?text(start+18):'NONE';
-   const little=encoding==='sowt',floating=encoding==='fl32';
+   const little=encoding==='sowt',floatBits=encoding==='fl32'?32:encoding==='fl64'?64:undefined;
    const g711=encoding==='alaw'||encoding==='ALAW'?'alaw':encoding==='ulaw'||encoding==='ULAW'?'ulaw':undefined;
    if(aifc){
-    if(encoding!=='NONE'&&!little&&!floating&&!g711)throw new Error('Unsupported AIFF-C encoding. Use NONE, sowt, fl32 or G.711 A-law/μ-law.');
+    if(encoding!=='NONE'&&!little&&!floatBits&&!g711)throw new Error('Unsupported AIFF-C encoding. Use NONE, sowt, fl32, fl64 or G.711 A-law/μ-law.');
     const nameSize=1+bytes[start+22],padded=nameSize+nameSize%2;
     if(size!==22+padded||(nameSize%2&&bytes[start+22+nameSize]!==0))throw new Error('Invalid AIFF-C compression name or padding.');
    }
    const count=view.getUint16(start),frames=view.getUint32(start+2),bits=view.getUint16(start+6);
    if(little&&bits!==16)throw new Error('AIFF-C sowt requires 16-bit PCM.');
-   if(floating&&bits!==32)throw new Error('AIFF-C fl32 requires 32-bit floating-point samples.');
+   if(floatBits&&bits!==floatBits)throw new Error(`AIFF-C ${encoding} requires ${floatBits}-bit floating-point samples.`);
    // Some writers describe the encoded width, others the decoded PCM width.
    if(g711&&bits!==8&&bits!==16)throw new Error('AIFF-C G.711 requires an 8-bit or 16-bit sample size.');
    const exponent=view.getUint16(start+8),high=view.getUint32(start+10),low=view.getUint32(start+14);
@@ -39,9 +39,9 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
    const shift=63-(exponent-16383),mantissa=(BigInt(high)<<32n)|BigInt(low);
    if(exponent<16395||exponent>16400||(high&0x80000000)===0||mantissa%(1n<<BigInt(shift))!==0n)throw new Error('Unsupported AIFF sample rate.');
    const sampleRate=Number(mantissa>>BigInt(shift));
-   if((bits!==8&&bits!==16&&bits!==24&&bits!==32)||(count!==1&&count!==2)||!frames||sampleRate<8000||sampleRate>192000)throw new Error('AIFF requires mono or stereo 8-bit, 16-bit, 24-bit or 32-bit integer PCM at 8000–192000 Hz.');
+   if((!floatBits&&bits!==8&&bits!==16&&bits!==24&&bits!==32)||(count!==1&&count!==2)||!frames||sampleRate<8000||sampleRate>192000)throw new Error('AIFF requires supported mono or stereo samples at 8000–192000 Hz.');
    if(frames*count*4>maxPcmBytes)throw new Error('AIFF decoded PCM exceeds the byte budget.');
-   format={count,frames,sampleRate,width:g711?1:bits/8,little,floating,g711};
+   format={count,frames,sampleRate,width:g711?1:bits/8,little,floating:floatBits!==undefined,g711};
   }else if(kind==='FVER'&&aifc){
    if(version||size!==4||view.getUint32(start)!==0xa2805140)throw new Error('Invalid or duplicate AIFF-C format version.');
    version=true;
@@ -73,14 +73,14 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
    continue;
   }
   if(floating){
-   const value=view.getFloat32(at);
+   const value=width===8?view.getFloat64(at):view.getFloat32(at);
    if(!Number.isFinite(value))throw new Error('Float AIFF-C samples must be finite.');
    if(value < -1 || value > 1)throw new Error('Float AIFF-C sample is outside the -1 to 1 range. Lower the source level before importing.');
-   channels[channel][frame]=value;
+   channels[channel][frame]=width===8?Math.min(32767,Math.max(-32768,Math.round(value*32768)))/32768:value;
    continue;
   }
   if(width===4){channels[channel][frame]=Math.min(32767,Math.max(-32768,Math.floor(view.getInt32(at)/65536+.5)))/32768;continue;}
   channels[channel][frame]=width===1?view.getInt8(at)/128:width===2?view.getInt16(at,little)/32768:(view.getInt8(at)*65536+view.getUint16(at+1))/8388608;
  }
- return {frames,sampleRate,channels,...(floating?{aiffFloat32:true as const}:{})};
+ return {frames,sampleRate,channels,...(floating&&width===4?{aiffFloat32:true as const}:{})};
 }

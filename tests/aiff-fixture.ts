@@ -8,15 +8,19 @@ export function pcm24AiffFixture(channels:readonly number[][],offset=0){
  return pcmAiffFixture(channels,offset,24);
 }
 export function pcmAifcFixture(channels:readonly number[][],bits:8|16|24|32=16,offset=0,little=false){
+ const bytes=aifcFixture(channels,bits,offset);
+ if(little){bytes.set(new TextEncoder().encode('sowt'),38);for(let at=74+offset;at<74+offset+channels.length*channels[0].length*bits/8;at+=bits/8)bytes.subarray(at,at+bits/8).reverse();}
+ return bytes;
+}
+function aifcFixture(channels:readonly number[][],bits:8|16|24|32|64,offset:number){
  const original=pcmAiffFixture(channels,offset,bits),bytes=new Uint8Array(original.length+32),view=new DataView(bytes.buffer);
  bytes.set(original.subarray(0,38));bytes.set(new TextEncoder().encode('AIFC'),8);view.setUint32(16,38);
  bytes.set(new TextEncoder().encode('NONE'),38);bytes[42]=14;bytes.set(new TextEncoder().encode('not compressed'),43);
  bytes.set(original.subarray(38),58);const end=original.length+20;
  bytes.set(new TextEncoder().encode('FVER'),end);view.setUint32(end+4,4);view.setUint32(end+8,0xa2805140);view.setUint32(4,bytes.length-8);
- if(little){bytes.set(new TextEncoder().encode('sowt'),38);for(let at=74+offset;at<74+offset+channels.length*channels[0].length*bits/8;at+=bits/8)bytes.subarray(at,at+bits/8).reverse();}
  return bytes;
 }
-function pcmAiffFixture(channels:readonly number[][],offset:number,bits:8|16|24|32){
+function pcmAiffFixture(channels:readonly number[][],offset:number,bits:8|16|24|32|64){
  const frames=channels[0].length,width=bits/8,size=offset+frames*channels.length*width,bytes=new Uint8Array(54+size+size%2),view=new DataView(bytes.buffer);
  const text=(at:number,value:string)=>bytes.set(new TextEncoder().encode(value),at);
  text(0,'FORM');view.setUint32(4,bytes.length-8);text(8,'AIFF');text(12,'COMM');view.setUint32(16,18);
@@ -25,7 +29,7 @@ function pcmAiffFixture(channels:readonly number[][],offset:number,bits:8|16|24|
  text(38,'SSND');view.setUint32(42,8+size);view.setUint32(46,offset);
  for(let i=0;i<frames;i++)for(let c=0;c<channels.length;c++){
   const at=54+offset+(i*channels.length+c)*width,value=channels[c][i];
-  if(bits===8)view.setInt8(at,value);else if(bits===16)view.setInt16(at,value);else if(bits===32)view.setInt32(at,value);else{bytes[at]=(value>>>16)&255;bytes[at+1]=(value>>>8)&255;bytes[at+2]=value&255;}
+  if(bits===8)view.setInt8(at,value);else if(bits===16)view.setInt16(at,value);else if(bits===32)view.setInt32(at,value);else if(bits===64)view.setFloat64(at,value);else{bytes[at]=(value>>>16)&255;bytes[at+1]=(value>>>8)&255;bytes[at+2]=value&255;}
  }
  return bytes;
 }
@@ -38,6 +42,13 @@ export function float32AifcFixture(channels: readonly number[][], offset = 0) {
   for (let frame = 0; frame < channels[0].length; frame++)
     for (let channel = 0; channel < channels.length; channel++)
       view.setFloat32(74 + offset + (frame * channels.length + channel) * 4, channels[channel][frame]);
+  return bytes;
+}
+
+export function float64AifcFixture(channels: readonly number[][], offset = 0) {
+  const bytes = aifcFixture(channels, 64, offset);
+  bytes.set(new TextEncoder().encode('fl64'), 38);
+  bytes.set(new TextEncoder().encode('64-bit float  '), 43);
   return bytes;
 }
 
