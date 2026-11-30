@@ -95,7 +95,7 @@ it('removes an active layer range preserving the following exposure and blanking
   ]);
   validateProject(p);
   editFrameRange(p, p.layers[0].id, 0, 9, 'remove');
-  expect(p.layers[0].keys).toEqual([{ frame: 0, shapes: [] }]);
+  expect(p.layers[0].keys).toEqual([{ frame: 0, shapes: [], endOfLayer: true }]);
   validateProject(p);
 });
 it('removes the selected timeline tail without adding a replacement blank key', () => {
@@ -127,15 +127,15 @@ it('trims only as far as unaffected keys, absolute cues and audio allow', () => 
 
   editLayerFrameRanges(project, [layer.id], 4, 15, 'remove');
 
-  expect(project.duration).toBe(12);
+  expect(project.duration).toBe(16);
   expect(project.layers[1]).toEqual(before.layers[1]);
   expect(project.frameScripts).toEqual(before.frameScripts);
   expect(project.frameComments).toEqual(before.frameComments);
   expect(project.audioClips).toEqual(before.audioClips);
-  project.schemaVersion=62;
+  project.schemaVersion=72;
   project.audioClips![0].endSamples=4000;
   editLayerFrameRanges(project, [layer.id], 4, 11, 'remove');
-  expect(project.duration).toBe(10);
+  expect(project.duration).toBe(16);
   validateProject(project);
 });
 it('keeps repeated and looping audio when removing the artwork tail',()=>{
@@ -226,6 +226,7 @@ it('edits multiple layer exposures against one time base with independent artwor
       layer.keys = one.layers.find((l) => l.id === layer.id)!.keys;
     }
     expected.duration = action === 'duplicate' ? 14 : 10;
+    if (action === 'remove') expected.schemaVersion = 72;
     editLayerFrameRanges(p, [p.layers[0].id, p.layers[1].id, p.layers[0].id], 1, 4, action);
     expect(p).toEqual(expected);
     validateProject(p);
@@ -901,7 +902,7 @@ it('removes complete motion on selected tracks and keeps displaced recipes refre
     expect(layer.motionSpans).toHaveLength(1);
     expect(moved).toMatchObject({id:old.motionSpans![1].id,start:4,end:8,ease:'out'});
     expect(keyAt(layer,2).shapes).toEqual(keyAt(old,7).shapes);
-    expect(layer.keys.at(-1)).toEqual({frame:13,shapes:[]});
+    expect(layer.keys.at(-1)).toEqual({frame:13,shapes:[],endOfLayer:true});
     const exact=clone(layer.keys);
     refreshBasicMotionSpan(p,[layer.id],4,8);
     expect(layer.keys).toEqual(exact);
@@ -918,7 +919,7 @@ it('removes a duplicated span at its shared endpoint and restores the right reci
   editFrameRange(p,l.id,5,9,'remove');
   expect(l.motionSpans).toEqual(original.motionSpans);
   for(const k of original.keys) expect(keyAt(l,k.frame)).toEqual(k);
-  expect(l.keys.at(-1)).toEqual({frame:10,shapes:[]});
+  expect(l.keys.at(-1)).toEqual({frame:10,shapes:[],endOfLayer:true});
 });
 
 for (const issue of ['stale','partial','junction','reused opacity ID'] as const)
@@ -957,7 +958,7 @@ it('retains an exact left endpoint and a continuous absolute opacity interval th
   expect(layer.motionSpans).toEqual(before.layers[0].motionSpans);
   expect(p.opacityBindings).toEqual(before.opacityBindings);
   expect(layer.keys.find(k=>k.frame===4)).toEqual(before.layers[0].keys.find(k=>k.frame===4));
-  expect(layer.keys.at(-1)).toEqual({frame:8,shapes:[]});
+  expect(layer.keys.at(-1)).toEqual({frame:8,shapes:[],endOfLayer:true});
   const after=clone(p);
   expect(()=>editFrameRange(p,layer.id,5,7,'remove')).toThrow('blank tail');
   expect(p).toEqual(after);

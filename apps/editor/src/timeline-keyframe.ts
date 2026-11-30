@@ -1,4 +1,4 @@
-import { id, validateProject, type LiveMotionSpan, type Project } from '../../../packages/document/src';
+import { id, layerFrameCount, setLayerFrameCount, validateProject, type LiveMotionSpan, type Project } from '../../../packages/document/src';
 import { liveNumericChannels, liveColorChannels, validateLiveGraphicData } from '../../../packages/document/src/live-motion';
 import { insertRootKey, editRootExposure } from '../../../packages/animation/src/timeline';
 import { selectionTrajectoryStamp } from '../../../packages/animation/src/selection-trajectory';
@@ -89,10 +89,12 @@ export function prepareTimelineFrameInsertion(
     )
       throw Error('Choose a frame from 1 to 100000 and a valid insertion type.');
     const blank = action === 'blank';
-    const duration =
-      action === 'frame' && at < source.duration
-        ? source.duration + 1
-        : Math.max(source.duration, at + 1);
+    const sourceLayer = source.layers.find(layer => layer.id === layerId);
+    if (!sourceLayer || sourceLayer.locked) throw Error('Timeline layer is locked or missing.');
+    const originalLength = layerFrameCount(sourceLayer, source.duration);
+    const nextLength = action === 'frame' && at < originalLength
+      ? originalLength + 1 : Math.max(originalLength, at + 1);
+    const duration = Math.max(source.duration, nextLength);
     if (duration > 100000) throw Error('Timeline duration limit exceeded.');
     let candidate = structuredClone(source);
     current();
@@ -101,6 +103,11 @@ export function prepareTimelineFrameInsertion(
     const layer = candidate.layers.find((layer) => layer.id === layerId);
     if (!layer || layer.locked) throw Error('Timeline layer is locked or missing.');
     const removing = action === 'remove-motion' || action === 'remove-shape';
+    const extendingLayer = !removing && at >= originalLength;
+    if (extendingLayer && layer.keys.at(-1)?.endOfLayer) {
+      layer.keys.pop();
+      if (!layer.keys.length) layer.keys.push({ frame: 0, shapes: [] });
+    }
     const held = timelineHeldKey(layer, at);
     const tween = timelineTweenCell(layer, at, held.frame);
     const open = held.shapes.length ? held.openMotionTween : undefined;
@@ -129,7 +136,7 @@ export function prepareTimelineFrameInsertion(
         'A blank key cannot be a tween endpoint. Remove the adjacent tween before clearing its artwork.',
       );
     if (action === 'frame') {
-      if (at < source.duration) {
+      if (at < originalLength) {
         if (layer.liveMotionSpans?.some((s) => s.end > at)) {
           const spans = layer.liveMotionSpans;
           const samplingProject = () => ({
@@ -256,12 +263,18 @@ export function prepareTimelineFrameInsertion(
       }
     }
     current();
+    const preparedDuration = action === 'frame' && at < originalLength
+      ? source.duration + 1 : Math.max(source.duration, at + 1);
+    if (candidate.duration !== preparedDuration) throw Error('Keyframe preparation changed the timeline duration unexpectedly.');
+    candidate.duration = duration;
     const originalLayer = source.layers.find((layer) => layer.id === layerId)!;
     const editedLayer = candidate.layers.find((layer) => layer.id === layerId)!;
-    const expectedSettings = action === 'frame' && at < source.duration && source.audioClips?.length
+    const expectedSettings = action === 'frame' && at < originalLength && source.audioClips?.length
       ? { ...source, audioClips: source.audioClips.map(clip => clip.layerId === layerId && clip.startFrame > at
         ? { ...clip, startFrame: clip.startFrame + 1 } : clip) } : source;
     const outsideKeys = (keys: typeof editedLayer.keys) => keys
+      .filter(key => !extendingLayer || !key.endOfLayer || key.frame !== originalLength)
+      .filter(key => !(extendingLayer && originalLength === 0 && key.frame === 0 && key.shapes.length === 0))
       .filter(key => key.frame !== at || removingOpen)
       .filter(key => !completedOpen || key.frame <= held.frame || key.frame > at)
       .map(key => {
@@ -301,14 +314,21 @@ export function prepareTimelineFrameInsertion(
             }) ||
           selectionTrajectoryStamp(editedLayer.keys) !==
             selectionTrajectoryStamp(
-              originalLayer.keys.map((key) =>
-                at < source.duration && key.frame > at ? { ...key, frame: key.frame + 1 } : key,
-              ),
+              (extendingLayer ? originalLayer.keys.filter(key => !key.endOfLayer || key.frame !== originalLength) : originalLayer.keys)
+                .map((key) => at < originalLength && key.frame > at ? { ...key, frame: key.frame + 1 } : key)
+                .concat(extendingLayer && originalLength === 0 ? [{ frame: 0, shapes: [] }] : []),
             )
         : selectionTrajectoryStamp(outsideKeys(editedLayer.keys)) !==
           selectionTrajectoryStamp(outsideKeys(originalLayer.keys)))
     )
       throw Error('Keyframe preparation changed outside artwork or project settings.');
+    if (!removing) {
+      for (const [i, track] of candidate.layers.entries()) {
+        const length = track.id === layerId ? nextLength : layerFrameCount(source.layers[i], source.duration);
+        setLayerFrameCount(track, length, duration);
+      }
+      if (candidate.layers.some(track => track.keys.some(key => key.endOfLayer))) candidate.schemaVersion = 72;
+    }
     validateProject(candidate);
     validateLiveGraphicData(candidate);
     const expected = selectionTrajectoryStamp(candidate);

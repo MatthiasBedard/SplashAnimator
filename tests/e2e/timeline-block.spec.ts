@@ -532,7 +532,7 @@ test('multi-layer Copy and Paste route the whole block to the clicked destinatio
   expect(out.layers[2]).toEqual(f.p.layers[2]);
 });
 for (const command of ['Shift+F5', 'context menu'] as const) {
-  test(`${command} shortens the timeline after deleting trailing blank frames`, async ({ page }) => {
+  test(`${command} shortens only its layer after deleting trailing blank frames`, async ({ page }) => {
     const f = await setup(page, undefined, undefined, true);
     await f.drag(20, 0, 23, 0);
     if (command === 'Shift+F5') await f.timeline.press(command);
@@ -543,10 +543,10 @@ for (const command of ['Shift+F5', 'context menu'] as const) {
     }
 
     const expected = structuredClone(f.p);
-    expected.duration = 20;
-    expected.layers[3].keys.pop();
+    expected.schemaVersion = 72;
+    expected.layers[3].keys.at(-1)!.endOfLayer = true;
     await expect.poll(f.read).toEqual(expected);
-    await expect(page.getByText(/Frame 20\s*\/\s*20/)).toBeVisible();
+    await expect(page.getByText(/Frame 21\s*\/\s*24/)).toBeVisible();
     await f.timeline.press('Control+z');
     await expect.poll(f.read).toEqual(f.p);
     await f.timeline.press('Control+Shift+z');
@@ -555,7 +555,7 @@ for (const command of ['Shift+F5', 'context menu'] as const) {
     const last = await f.point(19, 0);
     await page.mouse.click(last.x, last.y);
     await f.timeline.press('F5');
-    await expect.poll(async () => (await f.read()).duration).toBe(21);
+    await expect.poll(async () => (await f.read()).layers[3].keys.at(-1)!.frame).toBe(21);
     const added = await f.point(20, 0);
     await page.mouse.click(added.x, added.y);
     await f.timeline.press('Shift+F5');
@@ -575,7 +575,8 @@ for (const command of ['Shift+F5', 'context menu'] as const) {
     for (const track of expected.layers.slice(2)) {
       track.keys = track.keys.filter(key => key.frame < 2 || key.frame > 5)
         .map(key => ({ ...key, frame: key.frame > 5 ? key.frame - 4 : key.frame }));
-      track.keys.push({ frame: expected.duration - 4, shapes: [] });
+      track.keys.push({ frame: expected.duration - 4, shapes: [], endOfLayer: true });
+      expected.schemaVersion = 72;
     }
     await expect.poll(f.read).toEqual(expected);
     await f.timeline.press('Control+z');

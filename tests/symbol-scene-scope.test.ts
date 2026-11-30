@@ -3,6 +3,7 @@ import { addScopedBitmaps, scopedBitmaps, composeScopedSymbolProject, finishSymb
 import { newProject, validateProject, type SymbolDefinition, type Vector } from '../packages/document/src';
 import { symbolEditContext } from '../packages/geometry/src/symbol-context';
 import { symbolInstance } from '../packages/geometry/src/symbols';
+import { prepareTimelineFrameInsertion } from '../apps/editor/src/timeline-keyframe';
 
 function fixture() {
   const art: Vector = { id: 'art', kind: 'rectangle', x: 2, y: 4, width: 20, height: 30, rotation: 0,
@@ -19,6 +20,19 @@ function fixture() {
 }
 
 describe('shared symbol scene scope', () => {
+  it('publishes independent symbol layer ends through the enclosing project', () => {
+    const {definition,source}=fixture();
+    const draft=prepareSymbolScene(source,definition)!;
+    const edited=prepareTimelineFrameInsertion(draft.project,'@base',7,'frame');
+    const result=finishSymbolScene(definition,draft.original,edited);
+    const saved=composeScopedSymbolProject(source,[result]);
+    expect(saved.schemaVersion).toBe(72);
+    expect(result.timeline!.duration).toBe(8);
+    expect(result.timeline!.layers![0].keys.at(-1)).toEqual({frame:5,shapes:[],endOfLayer:true});
+    expect(prepareSymbolScene(saved,result)!.project.layers).toEqual(edited.layers);
+    expect(source.schemaVersion).toBe(59);
+    validateProject(saved);
+  });
   it('admits explicit mask membership only on original symbol tracks and preserves source artwork', () => {
     const { definition, source } = fixture();
     const draft = prepareSymbolScene(source, definition)!;

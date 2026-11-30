@@ -132,7 +132,7 @@ export type Vector = {
   };
 };
 export type OpenMotionTween = { affine: boolean; ease: MotionEase };
-export type Keyframe = { frame: number; shapes: Vector[]; openMotionTween?: OpenMotionTween };
+export type Keyframe = { frame: number; shapes: Vector[]; openMotionTween?: OpenMotionTween; endOfLayer?: true };
 export type LayerFolder = { id: string; name: string; parentId?: string };
 /** Remembered basic motion recipe; generated keys remain editable until explicitly refreshed. */
 export const MOTION_SPAN_OPTIONS = [
@@ -305,7 +305,7 @@ export type Project = {
   multiFramePivot?: { x: number; y: number };
   symbols?: SymbolDefinition[];
   folders?: LayerFolder[];
-  schemaVersion: 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71;
+  schemaVersion: 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71 | 72;
   scenes?: SceneCatalog;
   id: string;
   name: string;
@@ -346,9 +346,21 @@ export function movieLayerView(project: Project): Project {
 export function keyAt(layer: Layer, frame: number): Keyframe {
   return [...layer.keys].reverse().find((k) => k.frame <= frame) ?? layer.keys[0];
 }
+/** A blank terminal boundary ends this layer without extending its exposure to the scene end. */
+export function layerFrameCount(layer: Layer, duration: number): number {
+  const last = layer.keys.at(-1);
+  return last?.endOfLayer ? last.frame : duration;
+}
+export function setLayerFrameCount(layer: Layer, count: number, duration: number): void {
+  const last = layer.keys.at(-1);
+  layer.keys = layer.keys.filter(key => key.frame < count && !(key === last && key.endOfLayer));
+  if (count < duration) layer.keys.push({ frame: count, shapes: [], endOfLayer: true });
+  if (!layer.keys.length) layer.keys.push({ frame: 0, shapes: [] });
+}
 export function insertKey(layer: Layer, frame: number, blank = false): void {
   const existing = layer.keys.find((k) => k.frame === frame);
   if (existing) {
+    delete existing.endOfLayer;
     if (blank) {
       existing.shapes = [];
       delete existing.openMotionTween;
@@ -414,7 +426,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
   const p = input as Project;
   validateLibraryOrganization(p);
   preflightLiveGraphicSource(p);
-  assert(p.schemaVersion === 59 || p.schemaVersion === 60 || p.schemaVersion === 61 || p.schemaVersion === 62 || p.schemaVersion === 63 || p.schemaVersion === 64 || p.schemaVersion === 65 || p.schemaVersion === 66 || p.schemaVersion === 67 || p.schemaVersion === 68 || p.schemaVersion === 69 || p.schemaVersion === 70 || p.schemaVersion === 71, 'unsupported schema version');
+  assert(p.schemaVersion === 59 || p.schemaVersion === 60 || p.schemaVersion === 61 || p.schemaVersion === 62 || p.schemaVersion === 63 || p.schemaVersion === 64 || p.schemaVersion === 65 || p.schemaVersion === 66 || p.schemaVersion === 67 || p.schemaVersion === 68 || p.schemaVersion === 69 || p.schemaVersion === 70 || p.schemaVersion === 71 || p.schemaVersion === 72, 'unsupported schema version');
   validateSavedLayerMasks(p);
   assert(!('restrictedArc' in p), 'restricted arc timing belongs to independent group bindings');
   assert(!('liveMotionSpans' in p), 'live motion spans belong to root layers');
@@ -734,6 +746,8 @@ function validateDocument(input: unknown, references?: Set<string>): void {
       );
       previous = k.frame;
       assert(Array.isArray(k.shapes) && k.shapes.length <= 100000, 'shapes');
+      if (k.endOfLayer !== undefined) assert(p.schemaVersion >= 72 && k.endOfLayer === true &&
+        k.shapes.length === 0 && k.openMotionTween === undefined, 'layer end boundary');
       const ids = new Set<string>();
       const groupParents = new Map<string, string>();
       for (const s of k.shapes) {

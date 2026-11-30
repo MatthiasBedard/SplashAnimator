@@ -159,6 +159,8 @@ for (const action of ['F6', 'F7'] as const)
     await f.timeline.press(action);
     const expected = structuredClone(f.p);
     expected.duration = at + 1;
+    expected.schemaVersion = 72;
+    expected.layers[0].keys.push({frame:f.p.duration,shapes:[],endOfLayer:true});
     expected.layers[1].keys.push({
       frame: at,
       shapes: action === 'F7' ? [] : structuredClone(f.p.layers[1].keys.at(-1)!.shapes),
@@ -250,6 +252,8 @@ for (const live of [false, true])
       const out = await f.read(),
         expected = structuredClone(f.p);
       expected.duration = at + 1;
+    expected.schemaVersion = 72;
+    expected.layers[0].keys.push({frame:f.p.duration,shapes:[],endOfLayer:true});
       if (action !== 'Insert frame')
         expected.layers[1].keys.push({
           frame: at,
@@ -315,7 +319,7 @@ for (const kind of ['motion', 'shape'] as const)
     await action('Insert frame').click();
     const frame = await f.read();
     expect(frame.duration).toBe(f.p.duration + 1);
-    expect(frame.layers).toEqual(f.p.layers);
+    expect(frame.layers).toEqual([{...f.p.layers[0],keys:[...f.p.layers[0].keys,{frame:f.p.duration,shapes:[],endOfLayer:true}]},f.p.layers[1]]);
     await expect.poll(() => cellColor(9)).toEqual(color);
     const at = await f.point(9);
     await page.mouse.click(at.x, at.y);

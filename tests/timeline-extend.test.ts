@@ -33,7 +33,7 @@ for (const live of [false, true])
         q = prepareTimelineFrameInsertion(p, 'track', 35, action);
       expect(p).toEqual(before);
       expect(q.duration).toBe(36);
-      expect(q.layers[1]).toEqual(p.layers[1]);
+      expect(q.layers[1]).toEqual({ ...p.layers[1], keys: [...p.layers[1].keys, { frame: p.duration, shapes: [], endOfLayer: true }] });
       expect(q.layers[0].keys.filter((k) => k.frame !== 35)).toEqual(p.layers[0].keys);
       expect(q.layers[0].keys.find((k) => k.frame === 35)).toEqual(
         action === 'frame'
@@ -43,8 +43,11 @@ for (const live of [false, true])
               shapes: action === 'blank' ? [] : p.layers[0].keys[1].shapes,
             },
       );
-      expect(q.layers[0].liveMotionSpans).toEqual(p.layers[0].liveMotionSpans);
-      expect({ ...q, layers: p.layers, duration: p.duration }).toEqual(p);
+      if (live && action === 'key') {
+        expect(q.layers[0].liveMotionSpans!.slice(0,1)).toEqual(p.layers[0].liveMotionSpans);
+        expect(q.layers[0].liveMotionSpans!.slice(1)).toMatchObject([{start:8,end:35}]);
+      } else expect(q.layers[0].liveMotionSpans).toEqual(p.layers[0].liveMotionSpans);
+      expect({ ...q, layers: p.layers, duration: p.duration, schemaVersion: p.schemaVersion }).toEqual(p);
       validateProject(q);
       if (action === 'key') q.layers[0].keys.at(-1)!.shapes[0].x = -1;
       expect(p).toEqual(before);
@@ -103,14 +106,14 @@ it('ordinary Insert frame shifts only following keys on the target layer and pre
     q = prepareTimelineFrameInsertion(p, 'track', 3, 'frame');
   expect(q.duration).toBe(p.duration + 1);
   expect(q.layers[0].keys).toEqual([p.layers[0].keys[0], { ...p.layers[0].keys[1], frame: 9 }]);
-  expect(q.layers[1]).toEqual(p.layers[1]);
+  expect(q.layers[1]).toEqual({ ...p.layers[1], keys: [...p.layers[1].keys, { frame: p.duration, shapes: [], endOfLayer: true }] });
   const bound = fixture();
   bound.opacityBindings = [
     { layerId: 'track', shapeId: 'art', start: 0, end: 3, keys: [{ frame: 0, opacity: 0.5 }] },
   ];
   const result = prepareTimelineFrameInsertion(bound, 'track', 35, 'frame');
   expect(result.opacityBindings).toEqual(bound.opacityBindings);
-  expect(result.layers).toEqual(bound.layers);
+  expect(result.layers).toEqual([bound.layers[0], { ...bound.layers[1], keys: [...bound.layers[1].keys, { frame: bound.duration, shapes: [], endOfLayer: true }] }]);
 });
 it('inserts time inside live tween ownership and permits held time after its end', () => {
   const p = fixture(true),
@@ -124,7 +127,7 @@ it('inserts time inside live tween ownership and permits held time after its end
     p.layers[0].liveMotionSpans!.map((s) => ({ ...s, end: 9 })),
   );
   expect(p).toEqual(before);
-  expect(prepareTimelineFrameInsertion(p, 'track', 9, 'frame').layers).toEqual(p.layers);
+  expect(prepareTimelineFrameInsertion(p, 'track', 9, 'frame').layers).toEqual([p.layers[0], { ...p.layers[1], keys: [...p.layers[1].keys, { frame: p.duration, shapes: [], endOfLayer: true }] }]);
 });
 for (const action of ['key', 'blank', 'frame'] as const)
   it(`rejects locked future ${action} insertion without extending duration`, () => {

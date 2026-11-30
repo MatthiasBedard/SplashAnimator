@@ -82,7 +82,7 @@ export type Manifest = {
     | 61
     | 62
     | 63
-    | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71;
+    | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71 | 72;
   revision: string;
   savedAt: string;
   document: Omit<Project, 'layers' | 'schemaVersion' | 'scenes'> & {
@@ -174,6 +174,7 @@ export async function saveProjectWithReceipt(
         frame: key.frame,
         ref,
         ...(key.openMotionTween ? { openMotionTween: key.openMotionTween } : {}),
+        ...(key.endOfLayer ? { endOfLayer: true as const } : {}),
       };
     }),
   }));
@@ -201,7 +202,7 @@ function validateManifest(raw: string): Manifest {
     m.format !== 'splash-directory' ||
     !Number.isInteger(m.schemaVersion) ||
     m.schemaVersion < 1 ||
-    m.schemaVersion > 71 ||
+    m.schemaVersion > 72 ||
     !m.document
   )
     throw new Error('Unsupported .spl manifest');
@@ -250,6 +251,7 @@ export async function loadProject(store: DirectoryStore, autosave = false): Prom
       frame: k.frame,
       shapes: vectors[k.ref],
       ...('openMotionTween' in k ? { openMotionTween: k.openMotionTween } : {}),
+      ...('endOfLayer' in k ? { endOfLayer: k.endOfLayer } : {}),
     })),
   }));
   const sceneCatalog =

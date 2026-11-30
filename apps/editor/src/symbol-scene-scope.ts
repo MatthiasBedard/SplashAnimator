@@ -86,7 +86,8 @@ export function composeScopedSymbolProject(source: Project, definitions: readonl
   const existingIds = new Set(existing.map(definition => definition.id));
   const additions = definitions.filter(definition => !existingIds.has(definition.id));
   const symbols = [...existing.map(definition => replacements.get(definition.id) ?? definition), ...additions];
-  const schemaVersion = source.schemaVersion === 59 && definitions.some(d => d.timeline?.layerMasks) ? 60 : source.schemaVersion;
+  const schemaVersion = definitions.some(d => symbolLayers(d).some(layer => layer.keys.some(key => key.endOfLayer)))
+    ? 72 : source.schemaVersion === 59 && definitions.some(d => d.timeline?.layerMasks) ? 60 : source.schemaVersion;
   validateProject({ ...source, schemaVersion, assets: [...source.assets, ...bitmaps], symbols });
   const candidate = clone(source);
   candidate.schemaVersion = schemaVersion;
@@ -193,6 +194,8 @@ export function finishSymbolScene(definition: SymbolDefinition, original: Projec
         buttonStates[role] >= 0 && buttonStates[role] < duration)))
     throw Error('Keep all mapped Button state frames within the timeline.');
   const localFields = new Set(['layers', 'layerMasks', 'duration', 'frameScripts', 'frameLabels', 'frameComments', 'multiFramePivot']);
+  if (edited.schemaVersion === 72 && original.schemaVersion < 72 && layers.some(layer => layer.keys.some(key => key.endOfLayer)))
+    localFields.add('schemaVersion');
   const children = scopedNestedDefinitions(original, edited);
   if (children.length) {
     if (original.schemaVersion === 59 && edited.schemaVersion === 60 &&

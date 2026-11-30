@@ -305,7 +305,7 @@ for (const [start, end, from, to, firstX, lastX] of [
     expect(JSON.parse(recipe.baseline)).toEqual(spanKeys.slice(1, -1));
     for (const key of spanKeys)
       expect(key.shapes[0].x).toBeCloseTo(firstX + (lastX - firstX) * key.frame / to);
-    expect(layer.keys.at(-1)).toEqual({ frame: p.duration - (end - start + 1), shapes: [] });
+    expect(layer.keys.at(-1)).toEqual({ frame: p.duration - (end - start + 1), shapes: [], endOfLayer: true });
     expect(p.duration).toBe(before.duration);
     expect(p.layers[1]).toEqual(before.layers[1]);
     expect(p.symbols).toEqual(before.symbols);

@@ -100,7 +100,7 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
       const tween = held && timelineTweenCell(l, f, held.frame)?.span;
       const openMotion = held?.shapes.length && held.openMotionTween;
       ctx.fillStyle =
-        f >= duration
+        f >= duration || held?.endOfLayer
           ? colors.timelineOutside
           : tween
             ? tweenCellKind(tween) === 'shape'
@@ -148,7 +148,7 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
         ctx.strokeStyle = colors.timelineOutline;
         ctx.strokeRect(x + 0.5, y + 0.5, cellWidth - 2, 26);
       }
-      if (f < duration && !l.folderRowId) {
+      if (f < duration && !l.folderRowId && !held?.endOfLayer) {
         const generated = hideGeneratedKeyMarkers && tween && 'autoRefresh' in tween &&
           tween.autoRefresh && tween.start < f && f < tween.end;
         const key = held?.frame === f && !generated ? held : undefined;

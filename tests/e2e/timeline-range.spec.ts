@@ -2864,15 +2864,15 @@ for (const batch of [false,true]) test(`removing root frame ranges preserves sur
   await expect(page.getByRole('alert')).toContainText('part of a remembered motion span');
   expect(await read()).toEqual(p);
   await page.getByRole('alert').getByRole('button',{name:'Dismiss'}).click();
-  await select(2,6);await remove();
+  await select(2,6);if(batch) await click('Select all timeline layers');await remove();
   const removed=await read();
-  expect(removed.duration).toBe(18);
+  expect(removed.duration).toBe(13);
   for(const [i,l] of removed.layers.entries()){
     expect(l.motionSpans).toHaveLength(1);
     expect(l.motionSpans![0]).toMatchObject({start:4,end:8,ease:'out',id:p.layers[i].motionSpans![1].id});
     expect(JSON.parse(l.motionSpans![0].baseline)).toEqual(l.keys.filter(k=>k.frame>4&&k.frame<8));
     expect(l.keys.find(k=>k.frame===2)!.shapes).toEqual(p.layers[i].keys.find(k=>k.frame===6)!.shapes);
-    expect(l.keys.at(-1)).toEqual({frame:13,shapes:[]});
+    expect(l.keys.at(-1)).toEqual({...p.layers[i].keys.at(-1)!,frame:8});
   }
   await select(4,8);
   await page.getByLabel('Remembered motion easing',{exact:true}).selectOption('in');

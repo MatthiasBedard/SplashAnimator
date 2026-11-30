@@ -18,6 +18,7 @@ import {
   id,
   insertKey,
   keyAt,
+  layerFrameCount,
   MAX_SYMBOL_ARTWORK,
   symbolArtworks,
   validateProject,
@@ -198,14 +199,13 @@ function durationAfterFrameRemoval(
   end: number,
   buttonStates?: ButtonStates,
 ) {
-  if (end !== project.duration - 1) return project.duration;
-
   // The last authored timing on an unaffected track or absolute channel can keep
   // the shared timeline longer than the selected tracks.
-  let duration = Math.max(1, start);
+  let duration = 1;
   for (const layer of project.layers) {
-    if (selected.has(layer.id)) continue;
-    duration = Math.max(duration, (layer.keys.at(-1)?.frame ?? 0) + 1);
+    const length = layerFrameCount(layer, project.duration);
+    const removed = selected.has(layer.id) ? Math.max(0, Math.min(end + 1, length) - start) : 0;
+    duration = Math.max(duration, length - removed);
   }
   for (const entries of [project.frameLabels, project.frameComments, project.frameScripts]) {
     for (const entry of entries ?? []) duration = Math.max(duration, entry.frame + 1);
@@ -239,8 +239,6 @@ function removeLayerFrameRanges(
   if (symbolId !== undefined && !symbol)
     throw Error('The original symbol is missing.');
   const selected = new Set(ids);
-  const count = end - start + 1,
-    tail = project.duration - count;
   const guarded =
     !!project.audioClips?.some(clip=>clip.layerId!==undefined) || project.opacityBindings !== undefined ||
     project.layers.some((layer) => selected.has(layer.id) &&
@@ -249,13 +247,20 @@ function removeLayerFrameRanges(
   const duration = durationAfterFrameRemoval(captured, selected, start, end, buttonStates ?? symbol?.buttonStates);
 
   const layers = project.layers.map((layer, index) => {
-    if (!selected.has(layer.id)) return layer;
+    if (!selected.has(layer.id)) return layer.keys.at(-1)?.endOfLayer && layer.keys.at(-1)!.frame === duration
+      ? { ...layer, keys: layer.keys.slice(0, -1) } : layer;
+    const length = layerFrameCount(layer, project.duration);
+    const count = Math.max(0, Math.min(end + 1, length) - start), tail = length - count;
+    if (!count) return layer.keys.at(-1)?.endOfLayer && layer.keys.at(-1)!.frame >= duration
+      ? { ...layer, keys: layer.keys.filter(key => key.frame < duration) } : layer;
     const keys = layer.keys
+      .filter(key => key.frame < length)
       .filter((key) => key.frame < start || key.frame > end)
       .map((key) => (key.frame > end ? { ...key, frame: key.frame - count } : key));
     if (start < tail && !keys.some((key) => key.frame === start))
       keys.push({ frame: start, shapes: clone(keyAt(layer, end + 1).shapes) });
-    if (tail < duration) keys.push({ frame: tail, shapes: [] });
+    if (tail < duration) keys.push({ frame: tail, shapes: [], endOfLayer: true });
+    if (!keys.length) keys.push({ frame: 0, shapes: [] });
     keys.sort((a, b) => a.frame - b.frame);
     const next = { ...layer, keys };
 
@@ -341,6 +346,7 @@ function removeLayerFrameRanges(
     if (count > MAX_SYMBOL_ARTWORK) throw Error('Motion would exceed the existing project symbol artwork budget.');
   }
   const candidate = { ...project, layers, duration };
+  if (layers.some(layer => layer.keys.some(key => key.endOfLayer))) candidate.schemaVersion = 72;
   if(project.audioClips?.some(clip=>clip.layerId!==undefined))
     publishAudioClips(candidate,planAudioFrameAnchors(captured.audioClips!,ids,project.duration,duration,{kind:'remove',start,end}));
   if (guarded || duration !== project.duration) validateProject(candidate);
@@ -355,6 +361,7 @@ function removeLayerFrameRanges(
       setFrameBlockLiveSpans(project.layers[i], layer.liveMotionSpans ?? []);
   }
   project.duration = duration;
+  project.schemaVersion = candidate.schemaVersion;
   if(project.audioClips?.some(clip=>clip.layerId!==undefined))publishAudioClips(project,candidate.audioClips??[]);
 }
 
@@ -1136,7 +1143,7 @@ export function pasteLayerFrames(project: Project, at: number, clipboard: LayerF
     });
     const shifted=planAudioFrameAnchors(project.audioClips??[],owners,project.duration,candidate.duration,{kind:'insert',at,count});
     publishAudioClips(candidate,[...shifted,...incoming]);
-    if(incoming.length)candidate.schemaVersion=incoming.some(clip=>clip.balanceEnvelope!==undefined)||candidate.schemaVersion===71?71:incoming.some(clip=>clip.loopToEnd!==undefined)||candidate.schemaVersion===70?70:candidate.schemaVersion===69?69:incoming.some(clip=>clip.solo!==undefined)||candidate.schemaVersion===68?68:incoming.some(clip=>clip.volumeEnvelope!==undefined)||candidate.schemaVersion===67?67:incoming.some(clip=>clip.balance!==undefined)||candidate.schemaVersion===66?66:incoming.some(clip=>clip.repeatCount!==undefined)||candidate.schemaVersion===65?65:incoming.some(clip=>clip.muted!==undefined)||candidate.schemaVersion===64?64:63;
+    if(incoming.length && candidate.schemaVersion < 72)candidate.schemaVersion=incoming.some(clip=>clip.balanceEnvelope!==undefined)||candidate.schemaVersion===71?71:incoming.some(clip=>clip.loopToEnd!==undefined)||candidate.schemaVersion===70?70:candidate.schemaVersion===69?69:incoming.some(clip=>clip.solo!==undefined)||candidate.schemaVersion===68?68:incoming.some(clip=>clip.volumeEnvelope!==undefined)||candidate.schemaVersion===67?67:incoming.some(clip=>clip.balance!==undefined)||candidate.schemaVersion===66?66:incoming.some(clip=>clip.repeatCount!==undefined)||candidate.schemaVersion===65?65:incoming.some(clip=>clip.muted!==undefined)||candidate.schemaVersion===64?64:63;
   }
   const next = validateProject(candidate);
   for (const track of clipboard.tracks) {
