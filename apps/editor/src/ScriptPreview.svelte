@@ -719,6 +719,7 @@
 {/if}
 {#if soundLinks.length}
   <label><input type="checkbox" bind:checked={soundEnabled} disabled={busy||!!snapshot} /> Enable scripted sound</label>
+  {#if soundEnabled}<p><code>stage.sound.status()</code> reports stopped, playing, paused or ended on the preview tick clock. Check for ended to advance a sound sequence. Seeking to the source endpoint also reports ended. Recorded replays preserve the resulting sound and artwork; they do not execute your scripts.</p>{/if}
   {#if soundEnabled&&!soundLoader}
     {#each soundLinks as link (link.path)}
       <label>WAV for {link.name} <input type="file" accept=".wav,audio/wav" disabled={busy||!!snapshot} onchange={event=>chooseSound(link.path,event)} /></label>

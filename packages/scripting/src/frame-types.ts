@@ -48,6 +48,9 @@ interface SplashStage {
   readonly library: SplashLibrary;
   /** Available only when sound is enabled for the explicit preview. */
   readonly sound?: {
+    /** Logical tick-clock status. Ended includes seeking to the source endpoint, even while paused.
+     * Read each tick to detect completion; this is not an audio-device callback. Muting still plays. */
+    status(): "stopped" | "playing" | "paused" | "ended";
     /** Replace the current voice with a linked WAV, starting at a zero-based sample. */
     play(link: string, offsetSamples?: number, gain?: number): void;
     stop(): void;

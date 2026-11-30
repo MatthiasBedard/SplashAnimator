@@ -383,6 +383,34 @@ it('allows only gain changes to retain a validated sound origin',()=>{
     expect(sameScriptSoundOrigin(['tone',2,100,.5],other?[...other]:undefined)).toBe(false);
 });
 
+it('reports deterministic sound completion separately from pause and stop',()=>{
+  const asset:SoundItem={id:'tone',kind:'audio',link:'fx.Tone',name:'Tone',format:'pcm16-wav',sampleRate:8000,channels:1,frames:800};
+  const assets=new Map([['tone',asset]]),state:ScriptState={};
+  const at=(tick:number)=>createScriptSound(state,scriptSoundKey,assets,tick,20,readScriptSound,scriptSoundPosition);
+  expect(at(0).status()).toBe('stopped');
+  at(0).play('fx.Tone',0,0);
+  expect(at(1).status()).toBe('playing'); // Muting is not completion.
+  expect(at(2).status()).toBe('playing');
+  const playing=structuredClone(state);
+  expect(at(3).status()).toBe('ended');
+  expect(at(30).status()).toBe('ended');
+  expect(state).toEqual(playing); // Reading status must not create cues.
+  at(3).pause();
+  expect(at(4).status()).toBe('ended');
+  at(4).seekSamples(0);
+  expect(at(50).status()).toBe('paused');
+  at(50).resume();
+  expect(at(51).status()).toBe('playing');
+  at(51).seekSeconds(.1);
+  expect(at(52).status()).toBe('ended');
+  at(52).play('fx.Tone');
+  expect(at(53).status()).toBe('playing');
+  at(53).stop();
+  expect(at(54).status()).toBe('stopped');
+  state[scriptSoundKey]=['missing',0,0,1];
+  expect(()=>at(55).status()).toThrow(/unavailable/);
+});
+
 it('validates sound offsets, gain and permissions before updating detached state',()=>{
   const asset:SoundItem={id:'tone',kind:'audio',link:'fx.Tone',name:'Tone',format:'pcm16-wav',sampleRate:8000,channels:1,frames:8000};
   const assets=new Map([['tone',asset]]),state:ScriptState={};

@@ -43,6 +43,12 @@ export function createScriptSound(
     return sound;
   }
   return Object.freeze({
+    status(): 'stopped'|'playing'|'paused'|'ended' {
+      const sound=current();
+      if(!sound)return 'stopped';
+      if(position(sound,tick,fps,assets.get(sound[0])!)>=assets.get(sound[0])!.frames)return 'ended';
+      return sound[4]?'paused':'playing';
+    },
     play(link:string, offsetSamples=0, gain=1) {
       const asset=links.get(link);
       if (!asset) throw Error('This sound link is unavailable in the script preview.');

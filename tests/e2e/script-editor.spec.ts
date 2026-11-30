@@ -1186,6 +1186,8 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
     state.soundSeconds=sound.positionSeconds()??null;
     if(typeof input.volume==="number")sound.setVolume(input.volume);
     if(input.stop===true){sound.stop();timeline.gotoAndStop(1);}else timeline.stop();
+    state.soundStatus=sound.status();
+    if(sound.status()==="ended"){state.completed=true;timeline.gotoAndStop(1);}
   `}];
   await page.addInitScript(project=>{if(window===window.top)localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null}));},project);
   await page.addInitScript(token=>localStorage.setItem('splash-license-v1',token),process.env.SPLASH_TEST_LICENSE!);
@@ -1209,6 +1211,8 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
     await control('Send input and step').click();
     await expect(status).toHaveText('Completed 1 script tick.');
     if('seekSeconds' in input)await expect(dialog.getByLabel('Script preview state')).toContainText('"soundSeconds": 0.2');
+    const soundStatus='stop' in input?'stopped':'pause' in input||'seekSeconds' in input?'paused':'playing';
+    await expect(dialog.getByLabel('Script preview state')).toContainText(`"soundStatus": "${soundStatus}"`);
   }
   // Replacing the picker after Prepare must not alter the committed recording.
   await dialog.getByLabel('WAV for fx.Tone').setInputFiles({
@@ -1295,6 +1299,16 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
   const [[last],[initial]]=output.pixels;
   expect(last.every((sample,channel)=>Math.abs(sample-[255,0,0,255][channel])<=15)).toBe(true);
   expect(initial).toEqual([255,255,255,255]);
+  await control('Reset script preview').click();
+  await expect(status).toHaveText('Reset to the initial preview state.');
+  for(const [index,input] of [{play:true},{},{},{},{},{}].entries()){
+    await dialog.getByLabel('Script input JSON').fill(JSON.stringify(input));
+    await control('Send input and step').click();
+    await expect(status).toHaveText('Completed 1 script tick.');
+    await expect(dialog.getByLabel('Script preview state')).toContainText(`"soundStatus": "${index===5?'ended':'playing'}"`);
+  }
+  await expect(dialog.getByLabel('Script preview state')).toContainText('"completed": true');
+  await expect(dialog.getByLabel('Script preview state')).toContainText('"soundSeconds": 0.5');
   expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(recovery);
 });
 
