@@ -39,6 +39,12 @@
    (button??previewButton)?.focus();}
  let clips=$state<AudioClip[]>([]),error=$state(''),status=$state('Changes stay in this draft until Apply.');
  let masterVolume=$state(100);
+ function reduceClipping(peak:number){
+   if(!preview||soloId||groupPreview||!Number.isFinite(peak)||peak<=1)return;
+   masterVolume=(preview.audioMasterGain??1)*100*.99/peak;
+   error='';status='Scene master lowered to target a 99% peak in the prepared full-scene mix. Preview again to review; Apply saves this draft. Other output rates may have different peaks.';
+   void returnToDraft();
+ }
  let invalidVolumes=$state<Record<string,boolean>>({});
  let volumeDrafts=$state<Record<string,number>>({});
  let initialized=false;
@@ -155,7 +161,7 @@
  <button onclick={returnToDraft}>Return to audio edits</button>
  {#if soloId}<p role="status">Solo preview of clip {soloNumber}. Other clips are excluded. Timing, volume, mute, trims, fades and repeats stay as drafted. Any prepared WAV contains only this clip; your document is unchanged.</p>{/if}
  {#if groupPreview}<p role="status">Group preview of clips {groupNumbers}. Other clips are excluded. Draft timing, volume, mute, trims, fades and repeats are preserved. Any prepared WAV contains only the selected clips; your document is unchanged.</p>{/if}
- <AudioPreview fps={preview.fps} duration={preview.duration} savedProject={preview} {loadSaved} draft={true}/>
+ <AudioPreview fps={preview.fps} duration={preview.duration} savedProject={preview} {loadSaved} draft={true} reduceClipping={!soloId&&!groupPreview?reduceClipping:undefined}/>
 </div>
 {:else}
 <p>Root timeline clips use existing WAV asset references. Start frames are one-based; offsets are source samples. Gain ranges from -16 to 16. Overlaps mix in list order. Closing discards unapplied changes.</p>

@@ -5,7 +5,7 @@
   import type {Project} from '../../../packages/document/src';
   import type {mixTimelinePcm} from '../../../packages/audio/src/pcm';
   import {audioSampleRange} from '../../../packages/audio/src/pcm';
-  let {fps,duration,sourceName,presentationProject,savedProject,loadSaved,followFrame,releaseFrame,draft=false}:{fps:number;duration:number;sourceName?:string;presentationProject?:Project;savedProject?:Project;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>;followFrame?:(frame:number)=>void;releaseFrame?:()=>void;draft?:boolean}=$props();
+  let {fps,duration,sourceName,presentationProject,savedProject,loadSaved,followFrame,releaseFrame,draft=false,reduceClipping}:{fps:number;duration:number;sourceName?:string;presentationProject?:Project;savedProject?:Project;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>;followFrame?:(frame:number)=>void;releaseFrame?:()=>void;draft?:boolean;reduceClipping?:(peak:number)=>void}=$props();
   let rangeFirst=$state(1),rangeLast=$state(1),preparedFirst=$state(1),preparedLast=$state(1),rangeInitialized=false;
   $effect(()=>{if(!rangeInitialized){rangeLast=duration;preparedLast=duration;useFolder=(!!sourceName||draft)&&!!loadSaved;rangeInitialized=true;}});
   let targetRate=$state('source'),conversionNote=$state('');
@@ -256,6 +256,10 @@
 {#if conversionNote}<p>{conversionNote}</p>{/if}
 {#if error}<p role="alert">{error}</p>{/if}
 {#if result}<p>{result.channels.length} channels · {result.sampleRate} Hz · {result.channels[0].length} samples · Peak {result.peak.toFixed(3)} · {result.clippedSamples} clipped samples</p>{/if}
+{#if reduceClipping&&result&&result.peak>1&&preparedFirst===1&&preparedLast===duration&&outputChannels==='source'}
+<button disabled={busy||exporting} onclick={()=>{const peak=result?.peak;if(peak!==undefined){stop();reduceClipping?.(peak);}}}>Reduce draft clipping</button>
+<p>Lower scene master volume to target a 99% peak at this output rate. Returns to the draft for review and Apply; clip levels and source files are preserved. This action requires the full scene and source channels. It cannot repair distortion already in a source file.</p>
+{/if}
 </fieldset>
 <style>
   .preview-controls{border:0;padding:0;margin:0;min-width:0}

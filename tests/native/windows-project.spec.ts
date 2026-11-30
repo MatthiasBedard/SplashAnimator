@@ -1,3 +1,4 @@
+import {audioClippingFixture,reduceDraftClipping} from '../audio-reduce-clipping';
 import {dropFlacOnTimeline} from '../audio-file-drop';
 import {moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset} from '../audio-fade-preset';
@@ -47,6 +48,24 @@ test('Windows clip movement to playhead survives save and reopen',async({playwri
   await page.getByRole('button',{name:'Close '+fixtureName,exact:true}).click();await openNativeProject(app,folder);
   await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
   await expect(page.getByLabel('Clip 2 start frame',{exact:true})).toHaveValue('7');await expect(page.getByLabel('Clip 1 start frame',{exact:true})).toHaveValue('7');await expect(page.getByLabel('Clip 1 offset samples',{exact:true})).toHaveValue('400');expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
+ }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
+});
+
+test('Windows clipping reduction survives project save and reopen',async({playwright})=>{
+ test.skip(process.platform!=='win32'||!binary||!license,'Requires the packaged editor and fixture license.');
+ const root=await mkdtemp(path.join(tmpdir(),'splash-native-reduce-clipping-'));let app:Awaited<ReturnType<typeof launchNative>>|undefined;
+ try{
+  const {project,bytes}=audioClippingFixture();project.name=fixtureName;const folder=path.join(root,project.name+'.spl');await mkdir(folder);const store=new NodeDirectoryStore(folder);
+  await store.writeNewAudio(project.assets[0].path,bytes);await saveProject(store,project,null);
+  app=await launchNative(playwright.chromium,root,'reduce-clipping');const {page}=app;await page.getByRole('button',{name:'Open editor',exact:true}).click();
+  await page.getByRole('button',{name:'Help',exact:true}).click();await page.getByRole('button',{name:'Register…',exact:true}).click();
+  const registration=page.getByRole('dialog',{name:'Register Splash Animator',exact:true});
+  await registration.getByLabel('Signed license code').fill(await readFile(license!,'utf8'));await registration.getByRole('button',{name:'Register license',exact:true}).click();await expect(registration.getByRole('status')).toContainText('License registered.');await page.keyboard.press('Escape');
+  await openNativeProject(app,folder);const expected=await reduceDraftClipping(page);
+  await page.keyboard.press('Control+s');await expect.poll(async()=>(await loadProject(store)).project).toEqual(expected);
+  await page.getByRole('button',{name:'Close '+fixtureName,exact:true}).click();await openNativeProject(app,folder);
+  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
+  await expect(page.getByLabel('Scene master volume (%)',{exact:true})).toHaveValue('66');expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
  }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 });
 
