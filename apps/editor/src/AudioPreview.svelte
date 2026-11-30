@@ -99,7 +99,7 @@
         const converted=await resamplePcm(channels,sampleRate,rate,{signal:controller.signal,timeoutMs:Math.max(1,deadline-Date.now())});active();
         channels=converted.channels;sampleRate=converted.sampleRate;conversion=`Resampled ${decoded.sampleRate} to ${sampleRate} Hz. Filter peak ${converted.peak.toFixed(3)}; ${converted.clippedSamples} clipped samples before mixing.`;
       }
-      const mixed=await mixTimelinePcmAsync([{startFrame:at,gain:level,fadeInSamples:Math.round(inSamples*sampleRate/decoded.sampleRate),fadeOutSamples:Math.round(outSamples*sampleRate/decoded.sampleRate),sampleRate,channels}],{startFrame:from,endFrame:to,fps,sampleRate,channelCount:channels.length as 1|2},{signal:controller.signal,timeoutMs:Math.max(1,deadline-Date.now())});active();return mixed;
+      const mixed=await mixTimelinePcmAsync([{startFrame:at,gain:level,fadeInSamples:Math.round(inSamples*sampleRate/decoded.sampleRate),fadeOutSamples:Math.round(outSamples*sampleRate/decoded.sampleRate),sampleRate,channels}],{startFrame:from,endFrame:to,fps,sampleRate,channelCount:channelCount??channels.length as 1|2,convertChannels:channelCount!==undefined},{signal:controller.signal,timeoutMs:Math.max(1,deadline-Date.now())});active();return mixed;
     };
     try{const mixed=await Promise.race([work(),stopped]);active();preparedFirst=from+1;preparedLast=to;seekFrame=preparedFirst;currentFrame=preparedFirst;result=mixed;conversionNote=conversion;void renderPresentation();status='Audio prepared. Playback starts only when you press Play.';}
     catch(e){if(alive&&job===controller){status=controller.signal.aborted?'Audio preparation cancelled.':'Preparation failed.';error=String(e);}}
@@ -166,15 +166,15 @@
 <h2>{draft?'Preview unapplied audio':sourceName?`Preview ${sourceName}`:savedProject?'Preview saved audio':'Preview audio'}</h2>
 {#if draft}<p>Listen to your draft placement, volume, source in points and fades before applying them. Prepare audio, then press Play. Returning to edits stops playback and keeps your draft; the document changes only when you apply it.</p>{/if}
 <fieldset disabled={committing} class="preview-controls">
+<label>Audio output channels <select bind:value={outputChannels} onchange={()=>{invalidate();status='Prepare the changed output channels.';}}><option value="source">Source channels (stereo for balance)</option><option value="mono">Mono (average stereo)</option><option value="stereo">Stereo (duplicate mono)</option></select></label>
 {#if savedProject}
 {#if sourceName}<p>Preview this library asset at its original volume, without placing it on the timeline. Prepare audio, then press Play. Closing stops playback. The range ends at the next whole frame after the source ends.</p>
 {:else}<p>Preview {savedProject.audioClips?.length} {draft?'draft':'saved'} clips over {duration} frames at {fps} fps. Select the WAV for each reference. Timing, sample offsets and gains come from the {draft?'draft':'project'}; metadata must match. Preparation is silent and playback is independent of the stage. File selections are temporary.</p>{/if}
-<label>Audio output channels <select bind:value={outputChannels} onchange={()=>{invalidate();status='Prepare the changed output channels.';}}><option value="source">Source channels (stereo for balance)</option><option value="mono">Mono (average stereo)</option><option value="stereo">Stereo (duplicate mono)</option></select></label>
 <p>Conversion applies to preview and WAV download only. Keep source rate requires matching rates; choose an output rate to convert mixed-rate assets.</p>
 {#if loadSaved}<label><input type="checkbox" bind:checked={useFolder} onchange={()=>{invalidate();status='Prepare audio to load the chosen source.';}}/>Use project folder WAV files</label>{/if}
 {#if !useFolder}{#each referenced as asset (asset.id)}<label>WAV for {asset.path}<input type="file" accept=".wav,audio/wav" onchange={(event)=>selectAsset(asset.path,event)}/></label>{/each}{/if}
 {:else}
-<p>Temporary WAV preview over {duration} frames at {fps} fps. Audio is not saved in the project. Prepare is silent; playback is independent of the stage.</p>
+<p>Temporary WAV preview over {duration} frames at {fps} fps. Audio is not saved in the project. Output channels apply to playback and WAV download: mono averages stereo, and stereo duplicates mono. The original file is unchanged. Prepare is silent; playback is independent of the stage.</p>
 <label>PCM16 WAV file <input type="file" accept=".wav,audio/wav" onchange={select}/></label>
 <label>Audio start frame <input type="number" min="1" max={duration} step="1" disabled={busy} bind:value={start} onchange={()=>{invalidate();status='Prepare the changed settings.';}}/></label>
 <label>Audio gain <input type="number" min="0" max="4" step="0.1" disabled={busy} bind:value={gain} onchange={()=>{invalidate();status='Prepare the changed settings.';}}/></label>

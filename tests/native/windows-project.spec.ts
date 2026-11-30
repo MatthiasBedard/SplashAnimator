@@ -27,6 +27,43 @@ const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
 const license = process.env.SPLASH_NATIVE_PROJECT_TEST_LICENSE_FILE;
 const fixtureName = 'Native project acceptance';
 
+test('Windows temporary audio preview converts channels without importing assets',async({playwright})=>{
+ test.skip(process.platform!=='win32'||!binary,'Requires the packaged Windows editor.');
+ const root=await mkdtemp(path.join(tmpdir(),'splash-native-preview-channels-'));
+ let app:Awaited<ReturnType<typeof launchNative>>|undefined;
+ try{
+  app=await launchNative(playwright.chromium,root,'preview-channels');const {page}=app;
+  await page.getByRole('button',{name:'Open editor',exact:true}).click();
+  const recovery=()=>page.evaluate(()=>localStorage.getItem('splash-recovery-v1')),before=await recovery();
+  await page.evaluate(()=>{
+   const Base=window.AudioContext,sources:AudioBufferSourceNode[]=[],contexts:AudioContext[]=[];
+   Reflect.set(window,'temporarySources',sources);Reflect.set(window,'temporaryContexts',contexts);
+   window.AudioContext=class extends Base{
+    constructor(options?:AudioContextOptions){super(options);contexts.push(this);}
+    override createBufferSource(){const source=super.createBufferSource();sources.push(source);return source;}
+   };
+  });
+  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview audio...',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'Preview audio',exact:true});
+  for(const mode of ['mono','stereo'] as const){
+   const channels=mode==='mono'?[Array(4000).fill(16384),Array(4000).fill(-8192)]:[Array(4000).fill(16384)];
+   await dialog.getByLabel('PCM16 WAV file').setInputFiles({name:'temporary.wav',mimeType:'audio/wav',buffer:Buffer.from(pcm16WavFixture(channels))});
+   await dialog.getByLabel('Audio output channels').selectOption(mode);await dialog.getByRole('button',{name:'Prepare audio',exact:true}).click();
+   await expect(dialog.getByText(/Audio prepared. Playback starts/)).toBeVisible();await dialog.getByRole('button',{name:'Play audio',exact:true}).click();
+   await expect(dialog.getByRole('status')).toHaveText('Playing audio.');
+   const actual=await page.evaluate(mode=>{
+    const buffer=(Reflect.get(window,'temporarySources') as AudioBufferSourceNode[]).at(-1)!.buffer!;
+    return {channels:buffer.numberOfChannels,rate:buffer.sampleRate,valid:Array.from({length:buffer.numberOfChannels},(_,c)=>buffer.getChannelData(c).every((value,i)=>value===(i<4000?(mode==='mono'?.125:.5):0))).every(Boolean)};
+   },mode);
+   expect(actual).toEqual({channels:mode==='mono'?1:2,rate:8000,valid:true});
+   await dialog.getByRole('button',{name:'Stop audio',exact:true}).click();expect(await recovery()).toBe(before);
+  }
+  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>(Reflect.get(window,'temporaryContexts') as AudioContext[]).map(context=>context.state))).toEqual(['closed','closed']);
+  expect(await recovery()).toBe(before);
+ }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
+});
+
 test('Windows timeline playback preserves animated stereo balance on a mono source',async({playwright})=>{
  test.skip(process.platform!=='win32'||!binary||!license,'Requires the packaged Windows editor and fixture license.');
  const root=await mkdtemp(path.join(tmpdir(),'splash-native-timeline-pan-'));

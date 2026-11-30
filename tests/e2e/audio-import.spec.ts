@@ -5,6 +5,37 @@ import {decodePcm16Wav} from '../../packages/audio/src/wav';
 import {pcm16WavFixture,pcm24WavFixture,extensibleWavFixture} from '../wav-fixture';
 import {pcm16AiffFixture,pcm24AiffFixture} from '../aiff-fixture';
 import {timelinePanFixture,verifyTimelinePanPlayback} from '../timeline-pan-playback';
+test('temporary audio preview converts mono and stereo downloads without importing assets',async({page})=>{
+ const license=process.env.SPLASH_TEST_LICENSE;test.skip(!license,'Run with the isolated licensing fixture.');
+ const project=newProject();project.duration=24;project.fps=24;
+ await page.addInitScript(({project,license})=>{
+  if(window!==window.top)return;localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null}));
+  Reflect.set(window,'__TAURI_INTERNALS__',{metadata:{currentWindow:{label:'main'}},invoke:async(command:string)=>command==='read_license'?license:null});
+ },{project,license});
+ await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
+ await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview audio...',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Preview audio',exact:true}),output=dialog.getByLabel('Audio output channels');
+ await expect(output).toHaveValue('source');
+ await dialog.getByLabel('Audio start frame',{exact:true}).fill('3');
+ for(const mode of ['mono','stereo'] as const){
+  const channels=mode==='mono'?[Array(4000).fill(16384),Array(4000).fill(-8192)]:[Array(4000).fill(16384)];
+  await dialog.getByLabel('PCM16 WAV file').setInputFiles({name:'temporary.wav',mimeType:'audio/wav',buffer:Buffer.from(pcm16WavFixture(channels))});
+  await output.selectOption(mode);await expect(dialog.getByRole('button',{name:'Download prepared WAV',exact:true})).toBeDisabled();
+  await dialog.getByRole('button',{name:'Prepare audio',exact:true}).click();await expect(dialog.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+  const pending=page.waitForEvent('download');await dialog.getByRole('button',{name:'Download prepared WAV',exact:true}).click();
+  const bytes=await readFile((await (await pending).path())!);
+  const pcm=decodePcm16Wav(bytes);expect(pcm.channels).toHaveLength(mode==='mono'?1:2);
+  for(const channel of pcm.channels)expect(channel.every((value,i)=>value===(i>=667&&i<4667?(mode==='mono'?.125:.5):0))).toBe(true);
+  const result=await page.evaluate(async({bytes,mode})=>{
+   const context=new OfflineAudioContext(2,1,8000),decoded=await context.decodeAudioData(Uint8Array.from(bytes).buffer);
+   let error=0;for(let c=0;c<decoded.numberOfChannels;c++)for(let i=0;i<decoded.length;i++)error=Math.max(error,Math.abs(decoded.getChannelData(c)[i]-(i>=667&&i<4667?(mode==='mono'?.125:.5):0)));
+   return {channels:decoded.numberOfChannels,frames:decoded.length,rate:decoded.sampleRate,error};
+  },{bytes:[...bytes],mode});
+  expect(result).toMatchObject({channels:mode==='mono'?1:2,frames:8000,rate:8000});expect(result.error).toBeLessThan(1/32768);expect(await recovery(page)).toEqual(project);
+ }
+ await output.selectOption('source');await expect(dialog.getByRole('button',{name:'Download prepared WAV',exact:true})).toBeDisabled();
+ await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();expect(await recovery(page)).toEqual(project);
+});
 test('timeline playback preserves animated stereo balance on a mono source',async({page})=>{
  const license=process.env.SPLASH_TEST_LICENSE;test.skip(!license,'Run with the isolated licensing fixture.');
  const {project,bytes}=timelinePanFixture(),folder='C:/SplashTests/TimelinePan.spl';
