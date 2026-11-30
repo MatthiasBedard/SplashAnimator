@@ -29,6 +29,8 @@ export async function trimAudioWaveform(page: Page, project: Project) {
  await expect(inPoint).toHaveAttribute('aria-valuenow', '400');
  await expect(outPoint).toHaveAttribute('aria-valuenow', '2400');
  await expect(waveform.locator('[data-source-trim-samples]')).not.toHaveAttribute('d', '');
+ const playTrim = waveform.getByRole('button', { name: 'Play trim', exact: true });
+ await expect(playTrim).toBeVisible();
  const units = waveform.getByRole('combobox', { name: 'Time units', exact: true });
  const framesAt = (sample: number) => `${Number((sample / 8000 * project.fps).toFixed(6))} frames`;
  await expect(units).toHaveValue('seconds');
@@ -92,6 +94,56 @@ export async function trimAudioWaveform(page: Page, project: Project) {
  await expect(outPoint).toHaveAttribute('aria-valuemin', '1100');
  await outPoint.press('Home');
  await expect(dialog.getByLabel('Clip 1 out point samples', { exact: true })).toHaveValue('1100');
+ await dialog.getByLabel('Clip 1 stereo balance', { exact: true }).fill('50');
+ const recording = await page.evaluateHandle(() => {
+  const Original = window.AudioContext;
+  const contexts: AudioContext[] = [], sources: AudioBufferSourceNode[] = [];
+  let holdResume = false;
+  let releaseResume: (() => void) | undefined;
+  window.AudioContext = class extends Original {
+   constructor(options?: AudioContextOptions) {
+    super(options);
+    contexts.push(this);
+   }
+   override async resume() {
+    await super.resume();
+    if (holdResume) await new Promise<void>(resolve => { releaseResume = resolve; });
+   }
+   override createBufferSource() {
+    const source = super.createBufferSource();
+    sources.push(source);
+    return source;
+   }
+  };
+  return { contexts, sources, hold: () => { holdResume = true; }, ready: () => !!releaseResume,
+   restore: () => { releaseResume?.(); window.AudioContext = Original; } };
+ });
+ try {
+  await playTrim.click();
+  await expect.poll(() => recording.evaluate(({ contexts, sources }) => ({
+   states: contexts.map(context => context.state),
+   buffers: sources.map(({ buffer, loop }) => buffer && ({
+    sampleRate: buffer.sampleRate, length: buffer.length, loop,
+    endpoints: Array.from({ length: buffer.numberOfChannels }, (_, i) => {
+     const channel = buffer.getChannelData(i);
+     return [channel[0], channel[channel.length - 1]];
+    }),
+   })),
+  }))).toEqual({ states: ['closed'], buffers: [{ sampleRate: 8000, length: 700, loop: false,
+   endpoints: [[.0625, 0], [.125, 0]] }] });
+  await recording.evaluate(test => test.hold());
+  await playTrim.click();
+  const stopTrim = waveform.getByRole('button', { name: 'Stop trim', exact: true });
+  await expect.poll(() => recording.evaluate(test => test.ready())).toBe(true);
+  await stopTrim.click();
+  await expect(playTrim).toBeVisible();
+  await expect.poll(() => recording.evaluate(({ contexts, sources }) => ({
+   states: contexts.map(context => context.state), sources: sources.length,
+  }))).toEqual({ states: ['closed', 'closed'], sources: 1 });
+ } finally {
+  await recording.evaluate(test => test.restore());
+  await recording.dispose();
+ }
  expect(await read()).toEqual(before);
  await close();
  await open();

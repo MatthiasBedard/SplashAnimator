@@ -1,11 +1,15 @@
 <script lang="ts">
+  import type { AudioClip } from '../../../packages/document/src';
   import { audioWaveformPath } from './audio-waveform';
 
-  let { path, audio, fps, timeUnit = $bindable(), clipNumber, first, end, minimum, load, change }: {
+  let { path, audio, fps, timeUnit = $bindable(), clip, masterVolume, invalidGain, clipNumber, first, end, minimum, load, change }: {
     path: string;
     audio: { frames: number; sampleRate: number; channels: number };
     fps: number;
     timeUnit: 'seconds' | 'frames';
+    clip: AudioClip;
+    masterVolume: number;
+    invalidGain: boolean;
     clipNumber: number;
     first: number;
     end: number;
@@ -30,6 +34,92 @@
   const valid = $derived(Number.isSafeInteger(first) && Number.isSafeInteger(end) &&
     Number.isSafeInteger(minimum) && first >= 0 && end <= frames && end - first >= minimum);
   let drag: { pointer: number; edge: 'in' | 'out'; x: number; sample: number } | undefined;
+  type Audition = { context: AudioContext; controller: AbortController; source?: AudioBufferSourceNode };
+  let audition = $state.raw<Audition>();
+  let auditionIssue = $state('');
+  const mixClip = $derived({
+    startFrame: 0,
+    offsetSamples: first,
+    endSamples: end,
+    gain: clip.muted ? 0 : clip.gain * masterVolume / 100,
+    balance: clip.balance,
+    balanceEnvelope: clip.balanceEnvelope?.map(({ sample, balance }) => ({ sample, balance })),
+    volumeEnvelope: clip.volumeEnvelope?.map(({ sample, gain }) => ({ sample, gain })),
+    fadeInSamples: clip.fadeInSamples,
+    fadeOutSamples: clip.fadeOutSamples,
+  });
+  const canAudition = $derived(valid && !invalidGain && Number.isFinite(clip.gain) && Math.abs(clip.gain) <= 16 &&
+    Number.isFinite(masterVolume) && masterVolume >= 0 && masterVolume <= 100);
+
+  $effect(() => {
+    // Replacing the source or changing the draft invalidates an in-flight audition.
+    void [samples, sampleRate, issue, canAudition, mixClip];
+    auditionIssue = '';
+    return stopAudition;
+  });
+
+  function stopAudition() {
+    const current = audition;
+    if (!current) return;
+    audition = undefined;
+    const { controller, source, context } = current;
+    controller.abort();
+    if (source) {
+      source.onended = null;
+      try { source.stop(); } catch { /* The source may already have ended. */ }
+      source.disconnect();
+    }
+    void context.close().catch(() => {});
+  }
+
+  async function toggleAudition() {
+    if (audition) { stopAudition(); return; }
+    const channels = samples, settings = mixClip, rate = sampleRate;
+    if (!channels || !canAudition) return;
+    auditionIssue = '';
+    let current: Audition | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const context = new AudioContext({ sampleRate: rate });
+      const controller = new AbortController();
+      current = { context, controller };
+      audition = current;
+      const { signal } = controller;
+      timer = setTimeout(() => {
+        if (audition !== current) return;
+        auditionIssue = 'Trim playback did not start in time.';
+        stopAudition();
+      }, 10000);
+      const length = settings.endSamples - settings.offsetSamples;
+      const stereo = channels.length === 2 || !!settings.balance || !!settings.balanceEnvelope;
+      const [, mixed] = await Promise.all([
+        context.resume(),
+        import('../../../packages/audio/src/pcm-async').then(({ mixTimelinePcmAsync }) =>
+          mixTimelinePcmAsync([{ ...settings, channels, sampleRate: rate }], {
+            // A single synthetic frame contains exactly the selected source span.
+            startFrame: 0, endFrame: 1, fps: rate / length, sampleRate: rate,
+            channelCount: stereo ? 2 : 1, convertChannels: stereo,
+          }, { signal })),
+      ]);
+      if (signal.aborted) return;
+      if (context.state !== 'running') throw Error('Audio playback could not start.');
+      const buffer = context.createBuffer(mixed.channels.length, length, rate);
+      mixed.channels.forEach((channel, index) => buffer.copyToChannel(channel, index));
+      const source = context.createBufferSource();
+      current.source = source;
+      source.buffer = buffer;
+      source.connect(context.destination);
+      source.onended = stopAudition;
+      source.start();
+    } catch (cause) {
+      if (audition === current) {
+        stopAudition();
+        auditionIssue = cause instanceof Error ? cause.message : String(cause);
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   $effect(() => {
     const source = path, expectedFrames = frames, expectedRate = sampleRate, expectedChannels = channelCount, read = load;
@@ -166,6 +256,8 @@
   {:else}
     <p>Drag In and Out to trim. Arrow keys move one sample, and Shift moves ten.</p>
     <div class="view-controls">
+      <button type="button" disabled={!canAudition} title="Play the trimmed clip once with its draft effects"
+        onclick={toggleAudition}>{audition ? 'Stop trim' : 'Play trim'}</button>
       <button type="button" disabled={zoom >= maxZoom} onclick={() => zoomTo(zoom + 1)}>Zoom in</button>
       <button type="button" disabled={zoom === 0} onclick={() => zoomTo(zoom - 1)}>Zoom out</button>
       <button type="button" disabled={zoom === 0} onclick={() => zoomTo(0)}>Fit source</button>
@@ -180,6 +272,7 @@
         </select>
       </label>
     </div>
+    {#if auditionIssue}<p role="status">{auditionIssue}</p>{/if}
     <div class="plot" bind:this={plot} data-source-trim-plot data-source-trim-range={`${viewStart}:${viewEnd}`}>
       <svg viewBox={`0 0 ${columns} 46`} preserveAspectRatio="none" aria-hidden="true">
         <path class="axis" d={`M0 23H${columns}`} />

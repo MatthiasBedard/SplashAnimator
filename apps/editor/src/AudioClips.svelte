@@ -229,7 +229,8 @@
    {#if waveformClip === clip.id}
      {#key asset.id}
        <AudioSourceTrim path={asset.path} {audio} fps={snapshot.fps} bind:timeUnit={waveformTimeUnit}
-         clipNumber={i+1} first={clip.offsetSamples} end={clip.endSamples??audio.frames}
+         {clip} {masterVolume} invalidGain={!!invalidVolumes[clip.id]} clipNumber={i+1}
+         first={clip.offsetSamples} end={clip.endSamples??audio.frames}
          minimum={Math.max(1,clip.fadeInSamples??0,clip.fadeOutSamples??0,
            (clip.volumeEnvelope?.at(-1)?.sample??-1)+1,(clip.balanceEnvelope?.at(-1)?.sample??-1)+1)}
          load={loadSaved} change={(edge,sample)=>{
