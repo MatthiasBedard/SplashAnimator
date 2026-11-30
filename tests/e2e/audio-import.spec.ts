@@ -1,3 +1,4 @@
+import {dropFlacOnTimeline} from '../audio-file-drop';
 import {moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset} from '../audio-fade-preset';
 import {timelineAudioStateFixture,verifyTimelineAudioState} from '../timeline-audio-state';
@@ -179,7 +180,7 @@ for(const bits of [8,16,24,'FLAC','AIFC_LE','AIFC','PCM32','ExtensiblePCM32','Ex
   await expect(dialog.getByRole('alert')).toContainText('PCM16 or PCM24');
   expect(await page.evaluate(()=>Reflect.get(window,'importedAudio').size)).toBe(0);expect((await recovery(page)).assets).toEqual([]);
  }
- await input.setInputFiles({name:bits==='FLAC'?'stereo.flac':(bits==='AIFC'||bits==='AIFC_LE')?'stereo.aifc':bits==='Vorbis'?'stereo.ogg':(bits==='PCM32'||bits==='ExtensiblePCM32'||bits==='Float32'||bits==='ExtensibleFloat')||bits==='WAV8'||bits==='WAV24'||bits==='Extensible16'||bits==='Extensible24'?'stereo.wav':'stereo.AIF',mimeType:bits==='FLAC'?'audio/flac':bits==='Vorbis'?'audio/ogg':(bits==='PCM32'||bits==='ExtensiblePCM32'||bits==='Float32'||bits==='ExtensibleFloat')||bits==='WAV8'||bits==='WAV24'||bits==='Extensible16'||bits==='Extensible24'?'audio/wav':'audio/aiff',buffer:Buffer.from(source)});await submit.click();await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
+ await input.setInputFiles({name:bits==='FLAC'?'stereo.flac':(bits==='AIFC'||bits==='AIFC_LE')?'stereo.aifc':bits==='Vorbis'?'stereo.ogg':(bits==='PCM32'||bits==='ExtensiblePCM32'||bits==='Float32'||bits==='ExtensibleFloat')||bits==='WAV8'||bits==='WAV24'||bits==='Extensible16'||bits==='Extensible24'?'stereo.wav':'stereo.AIF',mimeType:bits==='FLAC'?'audio/flac':bits==='Vorbis'?'audio/ogg':(bits==='PCM32'||bits==='ExtensiblePCM32'||bits==='Float32'||bits==='ExtensibleFloat')||bits==='WAV8'||bits==='WAV24'||bits==='Extensible16'||bits==='Extensible24'?'audio/wav':'audio/aiff',buffer:Buffer.from(source)});if(bits==='FLAC')await dropFlacOnTimeline(page,Uint8Array.from(source),'stereo.flac',0);await submit.click();await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
  const loaded=await recovery(page) as Project,asset=loaded.assets[0];
  expect(asset.audio).toEqual({name:bits==='FLAC'?'stereo.flac':(bits==='AIFC'||bits==='AIFC_LE')?'stereo.aifc':bits==='Vorbis'?'stereo.ogg':(bits==='PCM32'||bits==='ExtensiblePCM32'||bits==='Float32'||bits==='ExtensibleFloat')||bits==='WAV8'||bits==='WAV24'||bits==='Extensible16'||bits==='Extensible24'?'stereo.wav':'stereo.AIF',format:'pcm16-wav',sampleRate:bits==='Vorbis'||bits==='FLAC'?48000:44100,channels:2,frames:bits==='FLAC'?11520:bits==='Vorbis'?11392:4410});
  expect(loaded.audioClips?.[0]).toMatchObject({assetId:asset.id,layerId:project.layers[0].id,startFrame:0});

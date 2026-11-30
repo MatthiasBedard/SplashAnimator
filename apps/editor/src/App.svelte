@@ -240,6 +240,7 @@
   let audioImportOnTimeline=$state(false);
   let audioImportLayer=$state<string|undefined>();
   function openAudioImport(file?:File,origin?:HTMLElement,placeOnTimeline=false,target=layerId){
+    error='';
     audioImportOnTimeline=placeOnTimeline;
     audioImportLayer=scopedSymbol?undefined:target;
     libraryAudioFile=file;audioImportOrigin=origin;playing=false;modal='audioImport';menu='';
@@ -8887,7 +8888,7 @@
       if(at===undefined||target===undefined)return;
       if(!audioImportAvailable||!projectFolder||!license.savingAllowed){error='Save the project in a supported editor before importing audio.';return;}
       const files=[...data.files];
-      if(files.length!==1||!audioImportFormat(files[0].name)){error='Drop one WAV, AIFF, MP3, or Ogg Opus/Vorbis audio file on the timeline.';return;}
+      if(files.length!==1||!audioImportFormat(files[0].name)){error='Drop one WAV, AIFF/AIFF-C, MP3, FLAC, or Ogg Opus/Vorbis audio file on the timeline.';return;}
       transportTimeline(at);
       openAudioImport(files[0],timelineCanvas,true,target);
       return;
@@ -19812,7 +19813,7 @@
             <label>Parent folder<select aria-label="Library folder parent" value={currentLibraryFolder.parentId ?? ''} onchange={(e) => editLibraryFolder(currentLibraryFolder!.name, e.currentTarget.value)}><option value="">Library root</option>{#each libraryFolders.filter((f) => f.id !== libraryFolder) as folder}<option value={folder.id}>{folder.path}</option>{/each}</select></label>
             <button onclick={() => { const folder = currentLibraryFolder!; edit('Remove library folder', () => {removeLibraryFolder(project, folder.id); validateProject(project);}, true); }}>Remove library folder</button><p class="hint">Removing a folder moves its items and subfolders to its parent. Artwork is kept.</p>
           </details>{/if}
-          <p class="library-drop-hint">Drop images or a WAV, AIFF, MP3, or Ogg Opus/Vorbis file here to import</p>
+          <p class="library-drop-hint">Drop images or a WAV, AIFF/AIFF-C, MP3, FLAC, or Ogg Opus/Vorbis file here to import</p>
         <div class="library-preview" aria-label="Library preview">
           {#if libraryPicked().length===1}
             {@const picked=libraryPicked()[0]}

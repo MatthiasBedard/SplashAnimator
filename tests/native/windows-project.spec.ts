@@ -1,3 +1,4 @@
+import {dropFlacOnTimeline} from '../audio-file-drop';
 import {moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset} from '../audio-fade-preset';
 import {timelineAudioStateFixture,verifyTimelineAudioState} from '../timeline-audio-state';
@@ -1145,6 +1146,7 @@ for(const stereoFormat of ['opus','flac','aiff','sowt.aifc','aifc','ogg','wav','
         mimeType: extension === 'flac'?'audio/flac':extension === 'mp3' ? 'audio/mpeg' : extension==='aiff'||(extension==='aifc'||extension==='sowt.aifc')||extension==='pcm8.aiff'?'audio/aiff':extension==='wav'||extension==='extensible.wav'||extension==='pcm8.wav'||extension==='float.wav'||extension==='extensible-float.wav'||extension==='pcm32.wav'?'audio/wav':'audio/ogg',
         buffer: source,
       });
+      if(extension==='flac')await dropFlacOnTimeline(page,source,`keyboard.${extension}`,6);
       await action.press('Enter');
       await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
       const imported = (await projectSnapshot(page)).assets.at(-1)!;
