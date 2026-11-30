@@ -284,14 +284,16 @@ test('loops the selected timeline range with the saved audio mix and restores th
        if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
        return null;
      } });
-   const clock = { time: 0, buffers: [] as { samples: number[]; loop: boolean; offset: number }[], stopped: 0, closed: 0 };
+   const clock = { time: 0, buffers: [] as { samples: number[]; loop: boolean; offset: number }[],
+     stopped: 0, closed: 0, paused: 0, resumed: 0 };
    Reflect.set(window, 'selectionAudioClock', clock);
    window.AudioContext = class {
      sampleRate = 8000;
      state = 'running';
      destination = {};
      get currentTime() { return clock.time; }
-     async resume() {}
+     async suspend() { this.state = 'suspended'; clock.paused++; }
+     async resume() { if (this.state === 'suspended') clock.resumed++; this.state = 'running'; }
      async close() { this.state = 'closed'; clock.closed++; }
      createBuffer(channels: number, length: number, sampleRate: number) {
        return new AudioBuffer({ numberOfChannels: channels, length, sampleRate });
@@ -331,8 +333,21 @@ test('loops the selected timeline range with the saved audio mix and restores th
  const clock = (time: number) => page.evaluate(time => { Reflect.get(window, 'selectionAudioClock').time = time; }, time);
  await clock((expected.length - .25) / 8000);
  await expect(waveform).toHaveAttribute('aria-valuenow', '5');
+ await control.click();
+ const pause = page.getByRole('button', { name: 'Pause timeline playback', exact: true });
+ await expect(pause).toBeVisible();
+ await pause.click();
+ await expect.poll(() => page.evaluate(() => Reflect.get(window, 'selectionAudioClock').paused)).toBe(1);
+ await expect(waveform).toHaveAttribute('aria-valuenow', '5');
+ await control.click();
+ await page.getByRole('button', { name: 'Resume timeline playback', exact: true }).click();
+ await expect.poll(() => page.evaluate(() => Reflect.get(window, 'selectionAudioClock').resumed)).toBe(1);
+ expect(await records()).toHaveLength(1);
  await clock((expected.length + .25) / 8000);
  await expect(waveform).toHaveAttribute('aria-valuenow', '3');
+ await control.click();
+ await pause.click();
+ await expect.poll(() => page.evaluate(() => Reflect.get(window, 'selectionAudioClock').paused)).toBe(2);
  await control.click();
  await page.getByRole('button', { name: /^Stop(?:$|\s)/ }).first().click();
  await expect(waveform).toHaveAttribute('aria-valuenow', '5');

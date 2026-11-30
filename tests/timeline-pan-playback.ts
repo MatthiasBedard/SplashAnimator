@@ -56,6 +56,31 @@ export async function verifyTimelinePanPlayback(page:Page){
   return { frames: audio.length, channels: audio.numberOfChannels, loop: range.loop, sameSamples };
  });
  expect(selected).toEqual({ frames: 9600, channels: 2, loop: true, sameSamples: true });
+ const control = page.getByRole('button', { name: 'Control', exact: true });
+ const contextState = () => page.evaluate(() =>
+  (Reflect.get(window, 'timelinePanContexts') as AudioContext[]).at(-1)!.state);
+ await control.click();
+ await page.getByRole('button', { name: 'Pause timeline playback', exact: true }).click();
+ await expect.poll(contextState).toBe('suspended');
+ const paused = await page.evaluate(async () => {
+  const context = (Reflect.get(window, 'timelinePanContexts') as AudioContext[]).at(-1)!;
+  const waveform = document.querySelector('[aria-label="Audio waveform timeline position"]')!;
+  const position = () => ({ time: context.currentTime, frame: waveform.getAttribute('aria-valuenow') });
+  const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  await nextFrame();
+  const before = position();
+  await nextFrame();
+  await nextFrame();
+  return { before, after: position() };
+ });
+ expect(paused.after).toEqual(paused.before);
+ await control.click();
+ await page.getByRole('button', { name: 'Resume timeline playback', exact: true }).click();
+ await expect.poll(contextState).toBe('running');
+ await expect.poll(() => page.evaluate(() =>
+  (Reflect.get(window, 'timelinePanContexts') as AudioContext[]).at(-1)!.currentTime))
+  .toBeGreaterThan(paused.before.time);
+ expect(await page.evaluate(() => (Reflect.get(window, 'timelinePanSources') as AudioBufferSourceNode[]).length)).toBe(2);
  await page.getByRole('button', { name: 'Stop playback', exact: true }).click();
  await expect(page.getByRole('slider', { name: 'Audio waveform timeline position' })).toHaveAttribute('aria-valuenow', '9');
  await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'timelinePanContexts') as AudioContext[]).map(context => context.state)))

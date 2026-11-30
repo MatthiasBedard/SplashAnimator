@@ -187,11 +187,13 @@
     loop?: ReturnType<typeof startTimelineAudioLoop>;
   };
   let timelineAudio=$state.raw<TimelineAudioJob|undefined>();
+  let timelineAudioPause = $state<'playing' | 'pausing' | 'paused' | 'resuming'>('playing');
   function stopTimelineAudio(){
     const owner=timelineAudio;
     if(!owner)return;
     timelineAudio=undefined;
-    if(status==='Preparing timeline audio…'||status==='Playing timeline audio.')status='';
+    timelineAudioPause='playing';
+    if(status==='Preparing timeline audio…'||status==='Playing timeline audio.'||status==='Timeline playback paused.')status='';
     owner.controller.abort();
     owner.loop?.stop();
     void owner.context.close().catch(()=>{});
@@ -200,6 +202,29 @@
     return timelineAudio===owner&&project===owner.source&&projectFolder===owner.folder&&historyTick===owner.revision&&
       !busy&&!gesture&&!timelineDrag&&!timelineScrub.active&&!timelineEdit.active&&!penDraft&&!modal&&!preview&&!scopedSymbol&&!sampledStageMode&&
       (owner.loop?playing:frame===owner.cursor);
+  }
+  async function toggleTimelineAudioPause() {
+    const owner = timelineAudio;
+    if (!owner?.loop || !ownsTimelineAudio(owner) ||
+        timelineAudioPause === 'pausing' || timelineAudioPause === 'resuming') return;
+    const resume = timelineAudioPause === 'paused';
+    timelineAudioPause = resume ? 'resuming' : 'pausing';
+    menu = '';
+    // The scheduled buffer and the playhead use this same context clock.
+    try {
+      if (resume) await owner.context.resume();
+      else await owner.context.suspend();
+      if (!ownsTimelineAudio(owner)) return;
+      if (owner.context.state !== (resume ? 'running' : 'suspended'))
+        throw Error(resume ? 'Timeline audio could not resume.' : 'Timeline audio could not pause.');
+      timelineAudioPause = resume ? 'playing' : 'paused';
+      status = resume ? 'Playing timeline audio.' : 'Timeline playback paused.';
+    } catch (cause) {
+      if (!ownsTimelineAudio(owner)) return;
+      playing = false;
+      stopTimelineAudio();
+      error = String(cause);
+    }
   }
   function toggleTimelinePlayback(){
     if(playing||timelineAudio){
@@ -16649,7 +16674,13 @@
                   toggleTimelinePlayback();
                   menu = '';
                 }}>{playing || timelineAudio ? 'Stop' : 'Play'}{#if shortcutLabel('play')} <kbd>{shortcutLabel('play')}</kbd>{/if}</button
-              ><button disabled={!canLoopSelectedTimelineAudio()} onclick={loopSelectedTimelineAudio}>Loop selected frames with audio</button>
+              >
+              {#if playing && timelineAudio?.loop}
+                <button disabled={timelineAudioPause === 'pausing' || timelineAudioPause === 'resuming'} onclick={toggleTimelineAudioPause}>
+                  {timelineAudioPause === 'paused' || timelineAudioPause === 'resuming' ? 'Resume timeline playback' : 'Pause timeline playback'}
+                </button>
+              {/if}
+              <button disabled={!canLoopSelectedTimelineAudio()} onclick={loopSelectedTimelineAudio}>Loop selected frames with audio</button>
               <button disabled={pendingDrawingJobs} onclick={()=>testMovie(false,applicationMenuTrigger('Control')??undefined)}>Test movie{#if shortcutLabel('testMovie')} <kbd>{shortcutLabel('testMovie')}</kbd>{/if}</button>
               <button disabled={busy||!!timelineDrag||!!penDraft||!!pendingDrawingJobs} onclick={()=>testMovie(true,applicationMenuTrigger('Control')??undefined)}>Test remembered movie…</button>
               <button onclick={openScriptScratch}>Check frame TypeScript…</button>
