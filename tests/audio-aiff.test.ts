@@ -3,7 +3,7 @@ import {decodePcmAiff} from '../packages/audio/src/aiff';
 import {encodePcm16Wav} from '../packages/audio/src/wav-encode';
 import {decodePcm16Wav} from '../packages/audio/src/wav';
 import {audioImportFormat} from '../packages/audio/src/import-formats';
-import {pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture} from './aiff-fixture';
+import {pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture} from './aiff-fixture';
 it('decodes AIFF-C sowt PCM with little-endian samples and unchanged big-endian headers',()=>{
  for(const bits of [16] as const)for(const count of [1,2]){
   const values=[-(2**(bits-1)),-1,0,1,Math.min(0x123456,2**(bits-1)-1)],samples=Array.from({length:count},()=>values);
@@ -87,4 +87,17 @@ it('imports signed PCM8 AIFF with offsets padding and exact normalized sample va
   expect(()=>decodePcmAiff(bytes,{maxPcmBytes:channels.length*channels[0].length*4-1})).toThrow(/budget/);
   for(let n=0;n<bytes.length;n++)expect(()=>decodePcmAiff(bytes.slice(0,n))).toThrow();
  }
+});
+
+it('imports signed PCM32 AIFF and AIFF-C NONE without double rounding',()=>{
+ const values=[-2147483648,2147483647,1073774591,1073774592,1073774593,-1073774593,-1073774592,-1073774591,32768,-32769,0];
+ const expected=[-32768,32767,16384,16385,16385,-16385,-16384,-16384,1,-1,0].map(v=>v/32768);
+ for(const count of [1,2])for(const aifc of [false,true]){
+  const channels=Array.from({length:count},()=>values),bytes=aifc?pcmAifcFixture(channels,32,3):pcm32AiffFixture(channels,3),before=bytes.slice();
+  const decoded=decodePcmAiff(bytes),normalized=decodePcm16Wav(encodePcm16Wav(decoded.channels,decoded.sampleRate));
+  expect(normalized.channels.map(c=>[...c])).toEqual(Array.from({length:count},()=>expected));expect(bytes).toEqual(before);
+  expect(()=>decodePcmAiff(bytes,{maxPcmBytes:values.length*count*4-1})).toThrow(/budget/);
+  for(let n=0;n<bytes.length;n++)expect(()=>decodePcmAiff(bytes.slice(0,n))).toThrow();
+ }
+ expect(()=>decodePcmAiff(pcmAifcFixture([[0]],32,0,true))).toThrow(/16-bit/);
 });

@@ -56,7 +56,7 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
       if(result.sampleRate!==metadata.sampleRate||result.frames!==metadata.frames||result.channels.length!==metadata.channels)throw new Error(`Audio metadata mismatch: ${asset.path}`);
       if(result.sampleRate!==sampleRate){
         const {resamplePcm}=await import('./resample');remaining();
-        const converted=await wait(resamplePcm(result.channels,result.sampleRate,sampleRate,{signal:controller.signal,timeoutMs:remaining()}));
+        const converted=await wait(resamplePcm(result.channels,result.sampleRate,sampleRate,{signal:controller.signal,timeoutMs:remaining(),waitForRenderer:true}));
         resampling.assets++;resampling.peak=Math.max(resampling.peak,converted.peak);resampling.clippedSamples+=converted.clippedSamples;decoded.set(asset.id,converted);
       }else decoded.set(asset.id,result);
     }

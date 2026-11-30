@@ -1,4 +1,4 @@
-export interface ResampleOptions {signal?:AbortSignal;timeoutMs?:number;maxBytes?:number}
+export interface ResampleOptions {signal?:AbortSignal;timeoutMs?:number;maxBytes?:number;waitForRenderer?:boolean}
 let rendering=false;
 /** Explicit platform resampling, with nearest-integer duration and no channel conversion.
  * Cancellation discards output; it cannot stop the native offline renderer. Admission stays
@@ -8,17 +8,23 @@ let rendering=false;
 export async function resamplePcm(channels:readonly Float32Array[],sourceRate:number,targetRate:number,options:ResampleOptions={}){
  const {signal,timeoutMs=10000,maxBytes=128*1024*1024}=options,deadline=Date.now()+timeoutMs;
  signal?.throwIfAborted();
+ if(options.waitForRenderer!==undefined&&typeof options.waitForRenderer!=='boolean')throw new Error('Invalid resampling wait option.');
  if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000||!Number.isSafeInteger(maxBytes)||maxBytes<4||maxBytes>128*1024*1024)throw new Error('Invalid resampling limits.');
  for(const rate of [sourceRate,targetRate])if(!Number.isInteger(rate)||rate<8000||rate>192000)throw new Error('Invalid resampling rate.');
  if(!Array.isArray(channels)||channels.length<1||channels.length>2)throw new Error('Resampling requires mono or stereo PCM.');
- if(rendering)throw new Error('An offline audio conversion is still rendering.');
+ const check=()=>{signal?.throwIfAborted();if(Date.now()>=deadline)throw new Error('Audio resampling timed out.');};
+ if(rendering&&!options.waitForRenderer)throw new Error('An offline audio conversion is still rendering.');
+ // Project waveform preparations share one renderer. Wait before allocations and
+ // source validation; cancellation/timeouts cannot start a late native render.
+ while(rendering){check();await new Promise<void>(resolve=>setTimeout(resolve,Math.min(25,Math.max(1,deadline-Date.now()))));}
+ check();
  const sources=[...channels],tag=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Float32Array.prototype),Symbol.toStringTag)!.get!,byteLength=Object.getOwnPropertyDescriptor(ArrayBuffer.prototype,'byteLength')!.get!;
  let frames=0;
  for(const channel of sources){if(tag.call(channel)!=='Float32Array'||!channel.length||(frames&&frames!==channel.length))throw new Error('Invalid resampling channels.');byteLength.call(channel.buffer);frames=channel.length;}
  const outputFrames=Math.round(frames*targetRate/sourceRate);
  if(!Number.isSafeInteger(outputFrames)||outputFrames<1||frames*sources.length*4>maxBytes||outputFrames*sources.length*4>maxBytes)throw new Error('Resampling exceeds input/output PCM budgets.');
  for(const channel of sources)for(const sample of channel)if(!Number.isFinite(sample)||Math.abs(sample)>1)throw new Error('Invalid resampling source samples.');
- const check=()=>{signal?.throwIfAborted();if(Date.now()>=deadline)throw new Error('Audio resampling timed out.');};check();
+ check();
  const context=new OfflineAudioContext(sources.length,outputFrames,targetRate),buffer=context.createBuffer(sources.length,frames,sourceRate);
  sources.forEach((channel,i)=>buffer.copyToChannel(channel as Float32Array<ArrayBuffer>,i));check();
  const source=context.createBufferSource();source.buffer=buffer;source.connect(context.destination);

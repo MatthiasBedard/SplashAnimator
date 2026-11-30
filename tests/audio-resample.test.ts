@@ -10,6 +10,17 @@ class Context {
  complete(samples:number[]){this.resolve({numberOfChannels:this.numberOfChannels,length:this.length,sampleRate:this.sampleRate,getChannelData:()=>new Float32Array(samples)});}
 }
 afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();Context.instances=[];});
+it('waits without allocating a second renderer and respects waiting cancellation and deadlines',async()=>{
+ vi.stubGlobal('OfflineAudioContext',Context);vi.useFakeTimers();
+ const first=resamplePcm([new Float32Array(2)],8000,8000);
+ const controller=new AbortController(),cancelled=resamplePcm([new Float32Array(2)],8000,16000,{waitForRenderer:true,signal:controller.signal});
+ const cancelledCheck=expect(cancelled).rejects.toThrow();controller.abort();
+ const timed=resamplePcm([new Float32Array(2)],8000,16000,{waitForRenderer:true,timeoutMs:10}),timedCheck=expect(timed).rejects.toThrow(/timed out/);
+ const next=resamplePcm([new Float32Array([.5,-.5])],8000,16000,{waitForRenderer:true});
+ await vi.advanceTimersByTimeAsync(25);await cancelledCheck;await timedCheck;expect(Context.instances).toHaveLength(1);
+ Context.instances[0].complete([0,0]);await first;await vi.advanceTimersByTimeAsync(25);expect(Context.instances).toHaveLength(2);
+ expect(Context.instances[1].copies[0]).toEqual(new Float32Array([.5,-.5]));Context.instances[1].complete([.5,0,-.5,0]);expect((await next).frames).toBe(4);
+});
 it('snapshots sources and reports normalized output without publishing native storage',async()=>{
  vi.stubGlobal('OfflineAudioContext',Context);const data=new Float32Array([0.5,-0.5]),pending=resamplePcm([data],8000,16000),context=Context.instances[0];data.fill(0);expect(context.copies[0]).toEqual(new Float32Array([0.5,-0.5]));context.complete([0,1.25,-1.5,0.25]);const result=await pending;expect(Array.from(result.channels[0])).toEqual([0,1,-1,0.25]);expect(result.peak).toBe(1.5);expect(result.clippedSamples).toBe(2);expect(context.source.disconnect).toHaveBeenCalledOnce();
 });
