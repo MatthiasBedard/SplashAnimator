@@ -919,7 +919,7 @@ test('Windows Web folder export restores keyboard focus and retries through the 
   }
 });
 
-for(const stereoFormat of ['opus','aiff'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
+for(const stereoFormat of ['opus','aiff','ogg'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-wav-keys-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -997,11 +997,17 @@ for(const stereoFormat of ['opus','aiff'] as const)test(`Windows audio import re
       await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
       const imported = (await projectSnapshot(page)).assets.at(-1)!;
       expect(imported.audio).toMatchObject({
-        name: `keyboard.${extension}`, format: 'pcm16-wav', frames: 11520, channels, sampleRate: 48000,
+        name: `keyboard.${extension}`, format: 'pcm16-wav', frames: extension==='ogg'?11392:11520, channels, sampleRate: 48000,
       });
       const wave = await readFile(path.join(folder, imported.path));
       expect(wave.toString('ascii', 0, 12)).toMatch(/^RIFF....WAVE$/s);
-      expect(wave.readUInt32LE(40)).toBe(11520 * channels * 2);
+      expect(wave.readUInt32LE(40)).toBe((extension==='ogg'?11392:11520) * channels * 2);
+      if(extension==='ogg'){
+        const reference=await readFile(new URL('../fixtures/import-tone-vorbis.pcm',import.meta.url));
+        await writeFile(test.info().outputPath('imported-vorbis.wav'),wave);
+        expect(wave.length-44).toBe(reference.length);
+        for(let at=0;at<reference.length;at+=2)expect(Math.abs(wave.readInt16LE(44+at)-reference.readInt16LE(at))).toBeLessThanOrEqual(3);
+      }
       if(extension==='aiff'){
         await writeFile(test.info().outputPath('imported-pcm24.wav'),wave);
         for(let frame=0;frame<11520;frame++)for(let channel=0;channel<2;channel++)expect(wave.readInt16LE(44+(frame*2+channel)*2)).toBe(Math.min(32767,Math.max(-32768,Math.floor(pcm24[channel][frame]/256+.5))));

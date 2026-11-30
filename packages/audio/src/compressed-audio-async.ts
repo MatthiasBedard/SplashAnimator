@@ -30,7 +30,10 @@ function preflight(buffer: ArrayBuffer, format: CompressedAudioFormat, maxPcmByt
               !Number.isSafeInteger(result.maxFrames) || result.maxFrames < 1 ||
               result.maxFrames * result.channels * 4 > maxPcmBytes ||
               result.maxFrames * result.channels * 2 + 44 > 64 * 1024 * 1024 ||
-              (format === 'opus' && result.exactFrames !== result.maxFrames))
+              (result.minFrames!==undefined&&(!Number.isSafeInteger(result.minFrames)||result.minFrames<1||result.minFrames>result.maxFrames))||
+              (result.exactFrames!==undefined&&result.exactFrames!==result.maxFrames)||
+              (format==='opus'&&result.exactFrames!==result.maxFrames)||
+              (format==='ogg'&&result.exactFrames===undefined&&result.minFrames===undefined))
             throw Error('Invalid audio import preflight response.');
           cleanup();
           resolve({ buffer: response.buffer, admission: result });
@@ -52,7 +55,7 @@ async function decodeAudio(buffer: ArrayBuffer, format: CompressedAudioFormat) {
   try {
     return await new OfflineAudioContext(1, 1, compressedImportSampleRate).decodeAudioData(buffer);
   } catch (cause) {
-    throw Error(`The editor could not decode this ${format === 'mp3' ? 'MP3' : 'Ogg Opus'} file.`, { cause });
+    throw Error(`The editor could not decode this ${format === 'mp3' ? 'MP3' : format==='opus'?'Ogg Opus':'Ogg audio'} file.`, { cause });
   } finally { nativeDecodePending = false; }
 }
 
@@ -70,7 +73,7 @@ export async function transcodeCompressedAudio(
   signal.throwIfAborted();
   const { numberOfChannels, sampleRate, length: frames } = audio;
   if (numberOfChannels !== admission.channels || sampleRate !== compressedImportSampleRate ||
-      !Number.isSafeInteger(frames) || frames < 1 || frames > admission.maxFrames ||
+      !Number.isSafeInteger(frames) || frames < (admission.minFrames??1) || frames > admission.maxFrames ||
       (admission.exactFrames !== undefined && frames !== admission.exactFrames))
     throw Error('Decoded audio does not match the admitted channel count or sample range.');
   const timeoutMs = deadline - Date.now();

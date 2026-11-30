@@ -6,11 +6,12 @@ import { audioImportFormat } from '../packages/audio/src/import-formats';
 const budget = 128 * 1024 * 1024;
 const mp3 = Uint8Array.from(readFileSync(new URL('./fixtures/import-tone.mp3', import.meta.url)));
 const opus = Uint8Array.from(readFileSync(new URL('./fixtures/import-tone.opus', import.meta.url)));
+const vorbis = Uint8Array.from(readFileSync(new URL('./fixtures/import-tone.ogg', import.meta.url)));
 
 describe('compressed audio admission', () => {
   it('routes extensions without treating arbitrary Ogg data as Opus', () => {
     expect(['test.WAV', 'test.MP3', 'test.Opus', 'test.ogg', 'test.oga', 'test.png'].map(audioImportFormat))
-      .toEqual(['wav', 'mp3', 'opus', 'opus', 'opus', undefined]);
+      .toEqual(['wav', 'mp3', 'opus', 'ogg', 'ogg', undefined]);
     const wrongCodec = opus.slice();
     wrongCodec[28] = 0;
     expect(() => inspectCompressedAudio(wrongCodec, 'opus', budget)).toThrow(/Opus audio/);
@@ -31,5 +32,18 @@ describe('compressed audio admission', () => {
     chained.set(opus); chained.set(opus, opus.length);
     expect(() => inspectCompressedAudio(chained, 'opus', budget)).toThrow(/Ogg Opus/);
     expect(() => inspectCompressedAudio(mp3, 'opus', budget)).toThrow(/Ogg Opus/);
+  });
+  it('admits Vorbis separately from Opus and bounds synthesis before trusting granules',()=>{
+    expect(()=>inspectCompressedAudio(vorbis,'opus',budget)).toThrow(/Opus audio/);
+    expect(inspectCompressedAudio(vorbis,'ogg',budget)).toEqual({channels:2,maxFrames:11520,minFrames:10496});
+    expect(inspectCompressedAudio(opus,'ogg',budget)).toEqual(inspectCompressedAudio(opus,'opus',budget));
+    expect(()=>inspectCompressedAudio(vorbis,'ogg',11520*8-1)).toThrow(/budget/);
+    expect(()=>inspectCompressedAudio(vorbis.subarray(0,vorbis.length-1),'ogg',budget)).toThrow(/Truncated/);
+    const chained=new Uint8Array(vorbis.length*2);chained.set(vorbis);chained.set(vorbis,vorbis.length);expect(()=>inspectCompressedAudio(chained,'ogg',budget)).toThrow(/stream/);
+    for(const mutate of [(v:DataView)=>v.setUint8(39,3),(v:DataView)=>v.setUint32(40,0,true),(v:DataView)=>v.setUint8(56,0xee),(v:DataView)=>v.setUint8(57,0),(v:DataView)=>v.setUint32(18,1,true)]){
+      const broken=vorbis.slice();mutate(new DataView(broken.buffer));expect(()=>inspectCompressedAudio(broken,'ogg',budget)).toThrow();
+    }
+    const forged=vorbis.slice();let last=0;for(let at=0;at<forged.length;){last=at;const count=forged[at+26];at+=27+count+forged.subarray(at+27,at+27+count).reduce((n,v)=>n+v,0);}
+    new DataView(forged.buffer).setBigInt64(last+6,999999999n,true);expect(()=>inspectCompressedAudio(forged,'ogg',budget)).toThrow(/sample positions/);
   });
 });
