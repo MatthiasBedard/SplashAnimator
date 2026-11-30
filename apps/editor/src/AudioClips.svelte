@@ -87,6 +87,11 @@
    if(layerId)clip.layerId=layerId;else delete clip.layerId;
    status='Unapplied changes.';
  }
+ function clearEffects(clip:AudioClip){
+   delete clip.fadeInSamples;delete clip.fadeOutSamples;delete clip.volumeEnvelope;
+   delete clip.balance;delete clip.balanceEnvelope;
+   status='Clip effects cleared in this draft. Placement, trim, volume, mute, Solo and loops are retained.';
+ }
  function addEnvelopePoint(clip:AudioClip){
    const audio=assets.find(asset=>asset.id===clip.assetId)?.audio;
    const span=(clip.endSamples??audio?.frames??0)-clip.offsetSamples,points=clip.volumeEnvelope??[];
@@ -159,6 +164,7 @@
 <p>Volume envelopes use up to eight points, measured in source samples after the in point. Volume moves linearly between points and holds the first/last level outside them. Points must be in increasing order inside the trimmed source. Their 0–100% levels multiply clip volume and fades and restart each repeat. Remove all points to restore a constant level. Trimming keeps your points and may require adjusting them before Apply.</p>
 <p>Choose a timeline layer to keep a clip with that layer during frame edits, copying, and layer deletion. Scene audio stays at its own frame. Layer visibility does not mute audio. Reversing or retiming frames moves clip starts without reversing or stretching the sound. Locked layers keep their clips read-only.</p>
 <p>Set linear fades in seconds or source samples after the in point. Seconds round to the nearest source sample. Zero disables a fade; one sample silences the endpoint. Overlapping fades multiply. Each fade must fit the remaining source. Changing assets or offsets keeps your draft fade values and may require adjusting them before Apply.</p>
+<p>Clear effects removes fades, volume envelope, stereo balance and balance envelope from that clip. Placement, trim, volume, mute, Solo and loops stay unchanged. Apply saves the change; closing discards it.</p>
 {#if !assets.length}<p>No audio assets are available. Import a WAV asset in a supported local project first.</p>{/if}
 <div bind:this={clipList}>
 {#each clips as clip,i (clip.id)}
@@ -221,6 +227,7 @@
  <label>Clip {i+1} fade out (seconds) <input type="number" min="0" max={Math.max(0,(clip.endSamples??audio.frames)-clip.offsetSamples)/audio.sampleRate} step="any" value={(clip.fadeOutSamples??0)/audio.sampleRate} oninput={e=>fadeSeconds(clip,'fadeOutSamples',e.currentTarget.valueAsNumber)}/></label>
  {/if}
  <button onclick={()=>remove(clip.id)}>Remove clip {i+1}</button>
+ <button onclick={()=>clearEffects(clip)}>Clear clip {i+1} effects</button>
  <button disabled={clips.length>=10000} onclick={()=>duplicate(clip)}>Duplicate clip {i+1}</button>
  </fieldset>
  <button data-audio-solo={clip.id} onclick={()=>previewDraft(clip.id)}>Preview clip {i+1} solo</button>

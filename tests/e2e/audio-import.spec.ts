@@ -51,6 +51,44 @@ for(const bits of [16,24,'Vorbis'] as const)test(`imports ${bits==='Vorbis'?'Ogg
  await expect.poll(async()=>(await recovery(page)).assets.length).toBe(0);await page.keyboard.press('Control+Shift+z');
  await expect.poll(async()=>(await recovery(page)).assets.length).toBe(1);
 });
+test('clears one clip effects with draft discard undo and unchanged timing in exported audio',async({page})=>{
+ const license=process.env.SPLASH_TEST_LICENSE;test.skip(!license,'Run with the isolated licensing fixture.');
+ const project=newProject(),folder='C:/SplashTests/Effects.spl';project.duration=40;project.fps=20;project.schemaVersion=71;project.audioMasterGain=.5;
+ project.layers.push({...structuredClone(project.layers[0]),id:'locked',name:'Locked audio',locked:true});
+ const samples=Array.from({length:8000},(_,i)=>(i%1000)-500),bytes=pcm16WavFixture([samples]);
+ project.assets=[{id:'tone',path:'assets/audio/tone.wav',audio:{name:'Tone',format:'pcm16-wav',sampleRate:8000,channels:1,frames:8000}}];
+ project.audioClips=[{id:'main',assetId:'tone',layerId:project.layers[0].id,startFrame:3,offsetSamples:400,endSamples:6400,gain:.5,solo:true,repeatCount:2,loopToEnd:true,fadeInSamples:80,fadeOutSamples:160,balance:-.5,volumeEnvelope:[{sample:0,gain:.25},{sample:1000,gain:1}],balanceEnvelope:[{sample:0,balance:-1},{sample:1000,balance:1}]},
+  {id:'other',assetId:'tone',startFrame:1,offsetSamples:0,gain:.25,muted:true,fadeInSamples:10,balance:.5},
+  {id:'locked',assetId:'tone',layerId:'locked',startFrame:0,offsetSamples:0,gain:1,muted:true,fadeOutSamples:20}];
+ await page.addInitScript(({project,folder,license,bytes})=>{
+  if(window!==window.top)return;localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder,manifest:null}));
+  Reflect.set(window,'__TAURI_INTERNALS__',{metadata:{currentWindow:{label:'main'}},invoke:async(command:string,args?:unknown)=>{
+   if(command==='project_operation')return (args as {request:{op:string}}).request.op==='select'?folder:false;
+   if(command==='read_license')return license;if(command==='project_audio_read')return Uint8Array.from(bytes).buffer;return null;
+  }});
+ },{project,folder,license,bytes:[...bytes]});
+ await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
+ const open=async()=>{await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();};
+ await open();const dialog=page.getByRole('dialog',{name:'Edit audio clips',exact:true}),clear=dialog.getByRole('button',{name:'Clear clip 1 effects',exact:true});
+ await expect(dialog.getByRole('button',{name:'Clear clip 3 effects',exact:true})).toBeDisabled();
+ await clear.press('Enter');await expect(clear).toBeFocused();await expect(dialog.getByLabel('Clip 1 fade in samples',{exact:true})).toHaveValue('0');await expect(dialog.getByLabel('Clip 1 fade out samples',{exact:true})).toHaveValue('0');
+ await expect(dialog.getByLabel('Clip 1 stereo balance',{exact:true})).toHaveValue('0');await expect(dialog.getByLabel('Clip 1 stereo balance',{exact:true})).toBeEnabled();
+ await expect(dialog.getByLabel('Clip 1 envelope point 1 sample',{exact:true})).toHaveCount(0);await expect(dialog.getByLabel('Clip 1 balance point 1 sample',{exact:true})).toHaveCount(0);
+ await expect(dialog.getByLabel('Clip 1 volume (%)',{exact:true})).toHaveValue('50');await expect(dialog.getByLabel('Clip 1 offset samples',{exact:true})).toHaveValue('400');await expect(dialog.getByLabel('Clip 1 out point samples',{exact:true})).toHaveValue('6400');
+ await expect(dialog.getByLabel('Loop clip 1 to scene end',{exact:true})).toBeChecked();await expect(dialog.getByLabel('Solo clip 1 in project mix',{exact:true})).toBeChecked();
+ expect(await recovery(page)).toEqual(project);await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();await open();
+ await expect(dialog.getByLabel('Clip 1 fade in samples',{exact:true})).toHaveValue('80');await expect(dialog.getByLabel('Clip 1 envelope point 1 volume (%)',{exact:true})).toHaveValue('25');
+ await clear.click();await dialog.getByRole('button',{name:'Apply audio clips',exact:true}).click();
+ const expected=structuredClone(project),clip=expected.audioClips![0];delete clip.fadeInSamples;delete clip.fadeOutSamples;delete clip.volumeEnvelope;delete clip.balance;delete clip.balanceEnvelope;
+ expect(await recovery(page)).toEqual(expected);await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
+ await page.getByLabel('Drawing stage',{exact:true}).press('Control+z');await expect.poll(()=>recovery(page)).toEqual(project);await page.keyboard.press('Control+Shift+z');await expect.poll(()=>recovery(page)).toEqual(expected);
+ await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved audio...',exact:true}).click();
+ await page.getByLabel('Use project folder WAV files').check();await page.getByRole('button',{name:'Prepare audio',exact:true}).click();await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+ const pending=page.waitForEvent('download');await page.getByRole('button',{name:'Download prepared WAV',exact:true}).click();const decoded=decodePcm16Wav(new Uint8Array(await readFile((await (await pending).path())!)));
+ expect(decoded).toMatchObject({sampleRate:8000,frames:16000});expect(decoded.channels).toHaveLength(2); // Other clip's retained balance still selects automatic stereo.
+ for(const channel of decoded.channels)expect(channel.every((value,index)=>Math.abs(value-(index<1200?0:samples[400+(index-1200)%6000]/32768*.25))<=1/32768)).toBe(true);
+ expect(await recovery(page)).toEqual(expected);
+});
 async function saved(page:Page){
  await page.goto('/');await page.getByLabel('Drawing stage').focus();await page.keyboard.press('Control+s');
  const folder=`Audio-import-${Date.now()}.spl`;await page.getByLabel('Project name').fill(folder.slice(0,-4));await page.getByRole('button',{name:'Save project folder',exact:true}).click();await expect(page.getByText('Saved to folder',{exact:true})).toBeVisible();

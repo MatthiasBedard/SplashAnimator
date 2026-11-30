@@ -1113,6 +1113,21 @@ for(const stereoFormat of ['opus','aiff','ogg'] as const)test(`Windows audio imp
     await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
     await expect(page.locator('[data-waveform-samples]')).not.toHaveAttribute('d','');
     expect((await projectSnapshot(page)).schemaVersion).toBe(71);
+    const beforeClear=await projectSnapshot(page),cleared=structuredClone(beforeClear),clearClip=cleared.audioClips![0];
+    delete clearClip.fadeInSamples;delete clearClip.fadeOutSamples;delete clearClip.volumeEnvelope;delete clearClip.balance;delete clearClip.balanceEnvelope;
+    await control.click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
+    await page.getByRole('button',{name:'Clear clip 1 effects',exact:true}).press('Enter');
+    await expect(page.getByLabel('Clip 1 fade out samples',{exact:true})).toHaveValue('0');await expect(page.getByLabel('Clip 1 stereo balance',{exact:true})).toHaveValue('0');
+    expect(await projectSnapshot(page)).toEqual(beforeClear);
+    await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();await page.keyboard.press('Escape');
+    await expect.poll(()=>projectSnapshot(page)).toEqual(cleared);
+    await timeline.press('Control+z');await expect.poll(()=>projectSnapshot(page)).toEqual(beforeClear);await timeline.press('Control+Shift+z');await expect.poll(()=>projectSnapshot(page)).toEqual(cleared);
+    await timeline.press('Control+s');await expect.poll(async()=>(await loadProject(new NodeDirectoryStore(folder))).project).toEqual(cleared);
+    expect(await Promise.all(cleared.assets.map(asset=>readFile(path.join(folder,asset.path))))).toEqual(originalAudio);
+    await page.getByRole('button',{name:'Close '+fixtureName,exact:true}).click();await openNativeProject(app,folder);
+    await control.click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
+    await expect(page.getByLabel('Clip 1 fade out samples',{exact:true})).toHaveValue('0');await expect(page.getByLabel('Clip 1 stereo balance',{exact:true})).toHaveValue('0');
+    await expect(page.getByLabel('Clip 1 envelope point 1 sample',{exact:true})).toHaveCount(0);await expect(page.getByLabel('Clip 1 balance point 1 sample',{exact:true})).toHaveCount(0);
   } finally {
     await app?.close();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
