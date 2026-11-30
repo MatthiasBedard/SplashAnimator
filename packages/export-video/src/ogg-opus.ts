@@ -1,4 +1,5 @@
 import { encodeOpus } from './opus';
+import { defaultOggOpusBitrate } from './ogg-opus-presets';
 
 const encoder = new TextEncoder();
 const vendor = encoder.encode('Splash Animator');
@@ -16,7 +17,7 @@ const crcTable = Uint32Array.from({ length: 256 }, (_, index) => {
 /** Mux the bounded 48 kHz encoder output into a single Ogg Opus logical stream. */
 export async function encodeOggOpus(
   channels: readonly Float32Array[],
-  { signal, timeoutMs, maxBytes, bitrate = 128_000 }: {
+  { signal, timeoutMs, maxBytes, bitrate = defaultOggOpusBitrate }: {
     signal: AbortSignal; timeoutMs: number; maxBytes: number; bitrate?: number;
   },
 ): Promise<Uint8Array> {

@@ -633,6 +633,7 @@
   import {prepareRememberedPNGProject} from './remembered-png';
   import {exportRememberedWebFolder} from '../../../packages/export-web/src/remembered';
   import type { HTMLSoundtrack } from '../../../packages/export-web/src/html-soundtrack';
+  import { defaultOggOpusBitrate, oggOpusBitratePresets } from '../../../packages/export-video/src/ogg-opus-presets';
   import { bakeRememberedTimeline,prepareRememberedTimelineCapture } from "../../../packages/animation/src/motion-capture";
   import ScriptProgramCheck from "./ScriptProgramCheck.svelte";
   import {emptyWorkspace, frameScriptPath, frameScriptStarter, type ScriptWorkspace, type FileOperation, type FrameScriptFile} from './script-workspace';
@@ -11710,6 +11711,7 @@
   }
   let exportDialogOrigin: HTMLElement | undefined, exportActionFocus: HTMLElement | undefined;
   let htmlAudioFormat = $state<'none' | HTMLSoundtrack['format']>('none');
+  let htmlOpusBitrate = $state(defaultOggOpusBitrate);
   let htmlCanvasSizing = $state<WebCanvasSizing>('fit');
   let stillFrame = $state(1);
   let stillFormat = $state<StillFormat>('png');
@@ -11723,7 +11725,7 @@
 
   onDestroy(()=>appAudioExport?.abort());
   let htmlAudioExport = $state.raw<AbortController | null>(null);
-  const htmlOpusAvailable = typeof globalThis.AudioEncoder === 'function' && typeof globalThis.AudioData === 'function';
+  const htmlOpusAvailable = typeof globalThis.AudioEncoder?.isConfigSupported === 'function' && typeof globalThis.AudioData === 'function';
   const htmlAudioAssets = $derived.by(() => {
     const referenced = new Set(project.audioClips?.map(clip => clip.assetId));
     return project.assets.filter(asset => referenced.has(asset.id));
@@ -11753,6 +11755,7 @@
     exportRangeEnd = project.duration;
     stillFrame = frame + 1;
     htmlAudioFormat = 'none';
+    htmlOpusBitrate = defaultOggOpusBitrate;
     htmlAudioFiles = {};appIncludeAudio=false;
     exportWindowOpen = true;
     modal = 'export';
@@ -12357,7 +12360,7 @@
           checkSource();if(files[path])return files[path];
           if(!store)throw Error('Choose the WAV for '+path+'.');
           const bytes=await store.readAudio(path,signal);checkSource();return new Blob([new Uint8Array(bytes)],{type:'audio/wav'});
-        },job.signal);
+        },{ signal:job.signal });
       }
       checkSource();
       const { filename, blob } = await createProjectAppArchive(snapshot, target, soundtrack);
@@ -12378,6 +12381,7 @@
   // remembered-motion evaluation, and the final publication check.
   async function downloadConfiguredHTML(remembered: boolean) {
     const format = htmlAudioFormat, sizing = htmlCanvasSizing;
+    const opusBitrate = htmlOpusBitrate;
     if (!canPublishOutput() || busy || scopedSymbol || modal !== 'export' || !htmlAudioReady) return false;
     const original = project, folder = projectFolder, savedManifest = manifest;
     const revision = historyTick, signature = projectRenderSignature, files = htmlAudioFiles;
@@ -12391,7 +12395,8 @@
       license.assertOutputAllowed();
       if (htmlAudioExport !== job || modal !== 'export' || project !== original ||
           projectFolder !== folder || manifest !== savedManifest || historyTick !== revision ||
-          projectRenderSignature !== signature || htmlAudioFormat !== format || htmlAudioFiles !== files || htmlCanvasSizing !== sizing)
+          projectRenderSignature !== signature || htmlAudioFormat !== format || htmlAudioFiles !== files || htmlCanvasSizing !== sizing ||
+          (format === 'opus' && htmlOpusBitrate !== opusBitrate))
         throw Error('HTML export source or settings changed.');
     };
     try {
@@ -12410,7 +12415,7 @@
           const bytes = await store.readAudio(path, signal);
           active();
           return new Blob([new Uint8Array(bytes)], { type: 'audio/wav' });
-        }, job.signal);
+        }, { signal: job.signal, opusBitrate });
       }
       active();
       const { publishWebFolder } = await import('./export-web-folder');
@@ -20676,6 +20681,13 @@
                 <option value="opus" disabled={!htmlOpusAvailable}>Opus (smaller file)</option>
                 <option value="wav">WAV (uncompressed)</option>
               </select></label>
+              {#if htmlAudioFormat === 'opus'}
+                <label>Opus target bitrate<select aria-label="HTML Opus target bitrate" disabled={busy} bind:value={htmlOpusBitrate}>
+                  {#each oggOpusBitratePresets as bitrate}
+                    <option value={bitrate}>{bitrate / 1000} kbps</option>
+                  {/each}
+                </select></label>
+              {/if}
               {#if htmlAudioAssets.length&&!htmlAudioAutomatic}
                 <div hidden={htmlAudioFormat==='none'}>
                 {#each htmlAudioAssets as asset (asset.id)}

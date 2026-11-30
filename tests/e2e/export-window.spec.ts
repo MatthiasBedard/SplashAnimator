@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Download, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { newProject, validateProject } from '../../packages/document/src';
 import { prepareCreateLiveMotionSpans } from '../../packages/animation/src/live-motion';
@@ -359,6 +359,17 @@ test(`HTML export embeds the selected ${mix} soundtrack format and follows the a
   if (await splash.isVisible()) await splash.click();
   await recover.click();
   const original = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+  await page.evaluate(() => {
+    const Native = AudioEncoder;
+    const bitrates: number[] = [];
+    Reflect.set(window, 'htmlOpusBitrates', bitrates);
+    globalThis.AudioEncoder = class extends Native {
+      override configure(config: AudioEncoderConfig) {
+        if (config.codec === 'opus') bitrates.push(config.bitrate!);
+        super.configure(config);
+      }
+    };
+  });
   const lengths = new Map<string, number>();
   for (const format of ['none', 'wav', 'opus']) {
     await page.getByRole('button', { name: 'File', exact: true }).click();
@@ -368,6 +379,14 @@ test(`HTML export embeds the selected ${mix} soundtrack format and follows the a
     const codec = dialog.getByLabel('HTML audio format');
     await expect(codec).toHaveValue('none');
     await codec.selectOption(format);
+    const bitrate = dialog.getByLabel('HTML Opus target bitrate', { exact: true });
+    const target = mix === 'stereo' ? 256000 : 128000;
+    if (format === 'opus') {
+      await expect(bitrate).toHaveValue('128000');
+      await bitrate.selectOption(String(target));
+    } else {
+      await expect(bitrate).toHaveCount(0);
+    }
     const remembered = format === 'opus';
     const save = dialog.getByRole('button', { name: remembered ? 'Export remembered HTML animation…' : 'Export HTML animation…', exact: true });
     if (format !== 'none') {
@@ -398,7 +417,26 @@ test(`HTML export embeds the selected ${mix} soundtrack format and follows the a
         await expect(dialog).toBeVisible();
       }
     }
+    if (format === 'opus' && mix === 'stereo') {
+      await page.evaluate(() => {
+        const native = AudioEncoder.isConfigSupported;
+        AudioEncoder.isConfigSupported = async config => {
+          AudioEncoder.isConfigSupported = native;
+          return native.call(AudioEncoder, { ...config, bitrate: 128000 });
+        };
+      });
+      const downloads: Download[] = [];
+      const track = (download: Download) => downloads.push(download);
+      page.on('download', track);
+      await save.click();
+      await expect(dialog.getByRole('alert')).toContainText('Requested Opus configuration is unsupported.');
+      await expect(bitrate).toHaveValue(String(target));
+      expect(downloads).toHaveLength(0);
+      page.off('download', track);
+    }
     const [download] = await Promise.all([page.waitForEvent('download'), save.click()]);
+    if (format === 'opus')
+      expect(await page.evaluate(() => Reflect.get(window, 'htmlOpusBitrates'))).toEqual([target]);
     const files = await readWebDownload(download);
     const html = files.get('index.html')!.toString();
     expect(files.get('data/animation.js')!.toString()).not.toContain('unexpectedFrameScript');
