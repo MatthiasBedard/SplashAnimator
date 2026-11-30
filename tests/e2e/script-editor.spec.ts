@@ -1184,8 +1184,8 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
     if(input.play===true)sound.play("fx.Tone",800,.5);
     if(input.repeat===true)sound.playRepeated("fx.Tone",2,.5);
     if(typeof input.multi==="string"){
-      const a=sound.channel("music"),b=sound.channel("effect");
-      if(input.multi==="start"){sound.setMasterVolume(.5);state.didStart=a.start("fx.Tone",800,.5);b.start("fx.Tone",0,.25);}
+      const a=sound.channel("event2"),b=sound.channel("event1");
+      if(input.multi==="start"){sound.setMasterVolume(.5);state.firstEvent=sound.playEvent("fx.Tone",0,.25);state.secondEvent=sound.playEvent("fx.Tone",800,.5);state.didStart=state.secondEvent==="event2";}
       if(input.multi==="volume"){state.didStart=a.start("fx.Tone",0,1);sound.setMasterVolume(.25);}
       if(input.multi==="pause"){a.pause();state.didStart=a.start("fx.Tone",0,1);sound.setMasterVolume(0);}
       if(input.multi==="stop")b.stop();
@@ -1349,6 +1349,7 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
     await expect(dialog.getByLabel('Script preview state')).toContainText(`"effectStatus": "${['stop','resume','all'].includes(multi)?'stopped':'playing'}"`);
     await expect(dialog.getByLabel('Script preview state')).toContainText(`"masterVolume": ${multi==='start'?0.5:multi==='volume'?0.25:['pause','stop'].includes(multi)?0:1}`);
     await expect(dialog.getByLabel('Script preview state')).toContainText(`"didStart": ${multi==='start'}`);
+    await expect(dialog.getByLabel('Script preview state')).toContainText('"firstEvent": "event1"');await expect(dialog.getByLabel('Script preview state')).toContainText('"secondEvent": "event2"');
   }
   const mixedDownload=page.waitForEvent('download');await control('Download script replay HTML').click();
   const mixedHtml=await readFile((await (await mixedDownload).path())!,'utf8');

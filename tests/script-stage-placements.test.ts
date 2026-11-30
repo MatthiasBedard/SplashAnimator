@@ -436,6 +436,20 @@ it('stops one linked asset across channels while preserving other sounds and mas
  expect(at(5).stopLink('fx.Other')).toBe(1);expect(at(5).masterVolume()).toBe(.5);expect(readScriptSounds(state[scriptSoundKey],assets).size).toBe(0);
  at(6).setMasterVolume(1);at(6).play('fx.Tone');expect(at(6).stopLink('fx.Tone')).toBe(1);expect(state).toEqual({});
 });
+it('allocates overlapping event voices, reclaims ended selections and preserves bounded active state',()=>{
+ const asset:SoundItem={id:'tone',kind:'audio',link:'fx.Tone',name:'Tone',format:'pcm16-wav',sampleRate:8000,channels:1,frames:800};
+ const assets=new Map([['tone',asset]]),state:ScriptState={};
+ const at=(tick:number)=>createScriptSoundChannels(state,scriptSoundKey,assets,tick,20,readScriptSound,scriptSoundPosition,readScriptSounds,createScriptSound);
+ at(0).setMasterVolume(.5);expect(at(0).playEvent('fx.Tone',100,.25)).toBe('event1');expect(at(0).playEvent('fx.Tone')).toBe('event2');
+ expect(readScriptSounds(state[scriptSoundKey],assets).size).toBe(2);at(1).channel('event1').pause();
+ for(let i=3;i<=8;i++)expect(at(1).playEvent('fx.Tone')).toBe('event'+i);const full=structuredClone(state);
+ expect(()=>at(1).playEvent('fx.Tone')).toThrow(/8 channels/);expect(state).toEqual(full);
+ for(const [link,offset,gain] of [['missing',0,1],['fx.Tone',800,1],['fx.Tone',0,NaN]] as const)expect(()=>at(10).playEvent(link,offset,gain)).toThrow();
+ expect(state).toEqual(full);expect(at(10).playEvent('fx.Tone')).toBe('event2');expect(at(10).channel('event1').status()).toBe('paused');expect(at(10).masterVolume()).toBe(.5);
+ expect(readScriptSounds(state[scriptSoundKey],assets).size).toBe(2);at(11).channel('event2').stop();expect(at(11).playEvent('fx.Tone')).toBe('event2');
+ at(12).channel('event3').playRepeated('fx.Tone',10);const retained=readScriptSounds(state[scriptSoundKey],assets).get('event3');
+ expect(at(13).playEvent('fx.Tone')).toBe('event4');expect(readScriptSounds(state[scriptSoundKey],assets).get('event3')).toEqual(retained);
+});
 
 it('isolates named sound controls and bounds channel snapshots atomically',()=>{
   const asset:SoundItem={id:'tone',kind:'audio',link:'fx.Tone',name:'Tone',format:'pcm16-wav',sampleRate:8000,channels:1,frames:8000};
