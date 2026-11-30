@@ -410,24 +410,29 @@
     if (scopedSymbol || at < 0 || at >= project.duration || !project.audioClips?.length) return [];
     const range = audioSampleRange(at, at + 1, project.fps, 48000);
     const assets = new Map(project.assets.map(asset => [asset.id, asset.audio]));
-    const locked = new Set(project.layers.filter(layer => layer.locked).map(layer => layer.id));
+    const layers = new Map(project.layers.map(layer => [layer.id, layer]));
     const candidates = project.audioClips.flatMap((clip, index) => {
-      if ((layerId !== undefined && clip.layerId !== layerId) ||
-          (clip.layerId !== undefined && locked.has(clip.layerId))) return [];
+      const layer = clip.layerId === undefined ? undefined : layers.get(clip.layerId);
+      if ((layerId !== undefined && clip.layerId !== layerId) || layer?.locked) return [];
       const audio = assets.get(clip.assetId);
       if (!audio) return [];
       const { start, end } = waveformClipSamples(clip, audio, project, 48000);
       return end > start && start < range.end && end > range.start
-        ? [{ id: clip.id, owner: clip.layerId, name: audio.name, number: index + 1 }]
+        ? [{ clip, audio, visible: layer?.visible ?? true, number: index + 1 }]
         : [];
     });
-    const shown = candidates.slice(0, 8).map(candidate => ({
-      ...candidate,
-      label: candidates.length > 1 ? `${candidate.name} (clip ${candidate.number})` : candidate.name,
+    const shown = candidates.slice(0, 8).map(({ clip, audio, visible, number }) => ({
+      id: clip.id, owner: clip.layerId,
+      label: candidates.length > 1 ? `${audio.name} (clip ${number})` : audio.name,
+      canTrim: visible && canSplitAudioClip(clip, audio, project.fps, at),
     }));
     const actions = [
       ...shown.map(({ id, label }) => ({ label: `Edit audio clip: ${label}`, run: () => openAudioClipsAt(at, id) })),
       ...shown.map(({ id, owner, label }) => ({ label: `Move audio clip: ${label}…`, run: () => openAudioMove(id, owner, label) })),
+      ...shown.filter(item => item.canTrim).flatMap(({ id, owner, label }) => (['start', 'end'] as const).map(edge => ({
+        label: `Trim audio ${edge} here${candidates.length > 1 ? `: ${label}` : ''}`,
+        run: () => cutTimelineAudio(id, owner, at, edge),
+      }))),
       ...shown.map(({ id, owner, label }) => ({ label: `Remove audio clip: ${label}`, run: () => removeTimelineAudio(id, owner) })),
     ];
     if (layerId !== undefined && candidates.length > shown.length)
@@ -464,13 +469,13 @@
     });
     const actions = candidates.slice(0, 8).map(({ id, name, number }) => ({
       label: candidates.length === 1 ? 'Split audio' : `Split audio: ${name} (clip ${number})`,
-      run: () => splitTimelineAudio(id, owner, at),
+      run: () => cutTimelineAudio(id, owner, at, 'split'),
     }));
     if (owner !== undefined && candidates.length > actions.length)
       actions.push({ label: 'More clips…', run: () => openAudioClipsAt(at) });
     return actions;
   }
-  function splitTimelineAudio(id: string, owner: string | undefined, at: number) {
+  function cutTimelineAudio(id: string, owner: string | undefined, at: number, action: 'split' | 'start' | 'end') {
     if (busy || gesture || preview || playing || timelineDrag || modal || scopedSymbol) return;
     try {
       const clips = project.audioClips ?? [];
@@ -478,15 +483,17 @@
       const clip = clips[index];
       const layer = owner === undefined ? undefined : project.layers.find(layer => layer.id === owner);
       if (owner !== undefined && (!layer || layer.locked || !layer.visible))
-        throw Error('Choose an unlocked, visible layer to split its audio.');
-      if (!clip || clip.layerId !== owner || at >= project.duration || clips.length >= 10000)
-        throw Error('This audio clip can no longer be split at the selected frame.');
+        throw Error('Choose an unlocked, visible layer to cut its audio.');
+      if (!clip || clip.layerId !== owner || at >= project.duration || (action === 'split' && clips.length >= 10000))
+        throw Error('This audio clip can no longer be cut at the selected frame.');
       const audio = project.assets.find(asset => asset.id === clip.assetId)?.audio;
       if (!audio) throw Error('The clip source is unavailable.');
-      const parts = splitAudioClip(clip, audio, project.fps, at, crypto.randomUUID());
+      const rightId = action === 'split' ? crypto.randomUUID() : clip.id;
+      const [left, right] = splitAudioClip(clip, audio, project.fps, at, rightId);
+      const parts = action === 'split' ? [left, right] : [action === 'start' ? right : left];
       const before = clone(project);
       setAudioClips(project, [...clips.slice(0, index), ...parts, ...clips.slice(index + 1)]);
-      recordChange(before, 'Split audio');
+      recordChange(before, action === 'split' ? 'Split audio' : `Trim audio ${action}`);
     } catch (cause) {
       error = String(cause);
     }

@@ -113,13 +113,14 @@ for (const operation of ['split', 'trim', 'remove', 'waveform trim'] as const) t
   const dialog = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
   if (operation === 'trim') {
     await timeline.click({ button: 'right', position: { x: 5 * 18 + 8, y: 40 } });
-    await page.getByRole('menuitem', { name: `Edit audio clip: ${project.assets[0].audio!.name}`, exact: true }).click();
-    await expect(dialog.getByRole('combobox', { name: 'Clip 1 asset', exact: true })).toBeFocused();
-  } else await open();
-  const command = operation === 'split' ? 'Split clip 1 at frame 6' : 'Trim start of clip 1 to frame 6';
-  await dialog.getByRole('button', { name: command, exact: true }).click();
-  await dialog.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Trim audio start here', exact: true }).press('Enter');
+    await expect(timeline).toBeFocused();
+  } else {
+    await open();
+    await dialog.getByRole('button', { name: 'Split clip 1 at frame 6', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  }
   const expected: Project = await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project);
   const tailNumber = operation === 'split' ? 2 : 1;
   expect(expected.audioClips).toHaveLength(tailNumber);
@@ -131,6 +132,12 @@ for (const operation of ['split', 'trim', 'remove', 'waveform trim'] as const) t
   expect(expected.audioClips![tailNumber - 1]).toMatchObject({
     startFrame: 5, offsetSamples: 1067, fadeOutSamples: 100, layerId: clip.layerId,
   });
+  if (operation === 'trim') {
+    await timeline.press('Control+z');
+    await expect.poll(() => projectSnapshot(page)).toEqual(project);
+    await timeline.press('Control+Shift+z');
+    await expect.poll(() => projectSnapshot(page)).toEqual(expected);
+  }
   await page.keyboard.press('Control+s');
   await expect.poll(async () => (await loadProject(store)).project).toEqual(expected);
   await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
