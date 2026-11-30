@@ -10,9 +10,30 @@ it('imports extensible PCM16 and PCM24 with standard or unspecified channel layo
   expect(bytes).toEqual(before);expect(()=>decodePcm16Wav(bytes)).toThrow(/extension/);
  }
 });
+it('imports left-aligned extensible integer PCM and rejects nonzero padding', () => {
+ for (const [bits, valid] of [[16, 12], [24, 20], [32, 24]] as const) {
+  const scale = 2 ** (valid - 1);
+  const values = [-scale, -129, -1, 0, 1, 127, 128, scale - 1];
+  const leftAligned = values.map(sample => sample * 2 ** (bits - valid));
+  const bytes = extensibleWavFixture([leftAligned, [...leftAligned].reverse()], 48000, bits, false, valid);
+  const original = bytes.slice();
+  const expected = values.map(sample => bits === 32
+   ? Math.min(32767, Math.max(-32768, Math.round(sample * 32768 / scale))) / 32768 : sample / scale);
+  const decoded = decodePcmWav(bytes);
+  expect(decoded.bitsPerSample).toBe(bits);
+  expect(decoded.channels.map(channel => Array.from(channel, value => value || 0)))
+   .toEqual([expected.map(value => value || 0), [...expected].reverse().map(value => value || 0)]);
+  expect(bytes).toEqual(original);
+  expect(() => decodePcm16Wav(bytes)).toThrow();
+  const invalid = bytes.slice();
+  invalid[68] |= 1;
+  expect(() => decodePcmWav(invalid)).toThrow(/padding bits/);
+ }
+});
+
 it('rejects malformed or unsupported extensible layouts, precision and GUIDs',()=>{
  const bytes=extensibleWavFixture([[0,1],[1,0]]);
- for(const [at,value] of [[36,21],[36,23],[38,20],[40,4],[40,12],[44,3],[48,1],[59,0],[34,32]]){
+ for(const [at,value] of [[36,21],[36,23],[38,0],[38,25],[40,4],[40,12],[44,3],[48,1],[59,0],[34,32]]){
   const bad=bytes.slice();bad[at]=value;expect(()=>decodePcmWav(bad)).toThrow();
  }
  for(let n=0;n<bytes.length;n++)expect(()=>decodePcmWav(bytes.slice(0,n))).toThrow();

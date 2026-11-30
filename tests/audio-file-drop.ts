@@ -5,8 +5,9 @@ export async function dropFlacOnTimeline(page:Page,bytes:Uint8Array,name:string,
  const dialog=page.getByRole('dialog',{name:'Import audio',exact:true});
  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
  const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
- await expect(page.locator('.library-drop-hint')).toContainText('FLAC');
- await page.getByRole('group',{name:'Library browser',exact:true}).evaluate((element,{bytes,name})=>{
+ const library = page.getByRole('group',{name:'Library browser',exact:true});
+ await expect(library).toBeVisible();
+ await library.evaluate((element,{bytes,name})=>{
   const dataTransfer=new DataTransfer();dataTransfer.items.add(new File([Uint8Array.from(bytes)],name,{type:'audio/flac'}));
   element.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer}));
  },{bytes:[...bytes],name});

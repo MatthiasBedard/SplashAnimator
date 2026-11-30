@@ -11,11 +11,11 @@ export function pcm16WavFixture(samples:number[][],rate=8000,oddChunk=false,data
 export function pcm24WavFixture(samples:number[][],rate=8000,oddChunk=false,dataFirst=false){
   return pcmWavFixture(samples,rate,oddChunk,dataFirst,24);
 }
-export function extensibleWavFixture(samples:number[][],rate=8000,bits:16|24|32|64=24,floating=bits===32||bits===64){
+export function extensibleWavFixture(samples:number[][],rate=8000,bits:16|24|32|64=24,floating=bits===32||bits===64,validBits:number=bits){
   const packed=pcmWavFixture(samples,rate,false,false,bits,floating),bytes=new Uint8Array(packed.length+24),view=new DataView(bytes.buffer);
   bytes.set(packed.subarray(0,36));bytes.set(packed.subarray(36),60);
   view.setUint32(4,bytes.length-8,true);view.setUint32(16,40,true);view.setUint16(20,0xfffe,true);
-  view.setUint16(36,22,true);view.setUint16(38,bits,true);view.setUint32(40,samples.length===1?4:3,true);
+  view.setUint16(36,22,true);view.setUint16(38,validBits,true);view.setUint32(40,samples.length===1?4:3,true);
   bytes.set([floating?3:1,0,0,0,0,0,16,0,128,0,0,170,0,56,155,113],44);
   return bytes;
 }
