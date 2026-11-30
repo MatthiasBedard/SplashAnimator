@@ -2269,7 +2269,7 @@ for(const profile of [
   {name:'HEVC MP4 selected range',format:'hevc',extension:'mp4',title:'Save HEVC MP4 video',label:'HEVC MP4',codec:'hevc',start:2,end:5,full:false},
   {name:'MPEG-2 full timeline',format:'mpeg',extension:'mpg',title:'Save MPEG-2 video',label:'MPEG-2',codec:'mpeg2video',start:0,end:6,full:true},
   {name:'MPEG-2 selected range',format:'mpeg',extension:'mpg',title:'Save MPEG-2 video',label:'MPEG-2',codec:'mpeg2video',start:2,end:5,full:false},
-])test(`Windows desktop timeline exports authored audio into a decoded ${profile.name} file`, async ({playwright},testInfo)=>{
+].flatMap(profile=>profile.format==='matroska'?[profile]:[profile,{...profile,name:`mono animated balance ${profile.name}`,mono:true}]))test(`Windows desktop timeline exports authored audio into a decoded ${profile.name} file`, async ({playwright},testInfo)=>{
   const ffmpeg=process.env.SPLASH_QA_FFMPEG,ffprobe=process.env.SPLASH_QA_FFPROBE;
   test.skip(process.platform!=='win32'||!binary||!license||!ffmpeg||!ffprobe,'Requires packaged Windows editor and explicit FFmpeg/ffprobe paths.');
   test.setTimeout(120000);
