@@ -73,6 +73,9 @@ interface SplashStage {
     start(link: string, offsetSamples?: number, gain?: number): boolean;
     /** Play the entire linked WAV 1..10000 times. Position and seeks count across all repetitions. */
     playRepeated(link: string, totalPlays: number, gain?: number): void;
+    /** Loop the linked WAV until explicitly stopped/replaced or the player closes.
+     * Positions/seeks count across repetitions; recorded output ends at its captured duration. */
+    playLooped(link: string, gain?: number): void;
     stop(): void;
     /** Change the current voice volume from 0 (silent) to 1 without seeking or resuming. */
     setVolume(gain: number): void;

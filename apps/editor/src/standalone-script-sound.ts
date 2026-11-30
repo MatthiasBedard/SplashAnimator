@@ -30,7 +30,7 @@ export function createStandaloneScriptSound(packed:readonly PackedScriptSound[])
       const value=state[scriptSoundKey];
       const master=value&&typeof value==='object'&&!Array.isArray(value)?Number(Object.getOwnPropertyDescriptor(value,'masterGain')?.value??1):1;
       const prepared=[...selected.values()].flatMap(sound=>{
-        const asset=assets.get(sound[0])!,sample=scriptSoundPosition(sound,tick,fps,asset),end=asset.frames*(sound[5]??1);
+        const asset=assets.get(sound[0])!,sample=scriptSoundPosition(sound,tick,fps,asset),end=sound[6]?Infinity:asset.frames*(sound[5]??1);
         if(sound[4]||sample>=end)return [];
         let buffer=buffers.get(asset.id);
         if(!buffer){
@@ -40,7 +40,7 @@ export function createStandaloneScriptSound(packed:readonly PackedScriptSound[])
           buffer=context!.createBuffer(asset.channels,asset.frames,asset.sampleRate);
           wav.channels.forEach((channel,index)=>buffer!.copyToChannel(channel as Float32Array<ArrayBuffer>,index));buffers.set(asset.id,buffer);
         }
-        return [{buffer,offset:(sample%asset.frames)/asset.sampleRate,duration:(end-sample)/asset.sampleRate,gain:sound[3]*master,loop:(sound[5]??1)>1}];
+        return [{buffer,offset:(sample%asset.frames)/asset.sampleRate,duration:(end-sample)/asset.sampleRate,gain:sound[3]*master,loop:!!sound[6]||(sound[5]??1)>1}];
       });
       return ()=>{
         if(closed||context?.state!=='running')throw Error('Published audio was interrupted.');
@@ -51,7 +51,7 @@ export function createStandaloneScriptSound(packed:readonly PackedScriptSound[])
             source.buffer=item.buffer;source.loop=item.loop;source.loopEnd=item.buffer.duration;gain.gain.value=item.gain;
             source.connect(gain);gain.connect(context.destination);
             source.onended=()=>{source.disconnect();gain.disconnect();voices=voices.filter(voice=>voice.source!==source);};
-            source.start(context.currentTime,item.offset);source.stop(context.currentTime+item.duration);
+            source.start(context.currentTime,item.offset);if(Number.isFinite(item.duration))source.stop(context.currentTime+item.duration);
           }
         }catch(error){for(const voice of candidate){try{voice.source.stop();}catch{/* Not started. */}voice.source.disconnect();voice.gain.disconnect();}throw error;}
         stop();voices=candidate;

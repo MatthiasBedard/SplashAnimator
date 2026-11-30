@@ -503,6 +503,25 @@ it('preserves finite repeated sound clocks through pause, seeking and volume cha
   at(103).stop();expect(at(104).status()).toBe('stopped');
 });
 
+it('keeps continuous loops alive through cumulative seeks, pause and event allocation',()=>{
+  const asset:SoundItem={id:'tone',kind:'audio',link:'fx.Tone',name:'Tone',format:'pcm16-wav',sampleRate:8000,channels:1,frames:800};
+  const assets=new Map([['tone',asset]]),state:ScriptState={};
+  const at=(tick:number)=>createScriptSoundChannels(state,scriptSoundKey,assets,tick,20,readScriptSound,scriptSoundPosition,readScriptSounds,createScriptSound);
+  at(0).playLooped('fx.Tone',.5);expect(at(100).status()).toBe('playing');expect(at(100).positionSamples()).toBe(39600);
+  expect(at(100).start('fx.Tone')).toBe(false);at(100).pause();at(101).setVolume(.25);
+  expect(at(1000).positionSamples()).toBe(39600);expect(at(1000).status()).toBe('paused');
+  at(1000).seekSeconds(1.25);expect(at(1001).positionSamples()).toBe(10000);at(1001).resume();
+  expect(at(1003).positionSamples()).toBe(10400);expect(at(1003).status()).toBe('playing');
+  expect(at(1003).playEvent('fx.Tone')).toBe('event1');expect(readScriptSounds(state[scriptSoundKey],assets).size).toBe(2);
+  const before=structuredClone(state);
+  for(const offset of [-1,Infinity,NaN,Number.MAX_SAFE_INTEGER+1])expect(()=>at(1003).seekSamples(offset)).toThrow();
+  expect(()=>at(1003).playLooped('missing')).toThrow();expect(()=>at(1003).playLooped('fx.Tone',NaN)).toThrow();expect(state).toEqual(before);
+  expect(sameScriptSoundOrigin(['tone',1,0,1,false,1,true],['tone',1,0,1,false,1])).toBe(false);
+  for(const tuple of [['tone',1,0,1,false,2,true],['tone',1,0,1,false,1,false],['tone',1,Infinity,1,false,1,true]])expect(()=>readScriptSound(tuple,assets)).toThrow();
+  expect(at(1004).stopLink('fx.Tone')).toBe(2);expect(at(1005).status()).toBe('stopped');
+  at(1005).channel('music').playLooped('fx.Tone');at(1006).stopAll();expect(readScriptSounds(state[scriptSoundKey],assets).size).toBe(0);
+});
+
 it('reports deterministic sound completion separately from pause and stop',()=>{
   const asset:SoundItem={id:'tone',kind:'audio',link:'fx.Tone',name:'Tone',format:'pcm16-wav',sampleRate:8000,channels:1,frames:800};
   const assets=new Map([['tone',asset]]),state:ScriptState={};
