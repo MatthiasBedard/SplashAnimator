@@ -2,7 +2,7 @@
  import {untrack} from 'svelte';
  import {clone,type Project} from '../../../packages/document/src';
  import {audioDirectory} from './storage';
- import {audioWaveformPath,waveformClipSamples,waveformProjectRange} from './audio-waveform';
+ import {audioWaveformPath,waveformClipSamples,waveformProjectRange,waveformRepeatMarks} from './audio-waveform';
  let {project,folder,width,height,frame,frameStart,cellWidth,layerIds,refresh=0}:{project:Project;folder:string|null;width:number;height:number;frame:number;frameStart:number;cellWidth:number;layerIds:(string|null)[];refresh?:number}=$props();
  let paths=$state<Record<string,string>>({}),waveState=$state('loading'),message=$state('Preparing layer audio');
  const pixels=$derived(Math.max(1,Math.min(8192,Math.ceil(width))));
@@ -16,14 +16,20 @@
      if(!id)return [];
      const clips=(project.audioClips??[]).filter(clip=>clip.layerId===id).flatMap(clip=>{
        const audio=assets.get(clip.assetId);if(!audio)return [];
-       const {start,end}=waveformClipSamples(clip,audio,project,48000);
-       const left=Math.max(0,(clip.startFrame-frameStart)*cellWidth),right=Math.min(width,(Math.min(project.duration,end/48000*project.fps)-frameStart)*cellWidth);
-       if(end<=start||right<=left)return [];
-       return [{id:clip.id,name:audio.name,path:`M${left},2H${right}V26H${left}Z`,active:project.audioMasterGain!==0&&clip.gain!==0&&!clip.muted&&(!soloing||clip.solo===true)&&start<Math.round((frame+1)*48000/project.fps)&&end>Math.round(frame*48000/project.fps)}];
+       const timing=waveformClipSamples(clip,audio,project,48000);
+       const left=Math.max(0,(clip.startFrame-frameStart)*cellWidth),right=Math.min(width,(Math.min(project.duration,timing.end/48000*project.fps)-frameStart)*cellWidth);
+       if(timing.end<=timing.start||right<=left)return [];
+       const enabled=project.audioMasterGain!==0&&clip.gain!==0&&!clip.muted&&(!soloing||clip.solo===true);
+       return [{name:audio.name,path:`M${left},2H${right}V26H${left}Z`,timing,enabled}];
      });
-     return clips.length?[{id,index,name:project.layers.find(layer=>layer.id===id)?.name??id,clips}]:[];
+     if(!clips.length)return [];
+     const repeatMarks=waveformRepeatMarks(clips.map(clip=>clip.timing),
+       {frameStart,width,cellWidth,fps:project.fps,duration:project.duration,sampleRate:48000});
+     return [{id,index,name:project.layers.find(layer=>layer.id===id)?.name??id,clips,repeatMarks}];
    });
  });
+ const currentStart=$derived(Math.round(frame*48000/project.fps));
+ const currentEnd=$derived(Math.round((frame+1)*48000/project.fps));
  $effect(()=>{
    void source;void refresh;
    const snapshot=untrack(()=>clone(project)),owner=folder,ids=[...layerIds],first=frameStart,end=last,count=pixels,cell=cellWidth;
@@ -47,7 +53,7 @@
          const path=await audioWaveformPath(mixed.channels,mixed.sampleRate,snapshot.fps,first,cell,count,signal);
          signal.throwIfAborted();paths={...paths,[id]:path};
        }
-       signal.throwIfAborted();waveState='ready';message='Layer audio waveforms. Outlines show clip spans; bright outlines overlap the current frame and are enabled by volume, mute and Solo controls. Source silence and effects may still be silent.';
+       signal.throwIfAborted();waveState='ready';message='Layer audio waveforms. Outlines show clip spans, and bright outlines show enabled clips at the current frame. Bottom ticks show where a clip repeats when zoom allows.';
      }catch(cause){if(!signal.aborted){paths={};waveState='error';message=String(cause);}}
      finally{clearTimeout(timeout);}
    })(),60);
@@ -59,8 +65,9 @@
  {#each rows as row (row.id)}
  <g transform={`translate(0,${25+row.index*28})`} data-layer-audio={row.id} aria-label={`${row.name}: ${row.clips.map(clip=>clip.name).join(', ')}`}>
   <path d={row.clips.map(clip=>clip.path).join('')} class="bounds"/>
-  <path d={row.clips.filter(clip=>clip.active).map(clip=>clip.path).join('')} class="active" data-layer-audio-active/>
+  <path d={row.clips.filter(({enabled,timing})=>enabled&&timing.start<currentEnd&&timing.end>currentStart).map(clip=>clip.path).join('')} class="active" data-layer-audio-active/>
   <path d={paths[row.id]??''} transform="translate(0,10) scale(1,.35)" class="samples" data-layer-audio-samples/>
+  <path d={row.repeatMarks} transform="translate(0,21) scale(1,5)" class="repeat-marks" data-layer-audio-repeat-marks/>
   {#if waveState==='error'}<text x="4" y="23">Audio unavailable</text>{/if}
  </g>
  {/each}
@@ -68,4 +75,5 @@
 <style>
  .layer-audio{position:absolute;left:0;top:0;pointer-events:none;overflow:hidden;color:var(--accent-text,#8ac7ff)}
  path{fill:none;stroke:currentColor;stroke-width:1}.bounds{opacity:.45}.active{stroke-width:2}.samples{vector-effect:non-scaling-stroke}text{fill:currentColor;font-size:10px}
+ .repeat-marks{vector-effect:non-scaling-stroke;stroke-width:1.5;stroke-linecap:round}
 </style>

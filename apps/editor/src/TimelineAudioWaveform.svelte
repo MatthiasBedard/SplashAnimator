@@ -2,7 +2,7 @@
   import {untrack} from 'svelte';
   import {clone,type Project} from '../../../packages/document/src';
   import {audioDirectory} from './storage';
-  import {audioWaveformPath,waveformClipSamples,waveformProjectRange} from './audio-waveform';
+  import {audioWaveformPath,waveformClipSamples,waveformProjectRange,waveformRepeatMarks} from './audio-waveform';
   import {DEFAULT_FRAME_WIDTH} from './timeline-zoom';
   import {audioSampleRange} from '../../../packages/audio/src/pcm';
   let {project,folder,width,frame,frameStart,cellWidth,edit,seek,refresh,openMenu,auditionAllowed=true}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void;seek:(frame:number)=>boolean;refresh?:()=>void;openMenu:(event:MouseEvent)=>void;auditionAllowed?:boolean}=$props();
@@ -78,17 +78,19 @@
       const audio=assets.get(clip.assetId);
       if(!audio)return [];
       const left=(clip.startFrame-frameStart)*cellWidth;
-      const {start:startSample,end:endSample}=waveformClipSamples(clip,audio,project,48000);
-      const right=Math.min(project.duration,endSample/48000*project.fps)-frameStart;
+      const timing=waveformClipSamples(clip,audio,project,48000);
+      const right=Math.min(project.duration,timing.end/48000*project.fps)-frameStart;
       const end=right*cellWidth;
       if(end<=0||left>=width||end<=left)return [];
       const owner=clip.layerId===undefined?'Scene audio':project.layers.find(layer=>layer.id===clip.layerId)?.name??'Missing layer';
       const silence=clip.muted?'muted':soloing&&!clip.solo?'excluded by Solo':project.audioMasterGain===0?'scene volume 0':clip.gain===0?'clip volume 0':'';
-      return [{name:`${audio.name} (${owner})${silence?` [${silence}]`:''}`,silence,path:`M${Math.max(0,left)},2H${Math.min(width,end)}V44H${Math.max(0,left)}Z`,startSample,endSample}];
+      return [{name:`${audio.name} (${owner})${silence?` [${silence}]`:''}`,silence,path:`M${Math.max(0,left)},2H${Math.min(width,end)}V44H${Math.max(0,left)}Z`,timing}];
     });
   });
   const boundaries=$derived(spans.map(span=>span.path).join(''));
-  const currentSpans=$derived(spans.filter(span=>span.endSample>span.startSample&&span.startSample<Math.round((frame+1)*48000/project.fps)&&span.endSample>Math.round(frame*48000/project.fps)));
+  const repeatMarks=$derived(waveformRepeatMarks(spans.map(span=>span.timing),
+    {frameStart,width,cellWidth,fps:project.fps,duration:project.duration,sampleRate:48000}));
+  const currentSpans=$derived(spans.filter(({timing})=>timing.end>timing.start&&timing.start<Math.round((frame+1)*48000/project.fps)&&timing.end>Math.round(frame*48000/project.fps)));
   const currentDescription=$derived(currentSpans.length
     ?`At this frame: ${currentSpans.slice(0,8).map(span=>span.name).join(', ')}${currentSpans.length>8?` and ${currentSpans.length-8} more clips`:''}. Silent clips are included.`
     :'No visible audio clips overlap this frame.');
@@ -110,7 +112,7 @@
         const mixed=await prepareProjectAudio(visible,async(path,signal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}),
           {signal,startFrame:first,endFrame:end,sampleRate:48000,channelCount:2});
         const next=await audioWaveformPath(mixed.channels,mixed.sampleRate,snapshot.fps,first,cell,count,signal);
-        signal.throwIfAborted();path=next;waveState='ready';message='Combined scene audio. Clip outlines show source spans.';
+        signal.throwIfAborted();path=next;waveState='ready';message='Combined scene audio. Outlines show clip spans. Bottom ticks show where a clip repeats when zoom allows.';
         if(mixed.clippedSamples){
           clippingWarning=`Visible frames ${first+1}–${end}: ${mixed.clippedSamples} clipped channel samples at ${mixed.sampleRate} Hz (peak ${mixed.peak.toFixed(3)}). Lower clip or scene master volume. Other ranges and output rates may differ.`;
           message+=' '+clippingWarning;
@@ -142,6 +144,7 @@
       </g>
       <path d={`M0,23H${width}`} class="baseline"/>
       <path d={path} class="samples" data-waveform-samples/>
+      <path d={repeatMarks} transform="translate(0,38) scale(1,6)" class="repeat-marks" data-waveform-repeat-marks/>
       {#if frame>=frameStart&&(frame-frameStart)*cellWidth<width}<path d={`M${(frame-frameStart)*cellWidth+8*cellWidth/DEFAULT_FRAME_WIDTH+.5},0V46`} class="playhead" data-waveform-playhead/>{/if}
       {#if waveState!=='ready'}<text x="5" y="16">{message}</text>{/if}
     </svg>
@@ -157,6 +160,7 @@
   .waveform{flex:1;min-width:0;overflow:hidden;cursor:crosshair}.waveform:focus-visible{outline:2px solid currentColor;outline-offset:-2px}svg{display:block;max-width:100%;overflow:hidden}path{fill:none;stroke:currentColor;stroke-width:1}.bounds{opacity:.35}.baseline{opacity:.2}.playhead{stroke:#ff7d87}.corner{flex:0 0 17px}text{fill:currentColor;font-size:11px}
   @media(forced-colors:active){.playhead{stroke:Highlight}.bounds{opacity:1}}
   .current-bounds{stroke-width:2}
+  .repeat-marks{vector-effect:non-scaling-stroke;stroke-width:1.5;stroke-linecap:round}
   .silent-bounds{stroke-dasharray:4 3;stroke-width:1.5}
   .waveform{touch-action:none}
   button[aria-pressed='true']{outline:2px solid currentColor;outline-offset:-2px}

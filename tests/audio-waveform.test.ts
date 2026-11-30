@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {audioWaveformPath,waveformProjectRange} from '../apps/editor/src/audio-waveform';
+import {audioWaveformPath,waveformClipSamples,waveformProjectRange,waveformRepeatMarks} from '../apps/editor/src/audio-waveform';
 import {newProject,clone} from '../packages/document/src';
 import {mixTimelinePcm} from '../packages/audio/src/pcm';
 const signal=()=>new AbortController().signal;
@@ -62,6 +62,24 @@ describe('waveform viewport selection',()=>{
     expect(waveformProjectRange(project,1,2,48000).audioClips).toEqual([]);
     project.audioClips[0].endSamples=81;
     expect(waveformProjectRange(project,1,2,48000).audioClips).toHaveLength(1);
+  });
+});
+describe('waveform repeat markers', () => {
+  const viewport = { frameStart: 0, width: 96, cellWidth: 24, fps: 100, duration: 4, sampleRate: 48000 };
+  it('marks only internal, visible starts at the rounded trim length and merges overlapping ticks', () => {
+    const finite = { start: 0, end: 1440, passSamples: 480 };
+    expect(waveformRepeatMarks([finite, { ...finite, start: 20 }], viewport)).toBe('M24,0v1M48,0v1');
+    expect(waveformRepeatMarks([finite], { ...viewport, frameStart: 1, width: 48 })).toBe('M24,0v1');
+    expect(waveformRepeatMarks([finite], { ...viewport, width: 48 })).toBe('M24,0v1');
+    expect(waveformRepeatMarks([finite], { ...viewport, duration: 2 })).toBe('M24,0v1');
+    expect(waveformRepeatMarks([{ ...finite, end: 480 }], viewport)).toBe('');
+  });
+  it('skips dense loops and uses separately rounded source in and out points', () => {
+    const clip = { id: 'c', assetId: 'a', startFrame: 1, offsetSamples: 5, endSamples: 6, gain: 1, loopToEnd: true };
+    const timing = waveformClipSamples(clip, { frames: 100, sampleRate: 44100 }, viewport, 48000);
+    expect(timing).toEqual({ start: 480, end: 1920, passSamples: 2 });
+    expect(waveformRepeatMarks([timing], viewport)).toBe('');
+    expect(waveformRepeatMarks([{ start: 480, end: 1920, passSamples: 480 }], viewport)).toBe('M48,0v1M72,0v1');
   });
 });
 describe('timeline waveform envelopes',()=>{

@@ -4,6 +4,7 @@ import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
 import {moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
 import {timelineAudioStateFixture,verifyTimelineAudioState} from '../timeline-audio-state';
+import {repeatWaveformFixture,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import {test,expect,type Page} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
@@ -126,6 +127,44 @@ test('trims a source waveform with pointer and keyboard and exports the exact dr
  }, { bytes: [...output], samples: expectedSamples });
  expect(decoded).toEqual({ frames: 6406, rate: 8000, lead: true, repeats: true, tail: true });
  expect(await recovery(page)).toEqual(expected);
+});
+
+test('timeline waveforms mark exact trimmed repeat boundaries at fractional FPS', async ({ page }) => {
+ const { project, bytes } = repeatWaveformFixture(), folder = 'C:/SplashTests/RepeatMarks.spl';
+ const license = process.env.SPLASH_TEST_LICENSE;
+ test.skip(!license, 'Run with the isolated licensing fixture.');
+ await page.addInitScript(({ project, folder, bytes, license }) => {
+  if (window !== window.top) return;
+  localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+  Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+   invoke: async (command: string, args?: unknown) => command === 'project_operation'
+    ? ((args as { request: { op: string } }).request.op === 'select' ? folder : false)
+    : command === 'read_license' ? license : command === 'project_audio_read' ? Uint8Array.from(bytes).buffer : null });
+ }, { project, folder, bytes: [...bytes], license });
+ await page.goto('/');
+ await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+ await verifyRepeatWaveform(page, project);
+ await page.getByRole('button', { name: 'Control', exact: true }).click();
+ await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+ await page.getByLabel('Use project folder WAV files').check();
+ await page.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+ await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+ const pending = page.waitForEvent('download');
+ await page.getByRole('button', { name: 'Download prepared WAV', exact: true }).click();
+ const output = await readFile((await (await pending).path())!);
+ const decoded = await page.evaluate(async bytes => {
+  const context = new OfflineAudioContext(1, 1, 48000);
+  const wav = await context.decodeAudioData(Uint8Array.from(bytes).buffer), channel = wav.getChannelData(0);
+  return [3203, 7203, 11203, 15203].map(at => [channel[at - 1], channel[at]]);
+ }, [...output]);
+ const transitions = [[0, .5], [-.25, .5], [-.25, .5], [-.25, 0]];
+ for (const [i, pair] of transitions.entries()) {
+  for (const [j, sample] of pair.entries()) {
+   if (sample === 0) expect(decoded[i][j]).toBe(0);
+   else expect(Math.abs(decoded[i][j] - sample)).toBeLessThanOrEqual(1 / 32768);
+  }
+ }
+ expect(await recovery(page)).toEqual(project);
 });
 
 test('timeline waveform distinguishes muted zero-volume and Solo-excluded clips',async({page})=>{

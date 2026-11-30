@@ -4,6 +4,7 @@ import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
 import {moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
 import {timelineAudioStateFixture,verifyTimelineAudioState} from '../timeline-audio-state';
+import {repeatWaveformFixture,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import { expect, test, type Page } from '@playwright/test';
 import { execFile, spawn } from 'node:child_process';
@@ -212,6 +213,31 @@ test('Windows full-clip fades survive project save and reopen',async({playwright
   await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
   await expect(page.getByLabel('Clip 1 fade in samples',{exact:true})).toHaveValue('2000');await expect(page.getByLabel('Clip 1 fade out samples',{exact:true})).toHaveValue('100');expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
  }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
+});
+
+test('Windows timeline waveforms mark trimmed audio repeats', async ({ playwright }) => {
+ test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
+ const root = await mkdtemp(path.join(tmpdir(), 'splash-native-audio-repeat-marks-'));
+ let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+ try {
+  const { project, bytes } = repeatWaveformFixture();
+  project.name = fixtureName;
+  const folder = path.join(root, project.name + '.spl');
+  await mkdir(folder);
+  const store = new NodeDirectoryStore(folder);
+  await store.writeNewAudio(project.assets[0].path, bytes);
+  await saveProject(store, project, null);
+  app = await launchNative(playwright.chromium, root, 'repeat-marks');
+  await app.page.setViewportSize({ width: 1280, height: 900 });
+  await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
+  await openNativeProject(app, folder);
+  await verifyRepeatWaveform(app.page, project);
+  expect((await loadProject(store)).project).toEqual(project);
+  expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
+ } finally {
+  await app?.close();
+  await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+ }
 });
 
 test('Windows timeline shows why overlapping audio clips are silenced',async({playwright})=>{

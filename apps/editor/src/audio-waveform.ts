@@ -4,10 +4,36 @@ import {audioSampleRange} from '../../../packages/audio/src/pcm';
 export function waveformClipSamples(clip: AudioClip, audio: { frames: number; sampleRate: number },
   { fps, duration }: Pick<Project, 'fps' | 'duration'>, sampleRate: number) {
   const start = Math.round(clip.startFrame * sampleRate / fps);
-  const end = clip.loopToEnd ? Math.round(duration * sampleRate / fps) : start +
-    (Math.round((clip.endSamples ?? audio.frames) * sampleRate / audio.sampleRate) -
-      Math.round(clip.offsetSamples * sampleRate / audio.sampleRate)) * (clip.repeatCount ?? 1);
-  return { start, end };
+  const passSamples = Math.round((clip.endSamples ?? audio.frames) * sampleRate / audio.sampleRate) -
+    Math.round(clip.offsetSamples * sampleRate / audio.sampleRate);
+  const end = clip.loopToEnd ? Math.round(duration * sampleRate / fps) : start + passSamples * (clip.repeatCount ?? 1);
+  return { start, end, passSamples };
+}
+
+/** Draw one tick per visible restart. Suppress subpixel-dense copies and merge nearby marks from overlapping clips. */
+export function waveformRepeatMarks(spans: readonly { start: number; end: number; passSamples: number }[],
+  { frameStart, width, cellWidth, fps, duration, sampleRate }: {
+    frameStart: number; width: number; cellWidth: number; fps: number; duration: number; sampleRate: number;
+  }) {
+  const pixelsPerSample = fps * cellWidth / sampleRate;
+  const left = frameStart * cellWidth;
+  const right = Math.min(width, 8192);
+  const sceneEnd = Math.round(duration * sampleRate / fps);
+  const marks = new Map<number, number>();
+  for (const { start, end, passSamples } of spans) {
+    // Closely spaced cycles are better read at a closer zoom.
+    if (passSamples * pixelsPerSample < 6) continue;
+    const first = Math.max(1, Math.ceil((left / pixelsPerSample - start) / passSamples));
+    const limit = Math.min(end, sceneEnd);
+    for (let sample = start + passSamples * first; sample < limit; sample += passSamples) {
+      const x = sample * pixelsPerSample - left;
+      if (x >= right) break;
+      if (x <= 0) continue;
+      const bucket = Math.floor(x / 4);
+      if (!marks.has(bucket)) marks.set(bucket, x);
+    }
+  }
+  return Array.from(marks.values()).sort((a, b) => a - b).map(x => `M${Number(x.toFixed(2))},0v1`).join('');
 }
 
 /** Waveform-only viewport selection. Validate the entire original document before filtering;
