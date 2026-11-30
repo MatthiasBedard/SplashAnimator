@@ -105,9 +105,10 @@ test('file preferences organize live settings and persist touch, pen, workspace 
   await category('Workspace').tap();
   await dialog.getByLabel('Properties dock').selectOption('left');
   await category('Keyboard Shortcuts').tap();
-  await dialog.getByLabel('Command').selectOption('tool:brush');
-  await dialog.getByRole('button', { name: 'Change shortcut', exact: true }).tap();
-  await dialog.getByRole('button', { name: 'Press a shortcut…', exact: true }).press('u');
+  const setBrush = dialog.getByRole('button', { name: 'Set shortcut for Brush tool', exact: true });
+  await setBrush.tap();
+  await expect(setBrush).toBeFocused();
+  await page.keyboard.press('u');
   await expect(dialog.getByRole('status')).toHaveText('Shortcut saved.');
   await dialog.getByRole('button', { name: 'Done', exact: true }).tap();
   await expect(page.getByRole('button', { name: 'File', exact: true })).toBeFocused();
@@ -175,7 +176,8 @@ test('Preferences categories follow the layout with arrow keys and Tab enters th
   await expect(category('Keyboard Shortcuts')).toBeFocused();
   await expect(category('Keyboard Shortcuts')).toBeInViewport();
   await page.keyboard.press('Tab');
-  await expect(dialog.getByRole('tabpanel', { name: 'Keyboard Shortcuts' }).getByLabel('Command')).toBeFocused();
+  await expect(dialog.getByRole('tabpanel', { name: 'Keyboard Shortcuts' })
+    .getByRole('button', { name: 'Set shortcut for Open project', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(file).toBeFocused();
 
@@ -329,7 +331,9 @@ test('preferences remain reachable on a narrow touch viewport and can disable pi
   const f = await setup(page);
   const dialog = await openPreferences(page);
   await dialog.getByRole('tab', { name: 'Keyboard Shortcuts', exact: true }).tap();
-  await expect(dialog.getByLabel('Command')).toBeInViewport();
+  const commands = dialog.getByRole('region', { name: 'Shortcut commands', exact: true });
+  await expect(commands.getByRole('button', { name: 'Set shortcut for Open project', exact: true })).toBeInViewport();
+  expect(await commands.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   await dialog.getByRole('tab', { name: 'Touch', exact: true }).tap();
   await dialog.getByLabel('Pinch to zoom canvas').uncheck();
   const done = dialog.getByRole('button', { name: 'Done', exact: true });
