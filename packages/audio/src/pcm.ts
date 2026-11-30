@@ -26,6 +26,9 @@ export interface TimelinePcmClip {
   /** Linear stereo balance: -1 keeps left only, 0 preserves both, 1 keeps right
    * only. Mono sources duplicate before balance; mono output averages afterward. */
   balance?:number;
+  /** Up to eight trim-relative balance points override static balance; outer
+   * values hold, linear interpolation and repeats use the original source phase. */
+  balanceEnvelope?:readonly {sample:number;balance:number}[];
   /** Linear fades over the playable source after offset. Zero disables; one silences
    * the endpoint sample. Overlapping fades multiply. Selected ranges do not restart them. */
   fadeInSamples?:number;
@@ -66,7 +69,6 @@ export function mixTimelinePcm(clips:readonly TimelinePcmClip[],options:Timeline
       throw new Error('Invalid audio clip gain or source offset.');
     const balance=clip.balance===undefined?0:clip.balance;
     if(typeof balance!=='number'||!Number.isFinite(balance)||Math.abs(balance)>1)throw new Error('Invalid audio clip balance.');
-    const left=balance>0?1-balance:1,right=balance<0?1+balance:1;
     if(channels.length===2&&channelCount===1)work+=length;
     const fadeIn=clip.fadeInSamples===undefined?0:clip.fadeInSamples,fadeOut=clip.fadeOutSamples===undefined?0:clip.fadeOutSamples;
     const frames=channels[0]?.length;
@@ -89,6 +91,18 @@ export function mixTimelinePcm(clips:readonly TimelinePcmClip[],options:Timeline
       previous=point.sample;
     }
     work+=length*channelCount*envelope.length;
+    const rawBalance=clip.balanceEnvelope;
+    if(rawBalance!==undefined&&(!Array.isArray(rawBalance)||rawBalance.length<1||rawBalance.length>8))throw new Error('Invalid audio balance envelope.');
+    const balanceEnvelope=(rawBalance??[]).map((point:{sample:number;balance:number})=>{
+      if(!point||typeof point!=='object'||Array.isArray(point))throw new Error('Invalid audio balance envelope point.');
+      return {sample:point.sample,balance:point.balance};
+    });
+    previous=-1;
+    for(const point of balanceEnvelope){
+      if(!Number.isSafeInteger(point.sample)||point.sample<=previous||point.sample<0||point.sample>=endSamples-offset||typeof point.balance!=='number'||!Number.isFinite(point.balance)||Math.abs(point.balance)>1)throw new Error('Invalid audio balance envelope point.');
+      previous=point.sample;
+    }
+    work+=length*channelCount*balanceEnvelope.length;
     if(!Number.isSafeInteger(fadeIn)||!Number.isSafeInteger(fadeOut)||fadeIn<0||fadeOut<0||fadeIn>endSamples-offset||fadeOut>endSamples-offset)throw new Error('Invalid audio clip fade lengths.');
     for(const channel of channels){
       if(!(channel instanceof Float32Array)||channel.length!==frames)throw new Error('Audio channels must be equal-length Float32 PCM.');
@@ -97,7 +111,7 @@ export function mixTimelinePcm(clips:readonly TimelinePcmClip[],options:Timeline
     const at=Math.round(clip.startFrame*sampleRate/fps);
     const span=endSamples-offset,total=span*repeatCount;
     if(!Number.isSafeInteger(at)||!Number.isSafeInteger(total)||!Number.isSafeInteger(at+total))throw new Error('Audio clip exceeds numeric timing limits.');
-    return {channels,gain,offset,fadeIn,fadeOut,at,span,left,right,envelope,end:clip.loopToEnd?Math.max(at,range.end):at+total};
+    return {channels,gain,offset,fadeIn,fadeOut,at,span,balance,balanceEnvelope,envelope,end:clip.loopToEnd?Math.max(at,range.end):at+total};
   });
   if(!Number.isSafeInteger(work)||work>maxWorkSamples)throw new Error('Audio mixing exceeds the synchronous work budget.');
   for(const clip of prepared)for(const channel of clip.channels)for(const sample of channel)
@@ -115,10 +129,20 @@ export function mixTimelinePcm(clips:readonly TimelinePcmClip[],options:Timeline
       const at=range.start+i;let sample=0;
       for(const clip of active)if(at>=clip.at&&at<clip.end){
         const age=(at-clip.at)%clip.span,index=age+clip.offset;
+        let balance=clip.balance;
+        if(clip.balanceEnvelope.length){
+          let point=clip.balanceEnvelope[0];balance=point.balance;
+          for(let n=1;n<clip.balanceEnvelope.length&&age>point.sample;n++){
+            const next=clip.balanceEnvelope[n];
+            if(age<next.sample){balance=point.balance+(next.balance-point.balance)*(age-point.sample)/(next.sample-point.sample);break;}
+            point=next;balance=point.balance;
+          }
+        }
+        const left=balance>0?1-balance:1,right=balance<0?1+balance:1;
         const value=channelCount===2
-          ?clip.channels[clip.channels.length===1?0:c][index]*(c===0?clip.left:clip.right)
-          :clip.channels.length===1?clip.channels[0][index]*(clip.left+clip.right)/2
-          :(clip.channels[0][index]*clip.left+clip.channels[1][index]*clip.right)/2;
+          ?clip.channels[clip.channels.length===1?0:c][index]*(c===0?left:right)
+          :clip.channels.length===1?clip.channels[0][index]*(left+right)/2
+          :(clip.channels[0][index]*left+clip.channels[1][index]*right)/2;
         const remaining=clip.span-1-age;
         const fadeIn=clip.fadeIn===0?1:clip.fadeIn===1?(age===0?0:1):Math.min(1,age/(clip.fadeIn-1));
         const fadeOut=clip.fadeOut===0?1:clip.fadeOut===1?(remaining===0?0:1):Math.min(1,remaining/(clip.fadeOut-1));

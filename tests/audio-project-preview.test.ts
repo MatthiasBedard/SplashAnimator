@@ -8,6 +8,15 @@ import {resamplePcm} from '../packages/audio/src/resample';
 import {prepareProjectAudio} from '../packages/audio/src/project-preview';
 const fixture=()=>{const p=newProject();p.fps=100;p.duration=2;p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:160}}];p.audioClips=[{id:'c',assetId:'a',startFrame:0,offsetSamples:0,gain:1}];return p;};
 const blob=()=>new Blob([pcm16WavFixture([Array(160).fill(16384)])]);
+it('maps balance points to stereo output and rejects collapsed output-rate points',async()=>{
+ const p=fixture();p.schemaVersion=71;p.audioClips![0].balanceEnvelope=[{sample:0,balance:-1},{sample:80,balance:1}];
+ const before=clone(p),full=await prepareProjectAudio(p,async()=>blob());expect(full.channels).toHaveLength(2);
+ for(let i=0;i<160;i++){const b=Math.min(1,-1+i/40);expect(full.channels[0][i]).toBe(Math.fround(.5*(b>0?1-b:1)));expect(full.channels[1][i]).toBe(Math.fround(.5*(b<0?1+b:1)));}
+ const mono=await prepareProjectAudio(p,async()=>blob(),{channelCount:1});expect(mono.channels[0]).toEqual(Float32Array.from(full.channels[0],(v,i)=>(v+full.channels[1][i])/2));expect(p).toEqual(before);
+ const converted=await prepareProjectAudio(p,async()=>blob(),{sampleRate:16000});expect(converted.channels[0][80]).toBe(.5);expect(converted.channels[1][80]).toBe(.5);expect(converted.channels[0][160]).toBe(0);
+ p.assets[0].audio!.sampleRate=48000;p.audioClips![0].balanceEnvelope=[{sample:0,balance:-1},{sample:1,balance:1}];
+ await expect(prepareProjectAudio(p,async()=>new Blob([pcm16WavFixture([Array(160).fill(16384)],48000)]),{sampleRate:8000})).rejects.toThrow(/Balance envelope points/);
+});
 it('prepares looped trimmed sources at fractional FPS without restarting selected ranges',async()=>{
  const p=fixture();p.schemaVersion=70;p.fps=29.97;p.duration=4;p.audioClips![0]={...p.audioClips![0],startFrame:1,offsetSamples:3,endSamples:10,loopToEnd:true,repeatCount:1};
  const bytes=pcm16WavFixture([Array.from({length:160},(_,i)=>i*100)]),load=async()=>new Blob([bytes]),before=clone(p);

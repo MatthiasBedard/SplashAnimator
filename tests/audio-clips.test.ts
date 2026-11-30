@@ -2,6 +2,15 @@ import {expect,it} from 'vitest';
 import {newProject,validateProject,migrateProject,setAudioClips,setAudioMix,clone,History,type AudioClip} from '../packages/document/src';
 const project=()=>{const p=newProject();p.assets=[{id:'sound',path:'assets/audio/sound.wav',audio:{name:'Sound',format:'pcm16-wav' as const,sampleRate:8000,channels:1 as const,frames:8000}}];return p;};
 const clip=():AudioClip=>({id:'clip',assetId:'sound',startFrame:4,offsetSamples:12,gain:0.5});
+it('validates, owns and versions balance envelope edits atomically',()=>{
+ const p=project(),balanceEnvelope=[{sample:0,balance:-1},{sample:40,balance:1}];setAudioClips(p,[{...clip(),balanceEnvelope}]);
+ expect(p.schemaVersion).toBe(71);expect(()=>validateProject({...p,schemaVersion:70})).toThrow(/schema 71/);
+ balanceEnvelope[0].balance=0;expect(p.audioClips![0].balanceEnvelope![0].balance).toBe(-1);const before=clone(p);
+ for(const points of [[],null,[null],Array(9).fill({sample:0,balance:0}),[{sample:0,balance:NaN}],[{sample:0,balance:-1.01}],[{sample:8000,balance:0}],[{sample:1,balance:0},{sample:1,balance:1}]]){
+  expect(()=>setAudioClips(p,[{...clip(),balanceEnvelope:points as AudioClip['balanceEnvelope']}])).toThrow(/balance envelope/);expect(p).toEqual(before);
+ }
+ setAudioMix(p,[clip()],.5);expect(p.schemaVersion).toBe(71);expect(p.audioClips![0].balanceEnvelope).toBeUndefined();
+});
 it('versions looping, rejects invalid and empty loops atomically and preserves master edits',()=>{
  const p=project();setAudioClips(p,[{...clip(),loopToEnd:true,repeatCount:3}]);expect(p.schemaVersion).toBe(70);
  expect(()=>validateProject({...p,schemaVersion:69})).toThrow(/schema 70/);const before=clone(p);

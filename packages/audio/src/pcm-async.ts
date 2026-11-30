@@ -30,7 +30,12 @@ export async function mixTimelinePcmAsync(clips:readonly TimelinePcmClip[],setti
     }
     const volumeEnvelope=clip.volumeEnvelope;
     if(volumeEnvelope!==undefined&&(!Array.isArray(volumeEnvelope)||volumeEnvelope.length<1||volumeEnvelope.length>8))throw new Error('Invalid audio volume envelope.');
-    return {volumeEnvelope:volumeEnvelope?.map((point:{sample:number;gain:number})=>{
+    const balanceEnvelope=clip.balanceEnvelope;
+    if(balanceEnvelope!==undefined&&(!Array.isArray(balanceEnvelope)||balanceEnvelope.length<1||balanceEnvelope.length>8))throw new Error('Invalid audio balance envelope.');
+    return {balanceEnvelope:balanceEnvelope?.map((point:{sample:number;balance:number})=>{
+      if(!point||typeof point!=='object'||Array.isArray(point))throw new Error('Invalid audio balance envelope point.');
+      return {sample:point.sample,balance:point.balance};
+    }),volumeEnvelope:volumeEnvelope?.map((point:{sample:number;gain:number})=>{
       if(!point||typeof point!=='object'||Array.isArray(point))throw new Error('Invalid audio volume envelope point.');
       return {sample:point.sample,gain:point.gain};
     }),fadeInSamples:clip.fadeInSamples,fadeOutSamples:clip.fadeOutSamples,startFrame:clip.startFrame,offsetSamples:clip.offsetSamples,endSamples:clip.endSamples,repeatCount:clip.repeatCount,loopToEnd:clip.loopToEnd,balance:clip.balance,gain:clip.gain,sampleRate:clip.sampleRate,channels};

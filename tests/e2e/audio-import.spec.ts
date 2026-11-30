@@ -888,10 +888,16 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByLabel('Scene master volume (%)',{exact:true}).fill('50');
   await page.getByLabel('Scene master volume slider',{exact:true}).press('ArrowRight');await expect(page.getByLabel('Scene master volume (%)',{exact:true})).toHaveValue('51');
   await page.getByLabel('Scene master volume slider',{exact:true}).press('ArrowLeft');
+  await page.getByRole('button',{name:'Add clip 1 balance point',exact:true}).click();
+  await page.getByLabel('Clip 1 balance point 1 balance (%)',{exact:true}).fill('-100');
+  await page.getByRole('button',{name:'Add clip 1 balance point',exact:true}).click();
+  await page.getByLabel('Clip 1 balance point 2 sample',{exact:true}).fill('2400');await page.getByLabel('Clip 1 balance point 2 balance (%)',{exact:true}).fill('101');
+  await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();await expect(page.getByRole('alert')).toContainText('balance envelope');expect(await recovery(page)).toEqual(mixedProject);
+  await page.getByLabel('Clip 1 balance point 2 balance (%)',{exact:true}).fill('100');await expect(page.getByLabel('Clip 1 stereo balance',{exact:true})).toBeDisabled();
   await page.getByLabel('Loop clip 1 to scene end',{exact:true}).check();await expect(page.getByLabel('Clip 1 total plays',{exact:true})).toBeDisabled();
   await page.getByLabel('Solo clip 1 in project mix',{exact:true}).check();expect(await recovery(page)).toEqual(mixedProject);
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
-  const soloProject=await recovery(page) as Project;expect(soloProject.schemaVersion).toBe(70);expect(soloProject.audioClips![0].loopToEnd).toBe(true);expect(soloProject.audioMasterGain).toBe(.5);expect(soloProject.audioClips![0].solo).toBe(true);
+  const soloProject=await recovery(page) as Project;expect(soloProject.schemaVersion).toBe(71);expect(soloProject.audioClips![0].balanceEnvelope).toEqual([{sample:0,balance:-1},{sample:2400,balance:1}]);expect(soloProject.audioClips![0].loopToEnd).toBe(true);expect(soloProject.audioMasterGain).toBe(.5);expect(soloProject.audioClips![0].solo).toBe(true);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
   await control.click();await page.getByRole('button',{name:'Preview saved audio...',exact:true}).click();
@@ -902,7 +908,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
    const context=new OfflineAudioContext(2,1,48000),output=await context.decodeAudioData(Uint8Array.from(atob(wave),c=>c.charCodeAt(0)).buffer);
    const files=Reflect.get(window,'importedAudio') as Map<string,Uint8Array>,source=await context.decodeAudioData(files.get(path)!.slice().buffer as ArrayBuffer);
    let error=0;for(let c=0;c<2;c++)for(let i=0;i<output.length;i++){
-    const phase=(i+2000)%4800,expected=source.getChannelData(0)[phase+4800]*Math.min(1,.5+.5*phase/2400)*.5*Math.min(1,phase/2399)*Math.min(1,(4799-phase)/4799)*(c===0?1:.5)*.5;
+    const phase=(i+2000)%4800,balance=Math.min(1,-1+phase/1200),expected=source.getChannelData(0)[phase+4800]*Math.min(1,.5+.5*phase/2400)*.5*Math.min(1,phase/2399)*Math.min(1,(4799-phase)/4799)*(c===0?(balance>0?1-balance:1):(balance<0?1+balance:1))*.5;
     error=Math.max(error,Math.abs(output.getChannelData(c)[i]-expected));
    }
    return {error,frames:output.length,channels:output.numberOfChannels};
@@ -912,6 +918,10 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByRole('button',{name:'Edit timeline audio clips',exact:true}).click();await expect(page.getByLabel('Solo clip 1 in project mix',{exact:true})).toBeChecked();
   await expect(page.getByLabel('Scene master volume (%)',{exact:true})).toHaveValue('50');
   await expect(page.getByLabel('Loop clip 1 to scene end',{exact:true})).toBeChecked();
+  await expect(page.getByLabel('Clip 1 balance point 1 balance (%)',{exact:true})).toHaveValue('-100');await expect(page.getByLabel('Clip 1 balance point 2 sample',{exact:true})).toHaveValue('2400');
+  await page.getByRole('button',{name:'Remove clip 1 balance point 2',exact:true}).click();await page.getByRole('button',{name:'Remove clip 1 balance point 1',exact:true}).click();
+  await expect(page.getByLabel('Clip 1 stereo balance',{exact:true})).toBeEnabled();await expect(page.getByLabel('Clip 1 stereo balance',{exact:true})).toHaveValue('-50');expect(await recovery(page)).toEqual(soloProject);
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();await page.getByRole('button',{name:'Edit timeline audio clips',exact:true}).click();await expect(page.getByLabel('Clip 1 balance point 2 balance (%)',{exact:true})).toHaveValue('100');
   await page.getByLabel('Loop clip 1 to scene end',{exact:true}).uncheck();await expect(page.getByLabel('Clip 1 total plays',{exact:true})).toBeEnabled();await expect(page.getByLabel('Clip 1 total plays',{exact:true})).toHaveValue('2');
   await page.getByLabel('Loop clip 1 to scene end',{exact:true}).check();
   await page.getByLabel('Scene master volume (%)',{exact:true}).fill('0');await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();

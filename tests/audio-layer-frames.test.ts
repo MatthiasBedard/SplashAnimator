@@ -13,6 +13,15 @@ function fixture() {
   return p;
 }
 const anchors=(p:ReturnType<typeof fixture>)=>Object.fromEntries(p.audioClips!.map(c=>[c.id,c.startFrame]));
+it('owns balance points through ordinary and animated clipboard paste and older schema promotion',()=>{
+ const p=fixture();setAudioClips(p,p.audioClips!.map(c=>({...c,balanceEnvelope:[{sample:0,balance:-1},{sample:30,balance:1}]})));
+ const copied=copyLayerFrames(p,[p.layers[0].id],4,8);copied.audioClips![0].balanceEnvelope![0].balance=0;
+ expect(p.audioClips![1].balanceEnvelope![0].balance).toBe(-1);
+ const {clipboard,project}=captureAnimatedFrameClipboard(p,[p.layers[0].id],4,8,false);project.audioClips![1].balanceEnvelope![0].balance=1;
+ const animated=prepareAnimatedFramePaste(p,15,[p.layers[1].id],clipboard);expect(animated.audioClips!.slice(-2).every(c=>c.balanceEnvelope![0].balance===-1)).toBe(true);
+ delete p.audioClips;p.schemaVersion=62;pasteLayerFrames(p,10,copied);expect(p.schemaVersion).toBe(71);
+ copied.audioClips![0].balanceEnvelope![0].balance=1;expect(p.audioClips![0].balanceEnvelope![0].balance).toBe(0);expect(validateProject(p)).toEqual(p);
+});
 it('pastes looped clips into an older schema and keeps them during master edits',()=>{
  const p=fixture();setAudioClips(p,p.audioClips!.map(c=>({...c,loopToEnd:true,repeatCount:3})));
  const copied=copyLayerFrames(p,[p.layers[0].id],4,8);delete p.audioClips;p.schemaVersion=62;

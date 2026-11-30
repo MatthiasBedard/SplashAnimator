@@ -17,7 +17,7 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   const soloing=clips.some(clip=>clip.solo===true);
   const assets=new Map(snapshot.assets.map(a=>[a.id,a]));
   const first=assets.get(clips[0].assetId)!.audio!;
-  const balanced=clips.some(clip=>(clip.balance??0)!==0);
+  const balanced=clips.some(clip=>(clip.balance??0)!==0||clip.balanceEnvelope!==undefined);
   const channelCount=job.channelCount===undefined?(balanced?2:first.channels):job.channelCount,convertChannels=job.channelCount!==undefined||balanced;
   if(channelCount!==1&&channelCount!==2)throw new Error('Invalid project audio output channels.');
   const sampleRate=job.sampleRate===undefined?first.sampleRate:job.sampleRate;
@@ -64,8 +64,10 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
       const metadata=assets.get(clip.assetId)!.audio!,map=(sample:number)=>Math.round(sample*sampleRate/metadata.sampleRate),offsetSamples=map(clip.offsetSamples),end=clip.endSamples??metadata.frames;
       const volumeEnvelope=clip.volumeEnvelope?.map(point=>({sample:map(clip.offsetSamples+point.sample)-offsetSamples,gain:point.gain}));
       if(volumeEnvelope?.some((point,i)=>point.sample>=map(end)-offsetSamples||(i>0&&point.sample<=volumeEnvelope[i-1].sample)))throw Error('Volume envelope points are too close for the output sample rate. Space them farther apart or choose a higher sample rate.');
+      const balanceEnvelope=clip.balanceEnvelope?.map(point=>({sample:map(clip.offsetSamples+point.sample)-offsetSamples,balance:point.balance}));
+      if(balanceEnvelope?.some((point,i)=>point.sample>=map(end)-offsetSamples||(i>0&&point.sample<=balanceEnvelope[i-1].sample)))throw Error('Balance envelope points are too close for the output sample rate. Space them farther apart or choose a higher sample rate.');
       // Map only versioned document fields; extra metadata must not enable PCM-only features.
-      return {startFrame:clip.startFrame,gain:clip.muted||(soloing&&!clip.solo)?0:clip.gain*(snapshot.audioMasterGain??1),offsetSamples,endSamples:map(end),repeatCount:clip.repeatCount,loopToEnd:clip.loopToEnd,balance:clip.balance,volumeEnvelope,
+      return {startFrame:clip.startFrame,gain:clip.muted||(soloing&&!clip.solo)?0:clip.gain*(snapshot.audioMasterGain??1),offsetSamples,endSamples:map(end),repeatCount:clip.repeatCount,loopToEnd:clip.loopToEnd,balance:clip.balance,balanceEnvelope,volumeEnvelope,
         fadeInSamples:clip.fadeInSamples===undefined?undefined:map(clip.offsetSamples+clip.fadeInSamples)-offsetSamples,
         fadeOutSamples:clip.fadeOutSamples===undefined?undefined:map(end)-map(end-clip.fadeOutSamples),
         channels:decoded.get(clip.assetId)!.channels,sampleRate};

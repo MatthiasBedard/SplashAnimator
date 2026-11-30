@@ -1033,6 +1033,8 @@ test('Windows audio import retains keyboard focus and reopens placed clips with 
     await page.getByLabel('Clip 1 total plays',{exact:true}).fill('3');
     await page.getByLabel('Loop clip 1 to scene end',{exact:true}).check();
     await page.getByLabel('Clip 1 stereo balance',{exact:true}).fill('-50');
+    await page.getByRole('button',{name:'Add clip 1 balance point',exact:true}).click();await page.getByLabel('Clip 1 balance point 1 balance (%)',{exact:true}).fill('-100');
+    await page.getByRole('button',{name:'Add clip 1 balance point',exact:true}).click();await page.getByLabel('Clip 1 balance point 2 sample',{exact:true}).fill('2400');await page.getByLabel('Clip 1 balance point 2 balance (%)',{exact:true}).fill('100');
     await page.getByRole('button',{name:'Add clip 1 envelope point',exact:true}).click();
     await page.getByLabel('Clip 1 envelope point 1 volume (%)',{exact:true}).fill('25');
     await page.getByRole('button',{name:'Add clip 1 envelope point',exact:true}).click();
@@ -1040,7 +1042,7 @@ test('Windows audio import retains keyboard focus and reopens placed clips with 
     expect(await projectSnapshot(page)).toEqual(placed);
     await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
     const trimmed=await projectSnapshot(page);
-    expect(trimmed.schemaVersion).toBe(70);expect(trimmed.audioClips![0].loopToEnd).toBe(true);expect(trimmed.audioMasterGain).toBe(.5);
+    expect(trimmed.schemaVersion).toBe(71);expect(trimmed.audioClips![0].balanceEnvelope).toEqual([{sample:0,balance:-1},{sample:2400,balance:1}]);expect(trimmed.audioClips![0].loopToEnd).toBe(true);expect(trimmed.audioMasterGain).toBe(.5);
     expect(trimmed.audioClips![0].volumeEnvelope).toEqual([{sample:0,gain:.25},{sample:2400,gain:1}]);
     expect(trimmed.audioClips![0].balance).toBe(-.5);
     expect(trimmed.audioClips![0].repeatCount).toBe(3);
@@ -1069,7 +1071,8 @@ test('Windows audio import retains keyboard focus and reopens placed clips with 
     await expect(page.getByLabel('Scene master volume (%)',{exact:true})).toHaveValue('50');
     await expect(page.getByLabel('Clip 1 total plays',{exact:true})).toHaveValue('3');
     await expect(page.getByLabel('Clip 1 total plays',{exact:true})).toBeDisabled();await expect(page.getByLabel('Loop clip 1 to scene end',{exact:true})).toBeChecked();
-    await expect(page.getByLabel('Clip 1 stereo balance',{exact:true})).toHaveValue('-50');
+    await expect(page.getByLabel('Clip 1 stereo balance',{exact:true})).toHaveValue('-50');await expect(page.getByLabel('Clip 1 stereo balance',{exact:true})).toBeDisabled();
+    await expect(page.getByLabel('Clip 1 balance point 1 balance (%)',{exact:true})).toHaveValue('-100');await expect(page.getByLabel('Clip 1 balance point 2 sample',{exact:true})).toHaveValue('2400');
     await expect(page.getByLabel('Clip 1 envelope point 1 volume (%)',{exact:true})).toHaveValue('25');
     await expect(page.getByLabel('Clip 1 envelope point 2 sample',{exact:true})).toHaveValue('2400');
     await expect(page.getByRole('combobox',{name:'Clip 1 timeline layer',exact:true})).toHaveValue(placed.layers[0].id);
@@ -1091,7 +1094,7 @@ test('Windows audio import retains keyboard focus and reopens placed clips with 
     await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();await page.keyboard.press('Escape');
     await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
     await expect(page.locator('[data-waveform-samples]')).not.toHaveAttribute('d','');
-    expect((await projectSnapshot(page)).schemaVersion).toBe(70);
+    expect((await projectSnapshot(page)).schemaVersion).toBe(71);
   } finally {
     await app?.close();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

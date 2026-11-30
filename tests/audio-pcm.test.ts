@@ -2,6 +2,28 @@ import {expect,it} from 'vitest';
 import {audioSampleRange,mixTimelinePcm,type TimelinePcmClip} from '../packages/audio/src/pcm';
 const options={startFrame:0,endFrame:4,fps:8000,sampleRate:8000,channelCount:1 as const};
 const clip=(samples:number[],startFrame=0,gain=1):TimelinePcmClip=>({startFrame,gain,sampleRate:8000,channels:[new Float32Array(samples)]});
+it('animates balance with held edges, trimmed loop phase and explicit mono folding',()=>{
+ const source={...clip([0,1,1,1,1,1,1,0],1),offsetSamples:1,endSamples:7,loopToEnd:true,balance:.75,
+  balanceEnvelope:[{sample:1,balance:-1},{sample:3,balance:1}]};
+ const before=structuredClone(source),stereo={...options,endFrame:14,channelCount:2 as const,convertChannels:true};
+ const full=mixTimelinePcm([source],stereo);
+ expect(full.channels[0]).toEqual(new Float32Array([0,1,1,1,0,0,0,1,1,1,0,0,0,1]));
+ expect(full.channels[1]).toEqual(new Float32Array([0,0,0,1,1,1,1,0,0,1,1,1,1,0]));
+ expect(mixTimelinePcm([source],{...stereo,startFrame:5,endFrame:12}).channels).toEqual(full.channels.map(c=>c.slice(5,12)));
+ expect(mixTimelinePcm([source],{...stereo,channelCount:1}).channels[0]).toEqual(Float32Array.from(full.channels[0],(v,i)=>(v+full.channels[1][i])/2));
+ const distinct={...source,channels:[source.channels[0],new Float32Array(8).fill(.5)]};
+ expect(mixTimelinePcm([distinct],{...stereo,channelCount:1}).channels[0].slice(1,5)).toEqual(new Float32Array([.5,.5,.75,.25]));
+ expect(source).toEqual(before);
+});
+it('rejects invalid balance envelopes and retains static and source validation and work budgets',()=>{
+ const source=clip([1,1,1,1]);
+ for(const balanceEnvelope of [[],null,[null],Array(9).fill({sample:0,balance:0}),[{sample:0,balance:NaN}],[{sample:0,balance:1.01}],[{sample:4,balance:0}],[{sample:.5,balance:0}],[{sample:1,balance:0},{sample:1,balance:1}]])
+  expect(()=>mixTimelinePcm([{...source,gain:0,balanceEnvelope:balanceEnvelope as TimelinePcmClip['balanceEnvelope']}],options)).toThrow(/balance envelope/);
+ const animated={...source,balanceEnvelope:[{sample:0,balance:0},{sample:3,balance:1}]};
+ expect(()=>mixTimelinePcm([animated],{...options,maxWorkSamples:15})).toThrow(/budget/);
+ expect(()=>mixTimelinePcm([{...animated,balance:NaN}],options)).toThrow(/balance/);
+ expect(()=>mixTimelinePcm([{...animated,channels:[new Float32Array([NaN,1,1,1])]}],options)).toThrow(/finite/);
+});
 it('loops trimmed PCM through the requested end with original phase and bounded storage',()=>{
  const source={...clip([1,.25,-.5,.75,-1],1),offsetSamples:1,endSamples:4,repeatCount:1,loopToEnd:true};
  const before=structuredClone(source),full=mixTimelinePcm([source],{...options,endFrame:12});

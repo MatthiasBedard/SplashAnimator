@@ -99,6 +99,18 @@
    clip.volumeEnvelope?.splice(index,1);if(!clip.volumeEnvelope?.length)delete clip.volumeEnvelope;
    status='Unapplied changes.';
  }
+ function addBalancePoint(clip:AudioClip){
+   const audio=assets.find(asset=>asset.id===clip.assetId)?.audio;
+   const span=(clip.endSamples??audio?.frames??0)-clip.offsetSamples,points=clip.balanceEnvelope??[];
+   if(!Number.isSafeInteger(span)||span<1||points.length>=8)return;
+   const sample=points.length?points[points.length-1].sample+1:0;
+   if(!Number.isSafeInteger(sample)||sample<0||sample>=span){error='Make room after the last balance point within the trimmed source before adding a point.';return;}
+   clip.balanceEnvelope=[...points,{sample,balance:clip.balance??0}];error='';status='Unapplied changes.';
+ }
+ function removeBalancePoint(clip:AudioClip,index:number){
+   clip.balanceEnvelope?.splice(index,1);if(!clip.balanceEnvelope?.length)delete clip.balanceEnvelope;
+   status='Unapplied changes.';
+ }
  function sourceInPoint(clip:AudioClip,seconds:number){
    const audio=assets.find(asset=>asset.id===clip.assetId)?.audio;
    if(!audio)return;
@@ -137,6 +149,7 @@
 <p>Saved Solo plays only soloed clips in this scene's timeline mix and project-audio exports. Multiple solos play together; Mute still wins. Clear every Solo to restore the full mix. Individual and selected-group auditions ignore Solo; library audition plays the original file.</p>
 <p>Total plays repeats the trimmed source from 1 to 10000 times; 1 plays it once. Fades restart on each play. Repeats join at sample boundaries and stop at the document end. Loop to scene end overrides Total plays while keeping its value for when looping is cleared. It repeats the trimmed source until the scene ends, including a partial final play; fades and envelopes restart each cycle. Selected exports retain the original loop phase. These saved settings affect previews and project-audio exports; they are separate from looping a preview range or event sounds that continue after the timeline stops.</p>
 <p>Stereo balance: -100 keeps the left channel, 0 keeps both unchanged, and 100 keeps the right. Intermediate values lower the opposite channel linearly. Mono sources are duplicated first. Automatic output uses stereo for nonzero balance; choosing mono averages the balanced channels and may lower the level.</p>
+<p>Animated balance uses up to eight trim-relative sample points with values from -100% (left) to 100% (right). It replaces static balance, moves linearly between points and holds the outer values. Loops restart the movement; selected exports keep its phase. Remove every balance point to restore static balance. Automatic output uses stereo; a mono export folds the channels down.</p>
 <p>Volume envelopes use up to eight points, measured in source samples after the in point. Volume moves linearly between points and holds the first/last level outside them. Points must be in increasing order inside the trimmed source. Their 0–100% levels multiply clip volume and fades and restart each repeat. Remove all points to restore a constant level. Trimming keeps your points and may require adjusting them before Apply.</p>
 <p>Choose a timeline layer to keep a clip with that layer during frame edits, copying, and layer deletion. Scene audio stays at its own frame. Layer visibility does not mute audio. Reversing or retiming frames moves clip starts without reversing or stretching the sound. Locked layers keep their clips read-only.</p>
 <p>Set linear fades in seconds or source samples after the in point. Seconds round to the nearest source sample. Zero disables a fade; one sample silences the endpoint. Overlapping fades multiply. Each fade must fit the remaining source. Changing assets or offsets keeps your draft fade values and may require adjusting them before Apply.</p>
@@ -168,10 +181,16 @@
  <label><input type="checkbox" checked={clip.solo??false} onchange={event=>{if(event.currentTarget.checked)clip.solo=true;else delete clip.solo;status='Unapplied changes.';}}/>Solo clip {i+1} in project mix</label>
  <label><input type="checkbox" checked={clip.loopToEnd??false} onchange={event=>{if(event.currentTarget.checked)clip.loopToEnd=true;else delete clip.loopToEnd;status='Unapplied changes.';}}/>Loop clip {i+1} to scene end</label>
  <label>Clip {i+1} total plays <input disabled={clip.loopToEnd===true} type="number" min="1" max="10000" step="1" value={clip.repeatCount??1} oninput={event=>{const value=event.currentTarget.valueAsNumber;if(value===1)delete clip.repeatCount;else clip.repeatCount=value;status='Unapplied changes.';}}/></label>
- <label>Clip {i+1} stereo balance <input type="number" min="-100" max="100" step="1" value={(clip.balance??0)*100} oninput={event=>{const value=event.currentTarget.valueAsNumber;if(value===0)delete clip.balance;else clip.balance=value/100;status='Unapplied changes.';}}/></label>
- <label>Clip {i+1} balance slider <input type="range" min="-100" max="100" step="1" value={(clip.balance??0)*100} aria-valuetext={`${Math.abs((clip.balance??0)*100)} percent ${(clip.balance??0)<0?'left':(clip.balance??0)>0?'right':'center'}`} oninput={event=>{const value=event.currentTarget.valueAsNumber;if(value===0)delete clip.balance;else clip.balance=value/100;status='Unapplied changes.';}}/></label>
+ <label>Clip {i+1} stereo balance <input disabled={!!clip.balanceEnvelope?.length} type="number" min="-100" max="100" step="1" value={(clip.balance??0)*100} oninput={event=>{const value=event.currentTarget.valueAsNumber;if(value===0)delete clip.balance;else clip.balance=value/100;status='Unapplied changes.';}}/></label>
+ <label>Clip {i+1} balance slider <input disabled={!!clip.balanceEnvelope?.length} type="range" min="-100" max="100" step="1" value={(clip.balance??0)*100} aria-valuetext={`${Math.abs((clip.balance??0)*100)} percent ${(clip.balance??0)<0?'left':(clip.balance??0)>0?'right':'center'}`} oninput={event=>{const value=event.currentTarget.valueAsNumber;if(value===0)delete clip.balance;else clip.balance=value/100;status='Unapplied changes.';}}/></label>
  <label>Clip {i+1} volume (%) <input type="number" min="0" max="1600" step="1" aria-invalid={invalidVolumes[clip.id]||undefined} value={invalidVolumes[clip.id]?volumeDrafts[clip.id]:Math.abs(clip.gain)*100} oninput={e=>volume(clip,e.currentTarget.valueAsNumber)}/></label>
  <label>Clip {i+1} volume slider <input type="range" min="0" max="1600" step="1" value={Math.abs(clip.gain)*100} aria-valuetext={`${Math.round(Math.abs(clip.gain)*100)} percent`} oninput={e=>volume(clip,e.currentTarget.valueAsNumber)}/></label>
+ <button disabled={(clip.balanceEnvelope?.length??0)>=8||!audio||(clip.endSamples??audio.frames)<=clip.offsetSamples} onclick={()=>addBalancePoint(clip)}>Add clip {i+1} balance point</button>
+ {#each clip.balanceEnvelope??[] as point,j}
+ <label>Clip {i+1} balance point {j+1} sample <input type="number" min="0" step="1" value={point.sample} oninput={event=>{point.sample=event.currentTarget.valueAsNumber;status='Unapplied changes.';}}/></label>
+ <label>Clip {i+1} balance point {j+1} balance (%) <input type="number" min="-100" max="100" step="any" value={point.balance*100} oninput={event=>{point.balance=event.currentTarget.valueAsNumber/100;status='Unapplied changes.';}}/></label>
+ <button onclick={()=>removeBalancePoint(clip,j)}>Remove clip {i+1} balance point {j+1}</button>
+ {/each}
  <button disabled={(clip.volumeEnvelope?.length??0)>=8||!audio||(clip.endSamples??audio.frames)<=clip.offsetSamples} onclick={()=>addEnvelopePoint(clip)}>Add clip {i+1} envelope point</button>
  {#if audio}
  <AudioEnvelope points={clip.volumeEnvelope??[]} span={(clip.endSamples??audio.frames)-clip.offsetSamples} clipNumber={i+1} disabled={locked}

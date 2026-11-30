@@ -9,6 +9,16 @@ class FakeWorker{
  terminate=vi.fn();postMessage=vi.fn();constructor(){FakeWorker.instances.push(this);}
 }
 afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();FakeWorker.instances=[];});
+it('owns balance points across worker handoff and bounds the point count before cloning',async()=>{
+ vi.stubGlobal('Worker',FakeWorker);
+ const source=[{...clips()[0],loopToEnd:true,balanceEnvelope:[{sample:0,balance:-1},{sample:1,balance:1}]}];
+ const pending=mixTimelinePcmAsync(source,{...options,channelCount:2,convertChannels:true}),worker=FakeWorker.instances[0],payload=worker.postMessage.mock.calls[0][0];
+ source[0].balanceEnvelope[0].balance=1;expect(payload.clips[0].balanceEnvelope[0].balance).toBe(-1);
+ worker.onmessage!({data:{ok:true,result:mixTimelinePcm(payload.clips,payload.options)}});
+ expect((await pending).channels).toEqual([new Float32Array([.5,0,.5,0]),new Float32Array([0,-.5,0,-.5])]);
+ await expect(mixTimelinePcmAsync([{...clips()[0],balanceEnvelope:Array(9).fill({sample:0,balance:1})}],options)).rejects.toThrow(/balance envelope/);
+ expect(FakeWorker.instances).toHaveLength(1);
+});
 it('snapshots the loop flag and preserves selected-range phase through the worker',async()=>{
  vi.stubGlobal('Worker',FakeWorker);const source=[{...clips()[0],loopToEnd:true}];
  const pending=mixTimelinePcmAsync(source,{...options,startFrame:3,endFrame:6}),worker=FakeWorker.instances[0];
