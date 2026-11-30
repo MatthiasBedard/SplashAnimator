@@ -883,9 +883,14 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   expect(await recovery(page)).toEqual(mixedProject);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await page.getByRole('button',{name:'Edit timeline audio clips',exact:true}).click();
+  await page.getByLabel('Scene master volume (%)',{exact:true}).fill('101');await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
+  await expect(page.getByRole('alert')).toContainText('master volume');expect(await recovery(page)).toEqual(mixedProject);
+  await page.getByLabel('Scene master volume (%)',{exact:true}).fill('50');
+  await page.getByLabel('Scene master volume slider',{exact:true}).press('ArrowRight');await expect(page.getByLabel('Scene master volume (%)',{exact:true})).toHaveValue('51');
+  await page.getByLabel('Scene master volume slider',{exact:true}).press('ArrowLeft');
   await page.getByLabel('Solo clip 1 in project mix',{exact:true}).check();expect(await recovery(page)).toEqual(mixedProject);
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
-  const soloProject=await recovery(page) as Project;expect(soloProject.schemaVersion).toBe(68);expect(soloProject.audioClips![0].solo).toBe(true);
+  const soloProject=await recovery(page) as Project;expect(soloProject.schemaVersion).toBe(69);expect(soloProject.audioMasterGain).toBe(.5);expect(soloProject.audioClips![0].solo).toBe(true);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
   await control.click();await page.getByRole('button',{name:'Preview saved audio...',exact:true}).click();
@@ -896,7 +901,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
    const context=new OfflineAudioContext(2,1,48000),output=await context.decodeAudioData(Uint8Array.from(atob(wave),c=>c.charCodeAt(0)).buffer);
    const files=Reflect.get(window,'importedAudio') as Map<string,Uint8Array>,source=await context.decodeAudioData(files.get(path)!.slice().buffer as ArrayBuffer);
    let error=0;for(let c=0;c<2;c++)for(let i=0;i<output.length;i++){
-    const phase=i%4800,expected=i<9600?source.getChannelData(0)[phase+4800]*Math.min(1,.5+.5*phase/2400)*.5*Math.min(1,phase/2399)*Math.min(1,(4799-phase)/4799)*(c===0?1:.5):0;
+    const phase=i%4800,expected=i<9600?source.getChannelData(0)[phase+4800]*Math.min(1,.5+.5*phase/2400)*.5*Math.min(1,phase/2399)*Math.min(1,(4799-phase)/4799)*(c===0?1:.5)*.5:0;
     error=Math.max(error,Math.abs(output.getChannelData(c)[i]-expected));
    }
    return {error,frames:output.length,channels:output.numberOfChannels};
@@ -904,6 +909,13 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   expect(soloError.frames).toBe(12000);expect(soloError.channels).toBe(2);expect(soloError.error).toBeLessThan(.00004);expect(await recovery(page)).toEqual(soloProject);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await page.getByRole('button',{name:'Edit timeline audio clips',exact:true}).click();await expect(page.getByLabel('Solo clip 1 in project mix',{exact:true})).toBeChecked();
+  await expect(page.getByLabel('Scene master volume (%)',{exact:true})).toHaveValue('50');
+  await page.getByLabel('Scene master volume (%)',{exact:true}).fill('0');await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');await expect(page.locator('[data-waveform-samples]')).toHaveAttribute('d','');
+  await page.getByLabel('Drawing stage').press('Control+z');await expect.poll(()=>recovery(page)).toEqual(soloProject);
+  await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');await expect(page.locator('[data-waveform-samples]')).not.toHaveAttribute('d','');
+  await page.getByRole('button',{name:'Edit timeline audio clips',exact:true}).click();
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();await page.getByLabel('Drawing stage').press('Control+z');await expect.poll(()=>recovery(page)).toEqual(mixedProject);
   await page.getByLabel('Drawing stage').press('Control+Shift+z');await expect.poll(()=>recovery(page)).toEqual(soloProject);
   await page.getByLabel('Drawing stage').press('Control+z');await expect.poll(()=>recovery(page)).toEqual(mixedProject);

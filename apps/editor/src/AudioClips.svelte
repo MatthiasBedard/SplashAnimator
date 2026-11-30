@@ -1,10 +1,10 @@
 <script lang="ts">
  import {tick} from 'svelte';
  import {SvelteSet} from 'svelte/reactivity';
- import {clone,setAudioClips,type Project,type AudioClip} from '../../../packages/document/src';
+ import {clone,setAudioMix,type Project,type AudioClip} from '../../../packages/document/src';
  import AudioPreview from './AudioPreview.svelte';
  import AudioEnvelope from './AudioEnvelope.svelte';
- let {snapshot,apply,loadSaved}:{snapshot:Project;apply:(clips:AudioClip[])=>void;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>}=$props();
+ let {snapshot,apply,loadSaved}:{snapshot:Project;apply:(clips:AudioClip[],masterGain:number)=>void;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>}=$props();
  let preview=$state.raw<Project|undefined>();
  let soloId=$state<string|undefined>(),soloNumber=$state(0);
  const soloSelection=new SvelteSet<string>();
@@ -14,7 +14,7 @@
  let previewButton=$state<HTMLButtonElement>(),previewPanel=$state<HTMLDivElement>();
  async function previewDraft(clipId?:string,group=false){try{
    if(clips.some(clip=>invalidVolumes[clip.id]))throw Error('Choose a finite volume from 0% to 1600% before previewing audio clips.');
-   const candidate=clone(snapshot);setAudioClips(candidate,$state.snapshot(clips));
+   const candidate=clone(snapshot);setAudioMix(candidate,$state.snapshot(clips),masterVolume/100);
    if(clipId){
      const index=candidate.audioClips!.findIndex(clip=>clip.id===clipId);
      if(index<0)throw Error('The selected audio clip is unavailable.');
@@ -37,10 +37,11 @@
    const button=group?groupButton:selected?clipList?.querySelector<HTMLButtonElement>(`[data-audio-solo="${CSS.escape(selected)}"]`):previewButton;
    (button??previewButton)?.focus();}
  let clips=$state<AudioClip[]>([]),error=$state(''),status=$state('Changes stay in this draft until Apply.');
+ let masterVolume=$state(100);
  let invalidVolumes=$state<Record<string,boolean>>({});
  let volumeDrafts=$state<Record<string,number>>({});
  let initialized=false;
- $effect(()=>{if(!initialized){clips=clone(snapshot.audioClips??[]);initialized=true;}});
+ $effect(()=>{if(!initialized){clips=clone(snapshot.audioClips??[]);masterVolume=(snapshot.audioMasterGain??1)*100;initialized=true;}});
  const assets=$derived(snapshot.assets.filter(a=>a.audio));
  let clipList=$state<HTMLDivElement>(),addButton=$state<HTMLButtonElement>();
  async function add(){
@@ -74,7 +75,7 @@
  }
  function commit(){try{
    if(clips.some(clip=>invalidVolumes[clip.id]))throw Error('Choose a finite volume from 0% to 1600% before applying audio clips.');
-   apply($state.snapshot(clips));error='';status='Audio clips applied.';
+   apply($state.snapshot(clips),masterVolume/100);error='';status='Audio clips applied.';
  }catch(e){error=String(e);}}
  function volume(clip:AudioClip,value:number){
    volumeDrafts[clip.id]=value;
@@ -129,6 +130,9 @@
 {:else}
 <p>Root timeline clips use existing WAV asset references. Start frames are one-based; offsets are source samples. Gain ranges from -16 to 16. Overlaps mix in list order. Closing discards unapplied changes.</p>
 <p>Volume is linear: 100% is the original level and 0% is silent. Boosting above 100% may clip. Volume changes preserve the polarity of a negative gain.</p>
+<label>Scene master volume (%) <input type="number" min="0" max="100" step="any" bind:value={masterVolume} oninput={()=>status='Unapplied changes.'}/></label>
+<label>Scene master volume slider <input type="range" min="0" max="100" step="1" bind:value={masterVolume} aria-valuetext={`${masterVolume}%`} oninput={()=>status='Unapplied changes.'}/></label>
+<p>The scene master scales the timeline mix before clipping: 100% keeps its level and 0% silences it. It affects draft auditions, timeline waveforms and project-audio exports without changing clip volumes. Library audition and scripted sound controls have their own levels.</p>
 <p>Mute silences a clip in timeline previews, waveforms and project-audio exports while keeping its volume, timing and original file. Uncheck Mute to restore its sound. Library audition still plays the original asset.</p>
 <p>Saved Solo plays only soloed clips in this scene's timeline mix and project-audio exports. Multiple solos play together; Mute still wins. Clear every Solo to restore the full mix. Individual and selected-group auditions ignore Solo; library audition plays the original file.</p>
 <p>Total plays repeats the trimmed source from 1 to 10000 times; 1 plays it once. Fades restart on each play. Repeats join at sample boundaries and stop at the document end. This saved setting affects previews and project-audio exports; it is separate from looping a preview range.</p>

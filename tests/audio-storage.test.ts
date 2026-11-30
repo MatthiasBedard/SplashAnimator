@@ -3,7 +3,7 @@ import {promises as fs} from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {NodeDirectoryStore,createDirectory} from '../packages/document/src/node-store';
-import {newProject,setAudioClips,validateProject,clone} from '../packages/document/src';
+import {newProject,setAudioClips,setAudioMix,validateProject,clone} from '../packages/document/src';
 import {changeProjectScenes} from '../packages/document/src/scenes';
 import {saveProject,loadProject} from '../packages/document/src/storage';
 import {pcm16WavFixture} from './wav-fixture';
@@ -11,6 +11,16 @@ const roots:string[]=[];
 async function fixture(){const root=await fs.mkdtemp(path.join(os.tmpdir(),'splash-audio-'));roots.push(root);const folder=path.join(root,'Audio.spl');await createDirectory(folder);return {folder,store:new NodeDirectoryStore(folder)};}
 afterEach(async()=>{for(const root of roots.splice(0))await fs.rm(root,{recursive:true,force:true});});
 const wav=()=>pcm16WavFixture([[0,16384,-32768]]);
+it('physically preserves independent scene master levels and resets without losing clips',async()=>{
+ const {store}=await fixture();await store.writeNewAudio('assets/audio/test.wav',wav());
+ let p=newProject();p.assets=[{id:'a',path:'assets/audio/test.wav',audio:{name:'Test',format:'pcm16-wav',sampleRate:8000,channels:1,frames:3}}];
+ setAudioMix(p,[{id:'cue',assetId:'a',startFrame:0,offsetSamples:0,gain:.5}],.25);
+ p=changeProjectScenes(p,{kind:'add',id:'other',data:{duration:24,layers:newProject().layers}});expect(p.audioMasterGain).toBeUndefined();
+ setAudioMix(p,[],0);p=changeProjectScenes(p,{kind:'open',id:'main'});expect(p.audioMasterGain).toBe(.25);
+ const first=await saveProject(store,p,null);expect((await loadProject(store)).project).toEqual(p);
+ const clips=clone(p.audioClips!);setAudioMix(p,p.audioClips!,1);expect(p.schemaVersion).toBe(69);expect(p.audioClips).toEqual(clips);
+ await saveProject(store,p,first);expect((await loadProject(store)).project).toEqual(p);expect(await store.readAudio('assets/audio/test.wav')).toEqual(wav());
+});
 for(const settings of [{},{solo:true},{solo:true,muted:true},{muted:true},{muted:true,repeatCount:3},{balance:-.5,repeatCount:3},{volumeEnvelope:[{sample:0,gain:.5},{sample:1,gain:0}]}])it(`physically retains audio ownership and ${JSON.stringify(settings)} with and without a scene catalog`,async()=>{
  const {store}=await fixture();await store.writeNewAudio('assets/audio/test.wav',wav());
  let project=newProject();project.assets=[{id:'a',path:'assets/audio/test.wav',audio:{name:'Test',format:'pcm16-wav',sampleRate:8000,channels:1,frames:3}}];

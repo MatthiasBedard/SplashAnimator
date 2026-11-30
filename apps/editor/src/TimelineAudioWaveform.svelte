@@ -18,7 +18,7 @@
   const last=$derived(Math.min(project.duration,frameStart+Math.ceil(pixels/cellWidth)));
   // Playhead movement and artwork edits must not restart audio reads.
   const source=$derived(JSON.stringify({id:project.id,folder,fps:project.fps,duration:project.duration,
-    clips:project.audioClips,assets:project.assets.filter(a=>a.audio),frameStart,last,pixels,cellWidth}));
+    clips:project.audioClips,masterGain:project.audioMasterGain,assets:project.assets.filter(a=>a.audio),frameStart,last,pixels,cellWidth}));
   const spans=$derived.by(()=>{
     const assets=new Map(project.assets.map(a=>[a.id,a.audio]));
     return (project.audioClips??[]).flatMap(clip=>{

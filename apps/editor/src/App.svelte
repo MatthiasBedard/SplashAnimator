@@ -158,7 +158,7 @@
   import { DOCUMENT_RECOVERY_KEY, encodeDocumentRecovery, isDiscardedAutosave, packDocumentRecovery, readDocumentRecovery, rememberDiscardedAutosave } from './document-recovery';
   import type {SampledStageDrag,SampledStageProposal,SampledNodeSelection,SampledCompoundSelection,SampledCompoundAnchorSelection,SampledPivotSelection,SampledGroupWaypointRoute,SampledRootWaypointRoute,SampledRootTrajectorySelection,SampledGroupTrajectorySelection,SampledGroupWaypointSelection,SampledRootWaypointSelection,SampledTangentSelection} from './sampled-stage-drag';
   import HierarchyPlacement, {type HierarchyTarget} from './HierarchyPlacement.svelte';
-  import {setAudioClips,type AudioClip,setFrameScript} from '../../../packages/document/src';
+  import {setAudioClips,setAudioMix,type AudioClip,setFrameScript} from '../../../packages/document/src';
   import OpacityChannel from './OpacityChannel.svelte';
   import type { RootOpacityBinding } from '../../../packages/document/src/opacity-bindings';
   import AudioPreview from './AudioPreview.svelte';
@@ -288,13 +288,13 @@
     void restoreFileCommandFocus(audioClipOrigin);
     audioClipOrigin=undefined;
   }
-  function applyAudioClips(clips:AudioClip[]){
+  function applyAudioClips(clips:AudioClip[],masterGain:number){
     if(gesture||busy)throw new Error('Wait for the current edit to finish.');
     if(project!==audioClipProject||JSON.stringify(project)!==JSON.stringify(audioClipSnapshot))throw new Error('Project changed. Close and reopen the audio clip editor.');
     const locked=new Set(project.layers.filter(layer=>layer.locked).map(layer=>layer.id));
     const lockedClips=(values:AudioClip[])=>values.filter(clip=>clip.layerId!==undefined&&locked.has(clip.layerId));
     if(JSON.stringify(lockedClips(clips))!==JSON.stringify(lockedClips(project.audioClips??[])))throw new Error('Unlock the layer before changing its audio clips.');
-    const before=clone(project);setAudioClips(project,clips);changed(before,'Edit audio clips');audioClipSnapshot=clone(project);
+    const before=clone(project);setAudioMix(project,clips,masterGain);changed(before,'Edit audio clips');audioClipSnapshot=clone(project);
   }
   let audioPreviewConfig=$state<EditorAudioPreviewConfig>({fps:24,duration:1});
   function openAudioPreview(saved:boolean){

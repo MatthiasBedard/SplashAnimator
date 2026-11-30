@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { editRootExposure, insertRootKey, removeLayerKeyframes, routeLayerFrameClipboard } from '../packages/animation/src/timeline';
 import { captureAnimatedFrameClipboard, prepareAnimatedFramePaste } from '../packages/animation/src/animated-frame-clipboard';
-import { clone, newLayer, newProject, setAudioClips, validateProject } from '../packages/document/src';
+import { clone, newLayer, newProject, setAudioClips, setAudioMix, validateProject } from '../packages/document/src';
 import { copyLayerFrames, cutLayerFrames, editLayerFrameRanges, moveLayerFrames, pasteFrames, pasteLayerFrames, retimeLayerFrameRanges, relocateFrameKeys, transferFrameTracks, transferFrameBlock } from '../packages/animation/src/timeline';
 
 function fixture() {
@@ -13,6 +13,10 @@ function fixture() {
   return p;
 }
 const anchors=(p:ReturnType<typeof fixture>)=>Object.fromEntries(p.audioClips!.map(c=>[c.id,c.startFrame]));
+it('keeps destination scene master volume when pasting audio frames',()=>{
+ const p=fixture(),copy=copyLayerFrames(p,[p.layers[0].id],4,8);setAudioMix(p,p.audioClips!,.25);
+ pasteLayerFrames(p,10,copy);expect(p.schemaVersion).toBe(69);expect(p.audioMasterGain).toBe(.25);expect(validateProject(p)).toEqual(p);
+});
 it('retains saved solo when pasting into an older document and never downgrades schema 68',()=>{
  const p=fixture();setAudioClips(p,p.audioClips!.map(c=>({...c,solo:true})));
  const copied=copyLayerFrames(p,[p.layers[0].id],4,8);delete p.audioClips;p.schemaVersion=62;

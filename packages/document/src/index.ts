@@ -300,10 +300,12 @@ export type Project = {
   frameComments?: FrameComment[];
   /** Root-timeline audio references. File bytes are external assets; no automatic playback. */
   audioClips?: AudioClip[];
+  /** Scene mix attenuation before clipping. Omitted means unity; library/script audio is independent. */
+  audioMasterGain?: number;
   multiFramePivot?: { x: number; y: number };
   symbols?: SymbolDefinition[];
   folders?: LayerFolder[];
-  schemaVersion: 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68;
+  schemaVersion: 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69;
   scenes?: SceneCatalog;
   id: string;
   name: string;
@@ -412,7 +414,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
   const p = input as Project;
   validateLibraryOrganization(p);
   preflightLiveGraphicSource(p);
-  assert(p.schemaVersion === 59 || p.schemaVersion === 60 || p.schemaVersion === 61 || p.schemaVersion === 62 || p.schemaVersion === 63 || p.schemaVersion === 64 || p.schemaVersion === 65 || p.schemaVersion === 66 || p.schemaVersion === 67 || p.schemaVersion === 68, 'unsupported schema version');
+  assert(p.schemaVersion === 59 || p.schemaVersion === 60 || p.schemaVersion === 61 || p.schemaVersion === 62 || p.schemaVersion === 63 || p.schemaVersion === 64 || p.schemaVersion === 65 || p.schemaVersion === 66 || p.schemaVersion === 67 || p.schemaVersion === 68 || p.schemaVersion === 69, 'unsupported schema version');
   validateSavedLayerMasks(p);
   assert(!('restrictedArc' in p), 'restricted arc timing belongs to independent group bindings');
   assert(!('liveMotionSpans' in p), 'live motion spans belong to root layers');
@@ -1119,6 +1121,10 @@ function validateDocument(input: unknown, references?: Set<string>): void {
   });
   assert(bitmapBytes <= 8000000, 'bitmap project budget');
   validateAudioClips(p.audioClips,p.duration,p.assets,p.schemaVersion,p.layers);
+  if(p.audioMasterGain!==undefined){
+    assert(p.schemaVersion>=69,'audio master volume requires schema 69');
+    assert(typeof p.audioMasterGain==='number'&&Number.isFinite(p.audioMasterGain)&&p.audioMasterGain>=0&&p.audioMasterGain<=1,'audio master volume must be from 0 to 1');
+  }
   const bitmapReferences = new Set<string>();
   for (const s of [
     ...p.layers.flatMap((l) => l.keys.flatMap((k) => k.shapes)),
@@ -1742,4 +1748,15 @@ export function setAudioClips(project:Project,clips:readonly AudioClip[]):void {
   const next=validateProject({...project,schemaVersion,audioClips:clips});
   if(next.audioClips!.length)project.audioClips=next.audioClips;else delete project.audioClips;
   project.schemaVersion=next.schemaVersion;
+}
+/** Commit detached clip edits and scene attenuation together, only after full validation. */
+export function setAudioMix(project:Project,clips:readonly AudioClip[],masterGain:number):void {
+  const candidate=validateProject(project);
+  assert(typeof masterGain==='number'&&Number.isFinite(masterGain)&&masterGain>=0&&masterGain<=1,'audio master volume must be from 0 to 1');
+  if(masterGain===1)delete candidate.audioMasterGain;
+  else{candidate.audioMasterGain=masterGain;candidate.schemaVersion=69;}
+  setAudioClips(candidate,clips);
+  if(candidate.audioClips)project.audioClips=candidate.audioClips;else delete project.audioClips;
+  if(candidate.audioMasterGain===undefined)delete project.audioMasterGain;else project.audioMasterGain=candidate.audioMasterGain;
+  project.schemaVersion=candidate.schemaVersion;
 }
