@@ -1,14 +1,27 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {decodePcm16Wav} from '../packages/audio/src/wav';
-import {decodePcm16WavAsync,decodePcmAiffAsync} from '../packages/audio/src/wav-async';
+import {decodePcm16WavAsync,decodePcmAiffAsync,decodePcmWavImportAsync} from '../packages/audio/src/wav-async';
 import {pcm16AiffFixture,pcm24AiffFixture} from './aiff-fixture';
-import {pcm16WavFixture} from './wav-fixture';
+import {pcm16WavFixture,pcm24WavFixture} from './wav-fixture';
 class FakeWorker{
  static instances:FakeWorker[]=[];
  onmessage:((event:{data:unknown})=>void)|null=null;onerror:((event:{preventDefault:()=>void})=>void)|null=null;onmessageerror:(()=>void)|null=null;
  terminate=vi.fn();postMessage=vi.fn();constructor(){FakeWorker.instances.push(this);}
 }
 afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();FakeWorker.instances=[];});
+it('validates imported WAV bit depth and PCM24 bounds and cancels without detaching input',async()=>{
+ vi.stubGlobal('Worker',FakeWorker);const bytes=pcm24WavFixture([[8388607]]),before=bytes.slice();
+ for(const [bits,sample,valid] of [[24,8388607/8388608,true],[16,8388607/8388608,false],[24,1,false],[32,0,false],[undefined,0,false]] as const){
+  const pending=decodePcmWavImportAsync(bytes),worker=FakeWorker.instances.at(-1)!;
+  expect(worker.postMessage.mock.calls[0][0].format).toBe('wav-import');
+  const assertion=valid?expect(pending).resolves.toMatchObject({bitsPerSample:24}):expect(pending).rejects.toThrow();
+  worker.onmessage!({data:{ok:true,result:{bitsPerSample:bits,sampleRate:8000,frames:1,channels:[new Float32Array([sample])]}}});
+  await assertion;expect(worker.terminate).toHaveBeenCalledOnce();
+ }
+ const controller=new AbortController(),pending=decodePcmWavImportAsync(bytes,{signal:controller.signal});
+ const assertion=expect(pending).rejects.toThrow('cancel import');controller.abort(new Error('cancel import'));await assertion;
+ expect(FakeWorker.instances.at(-1)!.terminate).toHaveBeenCalledOnce();expect(bytes).toEqual(before);
+});
 it('admits the AIFF PCM24 positive endpoint without weakening WAV sample bounds',async()=>{
  vi.stubGlobal('Worker',FakeWorker);
  for(const [format,sample,valid] of [['aiff',8388607/8388608,true],['aiff',1,false],['wav',8388607/8388608,false]] as const){

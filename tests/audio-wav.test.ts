@@ -1,6 +1,26 @@
 import {expect,it} from 'vitest';
-import {decodePcm16Wav} from '../packages/audio/src/wav';
-import {pcm16WavFixture} from './wav-fixture';
+import {decodePcm16Wav,decodePcmWav} from '../packages/audio/src/wav';
+import {pcm16WavFixture,pcm24WavFixture} from './wav-fixture';
+it('imports packed PCM24 with exact signed endpoints, odd padding and data-first chunks while stored PCM16 stays strict',()=>{
+ for(const samples of [[[-8388608,-129,0,128,8388607]],[[-8388608,1,8388607],[8388607,-1,-8388608]]]){
+  const bytes=pcm24WavFixture(samples,192000,true,true),before=bytes.slice();
+  expect(()=>decodePcm16Wav(bytes)).toThrow(/PCM16/);
+  const decoded=decodePcmWav(bytes,{maxPcmBytes:samples.length*samples[0].length*4});
+  expect(decoded.bitsPerSample).toBe(24);expect(decoded.sampleRate).toBe(192000);
+  expect(decoded.channels.map(c=>Array.from(c))).toEqual(samples.map(c=>c.map(n=>n/8388608)));
+  expect(bytes).toEqual(before);
+  expect(()=>decodePcmWav(bytes,{maxPcmBytes:samples.length*samples[0].length*4-1})).toThrow(/budget/);
+ }
+});
+it('rejects truncated PCM24, inconsistent width/rate and unsupported float/extensible data',()=>{
+ const bytes=pcm24WavFixture([[1]]);
+ for(let n=0;n<bytes.length;n++)expect(()=>decodePcmWav(bytes.slice(0,n))).toThrow();
+ for(const [at,value] of [[20,3],[20,254],[32,2],[34,32],[28,0],[40,2]]){
+  const bad=bytes.slice();bad[at]=value;expect(()=>decodePcmWav(bad)).toThrow();
+ }
+ const missingPad=bytes.slice(0,-1);new DataView(missingPad.buffer).setUint32(4,missingPad.length-8,true);
+ expect(()=>decodePcmWav(missingPad)).toThrow(/padding/);
+});
 it('decodes mono and stereo signed endpoints into detached normalized planar PCM',()=>{
  for(const samples of [[[-32768,-1,0,1,32767]],[[-32768,0,32767],[32767,1,-32768]]]){
   const bytes=pcm16WavFixture(samples),before=bytes.slice(),result=decodePcm16Wav(bytes);

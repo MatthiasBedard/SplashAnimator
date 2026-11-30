@@ -1,6 +1,6 @@
 import {id,setAudioClips,validateProject,type Project,type AudioAsset} from '../../document/src';
 import type {AudioAssetStore} from '../../document/src/storage';
-import {decodePcm16WavAsync,decodePcmAiffAsync} from './wav-async';
+import {decodePcmWavImportAsync,decodePcmAiffAsync} from './wav-async';
 import {encodePcm16WavAsync} from './wav-encode-async';
 import {audioImportFormat} from './import-formats';
 export interface PreparedAudioImport {
@@ -85,10 +85,15 @@ export async function prepareAudioImport(project:Project,file:Blob,name:string,o
    preparedAudio={payload:new Blob([wav as Uint8Array<ArrayBuffer>],{type:'audio/wav'}),sampleRate:decoded.sampleRate,channels:decoded.channels.length as 1|2,frames:decoded.frames};
   }else{
    // Blob snapshots bytes independently of a loader's retained ArrayBuffer.
-   const payload=new Blob([buffer],{type:'audio/wav'});
+   let payload=new Blob([buffer],{type:'audio/wav'});
    const bytes=new Uint8Array(await wait(payload.arrayBuffer()));
    const left=deadline-Date.now();if(left<1)throw new Error('Audio import timed out.');
-   const decoded=await wait(decodePcm16WavAsync(bytes,{signal:controller.signal,timeoutMs:left,maxPcmBytes:remainingPcm}));
+   const decoded=await wait(decodePcmWavImportAsync(bytes,{signal:controller.signal,timeoutMs:left,maxPcmBytes:remainingPcm}));
+   if(decoded.bitsPerSample===24){
+    const encodeLeft=deadline-Date.now();if(encodeLeft<1)throw new Error('Audio import timed out.');
+    const wav=await wait(encodePcm16WavAsync(decoded.channels,decoded.sampleRate,{signal:controller.signal,timeoutMs:encodeLeft}));
+    payload=new Blob([wav as Uint8Array<ArrayBuffer>],{type:'audio/wav'});
+   }
    preparedAudio={payload,sampleRate:decoded.sampleRate,channels:decoded.channels.length as 1|2,frames:decoded.frames};
   }
   const {payload,sampleRate,channels,frames}=preparedAudio;

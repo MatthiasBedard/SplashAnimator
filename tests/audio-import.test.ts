@@ -1,7 +1,7 @@
 import {expect,it,vi} from 'vitest';
 import {newProject,clone} from '../packages/document/src';
 import {pcm16WavFixture} from './wav-fixture';
-vi.mock('../packages/audio/src/wav-async',async()=>{const {decodePcm16Wav}=await import('../packages/audio/src/wav');return {decodePcm16WavAsync:vi.fn(async(bytes,options)=>decodePcm16Wav(bytes,options))};});
+vi.mock('../packages/audio/src/wav-async',async()=>{const {decodePcmWav}=await import('../packages/audio/src/wav');return {decodePcmWavImportAsync:vi.fn(async(bytes,options)=>decodePcmWav(bytes,options))};});
 import {prepareAudioImport,persistAudioImport,AudioImportPersistenceError} from '../packages/audio/src/import';
 const bytes=()=>pcm16WavFixture([[0,16384,-32768]]);
 const file=()=>new Blob([bytes()]);
