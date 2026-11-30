@@ -2009,6 +2009,7 @@
   <SymbolFrameGrid
     {layers}
     frameScripts={draft.timeline?.frameScripts}
+    frameLabels={draft.timeline?.frameLabels}
     {selectedTracks}
     {duration}
     {frame}

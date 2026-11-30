@@ -1,6 +1,7 @@
 import { validateLiveGraphicData } from '../../document/src/live-motion';
 import { motionInteriorBaseline } from './motion-ownership';
 import { projectDistributedMotion } from './motion-spans';
+import { mapFrameAnnotations } from './frame-annotations';
 import { clone, id, validateProject, type Project } from '@splash/document';
 export function removeRootLayer(project: Project, layerId: string) {
   const layer = project.layers.find((item) => item.id === layerId);
@@ -38,6 +39,7 @@ export function removeRootLayer(project: Project, layerId: string) {
     if(candidate.audioClips!==undefined)project.audioClips=candidate.audioClips;
     else delete project.audioClips;
   }
+  mapFrameAnnotations(project, project, entry => entry.layerId === layerId ? null : entry);
   project.layers = layers;
 }
 

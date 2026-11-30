@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, onDestroy } from 'svelte';
-  import type { Layer } from '../../../packages/document/src';
+  import type { FrameLabel, FrameScript, Layer } from '../../../packages/document/src';
+  import { frameAnnotationKeyLayer } from '../../../packages/document/src/frame-annotation-owner';
   let {
     layers,
     selectedTracks,
@@ -14,6 +15,7 @@
     select,
     exposure,
     frameScripts,
+    frameLabels,
     contextScript,
     command,
     transfer,
@@ -29,7 +31,8 @@
     disabled: boolean;
     select: (layer: string, frame: number, extend: boolean) => void;
     exposure: (layer: string, frame: number) => void;
-    frameScripts?: readonly { frame: number }[];
+    frameScripts?: readonly FrameScript[];
+    frameLabels?: readonly FrameLabel[];
     contextScript?: (event: MouseEvent, layer: string, frame: number) => void;
     transfer: (
       source: string,
@@ -50,7 +53,10 @@
   const frames = $derived(
     Array.from({ length: Math.min(64, duration - first) }, (_, i) => first + i),
   );
-  const scripted = $derived(new Set(frameScripts?.map((entry) => entry.frame)));
+  const owner = (entry: { frame: number; layerId?: string }) =>
+    entry.layerId ?? frameAnnotationKeyLayer(layers, entry)?.id ?? layers.at(-1)?.id;
+  const scripted = $derived(new Map(frameScripts?.map(entry => [entry.frame, owner(entry)])));
+  const labels = $derived(new Map(frameLabels?.map(entry => [entry.frame, { name: entry.name, layer: owner(entry) }])));
   const rows = $derived(
     [...layers].reverse().map((layer) => {
       let held = 0;
@@ -359,7 +365,7 @@
         ></thead
       >
       <tbody
-        >{#each rows as row, rowIndex (row.layer.id)}
+        >{#each rows as row (row.layer.id)}
           <tr class:muted={!row.layer.visible}>
             <th scope="row"
               >{row.layer.name}{row.layer.locked ? ' 🔒' : ''}{!row.layer.visible
@@ -367,7 +373,8 @@
                 : ''}</th
             >
             {#each row.cells as cell (cell.frame)}
-              {@const hasScript = rowIndex === 0 && scripted.has(cell.frame)}
+              {@const hasScript = scripted.get(cell.frame) === row.layer.id}
+              {@const label = labels.get(cell.frame)}
               <td
                 ><button
                   {disabled}
@@ -396,7 +403,7 @@
                   ondblclick={() => exposure(row.layer.id, cell.frame)}
                   oncontextmenu={(event) => contextScript?.(event, row.layer.id, cell.frame)}
                   onkeydown={(e) => keyboard(e, row.layer.id, cell.frame)}
-                  >{cell.key ? (cell.blank ? '○' : '●') : cell.blank ? '·' : '—'}{#if hasScript}<span class="script-badge" title="Frame script" aria-hidden="true">S</span>{/if}</button
+                  >{cell.key ? (cell.blank ? '○' : '●') : cell.blank ? '·' : '—'}{#if label?.layer === row.layer.id}<span class="label-badge" title={label.name}>{label.name}</span>{/if}{#if hasScript}<span class="script-badge" title="Frame script" aria-hidden="true">S</span>{/if}</button
                 ></td
               >
             {/each}
@@ -489,13 +496,21 @@
   .script-badge {
     position: absolute;
     inset-block-start: 2px;
-    inset-inline-start: 50%;
-    transform: translateX(-50%);
+    inset-inline-end: 2px;
     width: 7px;
     background: #164e63;
     color: #ecfeff;
     font: bold 8px/9px monospace;
     text-align: center;
+  }
+  .label-badge {
+    position: absolute;
+    inset: 1px 9px auto 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #ffd277;
+    font: 9px/11px system-ui;
   }
   td button.selected {
     background: #346591;

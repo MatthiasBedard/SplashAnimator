@@ -2046,7 +2046,7 @@ test('Monaco coalesces typing into one frame edit on close with exact Undo Redo 
   const read = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project);
   const saved = await read();
-  expect(saved.frameScripts).toEqual([{ frame: 0, source }]);
+  expect(saved.frameScripts).toEqual([{ frame: 0, source, layerId: saved.layers[0].id }]);
   await page.getByLabel('Drawing stage').focus();
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await read()).frameScripts).toBeUndefined();
@@ -2162,9 +2162,10 @@ test('Monaco keeps an oversized frame draft open on close and accepts a correcte
   await fillSource(sourceEditor(d), 'const unfinished =');
   await close.click();
   await expect(d).toHaveCount(0);
-  await expect.poll(() => page.evaluate(() =>
-    JSON.parse(localStorage.getItem('splash-recovery-v1')!).project.frameScripts,
-  )).toEqual([{ frame: 0, source: 'const unfinished =' }]);
+  await expect.poll(() => page.evaluate(() => {
+    const project = JSON.parse(localStorage.getItem('splash-recovery-v1')!).project;
+    return project.frameScripts?.[0]?.layerId === project.layers[0].id ? project.frameScripts[0].source : null;
+  })).toBe('const unfinished =');
 });
 
 test('Monaco blur save rejects an actual intervening document Undo and retains the draft', async ({
@@ -2362,11 +2363,8 @@ test('frame save feedback distinguishes pending edits, applied source and diagno
   await check.click();
   await expect(d.getByRole('status')).toContainText('diagnostic');
   await expect(feedback).toHaveText('Frame changes applied.');
-  expect(
-    await page.evaluate(
-      () => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project.frameScripts,
-    ),
-  ).toEqual([{ frame: 0, source }]);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project);
+  expect(saved.frameScripts).toEqual([{ frame: 0, source, layerId: saved.layers[0].id }]);
 });
 
 test('Monaco keyboard users can indent undo and move focus out of the editor', async ({ page }) => {

@@ -47,7 +47,7 @@ test('Keyframe properties target the selected key and reuse frame history and sc
   await expect(label).toBeFocused();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const labeled = await read();
-  expect(labeled.frameLabels).toEqual([...project.frameLabels, { frame: 3, name: 'Movement' }]);
+  expect(labeled.frameLabels).toEqual([...project.frameLabels, { frame: 3, name: 'Movement', layerId: layer.id }]);
   await timeline.press('Control+z');
   expect(await read()).toEqual(project);
   await expect(label).toHaveValue('');
@@ -84,7 +84,7 @@ test('Keyframe properties target the selected key and reuse frame history and sc
   await label.fill('Movement revised');
   await cell(0);
   await expect(label).toHaveValue('Opening');
-  expect((await read()).frameLabels).toEqual([...project.frameLabels, { frame: 3, name: 'Movement revised' }]);
+  expect((await read()).frameLabels).toEqual([...project.frameLabels, { frame: 3, name: 'Movement revised', layerId: layer.id }]);
   await cell(3);
   await expect(label).toHaveValue('Movement revised');
 
@@ -125,7 +125,7 @@ test('Keyframe properties target the selected key and reuse frame history and sc
   await panel.getByRole('button', { name: 'Open frame script', exact: true }).click();
   const script = page.getByRole('dialog', { name: 'Edit frame source', exact: true });
   await expect(script).toContainText('frame 4');
-  expect((await read()).frameScripts).toEqual([{ frame: 3, source: '// Code goes here.\n' }]);
+  expect((await read()).frameScripts).toEqual([{ frame: 3, source: '// Code goes here.\n', layerId: layer.id }]);
   await expect(panel).toContainText('Attached');
   await script.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await cell(0);

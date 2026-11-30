@@ -1164,6 +1164,7 @@
         width: timelineWidth,
         height: timelineContent,
         layers: visibleLayers,
+        annotationLayers: layers,
         duration,
         frame,
         frameLabels: draft.timeline?.frameLabels,

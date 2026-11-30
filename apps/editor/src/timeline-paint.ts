@@ -1,5 +1,6 @@
 import { createSubscriber } from 'svelte/reactivity';
 import { type FrameComment, type FrameLabel, type Layer } from '../../../packages/document/src';
+import { frameAnnotationKeyLayer } from '../../../packages/document/src/frame-annotation-owner';
 import { timelineHeldKey, timelineTweenCell, tweenCellKind } from './timeline-tween-cell';
 import { DEFAULT_FRAME_WIDTH } from './timeline-zoom';
 import { displayPixelRatio } from './display-pixel-ratio';
@@ -14,11 +15,12 @@ export type TimelinePaint = {
   width: number;
   height: number;
   layers: (Layer & { folderRowId?: string })[];
+  annotationLayers: readonly Layer[];
   duration: number;
   frame: number;
   frameLabels?: readonly FrameLabel[];
   frameComments?: readonly FrameComment[];
-  frameScripts?: readonly { frame: number }[];
+  frameScripts?: readonly { frame: number; layerId?: string }[];
   frameStart: number;
   cellWidth: number;
   layerId: string;
@@ -46,6 +48,7 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
     width,
     height,
     layers,
+    annotationLayers,
     duration,
     frame,
     frameLabels,
@@ -75,9 +78,10 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
   ctx.font = '10px system-ui';
   const count = Math.ceil(width / cellWidth);
   const commented = new Set(frameComments?.map(comment => comment.frame));
-  const scripted = new Set(frameScripts?.map(script => script.frame));
-  const artworkRow = layers.findIndex(layer => !layer.folderRowId);
-  const numberBaseline = frameLabels?.length ? 13 : 16;
+  const annotationRow = (entry: { frame: number; layerId?: string }) => {
+    const owner = entry.layerId ?? frameAnnotationKeyLayer(annotationLayers, entry)?.id ?? annotationLayers.at(-1)?.id;
+    return layers.findIndex(layer => layer.id === owner);
+  };
   const paintComment = (x: number, current = false) => {
     ctx.fillStyle = forcedColors && current ? 'HighlightText' : colors.timelineComment;
     ctx.fillRect(x + 2, 2, Math.min(10, cellWidth - 3), 3);
@@ -92,7 +96,7 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
     ctx.fillStyle = colors.timelineRulerBackground;
     ctx.fillRect(x, 0, cellWidth, 25);
     ctx.fillStyle = colors.timelineRulerText;
-    if (f === 0 || (f + 1) % 5 === 0) ctx.fillText(String(f + 1), x + 2, numberBaseline);
+    if (f === 0 || (f + 1) % 5 === 0) ctx.fillText(String(f + 1), x + 2, 16);
     if (commented.has(f)) paintComment(x);
     layers.forEach((l, row) => {
       const y = 25 + row * 28;
@@ -199,55 +203,53 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
   ctx.fillRect(line - (forcedColors ? 1 : 0), 23, forcedColors ? 3 : 1, lineHeight);
   ctx.fillStyle = forcedColors ? 'HighlightText' : '#251a20';
   if (forcedColors) ctx.fillRect(line, 23, 1, lineHeight);
-  ctx.fillText(String(frame + 1), x + 3, numberBaseline);
+  ctx.fillText(String(frame + 1), x + 3, 16);
   if (commented.has(frame)) paintComment(x, true);
   if (frameLabels?.length) {
-    // The ruler gives names their own lane above the row carrying the flag.
-    const labelLayer = layers[artworkRow];
-    const keys = labelLayer?.keys ?? [];
-    let keyIndex = 0;
     ctx.fillStyle = colors.timelineLabel;
-    ctx.strokeStyle = colors.timelineRulerBackground;
-    ctx.lineWidth = 2;
-    for (const [index, label] of frameLabels.entries()) {
+    const placed = frameLabels.map(label => ({ label, row: annotationRow(label) }));
+    const nextLabelByRow = new Map<number, number>();
+    for (const { label, row } of placed.reverse()) {
+      if (row < 0) continue;
+      const nextLabel = nextLabelByRow.get(row) ?? duration;
+      nextLabelByRow.set(row, label.frame);
       const left = (label.frame - frameStart) * cellWidth;
-      if (left >= width) break;
-      while (keyIndex < keys.length) {
-        const at = keys[keyIndex].frame;
-        if (at > label.frame) {
-          const span = hideGeneratedKeyMarkers && timelineTweenCell(labelLayer, at, at)?.span;
-          if (!(span && 'autoRefresh' in span && span.autoRefresh && span.start < at && at < span.end)) break;
-        }
-        keyIndex++;
-      }
-      const next = Math.min(keys[keyIndex]?.frame ?? Infinity, frameLabels[index + 1]?.frame ?? Infinity);
+      if (left >= width) continue;
+      const labelLayer = layers[row];
+      const nextKey = labelLayer.keys.find(({ frame: at }) => {
+        if (at <= label.frame) return false;
+        const span = hideGeneratedKeyMarkers && timelineTweenCell(labelLayer, at, at)?.span;
+        return !(span && 'autoRefresh' in span && span.start < at && at < span.end);
+      });
+      const next = Math.min(nextKey?.frame ?? duration, nextLabel);
       const right = Math.min(width, (next - frameStart) * cellWidth);
       if (right <= 0) continue;
+      const top = 25 + row * 28;
       ctx.save();
       ctx.beginPath();
-      ctx.rect(Math.max(0, left), 14, right - Math.max(0, left), 11);
+      ctx.rect(Math.max(0, left), top, right - Math.max(0, left), 15);
       ctx.clip();
-      ctx.strokeText(label.name, left + 2, 23);
-      ctx.fillText(label.name, left + 2, 23);
+      ctx.fillText(label.name, left + 2, top + 12);
       ctx.restore();
-      if (left >= 0 && artworkRow !== -1) {
-        const top = 45 + artworkRow * 28;
-        ctx.fillRect(left + 1, top, 1, 6);
+      if (left >= 0) {
+        const flag = top + 20;
+        ctx.fillRect(left + 1, flag, 1, 6);
         ctx.beginPath();
-        ctx.moveTo(left + 2, top);
-        ctx.lineTo(left + 7, top + 2);
-        ctx.lineTo(left + 2, top + 4);
+        ctx.moveTo(left + 2, flag);
+        ctx.lineTo(left + 7, flag + 2);
+        ctx.lineTo(left + 2, flag + 4);
         ctx.fill();
       }
     }
   }
-  // Frame scripts belong to the timeline, so show one badge on the first artwork row.
-  if (artworkRow === -1) return;
-  const top = 27 + artworkRow * 28;
   ctx.font = 'bold 8px monospace';
-  for (const at of scripted) {
+  for (const script of frameScripts ?? []) {
+    const at = script.frame;
     if (at < frameStart || at >= frameStart + count || at >= duration) continue;
-    const left = (at - frameStart) * cellWidth + Math.floor((cellWidth - 8) / 2);
+    const row = annotationRow(script);
+    if (row < 0) continue;
+    const top = 27 + row * 28;
+    const left = (at - frameStart) * cellWidth + Math.max(0, cellWidth - 8);
     ctx.fillStyle = '#164e63';
     ctx.fillRect(left, top, 7, 9);
     ctx.fillStyle = '#ecfeff';

@@ -1,6 +1,7 @@
 import { id, layerFrameCount, setLayerFrameCount, validateProject, type LiveMotionSpan, type Project } from '../../../packages/document/src';
 import { liveNumericChannels, liveColorChannels, validateLiveGraphicData } from '../../../packages/document/src/live-motion';
 import { insertRootKey, editRootExposure } from '../../../packages/animation/src/timeline';
+import { publishFrameAnnotations } from '../../../packages/animation/src/frame-annotations';
 import { selectionTrajectoryStamp } from '../../../packages/animation/src/selection-trajectory';
 import { createMotionFrameSampler } from '../../../packages/animation/src/motion-frames';
 import {
@@ -160,6 +161,7 @@ export function prepareTimelineFrameInsertion(
           };
           editRootExposure(exposure, layerId, at, 'insert-frame');
           candidate.duration = exposure.duration;
+          publishFrameAnnotations(candidate, exposure);
           if (exposure.audioClips) candidate.audioClips = exposure.audioClips;
           else delete candidate.audioClips;
           layer.keys = exposureLayer.keys;

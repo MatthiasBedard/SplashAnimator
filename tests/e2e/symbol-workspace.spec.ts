@@ -4465,14 +4465,14 @@ test('shared symbol frame label stays local until Save and is separately undoabl
   await expect(label).toHaveCount(0);
   await timeline.press('Control+Shift+z');
   await expect(label).toHaveText('Inside');
-  // Moving a local key onto the label keeps the destination's timeline name.
+  // The held cell gained a key when the label was added. The key and label move together.
   const box = (await timeline.boundingBox())!;
   const x = (frame: number) => box.x + 18 * frame + 8;
   const y = box.y + 40;
-  await page.mouse.click(x(4), y);
-  await page.mouse.move(x(4), y);
+  await page.mouse.click(x(2), y);
+  await page.mouse.move(x(2), y);
   await page.mouse.down();
-  await page.mouse.move(x(2), y, { steps: 4 });
+  await page.mouse.move(x(3), y, { steps: 4 });
   await page.mouse.up();
   await expect(label).toHaveText('Inside');
   expect(await f.read()).toEqual(f.p);
@@ -4480,12 +4480,12 @@ test('shared symbol frame label stays local until Save and is separately undoabl
   await timeline.click({ position: { x: 44, y: 40 } });
   await expect(label).toHaveText('Inside');
   await timeline.press('Control+Shift+z');
+  await timeline.click({ position: { x: 62, y: 40 } });
   await expect(label).toHaveText('Inside');
   await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
-  const saved = structuredClone(f.p);
-  saved.symbols![0].timeline!.frameLabels = [{ frame: 2, name: 'Inside' }];
-  saved.symbols![0].timeline!.keys[0].frame = 2;
-  await expect.poll(f.read).toEqual(saved);
+  await expect.poll(async () => (await f.read()).symbols![0].timeline!.frameLabels)
+    .toEqual([{ frame: 3, name: 'Inside', layerId: '@base' }]);
+  expect((await f.read()).symbols![0].timeline!.keys.map(key => key.frame)).toEqual([3, 4]);
   await f.stage.press('Control+z');
   await expect.poll(f.read).toEqual(f.p);
 });

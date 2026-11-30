@@ -287,7 +287,7 @@ export function assertSymbolHasArtwork(layers: readonly Layer[]): void {
   if (!layers.some(layer => layer.keys.some(key => key.shapes.length > 0)))
     throw Error('Keep artwork on at least one frame of the symbol.');
 }
-export interface FrameScript { frame: number; source: string }
+export interface FrameScript { frame: number; source: string; layerId?: string }
 export type Project = {
   layerMasks?: {maskLayerId:string;layerIds:string[]}[];
   /** Optional non-rendering organization, independent of timeline layer folders. */
@@ -1678,6 +1678,7 @@ export function validateFrameScripts(scripts:unknown,duration:number):asserts sc
   for(const entry of scripts){
     assert(entry&&typeof entry==='object'&&!Array.isArray(entry)&&Number.isSafeInteger(entry.frame)&&entry.frame>previous&&entry.frame<duration,'frame script position/order');
     assert(typeof entry.source==='string'&&entry.source.length<=256*1024,'frame script source');
+    assert(entry.layerId===undefined || typeof entry.layerId==='string'&&entry.layerId.length>0&&entry.layerId.length<=200,'frame script layer');
     total+=new TextEncoder().encode(entry.source).byteLength;
     assert(total<=256*1024,'frame script source budget');
     previous=entry.frame;
@@ -1713,11 +1714,14 @@ export function validateProjectFrameScripts(project:Pick<Project,'duration'|'fra
 }
 
 /** Atomic source-only update. Null removes a body; empty source remains an authored body. */
-export function setFrameScript(project:Project,frame:number,source:string|null):void {
+export function setFrameScript(project:Project,frame:number,source:string|null,layerId?:string):void {
   assert(Number.isSafeInteger(frame)&&frame>=0&&frame<project.duration,'frame script position');
   validateProjectFrameScripts(project);
   const next=(project.frameScripts??[]).filter(entry=>entry.frame!==frame).map(entry=>({...entry}));
-  if(source!==null)next.push({frame,source});
+  if(source!==null){
+    const owner=layerId??project.frameScripts?.find(entry=>entry.frame===frame)?.layerId;
+    next.push({frame,source,...(owner===undefined?{}:{layerId:owner})});
+  }
   next.sort((a,b)=>a.frame-b.frame);
   validateProjectFrameScripts({...project,frameScripts:next});
   if(next.length)project.frameScripts=next;else delete project.frameScripts;

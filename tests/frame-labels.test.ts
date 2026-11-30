@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
-import { newProject, validateProject } from '../packages/document/src';
+import { newLayer, newProject, setFrameScript, validateProject } from '../packages/document/src';
 import { prepareFrameLabel, validateFrameLabels } from '../packages/document/src/frame-labels';
 import { finishSymbolScene, prepareSymbolScene } from '../apps/editor/src/symbol-scene-scope';
+import { editRootExposure, relocateFrameKeys, removeLayerKeyframes } from '../packages/animation/src/timeline';
 
 it('validates ordered labels and prepares detached add, rename and removal', () => {
   const original = [{ frame: 2, name: 'Reveal' }];
@@ -13,6 +14,30 @@ it('validates ordered labels and prepares detached add, rename and removal', () 
   expect(() => prepareFrameLabel(original, 6, 1, 'Reveal')).toThrow('unique');
   expect(() => prepareFrameLabel(original, 6, 6, 'Out')).toThrow('existing frame');
   expect(() => validateFrameLabels([{ frame: 4, name: 'B' }, { frame: 0, name: 'A' }], 6)).toThrow();
+});
+
+it('moves only annotations owned by the routed key and rejects occupied annotation destinations atomically', () => {
+  const project = newProject();
+  project.duration = 12;
+  const owner = project.layers[0], target = newLayer('Target');
+  owner.keys.push({ frame: 2, shapes: [] });
+  target.keys.push({ frame: 2, shapes: [] }, { frame: 6, shapes: [] });
+  project.layers.push(target);
+  project.frameLabels = [{ frame: 2, name: 'Cue', layerId: owner.id }, { frame: 6, name: 'Other', layerId: target.id }];
+  setFrameScript(project, 2, 'state.hit=true;', owner.id);
+  const before = structuredClone(project);
+  const routes = [{ sourceId: owner.id, targetId: target.id }];
+  expect(() => relocateFrameKeys(project, routes, 2, 2, 6)).toThrow('already has a frame label');
+  expect(project).toEqual(before);
+  relocateFrameKeys(project, routes, 2, 2, 4);
+  expect(project.frameLabels).toEqual([{ frame: 4, name: 'Cue', layerId: target.id }, before.frameLabels![1]]);
+  expect(project.frameScripts).toEqual([{ frame: 4, source: 'state.hit=true;', layerId: target.id }]);
+  editRootExposure(project, target.id, 2, 'insert-frame');
+  expect(project.frameLabels?.map(label => label.frame)).toEqual([5, 7]);
+  expect(project.frameScripts?.[0].frame).toBe(5);
+  removeLayerKeyframes(project, [target.id], 5, 5);
+  expect(project.frameLabels).toEqual([{ frame: 7, name: 'Other', layerId: target.id }]);
+  expect(project.frameScripts).toBeUndefined();
 });
 
 it('validates original getters without reading them and keeps root and symbol names independent', () => {

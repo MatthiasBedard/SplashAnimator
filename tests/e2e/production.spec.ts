@@ -7544,7 +7544,7 @@ test('schema 41 frame sources survive editor recovery and history without execut
 
 
 for(const mode of ['history-recovery','budget'] as const)
- test(`frame source editor ${mode} commits only explicit document changes`,async({page})=>{
+ test(`frame source editor ${mode} preserves saved keyframe ownership`,async({page})=>{
   await page.goto('/');
   const open=async()=>{
     await page.getByRole('button',{name:'Control',exact:true}).click();
@@ -7556,14 +7556,20 @@ for(const mode of ['history-recovery','budget'] as const)
   const source='const n: number = 3;\nstate.n=n; timeline.stop();';
   await fillSource(input, source);await dialog.getByRole('button',{name:'Apply frame source',exact:true}).click();
   await expect(dialog.getByRole('status')).toContainText('Frame source applied');
-  expect((await read()).frameScripts).toEqual([{frame:0,source}]);
   const before=await read();
+  expect(before.frameScripts).toEqual([{frame:0,source,layerId:before.layers[0].id}]);
   if(mode==='budget'){
     await fillSource(input, 'é'.repeat(131073));await dialog.getByRole('button',{name:'Apply frame source',exact:true}).click();
     await expect(dialog.getByRole('status')).toContainText('frame script');expect(await read()).toEqual(before);
-    await dialog.getByRole('button',{name:'Close dialog'}).click();await open();await expectSource(input,source);
+    await dialog.getByRole('button',{name:'Close dialog'}).click();
+    await dialog.getByRole('button',{name:'Discard frame draft and close'}).click();
+    await open();await expectSource(input,source);
   }else{
-    await fillSource(input, 'unapplied');await dialog.getByRole('button',{name:'Close dialog'}).click();
+    const editedSource='// Saved on close';
+    await fillSource(input, editedSource);await dialog.getByRole('button',{name:'Close dialog'}).click();
+    expect((await read()).frameScripts).toEqual([{...before.frameScripts![0],source:editedSource}]);
+    await page.getByLabel('Drawing stage').focus();await page.keyboard.press('Control+z');
+    expect((await read()).frameScripts).toEqual(before.frameScripts);
     await page.getByLabel('Drawing stage').focus();await page.keyboard.press('Control+z');
     expect((await read()).frameScripts).toBeUndefined();
     await page.keyboard.press('Control+Shift+z');expect((await read()).frameScripts).toEqual(before.frameScripts);

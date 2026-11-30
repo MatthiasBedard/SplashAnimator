@@ -1125,7 +1125,10 @@ it('physically retains main and symbol base/additional node hints and curved dis
 it('roundtrips main-frame TypeScript bodies through save, recovery and Save As without executing',async()=>{
   const {store,root,project:folder}=await fixture();
   const project=newProject('Sources');
-  project.frameScripts=[{frame:0,source:'throw new Error("never execute on load");'},{frame:4,source:'// Unicode: é 漢字\ntimeline.stop();'}];
+  project.layers[0].keys.push({frame:4,shapes:[]});
+  const layerId=project.layers[0].id;
+  project.frameLabels=[{frame:4,name:'Script cue',layerId}];
+  project.frameScripts=[{frame:0,source:'throw new Error("never execute on load");'},{frame:4,source:'// Unicode: é 漢字\ntimeline.stop();',layerId}];
   await saveProject(store,project,null);
   expect((await loadProject(store)).project).toEqual(project);
   project.frameScripts[0].source='state.n = 2;';
@@ -1133,7 +1136,9 @@ it('roundtrips main-frame TypeScript bodies through save, recovery and Save As w
   expect((await loadProject(store,true)).project).toEqual(project);
   expect((await loadProject(store)).project.frameScripts![0].source).toContain('never execute');
   const destination=path.join(root,'Copied.spl');await duplicateDirectory(folder,destination);
-  expect((await loadProject(new NodeDirectoryStore(destination))).project.frameScripts![1]).toEqual(project.frameScripts[1]);
+  const copied=(await loadProject(new NodeDirectoryStore(destination))).project;
+  expect(copied.frameScripts![1]).toEqual(project.frameScripts[1]);
+  expect(copied.frameLabels).toEqual(project.frameLabels);
 });
 
 it('roundtrips schema 42 audio references while preserving external WAV bytes and missing reports',async()=>{

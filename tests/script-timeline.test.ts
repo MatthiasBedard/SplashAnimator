@@ -110,7 +110,7 @@ it('tracks successful seeks privately and can count a tick without skipping the 
 });
 
 it('resolves exact authored labels and rejects missing names or changed label checkpoints atomically', () => {
-  const labels = [{ frame: 0, name: 'Start' }, { frame: 3, name: 'Reveal' }];
+  const labels = [{ frame: 0, name: 'Start' }, { frame: 3, name: 'Reveal', layerId: 'cues' }];
   const host = createScriptTimeline({ duration: 4, fps: 24, seed: 0, frameLabels: labels });
   labels[1].frame = 2;
   host.api.gotoAndStop('Reveal');

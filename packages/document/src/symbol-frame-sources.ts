@@ -111,7 +111,10 @@ export function captureSymbolFrameSources(read: () => SymbolFrameSourceState) {
           const entries: FrameScript[] = (timeline.frameScripts ?? []).filter(
             (entry) => entry.frame !== frame,
           );
-          if (source !== null) entries.push({ frame, source });
+          if (source !== null) {
+            const layerId = timeline.frameScripts?.find(entry => entry.frame === frame)?.layerId;
+            entries.push({ frame, source, ...(layerId === undefined ? {} : { layerId }) });
+          }
           entries.sort((a, b) => a.frame - b.frame);
           if (entries.length) timeline.frameScripts = entries;
           else delete timeline.frameScripts;

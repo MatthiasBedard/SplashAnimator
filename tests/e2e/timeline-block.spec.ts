@@ -181,15 +181,15 @@ async function setup(page: Page, mergeTrack?: number, frameLabels?: Project['fra
   return { p, timeline, point, drag, read, pixel };
 }
 
-test('stage frame labels stay at their times across frame moves, copies and duration edits', async ({ page }) => {
-  const labels = [{ frame: 2, name: 'Source' }, { frame: 8, name: 'Destination' }, { frame: 18, name: 'Tail' }];
+test('legacy stage labels follow matching moved keys and retain their names across copies and duration edits', async ({ page }) => {
+  const labels = [{ frame: 2, name: 'Source' }, { frame: 7, name: 'Previous' }, { frame: 18, name: 'Tail' }];
   const f = await setup(page, undefined, labels);
   const selectBlock = () => f.drag(2, 0, 5, 1);
   await selectBlock();
   await f.drag(3, 0, 9, 1);
   const moved = await f.read();
   expect(moved.layers[2].keys.find(key => key.frame === 8)?.shapes[0].x).toBe(122);
-  expect(moved.frameLabels).toEqual(labels);
+  expect(moved.frameLabels).toEqual([labels[1], { frame: 8, name: 'Source', layerId: 'track2' }, labels[2]]);
   await f.timeline.press('Control+z');
   await expect.poll(f.read).toEqual(f.p);
 
@@ -247,7 +247,7 @@ test('frame label and comment dialogs support keyboard editing and return to the
   await page.keyboard.insertText('Start');
   await page.keyboard.press('Enter');
   await expect(f.timeline).toBeFocused();
-  const labeled = { ...f.p, frameLabels: [{ frame: 0, name: 'Start' }] };
+  const labeled = { ...f.p, frameLabels: [{ frame: 0, name: 'Start', layerId: 'track0' }] };
   expect(await f.read()).toEqual(labeled);
 
   const comment = await open('comment');
@@ -372,8 +372,9 @@ test('stage frame label text crosses holds and stops at the next artwork keyfram
     },
     { left, top, width, height },
   );
-  await expect.poll(() => goldPixels(54, 14, 18, 11)).toBeGreaterThan(0);
-  expect(await goldPixels(72, 14, 18, 11)).toBe(0);
+  await expect.poll(() => goldPixels(54, 25, 18, 14)).toBeGreaterThan(0);
+  expect(await goldPixels(72, 25, 18, 14)).toBe(0);
+  expect(await goldPixels(36, 0, 36, 25)).toBe(0);
   expect(await goldPixels(37, 45, 1, 6)).toBe(6);
   expect(await goldPixels(55, 45, 1, 6)).toBe(0);
 });
@@ -396,7 +397,7 @@ test('stage frame labels display, reject duplicate names, recover, rename and un
   const original = await save(2, 'Reveal');
   await expect(original).toHaveCount(0);
   await expect(current).toHaveText('Reveal');
-  const added = { ...f.p, frameLabels: [{ frame: 2, name: 'Reveal' }] };
+  const added = { ...f.p, frameLabels: [{ frame: 2, name: 'Reveal', layerId: 'track3' }] };
   expect(await f.read()).toEqual(added);
   expect(await f.timeline.evaluate((node: HTMLCanvasElement) =>
     Array.from(node.getContext('2d')!.getImageData(37, 47, 1, 1).data)))
@@ -406,7 +407,7 @@ test('stage frame labels display, reject duplicate names, recover, rename and un
   expect(await f.read()).toEqual(added);
   await duplicate.getByRole('button', { name: 'Cancel', exact: true }).click();
   await save(2, 'Reveal motion');
-  const renamed = { ...f.p, frameLabels: [{ frame: 2, name: 'Reveal motion' }] };
+  const renamed = { ...f.p, frameLabels: [{ frame: 2, name: 'Reveal motion', layerId: 'track3' }] };
   await expect(current).toHaveText('Reveal motion');
   expect(await f.read()).toEqual(renamed);
   const dialog = await open(2);
@@ -421,6 +422,63 @@ test('stage frame labels display, reject duplicate names, recover, rename and un
   await recovered.getByLabel('Timeline frames', { exact: true }).click({ position: { x: 45, y: 40 } });
   await expect(recovered.getByLabel('Current frame label', { exact: true })).toHaveText('Reveal motion');
   await recovered.close();
+});
+
+test('label text and script badge render on the owning keyframe and move together across layers', async ({ page }) => {
+  const f = await setup(page);
+  const start = await f.point(2, 1);
+  await page.mouse.click(start.x, start.y);
+  const panel = page.locator('[data-keyframe-properties]');
+  const label = panel.getByLabel('Frame label name');
+  await label.fill('Cue');
+  await label.press('Enter');
+  await panel.getByRole('button', { name: 'Open frame script' }).click();
+  await page.getByRole('dialog', { name: 'Edit frame source' }).getByRole('button', { name: 'Close dialog' }).click();
+  const before = await f.read();
+  expect(before.frameLabels).toEqual([{ frame: 2, name: 'Cue', layerId: 'track2' }]);
+  expect(before.frameScripts).toEqual([{ frame: 2, source: '// Code goes here.\n', layerId: 'track2' }]);
+  const markers = (frame: number, row: number) => f.timeline.evaluate(
+    (canvas: HTMLCanvasElement, { frame, row }) => {
+      const top = row < 0 ? 0 : 25 + 28 * row;
+      const bytes = canvas.getContext('2d')!.getImageData(18 * frame, top, 18, 15).data;
+      let gold = false, script = false;
+      for (let i = 0; i < bytes.length; i += 4) {
+        gold ||= bytes[i] > 220 && bytes[i + 1] > 175 && bytes[i + 2] < 150;
+        script ||= bytes[i] === 22 && bytes[i + 1] === 78 && bytes[i + 2] === 99;
+      }
+      return { gold, script };
+    }, { frame, row },
+  );
+  await expect.poll(() => markers(2, 1)).toEqual({ gold: true, script: true });
+  expect(await markers(2, 0)).toEqual({ gold: false, script: false });
+  expect(await markers(2, -1)).toEqual({ gold: false, script: false });
+  await page.mouse.click(start.x, start.y);
+  await f.drag(2, 1, 5, 2);
+  const moved = await f.read();
+  expect(moved.frameLabels).toEqual([{ frame: 5, name: 'Cue', layerId: 'track1' }]);
+  expect(moved.frameScripts).toEqual([{ frame: 5, source: '// Code goes here.\n', layerId: 'track1' }]);
+  expect(moved.layers[1].keys.some(key => key.frame === 5)).toBe(true);
+  await expect.poll(() => markers(5, 2)).toEqual({ gold: true, script: true });
+  expect(await markers(2, 1)).toEqual({ gold: false, script: false });
+  await f.timeline.press('Control+z');
+  await expect.poll(f.read).toEqual(before);
+  await expect.poll(() => markers(2, 1)).toEqual({ gold: true, script: true });
+  await f.timeline.press('Control+Shift+z');
+  await expect.poll(f.read).toEqual(moved);
+  const recovered = await page.context().newPage();
+  await recoverProject(recovered);
+  const reopened = await recovered.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project);
+  expect(reopened).toEqual(moved);
+  await recovered.close();
+
+  const held = await f.point(7, 3);
+  await page.mouse.click(held.x, held.y, { button: 'right' });
+  await page.getByRole('menuitem', { name: 'Script…', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Edit frame source' })).toBeVisible();
+  const attached = await f.read();
+  expect(attached.frameScripts?.at(-1)).toEqual({ frame: 7, source: '// Code goes here.\n', layerId: 'track0' });
+  expect(attached.layers[0].keys.find(key => key.frame === 7)?.shapes)
+    .toEqual(moved.layers[0].keys.find(key => key.frame === 6)?.shapes);
 });
 
 for (const mergeTrack of [2, 3]) {

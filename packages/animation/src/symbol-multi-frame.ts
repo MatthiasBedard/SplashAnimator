@@ -16,8 +16,12 @@ export function symbolMultiFrameProject(
   project.id = definition.id;
   project.duration = definition.timeline?.duration ?? 1;
   project.layers = clone(symbolLayers(definition));
+  if (definition.timeline?.frameLabels) project.frameLabels = clone(definition.timeline.frameLabels);
+  if (definition.timeline?.frameScripts) project.frameScripts = clone(definition.timeline.frameScripts);
   project.assets = assets;
-  project.symbols = symbols.map((s) => (s.id === definition.id ? definition : s));
+  project.symbols = symbols.map((s) => s.id !== definition.id ? s : definition.timeline?.frameScripts
+    ? { ...definition, timeline: { ...definition.timeline, frameScripts: undefined } }
+    : definition);
   return project;
 }
 
@@ -30,6 +34,10 @@ export function symbolFromMultiFrameProject(definition: SymbolDefinition, projec
   else delete result.openMotionTween;
   if (result.timeline) {
     result.timeline.keys = clone(base.keys.filter((k) => k.frame > 0));
+    if (project.frameLabels) result.timeline.frameLabels = clone(project.frameLabels);
+    else delete result.timeline.frameLabels;
+    if (project.frameScripts) result.timeline.frameScripts = clone(project.frameScripts);
+    else delete result.timeline.frameScripts;
     if (result.timeline.layers)
       result.timeline.layers = clone(project.layers.filter((l) => l.id !== '@base'));
   }

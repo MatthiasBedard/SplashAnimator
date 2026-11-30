@@ -1,6 +1,7 @@
 import { liveNumericChannels, liveColorChannels } from '../../document/src/live-motion';
 import { copyLayerArtwork } from './layers';
 import { planAudioFrameAnchors } from './audio-frame-anchors';
+import { mapFrameAnnotations, moveFrameAnnotations, publishFrameAnnotations } from './frame-annotations';
 import { graphicFrameAtAge } from './motion-symbols';
 import { createBasicMotionSpan, reverseBasicMotionSpan } from './motion-spans';
 import { clearFrames, copyFrames, placeFrameClip, moveFrames as moveExposures, type FrameClip } from './frame-exposures';
@@ -207,9 +208,10 @@ function durationAfterFrameRemoval(
     const removed = selected.has(layer.id) ? Math.max(0, Math.min(end + 1, length) - start) : 0;
     duration = Math.max(duration, length - removed);
   }
-  for (const entries of [project.frameLabels, project.frameComments, project.frameScripts]) {
-    for (const entry of entries ?? []) duration = Math.max(duration, entry.frame + 1);
-  }
+  for (const entries of [project.frameLabels, project.frameScripts])
+    for (const entry of entries ?? [])
+      if (entry.layerId === undefined || !selected.has(entry.layerId)) duration = Math.max(duration, entry.frame + 1);
+  for (const entry of project.frameComments ?? []) duration = Math.max(duration, entry.frame + 1);
   for (const binding of project.opacityBindings ?? []) duration = Math.max(duration, binding.end + 1);
   for (const frame of Object.values(buttonStates ?? {})) duration = Math.max(duration, frame + 1);
 
@@ -358,6 +360,11 @@ function removeLayerFrameRanges(
   }
   const candidate = { ...project, layers, duration };
   if (layers.some(layer => layer.keys.some(key => key.endOfLayer))) candidate.schemaVersion = 72;
+  mapFrameAnnotations(project, candidate, entry => {
+    if (!entry.layerId || !selected.has(entry.layerId) || entry.frame < start) return entry;
+    if (entry.frame <= end) return null;
+    return { ...entry, frame: entry.frame - (end - start + 1) };
+  });
   if(project.audioClips?.some(clip=>clip.layerId!==undefined))
     publishAudioClips(candidate,planAudioFrameAnchors(captured.audioClips!,ids,project.duration,duration,{kind:'remove',start,end}));
   if (guarded || duration !== project.duration) validateProject(candidate);
@@ -373,6 +380,7 @@ function removeLayerFrameRanges(
   }
   project.duration = duration;
   project.schemaVersion = candidate.schemaVersion;
+  publishFrameAnnotations(project, candidate);
   if(project.audioClips?.some(clip=>clip.layerId!==undefined))publishAudioClips(project,candidate.audioClips??[]);
 }
 
@@ -461,6 +469,11 @@ export function editRootExposure(
     ? layer.keys.map((key) => (key.frame > frame ? { ...key, frame: key.frame + 1 } : key))
     : layer.keys.filter((_, i) => i !== index);
   const candidate = { ...project, duration, layers: project.layers.map(l => l === layer ? { ...layer, keys } : l) };
+  mapFrameAnnotations(project, candidate, entry => {
+    if (entry.layerId !== layerId) return entry;
+    if (!extend && entry.frame === frame) return null;
+    return extend && entry.frame > frame ? { ...entry, frame: entry.frame + 1 } : entry;
+  });
   if (ownedAudio) publishAudioClips(candidate, planAudioFrameAnchors(project.audioClips!, [layerId], project.duration, duration,
     { kind: 'insert', at: frame + 1, count: 1 }));
   if (bound) {
@@ -483,6 +496,7 @@ export function editRootExposure(
   }
   layer.keys = keys;
   project.duration = duration;
+  publishFrameAnnotations(project, candidate);
   if (ownedAudio) publishAudioClips(project, candidate.audioClips!);
 }
 
@@ -655,6 +669,10 @@ export function removeLayerKeyframes(project: Project, ids: readonly string[], s
     joined.autoRefresh = true;
   }
   const candidate = { ...project, layers };
+  mapFrameAnnotations(project, candidate, entry =>
+    entry.layerId && selected.has(entry.layerId) &&
+    !layers.find(layer => layer.id === entry.layerId)?.keys.some(key => key.frame === entry.frame && !key.endOfLayer)
+      ? null : entry);
   validateProject(candidate);
   for (const { layer, spans } of liveJoins) {
     const view = { ...candidate, layers: layers.map(track =>
@@ -663,6 +681,7 @@ export function removeLayerKeyframes(project: Project, ids: readonly string[], s
     for (const span of spans) createMotionFrameSampler(view, layer.id, span).dispose();
   }
   project.layers = layers;
+  publishFrameAnnotations(project, candidate);
 }
 
 type FramePasteOptions = { holdPastedArtwork?: boolean };
@@ -670,6 +689,8 @@ type FramePasteOptions = { holdPastedArtwork?: boolean };
 export function pasteFrames(project: Project, layerId: string, at: number, clip: FrameClip, options?: FramePasteOptions) {
   if (
     project.audioClips?.some(clip => clip.layerId !== undefined) ||
+    project.frameLabels?.some(label => label.layerId === layerId) ||
+    project.frameScripts?.some(script => script.layerId === layerId) ||
     project.opacityBindings !== undefined ||
     clip.motionSpans !== undefined ||
     project.layers.find((l) => l.id === layerId)?.motionSpans?.length
@@ -1162,6 +1183,10 @@ export function pasteLayerFrames(project: Project, at: number, clipboard: LayerF
     layers,
     duration: project.duration + clipboard.tracks[0].clip.duration,
   };
+  const pastedLayers = new Set(clipboard.tracks.map(track => track.layerId));
+  mapFrameAnnotations(project, candidate, entry =>
+    entry.layerId && pastedLayers.has(entry.layerId) && entry.frame >= at
+      ? { ...entry, frame: entry.frame + clipboard.tracks[0].clip.duration } : entry);
   if(project.audioClips?.some(clip=>clip.layerId!==undefined)||clipboard.audioClips!==undefined){
     validateProject(project);
     const count=clipboard.tracks[0].clip.duration,owners=clipboard.tracks.map(track=>track.layerId),seen=new Set<string>();
@@ -1196,6 +1221,7 @@ export function pasteLayerFrames(project: Project, at: number, clipboard: LayerF
       project.layers[i].motionSpans = next.layers[i].motionSpans;
   }
   project.duration = next.duration;
+  publishFrameAnnotations(project, next);
   if(project.audioClips?.some(clip=>clip.layerId!==undefined)||clipboard.audioClips!==undefined)publishAudioClips(project,next.audioClips??[]);
   project.schemaVersion=next.schemaVersion;
 }
@@ -1272,6 +1298,7 @@ export function moveLayerFrames(
       return clip.startFrame>=at&&clip.startFrame<at+count?[]:[{...clip}];
     }));
   }
+  moveFrameAnnotations(project, next, ids.map(id => ({ sourceId: id, targetId: id })), start, end, at);
   validateProject({ ...next, opacityBindings: project.opacityBindings });
   for (const {layerId} of clipboard.tracks) {
     const source = project.layers.find(track => track.id === layerId)!;
@@ -1282,6 +1309,7 @@ export function moveLayerFrames(
   }
   project.duration = next.duration;
   if(project.audioClips?.some(clip=>clip.layerId!==undefined))publishAudioClips(project,next.audioClips??[]);
+  publishFrameAnnotations(project, next);
 }
 
 /** Transfer a range to a different compatible layer without overwriting occupied exposures. */
@@ -1605,6 +1633,7 @@ export function relocateFrameKeys(
   }
   if (project.audioClips?.some(clip => clip.layerId !== undefined))
     publishAudioClips(next, routedFrameAudio(project.audioClips, activeAudioMappings, start, end, at, copy, 'replace'));
+  if (!copy) moveFrameAnnotations(project, next, plans.filter(plan => plan.keys.length), start, end, at);
   validateLiveGraphicData(next);
   validateProject(next);
   for (const plan of plans)
@@ -1639,6 +1668,7 @@ export function relocateFrameKeys(
   }
   project.duration = next.duration;
   if (project.audioClips?.some(clip => clip.layerId !== undefined)) publishAudioClips(project, next.audioClips ?? []);
+  publishFrameAnnotations(project, next);
   return true;
 }
 function transferTracks(project:Project,mappings:FrameTrackMapping[],start:number,end:number,at:number,action:'copy'|'copy-with-opacity'|'move'|'move-with-opacity'|'swap',overlap:boolean){
@@ -1726,6 +1756,7 @@ function transferTracks(project:Project,mappings:FrameTrackMapping[],start:numbe
     publishAudioClips(next, routedFrameAudio(project.audioClips, mappings, start, end, at, copying,
       overlap ? 'insert' : action === 'swap' ? 'replace' : 'empty'));
   if (transferredBindings.length) next.opacityBindings = [...(next.opacityBindings ?? []), ...transferredBindings];
+  if (!copying) moveFrameAnnotations(project, next, mappings, start, end, at);
   validateProject(next);
   const changed = new Set(copying ? targets : [...sources,...targets]);
   for (const layer of project.layers) {
@@ -1738,6 +1769,7 @@ function transferTracks(project:Project,mappings:FrameTrackMapping[],start:numbe
   if (transferredBindings.length) project.opacityBindings = next.opacityBindings;
   project.duration = next.duration;
   if (project.audioClips?.some(clip => clip.layerId !== undefined)) publishAudioClips(project, next.audioClips ?? []);
+  publishFrameAnnotations(project, next);
 }
 
 /** Materialize holds without changing artwork identities or following key times. */

@@ -1554,6 +1554,7 @@
   import { decodeClipboardArtwork, encodeClipboardArtwork } from './artwork-clipboard';
   import { encodeClipboardFrames, prepareClipboardFramePaste } from './frame-clipboard';
   import { prepareFrameLabel } from '../../../packages/document/src/frame-labels';
+  import { frameAnnotationEditLayer, hasAnnotationKey } from '../../../packages/document/src/frame-annotation-owner';
   import { MAX_FRAME_COMMENT_LENGTH, prepareFrameComment } from '../../../packages/document/src/frame-comments';
   import BitmapTraceDialog from './BitmapTraceDialog.svelte';
   import { isFullBitmapPlacement, prepareBitmapTrace, type BitmapTrace } from './bitmap-trace';
@@ -3540,6 +3541,7 @@
   let frameSourceDraft=$state(''),frameSourceTarget=$state(0);
   let frameSourceSelection=$state<{source:string;line:number;column:number}|undefined>();
   let frameSourceProject:Project|undefined,frameSourceOriginal=$state<string>();
+  let frameSourceLayer = '';
   let frameSourceHistory: typeof history | undefined;
   let scriptProgramSnapshot=$state<EditorScriptProgramSnapshot>({config:{duration:1,fps:24,seed:0},sources:[]});
   let scriptProgramProject:Project|undefined;
@@ -3849,7 +3851,7 @@
       if(returnDetachedScriptDraft(()=>openFrameSource(target,location,attach)))return;
       try{
         const before=clone(project);
-        setFrameScript(project,target,frameScriptStarter);
+        setOwnedFrameScript(target, frameScriptStarter, layerId);
         changed(before,'Attach frame source');
         if(panelOpen&&!panelScratch&&frameSourceProject===project&&frameSourceTarget===target&&frameSourceOriginal===undefined){
           frameSourceOriginal=frameScriptStarter;
@@ -3871,6 +3873,7 @@
     workspace.active='';
     closeScriptPanel();
     playing=false;frameSourceTarget=target;frameSourceProject=project;frameSourceHistory=history;
+    frameSourceLayer = layerId;
     const savedSource=project.frameScripts?.find(entry=>entry.frame===target)?.source;
     frameSourceOriginal=savedSource;
     if(parked)frameSourceOriginal=parked.original??undefined;
@@ -3887,14 +3890,33 @@
       throw new Error('Frame source changed. Close and reopen this editor before saving.');
     if((source===null?undefined:source)===frameSourceOriginal)return;
     const before=clone(project);
-    setFrameScript(project,frameSourceTarget,source);
+    setOwnedFrameScript(frameSourceTarget, source, frameSourceLayer);
     changed(before,source===null?'Remove frame source':'Apply frame source');
     frameSourceOriginal=source??undefined;
+  }
+  function setOwnedFrameScript(at: number, source: string | null, preferred: string) {
+    if (source === null) {
+      setFrameScript(project, at, null);
+      return;
+    }
+    const previous = project.frameScripts?.find(entry => entry.frame === at);
+    const owner = frameAnnotationEditLayer(project.layers, at, preferred, previous);
+    if (!owner) throw Error('Choose an existing layer for the frame script.');
+    if (hasAnnotationKey(owner, at)) {
+      // A legacy script with an existing key already has an inferred owner.
+      setFrameScript(project, at, source, previous ? previous.layerId : owner.id);
+      return;
+    }
+    const candidate = prepareTimelineFrameInsertion(clone(project), owner.id, at, 'key', undefined, scopedSymbol?.session.id);
+    setFrameScript(candidate, at, source, owner.id);
+    project.layers = candidate.layers;
+    project.schemaVersion = candidate.schemaVersion;
+    project.frameScripts = candidate.frameScripts;
   }
   let frameAnnotationDraft = $state(''), frameAnnotationError = $state('');
   type FrameAnnotationOwner = {
     project: Project; history: typeof history; revision: number; at: number; playhead: number;
-    scope: typeof scopedSymbol; kind: 'label' | 'comment'; original?: string; stamp: string;
+    scope: typeof scopedSymbol; kind: 'label' | 'comment'; original?: string; stamp: string; layer: string;
   };
   let frameAnnotationSession = $state.raw<FrameAnnotationOwner>();
   function captureFrameAnnotation(kind: FrameAnnotationOwner['kind'], at: number): FrameAnnotationOwner | undefined {
@@ -3903,7 +3925,7 @@
     const original = kind === 'label' ? project.frameLabels?.find(label => label.frame === at)?.name
       : project.frameComments?.find(comment => comment.frame === at)?.text;
     return { project, history, revision: historyTick, at, playhead: frame, scope: scopedSymbol,
-      kind, original, stamp: selectionTrajectoryStamp(project) };
+      kind, original, layer: layerId, stamp: selectionTrajectoryStamp(project) };
   }
   function openFrameAnnotation(kind: FrameAnnotationOwner['kind'], at: number) {
     const owner = captureFrameAnnotation(kind, at);
@@ -3935,11 +3957,21 @@
     };
     current();
     const source = owner.project;
+    const labelLayer = owner.kind === 'label' && text !== null
+      ? frameAnnotationEditLayer(source.layers, owner.at, owner.layer,
+          source.frameLabels?.find(entry => entry.frame === owner.at))
+      : undefined;
+    if (owner.kind === 'label' && text !== null && !labelLayer)
+      throw Error('Choose an existing layer for the frame label.');
     const annotation = owner.kind === 'label'
-      ? { kind: owner.kind, next: prepareFrameLabel(source.frameLabels, source.duration, owner.at, text) }
+      ? { kind: owner.kind, next: prepareFrameLabel(source.frameLabels, source.duration, owner.at, text, labelLayer?.id) }
       : { kind: owner.kind, next: prepareFrameComment(source.frameComments, source.duration, owner.at, text) };
-    if (JSON.stringify(annotation.next) === JSON.stringify(annotation.kind === 'label' ? source.frameLabels : source.frameComments)) return;
-    const before = clone(source), candidate = clone(before);
+    const needsKey = labelLayer && !hasAnnotationKey(labelLayer, owner.at);
+    if (!needsKey && JSON.stringify(annotation.next) === JSON.stringify(annotation.kind === 'label' ? source.frameLabels : source.frameComments)) return;
+    const before = clone(source);
+    const candidate = needsKey && labelLayer
+      ? prepareTimelineFrameInsertion(before, labelLayer.id, owner.at, 'key', current, scopedSymbol?.session.id)
+      : clone(before);
     if (annotation.kind === 'label') {
       if (annotation.next) candidate.frameLabels = annotation.next;
       else delete candidate.frameLabels;
@@ -15652,7 +15684,7 @@
   // visible timeline window. Editing commands own document changes.
   function renderTimeline() {
     if(!timelineCanvas || bottomCollapsed || activeBottomTab !== 'workspace')return;
-    paintTimeline(timelineCanvas,{width:timelineWidth,height:timelineArtworkHeight,layers:visibleLayers,duration:project.duration,frame,frameLabels:project.frameLabels,frameComments:project.frameComments,frameScripts:project.frameScripts,frameStart,cellWidth,layerId,start:futureTimelineBlock?.start??rangeStart,end:futureTimelineBlock?.end??rangeEnd,selectedTracks:selectedBatchLayers,blockSelected:timelineBlockSelected,multiTrack:dragBatchFrames||timelineBlockSelected,hideGeneratedKeyMarkers:!!scopedSymbol,
+    paintTimeline(timelineCanvas,{width:timelineWidth,height:timelineArtworkHeight,layers:visibleLayers,annotationLayers:project.layers,duration:project.duration,frame,frameLabels:project.frameLabels,frameComments:project.frameComments,frameScripts:project.frameScripts,frameStart,cellWidth,layerId,start:futureTimelineBlock?.start??rangeStart,end:futureTimelineBlock?.end??rangeEnd,selectedTracks:selectedBatchLayers,blockSelected:timelineBlockSelected,multiTrack:dragBatchFrames||timelineBlockSelected,hideGeneratedKeyMarkers:!!scopedSymbol,
       timelineDrag:timelineDrag?{...timelineDrag,targets:timelineDrag.block?timelineBlockMappings(timelineDrag,expandedLayers).map(m=>m.targetId):undefined}:null,timelineContextCell:(contextMenu?timelineContextCell:null)??futureTimelineCell});
   }
 
