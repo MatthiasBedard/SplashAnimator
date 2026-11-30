@@ -9164,7 +9164,7 @@
       return;
     }
     if (files.length !== 1 || !audioImportFormat(files[0].name)) {
-      error = 'Drop one WAV, AIFF/AIFF-C, MP3, FLAC, or Ogg Opus/Vorbis audio file.';
+      error = 'Drop one WAV, AIFF/AIFF-C, Sun AU, MP3, FLAC, or Ogg Opus/Vorbis audio file.';
       return;
     }
     if (at !== frame) transportTimeline(at);

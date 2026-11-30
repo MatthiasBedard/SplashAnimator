@@ -1,7 +1,8 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {decodePcm16Wav} from '../packages/audio/src/wav';
-import {decodePcm16WavAsync,decodePcmAiffAsync,decodePcmWavImportAsync} from '../packages/audio/src/wav-async';
+import {decodePcm16WavAsync,decodePcmAiffAsync,decodePcmAuAsync,decodePcmWavImportAsync} from '../packages/audio/src/wav-async';
 import {pcm16AiffFixture,pcm24AiffFixture} from './aiff-fixture';
+import {auFixture} from './au-fixture';
 import {pcm16WavFixture,pcm24WavFixture} from './wav-fixture';
 class FakeWorker{
  static instances:FakeWorker[]=[];
@@ -20,7 +21,7 @@ it('requires an explicit extensible format marker from import workers',async()=>
 });
 it('validates imported WAV bit depth and PCM24 bounds and cancels without detaching input',async()=>{
  vi.stubGlobal('Worker',FakeWorker);const bytes=pcm24WavFixture([[8388607]]),before=bytes.slice();
- for(const [bits,sample,valid] of [[8,127/128,true],[8,32767/32768,false],[24,8388607/8388608,true],[16,8388607/8388608,false],[24,1,false],[32,1,true],[32,NaN,false],[32,1.01,false],[64,0,false],[undefined,0,false]] as const){
+ for(const [bits,sample,valid] of [[8,127/128,true],[8,32767/32768,false],[24,8388607/8388608,true],[16,8388607/8388608,false],[24,1,false],[32,1,true],[32,NaN,false],[32,1.01,false],[48,0,false],[64,32767/32768,true],[64,1,false],[undefined,0,false]] as const){
   const pending=decodePcmWavImportAsync(bytes),worker=FakeWorker.instances.at(-1)!;
   expect(worker.postMessage.mock.calls[0][0].format).toBe('wav-import');
   const assertion=valid?expect(pending).resolves.toMatchObject({bitsPerSample:bits}):expect(pending).rejects.toThrow();
@@ -46,6 +47,21 @@ it('routes AIFF through the bounded worker and terminates it on cancellation',as
  const [message]=worker.postMessage.mock.calls[0];expect(message.format).toBe('aiff');expect(message.options.maxPcmBytes).toBe(12);expect(message.bytes).toEqual(source);expect(message.bytes.buffer).not.toBe(source.buffer);
  const assertion=expect(pending).rejects.toThrow('cancel AIFF');controller.abort(new Error('cancel AIFF'));await assertion;
  expect(worker.terminate).toHaveBeenCalledOnce();expect(worker.onmessage).toBeNull();expect(source.byteLength).toBe(60);
+});
+it('routes AU through the bounded worker and enforces normalized PCM16 output', async () => {
+ vi.stubGlobal('Worker', FakeWorker);
+ const bytes = auFixture([[32767]], 3), original = bytes.slice();
+ for (const sample of [32767 / 32768, 1]) {
+  const pending = decodePcmAuAsync(bytes, { maxPcmBytes: 4 }), worker = FakeWorker.instances.at(-1)!;
+  const [message] = worker.postMessage.mock.calls[0];
+  expect(message).toMatchObject({ format: 'au', options: { maxPcmBytes: 4 }, bytes });
+  expect(message.bytes.buffer).not.toBe(bytes.buffer);
+  const assertion = sample === 1 ? expect(pending).rejects.toThrow(/samples/) : expect(pending).resolves.toMatchObject({ frames: 1 });
+  worker.onmessage!({ data: { ok: true, result: { sampleRate: 44100, frames: 1, channels: [new Float32Array([sample])] } } });
+  await assertion;
+  expect(worker.terminate).toHaveBeenCalledOnce();
+ }
+ expect(bytes).toEqual(original);
 });
 it('snapshots only admitted bytes and transfers owned copies without detaching caller buffers',async()=>{
  vi.stubGlobal('Worker',FakeWorker);const wav=pcm16WavFixture([[-32768,32767]]),backing=new Uint8Array(1024);backing.set(wav,10);

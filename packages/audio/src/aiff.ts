@@ -1,4 +1,5 @@
 import type {WavDecodeOptions} from './wav';
+import {decodeALaw,decodeMuLaw} from './g711';
 /** Strict PCM8/16/24/32 AIFF/AIFF-C NONE, PCM16 sowt, fl32/fl64 or G.711 A-law/mu-law.
  * PCM32 and fl64 are rounded to project PCM16 before Float32 storage to avoid double rounding. */
 export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
@@ -59,17 +60,11 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
  for(let frame=0;frame<frames;frame++)for(let channel=0;channel<count;channel++){
   const at=data.at+(frame*count+channel)*width;
   if(g711==='alaw'){
-   const code=bytes[at]^0x55;
-   const segment=(code>>4)&7;
-   const mantissa=(code&15)*16;
-   const magnitude=segment===0?mantissa+8:(mantissa+264)<<(segment-1);
-   channels[channel][frame]=(code&128?magnitude:-magnitude)/32768;
+   channels[channel][frame]=decodeALaw(bytes[at])/32768;
    continue;
   }
   if(g711==='ulaw'){
-   const code=bytes[at]^0xff;
-   const magnitude=(((code&15)*8+132)<<((code>>4)&7))-132;
-   channels[channel][frame]=magnitude===0?0:(code&128?-magnitude:magnitude)/32768;
+   channels[channel][frame]=decodeMuLaw(bytes[at])/32768;
    continue;
   }
   if(floating){
