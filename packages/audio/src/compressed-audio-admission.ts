@@ -1,4 +1,5 @@
 import type { CompressedAudioFormat } from './import-formats';
+import {inspectFlac} from './flac-admission';
 import {inspectVorbis} from './vorbis-admission';
 
 export const compressedImportSampleRate = 48_000;
@@ -138,6 +139,7 @@ function inspectOpus(bytes: Uint8Array, maxPcmBytes: number): CompressedAudioAdm
 
 export function inspectCompressedAudio(bytes: Uint8Array, format: CompressedAudioFormat, maxPcmBytes: number) {
   if (bytes.length < 12 || bytes.length > wavByteLimit) throw Error('Compressed audio exceeds the input byte limit.');
+  if(format==='flac')return inspectFlac(bytes,maxPcmBytes);
   if(format==='ogg'&&bytes.length>=28&&matches(bytes,28+bytes[26],'vorbis'))return inspectVorbis(bytes,maxPcmBytes);
   return format === 'mp3' ? inspectMp3(bytes, maxPcmBytes) : inspectOpus(bytes, maxPcmBytes);
 }

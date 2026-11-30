@@ -33,7 +33,7 @@ function preflight(buffer: ArrayBuffer, format: CompressedAudioFormat, maxPcmByt
               (result.minFrames!==undefined&&(!Number.isSafeInteger(result.minFrames)||result.minFrames<1||result.minFrames>result.maxFrames))||
               (result.exactFrames!==undefined&&result.exactFrames!==result.maxFrames)||
               (format==='opus'&&result.exactFrames!==result.maxFrames)||
-              (format==='ogg'&&result.exactFrames===undefined&&result.minFrames===undefined))
+              ((format==='ogg'||format==='flac')&&result.exactFrames===undefined&&result.minFrames===undefined))
             throw Error('Invalid audio import preflight response.');
           cleanup();
           resolve({ buffer: response.buffer, admission: result });
@@ -55,7 +55,7 @@ async function decodeAudio(buffer: ArrayBuffer, format: CompressedAudioFormat) {
   try {
     return await new OfflineAudioContext(1, 1, compressedImportSampleRate).decodeAudioData(buffer);
   } catch (cause) {
-    throw Error(`The editor could not decode this ${format === 'mp3' ? 'MP3' : format==='opus'?'Ogg Opus':'Ogg audio'} file.`, { cause });
+    throw Error(`The editor could not decode this ${format==='flac'?'FLAC':format === 'mp3' ? 'MP3' : format==='opus'?'Ogg Opus':'Ogg audio'} file.`, { cause });
   } finally { nativeDecodePending = false; }
 }
 

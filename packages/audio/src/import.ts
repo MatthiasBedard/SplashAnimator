@@ -73,7 +73,7 @@ export async function prepareAudioImport(project:Project,file:Blob,name:string,o
   const buffer=await wait(file.arrayBuffer());
   if(buffer.byteLength!==size)throw new Error('Audio import file size changed.');
   let preparedAudio:{payload:Blob;sampleRate:number;channels:1|2;frames:number};
-  if(format==='mp3'||format==='opus'||format==='ogg'){
+  if(format==='mp3'||format==='opus'||format==='ogg'||format==='flac'){
    const {transcodeCompressedAudio}=await wait(import('./compressed-audio-async'));
    // Do not transfer a caller's retained input buffer.
    preparedAudio=await wait(transcodeCompressedAudio(buffer.slice(0),format,remainingPcm,deadline,controller.signal));

@@ -1067,7 +1067,7 @@ test('Windows Web folder export restores keyboard focus and retries through the 
   }
 });
 
-for(const stereoFormat of ['opus','aiff','sowt.aifc','aifc','ogg','wav','extensible.wav','pcm8.wav','pcm8.aiff','float.wav','extensible-float.wav','pcm32.wav'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
+for(const stereoFormat of ['opus','flac','aiff','sowt.aifc','aifc','ogg','wav','extensible.wav','pcm8.wav','pcm8.aiff','float.wav','extensible-float.wav','pcm32.wav'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-wav-keys-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -1142,7 +1142,7 @@ for(const stereoFormat of ['opus','aiff','sowt.aifc','aifc','ogg','wav','extensi
       const original=Buffer.from(source);
       await input.setInputFiles({
         name: `keyboard.${extension}`,
-        mimeType: extension === 'mp3' ? 'audio/mpeg' : extension==='aiff'||(extension==='aifc'||extension==='sowt.aifc')||extension==='pcm8.aiff'?'audio/aiff':extension==='wav'||extension==='extensible.wav'||extension==='pcm8.wav'||extension==='float.wav'||extension==='extensible-float.wav'||extension==='pcm32.wav'?'audio/wav':'audio/ogg',
+        mimeType: extension === 'flac'?'audio/flac':extension === 'mp3' ? 'audio/mpeg' : extension==='aiff'||(extension==='aifc'||extension==='sowt.aifc')||extension==='pcm8.aiff'?'audio/aiff':extension==='wav'||extension==='extensible.wav'||extension==='pcm8.wav'||extension==='float.wav'||extension==='extensible-float.wav'||extension==='pcm32.wav'?'audio/wav':'audio/ogg',
         buffer: source,
       });
       await action.press('Enter');
@@ -1154,8 +1154,8 @@ for(const stereoFormat of ['opus','aiff','sowt.aifc','aifc','ogg','wav','extensi
       const wave = await readFile(path.join(folder, imported.path));
       expect(wave.toString('ascii', 0, 12)).toMatch(/^RIFF....WAVE$/s);
       expect(wave.readUInt32LE(40)).toBe((extension==='ogg'?11392:11520) * channels * 2);
-      if(extension==='ogg'){
-        const reference=await readFile(new URL('../fixtures/import-tone-vorbis.pcm',import.meta.url));
+      if(extension==='ogg'||extension==='flac'){
+        const reference=await readFile(new URL(extension==='flac'?'../fixtures/import-tone-flac.pcm':'../fixtures/import-tone-vorbis.pcm',import.meta.url));
         await writeFile(test.info().outputPath('imported-vorbis.wav'),wave);
         expect(wave.length-44).toBe(reference.length);
         for(let at=0;at<reference.length;at+=2)expect(Math.abs(wave.readInt16LE(44+at)-reference.readInt16LE(at))).toBeLessThanOrEqual(3);
