@@ -1,6 +1,6 @@
 import {audioTailFixture,removeArtworkTail} from '../audio-tail-removal';
 import {audioClippingFixture,reduceDraftClipping} from '../audio-reduce-clipping';
-import {dropFlacOnTimeline} from '../audio-file-drop';
+import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
 import {moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
 import {timelineAudioStateFixture,verifyTimelineAudioState} from '../timeline-audio-state';
@@ -1370,7 +1370,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect(dialog.getByText(`Timeline layer: ${project.layers[0].name}. The clip will follow this layer during frame edits.`,{exact:true})).toBeVisible();
   await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
   expect(await recovery(page)).toEqual(beforeDrop);
-  await dropWav();
+  await dropAudioOnStage(page, new Uint8Array(wav().buffer), 'dropped.wav', 13, project.layers[0].name);
   await submit.click();
   await expect(dialog.getByRole('status')).toContainText('Placed on the timeline at frame 13.');
   const afterDrop=await recovery(page) as Project;
@@ -1426,16 +1426,22 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
    const bytes=(encoded:string)=>Uint8Array.from(atob(encoded),character=>character.charCodeAt(0)).buffer;
    const whole=await context.decodeAudioData(bytes(full));
    const part=await context.decodeAudioData(bytes(selected));
-   let error=0,peak=0,silence=0;
+   let error=0,peak=0,silence=0,droppedPeak=0,droppedSurroundingPeak=0;
    for(let c=0;c<2;c++){
     const a=whole.getChannelData(c),b=part.getChannelData(c);
     for(let i=0;i<12000;i++)silence=Math.max(silence,Math.abs(a[i]));
     for(let i=0;i<b.length;i++){error=Math.max(error,Math.abs(b[i]-a[i+12000]));peak=Math.max(peak,Math.abs(b[i]));}
+    // Frame 13 starts at sample 24000. The Stage drop contains three samples at 8 kHz.
+    for(let i=23900;i<24100;i++){
+     if(i>=24000&&i<24018)droppedPeak=Math.max(droppedPeak,Math.abs(a[i]));
+     else droppedSurroundingPeak=Math.max(droppedSurroundingPeak,Math.abs(a[i]));
+    }
    }
-   return {frames:whole.length,partFrames:part.length,channels:whole.numberOfChannels,partChannels:part.numberOfChannels,error,peak,silence};
+   return {frames:whole.length,partFrames:part.length,channels:whole.numberOfChannels,partChannels:part.numberOfChannels,error,peak,silence,droppedPeak,droppedSurroundingPeak};
   },{full,selected});
-  expect(decoded).toMatchObject({frames:400000,partFrames:12000,channels:2,partChannels:2,error:0,silence:0});
+  expect(decoded).toMatchObject({frames:400000,partFrames:12000,channels:2,partChannels:2,error:0,silence:0,droppedSurroundingPeak:0});
   expect(decoded.peak).toBeGreaterThan(.01);
+  expect(decoded.droppedPeak).toBeGreaterThan(.25);
   expect(await recovery(page)).toEqual(afterDrop);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await page.getByRole('button',{name:'Edit timeline audio clips',exact:true}).click();

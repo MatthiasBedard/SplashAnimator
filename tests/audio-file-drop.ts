@@ -1,5 +1,34 @@
 import {expect,type Page} from '@playwright/test';
 
+/** Exercise Stage audio drops at the current scene frame, including discard and retry. */
+export async function dropAudioOnStage(page: Page, bytes: Uint8Array, name: string, frame: number, layer: string) {
+ const stage = page.getByLabel('Drawing stage', { exact: true });
+ const dialog = page.getByRole('dialog', { name: 'Import audio', exact: true });
+ const read = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+ const before = await read();
+ const drop = (names: string[]) => stage.evaluate((element, { bytes, names }) => {
+  const dataTransfer = new DataTransfer(), box = element.getBoundingClientRect();
+  for (const name of names) dataTransfer.items.add(new File([Uint8Array.from(bytes)], name, { type: 'audio/wav' }));
+  element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer,
+   clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 }));
+ }, { bytes: [...bytes], names });
+ await drop([name, name]);
+ await expect(page.getByRole('alert')).toContainText('Drop one');
+ await expect(dialog).not.toBeVisible();
+ expect(await read()).toBe(before);
+ const confirm = async () => {
+  await drop([name]);
+  await expect(dialog.getByText(`Selected: ${name}`, { exact: true })).toBeVisible();
+  await expect(dialog.getByLabel(`Place on timeline at frame ${frame}`, { exact: true })).toBeChecked();
+  await expect(dialog.getByText(`Timeline layer: ${layer}. The clip will follow this layer during frame edits.`, { exact: true })).toBeVisible();
+ };
+ await confirm();
+ await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+ await expect(stage).toBeFocused();
+ expect(await read()).toBe(before);
+ await confirm();
+}
+
 /** Exercise file drops through the editor's DOM drop handlers, retaining the import confirmation. */
 export async function dropFlacOnTimeline(page:Page,bytes:Uint8Array,name:string,frame:number){
  const dialog=page.getByRole('dialog',{name:'Import audio',exact:true});

@@ -1,6 +1,6 @@
 import {audioTailFixture,removeArtworkTail} from '../audio-tail-removal';
 import {audioClippingFixture,reduceDraftClipping} from '../audio-reduce-clipping';
-import {dropFlacOnTimeline} from '../audio-file-drop';
+import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
 import {moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
 import {timelineAudioStateFixture,verifyTimelineAudioState} from '../timeline-audio-state';
@@ -1302,6 +1302,10 @@ for(const stereoFormat of ['opus','flac','aiff','sowt.aifc','aifc','ogg','wav','
         buffer: source,
       });
       if(extension==='flac')await dropFlacOnTimeline(page,source,`keyboard.${extension}`,6);
+      if (extension === 'wav') {
+        await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+        await dropAudioOnStage(page, source, 'keyboard.wav', 7, project.layers[0].name);
+      }
       await action.press('Enter');
       await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
       const imported = (await projectSnapshot(page)).assets.at(-1)!;

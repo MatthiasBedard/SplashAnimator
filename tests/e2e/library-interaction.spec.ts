@@ -301,6 +301,26 @@ test('timeline audio drops reject mixed selections and frames outside the docume
   await expect.poll(f.read).toEqual(f.p);
 });
 
+test('dropping Library audio on the Stage assigns the active layer and frame', async ({ page }) => {
+  const fixture = await setup(page, false, 12);
+  const stage = page.getByLabel('Drawing stage', { exact: true });
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  await timeline.press('ArrowRight');
+  await timeline.press('ArrowRight');
+  const item = fixture.row('Click');
+  await item.dragTo(stage);
+  const placed = await fixture.read();
+  expect(placed.audioClips).toHaveLength(1);
+  expect(placed.audioClips![0]).toMatchObject({ assetId: 'sound', layerId: fixture.p.layers[0].id,
+    startFrame: 2, offsetSamples: 0, gain: 1 });
+  expect(placed.layers).toEqual(fixture.p.layers);
+  expect(placed.assets).toEqual(fixture.p.assets);
+  await stage.press('Control+z');
+  await expect.poll(fixture.read).toEqual(fixture.p);
+  await stage.press('Control+Shift+z');
+  await expect.poll(fixture.read).toEqual(placed);
+});
+
 test('bulk Duplicate selects new symbols and keeps one history edit and independent IDs/links', async ({
   page,
 }) => {

@@ -553,12 +553,13 @@ test('dragging selected Library artwork onto the canvas copies all items at the 
   await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.length).toBe(2);
   const after = await f.read(), artwork = after.layers[0].keys[0].shapes;
   expect(artwork[0]).toMatchObject({ symbolId: 'a' });
-  expect(artwork[0].x).toBeCloseTo(380, 0);
-  expect(artwork[0].y).toBeCloseTo(210, 0);
+  // The browser rounds drag event coordinates to CSS pixels.
+  expect(Math.abs(artwork[0].x - 380)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(artwork[0].y - 210)).toBeLessThanOrEqual(0.5);
   expect(artwork[1]).toMatchObject({ bitmap: { assetId: 'b' } });
   expect(after.assets).toEqual(before.assets);
   expect(after.symbols).toEqual(before.symbols);
-  expect(after.audioClips).toMatchObject([{ assetId: 'sound', startFrame: 0 }]);
+  expect(after.audioClips).toMatchObject([{ assetId: 'sound', layerId: before.layers[0].id, startFrame: 0 }]);
   await f.history(before, after);
 });
 

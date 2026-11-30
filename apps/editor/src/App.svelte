@@ -9158,6 +9158,18 @@
     data.dropEffect=timelineAudioDropFrame(e)!==undefined&&timelineAudioDropLayer(e)!==undefined&&owner?.source===project&&owner.revision===historyTick&&
       items.length===owner.keys.length&&items.length>0&&items.every(item=>item.kind==='audio')?'copy':'none';
   }
+  function openDroppedAudioImport(files: File[], origin: HTMLCanvasElement, at: number, target: string) {
+    if (!audioImportAvailable || !projectFolder || !license.savingAllowed) {
+      error = 'Save the project in a supported editor before importing audio.';
+      return;
+    }
+    if (files.length !== 1 || !audioImportFormat(files[0].name)) {
+      error = 'Drop one WAV, AIFF/AIFF-C, MP3, FLAC, or Ogg Opus/Vorbis audio file.';
+      return;
+    }
+    if (at !== frame) transportTimeline(at);
+    openAudioImport(files[0], origin, true, target);
+  }
   function dropAudioOnTimeline(e: DragEvent) {
     const data=e.dataTransfer;
     if(!data?.types.some(type=>type===libraryDragType||type==='Files'))return;
@@ -9165,11 +9177,7 @@
     if(!data.types.includes(libraryDragType)){
       const at=timelineAudioDropFrame(e),target=timelineAudioDropLayer(e);
       if(at===undefined||target===undefined)return;
-      if(!audioImportAvailable||!projectFolder||!license.savingAllowed){error='Save the project in a supported editor before importing audio.';return;}
-      const files=[...data.files];
-      if(files.length!==1||!audioImportFormat(files[0].name)){error='Drop one WAV, AIFF/AIFF-C, MP3, FLAC, or Ogg Opus/Vorbis audio file on the timeline.';return;}
-      transportTimeline(at);
-      openAudioImport(files[0],timelineCanvas,true,target);
+      openDroppedAudioImport([...data.files], timelineCanvas, at, target);
       return;
     }
     const owner=takeLibraryDrag(data),at=timelineAudioDropFrame(e),target=timelineAudioDropLayer(e);
@@ -9233,12 +9241,20 @@
     const fromLibrary = data.types.includes(libraryDragType);
     const owner = fromLibrary ? takeLibraryDrag(data) : undefined;
     if (fromLibrary && !owner) return;
+    const files = owner ? [] : [...data.files];
+    if (files.some(file => audioImportFormat(file.name))) {
+      if (stageDropBlocked() || libraryImportBlocked() || timelineAudio || timelineScrub.active || timelineEdit.active) {
+        error = 'Choose an editable scene frame and an unlocked layer before dropping audio.';
+        return;
+      }
+      openDroppedAudioImport(files, canvas, frame, layerId);
+      return;
+    }
     if (stageDropBlocked()) { error = 'Choose an editable frame and layer before dropping artwork.'; return; }
     const destination = stagePointer(e);
     if (!Number.isFinite(destination.x) || !Number.isFinite(destination.y)) return;
     const source = project, sourceHistory = history, revision = historyTick, at = frame, track = layerId;
     const folder = libraryFolder, scope = scopedSymbol, savedFolder = projectFolder, savedManifest = manifest;
-    const files = owner ? [] : [...data.files];
     if (!owner && !files.length) return;
     const importing = files.length > 0;
     const scopedOwner = importing && scope ? captureScopedTransfer() : undefined;
@@ -9274,7 +9290,7 @@
         for (const item of items) {
           if (item.kind === 'symbol') place(symbolInstance(item.symbol, 0, 0));
           else if (item.kind === 'bitmap') placeBitmap(item.id, item.asset.bitmap!);
-          else if (item.kind === 'audio' && !scope) audio.push({ id: id(), assetId: item.id, startFrame: at, offsetSamples: 0, gain: 1 });
+          else if (item.kind === 'audio' && !scope) audio.push({ id: id(), assetId: item.id, layerId: track, startFrame: at, offsetSamples: 0, gain: 1 });
           else throw Error('This Library item cannot be placed in the current workspace.');
         }
       }
