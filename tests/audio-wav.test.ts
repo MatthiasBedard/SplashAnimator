@@ -1,6 +1,6 @@
 import {expect,it} from 'vitest';
 import {decodePcm16Wav,decodePcmWav} from '../packages/audio/src/wav';
-import {pcm32WavFixture,float32WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture} from './wav-fixture';
+import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture} from './wav-fixture';
 it('imports extensible PCM16 and PCM24 with standard or unspecified channel layouts',()=>{
  for(const bits of [16,24] as const)for(const channels of [1,2])for(const unspecified of [false,true]){
   const samples=Array.from({length:channels},(_,c)=>[-(2**(bits-1)),c,2**(bits-1)-1]),bytes=extensibleWavFixture(samples,48000,bits);
@@ -92,6 +92,36 @@ it('imports normalized float32 WAV without weakening stored PCM16 or unsupported
  }
  for(const value of [NaN,Infinity,-Infinity,1.01,-1.01])expect(()=>decodePcmWav(float32WavFixture([[value]]))).toThrow(/finite|range/);
  const integer=float32WavFixture([[0]]);integer[20]=1;integer[34]=64;expect(()=>decodePcmWav(integer)).toThrow();
+});
+
+it('imports float64 WAV with exact PCM16 rounding in both header forms', () => {
+  const half = 1 / 65536, delta = 2 ** -45;
+  const values = [-1, 1, half - delta, half, half + delta, -half - delta, -half, -half + delta];
+  const expected = [-32768, 32767, 0, 1, 1, -1, 0, 0];
+  for (const extensible of [false, true]) {
+    const fixture = (channels: number[][]) => extensible
+      ? extensibleWavFixture(channels, 48000, 64)
+      : float64WavFixture(channels, 48000, true, true);
+    for (const channels of [[values], [values, [...values].reverse()]]) {
+      const bytes = fixture(channels);
+      const original = bytes.slice();
+      const audio = decodePcmWav(bytes);
+      expect(audio).toMatchObject({ bitsPerSample: 64, extensible, sampleRate: 48000, frames: 8 });
+      expect(audio.channels.map(channel => Array.from(channel, value => value * 32768 || 0))).toEqual(
+        channels.length === 1 ? [expected] : [expected, [...expected].reverse()],
+      );
+      expect(bytes).toEqual(original);
+      expect(() => decodePcm16Wav(bytes)).toThrow();
+      expect(() => decodePcmWav(bytes, { maxPcmBytes: channels.length * 32 - 1 })).toThrow(/budget/);
+      expect(() => decodePcmWav(bytes.subarray(0, bytes.length - 1))).toThrow();
+    }
+    for (const value of [NaN, Infinity, 1 + Number.EPSILON, -1 - Number.EPSILON])
+      expect(() => decodePcmWav(fixture([[value]]))).toThrow(/finite|Lower the source level/);
+  }
+  expect(() => decodePcmWav(extensibleWavFixture([[0]], 48000, 64, false))).toThrow(/encoding/);
+  const wrongPrecision = extensibleWavFixture([[0]], 48000, 64);
+  new DataView(wrongPrecision.buffer).setUint16(38, 32, true);
+  expect(() => decodePcmWav(wrongPrecision)).toThrow(/fill the sample container/);
 });
 
 it('imports extensible IEEE float with full GUID precision and speaker-mask admission',()=>{

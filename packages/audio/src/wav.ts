@@ -8,7 +8,9 @@ export function decodePcm16Wav(bytes:Uint8Array,options:WavDecodeOptions={}){
   const {channels,sampleRate,frames}=decodePcmWav(bytes,options,true);
   return {channels,sampleRate,frames};
 }
-/** Import admission for packed PCM8/PCM16/PCM24, PCM32 rounded to project PCM16, and normalized IEEE float32. Stored project assets remain PCM16. */
+type WavBitDepth = 8|16|24|32|64;
+
+/** Import admission for packed PCM8/16/24/32 and normalized IEEE float32/64. Stored project assets remain PCM16. */
 export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16Only=false){
   const {maxInputBytes=64*1024*1024,maxPcmBytes=128*1024*1024,maxChunks=10000}=options;
   for(const [value,limit] of [[maxInputBytes,64*1024*1024],[maxPcmBytes,128*1024*1024],[maxChunks,10000]])
@@ -18,7 +20,7 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
   const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
   const text=(at:number)=>String.fromCharCode(bytes[at],bytes[at+1],bytes[at+2],bytes[at+3]);
   if(text(0)!=='RIFF'||text(8)!=='WAVE'||view.getUint32(4,true)!==bytes.length-8)throw new Error('Invalid WAV RIFF header or file length.');
-  let format:{channels:number;sampleRate:number;blockAlign:number;bits:8|16|24|32;floating:boolean;extensible:boolean}|undefined,data:{at:number;size:number}|undefined,chunks=0;
+  let format:{channels:number;sampleRate:number;blockAlign:number;bits:WavBitDepth;floating:boolean;extensible:boolean}|undefined,data:{at:number;size:number}|undefined,chunks=0;
   for(let at=12;at<bytes.length;){
     if(++chunks>maxChunks)throw new Error('WAV exceeds the chunk budget.');
     if(bytes.length-at<8)throw new Error('Truncated WAV chunk header.');
@@ -40,10 +42,10 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
         if(mask!==0&&mask!==(channels===1?4:3))throw new Error('Extensible WAV requires mono center or stereo left/right channels.');
       }
       const validPcm=encoding===1&&(bits===16||(!pcm16Only&&(bits===24||bits===32||(bits===8&&!extensible))));
-      const validFloat=!pcm16Only&&encoding===3&&bits===32;
-      if((!validPcm&&!validFloat)||(size===40&&!extensible)||(size===18&&view.getUint16(start+16,true)!==0))throw new Error(pcm16Only?'Only PCM16 WAV encoding is supported.':'Only packed PCM8, PCM16 or PCM24, PCM32, or 32-bit float WAV encoding is supported.');
+      const validFloat=!pcm16Only&&encoding===3&&(bits===32||bits===64);
+      if((!validPcm&&!validFloat)||(size===40&&!extensible)||(size===18&&view.getUint16(start+16,true)!==0))throw new Error(pcm16Only?'Only PCM16 WAV encoding is supported.':'WAV encoding must be packed PCM (8, 16, 24 or 32 bits) or IEEE float (32 or 64 bits).');
       if((channels!==1&&channels!==2)||sampleRate<8000||sampleRate>192000||blockAlign!==channels*(bits/8)||rate!==sampleRate*blockAlign)throw new Error('Invalid WAV channels, sample rate or alignment.');
-      format={channels,sampleRate,blockAlign,bits:bits as 8|16|24|32,floating:encoding===3,extensible};
+      format={channels,sampleRate,blockAlign,bits:bits as WavBitDepth,floating:encoding===3,extensible};
     }else if(kind==='data'){
       if(data)throw new Error('Duplicate WAV data chunk.');
       data={at:start,size};
@@ -56,7 +58,14 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
   const channels=Array.from({length:format.channels},()=>new Float32Array(frames));
   for(let i=0;i<frames;i++)for(let c=0;c<format.channels;c++){
     const at=data.at+i*format.blockAlign+c*(format.bits/8);
-    if(format.floating){const value=view.getFloat32(at,true);if(!Number.isFinite(value))throw new Error('Float WAV samples must be finite.');if(value< -1||value>1)throw new Error('Float WAV sample is outside the -1 to 1 range. Lower the source level before importing; samples are not clipped automatically.');channels[c][i]=value;continue;}
+    if(format.floating){
+      const value=format.bits===64?view.getFloat64(at,true):view.getFloat32(at,true);
+      if(!Number.isFinite(value))throw new Error('Float WAV samples must be finite.');
+      if(value< -1||value>1)throw new Error('Float WAV sample is outside the -1 to 1 range. Lower the source level before importing; samples are not clipped automatically.');
+      // Quantize doubles at source precision before assigning to the Float32 buffer.
+      channels[c][i]=format.bits===64?Math.min(32767,Math.max(-32768,Math.round(value*32768)))/32768:value;
+      continue;
+    }
     // Round integer32 before Float32 storage to avoid double rounding near PCM16 half steps.
     if(format.bits===32){channels[c][i]=Math.min(32767,Math.max(-32768,Math.floor(view.getInt32(at,true)/65536+.5)))/32768;continue;}
     channels[c][i]=format.bits===8?(view.getUint8(at)-128)/128:format.bits===16?view.getInt16(at,true)/32768:(view.getInt8(at+2)*65536+view.getUint16(at,true))/8388608;
