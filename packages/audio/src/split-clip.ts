@@ -24,20 +24,33 @@ function sliceEnvelope<T extends Point, K extends 'gain' | 'balance'>(
   return selected.map(point => ({ ...point, sample: point.sample - first }));
 }
 
-export function splitAudioClip(
-  clip: AudioClip, metadata: { sampleRate: number; frames: number }, fps: number, frame: number, rightId: string,
-): [AudioClip, AudioClip] {
+type ClipSource = { sampleRate: number; frames: number };
+
+function splitOffset(clip: AudioClip, metadata: ClipSource, fps: number, frame: number) {
   if (clip.loopToEnd || (clip.repeatCount ?? 1) > 1)
-    throw Error('Split Audio currently requires a clip that plays once.');
+    return 'Split Audio currently requires a clip that plays once.';
   if (!Number.isSafeInteger(frame) || frame <= clip.startFrame)
-    throw Error('Move the playhead inside the clip to split it.');
+    return 'Choose a frame inside the clip to split it.';
   const bounds = audioSampleRange(clip.startFrame, frame, fps, metadata.sampleRate);
   const at = bounds.end - bounds.start;
   const length = (clip.endSamples ?? metadata.frames) - clip.offsetSamples;
-  if (at >= length)
-    throw Error('Move the playhead inside the clip to split it.');
+  if (at <= 0 || at >= length)
+    return 'Choose a frame inside the clip to split it.';
   if (at < (clip.fadeInSamples ?? 0) || length - at < (clip.fadeOutSamples ?? 0))
-    throw Error('Choose a split outside the clip’s fades to preserve their shape.');
+    return 'Choose a split outside the clip’s fades to preserve their shape.';
+  return at;
+}
+
+export function canSplitAudioClip(clip: AudioClip, metadata: ClipSource, fps: number, frame: number) {
+  return typeof splitOffset(clip, metadata, fps, frame) === 'number';
+}
+
+export function splitAudioClip(
+  clip: AudioClip, metadata: ClipSource, fps: number, frame: number, rightId: string,
+): [AudioClip, AudioClip] {
+  const at = splitOffset(clip, metadata, fps, frame);
+  if (typeof at !== 'number') throw Error(at);
+  const length = (clip.endSamples ?? metadata.frames) - clip.offsetSamples;
   const boundary = clip.offsetSamples + at;
   const left: AudioClip = { ...clip, endSamples: boundary };
   const right: AudioClip = { ...clip, id: rightId, startFrame: frame, offsetSamples: boundary };

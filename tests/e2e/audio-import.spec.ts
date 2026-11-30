@@ -247,7 +247,7 @@ for(const bits of [8,16,24,32,'AIFC32','AIFCFloat','AIFCMuLaw','AIFCALaw','FLAC'
  await expect.poll(async()=>(await recovery(page)).assets.length).toBe(0);await page.keyboard.press('Control+Shift+z');
  await expect.poll(async()=>(await recovery(page)).assets.length).toBe(1);
 });
-test('splits a trimmed clip at the playhead and keeps its fades and envelopes in the exported WAV', async ({ page }) => {
+for (const owner of ['layer', 'scene'] as const) test(`splits a trimmed ${owner} clip and keeps its fades and envelopes in the exported WAV`, async ({ page }) => {
  const license = process.env.SPLASH_TEST_LICENSE;
  test.skip(!license, 'Run with the isolated licensing fixture.');
  const project = newProject(), folder = 'C:/SplashTests/Split.spl';
@@ -256,7 +256,7 @@ test('splits a trimmed clip at the playhead and keeps its fades and envelopes in
  project.fps = 20;
  project.assets = [{ id: 'tone', path: 'assets/audio/tone.wav',
    audio: { name: 'Tone', format: 'pcm16-wav', sampleRate: 8000, channels: 1, frames: 4800 } }];
- project.audioClips = [{ id: 'cue', assetId: 'tone', layerId: project.layers[0].id, startFrame: 1,
+ project.audioClips = [{ id: 'cue', assetId: 'tone', ...(owner === 'layer' ? { layerId: project.layers[0].id } : {}), startFrame: 1,
    offsetSamples: 400, endSamples: 4400, gain: .6, fadeInSamples: 80, fadeOutSamples: 160,
    volumeEnvelope: [{ sample: 0, gain: .25 }, { sample: 2600, gain: 1 }],
    balanceEnvelope: [{ sample: 0, balance: -1 }, { sample: 3200, balance: 1 }] }];
@@ -327,6 +327,57 @@ test('splits a trimmed clip at the playhead and keeps its fades and envelopes in
  await expect.poll(() => recovery(page)).toEqual(project);
  await timeline.press('Control+Shift+z');
  await expect.poll(() => recovery(page)).toEqual(applied);
+ await timeline.press('Control+z');
+ const command = page.getByRole('menuitem', { name: 'Split audio', exact: true });
+ if (owner === 'layer') {
+   await timeline.click({ position: { x: 1 * 18 + 8, y: 40 }, button: 'right' });
+   await expect(page.getByRole('menu', { name: 'Editing actions' })).toBeVisible();
+   await expect(command).toHaveCount(0);
+   await page.keyboard.press('Escape');
+   const lock = page.getByRole('button', { name: 'Toggle lock ' + project.layers[0].name, exact: true });
+   await lock.click();
+   await timeline.click({ position: { x: 5 * 18 + 8, y: 40 }, button: 'right' });
+   await expect(page.getByRole('menu', { name: 'Editing actions' })).toBeVisible();
+   await expect(command).toHaveCount(0);
+   await page.keyboard.press('Escape');
+   await lock.click();
+   await timeline.click({ position: { x: 3 * 18 + 8, y: 40 } });
+   await timeline.click({ position: { x: 8 * 18 + 8, y: 40 }, modifiers: ['Shift'] });
+   await timeline.click({ position: { x: 5 * 18 + 8, y: 40 }, button: 'right' });
+ } else {
+   await timeline.click({ position: { x: 5 * 18 + 8, y: 10 } });
+   const waveform = page.getByRole('slider', { name: 'Audio waveform timeline position' });
+   await waveform.click({ position: { x: 1 * 18 + 8, y: 23 }, button: 'right' });
+   await expect(page.getByRole('menuitem', { name: 'Edit audio clips…', exact: true })).toBeVisible();
+   await expect(command).toHaveCount(0);
+   await page.keyboard.press('Escape');
+   await waveform.press('Shift+F10');
+ }
+ await expect(command).toBeVisible();
+ await command.click();
+ const fromMenu = await recovery(page);
+ expect(fromMenu.audioClips).toHaveLength(2);
+ expect(fromMenu.audioClips![0]).toEqual(applied.audioClips![0]);
+ expect({ ...fromMenu.audioClips![1], id: applied.audioClips![1].id }).toEqual(applied.audioClips![1]);
+ await timeline.press('Control+z');
+ await expect.poll(() => recovery(page)).toEqual(project);
+ await timeline.press('Control+Shift+z');
+ await expect.poll(() => recovery(page)).toEqual(fromMenu);
+ if (owner === 'layer') {
+   await timeline.press('Control+z');
+   await open();
+   await dialog.getByRole('button', { name: 'Duplicate clip 1', exact: true }).click();
+   await dialog.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
+   const overlapping = (await recovery(page)).audioClips!;
+   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+   await timeline.click({ position: { x: 5 * 18 + 8, y: 40 }, button: 'right' });
+   await page.getByRole('menuitem', { name: 'Split audio: Tone (clip 2)', exact: true }).click();
+   const result = (await recovery(page)).audioClips!;
+   expect(result).toHaveLength(3);
+   expect(result[0]).toEqual(overlapping[0]);
+   expect(result[1]).toMatchObject({ id: overlapping[1].id, endSamples: 2000 });
+   expect(result[2]).toMatchObject({ startFrame: 5, offsetSamples: 2000 });
+ }
 });
 
 test('clears one clip effects with draft discard undo and unchanged timing in exported audio',async({page})=>{

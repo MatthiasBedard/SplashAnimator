@@ -161,6 +161,7 @@
   import type {SampledStageDrag,SampledStageProposal,SampledNodeSelection,SampledCompoundSelection,SampledCompoundAnchorSelection,SampledPivotSelection,SampledGroupWaypointRoute,SampledRootWaypointRoute,SampledRootTrajectorySelection,SampledGroupTrajectorySelection,SampledGroupWaypointSelection,SampledRootWaypointSelection,SampledTangentSelection} from './sampled-stage-drag';
   import HierarchyPlacement, {type HierarchyTarget} from './HierarchyPlacement.svelte';
   import {setAudioClips,setAudioMix,type AudioClip,setFrameScript} from '../../../packages/document/src';
+  import { canSplitAudioClip, splitAudioClip } from '../../../packages/audio/src/split-clip';
   import OpacityChannel from './OpacityChannel.svelte';
   import type { RootOpacityBinding } from '../../../packages/document/src/opacity-bindings';
   import AudioPreview from './AudioPreview.svelte';
@@ -280,12 +281,15 @@
   let audioClipOrigin:HTMLElement|undefined;
   let audioClipLoader=$state<EditorAudioPreviewConfig['loadSaved']>();
   function openAudioClips(){
+    openAudioClipsAt(scopedSymbol ? undefined : frame);
+  }
+  function openAudioClipsAt(at?: number){
     if(gesture||busy)return;
     const active=document.activeElement;
     audioClipOrigin=active?.closest('.menubar .dropdown')?applicationMenuTrigger('Control')??undefined:
       active instanceof HTMLElement?active:undefined;
     audioClipLoader=audioImportAvailable&&projectFolder?((store)=>async(path:string,signal:AbortSignal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}))(audioDirectory(projectFolder)):undefined;
-    playing=false;audioClipProject=project;audioClipSnapshot=clone(project);audioClipFrame=scopedSymbol?undefined:frame;modal='audioClips';menu='';
+    playing=false;audioClipProject=project;audioClipSnapshot=clone(project);audioClipFrame=at;modal='audioClips';menu='';
   }
   function dismissAudioClips(){
     modal=null;
@@ -299,6 +303,47 @@
     const lockedClips=(values:AudioClip[])=>values.filter(clip=>clip.layerId!==undefined&&locked.has(clip.layerId));
     if(JSON.stringify(lockedClips(clips))!==JSON.stringify(lockedClips(project.audioClips??[])))throw new Error('Unlock the layer before changing its audio clips.');
     const before=clone(project);setAudioMix(project,clips,masterGain);changed(before,'Edit audio clips');audioClipSnapshot=clone(project);
+  }
+  function timelineAudioSplitActions(owner: string | undefined, at: number): ContextAction[] {
+    if (scopedSymbol || at >= project.duration || !project.audioClips?.length ||
+        project.audioClips.length >= 10000) return [];
+    const layer = owner === undefined ? undefined : project.layers.find(layer => layer.id === owner);
+    if (owner !== undefined && (!layer || layer.locked || !layer.visible)) return [];
+    const assets = new Map(project.assets.map(asset => [asset.id, asset.audio]));
+    const candidates = project.audioClips.flatMap((clip, index) => {
+      if (clip.layerId !== owner) return [];
+      const audio = assets.get(clip.assetId);
+      return audio && canSplitAudioClip(clip, audio, project.fps, at)
+        ? [{ id: clip.id, name: audio.name, number: index + 1 }] : [];
+    });
+    const actions = candidates.slice(0, 8).map(({ id, name, number }) => ({
+      label: candidates.length === 1 ? 'Split audio' : `Split audio: ${name} (clip ${number})`,
+      run: () => splitTimelineAudio(id, owner, at),
+    }));
+    if (owner !== undefined && candidates.length > actions.length)
+      actions.push({ label: 'More clips…', run: () => openAudioClipsAt(at) });
+    return actions;
+  }
+  function splitTimelineAudio(id: string, owner: string | undefined, at: number) {
+    if (busy || gesture || preview || playing || timelineDrag || modal || scopedSymbol) return;
+    try {
+      const clips = project.audioClips ?? [];
+      const index = clips.findIndex(clip => clip.id === id);
+      const clip = clips[index];
+      const layer = owner === undefined ? undefined : project.layers.find(layer => layer.id === owner);
+      if (owner !== undefined && (!layer || layer.locked || !layer.visible))
+        throw Error('Choose an unlocked, visible layer to split its audio.');
+      if (!clip || clip.layerId !== owner || at >= project.duration || clips.length >= 10000)
+        throw Error('This audio clip can no longer be split at the selected frame.');
+      const audio = project.assets.find(asset => asset.id === clip.assetId)?.audio;
+      if (!audio) throw Error('The clip source is unavailable.');
+      const parts = splitAudioClip(clip, audio, project.fps, at, crypto.randomUUID());
+      const before = clone(project);
+      setAudioClips(project, [...clips.slice(0, index), ...parts, ...clips.slice(index + 1)]);
+      recordChange(before, 'Split audio');
+    } catch (cause) {
+      error = String(cause);
+    }
   }
   let audioPreviewConfig=$state<EditorAudioPreviewConfig>({fps:24,duration:1});
   function openAudioPreview(saved:boolean){
@@ -5661,7 +5706,7 @@
     modal=null;
     void restoreFileCommandFocus(name??timelineCanvas);
   }
-  type ContextSurface = 'canvas' | 'timeline' | 'layer' | 'folder' | 'bitmap';
+  type ContextSurface = 'canvas' | 'timeline' | 'sceneAudio' | 'layer' | 'folder' | 'bitmap';
   let contextMenu = $state<EditorContextMenu<ContextAction> | null>(null);
   let timelineContextCell=$state<{layerId:string;frame:number}|null>(null);
   let timelineBlockSelected=$state(false);
@@ -5730,6 +5775,17 @@
     if(surface==='canvas'&&liveInputBlocked()){error='Live sampled artwork is read-only.';return;}
     closeContext();
     menu = '';
+    if (surface === 'sceneAudio') {
+      const origin = keyboardOrigin ?? e.currentTarget;
+      if (!(origin instanceof HTMLElement)) return;
+      const at = keyboardOrigin ? frame
+        : frameStart + Math.floor((e.clientX - origin.getBoundingClientRect().left) / cellWidth);
+      contextReturn = origin;
+      const items = timelineAudioSplitActions(undefined, at);
+      items.push({ label: 'Edit audio clips…', run: () => openAudioClipsAt(at) });
+      contextMenu = { x: e.clientX, y: e.clientY, items, project: project.id, revision: historyTick };
+      return;
+    }
     contextReturn = keyboardOrigin ?? (surface === 'canvas' ? canvas : timelineCanvas);
     let timelineAt=surface === 'timeline' ? futureTimelineCell?.frame ?? frame : frame;
     if (surface === 'layer') {
@@ -5909,6 +5965,7 @@
         crossLayerMode || (timelineBlockSelected && project.layers.some(layer =>
           selectedBatchLayers.includes(layer.id) && layer.locked));
       items = [
+        ...timelineAudioSplitActions(layerId, timelineAt),
         { label: 'Convert to motion tween', disabled: conversionBlocked, run:()=>convertTimelineTween('motion') },
         { label: 'Convert to shape tween', disabled: conversionBlocked, run:()=>convertTimelineTween('shape') },
         ...(tweenKind==='shape' && tween && !scopedSymbol && activeLayer.liveMotionSpans?.some(s=>s.id===tween.span.id && typeof s.correspondence?.nodes==='object' && s.correspondence.nodes.shapes) ? [{
@@ -17197,7 +17254,7 @@
         listOver={e=>{if(hierarchyDrag)hierarchyPointerY=e.clientY;}} listLeave={e=>{if(!(e.relatedTarget instanceof Node)||!(e.currentTarget as HTMLDivElement).contains(e.relatedTarget)){hierarchyPointerY=null;hierarchyDrop=null;}}}
         rootOver={e=>{if(hierarchyDrag)e.preventDefault();}} rootDrop={e=>dropHierarchy(e)}>
         {#snippet audioLane(width)}
-          {#if timelineAudioLaneHeight}<TimelineAudioWaveform {project} folder={projectFolder} {width} {frame} {frameStart} {cellWidth} edit={openAudioClips} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>{/if}
+          {#if timelineAudioLaneHeight}<TimelineAudioWaveform {project} folder={projectFolder} {width} {frame} {frameStart} {cellWidth} edit={openAudioClips} openMenu={event=>openContext(event,'sceneAudio')} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>{/if}
         {/snippet}
         {#snippet frameOverlay(width)}
           {#if !scopedSymbol&&project.audioClips?.some(clip=>clip.layerId!==undefined)}<TimelineLayerAudio refresh={layerAudioRefresh} {project} folder={projectFolder} {width} height={timelineArtworkHeight} {frame} {frameStart} {cellWidth} layerIds={visibleLayers.map(layer=>layer.folderRowId?null:layer.id)}/>{/if}
