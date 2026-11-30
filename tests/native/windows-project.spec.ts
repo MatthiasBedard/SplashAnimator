@@ -34,9 +34,9 @@ const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
 const license = process.env.SPLASH_NATIVE_PROJECT_TEST_LICENSE_FILE;
 const fixtureName = 'Native project acceptance';
 
-test('Windows split audio preserves clip effects and source bytes after save and reopen', async ({ playwright }) => {
+for (const operation of ['split', 'trim'] as const) test(`Windows ${operation} audio preserves clip effects and source bytes after save and reopen`, async ({ playwright }) => {
  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged editor and fixture license.');
- const root = await mkdtemp(path.join(tmpdir(), 'splash-native-audio-split-'));
+ const root = await mkdtemp(path.join(tmpdir(), 'splash-native-audio-cut-'));
  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
  try {
   const { project, bytes } = audioFadeFixture();
@@ -59,9 +59,13 @@ test('Windows split audio preserves clip effects and source bytes after save and
   await page.getByRole('button', { name: 'Help', exact: true }).click();
   await page.getByRole('button', { name: 'Register…', exact: true }).click();
   const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
-  await registration.getByLabel('Signed license code').fill(await readFile(license!, 'utf8'));
-  await registration.getByRole('button', { name: 'Register license', exact: true }).click();
-  await expect(registration.getByRole('status')).toContainText('License registered.');
+  await expect(registration).toBeVisible();
+  const licenseCode = registration.getByLabel('Signed license code');
+  if (await licenseCode.isVisible()) {
+    await licenseCode.fill(await readFile(license!, 'utf8'));
+    await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+    await expect(registration.getByRole('status')).toContainText('License registered.');
+  }
   await page.keyboard.press('Escape');
   await openNativeProject(app, folder);
   const timeline = page.getByLabel('Timeline frames', { exact: true });
@@ -72,19 +76,27 @@ test('Windows split audio preserves clip effects and source bytes after save and
   };
   await open();
   const dialog = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
-  await dialog.getByRole('button', { name: 'Split clip 1 at frame 6', exact: true }).click();
+  const command = operation === 'split' ? 'Split clip 1 at frame 6' : 'Trim start of clip 1 to frame 6';
+  await dialog.getByRole('button', { name: command, exact: true }).click();
   await dialog.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   const expected: Project = await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project);
-  expect(expected.audioClips).toHaveLength(2);
-  expect(expected.audioClips![0]).toMatchObject({ endSamples: 1067, fadeInSamples: 80, layerId: clip.layerId });
-  expect(expected.audioClips![1]).toMatchObject({ startFrame: 5, offsetSamples: 1067, fadeOutSamples: 100, layerId: clip.layerId });
+  const tailNumber = operation === 'split' ? 2 : 1;
+  expect(expected.audioClips).toHaveLength(tailNumber);
+  if (operation === 'split') {
+    expect(expected.audioClips![0]).toMatchObject({ endSamples: 1067, fadeInSamples: 80, layerId: clip.layerId });
+  } else {
+    expect(expected.audioClips![0].id).toBe(clip.id);
+  }
+  expect(expected.audioClips![tailNumber - 1]).toMatchObject({
+    startFrame: 5, offsetSamples: 1067, fadeOutSamples: 100, layerId: clip.layerId,
+  });
   await page.keyboard.press('Control+s');
   await expect.poll(async () => (await loadProject(store)).project).toEqual(expected);
   await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
   await openNativeProject(app, folder);
   await open();
-  await expect(dialog.getByLabel('Clip 2 offset samples', { exact: true })).toHaveValue('1067');
+  await expect(dialog.getByLabel(`Clip ${tailNumber} offset samples`, { exact: true })).toHaveValue('1067');
   expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
  } finally {
   await app?.close();

@@ -28,16 +28,16 @@ type ClipSource = { sampleRate: number; frames: number };
 
 function splitOffset(clip: AudioClip, metadata: ClipSource, fps: number, frame: number) {
   if (clip.loopToEnd || (clip.repeatCount ?? 1) > 1)
-    return 'Split Audio currently requires a clip that plays once.';
+    return 'Trimming or splitting at a frame requires a clip that plays once.';
   if (!Number.isSafeInteger(frame) || frame <= clip.startFrame)
-    return 'Choose a frame inside the clip to split it.';
+    return 'Choose a frame inside the clip.';
   const bounds = audioSampleRange(clip.startFrame, frame, fps, metadata.sampleRate);
   const at = bounds.end - bounds.start;
   const length = (clip.endSamples ?? metadata.frames) - clip.offsetSamples;
   if (at <= 0 || at >= length)
-    return 'Choose a frame inside the clip to split it.';
+    return 'Choose a frame inside the clip.';
   if (at < (clip.fadeInSamples ?? 0) || length - at < (clip.fadeOutSamples ?? 0))
-    return 'Choose a split outside the clip’s fades to preserve their shape.';
+    return 'Choose a frame outside the clip’s fades to preserve their shape.';
   return at;
 }
 

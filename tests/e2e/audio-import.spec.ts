@@ -395,6 +395,60 @@ for (const owner of ['layer', 'scene'] as const) test(`splits a trimmed ${owner}
  };
  await open();
  const dialog = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
+ if (owner === 'layer') {
+   const decode = (bytes: Buffer) => page.evaluate(async bytes => {
+     const context = new OfflineAudioContext(2, 1, 8000);
+     const audio = await context.decodeAudioData(Uint8Array.from(bytes).buffer);
+     return Array.from({ length: audio.numberOfChannels }, (_, index) => Array.from(audio.getChannelData(index)));
+   }, [...bytes]);
+   const before = await decode(original);
+   const reset = async () => {
+     await timeline.press('Control+z');
+     await expect.poll(() => recovery(page)).toEqual(project);
+   };
+   const apply = () => dialog.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
+   const close = () => dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+   const trimEnd = dialog.getByRole('button', { name: 'Trim end of clip 1 to frame 6', exact: true });
+   await expect(trimEnd).toBeVisible();
+   await trimEnd.click();
+   await expect(dialog.getByLabel('Clip 1 out point samples', { exact: true })).toHaveValue('2000');
+   expect(await recovery(page)).toEqual(project);
+   await close();
+   await open();
+   await expect(dialog.getByLabel('Clip 1 out point samples', { exact: true })).toHaveValue('4400');
+   await trimEnd.click();
+   await apply();
+   expect((await recovery(page)).audioClips).toMatchObject([{ id: 'cue', startFrame: 1, endSamples: 2000, fadeInSamples: 80 }]);
+   await close();
+   const left = await decode(await wav());
+   expect(left).toHaveLength(2);
+   left.forEach((channel, index) => {
+     expect(channel).toHaveLength(before[index].length);
+     expect(channel.slice(0, 2000)).toEqual(before[index].slice(0, 2000));
+     expect(channel.slice(2000).every(sample => sample === 0)).toBe(true);
+   });
+   await reset();
+
+   await open();
+   await dialog.getByRole('button', { name: 'Trim start of clip 1 to frame 6', exact: true }).click();
+   await expect(dialog.getByLabel('Clip 1 start frame', { exact: true })).toHaveValue('6');
+   await expect(dialog.getByLabel('Clip 1 offset samples', { exact: true })).toHaveValue('2000');
+   await apply();
+   const trimmed = await recovery(page);
+   expect(trimmed.audioClips).toMatchObject([{ id: 'cue', startFrame: 5, offsetSamples: 2000, endSamples: 4400, fadeOutSamples: 160 }]);
+   await close();
+   const right = await decode(await wav());
+   expect(right).toHaveLength(2);
+   right.forEach((channel, index) => {
+     expect(channel.slice(0, 2000).every(sample => sample === 0)).toBe(true);
+     expect(channel.slice(2000)).toEqual(before[index].slice(2000));
+   });
+   await reset();
+   await timeline.press('Control+Shift+z');
+   await expect.poll(() => recovery(page)).toEqual(trimmed);
+   await reset();
+   await open();
+ }
  const split = dialog.getByRole('button', { name: 'Split clip 1 at frame 6', exact: true });
  await split.click();
  await expect(dialog.getByLabel('Clip 2 offset samples')).toHaveValue('2000');

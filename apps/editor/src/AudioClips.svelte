@@ -81,23 +81,26 @@
    await tick();
    clipList?.querySelector<HTMLSelectElement>(`[data-audio-clip="${CSS.escape(copy.id)}"] select`)?.focus();
  }
- async function split(clip: AudioClip) {
+ async function editAtPlayhead(clip: AudioClip, action: 'split' | 'start' | 'end') {
    try {
-     if (placementFrame === undefined || clips.length >= 10000) return;
-     if (invalidVolumes[clip.id]) throw Error('Enter a valid clip volume before splitting.');
+     const at = placementFrame;
+     if (at === undefined || (action === 'split' && clips.length >= 10000)) return;
+     if (invalidVolumes[clip.id]) throw Error('Enter a valid clip volume before editing at the playhead.');
      const candidate = clone(snapshot);
      const index = clips.indexOf(clip);
      const draft = $state.snapshot(clips);
      setAudioMix(candidate, draft, masterVolume / 100);
      const audio = assets.find(asset => asset.id === clip.assetId)?.audio;
      if (!audio) throw Error('The clip source is unavailable.');
-     const rightId = crypto.randomUUID();
-     const parts = splitAudioClip(draft[index], audio, snapshot.fps, placementFrame, rightId);
-     setAudioMix(candidate, [...draft.slice(0, index), ...parts, ...draft.slice(index + 1)], masterVolume / 100);
-     clips.splice(index, 1, ...parts);
-     if (soloSelection.has(clip.id)) soloSelection.add(rightId);
+     const rightId = action === 'split' ? crypto.randomUUID() : clip.id;
+     const [before, after] = splitAudioClip(draft[index], audio, snapshot.fps, at, rightId);
+     const replacement = action === 'split' ? [before, after] : [action === 'start' ? after : before];
+     setAudioMix(candidate, [...draft.slice(0, index), ...replacement, ...draft.slice(index + 1)], masterVolume / 100);
+     clips.splice(index, 1, ...replacement);
+     if (action === 'split' && soloSelection.has(clip.id)) soloSelection.add(rightId);
      error = '';
-     status = `Clip split at frame ${placementFrame + 1}. Apply to save the two clips.`;
+     status = action === 'split' ? `Clip split at frame ${at + 1}. Apply to save the two clips.`
+       : `Clip ${action} trimmed to frame ${at + 1}. Apply to save the trim.`;
      await tick();
      clipList?.querySelector<HTMLSelectElement>(`[data-audio-clip="${CSS.escape(rightId)}"] select`)?.focus();
    } catch (cause) { error = String(cause); }
@@ -210,7 +213,11 @@
  <label>Clip {i+1} timeline layer <select value={clip.layerId??''} onchange={event=>owner(clip,event.currentTarget.value)}><option value="">Scene audio (fixed frame)</option>{#each snapshot.layers as layer}<option value={layer.id} disabled={layer.locked}>{layer.name}{layer.locked?' (locked)':''}</option>{/each}</select></label>
  <label>Clip {i+1} start frame <input type="number" min="1" max={snapshot.duration} value={clip.startFrame+1} oninput={e=>clip.startFrame=e.currentTarget.valueAsNumber-1}/></label>
  {#if placementFrame!==undefined}<button onclick={()=>{clip.startFrame=placementFrame!;status='Clip moved to the captured playhead frame in this draft.';}}>Move clip {i+1} to frame {placementFrame+1}</button>{/if}
- {#if placementFrame!==undefined && placementFrame>clip.startFrame}<button disabled={clips.length>=10000} onclick={()=>split(clip)}>Split clip {i+1} at frame {placementFrame+1}</button>{/if}
+ {#if placementFrame!==undefined && placementFrame>clip.startFrame}
+   <button title="Start at the playhead and keep the remaining sound in place" onclick={()=>editAtPlayhead(clip,'start')}>Trim start of clip {i+1} to frame {placementFrame+1}</button>
+   <button title="End just before the playhead" onclick={()=>editAtPlayhead(clip,'end')}>Trim end of clip {i+1} to frame {placementFrame+1}</button>
+   <button disabled={clips.length>=10000} onclick={()=>editAtPlayhead(clip,'split')}>Split clip {i+1} at frame {placementFrame+1}</button>
+ {/if}
  <label>Clip {i+1} offset samples <input type="number" min="0" step="1" bind:value={clip.offsetSamples}/></label>
  {#if audio}
  {@const remaining=((clip.endSamples??audio.frames)-clip.offsetSamples)/audio.sampleRate}
