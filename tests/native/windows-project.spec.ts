@@ -1,7 +1,7 @@
 import {audioTailFixture,removeArtworkTail} from '../audio-tail-removal';
 import {audioClippingFixture,reduceDraftClipping} from '../audio-reduce-clipping';
 import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
-import {moveAudioClipFromTimeline} from '../audio-clip-position';
+import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
 import {timelineAudioStateFixture,verifyTimelineAudioState} from '../timeline-audio-state';
 import {repeatWaveformFixture,verifyRepeatWaveform} from '../timeline-audio-repeats';
@@ -151,7 +151,7 @@ for (const operation of ['split', 'trim', 'remove', 'waveform trim'] as const) t
  }
 });
 
-test('Windows timeline audio move survives save and reopen',async({playwright})=>{
+for (const duplicate of [false, true]) test(`Windows timeline audio ${duplicate ? 'duplication' : 'move'} survives save and reopen`,async({playwright})=>{
  test.skip(process.platform!=='win32'||!binary||!license,'Requires the packaged editor and fixture license.');
  const root=await mkdtemp(path.join(tmpdir(),'splash-native-clip-position-'));let app:Awaited<ReturnType<typeof launchNative>>|undefined;
  try{
@@ -166,11 +166,17 @@ test('Windows timeline audio move survives save and reopen',async({playwright})=
    await code.fill(await readFile(license!,'utf8'));await registration.getByRole('button',{name:'Register license',exact:true}).click();await expect(registration.getByRole('status')).toContainText('License registered.');
   }
   await page.keyboard.press('Escape');
-  await openNativeProject(app,folder);const expected=await moveAudioClipFromTimeline(page,project,true);
+  await openNativeProject(app,folder);
+  const placeClip = duplicate ? duplicateAudioClipFromTimeline : moveAudioClipFromTimeline;
+  const expected=await placeClip(page,project,true);
   await page.keyboard.press('Control+s');await expect.poll(async()=>(await loadProject(store)).project).toEqual(expected);
   await page.getByRole('button',{name:'Close '+fixtureName,exact:true}).click();await openNativeProject(app,folder);
   await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
-  await expect(page.getByLabel('Clip 1 start frame',{exact:true})).toHaveValue('7');await expect(page.getByLabel('Clip 1 offset samples',{exact:true})).toHaveValue('400');expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
+  const clipNumber = duplicate ? 2 : 1;
+  await expect(page.getByLabel(`Clip ${clipNumber} start frame`,{exact:true})).toHaveValue('7');
+  await expect(page.getByLabel(`Clip ${clipNumber} offset samples`,{exact:true})).toHaveValue('400');
+  if (duplicate) await expect(page.getByLabel('Clip 1 start frame',{exact:true})).toHaveValue('4');
+  expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
  }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 });
 

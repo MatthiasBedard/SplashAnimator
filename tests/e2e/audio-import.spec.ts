@@ -1,7 +1,7 @@
 import {audioTailFixture,removeArtworkTail} from '../audio-tail-removal';
 import {audioClippingFixture,reduceDraftClipping} from '../audio-reduce-clipping';
 import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
-import {moveAudioClipFromTimeline,moveAudioClipToPlayhead} from '../audio-clip-position';
+import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline,moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
 import {timelineAudioStateFixture,verifyTimelineAudioState} from '../timeline-audio-state';
 import {repeatWaveformFixture,verifyRepeatWaveform} from '../timeline-audio-repeats';
@@ -14,6 +14,57 @@ import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16
 import {auFixture} from '../au-fixture';
 import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture} from '../aiff-fixture';
 import {timelinePanFixture,verifyTimelinePanPlayback} from '../timeline-pan-playback';
+
+test('duplicates audio on the timeline with one shared asset and exact overlap', async ({ page }) => {
+ const { project, bytes } = audioFadeFixture(), folder = 'C:/SplashTests/DuplicateClip.spl';
+ const license = process.env.SPLASH_TEST_LICENSE;
+ test.skip(!license, 'Run with the isolated licensing fixture.');
+ Object.assign(project.audioClips![0], {
+  layerId: project.layers[0].id, fadeInSamples: 100, fadeOutSamples: 101,
+  volumeEnvelope: [{ sample: 0, gain: .5 }, { sample: 1000, gain: 1 }],
+ });
+ await page.addInitScript(({ project, bytes, folder, license }) => {
+  if (window !== window.top) return;
+  localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+  Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+   invoke: async (command: string, args?: unknown) => command === 'project_operation' ?
+    ((args as { request: { op: string } }).request.op === 'select' ? folder : false) :
+    command === 'read_license' ? license :
+    command === 'project_audio_read' ? Uint8Array.from(bytes).buffer : null });
+ }, { project, bytes: [...bytes], folder, license });
+ await page.goto('/');
+ await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+ const expected = await duplicateAudioClipFromTimeline(page, project);
+ await page.getByRole('button', { name: 'Control', exact: true }).click();
+ await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+ await page.getByLabel('Use project folder WAV files').check();
+ await page.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+ await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+ const download = page.waitForEvent('download');
+ await page.getByRole('button', { name: 'Download prepared WAV', exact: true }).click();
+ const exported = [...await readFile((await (await download).path())!)];
+ const decoded = await page.evaluate(async bytes => {
+  const audio = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(Uint8Array.from(bytes).buffer);
+  const samples = audio.getChannelData(0);
+  let error = 0;
+  for (let i = 0; i < samples.length; i++) {
+   let value = 0;
+   for (const start of [1000, 2000]) {
+    if (i < start || i >= start + 4000) continue;
+    const phase = (i - start) % 2000;
+    const fade = Math.min(phase / 99, (1999 - phase) / 100, 1);
+    const envelope = Math.min(.5 + phase / 2000, 1);
+    value += .125 * fade * envelope;
+   }
+   error = Math.max(error, Math.abs(samples[i] - value));
+  }
+  return { frames: audio.length, channels: audio.numberOfChannels, rate: audio.sampleRate, error };
+ }, exported);
+ expect(decoded).toMatchObject({ frames: 8000, channels: 1, rate: 8000 });
+ expect(decoded.error).toBeLessThanOrEqual(1 / 32768);
+ expect(await recovery(page)).toEqual(expected);
+});
+
 test('moves an audio clip to the playhead with retained trim and export timing',async({page})=>{
  const {project,bytes}=audioFadeFixture(),folder='C:/SplashTests/ClipPosition.spl',license=process.env.SPLASH_TEST_LICENSE;
  await page.addInitScript(({project,bytes,folder,license})=>{

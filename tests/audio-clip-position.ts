@@ -1,6 +1,46 @@
 import {expect,type Page} from '@playwright/test';
 import type {Project} from '../packages/document/src';
 
+export async function duplicateAudioClipFromTimeline(page: Page, project: Project, layer = false) {
+ const timeline = page.getByLabel('Timeline frames', { exact: true });
+ const waveform = page.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
+ const origin = layer ? timeline : waveform;
+ const clip = project.audioClips![0];
+ const dialog = page.getByRole('dialog', { name: 'Duplicate audio clip', exact: true });
+ const destination = dialog.getByLabel('Destination frame', { exact: true });
+ const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1') ?? 'null')?.project as Project | undefined);
+ const before = await read();
+ const open = async () => {
+  await expect(origin).toBeVisible();
+  await origin.click({ button: 'right', position: { x: clip.startFrame * 18 + 8, y: layer ? 40 : 16 } });
+  await page.getByRole('menuitem', { name: 'Duplicate audio clip: Tone…', exact: true }).press('Enter', { timeout: 5000 });
+  await expect(destination).toBeFocused();
+ };
+ await open();
+ await destination.fill('25');
+ await destination.press('Enter');
+ await expect(dialog.getByRole('alert')).toContainText('whole frame');
+ await destination.press('Escape');
+ await expect(origin).toBeFocused();
+ expect(await read()).toEqual(before);
+ await open();
+ await destination.fill('7');
+ await dialog.getByRole('button', { name: 'Duplicate clip', exact: true }).press('Enter');
+ await expect(dialog).toHaveCount(0);
+ await expect(origin).toBeFocused();
+ await expect(waveform).toHaveAttribute('aria-valuenow', '7');
+ await expect.poll(async () => (await read())?.audioClips?.length).toBe(2);
+ const copy = (await read())!.audioClips![1];
+ expect(copy.id).not.toBe(clip.id);
+ const expected = { ...project, audioClips: [clip, { ...clip, id: copy.id, startFrame: 6 }] };
+ expect(await read()).toEqual(expected);
+ await origin.press('Control+z');
+ await expect.poll(read).toEqual(project);
+ await origin.press('Control+Shift+z');
+ await expect.poll(read).toEqual(expected);
+ return expected;
+}
+
 export async function moveAudioClipFromTimeline(page: Page, project: Project, layer = false) {
  const timeline = page.getByLabel('Timeline frames', { exact: true });
  const waveform = page.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });

@@ -357,53 +357,57 @@
     if(JSON.stringify(lockedClips(clips))!==JSON.stringify(lockedClips(project.audioClips??[])))throw new Error('Unlock the layer before changing its audio clips.');
     const before=clone(project);setAudioMix(project,clips,masterGain);changed(before,'Edit audio clips');audioClipSnapshot=clone(project);
   }
-  let audioMove=$state.raw<{source:Project;revision:number;id:string;owner?:string;name:string;origin?:HTMLElement}>();
-  let audioMoveFrame=$state<number|undefined>();
-  let audioMoveError=$state('');
-  function openAudioMove(id: string, owner: string | undefined, name: string) {
+  let audioPlacement=$state.raw<{source:Project;revision:number;id:string;owner?:string;name:string;action:'Move'|'Duplicate';origin?:HTMLElement}>();
+  let audioDestinationFrame=$state<number|undefined>();
+  let audioPlacementError=$state('');
+  function openAudioPlacement(action: 'Move' | 'Duplicate', id: string, owner: string | undefined, name: string) {
     if (busy || gesture || playing || preview || modal || scopedSymbol || timelineDrag || penDraft || pendingDrawingJobs) return;
     const clip = project.audioClips?.find(clip => clip.id === id && clip.layerId === owner);
     if (!clip) return;
     const active = document.activeElement;
-    audioMove = { source: project, revision: historyTick, id, owner, name,
+    audioPlacement = { source: project, revision: historyTick, id, owner, name, action,
       origin: active instanceof HTMLElement ? active : undefined };
-    audioMoveFrame = clip.startFrame + 1;
-    audioMoveError = '';
+    audioDestinationFrame = clip.startFrame + 1;
+    audioPlacementError = '';
     stopTimelineAudio();
-    modal = 'audioMove';
+    modal = 'audioPlacement';
   }
-  function dismissAudioMove() {
-    const origin = audioMove?.origin;
-    audioMove = undefined;
+  function dismissAudioPlacement() {
+    const origin = audioPlacement?.origin;
+    audioPlacement = undefined;
     modal = null;
     void restoreFileCommandFocus(origin);
   }
-  function commitAudioMove(event: SubmitEvent) {
+  function commitAudioPlacement(event: SubmitEvent) {
     event.preventDefault();
-    const request = audioMove, destination = audioMoveFrame;
-    if (!request || modal !== 'audioMove') return;
+    const request = audioPlacement, destination = audioDestinationFrame;
+    if (!request || modal !== 'audioPlacement') return;
     if (destination === undefined || !Number.isSafeInteger(destination) || destination < 1 || destination > project.duration) {
-      audioMoveError = `Choose a whole frame from 1 to ${project.duration}.`;
+      audioPlacementError = `Choose a whole frame from 1 to ${project.duration}.`;
       return;
     }
     try {
       if (request.source !== project || request.revision !== historyTick || busy || playing || gesture || scopedSymbol || pendingDrawingJobs)
-        throw Error('The timeline changed. Close and reopen Move audio clip.');
+        throw Error(`The timeline changed. Close and reopen ${request.action} audio clip.`);
       const clips = project.audioClips ?? [];
       const clip = clips.find(clip => clip.id === request.id && clip.layerId === request.owner);
       if (!clip) throw Error('This audio clip is no longer on the timeline.');
       if (request.owner !== undefined && !project.layers.some(layer => layer.id === request.owner && !layer.locked))
-        throw Error('Unlock the layer before moving its audio clip.');
+        throw Error('Unlock the layer before editing its audio clip.');
       const startFrame = destination - 1;
-      if (clip.startFrame !== startFrame) {
+      const duplicate = request.action === 'Duplicate';
+      if (duplicate || clip.startFrame !== startFrame) {
         const before = clone(project);
-        setAudioClips(project, clips.map(item => item.id === request.id ? { ...item, startFrame } : item));
-        recordChange(before, 'Move audio clip');
+        const next = duplicate
+          ? [...clips, { ...clone(clip), id: crypto.randomUUID(), startFrame }]
+          : clips.map(item => item.id === request.id ? { ...item, startFrame } : item);
+        setAudioClips(project, next);
+        recordChange(before, `${request.action} audio clip`);
         navigateFrame(startFrame);
       }
-      dismissAudioMove();
+      dismissAudioPlacement();
     } catch (cause) {
-      audioMoveError = cause instanceof Error ? cause.message : String(cause);
+      audioPlacementError = cause instanceof Error ? cause.message : String(cause);
     }
   }
   function timelineAudioClipActions(at: number, layerId?: string): ContextAction[] {
@@ -428,7 +432,10 @@
     }));
     const actions = [
       ...shown.map(({ id, label }) => ({ label: `Edit audio clip: ${label}`, run: () => openAudioClipsAt(at, id) })),
-      ...shown.map(({ id, owner, label }) => ({ label: `Move audio clip: ${label}…`, run: () => openAudioMove(id, owner, label) })),
+      ...shown.map(({ id, owner, label }) => ({ label: `Move audio clip: ${label}…`, run: () => openAudioPlacement('Move', id, owner, label) })),
+      ...(project.audioClips.length < 10000 ? shown.map(({ id, owner, label }) => ({
+        label: `Duplicate audio clip: ${label}…`, run: () => openAudioPlacement('Duplicate', id, owner, label),
+      })) : []),
       ...shown.filter(item => item.canTrim).flatMap(({ id, owner, label }) => (['start', 'end'] as const).map(edge => ({
         label: `Trim audio ${edge} here${candidates.length > 1 ? `: ${label}` : ''}`,
         run: () => cutTimelineAudio(id, owner, at, edge),
@@ -2439,7 +2446,7 @@
     frameStart = $state(0),
     layerStart = $state(0);
   let menu = $state(''),
-    modal = $state<'closeDocument' | 'save' | 'open' | 'help' | 'scenes' | 'preferences' | 'frameAnnotation' | 'programCheck' | 'rememberedPreview' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'scriptPreview' | 'audioPreview' | 'audioClips' | 'audioMove' | 'audioImport' | 'fontImport' | 'videoAudioExport' | 'ffmpegExport' | 'nativeFFmpeg' | 'layerProperties' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
+    modal = $state<'closeDocument' | 'save' | 'open' | 'help' | 'scenes' | 'preferences' | 'frameAnnotation' | 'programCheck' | 'rememberedPreview' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'scriptPreview' | 'audioPreview' | 'audioClips' | 'audioPlacement' | 'audioImport' | 'fontImport' | 'videoAudioExport' | 'ffmpegExport' | 'nativeFFmpeg' | 'layerProperties' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
     saveName = $state('Untitled'),
     folders = $state<string[]>([]);
   type ApplicationMenu = (typeof applicationMenuNames)[number];
@@ -20732,17 +20739,17 @@
     oncancel={event=>{event.preventDefault();dismissAudioClips();}}>
     <AudioClips snapshot={audioClipSnapshot!} currentFrame={audioClipFrame} apply={applyAudioClips} loadSaved={audioClipLoader} />
   </PopupWindow>
-{:else if modal==='audioMove' && audioMove}
-  <PopupWindow class="dialog" aria-label="Move audio clip" title="Move audio clip" close={dismissAudioMove}
-    focus='input' onkeydown={wrapDialogTab} oncancel={event=>{event.preventDefault();dismissAudioMove();}}>
-    <form onsubmit={commitAudioMove} novalidate>
-      <p>{audioMove.name}</p>
-      <label>Destination frame <input type="number" min="1" max={project.duration} step="1" bind:value={audioMoveFrame}
-        aria-invalid={!!audioMoveError || undefined} aria-describedby={audioMoveError ? 'audio-move-error' : undefined}
-        oninput={()=>{audioMoveError='';}} /></label>
-      {#if audioMoveError}<p id="audio-move-error" role="alert">{audioMoveError}</p>{/if}
-      <div class="button-row"><button type="submit" class="primary-button">Move clip</button>
-        <button type="button" onclick={dismissAudioMove}>Cancel</button></div>
+{:else if modal==='audioPlacement' && audioPlacement}
+  <PopupWindow class="dialog" aria-label={`${audioPlacement.action} audio clip`} title={`${audioPlacement.action} audio clip`} close={dismissAudioPlacement}
+    focus='input' onkeydown={wrapDialogTab} oncancel={event=>{event.preventDefault();dismissAudioPlacement();}}>
+    <form onsubmit={commitAudioPlacement} novalidate>
+      <p>{audioPlacement.name}</p>
+      <label>Destination frame <input type="number" min="1" max={project.duration} step="1" bind:value={audioDestinationFrame}
+        aria-invalid={!!audioPlacementError || undefined} aria-describedby={audioPlacementError ? 'audio-placement-error' : undefined}
+        oninput={()=>{audioPlacementError='';}} /></label>
+      {#if audioPlacementError}<p id="audio-placement-error" role="alert">{audioPlacementError}</p>{/if}
+      <div class="button-row"><button type="submit" class="primary-button">{audioPlacement.action} clip</button>
+        <button type="button" onclick={dismissAudioPlacement}>Cancel</button></div>
     </form>
   </PopupWindow>
 {:else if modal==='audioPreview'}
