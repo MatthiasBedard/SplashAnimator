@@ -33,6 +33,7 @@
   const moveTo=(value:number)=>{const next=Math.max(0,Math.min(project.duration-1,value));if(seek(next))void audition(next);};
   $effect(()=>{if(!auditionAllowed||frame!==auditionFrame)stopAudition();});
   let seekPointer:number|undefined;
+  let seekTarget:HTMLElement|undefined;
   function seekAtPointer(event:PointerEvent){
     const box=(event.currentTarget as HTMLElement).getBoundingClientRect();
     moveTo(frameStart+Math.floor((event.clientX-box.left)/cellWidth));
@@ -40,16 +41,21 @@
   function beginSeek(event:PointerEvent){
     if(event.button!==0||!event.isPrimary||seekPointer!==undefined)return;
     event.preventDefault();const target=event.currentTarget as HTMLElement;
-    target.focus();target.setPointerCapture(event.pointerId);seekPointer=event.pointerId;seekAtPointer(event);
+    target.focus();target.setPointerCapture(event.pointerId);seekPointer=event.pointerId;seekTarget=target;seekAtPointer(event);
   }
   function endSeek(event:PointerEvent){
     if(seekPointer!==event.pointerId)return;
-    seekPointer=undefined;const target=event.currentTarget as HTMLElement;
+    seekPointer=undefined;seekTarget=undefined;const target=event.currentTarget as HTMLElement;
     if(target.hasPointerCapture(event.pointerId))target.releasePointerCapture(event.pointerId);
   }
   function cancelSeek(event:PointerEvent){
     if(seekPointer!==event.pointerId)return;
     endSeek(event);stopAudition();
+  }
+  function interruptSeek(){
+    const pointer=seekPointer,target=seekTarget;seekPointer=undefined;seekTarget=undefined;
+    if(pointer!==undefined&&target?.hasPointerCapture(pointer))target.releasePointerCapture(pointer);
+    stopAudition();
   }
   function seekKey(event:KeyboardEvent){
     const next=event.key==='Home'?0:event.key==='End'?project.duration-1:
@@ -119,8 +125,8 @@
     return ()=>{clearTimeout(timer);clearTimeout(timeout);controller.abort();stopAudition();auditionCache=undefined;};
   });
 </script>
-<svelte:window onblur={stopAudition}/>
-<svelte:document onvisibilitychange={()=>{if(document.hidden)stopAudition();}}/>
+<svelte:window onblur={interruptSeek}/>
+<svelte:document onvisibilitychange={()=>{if(document.hidden)interruptSeek();}}/>
 <div class="audio-lane" data-waveform-state={waveState} data-start-frame={frameStart} title={message}>
   <div class="audio-label"><div class="audio-edit"><button aria-label="Edit timeline audio clips" title="Edit audio placement, volume, source in points and fades" onclick={edit}>Scene audio</button>{#if waveState==='ready'&&clippingWarning}<button class="clipping-warning" aria-label="Edit clipped timeline audio" title={clippingWarning} onclick={edit}>Clipping</button>{/if}</div><span aria-label="Visible audio clips at current frame" aria-describedby={descriptionId} title={currentDescription}>{currentSpans.length} clips</span><button aria-label="Audition timeline seeking" aria-pressed={audibleSeek} data-audition-ready={!!auditionCache} title="Audition each frame when seeking this waveform. Uses the scene mix; moving again replaces the sound. Does not change exports." onclick={()=>{stopAudition();audibleSeek=!audibleSeek;}}>♪</button><button aria-label="Refresh audio waveform" onclick={()=>{retry++;refresh?.();}}>↻</button></div>
   <span id={descriptionId} class="audio-description">{currentDescription}</span>

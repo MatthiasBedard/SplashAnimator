@@ -94,7 +94,7 @@ test('Windows timeline shows why overlapping audio clips are silenced',async({pl
   const {project,bytes}=timelineAudioStateFixture();project.name=fixtureName;
   const folder=path.join(root,project.name+'.spl');await mkdir(folder);const store=new NodeDirectoryStore(folder);
   await store.writeNewAudio(project.assets[0].path,bytes);await saveProject(store,project,null);
-  app=await launchNative(playwright.chromium,root,'audio-state');await app.page.getByRole('button',{name:'Open editor',exact:true}).click();await openNativeProject(app,folder);
+  app=await launchNative(playwright.chromium,root,'audio-state');await app.page.setViewportSize({width:1280,height:900});await app.page.getByRole('button',{name:'Open editor',exact:true}).click();await openNativeProject(app,folder);
   await verifyTimelineAudioState(app.page);expect((await loadProject(store)).project).toEqual(project);expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
  }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 });

@@ -81,6 +81,7 @@ async function verifyRootAudioSeeking(page:Page){
  await slider.evaluate(element=>element.addEventListener('pointerdown',event=>Reflect.set(window,'scrubPointerId',(event as PointerEvent).pointerId),{once:true}));
  await page.evaluate(()=>{Reflect.set(window,'holdScrubResume',true);Reflect.deleteProperty(window,'releaseScrubResume');});
  await page.mouse.move(box.x+5*18+9,box.y+20);await page.mouse.down();
+ await page.mouse.move(box.x+5*18+10,box.y+20);
  await expect.poll(()=>page.evaluate(()=>typeof Reflect.get(window,'releaseScrubResume'))).toBe('function');
  const beforeLoss=await page.evaluate(()=>Reflect.get(window,'scrubStarts'));
  await slider.evaluate(element=>element.releasePointerCapture(Reflect.get(window,'scrubPointerId')));
@@ -94,5 +95,18 @@ async function verifyRootAudioSeeking(page:Page){
  await expect.poll(()=>page.evaluate(()=>typeof Reflect.get(window,'releaseScrubResume'))).toBe('function');
  await page.evaluate(()=>{Reflect.set(window,'holdScrubResume',false);Reflect.get(window,'releaseScrubResume')();});
  await expect.poll(()=>page.evaluate(()=>Reflect.get(window,'scrubStarts'))).toBe(beforeLoss+1);
+ // Losing app focus ends the gesture, so returning with the button held cannot resume seeking.
+ await page.evaluate(()=>{Reflect.set(window,'holdScrubResume',true);Reflect.deleteProperty(window,'releaseScrubResume');});
+ await page.mouse.move(box.x+5*18+9,box.y+20);await page.mouse.down();
+ await expect.poll(()=>page.evaluate(()=>typeof Reflect.get(window,'releaseScrubResume'))).toBe('function');
+ const beforeBlur=await page.evaluate(()=>Reflect.get(window,'scrubStarts'));
+ await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
+ await page.mouse.move(box.x+7*18+9,box.y+20);
+ await expect(slider).toHaveAttribute('aria-valuenow','6');
+ await expect.poll(()=>page.evaluate(()=>(Reflect.get(window,'scrubContexts') as AudioContext[]).every(context=>context.state==='closed'))).toBe(true);
+ await page.evaluate(()=>{Reflect.set(window,'holdScrubResume',false);Reflect.get(window,'releaseScrubResume')();});
+ await page.mouse.up();expect(await page.evaluate(()=>Reflect.get(window,'scrubStarts'))).toBe(beforeBlur);
+ await page.mouse.click(box.x+7*18+9,box.y+20);await expect(slider).toHaveAttribute('aria-valuenow','8');
+ await expect.poll(()=>page.evaluate(()=>Reflect.get(window,'scrubStarts'))).toBe(beforeBlur+1);
  await toggle.click();
 }
