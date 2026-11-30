@@ -120,6 +120,14 @@ export function createScriptSound(
       if (offsetSamples===asset.frames) throw Error('Script sound requires a valid sample offset and gain from 0 to 1.');
       state[key]=read([asset.id,tick+1,offsetSamples,gain],assets)!;
     },
+    start(link:string,offsetSamples=0,gain=1):boolean {
+      const asset=links.get(link);
+      if(!asset)throw Error('This sound link is unavailable in the script preview.');
+      if(offsetSamples===asset.frames)throw Error('Script sound requires a valid sample offset and gain from 0 to 1.');
+      const next=read([asset.id,tick+1,offsetSamples,gain],assets)!,sound=current();
+      if(sound&&sound[0]===asset.id&&position(sound,tick,fps,asset)<asset.frames*(sound[5]??1))return false;
+      state[key]=next;return true;
+    },
     playRepeated(link:string,totalPlays:number,gain=1) {
       const asset=links.get(link);
       if(!asset)throw Error('This sound link is unavailable in the script preview.');

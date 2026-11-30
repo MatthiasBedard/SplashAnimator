@@ -405,6 +405,23 @@ it('preserves voice settings and validates master volume before publishing',()=>
   expect(()=>readScriptSounds({voices:[],masterGain:2},assets)).toThrow(/master volume/);
   expect(()=>readScriptSounds({voices:[],unexpected:1},assets)).toThrow(/channels/);
 });
+it('starts sounds without retriggering active or paused same-asset voices and validates skipped requests',()=>{
+ const asset:SoundItem={id:'tone',kind:'audio',link:'fx.Tone',name:'Tone',format:'pcm16-wav',sampleRate:8000,channels:1,frames:800};
+ const assets=new Map([['tone',asset],['other',{...asset,id:'other',link:'fx.Other'}]]),state:ScriptState={};
+ const at=(tick:number)=>createScriptSoundChannels(state,scriptSoundKey,assets,tick,20,readScriptSound,scriptSoundPosition,readScriptSounds,createScriptSound);
+ expect(at(0).start('fx.Tone',100,.25)).toBe(true);const first=structuredClone(state);
+ expect(at(1).start('fx.Tone',0,1)).toBe(false);expect(state).toEqual(first);
+ for(const [link,offset,gain] of [['missing',0,1],['fx.Tone',800,1],['fx.Tone',NaN,1],['fx.Tone',0,2]] as const)expect(()=>at(1).start(link,offset,gain)).toThrow();
+ expect(state).toEqual(first);at(1).pause();const paused=structuredClone(state);
+ expect(at(100).start('fx.Tone')).toBe(false);expect(state).toEqual(paused);
+ at(100).seekSamples(800);expect(at(101).start('fx.Tone')).toBe(true);
+ expect(at(105).start('fx.Tone')).toBe(true);expect(at(105).start('fx.Other')).toBe(true);
+ at(106).channel('music').playRepeated('fx.Tone',3,.5);const repeated=structuredClone(state);
+ expect(at(109).channel('music').start('fx.Tone',0,.1)).toBe(false);expect(state).toEqual(repeated);
+ expect(at(113).channel('music').start('fx.Tone')).toBe(true);at(114).stop();expect(at(115).start('fx.Tone')).toBe(true);
+ for(let i=0;i<6;i++)at(115).channel('voice'+i).start('fx.Tone');const full=structuredClone(state);
+ expect(()=>at(115).channel('extra').start('fx.Tone')).toThrow(/8 channels/);expect(state).toEqual(full);
+});
 
 it('isolates named sound controls and bounds channel snapshots atomically',()=>{
   const asset:SoundItem={id:'tone',kind:'audio',link:'fx.Tone',name:'Tone',format:'pcm16-wav',sampleRate:8000,channels:1,frames:8000};

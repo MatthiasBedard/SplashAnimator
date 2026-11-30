@@ -60,6 +60,10 @@ interface SplashStage {
     status(): "stopped" | "playing" | "paused" | "ended";
     /** Replace the current voice with a linked WAV, starting at a zero-based sample. */
     play(link: string, offsetSamples?: number, gain?: number): void;
+    /** Start unless this channel already holds the same playing or paused sound.
+     * Returns false without changing its clock/volume/repeats. Ended/stopped or
+     * different sounds start a new single play; arguments are always validated. */
+    start(link: string, offsetSamples?: number, gain?: number): boolean;
     /** Play the entire linked WAV 1..10000 times. Position and seeks count across all repetitions. */
     playRepeated(link: string, totalPlays: number, gain?: number): void;
     stop(): void;
