@@ -71,8 +71,26 @@ async function verifyAudioFolderCollapse(page:Page){
  await page.getByLabel('Active layer folder',{exact:true}).selectOption(folder);
  const assigned=await snapshot();
  await expect(layers.locator('[data-layer-audio]')).toHaveAttribute('transform','translate(0,53)');
+ await expect(layers).toHaveAttribute('data-layer-audio-state','ready');
+ // Delay source byte loading across collapse; late completion must not publish a hidden row.
+ await page.evaluate(()=>{
+  const original=Blob.prototype.arrayBuffer,pending:(()=>void)[]=[];
+  Reflect.set(window,'pendingFolderReads',pending);Reflect.set(window,'holdFolderReads',true);
+  Reflect.set(window,'completedFolderReads',0);
+  Reflect.set(window,'restoreFolderReads',()=>{Blob.prototype.arrayBuffer=original;});
+  Blob.prototype.arrayBuffer=function(){return this.type==='audio/wav'&&Reflect.get(window,'holdFolderReads')
+   ?new Promise<ArrayBuffer>((resolve,reject)=>pending.push(()=>{original.call(this).then(resolve,reject).finally(()=>Reflect.set(window,'completedFolderReads',Reflect.get(window,'completedFolderReads')+1));}))
+   :original.call(this);};
+ });
+ await page.getByRole('button',{name:'Refresh audio waveform',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>(Reflect.get(window,'pendingFolderReads') as unknown[]).length)).toBeGreaterThan(0);
+ await expect(layers).toHaveAttribute('data-layer-audio-state','loading');
  await page.getByRole('button',{name:'Collapse folder rows',exact:true}).click();
  await expect(layers).toHaveAttribute('data-layer-audio-state','ready');await expect(layers.locator('[data-layer-audio]')).toHaveCount(0);
+ const released=await page.evaluate(()=>{Reflect.set(window,'holdFolderReads',false);const pending=Reflect.get(window,'pendingFolderReads') as (()=>void)[];for(const release of pending)release();Reflect.get(window,'restoreFolderReads')();return pending.length;});
+ await expect.poll(()=>page.evaluate(()=>Reflect.get(window,'completedFolderReads'))).toBe(released);
+ await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
+ await expect(layers.locator('[data-layer-audio]')).toHaveCount(0);
  await expect(scene).toHaveAttribute('d',sceneSamples!);expect(await snapshot()).toEqual(assigned);
  await page.getByRole('button',{name:'Expand folder rows',exact:true}).click();
  await expect(layers).toHaveAttribute('data-layer-audio-state','ready');
