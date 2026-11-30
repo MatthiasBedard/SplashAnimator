@@ -148,7 +148,7 @@
   }
   function seek(){
     try{if(!result||!Number.isSafeInteger(seekFrame)||seekFrame<preparedFirst||seekFrame>preparedLast)throw new Error('Choose a frame inside the prepared range.');
-      if(playback)playback.seek(seekFrame-1);version++;playing=false;currentFrame=seekFrame;publishFrame();if(animation!==undefined)cancelAnimationFrame(animation);animation=undefined;status='Audio seeked and paused.';
+      if(playback)playback.seek(seekFrame-1);version++;playing=false;currentFrame=seekFrame;publishFrame();if(animation!==undefined)cancelAnimationFrame(animation);animation=undefined;error='';status='Audio seeked and paused.';
     }catch(e){error=String(e);}
   }
   async function play(){
