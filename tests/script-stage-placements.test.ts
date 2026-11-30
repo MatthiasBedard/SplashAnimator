@@ -383,6 +383,29 @@ it('allows only gain changes to retain a validated sound origin',()=>{
     expect(sameScriptSoundOrigin(['tone',2,100,.5],other?[...other]:undefined)).toBe(false);
 });
 
+it('preserves voice settings and validates master volume before publishing',()=>{
+  const asset:SoundItem={id:'tone',kind:'audio',link:'fx.Tone',name:'Tone',format:'pcm16-wav',sampleRate:8000,channels:1,frames:8000};
+  const assets=new Map([['tone',asset]]),state:ScriptState={};
+  const at=(tick:number)=>createScriptSoundChannels(state,scriptSoundKey,assets,tick,20,readScriptSound,scriptSoundPosition,readScriptSounds,createScriptSound);
+  expect(at(0).masterVolume()).toBe(1);expect(state).toEqual({});
+  at(0).play('fx.Tone',0,.25);at(0).channel('music').playRepeated('fx.Tone',2,.5);
+  const original=[...readScriptSounds(state[scriptSoundKey],assets)];
+  at(1).setMasterVolume(0);
+  expect(at(2).masterVolume()).toBe(0);expect(at(2).status()).toBe('playing');
+  expect([...readScriptSounds(state[scriptSoundKey],assets)]).toEqual(original);
+  at(2).channel('music').pause();
+  const before=structuredClone(state);
+  for(const gain of [-1,1.01,NaN,Infinity])expect(()=>at(3).setMasterVolume(gain)).toThrow(/master volume/);
+  expect(state).toEqual(before);
+  at(3).setMasterVolume(.5);expect(at(3).channel('music').status()).toBe('paused');
+  expect(at(3).positionSamples()).toBe(800);
+  at(4).stopAll();expect(at(4).masterVolume()).toBe(.5);expect(at(4).status()).toBe('stopped');
+  at(5).play('fx.Tone');expect(at(5).masterVolume()).toBe(.5);
+  at(6).setMasterVolume(1);expect(Array.isArray(state[scriptSoundKey])).toBe(true);
+  expect(()=>readScriptSounds({voices:[],masterGain:2},assets)).toThrow(/master volume/);
+  expect(()=>readScriptSounds({voices:[],unexpected:1},assets)).toThrow(/channels/);
+});
+
 it('isolates named sound controls and bounds channel snapshots atomically',()=>{
   const asset:SoundItem={id:'tone',kind:'audio',link:'fx.Tone',name:'Tone',format:'pcm16-wav',sampleRate:8000,channels:1,frames:8000};
   const assets=new Map([['tone',asset]]),state:ScriptState={};

@@ -1182,13 +1182,14 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
     if(input.repeat===true)sound.playRepeated("fx.Tone",2,.5);
     if(typeof input.multi==="string"){
       const a=sound.channel("music"),b=sound.channel("effect");
-      if(input.multi==="start"){a.play("fx.Tone",800,.5);b.play("fx.Tone",0,.25);}
-      if(input.multi==="volume")a.setVolume(.25);
-      if(input.multi==="pause")a.pause();
+      if(input.multi==="start"){sound.setMasterVolume(.5);a.play("fx.Tone",800,.5);b.play("fx.Tone",0,.25);}
+      if(input.multi==="volume")sound.setMasterVolume(.25);
+      if(input.multi==="pause"){a.pause();sound.setMasterVolume(0);}
       if(input.multi==="stop")b.stop();
-      if(input.multi==="resume")a.resume();
+      if(input.multi==="resume"){a.resume();sound.setMasterVolume(1);}
       if(input.multi==="all")sound.stopAll();
       state.musicStatus=a.status();state.effectStatus=b.status();
+      state.masterVolume=sound.masterVolume();
     }
     if(input.pause===true)sound.pause();
     if(input.resume===true)sound.resume();
@@ -1342,6 +1343,7 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
     await expect(status).toHaveText('Completed 1 script tick.');
     await expect(dialog.getByLabel('Script preview state')).toContainText(`"musicStatus": "${multi==='all'?'stopped':multi==='pause'||multi==='stop'?'paused':'playing'}"`);
     await expect(dialog.getByLabel('Script preview state')).toContainText(`"effectStatus": "${['stop','resume','all'].includes(multi)?'stopped':'playing'}"`);
+    await expect(dialog.getByLabel('Script preview state')).toContainText(`"masterVolume": ${multi==='start'?0.5:multi==='volume'?0.25:['pause','stop'].includes(multi)?0:1}`);
   }
   const mixedDownload=page.waitForEvent('download');await control('Download script replay HTML').click();
   const mixedHtml=await readFile((await (await mixedDownload).path())!,'utf8');
@@ -1349,7 +1351,7 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
   expect(mixedWave).toMatchObject({frames:5600,sampleRate:8000});
   expect(mixedWave.channels[0].every((value,index)=>{
     const part=Math.floor(index/800),i=index%800;
-    const expected=part===1?samples[800+i]*.5+samples[i]*.25:part===2?samples[1600+i]*.25+samples[800+i]*.25:part===3?samples[1600+i]*.25:part===5?samples[1600+i]*.25:0;
+    const expected=part===1?(samples[800+i]*.5+samples[i]*.25)*.5:part===2?(samples[1600+i]*.5+samples[800+i]*.25)*.25:part===5?samples[1600+i]*.5:0;
     return Math.abs(value-expected)<.00005;
   })).toBe(true);
   expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(recovery);

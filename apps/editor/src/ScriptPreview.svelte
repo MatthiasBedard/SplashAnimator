@@ -719,6 +719,7 @@
 {/if}
 {#if soundLinks.length}
   <label><input type="checkbox" bind:checked={soundEnabled} disabled={busy||!!snapshot} /> Enable scripted sound</label>
+  {#if soundEnabled}<p><code>stage.sound.setMasterVolume(0.5)</code> scales every voice to half volume. Use 0 to mute and 1 to restore the full mix. Individual voice gains and clocks stay intact; the master volume persists after <code>stopAll()</code>.</p>{/if}
   {#if soundEnabled}<p><code>stage.sound.channel("music").play("fx.Tone")</code> plays an independent named voice. Up to eight selected voices can overlap, including the default voice. Each has its own pause, seek, repeats and volume. Call <code>stop()</code> on a channel to release it, or <code>stage.sound.stopAll()</code> to stop every voice.</p>{/if}
   {#if soundEnabled}<p><code>stage.sound.playRepeated("fx.Tone", 3, 0.5)</code> plays a linked WAV three times at half volume. Total plays accepts 1–10000. Positions and seeks count across all repetitions; pause, resume and volume preserve the remaining playback.</p>{/if}
   {#if soundEnabled}<p><code>stage.sound.status()</code> reports stopped, playing, paused or ended on the preview tick clock. Check for ended to advance a sound sequence. Seeking to the playback endpoint also reports ended. Recorded replays preserve the resulting sound and artwork; they do not execute your scripts.</p>{/if}

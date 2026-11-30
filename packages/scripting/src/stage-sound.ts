@@ -12,7 +12,9 @@ export type SoundItem = Extract<ScriptLibraryItem,{kind:'audio'}>;
 export function readScriptSounds(value:unknown,assets:ReadonlyMap<string,SoundItem>,read=readScriptSound):Map<string,ScriptSound> {
   if(value===undefined)return new Map();
   if(Array.isArray(value))return new Map([['',read(value,assets)!]]);
-  if(!value||typeof value!=='object'||Object.keys(value).length!==1)throw Error('Invalid script sound channels.');
+  if(!value||typeof value!=='object'||Object.keys(value).some(key=>key!=='voices'&&key!=='masterGain'))throw Error('Invalid script sound channels.');
+  const master=Object.getOwnPropertyDescriptor(value,'masterGain');
+  if(master&&(typeof master.value!=='number'||!Number.isFinite(master.value)||master.value<0||master.value>1))throw Error('Script master volume must be from 0 to 1.');
   const entries=Object.getOwnPropertyDescriptor(value,'voices')?.value;
   if(!Array.isArray(entries)||entries.length>8)throw Error('Script sound supports at most 8 channels.');
   const result=new Map<string,ScriptSound>();
@@ -30,6 +32,16 @@ export function readScriptSounds(value:unknown,assets:ReadonlyMap<string,SoundIt
 
 export function createScriptSoundChannels(state:ScriptState,key:string,assets:ReadonlyMap<string,SoundItem>,tick:number,fps:number,
   read:typeof readScriptSound,position:typeof scriptSoundPosition,readMany:typeof readScriptSounds,create:typeof createScriptSound) {
+  function masterVolume(){
+    readMany(state[key],assets,read);
+    const value=state[key];
+    return value&&typeof value==='object'&&!Array.isArray(value)?Number(Object.getOwnPropertyDescriptor(value,'masterGain')?.value??1):1;
+  }
+  function publish(voices:Map<string,ScriptSound>,gain:number){
+    if(gain===1&&!voices.size)delete state[key];
+    else if(gain===1&&voices.size===1&&voices.has(''))state[key]=voices.get('')!;
+    else state[key]={voices:[...voices].sort(([a],[b])=>a<b?-1:a>b?1:0),...(gain!==1?{masterGain:gain}:{})};
+  }
   function channel(name:string) {
     function invoke(method:keyof ReturnType<typeof createScriptSound>,args:unknown[]) {
       const voices=readMany(state[key],assets,read),before=voices.get(name);
@@ -40,9 +52,7 @@ export function createScriptSoundChannels(state:ScriptState,key:string,assets:Re
       if(JSON.stringify(before)!==JSON.stringify(after)){
         if(after)voices.set(name,after);else voices.delete(name);
         if(voices.size>8)throw Error('Script sound supports at most 8 channels.');
-        if(!voices.size)delete state[key];
-        else if(voices.size===1&&voices.has(''))state[key]=voices.get('')!;
-        else state[key]={voices:[...voices].sort(([a],[b])=>a<b?-1:a>b?1:0)};
+        publish(voices,masterVolume());
       }
       return result;
     }
@@ -52,7 +62,10 @@ export function createScriptSoundChannels(state:ScriptState,key:string,assets:Re
   return Object.freeze({...channel(''),channel(name:string){
     if(typeof name!=='string'||!/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(name))throw Error('Use a sound channel name with 1–32 letters, digits or underscores, starting with a letter.');
     return channel(name);
-  },stopAll(){delete state[key];}});
+  },stopAll(){publish(new Map(),masterVolume());},masterVolume,setMasterVolume(gain:number){
+    if(typeof gain!=='number'||!Number.isFinite(gain)||gain<0||gain>1)throw Error('Script master volume must be from 0 to 1.');
+    publish(readMany(state[key],assets,read),gain);
+  }});
 }
 
 /** Validated gain-only changes retain the original sample clock and pause state. */
