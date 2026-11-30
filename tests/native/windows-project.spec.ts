@@ -1033,8 +1033,8 @@ test('Windows audio import retains keyboard focus and reopens placed clips with 
     await page.getByLabel('Clip 1 total plays',{exact:true}).fill('3');
     await page.getByLabel('Loop clip 1 to scene end',{exact:true}).check();
     await page.getByLabel('Clip 1 stereo balance',{exact:true}).fill('-50');
-    await page.getByRole('button',{name:'Add clip 1 balance point',exact:true}).click();await page.getByLabel('Clip 1 balance point 1 balance (%)',{exact:true}).fill('-100');
-    await page.getByRole('button',{name:'Add clip 1 balance point',exact:true}).click();await page.getByLabel('Clip 1 balance point 2 sample',{exact:true}).fill('2400');await page.getByLabel('Clip 1 balance point 2 balance (%)',{exact:true}).fill('100');
+    await page.getByRole('button',{name:'Fade clip 1 left to right',exact:true}).click();
+    await expect(page.getByLabel('Clip 1 balance point 2 sample',{exact:true})).toHaveValue('4799');await page.getByLabel('Clip 1 balance point 2 sample',{exact:true}).fill('2400');
     const balanceGraph=page.getByRole('group',{name:'Clip 1 balance envelope graph',exact:true}),balanceHandle=balanceGraph.getByRole('button',{name:/^Clip 1 balance envelope point 1 graph handle/});
     await balanceHandle.press('ArrowRight');await expect(page.getByLabel('Clip 1 balance point 1 sample',{exact:true})).toHaveValue('1');await balanceHandle.press('ArrowLeft');
     await balanceHandle.press('ArrowUp');await expect(page.getByLabel('Clip 1 balance point 1 balance (%)',{exact:true})).toHaveValue('-99');await balanceHandle.press('ArrowDown');

@@ -888,9 +888,12 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByLabel('Scene master volume (%)',{exact:true}).fill('50');
   await page.getByLabel('Scene master volume slider',{exact:true}).press('ArrowRight');await expect(page.getByLabel('Scene master volume (%)',{exact:true})).toHaveValue('51');
   await page.getByLabel('Scene master volume slider',{exact:true}).press('ArrowLeft');
-  await page.getByRole('button',{name:'Add clip 1 balance point',exact:true}).click();
-  await page.getByLabel('Clip 1 balance point 1 balance (%)',{exact:true}).fill('-100');
-  await page.getByRole('button',{name:'Add clip 1 balance point',exact:true}).click();
+  await page.getByRole('button',{name:'Fade clip 1 left to right',exact:true}).click();
+  await expect(page.getByLabel('Clip 1 balance point 1 balance (%)',{exact:true})).toHaveValue('-100');await expect(page.getByLabel('Clip 1 balance point 2 balance (%)',{exact:true})).toHaveValue('100');await expect(page.getByLabel('Clip 1 balance point 2 sample',{exact:true})).toHaveValue('4799');
+  await page.getByLabel('Clip 1 out point samples',{exact:true}).fill('4801');await page.getByRole('button',{name:'Fade clip 1 right to left',exact:true}).click();await expect(page.getByRole('alert')).toContainText('at least two samples');await expect(page.getByLabel('Clip 1 balance point 1 balance (%)',{exact:true})).toHaveValue('-100');
+  await page.getByLabel('Clip 1 out point samples',{exact:true}).fill('9600');await page.getByRole('button',{name:'Fade clip 1 right to left',exact:true}).click();
+  await expect(page.getByLabel('Clip 1 balance point 1 balance (%)',{exact:true})).toHaveValue('100');await expect(page.getByLabel('Clip 1 balance point 2 balance (%)',{exact:true})).toHaveValue('-100');await expect(page.getByLabel('Clip 1 balance point 3 sample',{exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'Fade clip 1 left to right',exact:true}).click();expect(await recovery(page)).toEqual(mixedProject);
   await page.getByLabel('Clip 1 balance point 2 sample',{exact:true}).fill('2400');await page.getByLabel('Clip 1 balance point 2 balance (%)',{exact:true}).fill('101');
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();await expect(page.getByRole('alert')).toContainText('balance envelope');expect(await recovery(page)).toEqual(mixedProject);
   const balanceGraph=page.getByRole('group',{name:'Clip 1 balance envelope graph',exact:true});await expect(balanceGraph.getByRole('status')).toContainText('Correct the envelope');await expect(balanceGraph.getByRole('button')).toHaveCount(0);

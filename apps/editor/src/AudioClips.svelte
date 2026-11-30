@@ -111,6 +111,12 @@
    clip.balanceEnvelope?.splice(index,1);if(!clip.balanceEnvelope?.length)delete clip.balanceEnvelope;
    status='Unapplied changes.';
  }
+ function balanceSweep(clip:AudioClip,from:-1|1){
+   const audio=assets.find(asset=>asset.id===clip.assetId)?.audio;
+   const end=clip.endSamples??audio?.frames,span=(end??0)-clip.offsetSamples;
+   if(!audio||!Number.isSafeInteger(clip.offsetSamples)||clip.offsetSamples<0||typeof end!=='number'||!Number.isSafeInteger(end)||end>audio.frames||!Number.isSafeInteger(span)||span<2){error='Choose a valid source trim with at least two samples before adding a channel fade.';return;}
+   clip.balanceEnvelope=[{sample:0,balance:from},{sample:span-1,balance:-from}];error='';status='Unapplied changes.';
+ }
  function sourceInPoint(clip:AudioClip,seconds:number){
    const audio=assets.find(asset=>asset.id===clip.assetId)?.audio;
    if(!audio)return;
@@ -186,6 +192,9 @@
  <label>Clip {i+1} volume (%) <input type="number" min="0" max="1600" step="1" aria-invalid={invalidVolumes[clip.id]||undefined} value={invalidVolumes[clip.id]?volumeDrafts[clip.id]:Math.abs(clip.gain)*100} oninput={e=>volume(clip,e.currentTarget.valueAsNumber)}/></label>
  <label>Clip {i+1} volume slider <input type="range" min="0" max="1600" step="1" value={Math.abs(clip.gain)*100} aria-valuetext={`${Math.round(Math.abs(clip.gain)*100)} percent`} oninput={e=>volume(clip,e.currentTarget.valueAsNumber)}/></label>
  <button disabled={(clip.balanceEnvelope?.length??0)>=8||!audio||(clip.endSamples??audio.frames)<=clip.offsetSamples} onclick={()=>addBalancePoint(clip)}>Add clip {i+1} balance point</button>
+ <button onclick={()=>balanceSweep(clip,-1)}>Fade clip {i+1} left to right</button>
+ <button onclick={()=>balanceSweep(clip,1)}>Fade clip {i+1} right to left</button>
+ <p>Channel fade presets replace this clip's balance points with a sweep across its trimmed source. The points remain editable; clip volume, volume envelope, fades and static balance are retained. Loops restart the sweep.</p>
  {#if audio&&clip.balanceEnvelope?.length}
  <AudioEnvelope mode="balance" points={clip.balanceEnvelope.map(point=>({sample:point.sample,gain:(point.balance+1)/2}))} span={(clip.endSamples??audio.frames)-clip.offsetSamples} clipNumber={i+1} disabled={locked}
   change={(index,sample,gain)=>{const point=clip.balanceEnvelope?.[index];if(point){point.sample=sample;if(gain!==(point.balance+1)/2)point.balance=Math.round((gain*2-1)*1000000)/1000000;status='Unapplied changes.';}}}/>
