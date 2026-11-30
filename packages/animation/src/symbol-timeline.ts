@@ -200,7 +200,6 @@ function insertSymbolArtworkFrames(
   layerId: string,
   at: number,
   clip: FrameClip,
-  options?: FramePasteOptions,
 ): SymbolDefinition {
   const duration = definition.timeline?.duration ?? 1;
   if (
@@ -231,7 +230,7 @@ function insertSymbolArtworkFrames(
     frame: k.frame >= at ? k.frame + clip.duration : k.frame,
   }));
   keys.push(...copyKeys(clip.keys).map((k) => ({ ...k, frame: at + k.frame })));
-  if (!options?.holdPastedArtwork && at < duration && !keys.some((k) => k.frame === at + clip.duration))
+  if (at < duration && !keys.some((k) => k.frame === at + clip.duration))
     keys.push({ frame: at + clip.duration, shapes: clone(keyAt(track, at).shapes) });
   result.timeline = {
     ...result.timeline,
@@ -365,9 +364,11 @@ function symbolClipboardProject(definition: SymbolDefinition, symbols: SymbolDef
   const timeline = definition.timeline;
   // The edited symbol's scripts live on the temporary root during preparation.
   const editing = timeline?.frameScripts ? { ...definition, timeline: { ...timeline, frameScripts: undefined } } : definition;
+  const library = currentSymbolLibrary(editing, symbols);
   return {
     ...newProject(), duration: timeline?.duration ?? 1, assets,
-    symbols: currentSymbolLibrary(editing, symbols),
+    schemaVersion: library.some(symbol => symbolLayers(symbol).some(layer => layer.keys.at(-1)?.endOfLayer)) ? 72 : 59,
+    symbols: library,
     layers: symbolLayers(definition).map(layer => ({ ...layer })),
     frameLabels: timeline?.frameLabels,
     frameScripts: timeline?.frameScripts,
@@ -449,12 +450,13 @@ export function insertSymbolTracks(
   if (destinations.length !== tracks.length || new Set(destinations).size !== destinations.length)
     throw new Error('Choose one distinct destination per copied track.');
   const targets = destinations.map(layerId => writable(definition, layerId));
-  if (symbols !== undefined || definition.timeline?.frameLabels?.length || definition.timeline?.frameScripts?.length ||
+  if (options?.holdPastedArtwork || symbols !== undefined || definition.timeline?.frameLabels?.length || definition.timeline?.frameScripts?.length ||
       definition.timeline?.frameComments?.length ||
       tracks.some(t => t.clip.motionSpans !== undefined) || targets.some(t => t.motionSpans?.length)) {
     const project = symbolClipboardProject(definition, symbols ?? [], assets);
-    if (!Number.isSafeInteger(at) || at < 0 || at > project.duration ||
-        !Number.isSafeInteger(length) || length < 1 || project.duration + length > 10000)
+    if (!Number.isSafeInteger(at) || at < 0 || (!options?.holdPastedArtwork && at > project.duration) ||
+        !Number.isSafeInteger(length) || length < 1 || at + length > 10000 ||
+        (!options?.holdPastedArtwork && project.duration + length > 10000))
       throw new Error('Frame insertion exceeds the symbol duration limit.');
     let count = project.symbols.reduce((n,symbol) =>
       n + symbolArtworks(symbol).reduce((sum, shapes) => sum + shapes.length, 0), 0);
@@ -477,11 +479,12 @@ export function insertSymbolTracks(
       return { layerId: destinations[i], clip: {duration:length, keys:copy.keys, motionSpans:copy.motionSpans} };
     });
     pasteLayerFrames(project, at, {projectId:project.id, tracks:routed}, options);
+    if (project.duration > 10000) throw new Error('Frame insertion exceeds the symbol duration limit.');
     return finishSymbolClipboardEdit(definition, project);
   }
   const prepared = tracks.map(({ clip }, index) => {
     const layerId = destinations[index];
-    const changed = insertSymbolArtworkFrames(isolatedTrack(definition, layerId), layerId, at, clip, options);
+    const changed = insertSymbolArtworkFrames(isolatedTrack(definition, layerId), layerId, at, clip);
     return { layerId, keys: symbolLayers(changed).find((l) => l.id === layerId)!.keys };
   });
   const result = clone(definition);

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { type Project, newLayer } from '../../packages/document/src';
+import { type Project, newLayer, setLayerFrameCount } from '../../packages/document/src';
 import { liveSplitFixture } from '../live-motion-split-fixture';
 import { prepareTimelineTween } from '../../apps/editor/src/timeline-tween';
 import { prepareTimelineFrameInsertion } from '../../apps/editor/src/timeline-keyframe';
@@ -10,6 +10,7 @@ async function setup(
   long = false,
   locked = false,
   kind?: 'motion' | 'shape',
+  short = false,
 ) {
   let p = liveSplitFixture();
   p.layers[0].keys.pop();
@@ -29,6 +30,10 @@ async function setup(
     });
   }
   if (long) p.duration = 80;
+  if (short) {
+    setLayerFrameCount(p.layers[0], 8, p.duration);
+    p.schemaVersion = 72;
+  }
   const other = newLayer('Other');
   other.locked = true;
   p.layers.unshift(other);
@@ -62,18 +67,18 @@ async function setup(
     const p = await point(at);
     await page.mouse.click(p.x, p.y, { button: 'right' });
   };
-  const pixel = () =>
-    canvas.evaluate((c: HTMLCanvasElement) =>
+  const pixel = (x = 93) =>
+    canvas.evaluate((c: HTMLCanvasElement, x) =>
       Array.from(
         c
           .getContext('2d')!
           .getImageData(
-            Math.round(c.width / 2 + 13 * devicePixelRatio),
+            Math.round(c.width / 2 + (x - 80) * devicePixelRatio),
             Math.round(c.height / 2 - 33 * devicePixelRatio),
             1,
             1,
           ).data,
-      ),
+      ), x,
     );
   const history = async (out: Project) => {
     await timeline.focus();
@@ -84,6 +89,32 @@ async function setup(
   };
   return { p, timeline, canvas, scroll, read, future, point, open, pixel, history };
 }
+for (const short of [false, true]) test(`pastes a frame beyond the ${short ? 'layer' : 'scene'} end at the selected cell`, async ({ page }) => {
+  const f = await setup(page, false, false, false, undefined, short);
+  await f.open(0);
+  await page.getByRole('menuitem', { name: 'Copy frames', exact: true }).click();
+  const at = short ? 10 : await f.future();
+  if (short) {
+    await f.open(at);
+    await page.getByRole('menuitem', { name: 'Paste frames', exact: true }).click();
+  } else {
+    await f.timeline.click({ position: { x: at * 18 + 9, y: 39 } });
+    await expect(page.locator('.frame-readout')).toHaveText(`Frame 1 / ${f.p.duration}`);
+    await f.timeline.press('Control+v');
+  }
+  const expected = structuredClone(f.p);
+  expected.duration = Math.max(at + 1, f.p.duration);
+  expected.schemaVersion = 72;
+  if (!short) setLayerFrameCount(expected.layers[0], f.p.duration, expected.duration);
+  const track = expected.layers[1];
+  track.keys = track.keys.filter(key => !key.endOfLayer);
+  track.keys.push({ frame: short ? 8 : f.p.duration, shapes: [] }, { ...track.keys[0], frame: at });
+  if (short) track.keys.push({ frame: at + 1, shapes: [], endOfLayer: true });
+  await expect.poll(f.read).toEqual(expected);
+  await expect(page.locator('.frame-readout')).toHaveText(`Frame ${at + 1} / ${expected.duration}`);
+  await expect.poll(() => f.pixel(13)).toEqual([255, 0, 0, 255]);
+  await f.history(expected);
+});
 for (const kind of ['motion', 'shape'] as const) {
   test(`dragging on a held frame continues the ${kind} tween like F6`, async ({ page }) => {
     const f = await setup(page, true, false, false, kind);

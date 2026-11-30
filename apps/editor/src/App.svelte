@@ -1837,6 +1837,7 @@
     clone,
     id,
     keyAt,
+    layerFrameCount,
     insertKey,
     symbolLayers,
     History,
@@ -6200,7 +6201,7 @@
           run: () => void pasteSystemFrames(timelineAt) },
         {
           label: 'Paste frames',
-          disabled: locked || timelineAt>=project.duration || !hasFrameClipboard,
+          disabled: locked || !hasFrameClipboard,
           run: pasteTimeline,
         },
       ];
@@ -10052,18 +10053,25 @@
     }
   }
   function pasteTimeline() {
-    if (futureTimelineCell) return;
+    const pick = futureTimelineCell, at = pick?.frame ?? frame;
     const options = { holdPastedArtwork: true };
+    const outsideLayer = (layer: typeof activeLayer) => at >= layerFrameCount(layer, project.duration);
+    const checkDestination = () => {
+      if (futureTimelineCell !== pick) throw Error('The selected empty timeline cell changed. Paste the frames again.');
+    };
     if(timelineBlockClipboard?.projectId===project.id){
       const clipboard=timelineBlockClipboard,rows=expandedLayers.filter(l=>!l.folderRowId),start=rows.findIndex(l=>l.id===layerId),targets=rows.slice(start,start+clipboard.tracks.length);
       if(targets.length!==clipboard.tracks.length){error='Choose enough destination layers for the copied frame block.';return;}
+      const ids = targets.map(row => row.id), outside = targets.some(outsideLayer);
+      const validate = () => {
+        checkDestination();
+        const current = expandedLayers.filter(row => !row.folderRowId).slice(start, start + ids.length).map(row => row.id);
+        if (timelineBlockClipboard !== clipboard || current.some((id, i) => id !== ids[i]) || current.length !== ids.length)
+          throw Error('The clipboard or destination rows changed. Paste the frames again.');
+      };
       if ('kind' in clipboard) {
-        const ids = targets.map(row => row.id), at = frame;
-        const currentRows = () => expandedLayers.filter(row => !row.folderRowId).slice(start, start + ids.length).map(row => row.id);
-        if (publishFrameTransaction('Paste animated frame block', source => prepareAnimatedFramePaste(source, at, ids, clipboard), () => {
-          if (timelineBlockClipboard !== clipboard || JSON.stringify(currentRows()) !== JSON.stringify(ids))
-            throw Error('The clipboard or destination rows changed. Paste the frames again.');
-        })) {
+        if (publishFrameTransaction('Paste animated frame block', source => prepareAnimatedFramePaste(source, at, ids, clipboard), validate)) {
+          if (outside) navigateFrame(at);
           selectBatchLayers(ids);
           frameAnchor = at + clipboard.duration - 1;
           frameAnchorLayer = layerId;
@@ -10071,11 +10079,31 @@
         }
         return;
       }
-      publishFrameEdit('Paste frames',()=>{assertLiveTimelineUntouched(targets.map(l=>l.id));const routed=routeLayerFrameClipboard(clipboard,targets.map(layer=>layer.id));pasteLayerFrames(project,frame,routed,options);});return;
+      const insert = (source: Project) => {
+        assertLiveTimelineUntouched(targets.filter(layer => !outsideLayer(layer)).map(layer => layer.id));
+        pasteLayerFrames(source, at, routeLayerFrameClipboard(clipboard, ids), options);
+        return source;
+      };
+      if (outside) {
+        if (publishFrameTransaction('Paste frames', source => insert(clone(source)), validate)) navigateFrame(at);
+      } else publishFrameEdit('Paste frames', () => insert(project));
+      return;
     }
     const clipboard = frameClipboard;
     if (!clipboard || clipboard.projectId !== project.id) return;
-    const insert = () => pasteFrames(project, layerId, frame, clipboard.clip, options);
+    if (outsideLayer(activeLayer)) {
+      const track = layerId;
+      if (publishFrameTransaction('Paste frames', source => {
+        const candidate = clone(source);
+        pasteFrames(candidate, track, at, clipboard.clip, options);
+        return candidate;
+      }, () => {
+        checkDestination();
+        if (frameClipboard !== clipboard) throw Error('The clipboard changed. Paste the frames again.');
+      })) navigateFrame(at);
+      return;
+    }
+    const insert = () => pasteFrames(project, layerId, at, clipboard.clip, options);
     if (clipboard.clip.motionSpans?.length || activeLayer.motionSpans?.length)
       publishFrameEdit('Paste frames', insert);
     else editTimelineArtwork('Paste frames', insert);
@@ -11124,7 +11152,7 @@
       return;
     }
     if (futureTimelineCell && (e.key === 'Delete' || e.key === 'Backspace' ||
-      ((e.ctrlKey || e.metaKey) && ['c','x','v'].includes(e.key.toLowerCase())))) {
+      ((e.ctrlKey || e.metaKey) && ['c','x'].includes(e.key.toLowerCase())))) {
       e.preventDefault();
       e.stopPropagation();
       return;

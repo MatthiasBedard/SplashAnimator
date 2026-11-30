@@ -1,8 +1,8 @@
-import { clone, id, setAudioClips, validateProject, type AudioClip, type Layer, type Project } from '@splash/document';
+import { clone, id, layerFrameCount, setAudioClips, setLayerFrameCount, validateProject, type AudioClip, type Layer, type Project } from '@splash/document';
 import { validateLiveGraphicData } from '../../document/src/live-motion';
 import { checkMotionReconstruction, requireOwnedMotionInterior } from './motion-ownership';
 import { selectionTrajectoryStamp } from './selection-trajectory';
-import { checkFrameBlockLiveRecipes, replaceFrameBlockArtwork, routeFrameBlockArtwork, setFrameBlockLiveSpans } from './timeline';
+import { checkFrameBlockLiveRecipes, framePasteGap, replaceFrameBlockArtwork, routeFrameBlockArtwork, setFrameBlockLiveSpans } from './timeline';
 
 export type AnimatedFrameClipboard = Readonly<{
   kind: 'animated'; projectId: string; duration: number; tracks: readonly string[];
@@ -64,11 +64,14 @@ export function prepareAnimatedFramePaste(source: Project, at: number, targets: 
       new Set(targets).size !== targets.length || !Number.isSafeInteger(at) || at < 0 || tail > 100000)
     throw Error('Choose enough valid destination layers for this animated frame block.');
   const stamp = selectionTrajectoryStamp(source), next = validateProject(source);
+  const lengths = new Map(next.layers.map(layer => [layer.id, layerFrameCount(layer, next.duration)]));
+  const extendedTracks = new Set<string>();
   next.duration = Math.max(next.duration, tail);
   const plans = targets.map((id, index) => {
     const target = next.layers.find(layer => layer.id === id);
     if (!target || target.locked) throw Error('Choose existing, unlocked destination layers.');
     const artwork = routeFrameBlockArtwork(originals.layers[index], target, at - originals.start, true);
+    for (const key of artwork.keys) delete key.endOfLayer;
     return { target, artwork };
   });
   for (const { target, artwork } of plans) {
@@ -79,9 +82,22 @@ export function prepareAnimatedFramePaste(source: Project, at: number, targets: 
       checkMotionReconstruction(next, { ...target, visible: true }, span, requireOwnedMotionInterior(target, span),
         'Refresh destination motion before replacing its keyframes.');
     }
+    const length = lengths.get(target.id)!;
+    if (tail > length) {
+      target.keys = framePasteGap(target, length, at).keys;
+      lengths.set(target.id, tail);
+      extendedTracks.add(target.id);
+    }
     replaceFrameBlockArtwork(target, at, tail, artwork);
     if (target.keys[0]?.frame !== 0) target.keys.unshift({ frame: 0, shapes: [] });
     if (target.motionSpans && !target.motionSpans.length) delete target.motionSpans;
+  }
+  if (next.duration > source.duration || extendedTracks.size) {
+    for (const layer of next.layers) {
+      if (next.duration > source.duration || extendedTracks.has(layer.id))
+        setLayerFrameCount(layer, lengths.get(layer.id)!, next.duration);
+    }
+    if (next.layers.some(layer => layer.keys.at(-1)?.endOfLayer)) next.schemaVersion = 72;
   }
   const activeTargets = new Set(targets.filter((_, index) => originals.layers[index].keys.length ||
     originals.audioClips.some(clip => clip.layerId === originals.layers[index].id)));

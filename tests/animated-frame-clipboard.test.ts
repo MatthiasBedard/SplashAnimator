@@ -62,3 +62,19 @@ it('rejects partial captures and failed later-track pastes without consuming the
   source.layers[3].locked = false;
   expect(prepareAnimatedFramePaste(source, 2, ['first', 'second'], clipboard).layers[3].motionSpans).toHaveLength(1);
 });
+
+it('pastes animation beyond the scene end while retaining other layer lengths', () => {
+  const source = fixture(), before = structuredClone(source);
+  const { clipboard } = captureAnimatedFrameClipboard(source, ['track', 'remembered'], 0, 8, false);
+  const out = prepareAnimatedFramePaste(source, 15, ['first', 'second'], clipboard);
+  expect(out.duration).toBe(24);
+  expect(out.layers[2].keys.map(key => key.frame)).toEqual([0, 15, 23]);
+  expect(out.layers[2].liveMotionSpans![0]).toMatchObject({ start: 15, end: 23 });
+  expect(out.layers[3].motionSpans![0]).toMatchObject({ start: 15, end: 23 });
+  for (const [index, layer] of out.layers.slice(0, 2).entries()) {
+    expect(layer).toEqual({ ...before.layers[index], keys: [
+      ...before.layers[index].keys, { frame: 12, shapes: [], endOfLayer: true },
+    ] });
+  }
+  expect(source).toEqual(before);
+});

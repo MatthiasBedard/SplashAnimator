@@ -20,6 +20,7 @@ import {
   insertKey,
   keyAt,
   layerFrameCount,
+  setLayerFrameCount,
   MAX_SYMBOL_ARTWORK,
   symbolArtworks,
   validateProject,
@@ -705,21 +706,31 @@ export function removeLayerKeyframes(project: Project, ids: readonly string[], s
 
 export type FramePasteOptions = { holdPastedArtwork?: boolean };
 
+/** Continue the layer through a gap without exposing its last held artwork there. */
+export function framePasteGap(layer: Layer, length: number, at: number): Layer {
+  if (at < length) return layer;
+  const keys = layer.keys.filter(key => !key.endOfLayer);
+  if (at > length && (!keys.length || keys.at(-1)!.shapes.length))
+    keys.push({ frame: length, shapes: [] });
+  return { ...layer, keys };
+}
+
 export function pasteFrames(project: Project, layerId: string, at: number, clip: FrameClip, options?: FramePasteOptions) {
+  const layer = project.layers.find((l) => l.id === layerId);
+  if (!layer || layer.locked) throw new Error('Timeline layer is locked or missing.');
   if (
+    (options?.holdPastedArtwork && at >= layerFrameCount(layer, project.duration)) ||
     project.audioClips?.some(clip => clip.layerId !== undefined) ||
     project.frameLabels?.some(label => label.layerId === layerId) ||
     project.frameScripts?.some(script => script.layerId === layerId) ||
     project.frameComments?.some(comment => comment.layerId === layerId) ||
     project.opacityBindings !== undefined ||
     clip.motionSpans !== undefined ||
-    project.layers.find((l) => l.id === layerId)?.motionSpans?.length
+    layer.motionSpans?.length
   ) {
     pasteLayerFrames(project, at, { projectId: project.id, tracks: [{ layerId, clip }] }, options);
     return;
   }
-  const layer = project.layers.find((l) => l.id === layerId);
-  if (!layer || layer.locked) throw new Error('Timeline layer is locked or missing.');
   layer.keys = pastedKeys(layer, project.duration, at, clone(clip), options);
   project.duration += clip.duration;
 }
@@ -749,7 +760,11 @@ function pastedKeys(layer: Layer, duration: number, at: number, clip: FrameClip,
     ...k,
     frame: k.frame >= at ? k.frame + clip.duration : k.frame,
   }));
-  keys.push(...clip.keys.map((k) => ({ ...k, frame: at + k.frame })));
+  keys.push(...clip.keys.map((k) => {
+    const key = { ...k, frame: at + k.frame };
+    if (options?.holdPastedArtwork) delete key.endOfLayer;
+    return key;
+  }));
   if (!options?.holdPastedArtwork && at < duration && !keys.some((k) => k.frame === at + clip.duration))
     keys.push({ frame: at + clip.duration, shapes: clone(keyAt(layer, at).shapes) });
   return keys.sort((a, b) => a.frame - b.frame);
@@ -1125,6 +1140,11 @@ export function pasteLayerFrames(project: Project, at: number, clipboard: LayerF
     clipboard.tracks.some((t) => t.clip.duration !== clipboard.tracks[0].clip.duration)
   )
     throw new Error('Invalid multi-layer clipboard for this project.');
+  const count = clipboard.tracks[0].clip.duration;
+  const lengths = new Map(project.layers.map(layer => [layer.id, layerFrameCount(layer, project.duration)]));
+  const placeInEmptyTime = options?.holdPastedArtwork && clipboard.tracks.some(track => at >= (lengths.get(track.layerId) ?? Infinity));
+  const targets = new Map(clipboard.tracks.map(track => [track.layerId, Math.max(lengths.get(track.layerId) ?? 0, at) + count]));
+  const duration = placeInEmptyTime ? Math.max(project.duration, ...targets.values()) : project.duration + count;
   if (
     project.opacityBindings !== undefined ||
     clipboard.tracks.some(
@@ -1139,7 +1159,10 @@ export function pasteLayerFrames(project: Project, at: number, clipboard: LayerF
     const index = project.layers.findIndex((l) => l.id === track.layerId);
     const layer = project.layers[index];
     if (!layer || layer.locked) throw new Error('Timeline layer is locked or missing.');
-    const keys = pastedKeys(layer, project.duration, at, track.clip, options);
+    const length = lengths.get(layer.id)!;
+    const keys = placeInEmptyTime
+      ? pastedKeys(framePasteGap(layer, length, at), Math.max(length, at), at, track.clip, options)
+      : pastedKeys(layer, project.duration, at, track.clip, options);
     layers[index] = { ...layer, keys };
     if (layer.motionSpans?.length || track.clip.motionSpans !== undefined) {
       const shifted = (layer.motionSpans ?? []).map((span) => {
@@ -1198,25 +1221,36 @@ export function pasteLayerFrames(project: Project, at: number, clipboard: LayerF
     }
     validateShiftedOpacityStart(project, layers[index], at, track.clip.duration);
   }
+  if (placeInEmptyTime) for (const [index, layer] of layers.entries()) {
+    const target = targets.get(layer.id);
+    if (target === undefined && duration === project.duration) continue;
+    const next = layer === project.layers[index] ? { ...layer } : layer;
+    setLayerFrameCount(next, target ?? lengths.get(layer.id)!, duration);
+    layers[index] = next;
+  }
   // Validate clipboard artwork before any JSON clone can normalize malformed values.
   const candidate={
     ...project,
     layers,
-    duration: project.duration + clipboard.tracks[0].clip.duration,
+    duration,
   };
+  if (placeInEmptyTime && layers.some(layer => layer.keys.at(-1)?.endOfLayer)) candidate.schemaVersion = 72;
   const pastedLayers = new Set(clipboard.tracks.map(track => track.layerId));
   mapFrameAnnotations(project, candidate, entry =>
     entry.layerId && pastedLayers.has(entry.layerId) && entry.frame >= at
       ? { ...entry, frame: entry.frame + clipboard.tracks[0].clip.duration } : entry);
   if(project.audioClips?.some(clip=>clip.layerId!==undefined)||clipboard.audioClips!==undefined){
     validateProject(project);
-    const count=clipboard.tracks[0].clip.duration,owners=clipboard.tracks.map(track=>track.layerId),seen=new Set<string>();
+    const owners=clipboard.tracks.map(track=>track.layerId),seen=new Set<string>();
     if(clipboard.audioClips!==undefined&&(!Array.isArray(clipboard.audioClips)||clipboard.audioClips.length>10000))throw Error('Invalid clipboard audio.');
     const incoming=(clipboard.audioClips??[]).map(clip=>{
       if(!clip||typeof clip.id!=='string'||!clip.id||clip.id.length>200||seen.has(clip.id)||!owners.includes(clip.layerId!)||!Number.isSafeInteger(clip.startFrame)||clip.startFrame<0||clip.startFrame>=count)throw Error('Invalid clipboard audio anchor.');
       seen.add(clip.id);return {...clip,id:id(),startFrame:at+clip.startFrame};
     });
-    const shifted=planAudioFrameAnchors(project.audioClips??[],owners,project.duration,candidate.duration,{kind:'insert',at,count});
+    const inserting = placeInEmptyTime ? owners.filter(owner => at < lengths.get(owner)!) : owners;
+    const shifted = inserting.length
+      ? planAudioFrameAnchors(project.audioClips??[],inserting,project.duration,candidate.duration,{kind:'insert',at,count})
+      : project.audioClips??[];
     publishAudioClips(candidate,[...shifted,...incoming]);
     if(incoming.length && candidate.schemaVersion < 72)candidate.schemaVersion=incoming.some(clip=>clip.balanceEnvelope!==undefined)||candidate.schemaVersion===71?71:incoming.some(clip=>clip.loopToEnd!==undefined)||candidate.schemaVersion===70?70:candidate.schemaVersion===69?69:incoming.some(clip=>clip.solo!==undefined)||candidate.schemaVersion===68?68:incoming.some(clip=>clip.volumeEnvelope!==undefined)||candidate.schemaVersion===67?67:incoming.some(clip=>clip.balance!==undefined)||candidate.schemaVersion===66?66:incoming.some(clip=>clip.repeatCount!==undefined)||candidate.schemaVersion===65?65:incoming.some(clip=>clip.muted!==undefined)||candidate.schemaVersion===64?64:63;
   }

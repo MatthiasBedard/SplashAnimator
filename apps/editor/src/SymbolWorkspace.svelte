@@ -516,7 +516,7 @@
       undo(action === 'redo');
       return;
     }
-    if (futureCell) return;
+    if (futureCell && action !== 'paste') return;
     if (!flush()) return;
     try {
       current();
@@ -525,6 +525,7 @@
         oldFuture = future,
         at = frame,
         track = layerId,
+        pick = futureCell,
         serial = epoch,
         range = stamp([selectedTracks, rangeStart, rangeEnd]), previousClip = clipboard;
       const active = () => {
@@ -535,7 +536,7 @@
           future !== oldFuture ||
           frame !== at ||
           layerId !== track ||
-          epoch !== serial ||
+          epoch !== serial || futureCell !== pick ||
           stamp([selectedTracks, rangeStart, rangeEnd]) !== range || clipboard !== previousClip
         )
           throw Error('Original symbol frame clipboard input changed.');
@@ -571,21 +572,27 @@
         clipboard = result.clipboard;
       } else if (action === 'paste') {
         if (!clipboard) return;
-        const next = clone(draft);
-        next.timeline ??= { duration: 1, keys: [] };
-        next.timeline.duration = Math.max(next.timeline.duration, frame);
-        const index = orderedLayers.findIndex((l) => l.id === layerId),
+        const destination = pick?.at ?? at;
+        const target = pick?.track ?? track;
+        const count = 'kind' in clipboard ? clipboard.duration : clipboard.tracks[0].clip.duration;
+        if (destination + count > 10000) throw Error('Frame insertion exceeds the symbol duration limit.');
+        const index = orderedLayers.findIndex((l) => l.id === target),
           targets = orderedLayers.slice(index, index + clipboard.tracks.length).map((l) => l.id);
         if (targets.length !== clipboard.tracks.length)
           throw Error('Choose enough destination symbol layers for the copied frame block.');
         const prepared = 'kind' in clipboard
-          ? fromProject(prepareAnimatedFramePaste($state.snapshot(symbolMultiFrameProject(draft, symbols, assets)), frame, targets, clipboard))
-          : insertSymbolTracks(next, frame, clipboard, targets, symbols, assets, { holdPastedArtwork: true });
+          ? fromProject(prepareAnimatedFramePaste($state.snapshot(symbolMultiFrameProject(draft, symbols, assets)), destination, targets, clipboard))
+          : insertSymbolTracks(draft, destination, clipboard, targets, symbols, assets, { holdPastedArtwork: true });
         active();
         commit(prepared, active);
+        futureCell = null;
+        if (pick) {
+          frame = destination;
+          layerId = target;
+        }
         selectedTracks = targets;
         rangeStart = frame;
-        rangeEnd = frame + ('kind' in clipboard ? clipboard.duration : clipboard.tracks[0].clip.duration) - 1;
+        rangeEnd = frame + count - 1;
         blockSelected = true;
       } else if (action === 'remove-keys') {
         const project = $state.snapshot(symbolMultiFrameProject(draft, symbols, assets));
@@ -1055,8 +1062,8 @@
             clear: 'Clear frames',
             remove: 'Delete frames',
           }[action],
-          disabled: c.at >= duration || (action === 'remove' && selectedTracks.some(id =>
-            layers.find(track => track.id === id)?.locked)),
+          disabled: action === 'paste' ? target.locked || !clipboard : c.at >= duration ||
+            (action === 'remove' && selectedTracks.some(id => layers.find(track => track.id === id)?.locked)),
           run: () => command(action),
         })),
       ],
@@ -1249,7 +1256,7 @@
       e.preventDefault();
       e.stopPropagation();
       const k = e.key.toLowerCase();
-      if (futureCell) return;
+      if (futureCell && k !== 'v') return;
       command(
         k === 'c'
           ? 'copy'

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { editRootExposure, insertRootKey, removeLayerKeyframes, routeLayerFrameClipboard } from '../packages/animation/src/timeline';
 import { captureAnimatedFrameClipboard, prepareAnimatedFramePaste } from '../packages/animation/src/animated-frame-clipboard';
-import { clone, newLayer, newProject, setAudioClips, setAudioMix, validateProject } from '../packages/document/src';
+import { clone, newLayer, newProject, setAudioClips, setAudioMix, setLayerFrameCount, validateProject } from '../packages/document/src';
 import { copyLayerFrames, cutLayerFrames, editLayerFrameRanges, moveLayerFrames, pasteFrames, pasteLayerFrames, retimeLayerFrameRanges, relocateFrameKeys, transferFrameTracks, transferFrameBlock } from '../packages/animation/src/timeline';
 
 function fixture() {
@@ -181,6 +181,20 @@ it('copies trimmed audio with fresh identities and shifts existing selected anch
   expect(cut.audioClips!.slice(-2).map(c=>c.startFrame)).toEqual([5,8]);
   const single=fixture();pasteFrames(single,single.layers[0].id,4,copyLayerFrames(single,[single.layers[0].id],0,1).tracks[0].clip);
   expect(anchors(single)['cue-5']).toBe(7);
+});
+
+it.each([0, 8])('pastes into an empty cell of a %i-frame layer without shifting audio cues', length => {
+  const p = fixture(), owner = p.layers[0].id;
+  setLayerFrameCount(p.layers[0], length, p.duration);
+  p.schemaVersion = 72;
+  const before = clone(p), clipboard = copyLayerFrames(p, [owner], 2, 3);
+  pasteLayerFrames(p, 10, clipboard, { holdPastedArtwork: true });
+  expect(p.duration).toBe(before.duration);
+  expect(p.layers[1]).toEqual(before.layers[1]);
+  expect(p.layers[0].keys.at(-1)).toEqual({ frame: 12, shapes: [], endOfLayer: true });
+  expect(p.audioClips!.slice(0, -1)).toEqual(before.audioClips);
+  expect(p.audioClips!.at(-1)).toEqual({ ...before.audioClips![0], id: expect.any(String), startFrame: 10 });
+  expect(p.audioClips!.at(-1)!.id).not.toBe(before.audioClips![0].id);
 });
 
 it('moves overlapping anchors once with their identity and replaces destination cues',()=>{

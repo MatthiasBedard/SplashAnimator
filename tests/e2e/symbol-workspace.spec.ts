@@ -3819,6 +3819,31 @@ test('pasting frames in a symbol holds the pasted artwork without an extra key',
   expect(saved.layers).toEqual(f.p.layers);
 });
 
+test('pastes a frame in a symbol beyond its current timeline end', async ({ page }) => {
+  const f = await setup(page, true, false, false, false, true);
+  await f.open('stage');
+  await f.frame(4);
+  const timeline = f.workspace.getByLabel('Timeline frames', { exact: true });
+  await timeline.press('Control+c');
+  const box = (await timeline.boundingBox())!;
+  const row = (await f.workspace.locator('[data-symbol-layer="@base"]').boundingBox())!;
+  await timeline.click({ button: 'right', position: { x: 10 * 18 + 8, y: row.y + row.height / 2 - box.y } });
+  await page.getByRole('menuitem', { name: 'Paste frames', exact: true }).click();
+  await expect(f.workspace.locator('.frame-readout')).toHaveText('Frame 11 / 11');
+  await f.save();
+  const saved = await f.read(), symbol = saved.symbols![0];
+  expect(symbol.timeline!.duration).toBe(11);
+  expect(symbol.timeline!.keys.map(key => [key.frame, key.shapes[0]?.fill])).toEqual([
+    [4, '#0000ff'], [8, undefined], [10, '#0000ff'],
+  ]);
+  expect(symbol.timeline!.layers![0].keys).toEqual([
+    ...f.definition.timeline!.layers![0].keys, { frame: 8, shapes: [], endOfLayer: true },
+  ]);
+  expect(saved.layers).toEqual(f.p.layers);
+  await f.stage.press('Control+z');
+  await expect.poll(f.read).toEqual(f.p);
+});
+
 test('shrinking a keyboard symbol range to its anchor releases the frame grab', async ({ page }) => {
   const f = await setup(page, true);
   await f.open('stage');

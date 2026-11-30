@@ -443,6 +443,9 @@ export function updateSymbolTimelines(project: Project, edits: readonly (readonl
     replacements.set(id, replacement);
   }
   const symbols = (project.symbols ?? []).map(symbol => replacements.get(symbol.id) ?? symbol);
-  validateProject({ ...project, symbols });
+  const schemaVersion = [...replacements.values()].some(symbol =>
+    symbolLayers(symbol).some(layer => layer.keys.at(-1)?.endOfLayer)) ? 72 : project.schemaVersion;
+  validateProject({ ...project, symbols, schemaVersion });
   project.symbols = symbols;
+  project.schemaVersion = schemaVersion;
 }
