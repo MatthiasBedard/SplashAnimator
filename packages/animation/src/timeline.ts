@@ -654,23 +654,25 @@ export function removeLayerKeyframes(project: Project, ids: readonly string[], s
   project.layers = layers;
 }
 
-export function pasteFrames(project: Project, layerId: string, at: number, clip: FrameClip) {
+type FramePasteOptions = { holdPastedArtwork?: boolean };
+
+export function pasteFrames(project: Project, layerId: string, at: number, clip: FrameClip, options?: FramePasteOptions) {
   if (
     project.audioClips?.some(clip => clip.layerId !== undefined) ||
     project.opacityBindings !== undefined ||
     clip.motionSpans !== undefined ||
     project.layers.find((l) => l.id === layerId)?.motionSpans?.length
   ) {
-    pasteLayerFrames(project, at, { projectId: project.id, tracks: [{ layerId, clip }] });
+    pasteLayerFrames(project, at, { projectId: project.id, tracks: [{ layerId, clip }] }, options);
     return;
   }
   const layer = project.layers.find((l) => l.id === layerId);
   if (!layer || layer.locked) throw new Error('Timeline layer is locked or missing.');
-  layer.keys = pastedKeys(layer, project.duration, at, clone(clip));
+  layer.keys = pastedKeys(layer, project.duration, at, clone(clip), options);
   project.duration += clip.duration;
 }
 
-function pastedKeys(layer: Layer, duration: number, at: number, clip: FrameClip) {
+function pastedKeys(layer: Layer, duration: number, at: number, clip: FrameClip, options?: FramePasteOptions) {
   if (
     !Number.isSafeInteger(at) ||
     at < 0 ||
@@ -696,8 +698,11 @@ function pastedKeys(layer: Layer, duration: number, at: number, clip: FrameClip)
     frame: k.frame >= at ? k.frame + clip.duration : k.frame,
   }));
   keys.push(...clip.keys.map((k) => ({ ...k, frame: at + k.frame })));
-  if (at < duration && !keys.some((k) => k.frame === at + clip.duration))
-    keys.push({ frame: at + clip.duration, shapes: clone(keyAt(layer, at).shapes) });
+  if (at < duration && !keys.some((k) => k.frame === at + clip.duration)) {
+    const displaced = keyAt(layer, at).shapes;
+    if (!options?.holdPastedArtwork || displaced.length)
+      keys.push({ frame: at + clip.duration, shapes: clone(displaced) });
+  }
   return keys.sort((a, b) => a.frame - b.frame);
 }
 /** One bounded edge-scroll step; invoked at a fixed cadence, not pointer-event frequency. */
@@ -1022,6 +1027,19 @@ function clearLayerFrameRanges(
     }
 
     const next = { ...layer };
+    const singleKey = clipboard && start === end && !removed.length && start > 0 &&
+      layer.keys.some(key => key.frame === start && !key.endOfLayer);
+    if (singleKey) {
+      const following = layer.keys.find(key => key.frame > start)?.frame ?? project.duration;
+      for (const binding of project.opacityBindings ?? []) {
+        if (binding.layerId !== layer.id || binding.start >= following || binding.end < start) continue;
+        prepareRootOpacityBindings({ layers: [layer], duration: project.duration }, [
+          { ...binding, start: Math.min(binding.start, start - 1) },
+        ]);
+      }
+      next.keys = layer.keys.filter(key => key.frame !== start);
+      return next;
+    }
     const after = lastBlank + 1;
     const restore = after < project.duration && !layer.keys.some(key => key.frame === after)
       ? restoredExposure(keyAt(layer, after), after, definitions) : undefined;
@@ -1046,7 +1064,7 @@ function clearLayerFrameRanges(
 }
 
 /** Clipboard tracks return to their original layers, even after layer reordering. */
-export function pasteLayerFrames(project: Project, at: number, clipboard: LayerFrameClip) {
+export function pasteLayerFrames(project: Project, at: number, clipboard: LayerFrameClip, options?: FramePasteOptions) {
   if (
     clipboard.projectId !== project.id ||
     !clipboard.tracks.length ||
@@ -1068,7 +1086,7 @@ export function pasteLayerFrames(project: Project, at: number, clipboard: LayerF
     const index = project.layers.findIndex((l) => l.id === track.layerId);
     const layer = project.layers[index];
     if (!layer || layer.locked) throw new Error('Timeline layer is locked or missing.');
-    const keys = pastedKeys(layer, project.duration, at, track.clip);
+    const keys = pastedKeys(layer, project.duration, at, track.clip, options);
     layers[index] = { ...layer, keys };
     if (layer.motionSpans?.length || track.clip.motionSpans !== undefined) {
       const shifted = (layer.motionSpans ?? []).map((span) => {

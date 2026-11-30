@@ -318,7 +318,7 @@ test('frame copy cut paste and dragging preserve recovery until commit and cance
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual(p);
   await click(4);
-  await page.getByRole('button', { name: 'Insert copied frames', exact: true }).click();
+  await page.getByRole('button', { name: 'Paste frames', exact: true }).click();
   const pasted = await read();
   expect(pasted.duration).toBe(17);
   expect(pasted.layers[0].keys.find((k) => k.frame === 4)!.shapes).toEqual(
@@ -2492,7 +2492,7 @@ for (const batch of [false, true]) test(`rejected bound cut preserves clipboard 
   expect(await read()).toEqual(cleared);
   if (batch) await page.getByLabel('Batch destination frame',{exact:true}).fill('9');
   else await cell(8);
-  await command(batch ? 'Insert multi-layer clipboard' : 'Insert copied frames');
+  await command(batch ? 'Insert multi-layer clipboard' : 'Paste frames');
   const pasted = await read();
   for (const [i,l] of pasted.layers.entries())
     expect(l.keys.find(k=>k.frame===8)?.shapes).toEqual(p.layers[i].keys[0].shapes);
@@ -2525,10 +2525,10 @@ test('blank keys and pasted exposures preserve root opacity lifetimes, clipboard
   await expect(page.getByRole('alert')).toContainText('uniquely');
   expect(await read()).toEqual(p);
   await cell(4);
-  await command('Insert copied frames');
+  await command('Paste frames');
   expect(await read()).toEqual(p);
   await cell(7);
-  await command('Insert copied frames');
+  await command('Paste frames');
   const pasted = await read();
   expect(pasted.layers[0].keys.find(k=>k.frame===7)?.shapes).toEqual([art]);
   expect(pasted.layers[0].keys.find(k=>k.frame===8)?.shapes).toEqual(layer.keys[1].shapes);
@@ -2700,7 +2700,7 @@ for (const batch of [false,true]) test(`root frame clipboard retains editable re
   const paste=async (f:number)=>{
     if(batch) await page.getByLabel('Batch destination frame',{exact:true}).fill(String(f+1));
     else await cell(f);
-    await button(batch?'Insert multi-layer clipboard':'Insert copied frames');
+    await button(batch?'Insert multi-layer clipboard':'Paste frames');
   };
   await paste(3);
   await expect(page.getByRole('alert')).toContainText('inside a remembered');
@@ -2766,7 +2766,7 @@ for (const batch of [false,true]) test(`cut remembered ranges retain a shared en
   await page.getByRole('alert').getByRole('button',{name:'Dismiss'}).click();
   if(batch) await page.getByLabel('Batch destination frame',{exact:true}).fill('14');
   else await cell(13);
-  await command(batch?'Insert multi-layer clipboard':'Insert copied frames');
+  await command(batch?'Insert multi-layer clipboard':'Paste frames');
   const pasted = await read();
   expect(pasted.duration).toBe(21);
   for(const [i,l] of pasted.layers.entries()){
@@ -2826,7 +2826,7 @@ for (const batch of [false,true]) test(`Duplicate frames preserves remembered ju
   await page.keyboard.press('Control+Shift+z');expect(await read()).toEqual(duplicated);
   if(batch) await page.getByLabel('Batch destination frame',{exact:true}).fill('18');
   else await cell(17);
-  await click(batch?'Insert multi-layer clipboard':'Insert copied frames');
+  await click(batch?'Insert multi-layer clipboard':'Paste frames');
   const pasted=await read();
   expect(pasted.duration).toBe(22);
   for(const [i,l] of pasted.layers.entries()) expect(l.keys.find(k=>k.frame===17)?.shapes).toEqual(p.layers[i].keys[0].shapes);

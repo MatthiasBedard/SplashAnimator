@@ -5823,7 +5823,7 @@
         { label: 'Insert Splash Frame JSON', disabled: locked || timelineAt>=project.duration || systemCopyPending || systemPastePending,
           run: () => void pasteSystemFrames(timelineAt) },
         {
-          label: 'Insert copied frames',
+          label: 'Paste frames',
           disabled: locked || timelineAt>=project.duration || !hasFrameClipboard,
           run: pasteTimeline,
         },
@@ -9658,6 +9658,7 @@
   }
   function pasteTimeline() {
     if (futureTimelineCell) return;
+    const options = { holdPastedArtwork: true };
     if(timelineBlockClipboard?.projectId===project.id){
       const clipboard=timelineBlockClipboard,rows=expandedLayers.filter(l=>!l.folderRowId),start=rows.findIndex(l=>l.id===layerId),targets=rows.slice(start,start+clipboard.tracks.length);
       if(targets.length!==clipboard.tracks.length){error='Choose enough destination layers for the copied frame block.';return;}
@@ -9675,14 +9676,14 @@
         }
         return;
       }
-      publishFrameEdit('Paste frame block',()=>{assertLiveTimelineUntouched(targets.map(l=>l.id));const routed=routeLayerFrameClipboard(clipboard,targets.map(layer=>layer.id));pasteLayerFrames(project,frame,routed);});return;
+      publishFrameEdit('Paste frames',()=>{assertLiveTimelineUntouched(targets.map(l=>l.id));const routed=routeLayerFrameClipboard(clipboard,targets.map(layer=>layer.id));pasteLayerFrames(project,frame,routed,options);});return;
     }
     const clipboard = frameClipboard;
     if (!clipboard || clipboard.projectId !== project.id) return;
-    const insert = () => pasteFrames(project, layerId, frame, clipboard.clip);
+    const insert = () => pasteFrames(project, layerId, frame, clipboard.clip, options);
     if (clipboard.clip.motionSpans?.length || activeLayer.motionSpans?.length)
-      publishFrameEdit('Insert copied frames', insert);
-    else editTimelineArtwork('Insert copied frames', insert);
+      publishFrameEdit('Paste frames', insert);
+    else editTimelineArtwork('Paste frames', insert);
   }
   type PriorTimelineSelection = {
     frame:number;layer:string;anchor:number|null;anchorLayer:string;batch:string[];block:boolean;
@@ -17417,7 +17418,7 @@
           >
           <button
             disabled={foregroundBusy || activeLayer.locked || !hasFrameClipboard}
-            onclick={pasteTimeline}>Insert copied frames</button
+            onclick={pasteTimeline}>Paste frames</button
           >
           <label><input type="checkbox" bind:checked={dragFrames} />Drag selected frames</label>
           <label

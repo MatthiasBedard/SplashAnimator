@@ -58,7 +58,7 @@ export function moveFrames(
     )
   )
     throw new Error(
-      'Destination contains artwork. Choose blank frames or use Insert copied frames.',
+      'Destination contains artwork. Choose blank frames or use Paste frames.',
     );
   const clip = copyFrames(layer, start, end),
     oldDuration = project.duration;

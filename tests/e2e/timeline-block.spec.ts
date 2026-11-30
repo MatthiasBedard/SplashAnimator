@@ -585,6 +585,32 @@ for (const command of ['Shift+F5', 'context menu'] as const) {
     await expect.poll(f.read).toEqual(expected);
   });
 }
+test('cutting one key leaves a held frame and Paste frames adds no blank key', async ({ page }) => {
+  const f = await setup(page, undefined, undefined, true);
+  const original = f.p.layers[3];
+  const menu = async (at: number, command: string) => {
+    const point = await f.point(at, 0);
+    await page.mouse.click(point.x, point.y, { button: 'right' });
+    await page.getByRole('menuitem', { name: command, exact: true }).click();
+  };
+  await menu(2, 'Cut frames');
+  const cut = structuredClone(f.p);
+  cut.layers[3].keys = original.keys.filter(key => key.frame !== 2);
+  await expect.poll(f.read).toEqual(cut);
+  await menu(21, 'Paste frames');
+  const pasted = structuredClone(cut);
+  pasted.duration++;
+  pasted.layers[3].keys.push({ ...original.keys[1], frame: 21 });
+  await expect.poll(f.read).toEqual(pasted);
+  await f.timeline.press('Control+z');
+  await expect.poll(f.read).toEqual(cut);
+  await f.timeline.press('Control+z');
+  await expect.poll(f.read).toEqual(f.p);
+  await f.timeline.press('Control+Shift+z');
+  await f.timeline.press('Control+Shift+z');
+  await expect.poll(f.read).toEqual(pasted);
+});
+
 test('multi-layer context Cut preserves the selected rectangle and can paste all its tracks', async ({
   page,
 }) => {
