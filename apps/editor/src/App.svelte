@@ -163,7 +163,7 @@
   import {setAudioClips,setAudioMix,type AudioClip,setFrameScript} from '../../../packages/document/src';
   import { audioClipCutRates, canSplitAudioClip, splitAudioClip } from '../../../packages/audio/src/split-clip';
   import { audioSampleRange } from '../../../packages/audio/src/pcm';
-  import { audioClipStopFrame, waveformClipSamples } from './audio-waveform';
+  import { audioClipStopFrame, skippedTimelineAudioStarts, waveformClipSamples } from './audio-waveform';
   import OpacityChannel from './OpacityChannel.svelte';
   import type { RootOpacityBinding } from '../../../packages/document/src/opacity-bindings';
   import AudioPreview from './AudioPreview.svelte';
@@ -425,13 +425,14 @@
     const assets = new Map(project.assets.map(asset => [asset.id, asset]));
     const layers = new Map(project.layers.map(layer => [layer.id, layer]));
     const stopCounts = new SvelteMap<string, number>();
+    const skipped = skippedTimelineAudioStarts(project);
     const stops: { clip: AudioClip; name: string; locked: boolean; number: number }[] = [];
     const candidates = project.audioClips.flatMap((clip, index) => {
       const layer = clip.layerId === undefined ? undefined : layers.get(clip.layerId);
       const audio = assets.get(clip.assetId)?.audio;
       if (!audio) return [];
       const { start, end } = waveformClipSamples(clip, audio, project, 48000);
-      const canStop = at > clip.startFrame && range.start < end;
+      const canStop = at > clip.startFrame && range.start < end && !skipped.has(clip.id);
       if (canStop) stopCounts.set(clip.assetId, (stopCounts.get(clip.assetId) ?? 0) + 1);
       if (layerId !== undefined && clip.layerId !== layerId) return [];
       if (audioClipStopFrame(clip) === at) stops.push({ clip, name: audio.name, locked: !!layer?.locked, number: index + 1 });
@@ -529,7 +530,9 @@
       const audio = project.assets.find(asset => asset.id === assetId)?.audio;
       if (!audio) return;
       const boundary = audioSampleRange(at, at + 1, project.fps, 48000).start;
+      const skipped = skippedTimelineAudioStarts(project);
       const targets = clips.filter(clip => clip.assetId === assetId && clip.startFrame < at &&
+        !skipped.has(clip.id) &&
         (!only || clip.id === only.id && clip.layerId === only.owner) &&
         waveformClipSamples(clip, audio, project, 48000).end > boundary);
       if (targets.length < (only ? 1 : 2)) return;

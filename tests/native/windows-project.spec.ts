@@ -5,6 +5,7 @@ import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline} from '../audio
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
 import { keyframeAudioFixture, placeSoundAtSelectedKeyframe, removeSoundAtSelectedKeyframe } from '../keyframe-audio';
 import { audioAssetStopFixture, audioClipStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
+import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
 import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
 import {repeatWaveformFixture,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
@@ -381,14 +382,16 @@ test('Windows keyframe Library sound placement and removal survive save and reop
   }
 });
 
-for (const entireSound of [false, true]) test(entireSound
-  ? 'Windows saves and reopens a sound stopped across layers'
-  : 'Windows saves and reopens a clip stopped during a repeat', async ({ playwright }) => {
+for (const mode of ['clip', 'sound', 'start'] as const) test(mode === 'start'
+  ? 'Windows saves and reopens an idle-only timeline Start cue'
+  : mode === 'sound' ? 'Windows saves and reopens a sound stopped across layers'
+    : 'Windows saves and reopens a clip stopped during a repeat', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-clip-stop-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
-    const { project, bytes } = entireSound ? audioAssetStopFixture() : audioClipStopFixture();
+    const { project, bytes } = mode === 'start' ? timelineStartFixture()
+      : mode === 'sound' ? audioAssetStopFixture() : audioClipStopFixture();
     project.name = fixtureName;
     const folder = path.join(root, project.name + '.spl');
     await mkdir(folder);
@@ -409,7 +412,8 @@ for (const entireSound of [false, true]) test(entireSound
     }
     await page.keyboard.press('Escape');
     await openNativeProject(app, folder);
-    const expected = entireSound ? await stopSoundAcrossLayers(page, project) : await stopClipDuringRepeat(page, project);
+    const expected = mode === 'start' ? await enableTimelineStarts(page, project)
+      : mode === 'sound' ? await stopSoundAcrossLayers(page, project) : await stopClipDuringRepeat(page, project);
     const wave = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
     const layer = wave.locator(`[data-layer-audio="${project.layers[0].id}"]`);
     await expect(layer.locator('.bounds')).toHaveAttribute('d', 'M54,2H198V26H54Z');
@@ -424,6 +428,10 @@ for (const entireSound of [false, true]) test(entireSound
     await expect(wave).toHaveAttribute('data-layer-audio-state', 'ready');
     await expect(layer.locator('[data-layer-audio-samples]')).toHaveAttribute('d', shape!);
     await verifyStoppedWaveform(page, project, 198);
+    if (mode === 'start') {
+      const response = wave.locator(`[data-layer-audio="${project.layers[1].id}"]`);
+      await expect(response.locator('[data-layer-audio-samples]')).toHaveAttribute('d', /^M198\.5,/);
+    }
     for (const asset of project.assets) expect(await store.readAudio(asset.path)).toEqual(bytes);
   } finally {
     await app?.close();

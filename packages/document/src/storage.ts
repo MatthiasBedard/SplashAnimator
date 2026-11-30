@@ -198,7 +198,7 @@ function validateManifest(raw: string): Manifest {
     m.format !== 'splash-directory' ||
     !Number.isInteger(m.schemaVersion) ||
     m.schemaVersion < 1 ||
-    m.schemaVersion > 73 ||
+    m.schemaVersion > 74 ||
     !m.document
   )
     throw new Error('Unsupported .spl manifest');

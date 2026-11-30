@@ -35,6 +35,7 @@ export function audioClipCutRates(assets: readonly Asset[]) {
 function splitOffset(
   clip: AudioClip, metadata: ClipSource, fps: number, frame: number, outputRates: Iterable<number>,
 ) {
+  if (clip.startMode === 'if-idle') return 'Allow overlap before splitting or trimming this Start clip.';
   if (!Number.isSafeInteger(frame) || frame <= clip.startFrame ||
       (clip.playbackFrames !== undefined && frame >= clip.startFrame + clip.playbackFrames))
     return 'Choose a frame inside the clip.';

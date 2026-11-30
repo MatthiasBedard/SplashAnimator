@@ -31,6 +31,7 @@ it('rejects endpoint, mid-repeat and fade-crossing splits before changing the so
   expect(() => splitAudioClip({ ...clip, repeatCount: 2 }, metadata, 24, 5, 'right')).toThrow('start of a repeat');
   expect(() => splitAudioClip({ ...clip, fadeInSamples: 1500 }, metadata, 24, 5, 'right')).toThrow('outside');
   expect(() => splitAudioClip({ ...clip, fadeOutSamples: 1800 }, metadata, 24, 5, 'right')).toThrow('outside');
+  expect(() => splitAudioClip({ ...clip, startMode: 'if-idle' }, metadata, 24, 5, 'right')).toThrow('Allow overlap');
 });
 
 it('splits finite repeats and scene-end loops without changing their native mix', () => {

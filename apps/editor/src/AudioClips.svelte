@@ -214,6 +214,11 @@
  <label>Clip {i+1} asset <select bind:value={clip.assetId}>{#each assets as asset}<option value={asset.id}>{asset.audio!.name} — {asset.path}</option>{/each}</select></label>
  <label>Clip {i+1} timeline layer <select value={clip.layerId??''} onchange={event=>owner(clip,event.currentTarget.value)}><option value="">Scene audio (fixed frame)</option>{#each snapshot.layers as layer}<option value={layer.id} disabled={layer.locked}>{layer.name}{layer.locked?' (locked)':''}</option>{/each}</select></label>
  <label>Clip {i+1} start frame <input type="number" min="1" max={snapshot.duration} value={clip.startFrame+1} oninput={e=>clip.startFrame=e.currentTarget.valueAsNumber-1}/></label>
+ <label><input type="checkbox" checked={clip.startMode === 'if-idle'} onchange={event=>{
+   if (event.currentTarget.checked) clip.startMode = 'if-idle';
+   else delete clip.startMode;
+   status = 'Unapplied changes.';
+ }} /> Start clip {i+1} only if this sound is idle</label>
  {#if clip.playbackFrames !== undefined}
    <p>Playback stops before frame {clip.startFrame + clip.playbackFrames + 1}.</p>
    <button onclick={()=>{delete clip.playbackFrames;status='Playback limit cleared in this draft.';}}>Clear clip {i+1} playback limit</button>

@@ -17,6 +17,52 @@ import {timelinePanFixture,verifyTimelinePanPlayback} from '../timeline-pan-play
 import { openExportSettings } from './export-settings';
 import { timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
 import { audioAssetStopFixture, audioClipStopFixture, savedAudioStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
+import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
+
+test('timeline Start skips an overlapping sound and plays a cue at the exact Stop frame', async ({ page }, testInfo) => {
+  const { project, bytes } = timelineStartFixture();
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing test fixture.');
+  const folder = 'C:/SplashTests/TimelineStart.spl';
+  await page.addInitScript(({ project, bytes, license, folder }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'read_license') return license;
+        if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        return null;
+      },
+    });
+  }, { project, bytes: [...bytes], license, folder });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const expected = await enableTimelineStarts(page, project);
+  const waveform = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+  const layer = waveform.locator(`[data-layer-audio="${project.layers[1].id}"]`);
+  await expect(waveform).toHaveAttribute('data-layer-audio-state', 'ready');
+  await expect(layer.locator('[data-layer-audio-samples]')).toHaveAttribute('d', /^M198\.5,/);
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+  await preview.getByLabel('Use project folder WAV files').check();
+  for (const first of [1, 7]) {
+    await preview.getByLabel('Audio range first frame').fill(String(first));
+    await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+    await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+    const [download] = await Promise.all([page.waitForEvent('download'), preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click()]);
+    const exported = await readFile((await download.path())!);
+    if (first === 1) await writeFile(testInfo.outputPath('timeline-start.wav'), exported);
+    const output = decodePcm16Wav(exported);
+    const offset = first === 1 ? 0 : 2000;
+    expect(output.frames).toBe(8000 - offset);
+    const expectedSamples = Float32Array.from({ length: output.frames }, (_, sample) =>
+      sample + offset >= 1000 && sample + offset < 7667 ? .125 : 0);
+    expect(output.channels).toEqual([expectedSamples]);
+  }
+  expect(await recovery(page)).toEqual(expected);
+});
 
 test('shows editable waveform Stop markers on the exact frame through scroll and zoom', async ({ page }) => {
   const { project, bytes } = savedAudioStopFixture();

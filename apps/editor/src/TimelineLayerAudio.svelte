@@ -3,7 +3,7 @@
  import {SvelteMap,SvelteSet} from 'svelte/reactivity';
  import {clone,type Project} from '../../../packages/document/src';
  import {audioDirectory} from './storage';
- import {audioWaveformPath,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformStopMarkers} from './audio-waveform';
+ import {audioWaveformPath,skippedTimelineAudioStarts,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformStopMarkers} from './audio-waveform';
  let {project,folder,width,height,frame,frameStart,cellWidth,layerIds,refresh=0}:{project:Project;folder:string|null;width:number;height:number;frame:number;frameStart:number;cellWidth:number;layerIds:(string|null)[];refresh?:number}=$props();
  let paths=$state.raw(new SvelteMap<string,string>()),failures=$state.raw(new SvelteMap<string,string>());
  let waveState=$state('loading'),message=$state('Preparing layer audio'),globalFailure=$state('');
@@ -14,6 +14,7 @@
  const rows=$derived.by(()=>{
    const assets=new Map(project.assets.map(asset=>[asset.id,asset.audio]));
    const soloing=project.audioClips?.some(clip=>clip.solo===true);
+   const skipped = skippedTimelineAudioStarts(project);
    return layerIds.flatMap((id,index)=>{
      if(!id)return [];
      const owned = (project.audioClips ?? []).filter(clip => clip.layerId === id);
@@ -23,8 +24,9 @@
        const timing=waveformClipSamples(clip,audio,project,48000);
        const left=Math.max(0,(clip.startFrame-frameStart)*cellWidth),right=Math.min(width,(Math.min(project.duration,timing.end/48000*project.fps)-frameStart)*cellWidth);
        if(timing.end<=timing.start||right<=left)return [];
-       const enabled=project.audioMasterGain!==0&&clip.gain!==0&&!clip.muted&&(!soloing||clip.solo===true);
-       return [{name:audio.name,path:`M${left},2H${right}V26H${left}Z`,timing,enabled}];
+       const blocked = skipped.has(clip.id);
+       const enabled=project.audioMasterGain!==0&&clip.gain!==0&&!clip.muted&&(!soloing||clip.solo===true)&&!blocked;
+       return [{name:blocked?`${audio.name} [sound already playing]`:audio.name,path:`M${left},2H${right}V26H${left}Z`,timing,enabled}];
      });
      if (!clips.length && !stopMarkers.length) return [];
      const repeatMarks=waveformRepeatMarks(clips.map(clip=>clip.timing),

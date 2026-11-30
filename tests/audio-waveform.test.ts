@@ -1,8 +1,25 @@
 import {describe,it,expect} from 'vitest';
-import {audioWaveformPath,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformStopMarkers} from '../apps/editor/src/audio-waveform';
+import {audioWaveformPath,skippedTimelineAudioStarts,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformStopMarkers} from '../apps/editor/src/audio-waveform';
 import {newProject,clone} from '../packages/document/src';
 import {mixTimelinePcm} from '../packages/audio/src/pcm';
 const signal=()=>new AbortController().signal;
+it('uses scene order for idle-only starts and retains arbitration after viewport culling', () => {
+  const p = newProject();
+  p.schemaVersion = 74;
+  p.fps = 10;
+  p.assets = [{ id: 'a', path: 'assets/audio/a.wav', audio: { name: 'A', format: 'pcm16-wav', sampleRate: 48000, channels: 1, frames: 24000 } }];
+  const base = { assetId: 'a', offsetSamples: 0, gain: 1 };
+  p.audioClips = [{ ...base, id: 'early', startFrame: 4, startMode: 'if-idle' },
+    { ...base, id: 'first', startFrame: 1 }, { ...base, id: 'on-stop', startFrame: 6, startMode: 'if-idle' },
+    { ...base, id: 'tie', startFrame: 6, startMode: 'if-idle' }];
+  expect([...skippedTimelineAudioStarts(p)]).toEqual(['early', 'tie']);
+  const clipped = waveformProjectRange(p, 6, 7, 48000);
+  expect(clipped.audioClips!.map(clip => [clip.id, clip.muted, clip.startMode])).toEqual([
+    ['early', true, undefined], ['on-stop', undefined, undefined], ['tie', true, undefined],
+  ]);
+  p.audioClips[1].muted = true;
+  expect([...skippedTimelineAudioStarts(p)]).toEqual(['on-stop', 'tie']);
+});
 it('places one stop marker per visible frame and retains the viewport left edge', () => {
   const clip = { id: 'stop', assetId: 'a', startFrame: 2, offsetSamples: 0, gain: 1 };
   const clips = [clip, { ...clip, playbackFrames: 3 }, { ...clip, playbackFrames: 6 },

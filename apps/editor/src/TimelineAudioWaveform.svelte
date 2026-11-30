@@ -2,7 +2,7 @@
   import {untrack} from 'svelte';
   import {clone,type Project} from '../../../packages/document/src';
   import {audioDirectory} from './storage';
-  import {audioWaveformPath,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformStopMarkers} from './audio-waveform';
+  import {audioWaveformPath,skippedTimelineAudioStarts,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformStopMarkers} from './audio-waveform';
   import {DEFAULT_FRAME_WIDTH} from './timeline-zoom';
   import {audioSampleRange} from '../../../packages/audio/src/pcm';
   let {project,folder,width,frame,frameStart,cellWidth,edit,seek,refresh,openMenu,auditionAllowed=true}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void;seek:(frame:number)=>boolean;refresh?:()=>void;openMenu:(event:MouseEvent)=>void;auditionAllowed?:boolean}=$props();
@@ -74,6 +74,7 @@
   const spans=$derived.by(()=>{
     const assets=new Map(project.assets.map(a=>[a.id,a.audio]));
     const soloing=project.audioClips?.some(clip=>clip.solo===true);
+    const skipped = skippedTimelineAudioStarts(project);
     return (project.audioClips??[]).flatMap(clip=>{
       const audio=assets.get(clip.assetId);
       if(!audio)return [];
@@ -83,7 +84,7 @@
       const end=right*cellWidth;
       if(end<=0||left>=width||end<=left)return [];
       const owner=clip.layerId===undefined?'Scene audio':project.layers.find(layer=>layer.id===clip.layerId)?.name??'Missing layer';
-      const silence=clip.muted?'muted':soloing&&!clip.solo?'excluded by Solo':project.audioMasterGain===0?'scene volume 0':clip.gain===0?'clip volume 0':'';
+      const silence=clip.muted?'muted':soloing&&!clip.solo?'excluded by Solo':skipped.has(clip.id)?'sound already playing':project.audioMasterGain===0?'scene volume 0':clip.gain===0?'clip volume 0':'';
       return [{name:`${audio.name} (${owner})${silence?` [${silence}]`:''}`,silence,path:`M${Math.max(0,left)},2H${Math.min(width,end)}V44H${Math.max(0,left)}Z`,timing}];
     });
   });
@@ -139,7 +140,7 @@
       <title>{message}{stopMarkers.length ? ' Square markers show where clips stop.' : ''}</title>
       <path d={boundaries} class="bounds"/>
       <g>
-        <title>Solid outlines: clips enabled by mix controls. Dashed outlines: muted, excluded by Solo or zero volume. Source silence, fades and envelopes may also produce silence.</title>
+        <title>Solid outlines: clips enabled by mix controls. Dashed outlines: muted, excluded by Solo, skipped starts or zero volume. Source silence, fades and envelopes may also produce silence.</title>
         <path d={currentSpans.filter(span=>!span.silence).map(span=>span.path).join('')} class="current-bounds" data-current-enabled-audio-spans/>
         <path d={currentSpans.filter(span=>!!span.silence).map(span=>span.path).join('')} class="current-bounds silent-bounds" data-current-silent-audio-spans/>
       </g>
