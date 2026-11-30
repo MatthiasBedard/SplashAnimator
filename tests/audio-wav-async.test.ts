@@ -9,13 +9,22 @@ class FakeWorker{
  terminate=vi.fn();postMessage=vi.fn();constructor(){FakeWorker.instances.push(this);}
 }
 afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();FakeWorker.instances=[];});
+it('requires an explicit extensible format marker from import workers',async()=>{
+ vi.stubGlobal('Worker',FakeWorker);
+ for(const extensible of [undefined,1,true,false]){
+  const pending=decodePcmWavImportAsync(pcm16WavFixture([[0]])),valid=typeof extensible==='boolean';
+  const assertion=valid?expect(pending).resolves.toMatchObject({extensible}):expect(pending).rejects.toThrow(/format/);
+  FakeWorker.instances.at(-1)!.onmessage!({data:{ok:true,result:{bitsPerSample:16,extensible,sampleRate:8000,frames:1,channels:[new Float32Array([0])]}}});
+  await assertion;expect(FakeWorker.instances.at(-1)!.terminate).toHaveBeenCalledOnce();
+ }
+});
 it('validates imported WAV bit depth and PCM24 bounds and cancels without detaching input',async()=>{
  vi.stubGlobal('Worker',FakeWorker);const bytes=pcm24WavFixture([[8388607]]),before=bytes.slice();
  for(const [bits,sample,valid] of [[24,8388607/8388608,true],[16,8388607/8388608,false],[24,1,false],[32,0,false],[undefined,0,false]] as const){
   const pending=decodePcmWavImportAsync(bytes),worker=FakeWorker.instances.at(-1)!;
   expect(worker.postMessage.mock.calls[0][0].format).toBe('wav-import');
   const assertion=valid?expect(pending).resolves.toMatchObject({bitsPerSample:24}):expect(pending).rejects.toThrow();
-  worker.onmessage!({data:{ok:true,result:{bitsPerSample:bits,sampleRate:8000,frames:1,channels:[new Float32Array([sample])]}}});
+  worker.onmessage!({data:{ok:true,result:{bitsPerSample:bits,extensible:false,sampleRate:8000,frames:1,channels:[new Float32Array([sample])]}}});
   await assertion;expect(worker.terminate).toHaveBeenCalledOnce();
  }
  const controller=new AbortController(),pending=decodePcmWavImportAsync(bytes,{signal:controller.signal});

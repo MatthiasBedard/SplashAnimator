@@ -18,7 +18,7 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
   const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
   const text=(at:number)=>String.fromCharCode(bytes[at],bytes[at+1],bytes[at+2],bytes[at+3]);
   if(text(0)!=='RIFF'||text(8)!=='WAVE'||view.getUint32(4,true)!==bytes.length-8)throw new Error('Invalid WAV RIFF header or file length.');
-  let format:{channels:number;sampleRate:number;blockAlign:number;bits:16|24}|undefined,data:{at:number;size:number}|undefined,chunks=0;
+  let format:{channels:number;sampleRate:number;blockAlign:number;bits:16|24;extensible:boolean}|undefined,data:{at:number;size:number}|undefined,chunks=0;
   for(let at=12;at<bytes.length;){
     if(++chunks>maxChunks)throw new Error('WAV exceeds the chunk budget.');
     if(bytes.length-at<8)throw new Error('Truncated WAV chunk header.');
@@ -26,11 +26,20 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
     if(end>bytes.length||next>bytes.length)throw new Error('Truncated WAV chunk or padding.');
     if(kind==='fmt '){
       if(format)throw new Error('Duplicate WAV format chunk.');
-      if(size!==16&&size!==18)throw new Error('Unsupported WAV format extension.');
+      if(size!==16&&size!==18&&(pcm16Only||size!==40))throw new Error('Unsupported WAV format extension.');
       const tag=view.getUint16(start,true),channels=view.getUint16(start+2,true),sampleRate=view.getUint32(start+4,true),rate=view.getUint32(start+8,true),blockAlign=view.getUint16(start+12,true),bits=view.getUint16(start+14,true);
-      if(tag!==1||(bits!==16&&(pcm16Only||bits!==24))||(size===18&&view.getUint16(start+16,true)!==0))throw new Error(pcm16Only?'Only PCM16 WAV encoding is supported.':'Only packed PCM16 or PCM24 WAV encoding is supported.');
+      const extensible=tag===0xfffe&&!pcm16Only;
+      if(extensible){
+        if(size!==40||view.getUint16(start+16,true)!==22)throw new Error('Invalid extensible WAV format size.');
+        if(view.getUint16(start+18,true)!==bits)throw new Error('Extensible WAV valid bits must fill the 16-bit or 24-bit sample container.');
+        const pcmGuid=[1,0,0,0,0,0,16,0,128,0,0,170,0,56,155,113];
+        if(pcmGuid.some((value,index)=>bytes[start+24+index]!==value))throw new Error('Only PCM extensible WAV subformat is supported.');
+        const mask=view.getUint32(start+20,true);
+        if(mask!==0&&mask!==(channels===1?4:3))throw new Error('Extensible WAV requires mono center or stereo left/right channels.');
+      }
+      if((tag!==1&&!extensible)||(size===40&&!extensible)||(bits!==16&&(pcm16Only||bits!==24))||(size===18&&view.getUint16(start+16,true)!==0))throw new Error(pcm16Only?'Only PCM16 WAV encoding is supported.':'Only packed PCM16 or PCM24 WAV encoding is supported.');
       if((channels!==1&&channels!==2)||sampleRate<8000||sampleRate>192000||blockAlign!==channels*(bits/8)||rate!==sampleRate*blockAlign)throw new Error('Invalid WAV channels, sample rate or alignment.');
-      format={channels,sampleRate,blockAlign,bits:bits as 16|24};
+      format={channels,sampleRate,blockAlign,bits:bits as 16|24,extensible};
     }else if(kind==='data'){
       if(data)throw new Error('Duplicate WAV data chunk.');
       data={at:start,size};
@@ -45,5 +54,5 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
     const at=data.at+i*format.blockAlign+c*(format.bits/8);
     channels[c][i]=format.bits===16?view.getInt16(at,true)/32768:(view.getInt8(at+2)*65536+view.getUint16(at,true))/8388608;
   }
-  return {channels,sampleRate:format.sampleRate,frames,bitsPerSample:format.bits};
+  return {channels,sampleRate:format.sampleRate,frames,bitsPerSample:format.bits,extensible:format.extensible};
 }

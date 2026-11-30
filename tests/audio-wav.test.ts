@@ -1,6 +1,23 @@
 import {expect,it} from 'vitest';
 import {decodePcm16Wav,decodePcmWav} from '../packages/audio/src/wav';
-import {pcm16WavFixture,pcm24WavFixture} from './wav-fixture';
+import {pcm16WavFixture,pcm24WavFixture,extensibleWavFixture} from './wav-fixture';
+it('imports extensible PCM16 and PCM24 with standard or unspecified channel layouts',()=>{
+ for(const bits of [16,24] as const)for(const channels of [1,2])for(const unspecified of [false,true]){
+  const samples=Array.from({length:channels},(_,c)=>[-(2**(bits-1)),c,2**(bits-1)-1]),bytes=extensibleWavFixture(samples,48000,bits);
+  if(unspecified)new DataView(bytes.buffer).setUint32(40,0,true);
+  const before=bytes.slice(),result=decodePcmWav(bytes);
+  expect(result.channels.map(c=>Array.from(c))).toEqual(samples.map(c=>c.map(n=>n/2**(bits-1))));
+  expect(bytes).toEqual(before);expect(()=>decodePcm16Wav(bytes)).toThrow(/extension/);
+ }
+});
+it('rejects malformed or unsupported extensible layouts, precision and GUIDs',()=>{
+ const bytes=extensibleWavFixture([[0,1],[1,0]]);
+ for(const [at,value] of [[36,21],[36,23],[38,20],[40,4],[40,12],[44,3],[48,1],[59,0],[34,32]]){
+  const bad=bytes.slice();bad[at]=value;expect(()=>decodePcmWav(bad)).toThrow();
+ }
+ for(let n=0;n<bytes.length;n++)expect(()=>decodePcmWav(bytes.slice(0,n))).toThrow();
+ expect(()=>decodePcmWav(bytes,{maxPcmBytes:15})).toThrow(/budget/);
+});
 it('imports packed PCM24 with exact signed endpoints, odd padding and data-first chunks while stored PCM16 stays strict',()=>{
  for(const samples of [[[-8388608,-129,0,128,8388607]],[[-8388608,1,8388607],[8388607,-1,-8388608]]]){
   const bytes=pcm24WavFixture(samples,192000,true,true),before=bytes.slice();

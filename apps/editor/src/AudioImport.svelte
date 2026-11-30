@@ -31,7 +31,7 @@
  }
 </script>
 <h2>Import audio</h2>
-<p>Choose a mono or stereo WAV (packed 16-bit or 24-bit PCM), AIFF (16-bit or 24-bit PCM), MP3, or Ogg Opus/Vorbis file, up to 64 MiB. AIFF, MP3, Opus and Vorbis are converted to 16-bit WAV in the project folder. 24-bit WAV and AIFF samples are rounded to 16-bit without dither; the original file is unchanged. AIFF-C, floating-point WAV and extensible WAV are not supported.</p>
+<p>Choose a mono or stereo WAV (16-bit or packed 24-bit PCM, including extensible headers), AIFF (16-bit or 24-bit PCM), MP3, or Ogg Opus/Vorbis file, up to 64 MiB. Extensible WAV, AIFF, MP3, Opus and Vorbis are converted to 16-bit WAV in the project folder. 24-bit WAV and AIFF samples are rounded to 16-bit without dither; the original file is unchanged. Extensible WAV supports mono center, stereo left/right or unspecified channel layouts with matching valid/container bit depths. AIFF-C, floating-point WAV, 32-bit containers and other speaker layouts are not supported.</p>
 <label>Audio file <input bind:this={input} type="file" accept={audioImportAccept} disabled={running} onchange={e=>{file=e.currentTarget.files?.[0];message='';error='';}} /></label>
 {#if file}<p>Selected: {file.name}</p>{/if}
 {#if timelineFrame!==undefined}<label><input type="checkbox" bind:checked={placeOnTimeline} disabled={running||placementDisabled}/> Place on timeline at frame {timelineFrame+1}</label><p>{placementDisabled?'Choose an unlocked layer to place imported audio. Library-only import is still available.':`Timeline layer: ${timelineLayerName}. The clip will follow this layer during frame edits.`}</p>{/if}
