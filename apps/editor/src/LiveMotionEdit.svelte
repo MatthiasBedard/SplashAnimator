@@ -528,7 +528,6 @@
   });
 </script>
 
-<h2>Edit live tween</h2>
 <p>
   Change selected live recipes without baking or replacing authored keys. Settings marked Keep
   remain specific to each recipe.

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PopupWindow from './PopupWindow.svelte';
   import { onMount, tick } from 'svelte';
   import { wrapDialogTab } from './dialog-focus';
 
@@ -16,7 +17,7 @@
     open: (folder: string) => Promise<unknown>;
     close: () => void;
   } = $props();
-  let dialog: HTMLDialogElement;
+  let dialog = $state<HTMLDialogElement>(null!);
   let nameInput = $state<HTMLInputElement>();
   let progress = $state<HTMLElement>();
 
@@ -42,14 +43,13 @@
 
 </script>
 
-<dialog
-  bind:this={dialog}
-  class="dialog file-dialog"
+<PopupWindow title={kind === 'save' ? 'Save project' : 'Open project'} close={close} closeDisabled={busy}
+  bind:dialog
+  class="dialog file-dialog popup-project-file-dialog"
   aria-label={kind === 'save' ? 'Save project' : 'Open project'}
   onkeydown={wrapDialogTab}
   oncancel={(event) => { event.preventDefault(); if (!busy) close(); }}
 >
-  <button type="button" class="dialog-close" aria-label="Close dialog" disabled={busy} onclick={close}>×</button>
   {#if kind === 'save'}
     <span class="eyebrow">PROJECT DIRECTORY</span>
     <h2>{copy ? 'Save a new copy' : 'Give your project a home'}</h2>
@@ -78,10 +78,10 @@
     <p role="status" tabindex="-1" bind:this={progress}>{kind === 'save' ? 'Saving project…' : 'Opening project…'}</p>
   {/if}
   {#if error}<p role="alert">{error}</p>{/if}
-</dialog>
+</PopupWindow>
 
 <style>
-  dialog.file-dialog {
+  :global(.popup-project-file-dialog) {
     position: fixed;
     inset: 0;
     box-sizing: border-box;
@@ -89,7 +89,7 @@
     max-height: calc(100dvh - 32px);
     color: inherit;
   }
-  dialog::backdrop {
+  :global(.popup-project-file-dialog::backdrop) {
     background: #11151cbf;
     backdrop-filter: blur(4px);
   }

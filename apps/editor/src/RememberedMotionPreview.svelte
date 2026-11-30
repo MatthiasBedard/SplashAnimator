@@ -179,7 +179,6 @@
     }finally{if(controller===job){followAction(cancelButton,()=>renderButton);controller=undefined;working=false}}
   }
 </script>
-<h2>{timeline?'Preview remembered timeline':'Preview remembered motion'}</h2>
 {#if timeline}<p>Evaluates independent remembered spans on every visible track, including locked tracks. Authored keys, blank frames and held exposures stay unchanged. Reachable symbol definitions are evaluated too; unused library definitions and hidden tracks retain captured artwork.</p>{/if}
 <p>Samples the captured recipes from their current authored endpoints. Edited interior keys reject. Every frame of the selected range is sampled before replay. Other tracks and frames outside the range retain captured artwork; scripts do not run and buttons use Up states.</p>
 <label>Preview frame<input aria-label="Remembered preview frame" type="number" min={start+1} max={end+1} step="1" placeholder={String(start+1)} bind:value={requested} oninput={clearPick} disabled={working}/></label>

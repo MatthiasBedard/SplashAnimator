@@ -16,7 +16,6 @@
   }
 </script>
 
-<h2>Embed project font</h2>
 <p>Import one TrueType face up to 1 MiB. Its bytes will travel with this project and with HTML that uses it.</p>
 <label>TrueType font <input type="file" accept=".ttf,font/ttf" disabled={pending}
   onchange={(event) => {

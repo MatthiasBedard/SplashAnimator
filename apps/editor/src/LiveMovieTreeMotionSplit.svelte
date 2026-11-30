@@ -166,7 +166,6 @@
     }
   }}
 />
-<h2>Insert live nested movie tween key</h2>
 <p>
   Insert an editable key and preserve the animation on both sides. Other keys and tween settings
   stay unchanged. Each selected nested movie track inserts its complete recipe artwork, including

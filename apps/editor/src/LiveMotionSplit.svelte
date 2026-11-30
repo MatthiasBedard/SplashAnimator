@@ -83,7 +83,6 @@
     }
   }}
 />
-<h2>Insert live tween key</h2>
 <p>
   Insert an editable key and preserve the animation on both sides. Other keys and tween settings
   stay unchanged.

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PopupWindow from './PopupWindow.svelte';
   import { onDestroy, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import type { Project } from '../../../packages/document/src';
@@ -6,7 +7,7 @@
   import { multiFrameId } from '../../../packages/animation/src/multi-frame';
   import type { CrossLayerGroupCommand } from './cross-layer-group';
   import { crossLayerMaskTracks, currentLayerKeys } from './cross-layer-selection';
-  import { focusDialogFooter, showFocusedDialog, wrapDialogTab } from './dialog-focus';
+  import { focusDialogFooter, wrapDialogTab } from './dialog-focus';
   let {
     project,
     frame,
@@ -39,7 +40,7 @@
     pending = $state(false);
   let revision = 0,
     alive = true,
-    dialog: HTMLDialogElement;
+    dialog = $state<HTMLDialogElement>(null!);
   const groups = $derived.by(() => {
     const paths = new SvelteMap<string, string>([['[]', 'Layer root']]),
       layer = layers.find((l) => l.id === target);
@@ -109,9 +110,9 @@
   });
 </script>
 
-<dialog
-  bind:this={dialog}
-  use:showFocusedDialog={'select'}
+<PopupWindow title="Group artwork across layers" close={original.cancel} closeDisabled={pending} class="popup-cross-layer-group"
+  bind:dialog
+  focus='select'
   aria-label="Group artwork across layers"
   onkeydown={wrapDialogTab}
   oncancel={(e) => {
@@ -119,7 +120,6 @@
     if (!pending) original.cancel();
   }}
 >
-  <h2>Group artwork across layers</h2>
   <form
     onsubmit={(e) => {
       e.preventDefault();
@@ -166,10 +166,10 @@
       >
     </footer>
   </form>
-</dialog>
+</PopupWindow>
 
 <style>
-  dialog {
+  :global(.popup-cross-layer-group) {
     width: min(480px, 90vw);
     max-height: 90vh;
     background: #262833;
@@ -178,12 +178,8 @@
     border-radius: 5px;
     padding: 20px;
   }
-  dialog::backdrop {
+  :global(.popup-cross-layer-group::backdrop) {
     background: #0008;
-  }
-  h2 {
-    font-size: 17px;
-    margin: 0 0 16px;
   }
   label {
     display: grid;

@@ -176,7 +176,6 @@
   });
 </script>
 
-<h2>Create live tween</h2>
 <p>Animate between two existing keys without baking interior keys or removing artwork.</p>
 <label
   >Start frame<input

@@ -93,7 +93,6 @@
   });
 </script>
 
-<h2>Preview live timeline</h2>
 <p>
   Samples saved live recipes from their current endpoint keys. This preview is read-only; ordinary
   stage editing and saved keys stay unchanged. Scripts do not run and buttons use Up artwork.

@@ -8,6 +8,22 @@ test.use({ keepStartupScreen: true });
 const editorBundle = (url: URL) =>
   url.pathname === '/src/start-editor.ts' || /^\/assets\/start-editor-[\w-]+\.js$/.test(url.pathname);
 
+test('scrolling a popup keeps its title and close button visible', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+  await page.getByRole('button', { name: 'Help', exact: true }).click();
+  await page.getByRole('button', { name: 'Build status & shortcuts', exact: true }).click();
+  const help = page.getByRole('dialog', { name: 'Editor help', exact: true });
+  await page.setViewportSize({ width: 640, height: 300 });
+  const close = help.getByRole('button', { name: 'Close dialog', exact: true });
+  await help.evaluate(dialog => { dialog.scrollTop = dialog.scrollHeight; });
+  expect(await help.evaluate(dialog => dialog.scrollTop)).toBeGreaterThan(0);
+  await expect(close).toBeInViewport({ ratio: 1 });
+  await expect(help.getByRole('heading', { name: 'Editor help', exact: true })).toBeInViewport({ ratio: 1 });
+  await close.click();
+  await expect(help).toHaveCount(0);
+});
+
 test('editor help describes current authoring and the explicit script preview', async ({ page }) => {
   await page.goto('/', { waitUntil: 'commit' });
   await page.getByRole('button', { name: 'Open editor', exact: true }).click();

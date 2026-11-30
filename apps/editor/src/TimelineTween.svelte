@@ -85,7 +85,6 @@
   }
 </script>
 
-<h2>{original.timingOnly ? 'Edit motion tween easing' : `Convert to ${original.kind} tween`}</h2>
 <p>{original.name}</p>
 <form
   onsubmit={(e) => {

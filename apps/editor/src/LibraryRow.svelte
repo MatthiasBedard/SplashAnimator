@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PopupWindow from './PopupWindow.svelte';
   import type { Snippet } from 'svelte';
   import LibraryIcon from './LibraryIcon.svelte';
   import { wrapDialogTab } from './dialog-focus';
@@ -45,10 +46,6 @@
   function focusInput(input: HTMLInputElement) {
     input.focus();
     input.select();
-  }
-  function openDialog(dialog: HTMLDialogElement) {
-    dialog.showModal();
-    return { destroy: () => dialog.close() };
   }
 </script>
 
@@ -109,10 +106,10 @@
   </button>
 {/if}
 {#if properties}
-  <dialog
-    class="library-properties-dialog"
+  <PopupWindow title={`${name} · Properties`} close={closeProperties} closeLabel="Close library properties"
+    class="library-properties-dialog popup-library-row"
     aria-label={'Library properties ' + name}
-    use:openDialog
+    focus=".dialog-close"
     oncancel={(e) => {
       e.preventDefault();
       closeProperties();
@@ -122,15 +119,9 @@
       if ((e.target as HTMLElement).closest('.library-property-actions button')) closeProperties();
     }}
   >
-    <div class="library-properties-title">
-      <strong>{name} · Properties</strong><button
-        aria-label="Close library properties"
-        onclick={closeProperties}>×</button
-      >
-    </div>
     <div class="library-record-properties library-property-actions">{@render children()}</div>
     {#if error}<p>{error}</p>{/if}
-  </dialog>
+  </PopupWindow>
 {/if}
 
 <style>
@@ -159,7 +150,7 @@
     min-width: 0;
     grid-column: 2 / -1;
   }
-  .library-properties-dialog {
+  :global(.popup-library-row) {
     color: #eee;
     background: #242832;
     border: 1px solid var(--accent-divider);
@@ -168,14 +159,7 @@
     max-height: 85vh;
     overflow: auto;
   }
-  .library-properties-dialog::backdrop {
+  :global(.popup-library-row::backdrop) {
     background: #0006;
   }
-  .library-properties-title {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 8px;
-    gap: 20px;
-  }
-</style>
+  </style>

@@ -1,11 +1,12 @@
 <script lang="ts">
+  import PopupWindow from './PopupWindow.svelte';
   import {onDestroy,onMount} from 'svelte';
   import type {ScriptTimelineConfig} from '../../../packages/scripting/src/timeline';
   import type {ScriptFrameSource} from '../../../packages/scripting/src/session';
   import type {ProgramCompilation} from '../../../packages/scripting/src/compile-program';
   import {wrapDialogTab} from './dialog-focus';
   let {config,sources,openSource,dismiss}:{config:ScriptTimelineConfig;sources:ScriptFrameSource[];openSource:(frame:number,location?:{line:number;column:number})=>void;dismiss:()=>void}=$props();
-  let dialog:HTMLDialogElement,action:HTMLButtonElement;
+  let dialog = $state<HTMLDialogElement>(null!),action:HTMLButtonElement;
   onMount(()=>{
     dialog.showModal();
     action.focus({preventScroll:true});
@@ -31,10 +32,8 @@
   function open(frame:number,location:{line:number;column:number}){try{openSource(frame,location);}catch(error){status=error instanceof Error?error.message:'Source changed.';}}
 </script>
 
-<dialog class="dialog script-preview-dialog" aria-labelledby="saved-source-check-title" bind:this={dialog}
+<PopupWindow title="Check saved frame sources" close={dismiss} class="dialog script-preview-dialog popup-script-program-check" titleId="saved-source-check-title" bind:dialog
   onkeydown={wrapDialogTab} oncancel={event=>{event.preventDefault();dismiss();}}>
-  <button class="dialog-close" aria-label="Close dialog" onclick={dismiss}>×</button>
-  <h2 id="saved-source-check-title">Check saved frame sources</h2>
   <p>Checks the {sources.length} saved main-frame bodies captured when this panel opened. Unapplied drafts are not included. This does not execute scripts.</p>
   <button bind:this={action} onclick={()=>{
     if(busy){cancel();status='Program check cancelled.';}
@@ -46,10 +45,10 @@
       <li><button onclick={()=>open(diagnostic.frame,diagnostic)}>Frame {diagnostic.frame+1}, line {diagnostic.line}, column {diagnostic.column}: {diagnostic.message}</button></li>
     {/each}
   </ul>{/if}
-</dialog>
+</PopupWindow>
 <style>
-  dialog{position:fixed;inset:0;margin:auto;width:min(548px,calc(100vw - 32px));color:inherit;}
-  dialog::backdrop{background:#11151cbf;backdrop-filter:blur(4px);}
+  :global(.popup-script-program-check){position:fixed;inset:0;margin:auto;width:min(548px,calc(100vw - 32px));color:inherit;}
+  :global(.popup-script-program-check::backdrop){background:#11151cbf;backdrop-filter:blur(4px);}
   p{font-size:13px;}ul{max-height:300px;overflow:auto;padding-left:18px;}
   li button{text-align:left;white-space:normal;}
 </style>

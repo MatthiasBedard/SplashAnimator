@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PopupWindow from './PopupWindow.svelte';
   import { createButtonStateClock } from '../../../packages/animation/src/button-state-clock';
   import {prepareSymbolRememberedButton} from '../../../packages/animation/src/symbol-remembered-button';
   import { onMount } from 'svelte';
@@ -11,7 +12,7 @@
   let {definition,assets,symbols,fps,close,validateSource=()=>{}}:{
     definition:SymbolDefinition;assets:Project['assets'];symbols:SymbolDefinition[];fps:number;close:()=>void;validateSource?:()=>void;
   }=$props();
-  let dialog:HTMLDialogElement,canvas:HTMLCanvasElement;
+  let dialog = $state<HTMLDialogElement>(null!),canvas:HTMLCanvasElement;
   let inside=$state(false),pointer=$state<number|null>(null),keyboard=$state<string|null>(null),activations=$state(0);
   const pose=$derived(keyboard||(pointer!==null&&inside)?'Down':inside?'Over':'Up');
   const scale=$derived(Math.min(500/Math.max(1,definition.width),290/Math.max(1,definition.height)));
@@ -126,8 +127,8 @@
   });
 </script>
 
-<dialog
-  bind:this={dialog}
+<PopupWindow title={`Button state test: ${definition.name}`} close={dismiss} closeLabel="Close button test" class="popup-symbol-button-preview"
+  bind:dialog
   aria-label="Button state test"
   onkeydown={wrapDialogTab}
   oncancel={(e) => {
@@ -135,7 +136,6 @@
     dismiss();
   }}
 >
-  <h2>Button state test: {definition.name}</h2>
   <p>
     Frames {frames.up + 1} / {frames.over + 1} / {frames.down + 1} display Up / Over / Down. Frame {frames.hit +
       1} supplies invisible vector Hit geometry. Press and release inside to activate; dragging out cancels
@@ -171,11 +171,10 @@
     onkeyup={keyup}
   ></canvas>
   <p aria-live="polite">State: {pose} · Activations: {activations}</p>
-  <button onclick={dismiss}>Close button test</button>
-</dialog>
+</PopupWindow>
 
 <style>
-  dialog {
+  :global(.popup-symbol-button-preview) {
     width: 600px;
     max-width: 90vw;
   }

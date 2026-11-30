@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PopupHeader from './PopupHeader.svelte';
   import Workspace from './ScriptWorkspace.svelte';
   import { frameScriptPath, type ScriptWorkspace, type FileOperation, type FrameScriptFile } from './script-workspace';
   import ScriptCheck from './ScriptCheck.svelte';
@@ -76,13 +77,11 @@
   data-script-panel
   onkeydowncapture={(event) => editorWorkspace?.saveShortcut(event)}
 >
-  <header>
-    <h2 title={activeTitle || undefined}>
-      {activeTitle ||
+  <PopupHeader title={activeTitle ||
         (frameNumber === undefined
           ? 'TypeScript scratchpad'
-          : 'TypeScript for ' + timelineName + ' frame ' + frameNumber)}
-    </h2>
+          : 'TypeScript for ' + timelineName + ' frame ' + frameNumber)} close={closeAfterSave} closeDisabled={closing}>
+    {#snippet actions()}
     <select
       aria-label="Script editor location"
       value={location}
@@ -97,8 +96,8 @@
     </select>
     {#if popOut}<button type="button" title="Open Script Editor in a separate browser window" onclick={popOut}>Pop Out</button>{/if}
     {#if popOutAlwaysOnTop}<button type="button" title="Pop out without a browser address bar" onclick={popOutAlwaysOnTop}>Always on Top</button>{/if}
-    <button aria-label="Close dialog" title="Close script editor" disabled={closing} onclick={closeAfterSave}>×</button>
-  </header>
+    {/snippet}
+  </PopupHeader>
   {#if error}<p class="window-error" role="alert">{error}</p>{/if}
   {#if blockedTarget === target}
     <div class="close-error">
@@ -133,30 +132,13 @@
   }
   .close-error { padding: 4px 8px; }
   .close-error p { margin: 0 0 4px; }
-  header {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+  .script-panel :global(.popup-header) {
     flex: none;
-    border-bottom: 1px solid var(--script-panel-border, #424750);
-    padding: 3px 8px;
+    background: var(--script-panel-background, #252830);
+    border-color: var(--script-panel-border, #424750);
   }
-  header h2 {
-    font-size: 13px;
-    flex: 1;
-    min-width: 0;
-    margin: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  header select {
-    width: auto;
-    max-width: 52%;
-  }
-  header button[aria-label='Close dialog'] {
-    font-size: 17px;
-  }
+  .script-panel :global(.popup-header h2) { font-size: 13px; }
+  select { width: auto; max-width: 52%; }
   .window-error {
     margin: 0;
     padding: 5px 8px;

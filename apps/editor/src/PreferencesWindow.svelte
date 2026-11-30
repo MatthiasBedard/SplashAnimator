@@ -1,7 +1,8 @@
 <script lang="ts">
+  import PopupWindow from './PopupWindow.svelte';
   import type { Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
-  import { showFocusedDialog, wrapDialogTab } from './dialog-focus';
+  import { wrapDialogTab } from './dialog-focus';
 
   const categories = ['General', 'Touch', 'Pen & Brush', 'Pencil', 'Workspace', 'Themes', 'Code Editor', 'Keyboard Shortcuts', 'Plugins'] as const;
   let page = $state<(typeof categories)[number]>('General');
@@ -42,12 +43,8 @@
   }
 </script>
 
-<dialog class="dialog preferences" aria-labelledby="preferences-title" use:showFocusedDialog={'[data-preference-page]'}
+<PopupWindow title="Preferences" close={close} closeLabel="Close Preferences" class="dialog preferences popup-preferences-window" titleId="preferences-title" focus='[data-preference-page]'
   onkeydown={wrapDialogTab} oncancel={event => { event.preventDefault(); close(); }}>
-  <header>
-    <h2 id="preferences-title">Preferences</h2>
-    <button type="button" class="close" aria-label="Close Preferences" onclick={close}>×</button>
-  </header>
   <div class="body">
     <div class="categories" role="tablist" aria-label="Preference categories"
       aria-orientation={compact.current ? 'horizontal' : 'vertical'}>
@@ -72,22 +69,19 @@
     <span class="dialog-muted">Changes apply immediately.</span>
     <button class="primary-button" type="button" onclick={close}>Done</button>
   </footer>
-</dialog>
+</PopupWindow>
 
 <style>
-  .preferences {
+  :global(.popup-preferences-window) {
     width: min(740px, calc(100vw - 24px));
     height: min(600px, calc(100dvh - 24px));
     max-height: calc(100dvh - 24px);
     padding: 0;
     overflow: hidden;
   }
-  .preferences[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
-  .preferences::backdrop { background: #1012189c; backdrop-filter: blur(4px); }
-  header, footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px; }
-  header { border-bottom: 1px solid var(--accent-divider); }
-  h2 { margin: 0; font-size: 19px; }
-  .close { min-width: 34px; min-height: 34px; font-size: 20px; }
+  :global(.popup-preferences-window[open]) { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+  :global(.popup-preferences-window::backdrop) { background: #1012189c; backdrop-filter: blur(4px); }
+  footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px; }
   .body { display: grid; grid-template-columns: minmax(150px, 26%) minmax(0, 1fr); min-height: 0; }
   .categories {
     display: flex; flex-direction: column; gap: 4px; padding: 12px 8px;

@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import PopupWindow from './PopupWindow.svelte';
   let artworkClipboard = $state<import('../../../packages/document/src').Vector[]>([]);
 </script>
 
@@ -325,7 +326,7 @@
   let preserveHierarchyOnce=false;
   let past = $state.raw<HistoryEntry<Snapshot>[]>([]),
     future = $state.raw<HistoryEntry<Snapshot>[]>([]);
-  let dialog: HTMLElement, canvas: HTMLCanvasElement;
+  let dialog = $state<HTMLElement>(null!), canvas: HTMLCanvasElement;
   let stageWidth=$state(0),stageHeight=$state(0);
   const canvasWidth=$derived(embedded&&stageCamera?Math.max(1,Math.round(stageWidth*(devicePixelRatio||1))):540);
   const canvasHeight=$derived(embedded&&stageCamera?Math.max(1,Math.round(stageHeight*(devicePixelRatio||1))):330);
@@ -2886,6 +2887,29 @@
     document.fonts?.addEventListener('loadingdone', brushResourceReady);
     return () => {canvasTouch.end();stopCanvasPan();canvas?.removeEventListener('wheel',wheelWorkspaceZoom);document.fonts?.removeEventListener('loadingdone', brushResourceReady);dialog.removeEventListener('input',changed,true);dialog.removeEventListener('change',changed,true);};
   });
+  const artworkLabel = $derived(isolated ? 'Edit isolated symbol group' : 'Edit symbol artwork');
+  const artworkKeys = (event:KeyboardEvent)=>{
+    if(event.key==='Escape' && simplifyJob){event.preventDefault();event.stopPropagation();cancelSimplification('Simplification cancelled.');
+    }else if(event.key==='Escape' && hierarchyMove){
+      event.preventDefault();event.stopPropagation();cancelHierarchyMove();
+    }else if(event.key==='Escape' && hierarchyPick){
+      event.preventDefault();event.stopPropagation();cancelHierarchyPick();
+    }else if(event.key==='Escape' && symbolHierarchyDrag){
+      event.preventDefault();event.stopPropagation();cancelSymbolHierarchyDrag();
+    } else if (!embedded && event.key === 'Tab') wrapDialogTab(event);
+  };
+  const cancelArtworkDialog = (e:Event) => {
+    e.preventDefault();
+    if(simplifyJob)cancelSimplification('Simplification cancelled.');
+    else if(hierarchyMove)cancelHierarchyMove();
+    else if(hierarchyPick)cancelHierarchyPick();
+    else if(symbolHierarchyDrag)cancelSymbolHierarchyDrag();
+    else if (penDraft) {
+      cancelDrag();
+      discardPen();
+    } else if (drag || nodeGesture || paintGesture || nodeMarquee) cancelDrag();
+    else cancel();
+  };
 </script>
 
 <svelte:window onblur={()=>{spaceHand=false;temporarySelectionHeld=false;penHoverShift=false;canvasTouch.end();stopCanvasPan();cancelDrag();cancelSymbolHierarchyDrag();cancelHierarchyPick();cancelHierarchyMove();}}
@@ -2929,34 +2953,7 @@
   </div>
 {/snippet}
 
-<svelte:element this={embedded?'section':'dialog'}
-  class:embedded
-  role={embedded?'region':undefined}
-  bind:this={dialog}
-  aria-label={isolated ? 'Edit isolated symbol group' : 'Edit symbol artwork'}
-  onkeydown={(event:KeyboardEvent)=>{
-    if(event.key==='Escape' && simplifyJob){event.preventDefault();event.stopPropagation();cancelSimplification('Simplification cancelled.');
-    }else if(event.key==='Escape' && hierarchyMove){
-      event.preventDefault();event.stopPropagation();cancelHierarchyMove();
-    }else if(event.key==='Escape' && hierarchyPick){
-      event.preventDefault();event.stopPropagation();cancelHierarchyPick();
-    }else if(event.key==='Escape' && symbolHierarchyDrag){
-      event.preventDefault();event.stopPropagation();cancelSymbolHierarchyDrag();
-    } else if (!embedded && event.key === 'Tab') wrapDialogTab(event);
-  }}
-  oncancel={(e:Event) => {
-    e.preventDefault();
-    if(simplifyJob)cancelSimplification('Simplification cancelled.');
-    else if(hierarchyMove)cancelHierarchyMove();
-    else if(hierarchyPick)cancelHierarchyPick();
-    else if(symbolHierarchyDrag)cancelSymbolHierarchyDrag();
-    else if (penDraft) {
-      cancelDrag();
-      discardPen();
-    } else if (drag || nodeGesture || paintGesture || nodeMarquee) cancelDrag();
-    else cancel();
-  }}
->
+{#snippet editorContent()}
   {#if embedded}
     <nav class="embedded-tools" aria-label="Symbol drawing tools" inert={readOnly}>
       {#each symbolWorkspaceTools as item}
@@ -2980,7 +2977,6 @@
     </div>
   {/if}
   <div class:embedded-properties={embedded} inert={embedded && readOnly}>
-  <h2>Edit symbol: {definition.name}</h2>
   {#if returnTo}
     <button disabled={!!penDraft || brushBusy || inkBusy || JSON.stringify(artwork) !== JSON.stringify(definition.shapes)} onclick={() => { error = returnTo!() ?? ''; }}>Return to {returnName}</button>
     <p>Undo current changes before returning. Apply commits this definition and closes the editor.</p>
@@ -4157,7 +4153,19 @@
     <button onclick={cancel}>Cancel symbol editing</button>{/if}
   </footer>
   </div>
-</svelte:element>
+{/snippet}
+{#if embedded}
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions (workspace keyboard commands) -->
+  <section class="embedded" bind:this={dialog} aria-label={artworkLabel} onkeydown={artworkKeys}>
+    {@render editorContent()}
+  </section>
+{:else}
+  <PopupWindow class="popup-symbol-editor" bind:dialog={() => dialog as HTMLDialogElement, value => { if (value) dialog = value; }}
+    aria-label={artworkLabel} title={`Edit symbol: ${definition.name}`} close={cancel}
+    onkeydown={artworkKeys} oncancel={cancelArtworkDialog}>
+    {@render editorContent()}
+  </PopupWindow>
+{/if}
 {#if groupEditing}
   <SymbolEditor
     isolated
@@ -4187,8 +4195,7 @@
   .embedded-view-controls{position:absolute;left:10px;top:8px;display:flex;gap:6px;}
   .embedded-properties{padding:12px;border-left:1px solid #444754;overflow:auto;min-height:0;}
   .embedded-properties :global(p:not([role])){display:none;}
-  .embedded-properties h2{font-size:13px;}
-  dialog {
+  :global(dialog.popup-symbol-editor) {
     width: min(650px, 90vw);
     max-height: 90vh;
     overflow: auto;
@@ -4198,7 +4205,7 @@
     border-radius: 8px;
     padding: 20px;
   }
-  dialog::backdrop {
+  :global(dialog.popup-symbol-editor::backdrop) {
     background: #0009;
   }
   canvas {

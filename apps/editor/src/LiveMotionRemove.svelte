@@ -64,7 +64,6 @@
   });
 </script>
 
-<h2>Remove live tween</h2>
 <p>
   Remove selected tween recipes. Every authored key and its artwork stays unchanged. Interior frames
   return to their authored held poses; no keys are baked.

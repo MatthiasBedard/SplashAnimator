@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import PopupWindow from './PopupWindow.svelte';
   export type CaptureAudio = { channels: 1 | 2; load: (path: string, signal: AbortSignal) => Promise<Blob> };
 </script>
 
@@ -6,7 +7,7 @@
   import { onDestroy } from 'svelte';
   import type { Project } from '@splash/document';
   import type { PNGFrameRange } from './export-png';
-  import { focusDialogFooter, showFocusedDialog, wrapDialogTab } from './dialog-focus';
+  import { focusDialogFooter, wrapDialogTab } from './dialog-focus';
 
   let { validate, close, capture }: { validate: () => void; close: () => void;
     capture?: { snapshot: Project; range: PNGFrameRange; scale: number; transparent: boolean; audio?: CaptureAudio };
@@ -156,13 +157,9 @@
   }
 </script>
 
-  <dialog class="panel" bind:this={dialog} use:showFocusedDialog={'select'}
+  <PopupWindow title={capture ? 'Encode desktop timeline' : 'Encode FFmpeg input bundle'} close={close} closeDisabled={phase !== 'idle'} closeLabel="Close" class="panel popup-native-ffmpeg-export" bind:dialog focus='select'
     aria-label={capture ? 'Encode desktop timeline' : 'Encode FFmpeg input bundle'}
     onkeydown={wrapDialogTab} oncancel={event => { event.preventDefault(); if (phase === 'idle') close(); }}>
-    <header>
-      <h2>{capture ? 'Encode desktop timeline' : 'Encode FFmpeg input bundle'}</h2>
-        <button type="button" disabled={phase !== 'idle'} onclick={close}>Close</button>
-    </header>
     <label>Desktop video format
       <select bind:value={format} disabled={phase !== 'idle'}>
         {#each Object.entries(formats) as [id, profile] (id)}
@@ -194,13 +191,13 @@
         <button type="button" onclick={() => job?.abort()}>{phase === 'saving' ? 'Cancel save' : 'Cancel encoding'}</button>
       {/if}
     </footer>
-  </dialog>
+  </PopupWindow>
 
 <style>
-  .panel::backdrop {
+  :global(.popup-native-ffmpeg-export::backdrop) {
     background: #0009;
   }
-  .panel {
+  :global(.popup-native-ffmpeg-export) {
     position: fixed;
     inset: 0;
     box-sizing: border-box;
@@ -213,13 +210,6 @@
     max-height: 85vh;
     overflow: auto;
   }
-  header {
-    display: flex;
-    justify-content: space-between;
-    gap: 16px;
-    align-items: center;
-  }
-  h2 { font-size: 18px; margin: 0; }
   p { font-size: 13px; line-height: 1.5; }
   button { border-color: #777c8b; }
   [role='alert'] { color: #ffb8aa; }

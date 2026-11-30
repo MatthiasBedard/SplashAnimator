@@ -335,7 +335,6 @@
   });
 </script>
 
-<h2>Preview layer mask</h2>
 <p>
   Temporary alpha mask at frame {at + 1}. Targets run up to the layer directly below the source.
   Buttons use Up artwork. Fixed mode keeps movie starting poses; stepped mode uses a fresh

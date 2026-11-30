@@ -1,6 +1,7 @@
 <script lang="ts">
+  import PopupWindow from './PopupWindow.svelte';
   import { onDestroy, untrack } from 'svelte';
-  import { focusDialogFooter, showFocusedDialog, wrapDialogTab } from './dialog-focus';
+  import { focusDialogFooter, wrapDialogTab } from './dialog-focus';
   let {
     save = false,
     finalizing = false,
@@ -29,7 +30,7 @@
   let audio = $state(false),
     files = $state<Record<string, File>>({});
   let revision = 0;
-  let dialog: HTMLDialogElement;
+  let dialog = $state<HTMLDialogElement>(null!);
   const release = untrack(() => close);
   onDestroy(() => release());
   const ready = $derived(
@@ -49,18 +50,14 @@
   }
 </script>
 
-  <dialog
-    bind:this={dialog}
-    use:showFocusedDialog
-    class="panel"
+  <PopupWindow title={`${save ? 'Save' : 'Export'} FFmpeg input bundle`} close={close} closeLabel="Close FFmpeg bundle"
+    bind:dialog
+    focus="header button"
+    class="panel popup-ffmpeg-export"
     aria-label={`${save ? 'Save' : 'Export'} FFmpeg input bundle`}
     onkeydown={wrapDialogTab}
     oncancel={(event) => { event.preventDefault(); close(); }}
   >
-    <header>
-      <h2>{save ? 'Save' : 'Export'} FFmpeg input bundle</h2>
-      <button aria-label="Close FFmpeg bundle" onclick={close}>Close</button>
-    </header>
     <p>{summary}</p>
     <p>
       ZIP of PNG frames and a data-only FFmpeg job manifest. Extract to an empty folder and use your
@@ -106,13 +103,13 @@
           onclick={run}>{save ? 'Save' : 'Export'} FFmpeg input ZIP</button
         >{/if}
     </footer>
-  </dialog>
+  </PopupWindow>
 
 <style>
-  .panel::backdrop {
+  :global(.popup-ffmpeg-export::backdrop) {
     background: #0009;
   }
-  .panel {
+  :global(.popup-ffmpeg-export) {
     position: fixed;
     inset: 0;
     box-sizing: border-box;
@@ -125,16 +122,11 @@
     max-height: 85vh;
     overflow: auto;
   }
-  header,
   footer {
     display: flex;
     justify-content: space-between;
     gap: 16px;
     align-items: center;
-  }
-  h2 {
-    font-size: 18px;
-    margin: 0;
   }
   p,
   label {

@@ -62,7 +62,6 @@
   onDestroy(() => job?.abort());
 </script>
 
-<h2>Trace bitmap</h2>
 <p>Replace the placed bitmap with editable vectors. The original image stays in the Library.</p>
 <label>Trace detail
   <select aria-label="Trace detail" bind:value={detail} onchange={clear}>

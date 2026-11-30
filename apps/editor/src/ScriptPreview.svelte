@@ -710,7 +710,7 @@
   function reset(){return restore(initial,[{frame:0,tick:0}],[],[],[],[],'Reset to the initial preview state.',initialHistory);}
 
 </script>
-<h2>{scope==='symbol'?'Inspect local timeline scripts':'Preview saved scripts'}</h2>
+{#if scope==='symbol'}<h2>Inspect local timeline scripts</h2>{/if}
 {#if scope==='symbol'}<p>Runs only this symbol's captured {sources.length} local-frame bodies in isolated browser workers. Prepare checks source; Step and Run execute it. State starts empty at local frame 1. Main and descendant scripts do not run, and this inspector does not change the symbol draft or document. Normal playback, Test Movie and exports remain script-free.</p>{:else}
 <p>Runs the captured {sources.length} main-frame bodies in isolated browser workers. Prepare checks saved source; Step and Run execute it. State starts empty at frame 1. This inspector does not change your document.</p>{/if}
 {#if scope==='symbol'}<p>Local timeline: {config.duration} frames · {config.fps} fps · Seed {config.seed}.</p>{/if}

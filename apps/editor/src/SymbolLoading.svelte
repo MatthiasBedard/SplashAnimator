@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { showFocusedDialog, wrapDialogTab } from './dialog-focus';
+  import PopupWindow from './PopupWindow.svelte';
+  import { wrapDialogTab } from './dialog-focus';
   let { cancel, failed = false }: { cancel: () => void; failed?: boolean } = $props();
 
 </script>
 
-<dialog
-  use:showFocusedDialog={'button'}
+<PopupWindow title="Loading symbol tools" close={cancel} class="popup-symbol-loading"
+  focus='[data-cancel-symbol-loading]'
   onkeydown={wrapDialogTab}
   aria-label="Loading symbol tools"
   oncancel={(event) => {
@@ -20,11 +21,11 @@
   {:else}
     <p role="status">Loading symbol tools…</p>
   {/if}
-  <button onclick={cancel}>Cancel symbol loading</button>
-</dialog>
+  <button data-cancel-symbol-loading onclick={cancel}>Cancel symbol loading</button>
+</PopupWindow>
 
 <style>
-  dialog {
+  :global(.popup-symbol-loading) {
     max-width: min(420px, 90vw);
     background: var(--surface-dark);
     color: var(--surface-text);
@@ -32,7 +33,7 @@
     border-radius: 8px;
     padding: 20px;
   }
-  dialog::backdrop {
+  :global(.popup-symbol-loading::backdrop) {
     background: #0009;
   }
   button {

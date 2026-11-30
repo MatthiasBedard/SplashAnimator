@@ -106,6 +106,40 @@ test('desktop single-frame export hands encoded output to its save chooser and c
   expect(Buffer.from(requests[1].content, 'base64').subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
 });
 
+test('busy Export keeps its disabled Close button visible during scrolling', async ({ page }) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing test fixture.');
+  await page.addInitScript(license => {
+    Reflect.set(window, '__TAURI_INTERNALS__', {
+      metadata: { currentWindow: { label: 'main' } },
+      invoke(command: string, args?: { request: { op: string } }) {
+        if (command === 'read_license') return Promise.resolve(license);
+        if (command === 'project_operation' && args?.request.op === 'export-still')
+          return new Promise(resolve => Reflect.set(window, 'finishStillExport', () => resolve(null)));
+        return Promise.resolve(null);
+      },
+    });
+  }, license);
+  const f = await setup(page);
+  const dialog = await f.open();
+  await page.setViewportSize({ width: 640, height: 300 });
+  await dialog.getByLabel('Export format').selectOption('still');
+  await dialog.getByRole('button', { name: 'Export frame…', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, 'finishStillExport'))).toBe('function');
+  await dialog.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  expect(await dialog.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  const close = dialog.getByRole('button', { name: 'Close dialog', exact: true });
+  await expect(close).toBeDisabled();
+  await expect(close).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole('heading', { name: 'Export', exact: true })).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+  await page.evaluate(() => Reflect.get(window, 'finishStillExport')());
+  await expect(close).toBeEnabled();
+  await close.click();
+  await expect(dialog).toBeHidden();
+});
+
 test('HTML shortcuts open settings and the exported canvas follows the selected sizing', async ({ page }) => {
   const f = await setup(page);
   const file = page.getByRole('button', { name: 'File', exact: true });
@@ -784,6 +818,9 @@ for (const kind of ['png', 'gif', 'html'] as const)
 test('FFmpeg details return to the central export window without losing options', async ({
   page,
 }) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing test fixture.');
+  await page.addInitScript(token => localStorage.setItem('splash-license-v1', token), license!);
   const f = await setup(page),
     dialog = await f.open();
   await dialog.getByLabel('Export format', { exact: true }).selectOption('ffmpeg');

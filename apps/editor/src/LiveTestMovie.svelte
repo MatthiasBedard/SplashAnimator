@@ -341,7 +341,6 @@
 </script>
 
 <svelte:window onresize={viewChanged} />
-<h2>Test live movie</h2>
 <p>Live tweens and stored symbol timelines play without changing artwork. Scripts are disabled.</p>
 <div class="surface">
   <canvas

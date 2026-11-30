@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PopupWindow from './PopupWindow.svelte';
   import { appendHistory, HistoryEntry, moveHistory } from '../../../packages/document/src/history-storage';
   import {captureFrameSymbolSimplifyContext} from './frame-symbol-simplify-context';
   import {validateLiveGraphicData} from '../../../packages/document/src/live-motion';
@@ -312,7 +313,7 @@
   };
   let past = $state.raw<HistoryEntry<Snapshot>[]>([]),
     future = $state.raw<HistoryEntry<Snapshot>[]>([]);
-  let dialog: HTMLDialogElement;
+  let dialog = $state<HTMLDialogElement>(null!);
   let canvas=$state<HTMLCanvasElement>(null!);
   const duration = $derived(draft.timeline?.duration ?? 1);
   const layers = $derived(symbolLayers(draft));
@@ -1557,8 +1558,8 @@
   });
 </script>
 
-<dialog
-  bind:this={dialog}
+<PopupWindow title={`Timeline: ${definition.name}`} close={cancel} closeDisabled={editing} class="popup-symbol-timeline"
+  bind:dialog
   aria-label="Symbol timeline"
   onkeydown={wrapDialogTab}
   oncancel={(e) => {
@@ -1569,7 +1570,6 @@
     else if (!editing) cancel();
   }}
 >
-  <h2>Timeline: {definition.name}</h2>
   <button disabled={!draft.timeline||playing||editing||buttonPreview||!!sourceEditor||!!localInspector} onclick={()=>openLocalSource()}>Edit local frame source</button>
   <button disabled={!draft.timeline||playing||editing||buttonPreview||!!sourceEditor||!!localInspector} onclick={openLocalInspector}>Inspect local timeline scripts</button>
   {#if localInspector}
@@ -2601,7 +2601,7 @@
     <button onclick={() => void leaveLocalSource(applyTimelineDraft)}>Apply symbol timeline</button
     ><button onclick={cancel}>Cancel symbol timeline</button>
   </footer>
-</dialog>
+</PopupWindow>
 {#if editing}
   <SymbolEditor
     navigate={navigateContext && context && JSON.stringify(draft) === JSON.stringify(definition)
@@ -2621,7 +2621,7 @@
 {/if}
 
 <style>
-  dialog {
+  :global(.popup-symbol-timeline) {
     width: min(650px, 90vw);
     max-height: 90vh;
     overflow: auto;
@@ -2631,7 +2631,7 @@
     border-radius: 8px;
     padding: 20px;
   }
-  dialog::backdrop {
+  :global(.popup-symbol-timeline::backdrop) {
     background: #0009;
   }
   .motion-stage {

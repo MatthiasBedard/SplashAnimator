@@ -1,11 +1,12 @@
 <script lang="ts">
+  import PopupWindow from './PopupWindow.svelte';
   import { onMount } from 'svelte';
   import { focusDialogFooter, showFocusedDialog, wrapDialogTab } from './dialog-focus';
 
   import { discoverPlugins, enabledPlugins, setPluginEnabled, type PluginCatalog } from './desktop-plugins';
 
   let { onclose }: { onclose: () => void } = $props();
-  let dialog: HTMLDialogElement;
+  let dialog = $state<HTMLDialogElement>(null!);
   let catalog = $state<PluginCatalog>();
   let busy = $state(false);
   let enabled = $state<string[]>([]);
@@ -46,11 +47,7 @@
   });
 </script>
 
-<dialog class="dialog" aria-labelledby="plugins-title" bind:this={dialog} {onclose} onkeydown={wrapDialogTab}>
-  <header>
-    <h2 id="plugins-title">Plugins</h2>
-    <button class="dialog-close" aria-label="Close Plugins" onclick={() => dialog.close()}>×</button>
-  </header>
+<PopupWindow title="Plugins" closeLabel="Close Plugins" class="dialog popup-plugins-dialog" titleId="plugins-title" bind:dialog {onclose} onkeydown={wrapDialogTab}>
   <p role="status">
     {#if busy}Scanning plugin folders…
     {:else if problem}{problem}
@@ -85,10 +82,10 @@
     {/if}
   {/if}
   <footer><button disabled={busy} onclick={refresh}>Scan again</button></footer>
-</dialog>
+</PopupWindow>
 
 <style>
-  dialog.dialog {
+  :global(.popup-plugins-dialog) {
     position: fixed;
     box-sizing: border-box;
     width: min(560px, calc(100vw - 32px));
@@ -97,7 +94,7 @@
     overflow-wrap: anywhere;
     color: inherit;
   }
-  dialog::backdrop { background: #11151cbf; backdrop-filter: blur(4px); }
+  :global(.popup-plugins-dialog::backdrop) { background: #11151cbf; backdrop-filter: blur(4px); }
   h3 { margin-bottom: 6px; font-size: inherit; }
   ul { margin: 0 0 12px; padding-inline-start: 22px; }
   .packages { padding: 0; list-style: none; }

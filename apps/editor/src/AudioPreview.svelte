@@ -195,7 +195,7 @@
   }
   onDestroy(()=>{alive=false;invalidate();});
 </script>
-<h2>{draft?'Preview unapplied audio':sourceName?`Preview ${sourceName}`:savedProject?'Preview saved audio':'Preview audio'}</h2>
+{#if draft}<h2>Preview unapplied audio</h2>{/if}
 {#if draft}<p>Listen to your draft placement, volume, source in points and fades before applying them. Prepare audio, then press Play. Returning to edits stops playback and keeps your draft; the document changes only when you apply it.</p>{/if}
 <fieldset disabled={committing} class="preview-controls">
 <label>Audio output channels <select bind:value={outputChannels} onchange={()=>{invalidate();status='Prepare the changed output channels.';}}><option value="source">Source channels (stereo for balance)</option><option value="mono">Mono (average stereo)</option><option value="stereo">Stereo (duplicate mono)</option></select></label>

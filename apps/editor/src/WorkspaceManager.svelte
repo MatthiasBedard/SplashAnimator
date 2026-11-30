@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PopupWindow from './PopupWindow.svelte';
   import { onMount } from 'svelte';
   import { wrapDialogTab } from './dialog-focus';
   import type { PanelLayout } from './panel-layout';
@@ -106,15 +107,13 @@
 {#if embedded}
   <div class="workspaces embedded">{@render controls()}</div>
 {:else}
-  <dialog class="dialog workspaces" aria-labelledby="workspaces-title" bind:this={dialog} {onclose} onkeydown={wrapDialogTab}>
-    <button class="dialog-close" aria-label="Close Workspaces" onclick={() => dialog?.close()}>×</button>
-    <h2 id="workspaces-title">Workspaces</h2>
+  <PopupWindow title="Workspaces" closeLabel="Close Workspaces" class="dialog workspaces popup-workspace-manager" titleId="workspaces-title" bind:dialog {onclose} onkeydown={wrapDialogTab}>
     {@render controls()}
-  </dialog>
+  </PopupWindow>
 {/if}
 
 <style>
-  .workspaces {
+  .workspaces.embedded, :global(.popup-workspace-manager) {
     box-sizing: border-box;
     width: min(480px, calc(100vw - 24px));
     max-height: calc(100dvh - 24px);
@@ -124,7 +123,7 @@
   .workspaces label { display: grid; gap: 5px; margin-bottom: 10px; }
   .workspaces.embedded { width: auto; max-height: none; }
   .workspaces select, .workspaces input { width: 100%; }
-  .workspaces::backdrop { background: #1012189c; backdrop-filter: blur(4px); }
+  :global(.popup-workspace-manager::backdrop) { background: #1012189c; backdrop-filter: blur(4px); }
   .workspaces form { margin-top: 12px; }
   .workspaces .button-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
 </style>

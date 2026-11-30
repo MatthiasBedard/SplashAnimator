@@ -56,7 +56,6 @@
   }
 </script>
 
-<h2>Convert selection to symbol</h2>
 <form
   onsubmit={(e) => {
     e.preventDefault();

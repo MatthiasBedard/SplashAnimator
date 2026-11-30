@@ -1,11 +1,12 @@
 <script lang="ts">
+  import PopupWindow from './PopupWindow.svelte';
   import { onMount, tick } from 'svelte';
   import { wrapDialogTab } from './dialog-focus';
   import { MAX_LICENSE_LENGTH } from './license-token';
   import { license } from './license.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
-  let dialog: HTMLDialogElement;
+  let dialog = $state<HTMLDialogElement>(null!);
   let field = $state<HTMLTextAreaElement>();
   let replaceButton = $state<HTMLButtonElement>();
   let fileInput = $state<HTMLInputElement>();
@@ -83,14 +84,12 @@
   }
 </script>
 
-<dialog class="dialog" aria-labelledby="register-title" bind:this={dialog} {onclose} onkeydown={wrapDialogTab}>
-  <button class="dialog-close" aria-label="Close Register" onclick={() => dialog.close()}>×</button>
-  <header>
-    <h2 id="register-title">Register Splash Animator</h2>
+<PopupWindow title="Register Splash Animator" closeLabel="Close Register" class="dialog popup-register-dialog" titleId="register-title" bind:dialog {onclose} onkeydown={wrapDialogTab}>
+  {#snippet actions()}
     <span class="license-status" class:valid={!!license.claims}>
       {license.claims ? `${editionNames[license.claims.edition]} license` : 'Unlicensed'}
     </span>
-  </header>
+  {/snippet}
   {#if license.claims}
     {@const claims = license.claims}
     <section aria-label="Licensing" class="license-details">
@@ -155,7 +154,7 @@
     {/if}
     <a class="purchase" href="https://splashanimator.com" target="_blank" rel="noopener noreferrer">Purchase a license at splashanimator.com</a>
   </footer>
-</dialog>
+</PopupWindow>
 
 <style>
   .purchase {
@@ -174,7 +173,7 @@
   }
   .purchase:hover { background: #971b28; }
   .purchase:focus-visible { outline: 2px solid white; outline-offset: 2px; }
-  dialog.dialog {
+  :global(.popup-register-dialog) {
     position: fixed;
     box-sizing: border-box;
     width: min(670px, calc(100vw - 32px));
@@ -184,19 +183,10 @@
     background: #292c36;
     color: inherit;
   }
-  dialog::backdrop {
+  :global(.popup-register-dialog::backdrop) {
     background: #11151cbf;
     backdrop-filter: blur(4px);
   }
-  header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 14px;
-    padding-inline-end: 26px;
-    margin-bottom: 18px;
-  }
-  header h2 { margin: 0; }
   .license-status {
     border: 1px solid #745057;
     border-radius: 999px;

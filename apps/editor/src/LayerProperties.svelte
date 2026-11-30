@@ -38,7 +38,6 @@
     outlineColor = $state(original.outlineColor ?? DEFAULT_LAYER_OUTLINE);
 </script>
 
-<h2>Layer properties</h2>
 <form
   oninput={() => revision++}
   onchange={() => revision++}

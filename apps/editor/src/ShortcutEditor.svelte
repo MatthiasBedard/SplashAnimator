@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PopupWindow from './PopupWindow.svelte';
   import { onMount } from 'svelte';
   import { wrapDialogTab } from './dialog-focus';
   import { bindingFromKey, changeShortcut, EDITOR_SHORTCUTS, exportShortcuts,
@@ -124,16 +125,14 @@
 {#if embedded}
   {@render controls()}
 {:else}
-  <dialog class="dialog shortcut-editor" aria-labelledby="shortcut-title" bind:this={dialog} {onclose} onkeydown={wrapDialogTab}>
-    <button class="dialog-close" aria-label="Close Keyboard Shortcuts" onclick={() => dialog?.close()}>×</button>
-    <h2 id="shortcut-title">Keyboard Shortcuts</h2>
+  <PopupWindow title="Keyboard Shortcuts" closeLabel="Close Keyboard Shortcuts" class="dialog shortcut-editor popup-shortcut-editor" titleId="shortcut-title" bind:dialog {onclose} onkeydown={wrapDialogTab}>
     {@render controls()}
-  </dialog>
+  </PopupWindow>
 {/if}
 
 <style>
-  .shortcut-editor { box-sizing: border-box; width: min(510px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; color: inherit; }
-  .shortcut-editor::backdrop { background: #1012189c; backdrop-filter: blur(4px); }
+  :global(.popup-shortcut-editor) { box-sizing: border-box; width: min(510px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; color: inherit; }
+  :global(.popup-shortcut-editor::backdrop) { background: #1012189c; backdrop-filter: blur(4px); }
   label { display: grid; gap: 6px; }
   .shortcut-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   button[aria-disabled="true"] { opacity: .45; cursor: default; }

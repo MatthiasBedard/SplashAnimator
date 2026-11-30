@@ -155,7 +155,6 @@
    status='Unapplied changes.';
  }
 </script>
-<h2>Edit audio clips</h2>
 {#if preview}
 <div bind:this={previewPanel}>
  <button onclick={returnToDraft}>Return to audio edits</button>

@@ -1,7 +1,8 @@
 <script lang="ts">
+  import PopupWindow from './PopupWindow.svelte';
   import { tick, untrack } from 'svelte';
   import type { SceneCatalog, SceneCommand } from '../../../packages/document/src/scenes';
-  import { showFocusedDialog, wrapDialogTab } from './dialog-focus';
+  import { wrapDialogTab } from './dialog-focus';
 
   let { catalog, change, add, close, error }: {
     catalog: SceneCatalog;
@@ -36,11 +37,9 @@
   }
 </script>
 
-<dialog class="dialog scene-manager" aria-labelledby="scenes-title"
-  use:showFocusedDialog={'select'} onkeydown={wrapDialogTab}
+<PopupWindow title="Scenes" close={close} closeLabel="Close Scenes" class="dialog scene-manager popup-scene-manager" titleId="scenes-title"
+  focus='select' onkeydown={wrapDialogTab}
   oncancel={event => { event.preventDefault(); if (confirmation) { confirmation = false; list.focus(); } else close(); }}>
-  <button class="dialog-close" type="button" aria-label="Close Scenes" onclick={close}>×</button>
-  <h2 id="scenes-title">Scenes</h2>
   <select bind:this={list} aria-label="Project scenes" size="6" value={selected}
     onchange={event => selectScene(event.currentTarget.value)}
     onkeydown={event => {
@@ -74,10 +73,10 @@
   {/if}
   {#if error}<p role="alert">{error}</p>{/if}
   <p class="hint">Playback and animation exports use the open scene. The Library and document settings are shared.</p>
-</dialog>
+</PopupWindow>
 
 <style>
-  .scene-manager { width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
+  :global(.popup-scene-manager) { width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
   select { display: block; width: 100%; margin-bottom: 10px; }
   .actions, form { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
   form label { display: flex; align-items: center; gap: 8px; }

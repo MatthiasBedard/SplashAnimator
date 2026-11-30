@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PopupWindow from './PopupWindow.svelte';
   import { appendHistory, HistoryEntry, moveHistory } from '../../../packages/document/src/history-storage';
   import { untrack, onDestroy, onMount, tick } from 'svelte';
   import TimelinePanel from './TimelinePanel.svelte';
@@ -7,7 +8,7 @@
   import WorkspaceDivider from './WorkspaceDivider.svelte';
   import ContextMenu, { type ContextAction } from './ContextMenu.svelte';
   import LayerProperties from './LayerProperties.svelte';
-  import { showFocusedDialog, wrapDialogTab } from './dialog-focus';
+  import { wrapDialogTab } from './dialog-focus';
   import { paintTimeline } from './timeline-paint';
   import { DEFAULT_FRAME_WIDTH } from './timeline-zoom';
   import {
@@ -1607,9 +1608,9 @@
   />{/if}
 
 {#if contextMenu}<ContextMenu {...contextMenu} close={closeContextMenu} />{/if}
-{#if layerDialog}<dialog
-    class="symbol-layer-dialog"
-    use:showFocusedDialog={'input[aria-label="Layer properties name"]'}
+{#if layerDialog}<PopupWindow title="Layer properties" close={() => void dismissLayerProperties()}
+    class="symbol-layer-dialog popup-symbol-workspace"
+    focus='input[aria-label="Layer properties name"]'
     onkeydown={wrapDialogTab}
     oncancel={event => { event.preventDefault(); void dismissLayerProperties(); }}
     aria-label="Layer properties"
@@ -1641,7 +1642,7 @@
       }}
     />
     {#if error}<p role="alert">{error}</p>{/if}
-  </dialog>{/if}
+  </PopupWindow>{/if}
 
 <style>
   .symbol-workspace {
@@ -1712,7 +1713,7 @@
     min-height: 0;
     z-index: 1;
   }
-  .symbol-layer-dialog {
+  :global(.popup-symbol-workspace) {
     background: #292c35;
     color: #e5e7ef;
     border: 1px solid #606575;

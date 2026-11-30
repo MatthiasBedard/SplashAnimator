@@ -369,7 +369,8 @@
   import { captureSymbolFrameSources } from '../../../packages/document/src/symbol-frame-sources';
   import {isScriptPath} from '../../../packages/document/src/script-path';
   import ScriptPanel from './ScriptPanel.svelte';
-  import { showFocusedDialog, wrapDialogTab } from './dialog-focus';
+  import { wrapDialogTab } from './dialog-focus';
+  import PopupWindow from './PopupWindow.svelte';
   import {openScriptWindow,supportsScriptPictureInPicture} from './script-panel-window';
   import ScriptFloatingSurface from './ScriptFloatingSurface.svelte';
 
@@ -20056,13 +20057,12 @@
 </div>
 
 {#if libraryMoving}
-  <dialog class="library-move-dialog" aria-label="Move library items" use:showFocusedDialog={'select'}
+  <PopupWindow class="library-move-dialog" aria-label="Move library items" title={`Move ${libraryMoving.keys.length} library items`} close={dismissLibraryMove} focus='select'
     oncancel={event=>{event.preventDefault();dismissLibraryMove();}} onkeydown={wrapDialogTab}>
-    <h3>Move {libraryMoving.keys.length} library items</h3>
     <label>Folder<select aria-label="Move selected library items to folder" bind:value={libraryMoveTarget}><option value="">Library root</option>{#each libraryFolders as folder}<option value={folder.id}>{folder.path}</option>{/each}</select></label>
     <button onclick={confirmLibraryMove}>Move items</button>
     <button onclick={dismissLibraryMove}>Cancel library move</button>
-  </dialog>
+  </PopupWindow>
 {/if}
 
 {#if modal === 'scenes'}
@@ -20071,10 +20071,8 @@
 {/if}
 
 {#if exportWindowOpen}
-  <dialog class="dialog export-dialog" aria-label="Export" use:showExportDialog={modal==='export'}
+  <PopupWindow class="dialog export-dialog" aria-label="Export" title="Export" close={()=>modal=null} closeDisabled={busy} manage={showExportDialog} visible={modal==='export'}
     onkeydown={wrapDialogTab} oncancel={event=>{event.preventDefault();if(!busy)modal=null;}}>
-    <button class="dialog-close" aria-label="Close dialog" disabled={busy} onclick={()=>modal=null}>×</button>
-<h2>Export</h2>
         <p>{project.name} · {project.width} × {project.height} · {project.fps} fps · {project.duration} frames</p>
         <label>Format<select aria-label="Export format" disabled={busy} bind:value={exportFormat}><option value="still">Single frame</option><option value="png">PNG image / sequence / sprite sheet</option><option value="gif">Animated GIF</option><option value="html">HTML animation</option>{#if !desktop}<option value="windows-app">Windows desktop app</option><option value="android-app">Android app</option><option value="ios-app">iPhone and iPad app</option>{/if}<option value="webm">WebM video / audio</option><option value="mp4">MP4 video</option><option value="ivf">IVF video</option><option value="wav">WAV audio</option><option value="ffmpeg">FFmpeg input bundle</option><option value="all">All formats</option></select></label>
         {#if !['still','wav','windows-app','android-app','ios-app'].includes(exportFormat)}
@@ -20280,7 +20278,7 @@
         {/if}
         <button disabled={busy} onclick={()=>modal=null}>Close export</button>
 
-  </dialog>
+  </PopupWindow>
 {/if}
 {#if modal==='ffmpegExport'&&ffmpegConfig}{#key ffmpegConfig.id}<FFmpegExport save={ffmpegConfig.save} finalizing={ffmpegFinalizing} assets={ffmpegConfig.assets} automatic={ffmpegConfig.automatic} summary={ffmpegConfig.summary} working={!!ffmpegJob} message={status} failure={ffmpegFailure} start={downloadFFmpeg} cancel={()=>ffmpegJob?.abort()} close={ffmpegCloseFor(ffmpegConfig.id)}/>{/key}
 {:else if modal==='nativeFFmpeg'}<NativeFFmpegExport capture={nativeCapture} validate={()=>{license.assertOutputAllowed();nativeCapture?.validate();}} close={()=>{nativeCapture=undefined;modal=exportWindowOpen?'export':null;}}/>
@@ -20291,30 +20289,26 @@
 {:else if modal==='programCheck'}
   <ScriptProgramCheck config={scriptProgramSnapshot.config} sources={scriptProgramSnapshot.sources} openSource={openProgramDiagnostic} dismiss={dismissScriptDialog} />
 {:else if modal==='closeDocument' && closeDocumentPrompt}
-  <dialog class="dialog close-document-dialog" aria-label="Close project" aria-describedby="close-document-title"
-    use:showFocusedDialog={'.cancel-close-document'} onkeydown={wrapDialogTab}
+  <PopupWindow class="dialog close-document-dialog" aria-label="Close project" title="Close project" close={cancelDocumentClose} closeDisabled={busy} aria-describedby="close-document-title"
+    focus='.cancel-close-document' onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();cancelDocumentClose();}}>
-    <button class="dialog-close" aria-label="Close dialog" disabled={busy} onclick={cancelDocumentClose}>×</button>
     <h2 id="close-document-title">Save changes to {closeDocumentPrompt.name}?</h2>
     <div class="button-row">
       <button class="primary-button" disabled={busy || !license.savingAllowed} onclick={saveAndCloseDocument}>Save and close</button>
       <button disabled={busy} onclick={discardAndCloseDocument}>Discard changes</button>
       <button class="cancel-close-document" disabled={busy} onclick={cancelDocumentClose}>Cancel</button>
     </div>
-  </dialog>
+  </PopupWindow>
 {:else if modal==='scriptPreview'}
-  <dialog class="dialog script-preview-dialog" aria-label="Preview saved scripts" use:showFocusedDialog={'.dialog-close'}
+  <PopupWindow class="dialog script-preview-dialog" aria-label="Preview saved scripts" title="Preview saved scripts" close={dismissScriptDialog} focus='.dialog-close'
     onkeydown={wrapDialogTab} oncancel={event=>{event.preventDefault();dismissScriptDialog();}}>
-    <button class="dialog-close" aria-label="Close dialog" onclick={dismissScriptDialog}>×</button>
     <ScriptPreview artwork={scriptArtwork!} config={scriptProgramSnapshot.config} sources={scriptProgramSnapshot.sources} validate={validateSceneScriptPreview} openSource={openProgramDiagnostic} loadScriptSound={scriptAudioLoader} />
-  </dialog>
+  </PopupWindow>
 {:else if modal==='frameAnnotation' && frameAnnotationSession}
   {@const kind = frameAnnotationSession.kind}
-  <dialog class="dialog frame-annotation-dialog" aria-label={`Edit frame ${kind}`}
-    use:showFocusedDialog={'input, textarea'} onkeydown={wrapDialogTab}
+  <PopupWindow class="dialog frame-annotation-dialog" aria-label={`Edit frame ${kind}`} title={`Frame ${frameAnnotationSession.at + 1} ${kind}`} close={dismissFrameAnnotation}
+    focus='input, textarea' onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissFrameAnnotation();}}>
-    <button class="dialog-close" aria-label="Close dialog" onclick={dismissFrameAnnotation}>×</button>
-    <h2>Frame {frameAnnotationSession.at + 1} {kind}</h2>
     <form onsubmit={event => {event.preventDefault();commitFrameAnnotation(frameAnnotationDraft);}}>
       {#if kind === 'label'}
         <label>Label<input aria-label="Frame label name" maxlength="80" required bind:value={frameAnnotationDraft} /></label>
@@ -20328,161 +20322,142 @@
         <button type="button" onclick={dismissFrameAnnotation}>Cancel</button>
       </div>
     </form>
-  </dialog>
+  </PopupWindow>
 {:else if modal==='layerProperties' && layerProperties}
-  <dialog class="dialog layer-properties-dialog" aria-label="Layer properties"
-    use:showFocusedDialog={'input[aria-label="Layer properties name"]'} onkeydown={wrapDialogTab}
+  <PopupWindow class="dialog layer-properties-dialog" aria-label="Layer properties" title="Layer properties" close={dismissLayerProperties}
+    focus='input[aria-label="Layer properties name"]' onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissLayerProperties();}}>
-    <button class="dialog-close" aria-label="Close dialog" onclick={dismissLayerProperties}>×</button>
     <LayerProperties {...layerProperties} cancel={dismissLayerProperties} />
     {#if layerPropertiesError}<p role="alert">{layerPropertiesError}</p>{/if}
-  </dialog>
+  </PopupWindow>
 {:else if modal==='convertSymbol' && symbolConversion}
-  <dialog class="dialog symbol-conversion-dialog" aria-label="Convert selection to symbol"
-    use:showFocusedDialog={'input[aria-label="Symbol name"]'} onkeydown={wrapDialogTab}
+  <PopupWindow class="dialog symbol-conversion-dialog" aria-label="Convert selection to symbol" title="Convert selection to symbol" close={symbolConversion.cancel}
+    focus='input[aria-label="Symbol name"]' onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();symbolConversion?.cancel();}}>
-    <button class="dialog-close" aria-label="Close dialog" onclick={symbolConversion.cancel}>×</button>
     <ConvertSymbol {...symbolConversion} />
-  </dialog>
+  </PopupWindow>
 {:else if modal==='fontImport'}
-  <dialog class="dialog font-import-dialog" aria-label="Embed project font"
-    use:showFocusedDialog={'input[type="file"]'} onkeydown={wrapDialogTab}
+  <PopupWindow class="dialog font-import-dialog" aria-label="Embed project font" title="Embed project font" close={dismissFontImport}
+    focus='input[type="file"]' onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissFontImport();}}>
-    <button class="dialog-close" aria-label="Close dialog" onclick={dismissFontImport}>×</button>
     <FontImport importFile={importProjectFont} />
-  </dialog>
+  </PopupWindow>
 {:else if modal==='traceBitmap' && bitmapTraceDialog}
   {#key bitmapTraceDialog}
-    <dialog class="dialog bitmap-trace-dialog" aria-label="Trace bitmap"
-      use:showFocusedDialog={'select'} onkeydown={wrapDialogTab}
+    <PopupWindow class="dialog bitmap-trace-dialog" aria-label="Trace bitmap" title="Trace bitmap" close={bitmapTraceDialog.cancel}
+      focus='select' onkeydown={wrapDialogTab}
       oncancel={event=>{event.preventDefault();bitmapTraceDialog?.cancel();}}>
-      <button class="dialog-close" aria-label="Close dialog" onclick={bitmapTraceDialog.cancel}>×</button>
       <BitmapTraceDialog {...bitmapTraceDialog} />
-    </dialog>
+    </PopupWindow>
   {/key}
 {:else if modal==='audioClips'}
-  <dialog class="dialog audio-clips-dialog" aria-label="Edit audio clips"
-    use:showFocusedDialog={'[data-audio-clip-add]:not(:disabled)'} onkeydown={wrapDialogTab}
+  <PopupWindow class="dialog audio-clips-dialog" aria-label="Edit audio clips" title="Edit audio clips" close={dismissAudioClips}
+    focus='[data-audio-clip-add]:not(:disabled)' onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissAudioClips();}}>
-    <button class="dialog-close" aria-label="Close dialog" onclick={dismissAudioClips}>×</button>
     <AudioClips snapshot={audioClipSnapshot!} currentFrame={audioClipFrame} apply={applyAudioClips} loadSaved={audioClipLoader} />
-  </dialog>
+  </PopupWindow>
 {:else if modal==='audioPreview'}
-  <dialog class="dialog audio-preview-dialog" aria-label="Preview audio"
-    use:showFocusedDialog={'input[type="file"]'} onkeydown={wrapDialogTab}
+  <PopupWindow class="dialog audio-preview-dialog" aria-label="Preview audio" title={audioPreviewConfig.sourceName ? `Preview ${audioPreviewConfig.sourceName}` : audioPreviewConfig.savedProject ? 'Preview saved audio' : 'Preview audio'} close={dismissAudioPreview}
+    focus='input[type="file"]' onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissAudioPreview();}}>
-    <button class="dialog-close" aria-label="Close dialog" onclick={dismissAudioPreview}>×</button>
     <AudioPreview sourceName={audioPreviewConfig.sourceName} presentationProject={audioPreviewConfig.presentationProject} fps={audioPreviewConfig.fps} duration={audioPreviewConfig.duration} savedProject={audioPreviewConfig.savedProject} loadSaved={audioPreviewConfig.loadSaved} followFrame={audioPreviewConfig.followFrame} releaseFrame={audioPreviewConfig.releaseFrame} />
-  </dialog>
+  </PopupWindow>
 {:else if modal==='audioImport'}
-  <dialog class="dialog audio-import-dialog" aria-label="Import audio"
-    use:showFocusedDialog={libraryAudioFile?'[data-import-audio]':'input[type="file"]'} onkeydown={wrapDialogTab}
+  <PopupWindow class="dialog audio-import-dialog" aria-label="Import audio" title="Import audio" close={dismissAudioImport}
+    focus={libraryAudioFile?'[data-import-audio]':'input[type="file"]'} onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissAudioImport();}}>
-    <button class="dialog-close" aria-label="Close dialog" onclick={dismissAudioImport}>×</button>
     <AudioImport importFile={importAudioFile} initialFile={libraryAudioFile} timelineFrame={scopedSymbol?undefined:frame} timelineLayerName={project.layers.find(layer=>layer.id===audioImportLayer)?.name} placementDisabled={!project.layers.some(layer=>layer.id===audioImportLayer&&!layer.locked)} initialPlaceOnTimeline={audioImportOnTimeline} />
-  </dialog>
+  </PopupWindow>
 {:else if modal==='maskPreview' && maskPreviewConfig}
   {#key maskPreviewConfig.id}
-    <dialog class="dialog mask-preview-dialog" aria-label="Preview layer mask"
-      use:showFocusedDialog={'select'} onkeydown={wrapDialogTab}
+    <PopupWindow class="dialog mask-preview-dialog" aria-label="Preview layer mask" title="Preview layer mask" close={dismissMaskPreview}
+      focus='select' onkeydown={wrapDialogTab}
       oncancel={event=>{event.preventDefault();dismissMaskPreview();}}>
-      <button class="dialog-close" aria-label="Close dialog" onclick={dismissMaskPreview}>×</button>
       <MaskPreview {...maskPreviewConfig} />
-    </dialog>
+    </PopupWindow>
   {/key}
 {:else if modal==='rememberedPreview' && rememberedPreview}
-  <dialog class="dialog remembered-preview-dialog" aria-label="Preview remembered motion"
-    use:showFocusedDialog={'input[aria-label="Remembered preview frame"]'} onkeydown={wrapDialogTab}
+  <PopupWindow class="dialog remembered-preview-dialog" aria-label="Preview remembered motion" title={rememberedPreview.timeline ? 'Preview remembered timeline' : 'Preview remembered motion'} close={dismissRememberedPreview}
+    focus='input[aria-label="Remembered preview frame"]' onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissRememberedPreview();}}>
-    <button class="dialog-close" aria-label="Close dialog" onclick={dismissRememberedPreview}>×</button>
     <RememberedMotionPreview {...rememberedPreview} />
-  </dialog>
+  </PopupWindow>
 {:else if modal==='livePreview' && livePreviewConfig}
   {#key livePreviewConfig.id}
-    <dialog class="dialog live-preview-dialog" aria-label="Preview live timeline"
-      use:showFocusedDialog={'input[aria-label="Live preview frame"]'} onkeydown={wrapDialogTab}
+    <PopupWindow class="dialog live-preview-dialog" aria-label="Preview live timeline" title="Preview live timeline" close={dismissLivePreview}
+      focus='input[aria-label="Live preview frame"]' onkeydown={wrapDialogTab}
       oncancel={event=>{event.preventDefault();dismissLivePreview();}}>
-      <button class="dialog-close" aria-label="Close dialog" onclick={dismissLivePreview}>×</button>
       <LiveMotionPreview {...livePreviewConfig} />
-    </dialog>
+    </PopupWindow>
   {/key}
 {:else if modal==='liveMovie' && liveMovieConfig}
   {#key liveMovieConfig.id}
-    <dialog class="dialog script-preview-dialog" aria-label="Test live movie"
-      use:showFocusedDialog={'[data-live-movie-clocks]'} onkeydown={wrapDialogTab}
+    <PopupWindow class="dialog script-preview-dialog" aria-label="Test live movie" title="Test live movie" close={liveMovieConfig.close}
+      focus='[data-live-movie-clocks]' onkeydown={wrapDialogTab}
       oncancel={event=>{event.preventDefault();liveMovieConfig?.close();}}>
-      <button class="dialog-close" aria-label="Close dialog" onclick={liveMovieConfig.close}>×</button>
       <LiveTestMovie {...liveMovieConfig} />
-    </dialog>
+    </PopupWindow>
   {/key}
 {:else if modal==='liveRemove' && liveRemoveConfig}
   {#key liveRemoveConfig.id}
-    <dialog class="dialog script-preview-dialog" aria-label="Remove live tween"
-      use:showFocusedDialog={'input:checked:not(:disabled)'} onkeydown={wrapDialogTab}
+    <PopupWindow class="dialog script-preview-dialog" aria-label="Remove live tween" title="Remove live tween" close={dismissLiveRemove}
+      focus='input:checked:not(:disabled)' onkeydown={wrapDialogTab}
       oncancel={event=>{event.preventDefault();dismissLiveRemove();}}>
-      <button class="dialog-close" aria-label="Close dialog" onclick={dismissLiveRemove}>×</button>
       <LiveMotionRemove {...liveRemoveConfig} />
-    </dialog>
+    </PopupWindow>
   {/key}
 {:else if modal==='liveEdit' && liveEditConfig}
   {#key liveEditConfig.id}
-    <dialog class="dialog script-preview-dialog" aria-label="Edit live tween"
-      use:showFocusedDialog={{selector:'[data-live-edit-recipe]:checked:not(:disabled)',scroll:true}} onkeydown={wrapDialogTab}
+    <PopupWindow class="dialog script-preview-dialog" aria-label="Edit live tween" title="Edit live tween" close={dismissLiveEdit}
+      focus={{selector:'[data-live-edit-recipe]:checked:not(:disabled)',scroll:true}} onkeydown={wrapDialogTab}
       oncancel={event=>{event.preventDefault();dismissLiveEdit();}}>
-      <button class="dialog-close" aria-label="Close dialog" onclick={dismissLiveEdit}>×</button>
       <LiveMotionEdit {...liveEditConfig} />
-    </dialog>
+    </PopupWindow>
   {/key}
 {:else if modal==='liveCreate' && liveCreateConfig}
   {#key liveCreateConfig.id}
-    <dialog class="dialog script-preview-dialog" aria-label="Create live tween"
-      use:showFocusedDialog={{selector:'input[aria-label="Live tween start frame"]',scroll:true}} onkeydown={wrapDialogTab}
+    <PopupWindow class="dialog script-preview-dialog" aria-label="Create live tween" title="Create live tween" close={dismissLiveCreate}
+      focus={{selector:'input[aria-label="Live tween start frame"]',scroll:true}} onkeydown={wrapDialogTab}
       oncancel={event=>{event.preventDefault();dismissLiveCreate();}}>
-      <button class="dialog-close" aria-label="Close dialog" onclick={dismissLiveCreate}>×</button>
       <LiveMotionCreate {...liveCreateConfig} />
-    </dialog>
+    </PopupWindow>
   {/key}
 {:else if modal==='liveSplit' && liveSplitConfig}
   {#key liveSplitConfig.id}
-    <dialog class="dialog script-preview-dialog"
-      aria-label={liveSplitConfig.mode==='group'?'Insert live group tween key':liveSplitConfig.mode==='graphic'?'Insert live graphic tween key':liveSplitConfig.mode==='movie'?'Insert live movie tween key':liveSplitConfig.mode==='movie-tree'?'Insert live nested movie tween key':'Insert live tween key'}
-      use:showFocusedDialog={{selector:'input[aria-label$="split frame"]',scroll:true}} onkeydown={wrapDialogTab}
+    <PopupWindow class="dialog script-preview-dialog"
+      aria-label={liveSplitConfig.mode==='group'?'Insert live group tween key':liveSplitConfig.mode==='graphic'?'Insert live graphic tween key':liveSplitConfig.mode==='movie'?'Insert live movie tween key':liveSplitConfig.mode==='movie-tree'?'Insert live nested movie tween key':'Insert live tween key'} title={liveSplitConfig.mode==='group'?'Insert live group tween key':liveSplitConfig.mode==='graphic'?'Insert live graphic tween key':liveSplitConfig.mode==='movie'?'Insert live movie tween key':liveSplitConfig.mode==='movie-tree'?'Insert live nested movie tween key':'Insert live tween key'} close={liveSplitConfig.close}
+      focus={{selector:'input[aria-label$="split frame"]',scroll:true}} onkeydown={wrapDialogTab}
       oncancel={event=>{event.preventDefault();liveSplitConfig?.close();}}>
-      <button class="dialog-close" aria-label="Close dialog" onclick={liveSplitConfig.close}>×</button>
       {#if liveSplitConfig.mode==='group'}<LiveGroupMotionSplit {...liveSplitConfig} prepare={liveSplitConfig.prepare!} />
       {:else if liveSplitConfig.mode==='graphic'}<LiveGraphicMotionSplit {...liveSplitConfig} prepare={liveSplitConfig.prepare!} />
       {:else if liveSplitConfig.mode==='movie-tree'}<LiveMovieTreeMotionSplit {...liveSplitConfig} prepare={liveSplitConfig.prepare!} />
       {:else if liveSplitConfig.mode==='movie'}<LiveMovieMotionSplit {...liveSplitConfig} prepare={liveSplitConfig.prepare!} />
       {:else}<LiveMotionSplit {...liveSplitConfig} />{/if}
-    </dialog>
+    </PopupWindow>
   {/key}
 {:else if modal==='timelineTween' && timelineTween?.hintSource}
-  <dialog class="dialog script-preview-dialog shape-hint-dialog" aria-label="Edit shape hints"
-    use:showFocusedDialog={{selector:'input[aria-label="Shape tween node pairs"]',scroll:true}} onkeydown={wrapDialogTab}
+  <PopupWindow class="dialog script-preview-dialog shape-hint-dialog" aria-label="Edit shape hints" title="Edit shape hints" close={dismissTimelineTween}
+    focus={{selector:'input[aria-label="Shape tween node pairs"]',scroll:true}} onkeydown={wrapDialogTab}
     oncancel={event=>{
       event.preventDefault();
       if(!liveShapeHints?.leaveStagePicking())dismissTimelineTween();
     }}>
-    <button class="dialog-close" aria-label="Close dialog" onclick={dismissTimelineTween}>×</button>
     <LiveShapeHints bind:this={liveShapeHints} stage={canvas} view={{width:viewWidth,height:viewHeight,matrix:camera.matrix,zoom}}
       source={timelineTween.hintSource} apply={timelineTween.apply} cancel={dismissTimelineTween} />
-  </dialog>
+  </PopupWindow>
 {:else if modal==='timelineTween' && timelineTween}
-  <dialog class="dialog script-preview-dialog"
-    aria-label={timelineTween.timingOnly ? 'Edit motion tween easing' : `Convert to ${timelineTween.kind} tween`}
-    use:showFocusedDialog={timelineTween.timingOnly ? 'select[aria-label="Tween easing"]' : 'input[aria-label="Tween start frame"]'} onkeydown={wrapDialogTab}
+  <PopupWindow class="dialog script-preview-dialog"
+    aria-label={timelineTween.timingOnly ? 'Edit motion tween easing' : `Convert to ${timelineTween.kind} tween`} title={timelineTween.timingOnly ? 'Edit motion tween easing' : `Convert to ${timelineTween.kind} tween`} close={dismissTimelineTween}
+    focus={timelineTween.timingOnly ? 'select[aria-label="Tween easing"]' : 'input[aria-label="Tween start frame"]'} onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissTimelineTween();}}>
-    <button class="dialog-close" aria-label="Close dialog" onclick={dismissTimelineTween}>×</button>
     <TimelineTween {...timelineTween} cancel={dismissTimelineTween} />
-  </dialog>
+  </PopupWindow>
 {:else if modal === 'help'}
-  <dialog class="dialog editor-help-dialog"
-    aria-label="Editor help"
-    use:showFocusedDialog={'.dialog-close'}
+  <PopupWindow class="dialog editor-help-dialog"
+    aria-label="Editor help" title="Editor help" close={closeEditorHelp}
+    focus='.dialog-close'
     onkeydown={wrapDialogTab}
     oncancel={event => { event.preventDefault(); closeEditorHelp(); }}>
-    <button type="button" class="dialog-close" aria-label="Close dialog" onclick={closeEditorHelp}>×</button>
-    <h2>Editor help</h2>
     <p>
       Draw and edit vector artwork, organize it in layers, and animate symbols with keyframes
       and tweens. Save your work as a project folder or choose File → Export to see the formats
@@ -20508,22 +20483,20 @@
       In the browser editor, use Control → Preview saved scripts to run frame scripts.
       Timeline playback, Test Movie and ordinary exports run without frame scripts.
     </p>
-  </dialog>
+  </PopupWindow>
 {/if}
 {#if preview}
-    <dialog
+    <PopupWindow
       class="preview-dialog"
-      aria-label="Test movie"
-      use:showFocusedDialog={'[data-close-movie]'}
+      aria-label="Test movie" title={previewRemembered ? 'Remembered test movie' : 'Test movie'} close={closePreview} closeLabel="Close ×"
+      focus='.dialog-close'
       onkeydown={movieDialogKeys}
       oncancel={event=>{event.preventDefault();closePreview();}}
     >
-      <div class="panel-heading">
-        <strong>{previewRemembered?'REMEMBERED TEST MOVIE':'TEST MOVIE'}</strong><span>{previewEngine}</span>
-        <div class="top-spacer"></div>
+      {#snippet actions()}
+        <span>{previewEngine}</span>
         {#if previewRemembered}<button disabled={previewPreparing||!!previewFailure} onclick={()=>{playing=!playing;}}>{playing?'Pause remembered movie':'Play remembered movie'}</button>{/if}
-        <button data-close-movie onclick={()=>closePreview()}>Close ×</button>
-      </div>
+      {/snippet}
       {#if previewPreparing}<p role="status">{previewEngine === 'Waiting for project fonts' ? 'Close cancels the preview.' : 'Preparing remembered movie. Close cancels preparation.'}</p>{/if}
       {#if previewFailure}<p role="alert">{previewFailure}</p>{/if}
       {#if previewRemembered&&!testButtons.length}<p>Button activations: {testActivations}</p>{/if}
@@ -20555,5 +20528,5 @@
         onkeydown={(e) => testButtonKey(e)}
         onkeyup={(e) => testButtonKey(e, true)}
       ></canvas>
-    </dialog>
+    </PopupWindow>
 {/if}

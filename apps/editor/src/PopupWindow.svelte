@@ -1,0 +1,74 @@
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  import type { Action } from 'svelte/action';
+  import type { HTMLDialogAttributes } from 'svelte/elements';
+  import PopupHeader from './PopupHeader.svelte';
+  import { showFocusedDialog, wrapDialogTab } from './dialog-focus';
+
+  const defaultTitleId = $props.id();
+  let {
+    dialog = $bindable(),
+    title,
+    titleId = defaultTitleId,
+    close,
+    closeDisabled = false,
+    closeLabel,
+    actions,
+    focus,
+    manage,
+    visible = true,
+    oncancel,
+    onkeydown = wrapDialogTab,
+    children,
+    class: className = '',
+    ...attributes
+  }: Omit<HTMLDialogAttributes, 'children' | 'title'> & {
+    dialog?: HTMLDialogElement;
+    title: string;
+    titleId?: string;
+    close?: () => void;
+    closeDisabled?: boolean;
+    closeLabel?: string;
+    actions?: Snippet;
+    focus?: Parameters<typeof showFocusedDialog>[1];
+    manage?: Action<HTMLDialogElement, boolean>;
+    visible?: boolean;
+    children?: Snippet;
+  } = $props();
+
+  function initialize(node: HTMLDialogElement, show: boolean) {
+    if (manage) return manage(node, show);
+    if (focus !== undefined) return showFocusedDialog(node, focus);
+  }
+
+  function requestClose() {
+    if (closeDisabled) return;
+    if (close) close();
+    else dialog?.close();
+  }
+</script>
+
+<dialog {...attributes} class={['popup-window', className]} bind:this={dialog}
+  aria-labelledby={attributes['aria-label'] ? undefined : titleId}
+  use:initialize={visible} {onkeydown}
+  oncancel={(event) => {
+    if (closeDisabled) event.preventDefault();
+    if (oncancel) oncancel(event);
+    else if (close && !closeDisabled) {
+      event.preventDefault();
+      requestClose();
+    }
+  }}>
+  <PopupHeader {title} {titleId} {closeDisabled} {closeLabel} {actions} close={requestClose} />
+  {@render children?.()}
+</dialog>
+
+<style>
+  :where(dialog.popup-window) {
+    box-sizing: border-box;
+    max-width: calc(100vw - 24px);
+    max-height: calc(100dvh - 24px);
+    overflow: auto;
+    scroll-padding-block-start: 48px;
+  }
+</style>

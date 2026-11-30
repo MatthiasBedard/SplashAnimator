@@ -1,17 +1,16 @@
 <script lang="ts">
+  import PopupWindow from './PopupWindow.svelte';
   import { onMount } from 'svelte';
   import { version } from '../src-tauri/tauri.conf.json';
   import { wrapDialogTab } from './dialog-focus';
   import { license } from './license.svelte';
 
   let { onclose, onregister }: { onclose: () => void; onregister: () => void } = $props();
-  let dialog: HTMLDialogElement;
+  let dialog = $state<HTMLDialogElement>(null!);
   onMount(() => dialog.showModal());
 </script>
 
-<dialog class="dialog" aria-labelledby="about-title" bind:this={dialog} {onclose} onkeydown={wrapDialogTab}>
-  <button class="dialog-close" aria-label="Close About" onclick={() => dialog.close()}>×</button>
-  <h2 id="about-title">About Splash Animator</h2>
+<PopupWindow title="About Splash Animator" closeLabel="Close About" class="dialog popup-about-dialog" titleId="about-title" bind:dialog {onclose} onkeydown={wrapDialogTab}>
   <p>Splash Animator is a 2D vector animation editor for drawing artwork and animating it on a timeline.</p>
   <dl>
     <dt>Version</dt>
@@ -37,16 +36,16 @@
     {/if}
   </section>
   <button type="button" onclick={onregister}>Register…</button>
-</dialog>
+</PopupWindow>
 
 <style>
-  dialog.dialog {
+  :global(.popup-about-dialog) {
     position: fixed;
     box-sizing: border-box;
     width: min(480px, calc(100vw - 32px));
     color: inherit;
   }
-  dialog::backdrop {
+  :global(.popup-about-dialog::backdrop) {
     background: #11151cbf;
     backdrop-filter: blur(4px);
   }

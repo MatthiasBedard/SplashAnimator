@@ -205,7 +205,6 @@
     }
   }}
 />
-<h2>Insert live group tween key</h2>
 <p>
   Insert an editable key and preserve the animation on both sides. Other keys and tween settings
   stay unchanged. Each selected group track inserts its complete recipe artwork, including other

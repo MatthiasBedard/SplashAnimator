@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PopupWindow from './PopupWindow.svelte';
   import { onMount } from 'svelte';
   import { showFocusedDialog, wrapDialogTab } from './dialog-focus';
   import {
@@ -9,7 +10,7 @@
 
   let { onclose, getBlock }: { onclose: () => void; getBlock: () => string | undefined } = $props();
   const blocked = $derived(getBlock());
-  let dialog: HTMLDialogElement;
+  let dialog = $state<HTMLDialogElement>(null!);
   let phase = $state<'downloading' | 'installing'>();
   let progress = $state<DownloadProgress>();
   let problem = $state('');
@@ -42,12 +43,8 @@
   }
 </script>
 
-<dialog class="dialog" aria-labelledby="update-title" bind:this={dialog} {onclose} onkeydown={wrapDialogTab}
+<PopupWindow title="Splash Animator Update" closeDisabled={!!phase} closeLabel="Close Update" class="dialog popup-update-dialog" titleId="update-title" bind:dialog {onclose} onkeydown={wrapDialogTab}
   oncancel={event => { if (phase) event.preventDefault(); }}>
-  <header>
-    <h2 id="update-title">Splash Animator Update</h2>
-    <button class="dialog-close" aria-label="Close Update" disabled={!!phase} onclick={() => dialog.close()}>×</button>
-  </header>
   <dl>
     <div><dt>Installed version</dt><dd data-testid="installed-version">{$desktopUpdate.installed}</dd></div>
     <div><dt>Latest version</dt><dd data-testid="latest-version">{$desktopUpdate.release?.latest ?? '—'}</dd></div>
@@ -83,16 +80,16 @@
       <button class="install" disabled={!!phase || !!blocked || $desktopUpdate.checking} onclick={update}>Download and install</button>
     {/if}
   </footer>
-</dialog>
+</PopupWindow>
 
 <style>
-  dialog.dialog {
+  :global(.popup-update-dialog) {
     position: fixed;
     box-sizing: border-box;
     width: min(480px, calc(100vw - 32px));
     color: inherit;
   }
-  dialog::backdrop { background: #11151cbf; backdrop-filter: blur(4px); }
+  :global(.popup-update-dialog::backdrop) { background: #11151cbf; backdrop-filter: blur(4px); }
   dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   dl > div { padding: 12px; border: 1px solid var(--line); border-radius: 6px; }
   dd { margin: 6px 0 0; font-weight: 700; font-size: 18px; overflow-wrap: anywhere; }

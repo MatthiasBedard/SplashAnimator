@@ -146,7 +146,6 @@
     </div>
   {/if}
 {:else}
-<h2>Edit shape hints</h2>
 <p>{layer.name} &middot; Frames {span.start+1}-{span.end+1}</p>
 {#if scoped}
   <label>Artwork pair <select aria-label="Shape tween artwork pair" value={index}
@@ -199,7 +198,6 @@
     box-shadow: none;
     overflow: visible;
   }
-  :global(.dialog:has(.endpoint-stage) > .dialog-close) { display:none; }
   .endpoint-stage { position:fixed; overflow:hidden; background:#414550; }
   .endpoint-stage canvas { width:100%; height:100%; background:transparent; }
   .back { position:absolute; top:4px; right:4px; }

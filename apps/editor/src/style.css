@@ -1045,13 +1045,6 @@ dialog.script-preview-dialog::backdrop,
   letter-spacing: 2px;
   color: var(--accent);
 }
-.dialog-close {
-  position: absolute;
-  top: 10px;
-  right: 12px;
-  font-size: 21px;
-  color: #8f97ab;
-}
 .name-input {
   display: block;
   width: 100%;
