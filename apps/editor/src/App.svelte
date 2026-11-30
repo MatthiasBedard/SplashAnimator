@@ -422,25 +422,30 @@
   function timelineAudioClipActions(at: number, layerId?: string): ContextAction[] {
     if (scopedSymbol || at < 0 || at >= project.duration || !project.audioClips?.length) return [];
     const range = audioSampleRange(at, at + 1, project.fps, 48000);
-    const assets = new Map(project.assets.map(asset => [asset.id, asset.audio]));
+    const assets = new Map(project.assets.map(asset => [asset.id, asset]));
     const layers = new Map(project.layers.map(layer => [layer.id, layer]));
+    const stopCounts = new SvelteMap<string, number>();
     const candidates = project.audioClips.flatMap((clip, index) => {
       const layer = clip.layerId === undefined ? undefined : layers.get(clip.layerId);
-      if ((layerId !== undefined && clip.layerId !== layerId) || layer?.locked) return [];
-      const audio = assets.get(clip.assetId);
+      const audio = assets.get(clip.assetId)?.audio;
       if (!audio) return [];
       const { start, end } = waveformClipSamples(clip, audio, project, 48000);
+      const canStop = at > clip.startFrame && range.start < end;
+      if (canStop) stopCounts.set(clip.assetId, (stopCounts.get(clip.assetId) ?? 0) + 1);
+      if ((layerId !== undefined && clip.layerId !== layerId) || layer?.locked) return [];
       return end > start && start < range.end && end > range.start
-        ? [{ clip, audio, visible: layer?.visible ?? true, number: index + 1, canStop: at > clip.startFrame && range.start < end }]
+        ? [{ clip, audio, visible: layer?.visible ?? true, number: index + 1, canStop }]
         : [];
     });
     const outputRates = audioClipCutRates(project.assets);
     const shown = candidates.slice(0, 8).map(({ clip, audio, visible, number, canStop }) => ({
-      id: clip.id, owner: clip.layerId, muted: clip.muted, solo: clip.solo,
+      id: clip.id, owner: clip.layerId, assetId: clip.assetId, name: audio.name, muted: clip.muted, solo: clip.solo,
       label: candidates.length > 1 ? `${audio.name} (clip ${number})` : audio.name,
       canTrim: visible && canSplitAudioClip(clip, audio, project.fps, at, outputRates),
       canStop: visible && canStop,
     }));
+    const groups = new Map(shown.filter(item => item.canStop && (stopCounts.get(item.assetId) ?? 0) > 1)
+      .map(item => [item.assetId, item.name]));
     const actions = [
       ...shown.map(({ id, label }) => ({ label: `Edit audio clip: ${label}`, run: () => openAudioClipsAt(at, id) })),
       ...shown.map(({ id, owner, label }) => ({ label: `Preview audio clip: ${label}…`, run: () => auditionTimelineClip(id, owner, label) })),
@@ -456,9 +461,14 @@
         label: `Trim audio ${edge} here${candidates.length > 1 ? `: ${label}` : ''}`,
         run: () => cutTimelineAudio(id, owner, at, edge),
       }))),
-      ...shown.filter(item => item.canStop).map(({ id, owner, label }) => ({
-        label: `Stop audio clip here: ${label}`, run: () => stopClipAtFrame(id, owner, at),
+      ...shown.filter(item => item.canStop).map(({ id, owner, assetId, label }) => ({
+        label: `Stop audio clip here: ${label}`, run: () => stopAudioAtFrame(assetId, at, { id, owner }),
       })),
+      ...Array.from(groups, ([assetId, name]) => {
+        const repeatedName = Array.from(groups).some(([id, otherName]) => id !== assetId && otherName === name);
+        const label = repeatedName ? `${name} (${assets.get(assetId)?.path})` : name;
+        return { label: `Stop all clips for ${label} here`, run: () => stopAudioAtFrame(assetId, at) };
+      }),
       ...shown.map(({ id, owner, label }) => ({ label: `Remove audio clip: ${label}`, run: () => removeTimelineAudio(id, owner) })),
     ];
     if (layerId !== undefined && candidates.length > shown.length)
@@ -504,19 +514,30 @@
       return false;
     }
   }
-  function stopClipAtFrame(id: string, owner: string | undefined, at: number) {
-    if (busy || gesture || preview || playing || timelineAudio || timelineDrag || modal || scopedSymbol) return;
-    const clips = project.audioClips ?? [];
-    const clip = clips.find(item => item.id === id && item.layerId === owner);
-    const audio = project.assets.find(asset => asset.id === clip?.assetId)?.audio;
-    if (!clip || !audio || at <= clip.startFrame || at >= project.duration ||
-        (owner !== undefined && !project.layers.some(layer => layer.id === owner && layer.visible && !layer.locked))) return;
-    const { end } = waveformClipSamples(clip, audio, project, 48000);
-    if (audioSampleRange(at, at + 1, project.fps, 48000).start >= end) return;
+  function stopAudioAtFrame(assetId: string, at: number, only?: { id: string; owner?: string }) {
+    if (busy || gesture || preview || playing || timelineAudio || timelineDrag || modal || scopedSymbol ||
+        !Number.isSafeInteger(at) || at <= 0 || at >= project.duration) return;
     try {
+      const clips = project.audioClips ?? [];
+      const audio = project.assets.find(asset => asset.id === assetId)?.audio;
+      if (!audio) return;
+      const boundary = audioSampleRange(at, at + 1, project.fps, 48000).start;
+      const targets = clips.filter(clip => clip.assetId === assetId && clip.startFrame < at &&
+        (!only || clip.id === only.id && clip.layerId === only.owner) &&
+        waveformClipSamples(clip, audio, project, 48000).end > boundary);
+      if (targets.length < (only ? 1 : 2)) return;
+      const layers = new Map(project.layers.map(layer => [layer.id, layer]));
+      for (const clip of targets) {
+        if (clip.layerId === undefined) continue;
+        const layer = layers.get(clip.layerId);
+        if (only && (!layer?.visible || layer.locked)) return;
+        if (!layer || layer.locked) throw Error('Unlock the affected layers before stopping this sound.');
+      }
+      const ids = new Set(targets.map(clip => clip.id));
       const before = clone(project);
-      setAudioClips(project, clips.map(item => item === clip ? { ...item, playbackFrames: at - clip.startFrame } : item));
-      recordChange(before, 'Stop audio clip at frame');
+      setAudioClips(project, clips.map(clip => ids.has(clip.id) ? { ...clip, playbackFrames: at - clip.startFrame } : clip));
+      error = '';
+      recordChange(before, only ? 'Stop audio clip at frame' : 'Stop sound at frame');
     } catch (cause) {
       error = String(cause);
     }

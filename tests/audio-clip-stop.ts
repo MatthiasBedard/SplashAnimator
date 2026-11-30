@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { newLayer } from '../packages/document/src';
 import type { Project } from '../packages/document/src';
 import { audioFadeFixture } from './audio-fade-preset';
 
@@ -6,6 +7,41 @@ export function audioClipStopFixture() {
   const { project, bytes } = audioFadeFixture();
   Object.assign(project.audioClips![0], { layerId: project.layers[0].id, fadeInSamples: 800, fadeOutSamples: 200 });
   return { project, bytes };
+}
+
+export function audioAssetStopFixture(locked = false) {
+  const { project, bytes } = audioClipStopFixture();
+  const other = newLayer('Other sound layer');
+  other.locked = locked;
+  project.layers.push(other);
+  project.assets.push({ ...project.assets[0], id: 'different', path: 'assets/audio/different.wav', audio: { ...project.assets[0].audio! } });
+  project.audioClips!.push(
+    { id: 'other', layerId: other.id, assetId: 'tone', startFrame: 5, offsetSamples: 0, repeatCount: 3, gain: .25 },
+    { id: 'scene', assetId: 'tone', startFrame: 6, offsetSamples: 0, loopToEnd: true, gain: .25 },
+    { id: 'restart', layerId: other.id, assetId: 'tone', startFrame: 11, offsetSamples: 0, gain: .5 },
+    { id: 'different', layerId: other.id, assetId: 'different', startFrame: 9, offsetSamples: 0, gain: .125 },
+  );
+  return { project, bytes };
+}
+
+export async function stopSoundAcrossLayers(page: Page, project: Project, locked = false) {
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+  await timeline.click({ button: 'right', position: { x: 11 * 18 + 8, y: 68 } });
+  await page.getByRole('menuitem', { name: 'Stop all clips for Tone here', exact: true }).click({ timeout: 5000 });
+  if (locked) {
+    await expect(page.getByText(/Unlock the affected layers before stopping this sound/)).toBeVisible();
+    expect(await read()).toEqual(project);
+    return project;
+  }
+  const expected: Project = { ...project, schemaVersion: 73, audioClips: project.audioClips!.map((clip, index) =>
+    index < 3 ? { ...clip, playbackFrames: 11 - clip.startFrame } : clip) };
+  expect(await read()).toEqual(expected);
+  await timeline.press('Control+z');
+  expect(await read()).toEqual(project);
+  await timeline.press('Control+Shift+z');
+  expect(await read()).toEqual(expected);
+  return expected;
 }
 
 export async function stopClipDuringRepeat(page: Page, project: Project) {

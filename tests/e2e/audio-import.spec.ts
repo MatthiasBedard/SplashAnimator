@@ -16,7 +16,57 @@ import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,p
 import {timelinePanFixture,verifyTimelinePanPlayback} from '../timeline-pan-playback';
 import { openExportSettings } from './export-settings';
 import { timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
-import { audioClipStopFixture, stopClipDuringRepeat } from '../audio-clip-stop';
+import { audioAssetStopFixture, audioClipStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers } from '../audio-clip-stop';
+
+for (const locked of [false, true]) test(`stops earlier instances of one Library sound across layers${locked ? ' with atomic locked-layer rejection' : ''}`, async ({ page }, testInfo) => {
+  const { project, bytes } = audioAssetStopFixture(locked);
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing test fixture.');
+  const folder = 'C:/SplashTests/AssetStop.spl';
+  await page.addInitScript(({ project, bytes, license, folder }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'read_license') return license;
+        if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        return null;
+      },
+    });
+  }, { project, bytes: [...bytes], license, folder });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const expected = await stopSoundAcrossLayers(page, project, locked);
+  if (locked) return;
+  const waveform = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+  await expect(waveform).toHaveAttribute('data-layer-audio-state', 'ready');
+  await expect(waveform.locator(`[data-layer-audio="${project.layers[0].id}"] .bounds`)).toHaveAttribute('d', 'M54,2H198V26H54Z');
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+  await preview.getByLabel('Use project folder WAV files').check();
+  await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent('download'), preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click()]);
+  const exported = await readFile((await download.path())!);
+  await writeFile(testInfo.outputPath('stopped-asset.wav'), exported);
+  const output = decodePcm16Wav(exported);
+  expect(output.frames).toBe(8000);
+  expect(output.channels).toHaveLength(1);
+  let error = 0;
+  for (let i = 0; i < output.frames; i++) {
+    const age = (i - 1000) % 2000;
+    const first = i >= 1000 && i < 3667 ? .125 * Math.min(1, age / 799) * Math.min(1, (1999 - age) / 199) : 0;
+    const second = i >= 1667 && i < 3667 ? .0625 : 0;
+    const scene = i >= 2000 && i < 3667 ? .0625 : 0;
+    const restart = i >= 3667 && i < 7667 ? .125 : 0;
+    const distinct = i >= 3000 && i < 7000 ? .03125 : 0;
+    error = Math.max(error, Math.abs(output.channels[0][i] - (first + second + scene + restart + distinct)));
+  }
+  expect(error).toBeLessThan(1 / 32768);
+  expect(await recovery(page)).toEqual(expected);
+});
 
 test('stops a layered audio clip during a repeat without changing retained faded samples', async ({ page }, testInfo) => {
   const { project, bytes } = audioClipStopFixture();
