@@ -74,8 +74,12 @@ for (const operation of ['split', 'trim'] as const) test(`Windows ${operation} a
    await page.getByRole('button', { name: 'Control', exact: true }).click();
    await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
   };
-  await open();
   const dialog = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
+  if (operation === 'trim') {
+    await timeline.click({ button: 'right', position: { x: 5 * 18 + 8, y: 40 } });
+    await page.getByRole('menuitem', { name: `Edit audio clip: ${project.assets[0].audio!.name}`, exact: true }).click();
+    await expect(dialog.getByRole('combobox', { name: 'Clip 1 asset', exact: true })).toBeFocused();
+  } else await open();
   const command = operation === 'split' ? 'Split clip 1 at frame 6' : 'Trim start of clip 1 to frame 6';
   await dialog.getByRole('button', { name: command, exact: true }).click();
   await dialog.getByRole('button', { name: 'Apply audio clips', exact: true }).click();

@@ -20,6 +20,17 @@ export async function verifyTimelineAudioState(page:Page){
  await expect(description).toHaveAttribute('title',/muted/);
  await expect(lane.locator('[data-current-enabled-audio-spans]')).toHaveAttribute('d','');
  await expect(lane.locator('[data-current-silent-audio-spans]')).not.toHaveAttribute('d','');
+ const waveform = lane.getByRole('slider', { name: 'Audio waveform timeline position' });
+ await waveform.press('Shift+F10');
+ const menu = page.getByRole('menu', { name: 'Editing actions' });
+ await expect(menu.getByRole('menuitem', { name: /^Edit audio clip: Tone/ })).toHaveCount(3);
+ await menu.getByRole('menuitem', { name: 'Edit audio clip: Tone (clip 2)', exact: true }).click();
+ const dialog = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
+ await expect(dialog.getByRole('combobox', { name: 'Clip 2 asset', exact: true })).toBeFocused();
+ await expect(dialog.getByRole('button', { name: 'Close dialog', exact: true })).toBeInViewport();
+ await expect(dialog.getByLabel('Mute clip 2', { exact: true })).toBeChecked();
+ await page.keyboard.press('Escape');
+ await expect(waveform).toBeFocused();
  const edit=async()=>{await lane.getByRole('button',{name:'Edit timeline audio clips',exact:true}).click();};
  await edit();await page.getByLabel('Solo clip 4 in project mix',{exact:true}).uncheck();await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();await page.keyboard.press('Escape');
  await expect(description).toHaveAttribute('title',/clip volume 0/);

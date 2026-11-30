@@ -162,6 +162,8 @@
   import HierarchyPlacement, {type HierarchyTarget} from './HierarchyPlacement.svelte';
   import {setAudioClips,setAudioMix,type AudioClip,setFrameScript} from '../../../packages/document/src';
   import { canSplitAudioClip, splitAudioClip } from '../../../packages/audio/src/split-clip';
+  import { audioSampleRange } from '../../../packages/audio/src/pcm';
+  import { waveformClipSamples } from './audio-waveform';
   import OpacityChannel from './OpacityChannel.svelte';
   import type { RootOpacityBinding } from '../../../packages/document/src/opacity-bindings';
   import AudioPreview from './AudioPreview.svelte';
@@ -327,19 +329,20 @@
   let layerAudioRefresh=$state(0);
   let audioClipSnapshot=$state<Project|undefined>();
   let audioClipFrame=$state<number|undefined>();
+  let audioClipFocus=$state<string|undefined>();
   let audioClipProject:Project|undefined;
   let audioClipOrigin:HTMLElement|undefined;
   let audioClipLoader=$state<EditorAudioPreviewConfig['loadSaved']>();
   function openAudioClips(){
     openAudioClipsAt(scopedSymbol ? undefined : frame);
   }
-  function openAudioClipsAt(at?: number){
+  function openAudioClipsAt(at?: number, clipId?: string){
     if(gesture||busy)return;
     const active=document.activeElement;
     audioClipOrigin=active?.closest('.menubar .dropdown')?applicationMenuTrigger('Control')??undefined:
       active instanceof HTMLElement?active:undefined;
     audioClipLoader=audioImportAvailable&&projectFolder?((store)=>async(path:string,signal:AbortSignal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}))(audioDirectory(projectFolder)):undefined;
-    playing=false;audioClipProject=project;audioClipSnapshot=clone(project);audioClipFrame=at;modal='audioClips';menu='';
+    playing=false;audioClipProject=project;audioClipSnapshot=clone(project);audioClipFrame=at;audioClipFocus=clipId;modal='audioClips';menu='';
   }
   function dismissAudioClips(){
     modal=null;
@@ -353,6 +356,29 @@
     const lockedClips=(values:AudioClip[])=>values.filter(clip=>clip.layerId!==undefined&&locked.has(clip.layerId));
     if(JSON.stringify(lockedClips(clips))!==JSON.stringify(lockedClips(project.audioClips??[])))throw new Error('Unlock the layer before changing its audio clips.');
     const before=clone(project);setAudioMix(project,clips,masterGain);changed(before,'Edit audio clips');audioClipSnapshot=clone(project);
+  }
+  function timelineAudioEditActions(at: number, layerId?: string): ContextAction[] {
+    if (scopedSymbol || at < 0 || at >= project.duration || !project.audioClips?.length) return [];
+    const range = audioSampleRange(at, at + 1, project.fps, 48000);
+    const assets = new Map(project.assets.map(asset => [asset.id, asset.audio]));
+    const locked = new Set(project.layers.filter(layer => layer.locked).map(layer => layer.id));
+    const candidates = project.audioClips.flatMap((clip, index) => {
+      if ((layerId !== undefined && clip.layerId !== layerId) ||
+          (clip.layerId !== undefined && locked.has(clip.layerId))) return [];
+      const audio = assets.get(clip.assetId);
+      if (!audio) return [];
+      const { start, end } = waveformClipSamples(clip, audio, project, 48000);
+      return end > start && start < range.end && end > range.start
+        ? [{ id: clip.id, name: audio.name, number: index + 1 }]
+        : [];
+    });
+    const actions = candidates.slice(0, 8).map(({ id, name, number }) => ({
+      label: `Edit audio clip: ${name}${candidates.length > 1 ? ` (clip ${number})` : ''}`,
+      run: () => openAudioClipsAt(at, id),
+    }));
+    if (layerId !== undefined && candidates.length > actions.length)
+      actions.push({ label: 'Edit audio clips…', run: () => openAudioClipsAt(at) });
+    return actions;
   }
   function timelineAudioSplitActions(owner: string | undefined, at: number): ContextAction[] {
     if (scopedSymbol || at >= project.duration || !project.audioClips?.length ||
@@ -5831,7 +5857,7 @@
       const at = keyboardOrigin ? frame
         : frameStart + Math.floor((e.clientX - origin.getBoundingClientRect().left) / cellWidth);
       contextReturn = origin;
-      const items = timelineAudioSplitActions(undefined, at);
+      const items = [...timelineAudioEditActions(at), ...timelineAudioSplitActions(undefined, at)];
       items.push({ label: 'Edit audio clips…', run: () => openAudioClipsAt(at) });
       contextMenu = { x: e.clientX, y: e.clientY, items, project: project.id, revision: historyTick };
       return;
@@ -6015,6 +6041,7 @@
         crossLayerMode || (timelineBlockSelected && project.layers.some(layer =>
           selectedBatchLayers.includes(layer.id) && layer.locked));
       items = [
+        ...timelineAudioEditActions(timelineAt, layerId),
         ...timelineAudioSplitActions(layerId, timelineAt),
         { label: 'Convert to motion tween', disabled: conversionBlocked, run:()=>convertTimelineTween('motion') },
         { label: 'Convert to shape tween', disabled: conversionBlocked, run:()=>convertTimelineTween('shape') },
@@ -20605,7 +20632,9 @@
   {/key}
 {:else if modal==='audioClips'}
   <PopupWindow class="dialog audio-clips-dialog" aria-label="Edit audio clips" title="Edit audio clips" close={dismissAudioClips}
-    focus='[data-audio-clip-add]:not(:disabled)' onkeydown={wrapDialogTab}
+    focus={audioClipFocus
+      ? { selector: `[data-audio-clip="${CSS.escape(audioClipFocus)}"] select`, scroll: true }
+      : '[data-audio-clip-add]:not(:disabled)'} onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissAudioClips();}}>
     <AudioClips snapshot={audioClipSnapshot!} currentFrame={audioClipFrame} apply={applyAudioClips} loadSaved={audioClipLoader} />
   </PopupWindow>

@@ -1,5 +1,14 @@
-import {validateProject,type Project} from '../../../packages/document/src';
+import {validateProject,type AudioClip,type Project} from '../../../packages/document/src';
 import {audioSampleRange} from '../../../packages/audio/src/pcm';
+
+export function waveformClipSamples(clip: AudioClip, audio: { frames: number; sampleRate: number },
+  { fps, duration }: Pick<Project, 'fps' | 'duration'>, sampleRate: number) {
+  const start = Math.round(clip.startFrame * sampleRate / fps);
+  const end = clip.loopToEnd ? Math.round(duration * sampleRate / fps) : start +
+    (Math.round((clip.endSamples ?? audio.frames) * sampleRate / audio.sampleRate) -
+      Math.round(clip.offsetSamples * sampleRate / audio.sampleRate)) * (clip.repeatCount ?? 1);
+  return { start, end };
+}
 
 /** Waveform-only viewport selection. Validate the entire original document before filtering;
  * use the same rounded resampling/offset boundaries as project audio preparation.
@@ -14,9 +23,8 @@ export function waveformProjectRange(project:Project,first:number,last:number,sa
   if(snapshot.audioClips?.some(clip=>clip.solo===true))for(const clip of snapshot.audioClips)if(!clip.solo)clip.muted=true;
   snapshot.audioClips=(snapshot.audioClips??[]).filter(clip=>{
     const audio=assets.get(clip.assetId)!;
-    const start=Math.round(clip.startFrame*sampleRate/snapshot.fps);
-    const remaining=clip.loopToEnd?Math.round(snapshot.duration*sampleRate/snapshot.fps)-start:(Math.round((clip.endSamples??audio.frames)*sampleRate/audio.sampleRate)-Math.round(clip.offsetSamples*sampleRate/audio.sampleRate))*(clip.repeatCount??1);
-    return remaining>0&&start<range.end&&start+remaining>range.start;
+    const {start,end}=waveformClipSamples(clip,audio,snapshot,sampleRate);
+    return end>start&&start<range.end&&end>range.start;
   });
   return snapshot;
 }

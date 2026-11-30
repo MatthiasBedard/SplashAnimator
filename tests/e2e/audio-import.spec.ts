@@ -403,13 +403,29 @@ for (const owner of ['layer', 'scene'] as const) test(`splits a trimmed ${owner}
  };
  const original = await wav();
  const timeline = page.getByLabel('Timeline frames', { exact: true });
+ const clipSurface = owner === 'layer' ? timeline : page.getByRole('slider', { name: 'Audio waveform timeline position' });
+ const clipMenu = (index: number) => clipSurface.click({
+   button: 'right', position: { x: index * 18 + 8, y: owner === 'layer' ? 40 : 16 },
+ });
+ const editClip = page.getByRole('menuitem', { name: 'Edit audio clip: Tone', exact: true });
+ const dialog = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
+ await clipMenu(1);
+ await expect(editClip).toBeVisible();
+ await editClip.click();
+ await expect(dialog.getByRole('combobox', { name: 'Clip 1 asset', exact: true })).toBeFocused();
+ await expect(dialog.getByRole('button', { name: 'Move clip 1 to frame 2', exact: true })).toBeVisible();
+ await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+ await expect(clipSurface).toBeFocused();
+ await clipMenu(11);
+ await expect(page.getByRole('menu', { name: 'Editing actions' })).toBeVisible();
+ await expect(editClip).toHaveCount(0);
+ await page.keyboard.press('Escape');
  await timeline.click({ position: { x: 5 * 18 + 8, y: 10 } });
  const open = async () => {
    await control();
    await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
  };
  await open();
- const dialog = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
  if (owner === 'layer') {
    const decode = (bytes: Buffer) => page.evaluate(async bytes => {
      const context = new OfflineAudioContext(2, 1, 8000);

@@ -2,7 +2,7 @@
   import {untrack} from 'svelte';
   import {clone,type Project} from '../../../packages/document/src';
   import {audioDirectory} from './storage';
-  import {audioWaveformPath,waveformProjectRange} from './audio-waveform';
+  import {audioWaveformPath,waveformClipSamples,waveformProjectRange} from './audio-waveform';
   import {DEFAULT_FRAME_WIDTH} from './timeline-zoom';
   import {audioSampleRange} from '../../../packages/audio/src/pcm';
   let {project,folder,width,frame,frameStart,cellWidth,edit,seek,refresh,openMenu,auditionAllowed=true}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void;seek:(frame:number)=>boolean;refresh?:()=>void;openMenu:(event:MouseEvent)=>void;auditionAllowed?:boolean}=$props();
@@ -78,8 +78,7 @@
       const audio=assets.get(clip.assetId);
       if(!audio)return [];
       const left=(clip.startFrame-frameStart)*cellWidth;
-      const startSample=Math.round(clip.startFrame*48000/project.fps);
-      const endSample=clip.loopToEnd?Math.round(project.duration*48000/project.fps):startSample+(Math.round((clip.endSamples??audio.frames)*48000/audio.sampleRate)-Math.round(clip.offsetSamples*48000/audio.sampleRate))*(clip.repeatCount??1);
+      const {start:startSample,end:endSample}=waveformClipSamples(clip,audio,project,48000);
       const right=Math.min(project.duration,endSample/48000*project.fps)-frameStart;
       const end=right*cellWidth;
       if(end<=0||left>=width||end<=left)return [];

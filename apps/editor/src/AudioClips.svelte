@@ -1,5 +1,5 @@
 <script lang="ts">
- import {tick} from 'svelte';
+ import {tick,untrack} from 'svelte';
  import {SvelteSet} from 'svelte/reactivity';
  import {clone,setAudioMix,type Project,type AudioClip} from '../../../packages/document/src';
  import {splitAudioClip} from '../../../packages/audio/src/split-clip';
@@ -38,8 +38,8 @@
  async function returnToDraft(){const selected=soloId,group=groupPreview;preview=undefined;soloId=undefined;groupPreview=false;await tick();
    const button=group?groupButton:selected?clipList?.querySelector<HTMLButtonElement>(`[data-audio-solo="${CSS.escape(selected)}"]`):previewButton;
    (button??previewButton)?.focus();}
- let clips=$state<AudioClip[]>([]),error=$state(''),status=$state('Changes stay in this draft until Apply.');
- let masterVolume=$state(100);
+ let clips=$state<AudioClip[]>(untrack(()=>clone(snapshot.audioClips??[]))),error=$state(''),status=$state('Changes stay in this draft until Apply.');
+ let masterVolume=$state(untrack(()=>(snapshot.audioMasterGain??1)*100));
  function reduceClipping(peak:number){
    if(!preview||soloId||groupPreview||!Number.isFinite(peak)||peak<=1)return;
    masterVolume=(preview.audioMasterGain??1)*100*.99/peak;
@@ -48,8 +48,6 @@
  }
  let invalidVolumes=$state<Record<string,boolean>>({});
  let volumeDrafts=$state<Record<string,number>>({});
- let initialized=false;
- $effect(()=>{if(!initialized){clips=clone(snapshot.audioClips??[]);masterVolume=(snapshot.audioMasterGain??1)*100;initialized=true;}});
  const assets=$derived(snapshot.assets.filter(a=>a.audio));
  let clipList=$state<HTMLDivElement>(),addButton=$state<HTMLButtonElement>();
  async function add(){
