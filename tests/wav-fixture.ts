@@ -11,6 +11,20 @@ export function pcm16WavFixture(samples:number[][],rate=8000,oddChunk=false,data
 export function pcm24WavFixture(samples:number[][],rate=8000,oddChunk=false,dataFirst=false){
   return pcmWavFixture(samples,rate,oddChunk,dataFirst,24);
 }
+export function g711WavFixture(codes: number[][], encoding: 'alaw' | 'ulaw', rate = 8000) {
+  const packed = pcm8WavFixture(codes, rate);
+  const bytes = new Uint8Array(packed.length + 14);
+  const view = new DataView(bytes.buffer);
+  bytes.set(packed.subarray(0, 36));
+  bytes.set(packed.subarray(36), 50);
+  view.setUint32(4, bytes.length - 8, true);
+  view.setUint32(16, 18, true);
+  view.setUint16(20, encoding === 'alaw' ? 6 : 7, true);
+  bytes.set(new TextEncoder().encode('fact'), 38);
+  view.setUint32(42, 4, true);
+  view.setUint32(46, codes[0].length, true);
+  return bytes;
+}
 export function extensibleWavFixture(samples:number[][],rate=8000,bits:16|24|32|64=24,floating=bits===32||bits===64,validBits:number=bits){
   const packed=pcmWavFixture(samples,rate,false,false,bits,floating),bytes=new Uint8Array(packed.length+24),view=new DataView(bytes.buffer);
   bytes.set(packed.subarray(0,36));bytes.set(packed.subarray(36),60);
