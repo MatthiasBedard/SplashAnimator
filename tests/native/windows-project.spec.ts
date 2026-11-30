@@ -3,7 +3,7 @@ import {audioClippingFixture,reduceDraftClipping} from '../audio-reduce-clipping
 import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
-import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,verifyTimelineAudioState} from '../timeline-audio-state';
+import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
 import {repeatWaveformFixture,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import { expect, test, type Page } from '@playwright/test';
@@ -273,6 +273,31 @@ test('Windows timeline shows why overlapping audio clips are silenced',async({pl
   app=await launchNative(playwright.chromium,root,'audio-state');await app.page.setViewportSize({width:1280,height:900});await app.page.getByRole('button',{name:'Open editor',exact:true}).click();await openNativeProject(app,folder);
   await verifyTimelineAudioState(app.page,project);expect((await loadProject(store)).project).toEqual(project);expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
  }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
+});
+
+test('Windows keeps healthy layer waveforms when an audio file is missing', async ({ playwright }) => {
+ test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
+ const root = await mkdtemp(path.join(tmpdir(), 'splash-native-partial-waveforms-'));
+ let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+ try {
+  const { project, sources } = unavailableLayerAudioFixture();
+  project.name = fixtureName;
+  const [missing, healthy] = sources;
+  const folder = path.join(root, project.name + '.spl');
+  await mkdir(folder);
+  const store = new NodeDirectoryStore(folder);
+  await store.writeNewAudio(healthy.path, healthy.bytes);
+  await saveProject(store, project, null);
+  app = await launchNative(playwright.chromium, root, 'partial-waveforms');
+  await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
+  await openNativeProject(app, folder);
+  await verifyPartialLayerWaveforms(app.page, project, () => store.writeNewAudio(missing.path, missing.bytes));
+  expect((await loadProject(store)).project).toEqual(project);
+  for (const source of sources) expect(await store.readAudio(source.path)).toEqual(source.bytes);
+ } finally {
+  await app?.close();
+  await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+ }
 });
 
 test('Windows timeline mute and solo preserve the saved mix and source audio', async ({ playwright }) => {

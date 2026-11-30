@@ -3,7 +3,7 @@ import {audioClippingFixture,reduceDraftClipping} from '../audio-reduce-clipping
 import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline,moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
-import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,verifyTimelineAudioState} from '../timeline-audio-state';
+import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
 import {repeatWaveformFixture,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import {test,expect,type Page} from '@playwright/test';
@@ -278,6 +278,52 @@ test('timeline waveform distinguishes muted zero-volume and Solo-excluded clips'
   Reflect.set(window,'__TAURI_INTERNALS__',{metadata:{currentWindow:{label:'main'}},invoke:async(command:string,args?:unknown)=>command==='project_operation'?((args as {request:{op:string}}).request.op==='select'?folder:false):command==='read_license'?license:command==='project_audio_read'?Uint8Array.from(bytes).buffer:null});
  },{project,bytes:[...bytes],folder,license});
  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();await verifyTimelineAudioState(page,project);
+});
+
+test('a missing audio source leaves healthy layer waveforms visible and can be retried', async ({ page }) => {
+ const { project, sources } = unavailableLayerAudioFixture(), folder = 'C:/SplashTests/PartialWaveforms.spl';
+ const license = process.env.SPLASH_TEST_LICENSE;
+ test.skip(!license, 'Run with the isolated licensing fixture.');
+ await page.addInitScript(({ project, sources, folder, license }) => {
+  if (window !== window.top) return;
+  localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+  Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+   invoke: async (command: string, args?: { request?: { op: string }; owner?: { path: string } }) => {
+    if (command === 'project_operation') return args?.request?.op === 'select' ? folder : false;
+    if (command === 'read_license') return license;
+    if (command === 'project_audio_read') {
+     const source = sources.find(item => item.path === args?.owner?.path);
+     if (!source || source.id === 'missing' && !Reflect.get(window, 'restoreLayerAudio')) throw Error('Audio source unavailable');
+     return Uint8Array.from(source.bytes).buffer;
+    }
+    return null;
+   } });
+ }, { project, sources: sources.map(({ bytes, ...source }) => ({ ...source, bytes: [...bytes] })), folder, license });
+ await page.goto('/');
+ await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+ await verifyPartialLayerWaveforms(page, project, async () => {
+  await page.evaluate(() => Reflect.set(window, 'restoreLayerAudio', true));
+ });
+ await page.getByRole('button', { name: 'Control', exact: true }).click();
+ await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+ await page.getByLabel('Use project folder WAV files').check();
+ await page.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+ await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+ const download = page.waitForEvent('download');
+ await page.getByRole('button', { name: 'Download prepared WAV', exact: true }).click();
+ const bytes = [...await readFile((await (await download).path())!)];
+ const decoded = await page.evaluate(async bytes => {
+  const audio = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(Uint8Array.from(bytes).buffer);
+  let error = 0;
+  for (const [i, actual] of audio.getChannelData(0).entries()) {
+   const expected = (i < 4000 ? .25 : 0) - (i >= 2000 && i < 6000 ? .125 : 0);
+   error = Math.max(error, Math.abs(actual - expected));
+  }
+  return { frames: audio.length, rate: audio.sampleRate, channels: audio.numberOfChannels, error };
+ }, bytes);
+ expect(decoded).toMatchObject({ frames: 8000, rate: 8000, channels: 1 });
+ expect(decoded.error).toBeLessThan(1 / 32768);
+ expect(await recovery(page)).toEqual(project);
 });
 
 test('audio preview exports 22050 Hz WAV with retained pitch and duration',async({page})=>{

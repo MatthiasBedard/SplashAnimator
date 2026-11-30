@@ -1,7 +1,43 @@
 import {expect,test,type Page} from '@playwright/test';
-import {newProject,type Project} from '../packages/document/src';
+import {newLayer,newProject,type Project} from '../packages/document/src';
 import {pcm16WavFixture} from './wav-fixture';
 import {audioFadeFixture} from './audio-fade-preset';
+
+export function unavailableLayerAudioFixture() {
+ const project = newProject();
+ project.duration = 24;
+ project.layers[0].name = 'Unavailable audio';
+ project.layers.push(newLayer('Healthy audio'));
+ project.schemaVersion = 63;
+ const sources = [
+  { id: 'missing', path: 'assets/audio/missing.wav', name: 'Second tone', bytes: pcm16WavFixture([Array(4000).fill(-4096)]) },
+  { id: 'healthy', path: 'assets/audio/healthy.wav', name: 'First tone', bytes: pcm16WavFixture([Array(4000).fill(8192)]) },
+ ];
+ project.assets = sources.map(({ id, path, name }) => ({ id, path, audio: { name, format: 'pcm16-wav', sampleRate: 8000, channels: 1, frames: 4000 } }));
+ project.audioClips = sources.map(({ id }, i) => ({ id: 'clip-' + id, assetId: id, layerId: project.layers[i].id,
+  startFrame: i === 0 ? 6 : 0, offsetSamples: 0, gain: 1 }));
+ return { project, sources };
+}
+
+export async function verifyPartialLayerWaveforms(page: Page, project: Project, restore: () => Promise<void>) {
+ const waves = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+ const [missing, healthy] = project.layers.map(layer => waves.locator(`[data-layer-audio="${layer.id}"]`));
+ const samples = (row: typeof missing) => row.locator('[data-layer-audio-samples]');
+ await expect(waves).toHaveAttribute('data-layer-audio-state', 'partial');
+ await expect(missing.getByText('Audio unavailable', { exact: true })).toBeVisible();
+ await expect(healthy.getByText('Audio unavailable', { exact: true })).toHaveCount(0);
+ await expect(samples(missing)).toHaveAttribute('d', '');
+ await expect(samples(healthy)).toHaveAttribute('d', /^M0\.5,18\.00V23\.00/);
+ const healthyPath = await samples(healthy).getAttribute('d');
+ await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state', 'error');
+ await restore();
+ await page.getByRole('button', { name: 'Refresh audio waveform', exact: true }).click();
+ await expect(waves).toHaveAttribute('data-layer-audio-state', 'ready');
+ await expect(missing.getByText('Audio unavailable', { exact: true })).toHaveCount(0);
+ await expect(samples(healthy)).toHaveAttribute('d', healthyPath!);
+ await expect(samples(missing)).toHaveAttribute('d', /^M108\.5,23\.00V25\.50/);
+ await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state', 'ready');
+}
 
 export function timelineMixControlFixture() {
  const { project, bytes } = audioFadeFixture();

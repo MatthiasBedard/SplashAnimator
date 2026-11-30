@@ -1,10 +1,12 @@
 <script lang="ts">
  import {untrack} from 'svelte';
+ import {SvelteMap,SvelteSet} from 'svelte/reactivity';
  import {clone,type Project} from '../../../packages/document/src';
  import {audioDirectory} from './storage';
  import {audioWaveformPath,waveformClipSamples,waveformProjectRange,waveformRepeatMarks} from './audio-waveform';
  let {project,folder,width,height,frame,frameStart,cellWidth,layerIds,refresh=0}:{project:Project;folder:string|null;width:number;height:number;frame:number;frameStart:number;cellWidth:number;layerIds:(string|null)[];refresh?:number}=$props();
- let paths=$state<Record<string,string>>({}),waveState=$state('loading'),message=$state('Preparing layer audio');
+ let paths=$state.raw(new SvelteMap<string,string>()),failures=$state.raw(new SvelteMap<string,string>());
+ let waveState=$state('loading'),message=$state('Preparing layer audio'),globalFailure=$state('');
  const pixels=$derived(Math.max(1,Math.min(8192,Math.ceil(width))));
  const last=$derived(Math.min(project.duration,frameStart+Math.ceil(pixels/cellWidth)));
  const source=$derived(JSON.stringify({id:project.id,folder,fps:project.fps,duration:project.duration,clips:project.audioClips,
@@ -34,8 +36,29 @@
    void source;void refresh;
    const snapshot=untrack(()=>clone(project)),owner=folder,ids=[...layerIds],first=frameStart,end=last,count=pixels,cell=cellWidth;
    const controller=new AbortController(),signal=controller.signal;
-   paths={};waveState='loading';message='Preparing layer audio';
-   const timeout=setTimeout(()=>{paths={};waveState='error';message='Layer audio timed out. Change the timeline view to retry.';controller.abort();},15000);
+   const pending = new SvelteSet<string>();
+   paths = new SvelteMap(); failures = new SvelteMap(); globalFailure = '';
+   waveState='loading';message='Preparing layer audio';
+   function finish() {
+     if (failures.size) {
+       waveState = paths.size ? 'partial' : 'error';
+       message = 'Some layer audio is unavailable. Refresh audio waveform to retry.';
+     } else {
+       waveState = 'ready';
+       message = 'Layer audio waveforms. Outlines show clip spans, and bright outlines show enabled clips at the current frame. Bottom ticks show where a clip repeats when zoom allows.';
+     }
+   }
+   const timeout=setTimeout(()=>{
+     const reason = 'Layer audio timed out. Refresh audio waveform to retry.';
+     if (pending.size) {
+       for (const id of pending) failures.set(id, reason);
+       finish();
+     } else {
+       waveState = 'error';
+       message = globalFailure = reason;
+     }
+     controller.abort();
+   },15000);
    const timer=setTimeout(()=>void(async()=>{
      try{
        if(end<=first){waveState='ready';message='No layer audio in this range.';return;}
@@ -43,18 +66,26 @@
        const selected=new Set(ids.filter(id=>id!==null));
        const clips=(visible.audioClips??[]).filter(clip=>clip.layerId!==undefined&&selected.has(clip.layerId));
        if(clips.length&&!owner)throw Error('Save the project to load layer audio.');
+       for (const clip of clips) pending.add(clip.layerId!);
        const {prepareProjectAudio}=await import('../../../packages/audio/src/project-preview');
        const store=owner?audioDirectory(owner):undefined;
        // Process one visible layer at a time to bound simultaneous PCM buffers.
-       for(const id of new Set(clips.map(clip=>clip.layerId!))){
+       for(const id of pending){
          signal.throwIfAborted();
-         const mixed=await prepareProjectAudio({...visible,audioClips:clips.filter(clip=>clip.layerId===id)},async(path,signal)=>new Blob([new Uint8Array(await store!.readAudio(path,signal))],{type:'audio/wav'}),
-           {signal,startFrame:first,endFrame:end,sampleRate:48000,channelCount:2});
-         const path=await audioWaveformPath(mixed.channels,mixed.sampleRate,snapshot.fps,first,cell,count,signal);
-         signal.throwIfAborted();paths={...paths,[id]:path};
+         try {
+           const mixed=await prepareProjectAudio({...visible,audioClips:clips.filter(clip=>clip.layerId===id)},async(path,signal)=>new Blob([new Uint8Array(await store!.readAudio(path,signal))],{type:'audio/wav'}),
+             {signal,startFrame:first,endFrame:end,sampleRate:48000,channelCount:2});
+           const path=await audioWaveformPath(mixed.channels,mixed.sampleRate,snapshot.fps,first,cell,count,signal);
+           signal.throwIfAborted();
+           paths.set(id, path);
+         } catch (cause) {
+           signal.throwIfAborted();
+           failures.set(id, String(cause));
+         }
+         pending.delete(id);
        }
-       signal.throwIfAborted();waveState='ready';message='Layer audio waveforms. Outlines show clip spans, and bright outlines show enabled clips at the current frame. Bottom ticks show where a clip repeats when zoom allows.';
-     }catch(cause){if(!signal.aborted){paths={};waveState='error';message=String(cause);}}
+       signal.throwIfAborted();finish();
+     }catch(cause){if(!signal.aborted){waveState='error';message=globalFailure=String(cause);}}
      finally{clearTimeout(timeout);}
    })(),60);
    return()=>{clearTimeout(timer);clearTimeout(timeout);controller.abort();};
@@ -63,12 +94,14 @@
 <svg class="layer-audio" {width} {height} viewBox={`0 0 ${Math.max(1,width)} ${height}`} role="img" aria-label="Timeline layer audio waveforms" data-layer-audio-state={waveState}>
  <title>{message}</title>
  {#each rows as row (row.id)}
- <g transform={`translate(0,${25+row.index*28})`} data-layer-audio={row.id} aria-label={`${row.name}: ${row.clips.map(clip=>clip.name).join(', ')}`}>
+ {@const failure = failures.get(row.id) ?? globalFailure}
+ <g transform={`translate(0,${25+row.index*28})`} data-layer-audio={row.id} aria-label={`${row.name}: ${row.clips.map(clip=>clip.name).join(', ')}${failure ? '. Audio unavailable. ' + failure : ''}`}>
+  {#if failure}<title>{failure}</title>{/if}
   <path d={row.clips.map(clip=>clip.path).join('')} class="bounds"/>
   <path d={row.clips.filter(({enabled,timing})=>enabled&&timing.start<currentEnd&&timing.end>currentStart).map(clip=>clip.path).join('')} class="active" data-layer-audio-active/>
-  <path d={paths[row.id]??''} transform="translate(0,10) scale(1,.35)" class="samples" data-layer-audio-samples/>
+  <path d={paths.get(row.id)??''} transform="translate(0,10) scale(1,.35)" class="samples" data-layer-audio-samples/>
   <path d={row.repeatMarks} transform="translate(0,21) scale(1,5)" class="repeat-marks" data-layer-audio-repeat-marks/>
-  {#if waveState==='error'}<text x="4" y="23">Audio unavailable</text>{/if}
+  {#if failure}<text x="4" y="23">Audio unavailable</text>{/if}
  </g>
  {/each}
 </svg>
