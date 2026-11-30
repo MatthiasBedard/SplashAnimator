@@ -3,7 +3,7 @@ import { createInstanceLookup, type StagePlacement } from './stage-placements';
 import { createStageTransforms, placementTransformsKey, readPlacementTransforms, type PlacementBasis } from './stage-transform';
 import { createStageSpawns, readSpawnedGraphics, spawnedGraphicsKey } from './stage-spawn';
 import { createScriptLibrary, type ScriptLibraryItem } from './stage-library';
-import {createScriptSound,readScriptSound,scriptSoundKey,scriptSoundPosition,sameScriptSoundOrigin} from './stage-sound';
+import {createScriptSound,createScriptSoundChannels,readScriptSound,readScriptSounds,scriptSoundKey,scriptSoundPosition,sameScriptSoundOrigin} from './stage-sound';
 import { captureScriptStage, type ScriptStageInfo } from './script-stage';
 import { cloneScriptState, type ScriptState, createScriptTimeline, createScriptTimelineRuntime, type ScriptTimelineCheckpoint } from './timeline';
 import { captureDynamicTextValues, isDynamicTextBinding, isDynamicTextInstanceName } from '../../document/src/dynamic-text';
@@ -44,7 +44,7 @@ export function executeIsolatedFrameWithState(source:string,checkpoint:ScriptTim
   const scriptLibrary = options.scriptLibrary?.map(item=>({...item})) ?? [];
   const allowSound=options.allowSound===true;
   const soundAssets=new Map(allowSound ? scriptLibrary.filter(item=>item.kind==='audio').map(item=>[item.id,item] as const) : []);
-  const oldSound=readScriptSound(initialState[scriptSoundKey],soundAssets);
+  const oldSounds=readScriptSounds(initialState[scriptSoundKey],soundAssets);
   const bitmapIds = new Set(scriptLibrary.filter(item=>item.kind==='bitmap' && item.canSpawn).map(item=>item.id));
   const timelineIds = new Set(scriptLibrary.filter(item=>item.kind==='symbol' && item.timed).map(item=>item.id));
   const {signal,timeoutMs=1000,entryDispatch=false,debug,openBoundedEngine}=options;
@@ -53,7 +53,7 @@ export function executeIsolatedFrameWithState(source:string,checkpoint:ScriptTim
   const validator=createScriptTimeline(checkpoint);
   validator.restore(checkpoint);
   const initial=validator.checkpoint();
-  if (oldSound && oldSound[1]>initial.tick) throw Error('Invalid script sound origin.');
+  for(const sound of oldSounds.values())if(sound[1]>initial.tick)throw Error('Invalid script sound origin.');
   const previousSpawns = new Map<string,string>();
   for (const item of readSpawnedGraphics(initialState[spawnedGraphicsKey],spawnable,bitmapIds,timelineIds)) {
     if (item[5] !== 'timeline') continue;
@@ -89,7 +89,7 @@ export function executeIsolatedFrameWithState(source:string,checkpoint:ScriptTim
           ...(${createStageTransforms.toString()})(lookup,state,${JSON.stringify(placementTransformsKey)},(${readPlacementTransforms.toString()})),
           ...spawns,
           library:(${createScriptLibrary.toString()})(data.scriptLibrary,spawns.spawnGraphic,spawnBitmap,spawnTimeline),
-          ...(data.allowSound?{sound:(${createScriptSound.toString()})(state,${JSON.stringify(scriptSoundKey)},new Map(data.scriptLibrary.filter(item=>item.kind==='audio').map(item=>[item.id,item])),data.checkpoint.tick,data.checkpoint.fps,(${readScriptSound.toString()}),(${scriptSoundPosition.toString()}))}:{}),
+          ...(data.allowSound?{sound:(${createScriptSoundChannels.toString()})(state,${JSON.stringify(scriptSoundKey)},new Map(data.scriptLibrary.filter(item=>item.kind==='audio').map(item=>[item.id,item])),data.checkpoint.tick,data.checkpoint.fps,(${readScriptSound.toString()}),(${scriptSoundPosition.toString()}),(${readScriptSounds.toString()}),(${createScriptSound.toString()}))}:{}),
         });
         const freeze=value=>{if(value&&typeof value==='object'){for(const child of Object.values(value))freeze(child);Object.freeze(value);}return value;};
         const input=freeze(cloneState(data.input));
@@ -305,8 +305,8 @@ export function executeIsolatedFrameWithState(source:string,checkpoint:ScriptTim
         if(typeof message.state!=='string'||message.state.length>65536)throw new Error('Invalid script state response.');
         const state=cloneScriptState(JSON.parse(message.state));
         captureDynamicTextValues(state[scriptTextStateKey]);
-        const sound=readScriptSound(state[scriptSoundKey],soundAssets);
-        if (sound && !sameScriptSoundOrigin(sound,oldSound) && sound[1]!==next.tick)
+        for(const [name,sound] of readScriptSounds(state[scriptSoundKey],soundAssets))
+        if (!sameScriptSoundOrigin(sound,oldSounds.get(name)) && sound[1]!==next.tick)
           throw Error('Invalid script sound origin.');
         for (const item of readSpawnedGraphics(state[spawnedGraphicsKey],spawnable,bitmapIds,timelineIds))
           if (item[5]==='timeline' && previousSpawns.get(item[0])!==JSON.stringify(item) &&

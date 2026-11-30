@@ -8,6 +8,53 @@ type PlayingSound = [assetId:string, tick:number, offsetSamples:number, gain:num
 export type ScriptSound = PlayingSound | [...PlayingSound, paused:true] | [...PlayingSound, paused:boolean, totalPlays:number];
 export type SoundItem = Extract<ScriptLibraryItem,{kind:'audio'}>;
 
+/** Legacy single voices remain valid; named voices share one bounded snapshot. */
+export function readScriptSounds(value:unknown,assets:ReadonlyMap<string,SoundItem>,read=readScriptSound):Map<string,ScriptSound> {
+  if(value===undefined)return new Map();
+  if(Array.isArray(value))return new Map([['',read(value,assets)!]]);
+  if(!value||typeof value!=='object'||Object.keys(value).length!==1)throw Error('Invalid script sound channels.');
+  const entries=Object.getOwnPropertyDescriptor(value,'voices')?.value;
+  if(!Array.isArray(entries)||entries.length>8)throw Error('Script sound supports at most 8 channels.');
+  const result=new Map<string,ScriptSound>();
+  for(let i=0;i<entries.length;i++){
+    const pair=Object.getOwnPropertyDescriptor(entries,i)?.value;
+    if(!Array.isArray(pair)||pair.length!==2)throw Error('Invalid script sound channel.');
+    const name=Object.getOwnPropertyDescriptor(pair,0)?.value,voice=Object.getOwnPropertyDescriptor(pair,1)?.value;
+    if(typeof name!=='string'||!/^([A-Za-z][A-Za-z0-9_]{0,31})?$/.test(name)||result.has(name))throw Error('Invalid or duplicate script sound channel name.');
+    const sound=read(voice,assets);
+    if(!sound)throw Error('Missing script sound channel voice.');
+    result.set(name,sound);
+  }
+  return result;
+}
+
+export function createScriptSoundChannels(state:ScriptState,key:string,assets:ReadonlyMap<string,SoundItem>,tick:number,fps:number,
+  read:typeof readScriptSound,position:typeof scriptSoundPosition,readMany:typeof readScriptSounds,create:typeof createScriptSound) {
+  function channel(name:string) {
+    function invoke(method:keyof ReturnType<typeof createScriptSound>,args:unknown[]) {
+      const voices=readMany(state[key],assets,read),before=voices.get(name);
+      const detached:ScriptState=before?{voice:before}:{};
+      const api=create(detached,'voice',assets,tick,fps,read,position);
+      const result=Reflect.apply(api[method],api,args);
+      const after=read(detached.voice,assets);
+      if(JSON.stringify(before)!==JSON.stringify(after)){
+        if(after)voices.set(name,after);else voices.delete(name);
+        if(voices.size>8)throw Error('Script sound supports at most 8 channels.');
+        if(!voices.size)delete state[key];
+        else if(voices.size===1&&voices.has(''))state[key]=voices.get('')!;
+        else state[key]={voices:[...voices].sort(([a],[b])=>a<b?-1:a>b?1:0)};
+      }
+      return result;
+    }
+    const sample=create({},'voice',assets,tick,fps,read,position);
+    return Object.freeze(Object.fromEntries(Object.keys(sample).map(method=>[method,(...args:unknown[])=>invoke(method as keyof typeof sample,args)]))) as ReturnType<typeof createScriptSound>;
+  }
+  return Object.freeze({...channel(''),channel(name:string){
+    if(typeof name!=='string'||!/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(name))throw Error('Use a sound channel name with 1–32 letters, digits or underscores, starting with a letter.');
+    return channel(name);
+  },stopAll(){delete state[key];}});
+}
+
 /** Validated gain-only changes retain the original sample clock and pause state. */
 export function sameScriptSoundOrigin(a:ScriptSound|undefined,b:ScriptSound|undefined):boolean {
   return !!a&&!!b&&a[0]===b[0]&&a[1]===b[1]&&a[2]===b[2]&&a[4]===b[4]&&a[5]===b[5];

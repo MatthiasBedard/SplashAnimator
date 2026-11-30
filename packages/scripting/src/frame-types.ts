@@ -48,6 +48,10 @@ interface SplashStage {
   readonly library: SplashLibrary;
   /** Available only when sound is enabled for the explicit preview. */
   readonly sound?: {
+    /** Control a named voice independently. Up to eight selected voices, including the default voice. */
+    channel(name: string): Omit<NonNullable<SplashStage["sound"]>, "channel" | "stopAll">;
+    /** Stop and release every default and named voice. */
+    stopAll(): void;
     /** Logical tick-clock status. Ended includes seeking to the playback endpoint, even while paused.
      * Read each tick to detect completion; this is not an audio-device callback. Muting still plays. */
     status(): "stopped" | "playing" | "paused" | "ended";

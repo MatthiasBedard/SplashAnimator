@@ -6,7 +6,7 @@ import type { ScriptState } from '../packages/scripting/src/timeline';
 import { applyStagePresentation, createStageTransforms, placementTransformsKey, readPlacementTransforms } from '../packages/scripting/src/stage-transform';
 import { createStageSpawns, readSpawnedGraphics, spawnedGraphicsKey } from '../packages/scripting/src/stage-spawn';
 import {createScriptLibrary} from '../packages/scripting/src/stage-library';
-import {createScriptSound,readScriptSound,scriptSoundKey,scriptSoundPosition,sameScriptSoundOrigin,type SoundItem} from '../packages/scripting/src/stage-sound';
+import {createScriptSound,createScriptSoundChannels,readScriptSound,readScriptSounds,scriptSoundKey,scriptSoundPosition,sameScriptSoundOrigin,type SoundItem} from '../packages/scripting/src/stage-sound';
 import {deepFixedButtonRoutes} from '../packages/scripting/src/stage-visibility';
 import {exportScriptReplayHTML} from '../packages/export-web/src';
 
@@ -381,6 +381,30 @@ it('allows only gain changes to retain a validated sound origin',()=>{
   expect(sameScriptSoundOrigin(['tone',2,100,.5,true],['tone',2,100,0,true])).toBe(true);
   for(const other of [undefined,['other',2,100,.5],['tone',3,100,.5],['tone',2,101,.5],['tone',2,100,.5,true]] as const)
     expect(sameScriptSoundOrigin(['tone',2,100,.5],other?[...other]:undefined)).toBe(false);
+});
+
+it('isolates named sound controls and bounds channel snapshots atomically',()=>{
+  const asset:SoundItem={id:'tone',kind:'audio',link:'fx.Tone',name:'Tone',format:'pcm16-wav',sampleRate:8000,channels:1,frames:8000};
+  const assets=new Map([['tone',asset]]),state:ScriptState={};
+  const at=(tick:number)=>createScriptSoundChannels(state,scriptSoundKey,assets,tick,20,readScriptSound,scriptSoundPosition,readScriptSounds,createScriptSound);
+  const api=at(0);
+  expect(api.channel('unused').status()).toBe('stopped');expect(state).toEqual({});
+  api.play('fx.Tone');api.channel('music').playRepeated('fx.Tone',2,.5);
+  const original=readScriptSounds(state[scriptSoundKey],assets).get('')!;
+  at(3).channel('music').pause();at(4).channel('music').setVolume(.25);
+  expect(readScriptSounds(state[scriptSoundKey],assets).get('')).toEqual(original);
+  expect(at(4).status()).toBe('playing');expect(at(4).channel('music').status()).toBe('paused');
+  for(let i=0;i<6;i++)at(4).channel('fx'+i).play('fx.Tone');
+  const before=structuredClone(state);
+  expect(()=>at(4).channel('overflow').play('fx.Tone')).toThrow(/8 channels/);
+  expect(()=>at(4).channel('music').setVolume(2)).toThrow();
+  for(const name of ['', '__proto__','a'.repeat(33)])expect(()=>at(4).channel(name)).toThrow(/channel name/);
+  expect(state).toEqual(before);
+  at(5).stop();expect(at(5).status()).toBe('stopped');expect(at(5).channel('music').status()).toBe('paused');
+  at(5).channel('overflow').play('fx.Tone');
+  at(6).stopAll();expect(state).toEqual({});
+  expect(()=>readScriptSounds({voices:[['a',original],['a',original]]},assets)).toThrow(/duplicate/);
+  expect(()=>readScriptSounds({voices:[['a',undefined]]},assets)).toThrow(/Missing/);
 });
 
 it('preserves finite repeated sound clocks through pause, seeking and volume changes',()=>{
