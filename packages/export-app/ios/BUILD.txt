@@ -19,3 +19,9 @@ server or network access to play. No certificate, provisioning profile, IPA,
 or App Store submission is included.
 
 https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices
+
+Select Include app audio (WAV) when exporting to embed the full timeline mix.
+Tap Play to start synchronized sound and animation, and Pause to stop both.
+The player pauses media when its scene becomes inactive or is dismantled;
+tap Play after returning to resume. No network audio access is needed.
+Project scripts are never executed.

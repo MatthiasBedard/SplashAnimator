@@ -16,6 +16,7 @@ struct SplashPlayerApp: App {
 }
 
 struct AnimationView: UIViewRepresentable {
+    @Environment(\.scenePhase) private var scenePhase
     let animation: URL
 
     func makeCoordinator() -> Navigation {
@@ -25,6 +26,7 @@ struct AnimationView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
+        configuration.mediaTypesRequiringUserActionForPlayback = .all
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.isOpaque = false
         webView.scrollView.isScrollEnabled = false
@@ -33,7 +35,17 @@ struct AnimationView: UIViewRepresentable {
         return webView
     }
 
-    func updateUIView(_ webView: WKWebView, context: Context) {}
+    func updateUIView(_ webView: WKWebView, context: Context) {
+        if scenePhase != .active {
+            webView.pauseAllMediaPlayback(completionHandler: nil)
+        }
+    }
+
+    static func dismantleUIView(_ webView: WKWebView, coordinator: Navigation) {
+        webView.pauseAllMediaPlayback(completionHandler: nil)
+        webView.stopLoading()
+        webView.navigationDelegate = nil
+    }
 
     final class Navigation: NSObject, WKNavigationDelegate {
         private let animation: URL

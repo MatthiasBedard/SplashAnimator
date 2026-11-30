@@ -1,3 +1,4 @@
+import type { HTMLSoundtrack } from '../../export-web/src/html-soundtrack';
 import type { Project } from '../../document/src';
 import { decodePlayerIcon, playerPolicy, preparePlayerAssets } from './player';
 import source from '../ios/SplashPlayer.swift?raw';
@@ -24,18 +25,19 @@ async function appIcon() {
   }
 }
 
-export async function prepareIOSProjectApp(project: Project) {
-  const { title, filename, identifier, index, script } = await preparePlayerAssets(project);
+export async function prepareIOSProjectApp(project: Project, soundtrack?: HTMLSoundtrack) {
+  const { title, filename, identifier, index, script } = await preparePlayerAssets(project, soundtrack);
   // The title is a plist value. Keep Xcode from interpreting it as a build-setting reference.
   const label = title.replace(/\$(?=[({])/g, '＄').replace(/[\uFFFE\uFFFF]/g, '\uFFFD')
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const viewport = 'html,body{width:100%;height:100%;overflow:hidden}'
-    + 'body{grid-template:minmax(0,1fr)/minmax(0,1fr)}'
-    + 'canvas{width:min(100vw,calc(100vh * ' + (project.width / project.height) + '));height:auto;min-width:0;min-height:0}';
+    + (soundtrack?'body{grid-template:minmax(0,1fr) 64px/minmax(0,1fr)}':'body{grid-template:minmax(0,1fr)/minmax(0,1fr)}')
+    + 'canvas{width:min(100vw,calc(100vh * ' + (project.width / project.height) + '));height:auto;min-width:0;min-height:0}'
+    + (soundtrack?'canvas{width:min(100vw,calc((100vh - 64px) * '+(project.width/project.height)+'))}button{min-height:44px;margin:4px 0;font:16px system-ui}':'');
   const policy = playerPolicy.replace("script-src 'self'", "script-src 'unsafe-inline'");
   const embedded = index.replace('<style>', '<meta http-equiv="Content-Security-Policy" content="' + policy + '"><style>')
     .replace('</style>', viewport + '</style>')
-    .replace('<script src="./player.js"></script>', () => '<script>' + script + '</script>');
+    .replace('<script src="./player.js"></script>', () => '<script>' + script + (soundtrack?"\ndocument.addEventListener('visibilitychange',()=>{if(document.hidden)document.querySelector('audio')?.pause();});":'') + '</script>');
   const catalog = { info: { author: 'xcode', version: 1 } };
   const icon = 'Assets.xcassets/AppIcon.appiconset/';
   const files = new Map<string, Blob>();

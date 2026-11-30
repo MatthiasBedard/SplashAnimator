@@ -310,7 +310,7 @@ test('exports an iPhone and iPad Xcode kit with local touch playback', async ({ 
   } finally { await mobile.close(); }
 });
 
-for(const target of ['windows','android'] as const)test(`${target} app kit includes decoded authored audio and user-gesture playback under its CSP`,async({page,browser})=>{
+for(const target of ['windows','android','ios'] as const)test(`${target} app kit includes decoded authored audio and user-gesture playback under its CSP`,async({page,browser})=>{
   const license=process.env.SPLASH_TEST_LICENSE;test.skip(!license,'Requires the isolated licensing fixture.');
   const project=livePresentationFixture('button');Object.assign(project,{schemaVersion:67,fps:10,duration:12});
   const source=[443,733].map(hz=>Array.from({length:12000},(_,i)=>Math.round(12000*Math.sin(i*2*Math.PI*hz/48000))));
@@ -326,18 +326,18 @@ for(const target of ['windows','android'] as const)test(`${target} app kit inclu
   const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
   const settings=await openExportSettings(page);await settings.getByLabel('Export format',{exact:true}).selectOption(target+'-app');
   await settings.getByLabel('Include app audio (WAV)',{exact:true}).check();
-  const save=settings.getByRole('button',{name:target==='windows'?'Export Windows app build kit…':'Export Android app build kit…',exact:true});await expect(save).toBeDisabled();
+  const save=settings.getByRole('button',{name:target==='windows'?'Export Windows app build kit…':target==='android'?'Export Android app build kit…':'Export iOS app build kit…',exact:true});await expect(save).toBeDisabled();
   await settings.getByLabel(`App WAV for ${path}`,{exact:true}).setInputFiles({name:'tone.wav',mimeType:'audio/wav',buffer:Buffer.from(wav)});
   const downloads:string[]=[];page.on('download',download=>downloads.push(download.suggestedFilename()));
   await save.click();await settings.getByRole('button',{name:'Cancel app export',exact:true}).click();await expect(save).toBeEnabled();expect(downloads).toEqual([]);expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
   await page.evaluate(()=>Reflect.set(window,'holdAppAudioWorker',false));
   const pending=page.waitForEvent('download');await save.click();const download=await pending,bytes=await readFile((await download.path())!),files=entries(bytes);
   if(target==='windows'&&process.env.SPLASH_AUDIO_APP_TEST_ZIP)await writeFile(process.env.SPLASH_AUDIO_APP_TEST_ZIP,bytes);
-  const assetRoot=target==='windows'?'':'src/main/assets/';
-  expect(files.get(assetRoot+'index.html')!.toString()).toContain('data:audio/wav;base64,');expect(files.get(assetRoot+'player.js')!.toString()).not.toContain('forbiddenAppAudioScript');
+  const assetRoot=target==='android'?'src/main/assets/':'';
+  expect(files.get(assetRoot+'index.html')!.toString()).toContain('data:audio/wav;base64,');expect(files.get(assetRoot+(target==='ios'?'index.html':'player.js'))!.toString()).not.toContain('forbiddenAppAudioScript');
   const config=target==='windows'?JSON.parse(files.get('tauri.conf.json')!.toString()):{app:{security:{csp:files.get(assetRoot+'index.html')!.toString().match(/http-equiv="Content-Security-Policy" content="([^"]+)/)![1]}}};expect(config.app.security.csp).toContain('media-src data:');expect(config.app.security.csp).toContain("connect-src 'none'");
   expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
-  const playback=await browser.newContext({hasTouch:target==='android',isMobile:target==='android',viewport:target==='android'?{width:390,height:844}:{width:960,height:640}});
+  const playback=await browser.newContext({hasTouch:target!=='windows',isMobile:target!=='windows',viewport:target!=='windows'?{width:390,height:844}:{width:960,height:640}});
   const player=await playback.newPage();const errors:string[]=[];player.on('pageerror',error=>errors.push(error.message));
   try{
     await player.route('**/audio-app/**',route=>{const name=new URL(route.request().url()).pathname.split('/').at(-1)!,body=files.get(assetRoot+name);return body?route.fulfill({body,contentType:name==='index.html'?'text/html':'text/javascript',headers:{'content-security-policy':config.app.security.csp}}):route.abort();});
@@ -352,8 +352,9 @@ for(const target of ['windows','android'] as const)test(`${target} app kit inclu
     expect(result).toMatchObject({frames:57600,channels:2,paused:true});expect(result.error).toBeLessThan(.00004);expect(result.peak).toBeGreaterThan(.1);
     await play.click();await expect(player.locator('canvas')).toHaveAttribute('data-frame',/^[2-8]$/);await player.getByRole('button',{name:'Pause animation',exact:true}).click();await expect(player.locator('canvas')).toHaveAttribute('data-audio','paused');
     const timing=await player.evaluate(()=>({frame:Number(document.querySelector('canvas')!.dataset.frame),time:document.querySelector('audio')!.currentTime}));expect(Math.abs(timing.frame-Math.floor(timing.time*10))).toBeLessThanOrEqual(1);expect(errors).toEqual([]);
-    if(target==='android'){
-      const activity=files.get('src/main/java/com/splashanimator/player/PlayerActivity.java')!.toString();expect(activity).toContain('setMediaPlaybackRequiresUserGesture(true)');expect(activity).toContain("document.querySelectorAll('audio').forEach(a => a.pause())");
+    if(target!=='windows'){
+      if(target==='ios'){const swift=files.get('SplashPlayer.swift')!.toString();expect(swift).toContain('mediaTypesRequiringUserActionForPlayback = .all');expect(swift).toContain('scenePhase != .active');expect(swift).toContain('pauseAllMediaPlayback(completionHandler: nil)');expect(swift).toContain('dismantleUIView');}
+      else {const activity=files.get('src/main/java/com/splashanimator/player/PlayerActivity.java')!.toString();expect(activity).toContain('setMediaPlaybackRequiresUserGesture(true)');expect(activity).toContain("document.querySelectorAll('audio').forEach(a => a.pause())");}
       for(const viewport of [{width:390,height:844},{width:844,height:390}]){
         await player.setViewportSize(viewport);const button=await play.boundingBox(),canvas=await player.locator('canvas').boundingBox();expect(button).not.toBeNull();expect(canvas).not.toBeNull();expect(button!.height).toBeGreaterThanOrEqual(44);expect(button!.y+button!.height).toBeLessThanOrEqual(viewport.height);expect(canvas!.y+canvas!.height).toBeLessThanOrEqual(button!.y);
         await play.tap();await expect(player.locator('canvas')).toHaveAttribute('data-audio','playing');await player.getByRole('button',{name:'Pause animation',exact:true}).tap();
