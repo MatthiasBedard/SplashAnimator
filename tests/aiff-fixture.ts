@@ -41,9 +41,9 @@ export function float32AifcFixture(channels: readonly number[][], offset = 0) {
   return bytes;
 }
 
-export function muLawAifcFixture(channels: readonly number[][], offset = 0) {
+export function g711AifcFixture(channels: readonly number[][], offset = 0, encoding: 'ulaw' | 'alaw' = 'ulaw') {
   const bytes = pcmAifcFixture(channels, 8, offset);
-  bytes.set(new TextEncoder().encode('ulaw'), 38);
-  bytes.set(new TextEncoder().encode('G.711 mu-law  '), 43);
+  bytes.set(new TextEncoder().encode(encoding), 38);
+  bytes.set(new TextEncoder().encode(encoding === 'alaw' ? 'G.711 A-law   ' : 'G.711 mu-law  '), 43);
   return bytes;
 }
