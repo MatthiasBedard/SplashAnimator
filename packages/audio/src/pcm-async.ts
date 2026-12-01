@@ -32,13 +32,17 @@ export async function mixTimelinePcmAsync(clips:readonly TimelinePcmClip[],setti
     if(volumeEnvelope!==undefined&&(!Array.isArray(volumeEnvelope)||volumeEnvelope.length<1||volumeEnvelope.length>8))throw new Error('Invalid audio volume envelope.');
     const balanceEnvelope=clip.balanceEnvelope;
     if(balanceEnvelope!==undefined&&(!Array.isArray(balanceEnvelope)||balanceEnvelope.length<1||balanceEnvelope.length>8))throw new Error('Invalid audio balance envelope.');
+    const exposure=clip.exposure;
+    if(exposure!==undefined&&(!exposure||typeof exposure!=='object'||Array.isArray(exposure)))throw Error('Invalid graphic audio exposure.');
     return {balanceEnvelope:balanceEnvelope?.map((point:{sample:number;balance:number})=>{
       if(!point||typeof point!=='object'||Array.isArray(point))throw new Error('Invalid audio balance envelope point.');
       return {sample:point.sample,balance:point.balance};
     }),volumeEnvelope:volumeEnvelope?.map((point:{sample:number;gain:number})=>{
       if(!point||typeof point!=='object'||Array.isArray(point))throw new Error('Invalid audio volume envelope point.');
       return {sample:point.sample,gain:point.gain};
-    }),fadeInSamples:clip.fadeInSamples,fadeOutSamples:clip.fadeOutSamples,startFrame:clip.startFrame,offsetSamples:clip.offsetSamples,endSamples:clip.endSamples,repeatCount:clip.repeatCount,loopToEnd:clip.loopToEnd,playbackFrames:clip.playbackFrames,balance:clip.balance,gain:clip.gain,sampleRate:clip.sampleRate,channels};
+    }),fadeInSamples:clip.fadeInSamples,fadeOutSamples:clip.fadeOutSamples,startFrame:clip.startFrame,
+      exposure:exposure&&{startFrame:exposure.startFrame,endFrame:exposure.endFrame,localFrame:exposure.localFrame},
+      offsetSamples:clip.offsetSamples,endSamples:clip.endSamples,repeatCount:clip.repeatCount,loopToEnd:clip.loopToEnd,playbackFrames:clip.playbackFrames,balance:clip.balance,gain:clip.gain,sampleRate:clip.sampleRate,channels};
   });
   signal?.throwIfAborted();
   return new Promise((resolve,reject)=>{

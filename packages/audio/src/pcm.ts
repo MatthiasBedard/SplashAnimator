@@ -9,12 +9,16 @@ export function audioSampleRange(startFrame:number,endFrame:number,fps:number,sa
   if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||end<=start)throw new Error('Audio sample range exceeds numeric limits or is empty.');
   return {start,end};
 }
+/** A continuous, advancing window onto a graphic's local timeline. */
+export type PcmExposure = { startFrame: number; endFrame: number; localFrame: number };
+
 export interface TimelinePcmClip {
   /** Up to eight linear volume points relative to the trimmed source in point.
    * Values multiply clip gain/fades; outer values hold and repeats restart them. */
   volumeEnvelope?:readonly {sample:number;gain:number}[];
   /** Root-timeline start; source offset is measured at the declared output sample rate. */
   startFrame:number;
+  exposure?: PcmExposure;
   offsetSamples?:number;
   /** Exclusive source out point at this PCM's sample rate; omitted means source end.
    * Original buffers remain intact and fully validated, including trimmed samples. */
@@ -112,16 +116,29 @@ export function mixTimelinePcm(clips:readonly TimelinePcmClip[],options:Timeline
       if(!(channel instanceof Float32Array)||channel.length!==frames)throw new Error('Audio channels must be equal-length Float32 PCM.');
       work+=channel.length;
     }
-    const at=Math.round(clip.startFrame*sampleRate/fps);
+    const exposure = clip.exposure;
+    let frameShift = 0, windowStart = 0, windowEnd = range.end;
+    if (exposure !== undefined) {
+      if (!exposure || !Number.isSafeInteger(exposure.localFrame) || exposure.localFrame < 0 || exposure.localFrame >= 10000)
+        throw Error('Invalid graphic audio exposure.');
+      const window = audioSampleRange(exposure.startFrame, exposure.endFrame, fps, sampleRate);
+      frameShift = exposure.startFrame - exposure.localFrame;
+      windowStart = window.start;
+      windowEnd = window.end;
+    }
+    const at = Math.round((clip.startFrame + frameShift) * sampleRate / fps);
     const span=endSamples-offset,total=span*repeatCount;
     if(!Number.isSafeInteger(at)||!Number.isSafeInteger(total)||!Number.isSafeInteger(at+total))throw new Error('Audio clip exceeds numeric timing limits.');
     let end = clip.loopToEnd ? Math.max(at, range.end) : at + total;
     if (clip.playbackFrames !== undefined) {
       if (!Number.isSafeInteger(clip.playbackFrames) || clip.playbackFrames < 1 || clip.playbackFrames > 100000)
         throw Error('Invalid audio clip playback length.');
-      end = Math.min(end, audioSampleRange(clip.startFrame, clip.startFrame + clip.playbackFrames, fps, sampleRate).end);
+      const localStop = audioSampleRange(clip.startFrame, clip.startFrame + clip.playbackFrames, fps, sampleRate).end;
+      const stop = frameShift ? Math.round((clip.startFrame + frameShift + clip.playbackFrames) * sampleRate / fps) : localStop;
+      if (!Number.isSafeInteger(stop)) throw Error('Audio clip exceeds numeric timing limits.');
+      end = Math.min(end, stop);
     }
-    return {channels,gain,offset,fadeIn,fadeOut,at,span,balance,balanceEnvelope,envelope,end};
+    return {channels,gain,offset,fadeIn,fadeOut,at,first:Math.max(windowStart,at),span,balance,balanceEnvelope,envelope,end:Math.min(end,windowEnd)};
   });
   if(!Number.isSafeInteger(work)||work>maxWorkSamples)throw new Error('Audio mixing exceeds the synchronous work budget.');
   for(const clip of prepared)for(const channel of clip.channels)for(const sample of channel)
@@ -133,11 +150,11 @@ export function mixTimelinePcm(clips:readonly TimelinePcmClip[],options:Timeline
   // Keep input order for identical double-precision sums, including cancellation.
   for(let block=0;block<length;block+=1024){
     const limit=Math.min(length,block+1024),first=range.start+block,last=range.start+limit;
-    const active=prepared.filter(clip=>clip.at<last&&clip.end>first);
+    const active=prepared.filter(clip=>clip.first<last&&clip.end>first);
     if(active.length===0)continue; // Fresh output is already silent.
     for(let i=block;i<limit;i++)for(let c=0;c<channelCount;c++){
       const at=range.start+i;let sample=0;
-      for(const clip of active)if(at>=clip.at&&at<clip.end){
+      for(const clip of active)if(at>=clip.first&&at<clip.end){
         const age=(at-clip.at)%clip.span,index=age+clip.offset;
         let balance=clip.balance;
         if(clip.balanceEnvelope.length){

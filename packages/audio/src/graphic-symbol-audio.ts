@@ -1,0 +1,70 @@
+import type { AudioClip, Project, SymbolDefinition } from '../../document/src';
+import { skippedTimelineAudioStarts } from './clip-timing';
+import type { PcmExposure } from './pcm';
+
+type GraphicPlacement = {
+  definition: SymbolDefinition;
+  startFrame: number;
+  endFrame: number;
+  firstFrame: number;
+  loop: boolean;
+};
+
+function* graphicPlacements(project: Project): Generator<GraphicPlacement> {
+  const definitions = new Map(project.symbols?.filter(symbol =>
+    !symbol.buttonStates && symbol.timeline?.audioClips?.length).map(symbol => [symbol.id, symbol]));
+  if (!definitions.size) return;
+  for (const layer of project.layers) {
+    if (!layer.visible || layer.guideLayer) continue;
+    for (const [index, key] of layer.keys.entries()) {
+      const endFrame = Math.min(project.duration, layer.keys[index + 1]?.frame ?? project.duration);
+      if (endFrame <= key.frame) continue;
+      for (const shape of key.shapes) {
+        if (shape.kind !== 'symbol') continue;
+        const playback = shape.symbolPlayback;
+        if (playback?.mode === 'movie' || playback?.mode === 'single') continue;
+        const definition = definitions.get(shape.symbolId!);
+        if (definition) yield { definition, startFrame: key.frame, endFrame,
+          firstFrame: Math.min(playback?.firstFrame ?? 0, definition.timeline!.duration - 1),
+          loop: playback?.mode !== 'once' };
+      }
+    }
+  }
+}
+
+export function hasSceneGraphicAudio(project: Project): boolean {
+  return !graphicPlacements(project).next().done;
+}
+
+/** Synchronized sound from graphic instances on the containing scene's authored layers. */
+export function planSceneGraphicAudio(project: Project, signal?: AbortSignal) {
+  const result: { clip: AudioClip; exposure: PcmExposure }[] = [];
+  const eligible = new Map<string, readonly AudioClip[]>();
+  let visits = 0;
+  for (const { definition, startFrame, endFrame, firstFrame, loop } of graphicPlacements(project)) {
+    signal?.throwIfAborted();
+    const { duration, audioClips } = definition.timeline!;
+    let clips = eligible.get(definition.id);
+    if (!clips) {
+      const skipped = skippedTimelineAudioStarts({ fps: project.fps, duration, audioClips, assets: project.assets });
+      const solo = audioClips!.some(clip => clip.solo);
+      clips = audioClips!.filter(clip => clip.gain && !clip.muted && (!solo || clip.solo) && !skipped.has(clip.id));
+      eligible.set(definition.id, clips);
+    }
+    if (!clips.length) continue;
+    let localFrame = firstFrame;
+    for (let start = startFrame; start < endFrame;) {
+      const end = Math.min(endFrame, start + duration - localFrame);
+      for (const clip of clips) {
+        if (++visits > 2000000) throw Error('Graphic symbol audio exceeds the scene mix budget.');
+        if (clip.startFrame >= localFrame + end - start) continue;
+        if (result.length >= 10000) throw Error('Graphic symbol audio exceeds the scene mix budget.');
+        result.push({ clip, exposure: { startFrame: start, endFrame: end, localFrame } });
+      }
+      if (!loop) break;
+      localFrame = 0;
+      start = end;
+    }
+  }
+  return result;
+}

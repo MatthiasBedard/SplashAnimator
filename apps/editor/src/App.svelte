@@ -164,7 +164,7 @@
   import { movieButtonSoundDefinitions, prepareButtonSoundPreview } from './button-sound-preview';
   import { audioClipCutRates, canSplitAudioClip, splitAudioClip } from '../../../packages/audio/src/split-clip';
   import { audioSampleRange } from '../../../packages/audio/src/pcm';
-  import { timelinePlaybackSampleRate } from '../../../packages/audio/src/clip-timing';
+  import { hasSceneGraphicAudio } from '../../../packages/audio/src/graphic-symbol-audio';
   import { audioClipStopFrame, skippedTimelineAudioStarts, timelineWaveformSampleRate, waveformClipSamples } from './audio-waveform';
   import OpacityChannel from './OpacityChannel.svelte';
   import type { RootOpacityBinding } from '../../../packages/document/src/opacity-bindings';
@@ -254,11 +254,11 @@
       if(owner?.range&&owner.source===project&&owner.revision===historyTick)frame=owner.cursor;
       return;
     }
-    if(!audioImportAvailable||!projectFolder||!project.audioClips?.length||scopedSymbol||sampledStageMode||preview){playing=true;return;}
+    if(!audioImportAvailable||!projectFolder||!sceneTimelineHasAudio||scopedSymbol||sampledStageMode||preview){playing=true;return;}
     startTimelineAudio(projectFolder);
   }
   function canLoopSelectedTimelineAudio(){
-    return !!(audioImportAvailable&&projectFolder&&project.audioClips?.length&&!scopedSymbol&&!sampledStageMode&&!preview&&
+    return !!(audioImportAvailable&&projectFolder&&sceneTimelineHasAudio&&!scopedSymbol&&!sampledStageMode&&!preview&&
       !playing&&!timelineAudio&&!busy&&!gesture&&!timelineDrag&&!timelineScrub.active&&!timelineEdit.active&&
       !penDraft&&!modal&&!pendingDrawingJobs&&!futureTimelineBlock&&rangeStart<rangeEnd&&rangeEnd<project.duration);
   }
@@ -287,9 +287,6 @@
     const timeout=setTimeout(()=>{if(timelineAudio===owner){stopTimelineAudio();reportTimelineAudioFailure('Timeline audio preparation timed out.',owner.movieSession);}},60000);
     try{
       const store=audioDirectory(owner.folder);
-      const sampleRate=timelinePlaybackSampleRate(snapshot,owner.context.sampleRate);
-      const referenced=new Set(snapshot.audioClips?.map(clip=>clip.assetId));
-      const channelCount=(snapshot.audioClips?.some(clip=>(clip.balance??0)!==0||clip.balanceEnvelope!==undefined)||snapshot.assets.some(asset=>asset.audio?.channels===2&&referenced.has(asset.id)))?2:1;
       const prepare=async()=>{
         const {prepareProjectAudio}=await import('../../../packages/audio/src/project-preview');
         active();
@@ -298,7 +295,7 @@
           const bytes=await store.readAudio(path,loadSignal);
           active();
           return new Blob([new Uint8Array(bytes)],{type:'audio/wav'});
-        },{signal,timeoutMs:60000,sampleRate,channelCount,separateEvents:owner.movieSession!==undefined,
+        },{signal,timeoutMs:60000,scenePlaybackDeviceRate:owner.context.sampleRate,separateEvents:owner.movieSession!==undefined,
           dynamicStarts:owner.movieSession!==undefined,...owner.range});
       };
       const [mixed]=await Promise.all([prepare(),resumed]);
@@ -14036,7 +14033,8 @@
   });
 
   let sampledStageMode = $state(false);
-  const previewAudioAvailable = $derived(!!(audioImportAvailable && projectFolder && project.audioClips?.length &&
+  const sceneTimelineHasAudio = $derived(!!project.audioClips?.length || hasSceneGraphicAudio(project));
+  const previewAudioAvailable = $derived(!!(audioImportAvailable && projectFolder && sceneTimelineHasAudio &&
     !previewRemembered && !scopedSymbol && !sampledStageMode));
   let sampledSelectionMode=$state(false),sampledSelectionRevision=$state(0);
   let sampledSelectionPreview=$state.raw<SampledSelectionPreview|null>(null);

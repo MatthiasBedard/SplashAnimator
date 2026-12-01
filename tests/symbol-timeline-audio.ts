@@ -2,6 +2,51 @@ import { expect, type Page } from '@playwright/test';
 import { buttonSoundFixture, openButtonSoundTools } from './button-sound';
 import { installMovieAudioClock } from './test-movie-audio';
 import { pcm16WavFixture } from './wav-fixture';
+import { symbolInstance } from '../packages/geometry/src/symbols';
+
+export function sceneGraphicAudioFixture(name?: string) {
+  const { project, path } = symbolTimelineAudioFixture(name);
+  project.schemaVersion = 77;
+  project.duration = 12;
+  project.assets[0].audio!.frames = 2400;
+  const symbol = project.symbols![0];
+  symbol.timeline!.audioClips = [{ id: 'cue', assetId: 'beep', layerId: '@base',
+    startFrame: 1, offsetSamples: 400, endSamples: 2000, gain: .5 }];
+  const loop = symbolInstance(symbol, 100, 100);
+  loop.symbolPlayback = { mode: 'loop', firstFrame: 2 };
+  const once = symbolInstance(symbol, 280, 100);
+  once.symbolPlayback = { mode: 'once', firstFrame: 1 };
+  const frozen = symbolInstance(symbol, 440, 100);
+  frozen.symbolPlayback = { mode: 'single', firstFrame: 2 };
+  project.layers[0].keys = [{ frame: 0, shapes: [frozen] }, { frame: 2, shapes: [loop] }, { frame: 8, shapes: [] }];
+  project.layers.push({ id: 'once', name: 'Play once', visible: true, locked: false,
+    keys: [{ frame: 0, shapes: [] }, { frame: 6, shapes: [once] }] });
+  const samples = [28672, 8192, -16384, 24576, 4096, 28672].flatMap(level => Array<number>(400).fill(level));
+  return { project, path, bytes: pcm16WavFixture([samples], 8000) };
+}
+
+export async function verifySceneGraphicAudio(page: Page) {
+  const clock = await installMovieAudioClock(page, 8000);
+  const control = page.getByRole('button', { name: 'Control', exact: true });
+  const expected = [0, 0, -.25, .375, 0, .125, -.125, .125, .375, 0, 0, 0]
+    .flatMap(level => Array<number>(400).fill(level));
+  await control.click();
+  await page.getByRole('button', { name: /^Test movie\b/i }).click();
+  const movie = page.getByRole('dialog', { name: 'Test movie', exact: true });
+  await expect(movie.getByRole('button', { name: 'Play with audio', exact: true })).toBeEnabled({ timeout: 5000 });
+  await movie.getByRole('button', { name: 'Play with audio', exact: true }).click();
+  await expect(movie.getByRole('button', { name: 'Pause movie', exact: true })).toBeEnabled();
+  expect((await clock()).records.map(record => record.samples)).toEqual([expected]);
+  await movie.getByRole('button', { name: 'Close ×', exact: true }).click();
+  await expect.poll(async () => (await clock()).records[0].stopped).toBe(true);
+  await control.click();
+  await page.getByRole('button', { name: /^Play(?:$|\s)/ }).first().click();
+  await expect.poll(async () => (await clock()).records.length).toBe(2);
+  expect((await clock()).records[1].samples).toEqual(expected);
+  await control.click();
+  await page.getByRole('button', { name: /^Stop(?:$|\s)/ }).first().click();
+  await expect.poll(async () => (await clock()).records[1].stopped).toBe(true);
+}
 
 export function symbolTimelineAudioFixture(name?: string) {
   const fixture = buttonSoundFixture(name);

@@ -2,6 +2,24 @@ import {expect,it} from 'vitest';
 import {audioSampleRange,mixTimelinePcm,type TimelinePcmClip} from '../packages/audio/src/pcm';
 const options={startFrame:0,endFrame:4,fps:8000,sampleRate:8000,channelCount:1 as const};
 const clip=(samples:number[],startFrame=0,gain=1):TimelinePcmClip=>({startFrame,gain,sampleRate:8000,channels:[new Float32Array(samples)]});
+it('aligns graphic clips to fractional scene frames and keeps the source phase when entering mid-clip', () => {
+  const settings = { ...options, endFrame: 7, fps: 29.97 };
+  const repeated = [.25, -.5, .75, .125, -.25];
+  const mixes = [
+    { ...clip(repeated, 1), loopToEnd: true, playbackFrames: 2,
+      exposure: { startFrame: 0, endFrame: 3, localFrame: 2 } },
+    { ...clip(repeated, 3), loopToEnd: true, exposure: { startFrame: 4, endFrame: 6, localFrame: 2 } },
+  ];
+  const sample = (frame: number) => Math.round(frame * settings.sampleRate / settings.fps);
+  const output = mixTimelinePcm(mixes, settings).channels[0];
+  const expected = Float32Array.from({ length: sample(7) }, (_, i) => {
+    if (i < sample(1)) return repeated[(i + sample(1)) % repeated.length];
+    if (i >= sample(5) && i < sample(6)) return repeated[(i - sample(5)) % repeated.length];
+    return 0;
+  });
+  expect(output).toEqual(expected);
+  expect(mixTimelinePcm(mixes, { ...settings, startFrame: 5 }).channels[0]).toEqual(output.slice(sample(5)));
+});
 it('limits playback at an absolute frame boundary without restarting repeated samples', () => {
   const settings = { ...options, endFrame: 12 };
   const source = { ...clip([.25, .5, .75], 1), loopToEnd: true, playbackFrames: 5 };
