@@ -1,5 +1,5 @@
 import { validateProject, type Project } from '../../../packages/document/src';
-import { prepareProjectAudio } from '../../../packages/audio/src/project-preview';
+import { authoredProjectAudioChannels, prepareProjectAudio } from '../../../packages/audio/src/project-preview';
 import { encodePcm16WavAsync } from '../../../packages/audio/src/wav-encode-async';
 import { capturePNGSequenceFrames, type PNGFrameRange } from './export-png';
 import { prepareRememberedPNGProject } from './remembered-png';
@@ -214,6 +214,7 @@ async function prepareFFmpegBundle(
         })
       | null = plan.audio;
     if (includeAudio) {
+      const channelCount = audioChannels ?? authoredProjectAudioChannels(snapshot);
       const prepared = await wait(
         prepareProjectAudio(
           snapshot,
@@ -229,7 +230,7 @@ async function prepareFFmpegBundle(
             startFrame: plan.video.sourceStartFrame,
             endFrame: plan.video.sourceEndFrameExclusive,
             sampleRate: 48000,
-            channelCount: audioChannels,
+            channelCount,
           },
         ),
       );
@@ -237,9 +238,10 @@ async function prepareFFmpegBundle(
       if (
         prepared.startSample !== plan.audio!.start ||
         prepared.endSample !== plan.audio!.end ||
+        prepared.channels.length !== channelCount ||
         prepared.channels.some((c) => c.length !== plan.audio!.end - plan.audio!.start)
       )
-        throw Error('Prepared WAV timing changed.');
+        throw Error('Prepared WAV timing or channels changed.');
       if (rejectClipping && prepared.clippedSamples > 0)
         throw Error(`${prepared.clippedSamples} channel samples would clip (peak ${prepared.peak.toFixed(3)}). Lower clip or scene master volume, or clear Stop export if the mix clips.`);
       const bytes = await wait(

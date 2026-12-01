@@ -13,7 +13,10 @@ vi.mock('../apps/editor/src/export-png', () => ({ capturePNGSequenceFrames: deps
 vi.mock('../apps/editor/src/remembered-png', () => ({
   prepareRememberedPNGProject: deps.remembered,
 }));
-vi.mock('../packages/audio/src/project-preview', () => ({ prepareProjectAudio: deps.audio }));
+vi.mock('../packages/audio/src/project-preview', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../packages/audio/src/project-preview')>()),
+  prepareProjectAudio: deps.audio,
+}));
 vi.mock('../packages/audio/src/wav-encode-async', () => ({ encodePcm16WavAsync: deps.wav }));
 import {
   exportFFmpegBundle,

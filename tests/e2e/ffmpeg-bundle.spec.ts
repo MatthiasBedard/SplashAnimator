@@ -1597,3 +1597,70 @@ for (const save of [false, true]) test(`FFmpeg input bundle clipping guard prote
   expect(await fixture.read()).toEqual(before);
   expect(fixture.errors).toEqual([]);
 });
+
+for (const layout of ['authored', 'mono', 'stereo'] as const)
+  test(`FFmpeg input ZIP exports ${layout} channels with correct timeline samples`, async ({ page }, testInfo) => {
+    const license = process.env.SPLASH_TEST_LICENSE;
+    test.skip(!license, 'Run with the isolated licensing test fixture.');
+    const save = layout === 'mono';
+    const forceStereo = layout === 'stereo';
+    await page.addInitScript(({ license, save }) => {
+      localStorage.setItem('splash-license-v1', license!);
+      if (!save) return;
+      Reflect.set(window, 'showSaveFilePicker', async () => {
+        const handle = await (await navigator.storage.getDirectory()).getFileHandle('mono-inputs.zip', { create: true });
+        Reflect.set(window, 'monoBundleHandle', handle);
+        return handle;
+      });
+    }, { license, save });
+    const project = await setup(page, true, false, p => {
+      p.assets[0].audio!.channels = forceStereo ? 1 : 2;
+      p.assets.push({ id: 'mono', path: 'assets/audio/mono.wav', audio: {
+        name: 'Mono tone', format: 'pcm16-wav', sampleRate: 48000, channels: 1, frames: 4000,
+      } });
+      p.audioClips!.unshift({ id: 'lead', assetId: 'mono', startFrame: 0, offsetSamples: 0, gain: .5 });
+    });
+    const dialog = await open(page, save, 1, false, false, save);
+    await dialog.getByLabel('Include project audio in FFmpeg bundle').check();
+    const channels = dialog.getByLabel('Audio channels', { exact: true });
+    if (layout !== 'authored') {
+      await expect(channels).toHaveValue('authored');
+      await channels.selectOption(layout);
+    }
+    const supply = (path: string, values: number[], frames: number) =>
+      dialog.getByLabel(`FFmpeg WAV for assets/audio/${path}.wav`, { exact: true }).setInputFiles({
+        name: path + '.wav', mimeType: 'audio/wav',
+        buffer: Buffer.from(pcm16WavFixture(values.map(value => Array(frames).fill(value)), 48000)),
+      });
+    await supply('mono', [8192], 4000);
+    await supply('tone', forceStereo ? [16384] : [16384, -8192], 16000);
+    const action = dialog.getByRole('button', { name: save ? 'Save FFmpeg input ZIP' : 'Export FFmpeg input ZIP', exact: true });
+    const pending = save ? undefined : page.waitForEvent('download');
+    await action.click();
+    const outcome = dialog.getByRole('status').filter({ hasText: /^(Saved|Exported) / }).or(dialog.getByRole('alert'));
+    await expect(outcome).toContainText(save ? 'Saved ' : 'Exported ', { timeout: 5000 });
+    const zip = pending ? await fs.readFile((await (await pending).path())!) : Buffer.from(await page.evaluate(async () => {
+      const handle = Reflect.get(window, 'monoBundleHandle') as FileSystemFileHandle;
+      return Array.from(new Uint8Array(await (await handle.getFile()).arrayBuffer()));
+    }));
+    const files = unzip(zip);
+    const sample = (frame: number) => Math.round(frame * 48000 / project.p.fps);
+    const first = sample(save ? 2 : 0), end = sample(save ? 7 : 8);
+    const count = save ? 1 : 2;
+    expect(JSON.parse(files.get('ffmpeg.json')!.toString()).audio).toMatchObject({ channels: count, frames: end - first });
+    const wav = files.get('audio.wav')!;
+    expect(wav.readUInt16LE(22)).toBe(count);
+    const expected = Buffer.alloc((end - first) * count * 2);
+    for (let frame = first; frame < end; frame++) {
+      const mono = frame < 4000 ? 4096 : 0;
+      const left = mono + (frame >= sample(1) ? 8192 : 0);
+      const right = mono + (frame >= sample(1) ? forceStereo ? 8192 : -4096 : 0);
+      const offset = (frame - first) * count * 2;
+      expected.writeInt16LE(save ? (left + right) / 2 : left, offset);
+      if (!save) expected.writeInt16LE(right, offset + 2);
+    }
+    expect(wav.subarray(44)).toEqual(expected);
+    await fs.writeFile(testInfo.outputPath('layout.zip'), zip);
+    expect(await project.read()).toEqual(project.p);
+    expect(project.errors).toEqual([]);
+  });

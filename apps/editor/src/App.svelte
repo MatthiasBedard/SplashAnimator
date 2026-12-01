@@ -12331,7 +12331,7 @@
       ffmpegOwner=owner;ffmpegFailure='';ffmpegConfig={id:owner.id,save,summary:`${selected?`Frames ${range!.start+1}-${range!.end+1}`:'Full timeline'} · ${snapshot.fps} fps · ${scale}× PNG · ${transparent?'transparent':'document background'}${remembered?' · remembered motion':''} · buttons Up`,assets,automatic:!!owner.load};modal='ffmpegExport';owner.active();status='Choose FFmpeg input bundle options.';
     }catch(e){error=String(e);}
   }
-  async function downloadFFmpeg(files:Map<string,File>,includeAudio:boolean,rejectClipping:boolean,validateControls:()=>void){
+  async function downloadFFmpeg(files:Map<string,File>,includeAudio:boolean,rejectClipping:boolean,audioChannels:1|2|undefined,validateControls:()=>void){
     if (!canPublishOutput()) return;
     const owner=ffmpegOwner;if(!owner||busy||desktop)return;
     const selected=new Map(files),job=new AbortController();ffmpegJob=job;ffmpegFinalizing=false;busy=true;ffmpegFailure='';status='Preparing FFmpeg inputs…';
@@ -12351,7 +12351,7 @@
       if(owner.save){begun=performance.now();timer=setTimeout(()=>job.abort(Error('FFmpeg file save timed out.')),60000);}
       const api=await Promise.race([import('./export-ffmpeg'),stopped]);active();
       const load=async(path:string,signal:AbortSignal)=>{active();const file=selected.get(path);if(file)return file;if(!owner.load)throw Error(`Choose the WAV for ${path}.`);const result=await owner.load(path,signal);active();return result;};
-      const settings={range:owner.range,scale:owner.scale,transparent:owner.transparent,remembered:owner.remembered,includeAudio,rejectClipping,timeoutMs:begun===undefined?60000:Math.max(1,Math.ceil(60000-(performance.now()-begun))),validate:active,progress:(done:number,total:number)=>{active();status=`Capturing FFmpeg inputs: ${done} / ${total}`;}};
+      const settings={range:owner.range,scale:owner.scale,transparent:owner.transparent,remembered:owner.remembered,includeAudio,rejectClipping,audioChannels,timeoutMs:begun===undefined?60000:Math.max(1,Math.ceil(60000-(performance.now()-begun))),validate:active,progress:(done:number,total:number)=>{active();status=`Capturing FFmpeg inputs: ${done} / ${total}`;}};
       let manifest:Awaited<ReturnType<typeof api.exportFFmpegBundle>>['manifest'];
       if(handle){
         let closed=false,reason:unknown;
