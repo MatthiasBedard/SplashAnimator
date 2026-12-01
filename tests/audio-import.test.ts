@@ -1,5 +1,6 @@
 import {expect,it,vi} from 'vitest';
-import {newProject,clone} from '../packages/document/src';
+import {newProject,clone,setAudioClips} from '../packages/document/src';
+import {changeProjectScenes} from '../packages/document/src/scenes';
 import {pcm16WavFixture} from './wav-fixture';
 vi.mock('../packages/audio/src/wav-async',async()=>{const {decodePcmWav}=await import('../packages/audio/src/wav');return {decodePcmWavImportAsync:vi.fn(async(bytes,options)=>decodePcmWav(bytes,options))};});
 import {prepareAudioImport,persistAudioImport,AudioImportPersistenceError,importAudioLibraryBatch,AudioImportBatchPersistenceError} from '../packages/audio/src/import';
@@ -54,7 +55,6 @@ it('replaces audio by writing a fresh path and preserves identity and sample-bas
  for (const bad of [
   pcm16WavFixture([[1, 2, 3]], 48000),
   pcm16WavFixture([[1, 2, 3], [4, 5, 6]]),
-  pcm16WavFixture([[1, 2]]),
  ]) await expect(prepareAudioImport(project, new Blob([bad]), 'Edited.wav', {
   replaceAssetId: imported.assetId,
  })).rejects.toThrow(/preserve existing edits/);
@@ -68,6 +68,21 @@ it('replaces audio by writing a fresh path and preserves identity and sample-bas
  expect(writeNewAudio).toHaveBeenCalledExactlyOnceWith(prepared.path, newBytes, undefined);
  expect(saved.nextProject).toEqual({ ...before, assets: [{ ...before.assets[0], path: prepared.path }] });
  expect(project).toEqual(before);
+});
+
+it('checks shortened replacements against inactive scene effects and prevents accidental empty clips', async () => {
+ const project = newProject();
+ project.assets = [{ id: 'cue', path: 'assets/audio/cue.wav', audio: { name: 'Cue', format: 'pcm16-wav', sampleRate: 8000, channels: 1, frames: 6 } }];
+ setAudioClips(project, [{ id: 'faded', assetId: 'cue', startFrame: 0, offsetSamples: 1, gain: 1, fadeOutSamples: 3 }]);
+ const inactive = changeProjectScenes(project, { kind: 'add', id: 'other', data: { duration: 24, layers: newProject().layers } });
+ const prepare = (frames: number) => prepareAudioImport(inactive, new Blob([pcm16WavFixture([Array(frames).fill(1)])]),
+  'Edited.wav', { replaceAssetId: 'cue' });
+ await expect(prepare(1)).rejects.toThrow(/change whether an untrimmed clip plays/);
+ await expect(prepare(3)).rejects.toThrow(/too short for an existing timeline trim or effect/);
+ const result = await prepare(4);
+ expect(result.nextProject.assets[0].audio?.frames).toBe(4);
+ expect(result.nextProject.scenes).toEqual(inactive.scenes);
+ expect(inactive.assets[0].audio?.frames).toBe(6);
 });
 
 it('prepares admitted metadata and immutable bytes without implicit clips or source mutation',async()=>{

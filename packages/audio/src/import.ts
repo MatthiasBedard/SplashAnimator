@@ -1,5 +1,6 @@
 import {id,setAudioClips,validateProject,type Project,type AudioAsset} from '../../document/src';
 import type {AudioAssetStore} from '../../document/src/storage';
+import {projectSceneData} from '../../document/src/scenes';
 import {decodePcmWavImportAsync,decodePcmAiffAsync,decodePcmAuAsync} from './wav-async';
 import {encodePcm16WavAsync} from './wav-encode-async';
 import {audioImportFormat} from './import-formats';
@@ -65,15 +66,33 @@ export async function prepareAudioImport(project:Project,file:Blob,name:string,o
  const {payload,sampleRate,channels,frames}=await prepareAudioPayload(file,name,remainingPcm,signal,timeoutMs);
  const version=id(),assetId=replacement?.id??version,path=`assets/audio/${version}.wav`;
  if(replacement&&previous){
-  if(sampleRate!==previous.sampleRate||channels!==previous.channels||frames!==previous.frames)
-   throw Error(`Choose a replacement with ${previous.sampleRate.toLocaleString('en-US')} Hz, ${previous.channels} ${previous.channels===1?'channel':'channels'}, and ${previous.frames.toLocaleString('en-US')} sample frames to preserve existing edits.`);
+  if(sampleRate!==previous.sampleRate||channels!==previous.channels)
+   throw Error(`Choose a replacement with ${previous.sampleRate.toLocaleString('en-US')} Hz and ${previous.channels} ${previous.channels===1?'channel':'channels'} to preserve existing edits.`);
+  if(frames!==previous.frames){
+   // The document validator permits zero-length clips. A replacement must not accidentally
+   // silence an open-ended clip or activate one that was previously empty.
+   const changesEmptyClip=(clip:{assetId:string;offsetSamples:number;endSamples?:number})=>
+    clip.assetId===assetId&&clip.endSamples===undefined&&
+    (clip.offsetSamples<previous.frames)!==(clip.offsetSamples<frames);
+   if(Array.from(projectSceneData(candidate)).some(scene=>scene.audioClips?.some(changesEmptyClip))||
+      candidate.symbols?.some(symbol=>symbol.timeline?.audioClips?.some(changesEmptyClip)))
+    throw Error('The replacement would change whether an untrimmed clip plays. Adjust that clip or choose another file.');
+  }
   replacement.path=path;
+  replacement.audio={...previous,frames};
  }else{
   const audio:AudioAsset={name,format:'pcm16-wav',sampleRate,channels,frames};
   candidate.assets.push({id:assetId,path,audio});
  }
  if(clip)setAudioClips(candidate,[...(candidate.audioClips??[]),{id:id(),assetId,...clip}]);
- const nextProject=validateProject(candidate);signal?.throwIfAborted();
+ let nextProject:Project;
+ try{nextProject=validateProject(candidate);}
+ catch(cause){
+  if(previous&&frames<previous.frames)
+   throw Error('The replacement is too short for an existing timeline trim or effect. Choose a longer file or adjust the affected clips.',{cause});
+  throw cause;
+ }
+ signal?.throwIfAborted();
  if(Date.now()>=deadline)throw new Error('Audio import timed out.');
  const prepared={baseSignature,nextProject,assetId,path,payload};
  admittedImports.set(prepared,{signature:baseSignature,candidate:JSON.stringify(nextProject),assetId,path,payload});

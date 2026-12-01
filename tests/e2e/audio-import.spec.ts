@@ -321,6 +321,9 @@ test('replaces a Library sound while preserving its timeline edits', async ({ pa
     id: 'clip', assetId: source.id, layerId: project.layers[0].id, startFrame: 0,
     offsetSamples: 300, endSamples: 4000, gain: 0.8, fadeInSamples: 200,
     volumeEnvelope: [{ sample: 0, gain: 0.7 }, { sample: 3000, gain: 0.2 }],
+  }, {
+    id: 'full-clip', assetId: source.id, layerId: project.layers[0].id, startFrame: 6,
+    offsetSamples: 0, gain: 1,
   }]);
   await page.addInitScript(({ project, files, folder, license }) => {
     if (window !== window.top) return;
@@ -353,6 +356,11 @@ test('replaces a Library sound while preserving its timeline edits', async ({ pa
   const wave = page.locator(`[data-layer-audio="${project.layers[0].id}"] [data-layer-audio-samples]`);
   await expect(wave).toHaveAttribute('d', /^M/);
   const oldShape = await wave.getAttribute('d');
+  const bounds = page.locator(`[data-layer-audio="${project.layers[0].id}"] .bounds`);
+  const rightEdges = async () => Array.from((await bounds.getAttribute('d'))!.matchAll(/H([\d.]+)V26/g), match => Number(match[1]));
+  const [trimmedEnd, fullEnd] = await rightEdges();
+  expect(trimmedEnd).toBeCloseTo(33.3);
+  expect(fullEnd).toBeCloseTo(151.2);
   const row = page.getByRole('option', { name: 'Library item Drum', exact: true });
   await row.press('Shift+F10');
   const menu = page.getByRole('menuitem', { name: 'Replace Library sound…', exact: true });
@@ -362,14 +370,14 @@ test('replaces a Library sound while preserving its timeline edits', async ({ pa
   const replace = dialog.getByRole('button', { name: 'Replace sound', exact: true });
   await expect(input).toBeFocused();
   const loadFile = (bytes: Uint8Array) => input.setInputFiles({ name: 'edited-drum.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes) });
-  await loadFile(pcm16WavFixture([[0, 123, 0], [0, -123, 0]], 48000));
+  await loadFile(pcm16WavFixture([Array(3000).fill(123), Array(3000).fill(-123)], 48000));
   await replace.press('Enter');
-  await expect(dialog.getByRole('alert')).toContainText('48,000 Hz, 2 channels, and 4,800 sample frames');
+  await expect(dialog.getByRole('alert')).toContainText('too short for an existing timeline trim or effect');
   expect(await recovery(page)).toEqual(project);
   expect(await page.evaluate(() => (Reflect.get(window, 'replacementFiles') as Map<string, Uint8Array>).size)).toBe(2);
   const replacement = pcm16WavFixture([
-    Array.from({ length: 4800 }, (_, i) => i < 2200 ? -16384 : 4096),
-    Array.from({ length: 4800 }, (_, i) => i < 1600 ? 8192 : -12000),
+    Array.from({ length: 6000 }, (_, i) => i < 2200 ? -16384 : 4096),
+    Array.from({ length: 6000 }, (_, i) => i < 1600 ? 8192 : -12000),
   ], 48000);
   await loadFile(replacement);
   await replace.press('Enter');
@@ -379,6 +387,7 @@ test('replaces a Library sound while preserving its timeline edits', async ({ pa
   expect(replacementPath).not.toBe(source.path);
   const expected = structuredClone(project);
   expected.assets[1].path = replacementPath;
+  expected.assets[1].audio!.frames = 6000;
   expect(after).toEqual(expected);
   const stored = await page.evaluate(([oldPath, newPath]) => {
     const audio = Reflect.get(window, 'replacementFiles') as Map<string, Uint8Array>;
@@ -391,12 +400,34 @@ test('replaces a Library sound while preserving its timeline edits', async ({ pa
   await expect(wave).toHaveAttribute('d', /^M/);
   await expect(wave).not.toHaveAttribute('d', oldShape!);
   const newShape = await wave.getAttribute('d');
+  const [newTrimmedEnd, newFullEnd] = await rightEdges();
+  expect(newTrimmedEnd).toBe(trimmedEnd);
+  expect(newFullEnd).toBeCloseTo(162);
   await timeline.press('Control+z');
   await expect.poll(() => recovery(page)).toEqual(project);
   await expect(wave).toHaveAttribute('d', oldShape!);
+  expect(await rightEdges()).toEqual([trimmedEnd, fullEnd]);
   await timeline.press('Control+Shift+z');
   await expect.poll(() => recovery(page)).toEqual(after);
   await expect(wave).toHaveAttribute('d', newShape!);
+  expect(await rightEdges()).toEqual([newTrimmedEnd, newFullEnd]);
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+  await preview.getByLabel('Use project folder WAV files').check();
+  await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'), preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click(),
+  ]);
+  const exported = await readFile((await download.path())!);
+  await writeFile(testInfo.outputPath('replacement-scene.wav'), exported);
+  const mix = decodePcm16Wav(exported);
+  expect(mix.sampleRate).toBe(48000);
+  expect(mix.channels.map(channel => Array.from(channel.slice(16799, 18001)))).toEqual([
+    [...Array(1201).fill(4096 / 32768), 0],
+    [...Array(1201).fill(-12000 / 32768), 0],
+  ]);
 });
 
 test('places a Library sound from an empty timeline cell', async ({ page }) => {

@@ -3551,7 +3551,8 @@ test('Windows replaces a Library sound and reopens the original timeline edits',
     const sourcePath = 'assets/audio/drum.wav';
     const frames = 4800;
     const original = pcm16WavFixture([Array(frames).fill(8192), Array(frames).fill(-8192)], 48000);
-    const updated = pcm16WavFixture([Array(frames).fill(12000), Array(frames).fill(-4096)], 48000);
+    const updatedFrames = 4200;
+    const updated = pcm16WavFixture([Array(updatedFrames).fill(12000), Array(updatedFrames).fill(-4096)], 48000);
     project.assets = [{ id: 'drum', path: sourcePath, audio: {
       name: 'Drum', format: 'pcm16-wav', channels: 2, sampleRate: 48000, frames,
     } }];
@@ -3592,6 +3593,7 @@ test('Windows replaces a Library sound and reopens the original timeline edits',
     expect(newPath).not.toBe(sourcePath);
     const expected = structuredClone(project);
     expected.assets[0].path = newPath;
+    expected.assets[0].audio!.frames = updatedFrames;
     expect(replaced).toEqual(expected);
     await page.keyboard.press('Escape');
     await expect(row).toBeFocused();

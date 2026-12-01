@@ -48,7 +48,7 @@
 </script>
 <p>{importBatch?'Choose mono or stereo audio files up to 64 MiB each. A batch can store up to 64 MiB of PCM16 WAV data.':'Choose a mono or stereo audio file up to 64 MiB. The project stores a PCM16 WAV copy.'}</p>
 {#if replacement}
- <p>Replace <strong>{replacement.name}</strong> with audio at {replacement.sampleRate.toLocaleString('en-US')} Hz with {replacement.channels} {replacement.channels===1?'channel':'channels'} and {replacement.frames.toLocaleString('en-US')} sample frames. Matching the original layout preserves existing clip edits.</p>
+ <p>Replace <strong>{replacement.name}</strong> with audio at {replacement.sampleRate.toLocaleString('en-US')} Hz and {replacement.channels} {replacement.channels===1?'channel':'channels'}. Clips without an out point play to the end of the new file. Existing trims and effects must fit.</p>
 {/if}
 <label>Audio file <input bind:this={input} type="file" accept={audioImportAccept} multiple={!!importBatch} disabled={running}
  onchange={event=>{files=Array.from(event.currentTarget.files??[]);message='';error='';}} /></label>
