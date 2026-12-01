@@ -12,12 +12,19 @@ import { exportHtmlFromShortcut, openHtmlShortcut } from './export-settings';
 import { audioClippingFixture } from '../audio-reduce-clipping';
 import { testMovieEventFixture } from '../test-movie-audio';
 
-test('HTML WAV Event option publishes independent cues for an offline viewer', async ({ page }, testInfo) => {
+for (const mode of ['standard-event', 'high-rate-event', 'high-rate-mix'] as const) test(mode === 'standard-event'
+  ? 'HTML WAV Event option publishes independent cues for an offline viewer'
+  : mode === 'high-rate-event' ? 'HTML Event WAV preserves adjacent 96 kHz envelope points'
+    : 'HTML mixed WAV preserves adjacent 96 kHz envelope points', async ({ page }, testInfo) => {
   const token = process.env.SPLASH_TEST_LICENSE;
   test.skip(!token, 'Run with the isolated licensing test fixture.');
   const { project, event } = testMovieEventFixture(undefined, true);
-  Object.assign(project.assets[0].audio!, { sampleRate: 48000, frames: 46000 });
-  setAudioClips(project, [...project.audioClips!, event]);
+  const rate = mode === 'standard-event' ? 48000 : 96000, expectedFrames = rate * .8;
+  const sourceFrames = mode === 'standard-event' ? 46000 : 92000;
+  Object.assign(project.assets[0].audio!, { sampleRate: rate, frames: sourceFrames });
+  const hasEvents = mode !== 'high-rate-mix';
+  const clip = rate === 48000 ? event : { ...event, offsetSamples: 1, volumeEnvelope: [{ sample: 0, gain: .25 }, { sample: 1, gain: 1 }] };
+  setAudioClips(project, [...project.audioClips!, clip]);
   await page.addInitScript(({ project, token }) => {
     if (window !== window.top) return;
     localStorage.setItem('splash-license-v1', token!);
@@ -31,28 +38,59 @@ test('HTML WAV Event option publishes independent cues for an offline viewer', a
   await page.getByRole('button', { name: 'Export…', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
   await dialog.getByLabel('Export format', { exact: true }).selectOption('html');
-  await dialog.getByLabel('HTML audio format').selectOption('wav-events', { timeout: 4000 });
+  await dialog.getByLabel('HTML audio format').selectOption(hasEvents ? 'wav-events' : 'wav', { timeout: 4000 });
   await dialog.getByLabel('WAV for assets/audio/tone.wav').setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav',
-    buffer: Buffer.from(encodePcm16Wav([new Float32Array(46000).fill(.5)], 48000)) });
-  const pending = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Export HTML animation…', exact: true }).click();
+    buffer: Buffer.from(encodePcm16Wav([new Float32Array(sourceFrames).fill(.5)], rate)) });
+  const exportAction = dialog.getByRole('button', { name: 'Export HTML animation…', exact: true });
+  if (!hasEvents) {
+    const audioFormat = dialog.getByLabel('HTML audio format');
+    if (await audioFormat.locator('option[value="opus"]').isEnabled()) {
+      await audioFormat.selectOption('opus');
+      await exportAction.click();
+      await expect(dialog.getByRole('alert')).toContainText('Choose WAV to preserve short trims and closely spaced envelope points');
+      await audioFormat.selectOption('wav');
+    }
+  }
+  const pending = page.waitForEvent('download', { timeout: 10000 });
+  await exportAction.click();
   const download = await pending, files = await readWebDownload(download);
-  const main = files.get('assets/audio/soundtrack.wav')!, cue = files.get('assets/audio/event-1.wav')!;
-  expect(main.length).toBe(44 + 38400 * 2);
-  expect(cue.length).toBe(44 + 46000 * 2);
+  const main = files.get('assets/audio/soundtrack.wav')!;
+  expect(main.length).toBe(44 + expectedFrames * 2);
+  expect(main.readUInt32LE(24)).toBe(rate);
   await writeFile(testInfo.outputPath('published-main.wav'), main);
+  if (!hasEvents) {
+    const pair = 44 + Math.round(.6 * rate) * 2;
+    expect([main.readInt16LE(pair - 2), main.readInt16LE(pair), main.readInt16LE(pair + 2)]).toEqual([0, 10240, 16384]);
+    const viewer = await page.context().newPage();
+    await openWebExport(viewer, files);
+    const play = viewer.getByRole('button', { name: 'Play animation', exact: true });
+    await expect(play).toBeEnabled();
+    await play.click();
+    await expect(viewer.locator('canvas')).toHaveAttribute('data-audio', 'playing');
+    const wave = viewer.locator('audio');
+    await expect.poll(() => wave.evaluate(audio => (audio as HTMLAudioElement).currentTime > 0)).toBe(true);
+    expect(await wave.evaluate(audio => (audio as HTMLAudioElement).duration)).toBeCloseTo(.8, 5);
+    await viewer.close();
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
+    return;
+  }
+  const cue = files.get('assets/audio/event-1.wav')!;
+  expect(cue.length).toBe(44 + (sourceFrames - (rate === 48000 ? 0 : 1)) * 2);
+  expect(cue.readUInt32LE(24)).toBe(rate);
+  if (rate > 48000) expect([cue.readInt16LE(44), cue.readInt16LE(46)]).toEqual([2048, 8192]);
   await writeFile(testInfo.outputPath('published-event.wav'), cue);
   const local = await extractWebDownload(download, testInfo.outputPath('event folder'));
   const viewer = await page.context().newPage();
-  await viewer.addInitScript(() => {
+  await viewer.addInitScript(rate => {
     const clock = { time: 0, started: [] as { when: number; offset: number; loop: boolean; stopped: boolean }[], closed: 0 };
     Reflect.set(window, 'eventClock', clock);
     window.AudioContext = class {
-      state = 'running'; destination = {}; sampleRate = 48000;
+      state = 'running'; destination = {}; sampleRate: number;
+      constructor(options?: AudioContextOptions) { this.sampleRate = options?.sampleRate ?? rate; }
       get currentTime() { return clock.time; }
       async resume() {}
       async close() { this.state = 'closed'; clock.closed++; }
-      decodeAudioData(bytes: ArrayBuffer) { return new OfflineAudioContext(1, 1, 48000).decodeAudioData(bytes); }
+      decodeAudioData(bytes: ArrayBuffer) { return new OfflineAudioContext(1, 1, this.sampleRate).decodeAudioData(bytes); }
       createBuffer(channels: number, length: number, sampleRate: number) { return new AudioBuffer({ numberOfChannels: channels, length, sampleRate }); }
       createBufferSource() {
         let record: (typeof clock.started)[number];
@@ -61,7 +99,7 @@ test('HTML WAV Event option publishes independent cues for an offline viewer', a
           stop() { if (record) record.stopped = true; } };
       }
     } as unknown as typeof AudioContext;
-  });
+  }, rate);
   await viewer.goto(pathToFileURL(local).href);
   const canvas = viewer.locator('canvas'), play = viewer.getByRole('button', { name: 'Play animation', exact: true });
   const starts = () => viewer.evaluate(() => Reflect.get(window, 'eventClock').started);

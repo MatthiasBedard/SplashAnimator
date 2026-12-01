@@ -12,8 +12,9 @@ export async function prepareHTMLSoundtrack(
   project: Project,
   format: HTMLSoundtrack['format'],
   load: (path: string, signal: AbortSignal) => Promise<Blob>,
-  { signal, opusBitrate = defaultOggOpusBitrate, rejectClipping = false, channels = 'preserve', independentEvents = false }: {
-    signal: AbortSignal; opusBitrate?: number; rejectClipping?: boolean; channels?: HTMLAudioChannels; independentEvents?: boolean;
+  { signal, opusBitrate = defaultOggOpusBitrate, rejectClipping = false, channels = 'preserve', independentEvents = false, wavSampleRate = 48_000 }: {
+    signal: AbortSignal; opusBitrate?: number; rejectClipping?: boolean; channels?: HTMLAudioChannels;
+    independentEvents?: boolean; wavSampleRate?: number;
   },
 ): Promise<HTMLSoundtrack> {
   if (format !== 'wav' && format !== 'opus') throw Error('Invalid HTML audio format.');
@@ -23,7 +24,7 @@ export async function prepareHTMLSoundtrack(
   const channelCount = channels === 'mono' ? 1 : channels === 'stereo' ? 2 : authoredProjectAudioChannels(project);
   const deadline = Date.now() + 60_000;
   const mixed = await prepareProjectAudio(project, load, {
-    signal, timeoutMs: 60_000, sampleRate: 48_000, channelCount, separateEvents: independentEvents,
+    signal, timeoutMs: 60_000, sampleRate: format === 'wav' ? wavSampleRate : 48_000, channelCount, separateEvents: independentEvents,
   });
   signal.throwIfAborted();
   if (rejectClipping && mixed.clippedSamples > 0)

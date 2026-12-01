@@ -1940,6 +1940,56 @@ test('Windows Web folder export restores keyboard focus and retries through the 
   }
 });
 
+test('Windows web folder preserves adjacent 96 kHz Event envelope samples', async ({ playwright }, testInfo) => {
+  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-hi-rate-web-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const { project, event } = testMovieEventFixture(fixtureName, true);
+    Object.assign(project.assets[0].audio!, { sampleRate: 96000, frames: 92000 });
+    setAudioClips(project, [...project.audioClips!, { ...event, offsetSamples: 1,
+      volumeEnvelope: [{ sample: 0, gain: .25 }, { sample: 1, gain: 1 }] }]);
+    const folder = path.join(root, `${project.name}.spl`), exportName = `${project.name.replace(/ /g, '-')}-web`;
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder), source = pcm16WavFixture([Array<number>(92000).fill(16384)], 96000);
+    await store.writeNewAudio(project.assets[0].path, source);
+    await saveProject(store, project, null);
+    app = await launchNative(playwright.chromium, root, 'high-rate-html');
+    const { page, owner } = app;
+    await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('button', { name: 'Register…', exact: true }).click();
+    const register = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+    const code = register.getByLabel('Signed license code');
+    if (await code.isVisible()) {
+      await code.fill(await readFile(license!, 'utf8'));
+      await register.getByRole('button', { name: 'Register license', exact: true }).click();
+      await expect(register.getByRole('status')).toContainText('License registered.');
+    }
+    await page.keyboard.press('Escape');
+    await openNativeProject(app, folder);
+    await page.getByRole('button', { name: 'File', exact: true }).click();
+    await page.getByRole('button', { name: 'Export…', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
+    await dialog.getByLabel('Export format', { exact: true }).selectOption('html');
+    await dialog.getByLabel('HTML audio format', { exact: true }).selectOption('wav-events');
+    await dialog.getByLabel('HTML audio channels', { exact: true }).selectOption('stereo');
+    await Promise.all([selectFolder(owner, `Choose where to create ${exportName}`, root),
+      dialog.getByRole('button', { name: 'Export HTML animation…', exact: true }).click()]);
+    await expect(dialog).toHaveCount(0);
+    const cue = await readFile(path.join(root, exportName, 'assets', 'audio', 'event-1.wav'));
+    expect(cue.readUInt32LE(24)).toBe(96000);
+    expect(cue.length).toBe(44 + 91999 * 4);
+    expect([44, 46, 48, 50].map(at => cue.readInt16LE(at))).toEqual([2048, 2048, 8192, 8192]);
+    await writeFile(testInfo.outputPath('native-event-96k.wav'), cue);
+    expect(await store.readAudio(project.assets[0].path)).toEqual(source);
+    expect((await loadProject(store)).project).toEqual(project);
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
 for(const stereoFormat of ['opus','flac','aiff','sowt.aifc','aifc','in24.aifc','in32.aifc','raw.aifc','ima4.aifc','ogg','wav','extensible.wav','partial-pcm.wav','pcm8.wav','pcm8.aiff','float.wav','extensible-float.wav','pcm32.wav','pcm32.aiff','float.aifc','float64.aifc','extensible-float64.wav','mulaw.aifc','alaw.aifc','mulaw.wav','alaw.wav','au'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-wav-keys-'));

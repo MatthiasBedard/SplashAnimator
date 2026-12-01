@@ -11,8 +11,10 @@ function rateForEdits(clips: readonly AudioClip[], assets: ReadonlyMap<string, A
     highest = Math.max(highest, audio.sampleRate);
     if (needsHigherRate) continue;
     // Match the mixer's rounding of absolute source positions.
+    const sourceEnd = clip.endSamples ?? audio.frames;
+    if (sourceEnd === clip.offsetSamples) continue;
     const map = (sample: number) => Math.round(sample * rate / audio.sampleRate);
-    const end = map(clip.endSamples ?? audio.frames);
+    const end = map(sourceEnd);
     const collapsed = (points: readonly { sample: number }[] | undefined) =>
       points?.some(({ sample }, index) => {
         const current = map(clip.offsetSamples + sample);

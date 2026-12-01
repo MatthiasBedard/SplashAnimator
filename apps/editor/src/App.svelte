@@ -12650,6 +12650,9 @@
       let soundtrack: HTMLSoundtrack | undefined;
       status = 'Preparing web folder…';
       if (format !== 'none') {
+        const wavSampleRate = timelinePlaybackSampleRate(snapshot, 48_000);
+        if (format === 'opus' && wavSampleRate > 48_000)
+          throw Error('Choose WAV to preserve short trims and closely spaced envelope points in this project. HTML Opus uses 48 kHz.');
         const { prepareHTMLSoundtrack } = await import('./export-html-audio');
         active();
         soundtrack = await prepareHTMLSoundtrack(snapshot, format === 'wav-events' ? 'wav' : format, async (path, signal) => {
@@ -12660,7 +12663,7 @@
           const bytes = await store.readAudio(path, signal);
           active();
           return new Blob([new Uint8Array(bytes)], { type: 'audio/wav' });
-        }, { signal: job.signal, opusBitrate, rejectClipping: !independentEvents && rejectClipping, channels, independentEvents });
+        }, { signal: job.signal, opusBitrate, rejectClipping: !independentEvents && rejectClipping, channels, independentEvents, wavSampleRate });
       }
       active();
       const { publishWebFolder } = await import('./export-web-folder');

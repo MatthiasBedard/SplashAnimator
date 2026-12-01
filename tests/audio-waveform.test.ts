@@ -17,6 +17,8 @@ it('keeps a common high waveform rate and ignores unreferenced sounds', () => {
   expect(timelineWaveformSampleRate(project)).toBe(96000);
   project.audioClips.push({ ...clip, id: 'b', assetId: 'standard' });
   expect(timelineWaveformSampleRate(project)).toBe(48000);
+  project.audioClips[0] = { ...clip, offsetSamples: 1, endSamples: 1 };
+  expect(timelineWaveformSampleRate(project)).toBe(48000);
   project.audioClips[0] = { ...clip, offsetSamples: 1, volumeEnvelope: [{ sample: 0, gain: .25 }, { sample: 1, gain: 1 }] };
   expect(timelineWaveformSampleRate(project)).toBe(96000);
   project.audioClips[0] = { ...clip, offsetSamples: 1, endSamples: 2 };

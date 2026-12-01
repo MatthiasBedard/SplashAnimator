@@ -13,13 +13,15 @@ export function htmlEventAudio(soundtrack: HTMLSoundtrack, frames: number, fps: 
   const { events, bytes } = soundtrack;
   if (!events || soundtrack.format !== 'wav' || !events.cues.length || events.cues.length > 10000 ||
       !Number.isFinite(events.gain) || events.gain < 1 || events.gain > 262144) throw Error('Invalid HTML Event soundtrack.');
-  const sampleRate = 48000, samples = audioSampleRange(0, frames, fps, sampleRate).end;
+  if (!(bytes instanceof Uint8Array) || bytes.length < 46) throw Error('Invalid HTML Event soundtrack WAV.');
+  const rateOf = (pcm: Uint8Array) => new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength).getUint32(24, true);
+  const sampleRate = rateOf(bytes), samples = audioSampleRange(0, frames, fps, sampleRate).end;
   const channels = (bytes.length - 44) / (samples * 2);
   if (channels !== 1 && channels !== 2) throw Error('Invalid HTML Event soundtrack channels.');
   if (events.cues.reduce((size, cue) => size + cue.bytes.length, bytes.length) > replayWaveByteLimit)
     throw Error('HTML Event audio exceeds the WAV export size limit.');
   const addWav = (path: string, pcm: Uint8Array, length: number) => {
-    if (pcm.length !== 44 + length * channels * 2 || new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength).getUint32(24, true) !== sampleRate)
+    if (pcm.length !== 44 + length * channels * 2 || rateOf(pcm) !== sampleRate)
       throw Error('Invalid HTML Event WAV layout.');
     return add(path, 'data:audio/wav;base64,' + encodeReplayWave(pcm, length - 1, sampleRate));
   };
