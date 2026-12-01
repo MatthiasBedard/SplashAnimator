@@ -39,12 +39,61 @@ import { libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudi
 import { addRememberedEventArtwork, testMovieAudioFixture, testMovieAuthoredStopFixture, testMovieEventFixture, testMovieStartFixture, verifyMovieAuthoredStop, verifyMovieDynamicStart, verifyMovieEventTail, verifyMovieLoopEvent, verifyTestMovieAudio } from '../test-movie-audio';
 import { webExportData } from '../e2e/web-export-files';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { sceneGraphicAudioFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifySceneGraphicAudio, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { sceneGraphicAudioFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
 
 const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
 const license = process.env.SPLASH_NATIVE_PROJECT_TEST_LICENSE_FILE;
 const fixtureName = 'Native project acceptance';
+
+test('Windows saves and locally plays remembered HTML with a graphic symbol soundtrack', async ({ playwright }, testInfo) => {
+  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-web-graphic-audio-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const { project, path: assetPath, bytes, mix } = sceneGraphicAudioFixture(fixtureName, 48000);
+    const folder = path.join(root, `${project.name}.spl`), name = `${project.name.replace(/ /g, '-')}-remembered-web`;
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    await store.writeNewAudio(assetPath, bytes);
+    await saveProject(store, project, null);
+    app = await launchNative(playwright.chromium, root, 'web-graphic-audio');
+    const { page, owner } = app;
+    await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('button', { name: 'Register…', exact: true }).click();
+    const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+    await registration.getByLabel('Signed license code').fill(await readFile(license!, 'utf8'));
+    await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+    await expect(registration.getByRole('status')).toContainText('License registered.');
+    await page.keyboard.press('Escape');
+    await openNativeProject(app, folder);
+    await page.getByRole('button', { name: 'File', exact: true }).click();
+    await page.getByRole('button', { name: 'Export…', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
+    await dialog.getByLabel('Export format', { exact: true }).selectOption('html');
+    await dialog.getByLabel('HTML audio format', { exact: true }).selectOption('wav');
+    await expect(dialog.getByLabel(`WAV for ${assetPath}`, { exact: true })).toHaveCount(0);
+    await Promise.all([selectFolder(owner, `Choose where to create ${name}`, root),
+      dialog.getByRole('button', { name: 'Export remembered HTML animation…', exact: true }).click()]);
+    await expect(dialog).toHaveCount(0);
+    const output = path.join(root, name);
+    const wav = await readFile(path.join(output, 'assets', 'audio', 'soundtrack.wav'));
+    verifyGraphicSoundtrackWav(wav, mix);
+    await writeFile(testInfo.outputPath('native-graphic.wav'), wav);
+    const browser = await playwright.chromium.launch();
+    try {
+      const player = await browser.newPage();
+      await player.goto(pathToFileURL(path.join(output, 'index.html')).href);
+      await verifyPublishedGraphicSoundtrack(player);
+    } finally { await browser.close(); }
+    expect((await loadProject(store)).project).toEqual(project);
+    expect(await store.readAudio(assetPath)).toEqual(bytes);
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
 
 test('Windows plays graphic symbol audio in the containing scene and Test Movie', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');

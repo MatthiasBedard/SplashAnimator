@@ -4,14 +4,20 @@ import { installMovieAudioClock } from './test-movie-audio';
 import { pcm16WavFixture } from './wav-fixture';
 import { symbolInstance } from '../packages/geometry/src/symbols';
 
-export function sceneGraphicAudioFixture(name?: string) {
+function graphicMix(samplesPerFrame: number, wave: (sample: number) => number = () => 1) {
+  return [0, 0, -.25, .375, 0, .125, -.125, .125, .375, 0, 0, 0]
+    .flatMap(level => Array.from({ length: samplesPerFrame }, (_, i) => level * wave(i)));
+}
+
+export function sceneGraphicAudioFixture(name?: string, sampleRate = 8000) {
   const { project, path } = symbolTimelineAudioFixture(name);
   project.schemaVersion = 77;
   project.duration = 12;
-  project.assets[0].audio!.frames = 2400;
+  const step = sampleRate / project.fps;
+  Object.assign(project.assets[0].audio!, { frames: step * 6, sampleRate });
   const symbol = project.symbols![0];
   symbol.timeline!.audioClips = [{ id: 'cue', assetId: 'beep', layerId: '@base',
-    startFrame: 1, offsetSamples: 400, endSamples: 2000, gain: .5 }];
+    startFrame: 1, offsetSamples: step, endSamples: step * 5, gain: .5 }];
   const loop = symbolInstance(symbol, 100, 100);
   loop.symbolPlayback = { mode: 'loop', firstFrame: 2 };
   const once = symbolInstance(symbol, 280, 100);
@@ -21,15 +27,42 @@ export function sceneGraphicAudioFixture(name?: string) {
   project.layers[0].keys = [{ frame: 0, shapes: [frozen] }, { frame: 2, shapes: [loop] }, { frame: 8, shapes: [] }];
   project.layers.push({ id: 'once', name: 'Play once', visible: true, locked: false,
     keys: [{ frame: 0, shapes: [] }, { frame: 6, shapes: [once] }] });
-  const samples = [28672, 8192, -16384, 24576, 4096, 28672].flatMap(level => Array<number>(400).fill(level));
-  return { project, path, bytes: pcm16WavFixture([samples], 8000) };
+  // The 48 kHz export fixture uses a tone that can be verified after lossy encoding.
+  const wave = (i: number) => sampleRate === 48000 ? Math.round(Math.sin(2 * Math.PI * (i % 48) / 48) * 64) / 64 : 1;
+  const samples = [28672, 8192, -16384, 24576, 4096, 28672]
+    .flatMap(level => Array.from({ length: step }, (_, i) => level * wave(i)));
+  return { project, path, bytes: pcm16WavFixture([samples], sampleRate), mix: graphicMix(step, wave) };
+}
+
+export function verifyGraphicSoundtrackWav(wav: Buffer, mix: number[], channels = 1) {
+  expect([wav.toString('ascii', 0, 4), wav.readUInt16LE(22), wav.readUInt32LE(24), wav.readUInt16LE(34)])
+    .toEqual(['RIFF', channels, 48000, 16]);
+  const expected = Buffer.alloc(mix.length * channels * 2);
+  mix.forEach((value, i) => {
+    for (let channel = 0; channel < channels; channel++)
+      expected.writeInt16LE(value * 32768, (i * channels + channel) * 2);
+  });
+  expect(wav.subarray(44)).toEqual(expected);
+}
+
+export async function verifyPublishedGraphicSoundtrack(page: Page, durationTolerance = .001) {
+  const audio = page.locator('audio'), canvas = page.locator('canvas');
+  await expect.poll(async () => Math.abs(await audio.evaluate((media: HTMLAudioElement) => media.duration) - .6))
+    .toBeLessThanOrEqual(durationTolerance);
+  await page.getByRole('button', { name: 'Play animation', exact: true }).click();
+  await expect.poll(async () => Number(await canvas.getAttribute('data-frame'))).toBeGreaterThanOrEqual(3);
+  await page.getByRole('button', { name: 'Pause animation', exact: true }).click();
+  await expect(canvas).toHaveAttribute('data-audio', 'paused');
+  const timing = await audio.evaluate((media: HTMLAudioElement) => ({
+    frame: Number(document.querySelector('canvas')!.dataset.frame), time: media.currentTime,
+  }));
+  expect(Math.abs(timing.frame - Math.floor(timing.time * 20))).toBeLessThanOrEqual(1);
 }
 
 export async function verifySceneGraphicAudio(page: Page) {
   const clock = await installMovieAudioClock(page, 8000);
   const control = page.getByRole('button', { name: 'Control', exact: true });
-  const expected = [0, 0, -.25, .375, 0, .125, -.125, .125, .375, 0, 0, 0]
-    .flatMap(level => Array<number>(400).fill(level));
+  const expected = graphicMix(400);
   await control.click();
   await page.getByRole('button', { name: /^Test movie\b/i }).click();
   const movie = page.getByRole('dialog', { name: 'Test movie', exact: true });

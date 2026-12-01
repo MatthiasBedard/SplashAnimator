@@ -10,7 +10,48 @@ import { newProject, symbolLayers, type SymbolDefinition, type Project } from '.
 import { convertToSymbol, symbolInstance } from '../../packages/geometry/src/symbols';
 import { exportHTML } from '../../packages/export-web/src';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { sceneGraphicAudioFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifySceneGraphicAudio, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { sceneGraphicAudioFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+
+for (const mode of ['wav', 'opus'] as const)
+test(`HTML publishes a synchronized soundtrack from placed graphic symbols as ${mode}`, async ({ page, browser }, testInfo) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Requires a signed export fixture.');
+  const { project, path, bytes, mix } = sceneGraphicAudioFixture('Graphic soundtrack', 48000);
+  await page.addInitScript(({ project, license }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-license-v1', license!);
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+  }, { project, license });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const settings = await openExportSettings(page);
+  await settings.getByLabel('Export format').selectOption('html');
+  const audio = settings.getByLabel('HTML audio format', { exact: true });
+  await expect(audio).toBeEnabled({ timeout: 4500 });
+  await audio.selectOption(mode);
+  if (mode === 'wav') await settings.getByLabel('HTML audio channels', { exact: true }).selectOption('stereo');
+  const action = settings.getByRole('button', {
+    name: mode === 'wav' ? 'Export HTML animation…' : 'Export remembered HTML animation…', exact: true,
+  });
+  await expect(action).toBeDisabled();
+  await settings.getByLabel(`WAV for ${path}`, { exact: true }).setInputFiles({
+    name: 'beep.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),
+  });
+  const pending = page.waitForEvent('download');
+  await action.click();
+  const files = await readWebDownload(await pending);
+  const soundtrack = files.get(`assets/audio/soundtrack.${mode === 'wav' ? 'wav' : 'ogg'}`)!;
+  if (mode === 'wav') verifyGraphicSoundtrackWav(soundtrack, mix, 2);
+  else expect(soundtrack.toString('ascii', 0, 4)).toBe('OggS');
+  await writeFile(testInfo.outputPath(mode === 'wav' ? 'web-graphic.wav' : 'web-graphic.ogg'), soundtrack);
+  const player = await browser.newPage();
+  try {
+    await openWebExport(player, files);
+    // Chromium's duration metadata may differ by one Opus pre-skip; the decoded file is checked independently.
+    await verifyPublishedGraphicSoundtrack(player, mode === 'opus' ? .007 : .001);
+  } finally { await player.close(); }
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
+});
 
 test('scene playback follows placed graphic symbol audio through offsets, repeats and exposure ends', async ({ page }) => {
   const { project, bytes } = sceneGraphicAudioFixture();

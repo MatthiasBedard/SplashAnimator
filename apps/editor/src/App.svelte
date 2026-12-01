@@ -164,7 +164,7 @@
   import { movieButtonSoundDefinitions, prepareButtonSoundPreview } from './button-sound-preview';
   import { audioClipCutRates, canSplitAudioClip, splitAudioClip } from '../../../packages/audio/src/split-clip';
   import { audioSampleRange } from '../../../packages/audio/src/pcm';
-  import { hasSceneGraphicAudio } from '../../../packages/audio/src/graphic-symbol-audio';
+  import { hasSceneGraphicAudio, sceneSoundtrackAssets } from '../../../packages/audio/src/graphic-symbol-audio';
   import { audioClipStopFrame, skippedTimelineAudioStarts, timelineWaveformSampleRate, waveformClipSamples } from './audio-waveform';
   import OpacityChannel from './OpacityChannel.svelte';
   import type { RootOpacityBinding } from '../../../packages/document/src/opacity-bindings';
@@ -295,7 +295,7 @@
           const bytes=await store.readAudio(path,loadSignal);
           active();
           return new Blob([new Uint8Array(bytes)],{type:'audio/wav'});
-        },{signal,timeoutMs:60000,scenePlaybackDeviceRate:owner.context.sampleRate,separateEvents:owner.movieSession!==undefined,
+        },{signal,timeoutMs:60000,sceneAudioBaseRate:owner.context.sampleRate,separateEvents:owner.movieSession!==undefined,
           dynamicStarts:owner.movieSession!==undefined,...owner.range});
       };
       const [mixed]=await Promise.all([prepare(),resumed]);
@@ -11970,10 +11970,7 @@
   onDestroy(()=>appAudioExport?.abort());
   let htmlAudioExport = $state.raw<AbortController | null>(null);
   const htmlOpusAvailable = typeof globalThis.AudioEncoder?.isConfigSupported === 'function' && typeof globalThis.AudioData === 'function';
-  const htmlAudioAssets = $derived.by(() => {
-    const referenced = new Set(project.audioClips?.map(clip => clip.assetId));
-    return project.assets.filter(asset => referenced.has(asset.id));
-  });
+  const htmlAudioAssets = $derived(sceneSoundtrackAssets(project));
   const htmlButtonAssets = $derived.by(() => {
     if (!project.symbols?.some(symbol => symbol.buttonSounds)) return [];
     const ids = new Set([...movieButtonSoundDefinitions(project).values()].flatMap(sounds => Object.values(sounds)));
@@ -21040,7 +21037,13 @@
         {/if}
         <div class="export-options">
         {#if !['still','png','gif','ivf'].includes(exportFormat) && project.symbols?.some(symbol => symbol.timeline?.audioClips?.length)}
-          <p>Symbol timeline audio is available in Timeline tools. This export omits those clips.</p>
+          {#if exportFormat === 'html' || exportFormat === 'windows-app' || exportFormat === 'android-app' || exportFormat === 'ios-app'}
+            <p>The timeline soundtrack includes directly placed graphic symbols. Nested symbols and movie clip timelines are omitted.</p>
+          {:else if exportFormat === 'all'}
+            <p>HTML and app soundtracks include directly placed graphic symbols. The other formats omit symbol timeline audio.</p>
+          {:else}
+            <p>This format omits symbol timeline audio.</p>
+          {/if}
         {/if}
         <p aria-label="Export audio guidance">
           {#if ['still','png','gif'].includes(exportFormat)}

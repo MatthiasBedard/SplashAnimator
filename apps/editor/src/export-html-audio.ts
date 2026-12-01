@@ -1,6 +1,5 @@
-import { authoredProjectAudioChannels, prepareProjectAudio } from '../../../packages/audio/src/project-preview';
+import { prepareProjectAudio } from '../../../packages/audio/src/project-preview';
 import { audioSampleRange } from '../../../packages/audio/src/pcm';
-import { timelinePlaybackSampleRate } from '../../../packages/audio/src/clip-timing';
 import { encodePcm16WavAsync } from '../../../packages/audio/src/wav-encode-async';
 import type { Project } from '../../../packages/document/src';
 import { encodeOggOpus } from '../../../packages/export-video/src/ogg-opus';
@@ -56,13 +55,13 @@ export async function prepareHTMLSoundtrack(
   if (format === 'opus' && !oggOpusBitratePresets.includes(opusBitrate)) throw Error('Choose a supported Opus bitrate.');
   if (channels !== 'preserve' && channels !== 'mono' && channels !== 'stereo') throw Error('Choose a supported HTML audio channel layout.');
   if (independentEvents && (format !== 'wav' || rejectClipping)) throw Error('Independent Event playback requires the WAV Event export.');
-  const channelCount = channels === 'mono' ? 1 : channels === 'stereo' ? 2 : authoredProjectAudioChannels(project);
-  const mixSampleRate = timelinePlaybackSampleRate(project, 48_000);
   const deadline = Date.now() + 60_000;
   const mixed = await prepareProjectAudio(project, load, {
-    signal, timeoutMs: 60_000, sampleRate: mixSampleRate, channelCount,
+    signal, timeoutMs: 60_000, sceneAudioBaseRate: 48_000,
+    channelCount: channels === 'mono' ? 1 : channels === 'stereo' ? 2 : undefined,
     separateEvents: independentEvents, dynamicStarts: independentEvents,
   });
+  const channelCount = mixed.channels.length;
   signal.throwIfAborted();
   const checkClipping = ({ clippedSamples, peak }: { clippedSamples: number; peak: number }, stage = '') => {
     if (rejectClipping && clippedSamples > 0)

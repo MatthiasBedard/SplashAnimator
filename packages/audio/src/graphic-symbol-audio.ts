@@ -32,17 +32,11 @@ function* graphicPlacements(project: Project): Generator<GraphicPlacement> {
   }
 }
 
-export function hasSceneGraphicAudio(project: Project): boolean {
-  return !graphicPlacements(project).next().done;
-}
-
-/** Synchronized sound from graphic instances on the containing scene's authored layers. */
-export function planSceneGraphicAudio(project: Project, signal?: AbortSignal) {
-  const result: { clip: AudioClip; exposure: PcmExposure }[] = [];
+function* graphicSoundSources(project: Project, signal?: AbortSignal) {
   const eligible = new Map<string, readonly AudioClip[]>();
-  let visits = 0;
-  for (const { definition, startFrame, endFrame, firstFrame, loop } of graphicPlacements(project)) {
+  for (const placement of graphicPlacements(project)) {
     signal?.throwIfAborted();
+    const { definition } = placement;
     const { duration, audioClips } = definition.timeline!;
     let clips = eligible.get(definition.id);
     if (!clips) {
@@ -51,7 +45,35 @@ export function planSceneGraphicAudio(project: Project, signal?: AbortSignal) {
       clips = audioClips!.filter(clip => clip.gain && !clip.muted && (!solo || clip.solo) && !skipped.has(clip.id));
       eligible.set(definition.id, clips);
     }
-    if (!clips.length) continue;
+    if (clips.length) yield { ...placement, duration, clips };
+  }
+}
+
+export function hasSceneGraphicAudio(project: Project): boolean {
+  return !graphicPlacements(project).next().done;
+}
+
+/** Sources needed by a soundtrack, without enumerating repeated placements. */
+export function sceneSoundtrackAssets(project: Project) {
+  const ids = new Set(project.audioClips?.map(clip => clip.assetId));
+  if (!project.audioClips?.some(clip => clip.solo)) {
+    const furthest = new Map<string, number>();
+    for (const { definition, clips, duration, firstFrame, startFrame, endFrame } of graphicSoundSources(project)) {
+      const end = Math.min(duration, firstFrame + endFrame - startFrame);
+      const previous = furthest.get(definition.id) ?? 0;
+      if (end <= previous) continue;
+      furthest.set(definition.id, end);
+      for (const clip of clips) if (clip.startFrame < end) ids.add(clip.assetId);
+    }
+  }
+  return project.assets.filter(asset => ids.has(asset.id));
+}
+
+/** Synchronized sound from graphic instances on the containing scene's authored layers. */
+export function planSceneGraphicAudio(project: Project, signal?: AbortSignal) {
+  const result: { clip: AudioClip; exposure: PcmExposure }[] = [];
+  let visits = 0;
+  for (const { startFrame, endFrame, firstFrame, loop, duration, clips } of graphicSoundSources(project, signal)) {
     let localFrame = firstFrame;
     for (let start = startFrame; start < endFrame;) {
       const end = Math.min(endFrame, start + duration - localFrame);

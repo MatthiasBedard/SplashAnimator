@@ -10,6 +10,7 @@ import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { openExportSettings } from './export-settings';
 import { openWebExport, readWebDownload } from './web-export-files';
 import { movieButtonSoundFixture, verifyPublishedButtonSounds } from '../button-sound';
+import { sceneGraphicAudioFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack } from '../symbol-timeline-audio';
 
 function entries(bytes: Buffer) {
   const files = new Map<string, Buffer>();
@@ -27,6 +28,46 @@ function entries(bytes: Buffer) {
   expect(bytes.readUInt32LE(offset)).toBe(0x02014b50);
   return files;
 }
+
+for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android'], ['ios', 'iOS']] as const)
+  test(`${platform} build kit includes the synchronized graphic symbol soundtrack`, async ({ page, browser }, testInfo) => {
+    const license = process.env.SPLASH_TEST_LICENSE;
+    test.skip(!license, 'Requires a signed export fixture.');
+    const { project, path, bytes, mix } = sceneGraphicAudioFixture('Graphic soundtrack', 48000);
+    await page.addInitScript(({ project, license }) => {
+      if (window !== window.top) return;
+      localStorage.setItem('splash-license-v1', license!);
+      localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+    }, { project, license });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+    const settings = await openExportSettings(page);
+    await settings.getByLabel('Export format').selectOption(target + '-app');
+    await settings.getByLabel('Include app audio (WAV)', { exact: true }).check();
+    const action = settings.getByRole('button', { name: `Export ${platform} app build kit…`, exact: true });
+    await expect(action).toBeDisabled();
+    await settings.getByLabel(`App WAV for ${path}`, { exact: true }).setInputFiles({
+      name: 'beep.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),
+    });
+    const pending = page.waitForEvent('download');
+    await action.click();
+    const archive = await readFile((await (await pending).path())!);
+    const files = entries(archive), root = target === 'android' ? 'src/main/assets/' : '';
+    const html = files.get(root + 'index.html')!.toString();
+    const wav = Buffer.from(html.match(/data:audio\/wav;base64,([A-Za-z0-9+/=]+)/)![1], 'base64');
+    verifyGraphicSoundtrackWav(wav, mix);
+    await writeFile(testInfo.outputPath('graphic-app.wav'), wav);
+    const player = await browser.newPage();
+    try {
+      await player.route('**/graphic-app/**', route => {
+        const name = new URL(route.request().url()).pathname.split('/').at(-1)!;
+        const body = files.get(root + name);
+        return body ? route.fulfill({ body, contentType: name === 'index.html' ? 'text/html' : 'text/javascript' }) : route.abort();
+      });
+      await player.goto(new URL('/graphic-app/index.html', page.url()).href);
+      await verifyPublishedGraphicSoundtrack(player);
+    } finally { await player.close(); }
+  });
 
 for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android'], ['ios', 'iOS']] as const)
   test(`${platform} build kit embeds and plays independent button sounds`, async ({ page, browser }, testInfo) => {
