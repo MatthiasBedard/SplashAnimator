@@ -10,7 +10,50 @@ import { newProject, symbolLayers, type SymbolDefinition, type Project } from '.
 import { convertToSymbol, symbolInstance } from '../../packages/geometry/src/symbols';
 import { exportHTML } from '../../packages/export-web/src';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+
+test('nested graphic audio follows the containing timeline in waveforms and WAV', async ({ page }, testInfo) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  const { project, path, bytes, levels, mix } = nestedGraphicAudioFixture();
+  const folder = 'C:/SplashTests/NestedGraphicAudio.spl';
+  await page.addInitScript(({ project, folder, bytes, license }) => {
+    if (window !== window.top) return;
+    const forExport = sessionStorage.getItem('nested-graphic-export') === 'true';
+    if (license) localStorage.setItem('splash-license-v1', license);
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: forExport ? null : folder, manifest: null }));
+    if (forExport) return;
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        return null;
+      },
+    });
+  }, { project, folder, bytes: [...bytes], license });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await verifyNestedGraphicWaveforms(page, project.layers[0].id, levels);
+  await verifySceneGraphicAudio(page, mix, 48000);
+  if (!license) return;
+
+  await page.evaluate(() => sessionStorage.setItem('nested-graphic-export', 'true'));
+  await page.reload();
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const settings = await openExportSettings(page);
+  await settings.getByLabel('Export format', { exact: true }).selectOption('wav');
+  await settings.getByRole('button', { name: 'Prepare WAV audio…', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+  await preview.getByLabel(`WAV for ${path}`, { exact: true }).setInputFiles({
+    name: 'beep.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),
+  });
+  await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+  const pending = page.waitForEvent('download');
+  await preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click();
+  const file = testInfo.outputPath('nested-graphic.wav');
+  await (await pending).saveAs(file);
+  verifyGraphicSoundtrackWav(await readFile(file), mix);
+});
 
 test('scene layer waveforms show each graphic placement and isolate missing sources', async ({ page }) => {
   const { project, otherPath, bytes, layerId } = sceneLayerGraphicWaveformFixture();

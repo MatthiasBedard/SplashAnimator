@@ -11,11 +11,12 @@ const path = 'assets/audio/tone.wav';
 const stereoPath = 'assets/audio/stereo.wav';
 const frequency = 443;
 
+for (const nested of [false, true])
 for (const [format, label, selected] of [['webm', 'WebM', false], ['mp4', 'MP4', true]] as const) {
-  test(`browser ${label} video includes the placed graphic soundtrack`, async ({ page }, testInfo) => {
+  test(`browser ${label} video includes the ${nested ? 'nested' : 'placed'} graphic soundtrack`, async ({ page }, testInfo) => {
     const license = process.env.SPLASH_TEST_LICENSE;
     test.skip(!license, 'Requires a signed export fixture.');
-    const { project, path, bytes } = graphicVideoAudioFixture('Graphic video');
+    const { project, path, bytes } = graphicVideoAudioFixture('Graphic video', nested);
     if (format === 'webm') project.symbols![0].timeline!.audioClips![0].gain = 1;
     await page.addInitScript(({ project, license }) => {
       if (window !== window.top) return;
@@ -54,7 +55,7 @@ for (const [format, label, selected] of [['webm', 'WebM', false], ['mp4', 'MP4',
     await publish.click();
     const download = await pending;
     expect(download.suggestedFilename()).toMatch(new RegExp(`-audio\\.${format}$`));
-    await download.saveAs(testInfo.outputPath(`graphic-video.${format}`));
+    await download.saveAs(testInfo.outputPath(`${nested ? 'nested-' : ''}graphic-video.${format}`));
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
   });
 }

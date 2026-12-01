@@ -35,8 +35,48 @@ export function sceneGraphicAudioFixture(name?: string, sampleRate = 8000) {
   return { project, path, bytes: pcm16WavFixture([samples], sampleRate), mix: graphicMix(step, wave) };
 }
 
-export function graphicVideoAudioFixture(name?: string) {
-  const fixture = sceneGraphicAudioFixture(name, 48000);
+export function nestedGraphicAudioFixture(name?: string, sampleRate = 48000, tone = false) {
+  const fixture = sceneGraphicAudioFixture(name, sampleRate);
+  const { project } = fixture;
+  const sound = project.symbols![0];
+  const artwork = { ...sound.shapes[0], id: 'wrapper-art' };
+  const child = symbolInstance(sound, 0, 0);
+  child.symbolPlayback = { mode: 'loop', firstFrame: 1 };
+  project.symbols!.push({
+    id: 'wrapper', name: 'Graphic wrapper', width: 80, height: 80, shapes: [artwork],
+    timeline: { duration: 5, keys: [], layers: [
+      { id: 'inner-track', name: 'Inner graphic', visible: true, locked: false,
+        keys: [{ frame: 0, shapes: [] }, { frame: 1, shapes: [child] }, { frame: 4, shapes: [] }] },
+    ] },
+  });
+  for (const layer of project.layers)
+    for (const key of layer.keys)
+      for (const instance of key.shapes) instance.symbolId = 'wrapper';
+  project.layers[0].keys[2].frame = 10;
+  project.layers[1].keys[1].shapes[0].symbolPlayback = { mode: 'once', firstFrame: 2 };
+
+  const step = sampleRate / project.fps;
+  const levels = [0, 0, -.25, .375, 0, 0, -.125, .125, .375, 0, 0, 0];
+  const source = [28672, 8192, -16384, 24576, 4096, 28672].flatMap(level => Array<number>(step).fill(level));
+  const wave = (i: number) => tone && sampleRate === 48000 ? Math.round(Math.sin(2 * Math.PI * (i % 48) / 48) * 64) / 64 : 1;
+  return { ...fixture, bytes: tone ? fixture.bytes : pcm16WavFixture([source], sampleRate),
+    mix: levels.flatMap(level => Array.from({ length: step }, (_, i) => level * wave(i))), levels };
+}
+
+export async function verifyNestedGraphicWaveforms(page: Page, layerId: string, levels: number[]) {
+  const timeline = page.getByRole('region', { name: 'Timeline', exact: true });
+  const lane = timeline.locator('[data-waveform-state]');
+  await expect(lane).toHaveAttribute('data-waveform-state', 'ready', { timeout: 4500 });
+  await expect(lane.locator('[data-waveform-samples]')).toHaveAttribute('d', graphicWavePath(levels, 18));
+  const overlay = timeline.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+  const row = overlay.locator(`[data-layer-audio="${layerId}"]`);
+  await expect(row.locator('[data-layer-audio-samples]')).toHaveAttribute(
+    'd', graphicWavePath([-.25, .375, 0, 0, .125, -.25, .375], 18, 2));
+  await expect(row).toHaveAttribute('aria-label', /Beep \(Sound button\)/);
+}
+
+export function graphicVideoAudioFixture(name?: string, nested = false) {
+  const fixture = nested ? nestedGraphicAudioFixture(name, 48000, true) : sceneGraphicAudioFixture(name, 48000);
   const { project } = fixture;
   project.width = project.height = 32;
   const picture: Vector = { id: 'picture', kind: 'rectangle', x: 0, y: 0, width: 32, height: 32,
@@ -179,10 +219,9 @@ export async function verifyPublishedGraphicSoundtrack(page: Page, durationToler
   expect(Math.abs(timing.frame - Math.floor(timing.time * 20))).toBeLessThanOrEqual(1);
 }
 
-export async function verifySceneGraphicAudio(page: Page) {
-  const clock = await installMovieAudioClock(page, 8000);
+export async function verifySceneGraphicAudio(page: Page, expected = graphicMix(400), sampleRate = 8000) {
+  const clock = await installMovieAudioClock(page, sampleRate);
   const control = page.getByRole('button', { name: 'Control', exact: true });
-  const expected = graphicMix(400);
   await control.click();
   await page.getByRole('button', { name: /^Test movie\b/i }).click();
   const movie = page.getByRole('dialog', { name: 'Test movie', exact: true });

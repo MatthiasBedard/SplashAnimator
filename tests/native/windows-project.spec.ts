@@ -39,12 +39,37 @@ import { libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudi
 import { addRememberedEventArtwork, testMovieAudioFixture, testMovieAuthoredStopFixture, testMovieEventFixture, testMovieStartFixture, verifyMovieAuthoredStop, verifyMovieDynamicStart, verifyMovieEventTail, verifyMovieLoopEvent, verifyTestMovieAudio } from '../test-movie-audio';
 import { webExportData } from '../e2e/web-export-files';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
 
 const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
 const license = process.env.SPLASH_NATIVE_PROJECT_TEST_LICENSE_FILE;
 const fixtureName = 'Native project acceptance';
+
+test('Windows plays nested graphic audio and shows it on the containing scene layers', async ({ playwright }) => {
+  test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-nested-graphic-'));
+  const { project, path: assetPath, bytes, mix, levels } = nestedGraphicAudioFixture(fixtureName);
+  const folder = path.join(root, `${project.name}.spl`);
+  await mkdir(folder, { recursive: true });
+  const store = new NodeDirectoryStore(folder);
+  await store.writeNewAudio(assetPath, bytes);
+  await saveProject(store, project, null);
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    app = await launchNative(playwright.chromium, root, 'nested-graphic');
+    await app.page.setViewportSize({ width: 1440, height: 1000 });
+    await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await openNativeProject(app, folder);
+    await verifyNestedGraphicWaveforms(app.page, project.layers[0].id, levels);
+    await verifySceneGraphicAudio(app.page, mix, 48000);
+    expect((await loadProject(store)).project).toEqual(project);
+    expect(await store.readAudio(assetPath)).toEqual(bytes);
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
 
 test('Windows shows graphic sounds on their own scene layer rows', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
@@ -3810,15 +3835,15 @@ type DesktopAudioProfile = {
   output?: 'mono' | 'stereo';
 };
 
-for (const mode of ['high-rate', 'graphic'] as const) test(mode === 'high-rate'
+for (const mode of ['high-rate', 'graphic', 'nested'] as const) test(mode === 'high-rate'
   ? 'Windows desktop timeline preserves 96 kHz edits in a selected FFmpeg export'
-  : 'Windows desktop timeline includes the placed graphic soundtrack in a selected FFmpeg export', async ({ playwright }, testInfo) => {
+  : `Windows desktop timeline includes the ${mode === 'nested' ? 'nested' : 'placed'} graphic soundtrack in a selected FFmpeg export`, async ({ playwright }, testInfo) => {
   const ffmpeg = process.env.SPLASH_QA_FFMPEG, ffprobe = process.env.SPLASH_QA_FFPROBE;
   test.skip(process.platform !== 'win32' || !binary || !license || !ffmpeg || !ffprobe,
     'Requires the packaged Windows editor and explicit FFmpeg and ffprobe paths.');
   test.setTimeout(120000);
   const root = testInfo.outputPath('desktop-' + mode);
-  const fixture = mode === 'high-rate' ? selectedHighRateOpusFixture() : graphicVideoAudioFixture();
+  const fixture = mode === 'high-rate' ? selectedHighRateOpusFixture() : graphicVideoAudioFixture(undefined, mode === 'nested');
   const { project, bytes } = fixture;
   project.name = fixtureName;
   project.width = project.height = 32;
@@ -3857,7 +3882,7 @@ for (const mode of ['high-rate', 'graphic'] as const) test(mode === 'high-rate'
     await dialog.getByLabel('Desktop video format').selectOption('matroska');
     await dialog.getByLabel('Include project audio (48 kHz PCM)', { exact: true }).check();
     await dialog.getByLabel('Stop export if the mix clips').check();
-    const output = path.join(root, mode === 'high-rate' ? 'high-rate.mkv' : 'graphic-video.mkv');
+    const output = path.join(root, mode === 'high-rate' ? 'high-rate.mkv' : mode === 'nested' ? 'nested-graphic-video.mkv' : 'graphic-video.mkv');
     const choose = (title: string, file: string) => exec('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass',
       '-File', path.resolve('tests/native/select-windows-audio-file.ps1'), '-OwnerProcess', String(owner),
       '-Title', title, '-FilePath', file], { timeout: 20000 });

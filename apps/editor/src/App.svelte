@@ -21232,7 +21232,7 @@
         {/if}
         <div class="export-options">
         {#if !['still','png','gif','ivf'].includes(exportFormat) && project.symbols?.some(symbol => symbol.timeline?.audioClips?.length)}
-          <p>When timeline audio is enabled, directly placed graphic symbols contribute to the soundtrack. Nested symbols and movie clip timelines are omitted.</p>
+          <p>When timeline audio is enabled, graphic symbols contribute to the soundtrack, including nested graphics. Independent movie clip timelines are omitted.</p>
         {/if}
         <p aria-label="Export audio guidance">
           {#if ['still','png','gif'].includes(exportFormat)}
