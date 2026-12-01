@@ -28,18 +28,57 @@ export function directory(project: string): DirectoryStore {
 }
 
 const maxAudioBytes = 64 * 1024 * 1024;
+const pendingNativeAudioTransfers: (() => void)[] = [];
+let nativeAudioTransferActive = false;
+
+function startNativeAudioTransfer() {
+  if (nativeAudioTransferActive) return;
+  const start = pendingNativeAudioTransfers.shift();
+  if (!start) return;
+  nativeAudioTransferActive = true;
+  start();
+}
+
+function queueNativeAudioTransfer<T>(signal: AbortSignal | undefined, transfer: () => Promise<T>): Promise<T> {
+  signal?.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const cancel = () => {
+      const index = pendingNativeAudioTransfers.indexOf(run);
+      if (index === -1) return;
+      pendingNativeAudioTransfers.splice(index, 1);
+      reject(signal?.reason);
+    };
+    const run = async () => {
+      signal?.removeEventListener('abort', cancel);
+      try {
+        signal?.throwIfAborted();
+        resolve(await transfer());
+      } catch (error) {
+        reject(error);
+      } finally {
+        // The native command retains its transfer slot until it settles, even after cancellation.
+        nativeAudioTransferActive = false;
+        startNativeAudioTransfer();
+      }
+    };
+    signal?.addEventListener('abort', cancel, { once: true });
+    pendingNativeAudioTransfers.push(run);
+    startNativeAudioTransfer();
+  });
+}
 
 function nativeAudioDirectory(project: string): AudioAssetStore {
   return {
     async readAudio(path, signal) {
-      signal?.throwIfAborted();
-      const { invoke } = await import('@tauri-apps/api/core');
-      signal?.throwIfAborted();
-      const data = await invoke<ArrayBuffer>('project_audio_read', { owner: { project, path } });
-      signal?.throwIfAborted();
-      if (!(data instanceof ArrayBuffer) || data.byteLength < 12 || data.byteLength > maxAudioBytes)
-        throw Error('Audio asset response is missing or exceeds byte limits.');
-      return new Uint8Array(data);
+      return queueNativeAudioTransfer(signal, async () => {
+        const { invoke } = await import('@tauri-apps/api/core');
+        signal?.throwIfAborted();
+        const data = await invoke<ArrayBuffer>('project_audio_read', { owner: { project, path } });
+        signal?.throwIfAborted();
+        if (!(data instanceof ArrayBuffer) || data.byteLength < 12 || data.byteLength > maxAudioBytes)
+          throw Error('Audio asset response is missing or exceeds byte limits.');
+        return new Uint8Array(data);
+      });
     },
     async writeNewAudio(path, bytes, signal) {
       signal?.throwIfAborted();
@@ -50,10 +89,12 @@ function nativeAudioDirectory(project: string): AudioAssetStore {
       new DataView(payload.buffer).setUint32(0, owner.byteLength, true);
       payload.set(owner, 4);
       payload.set(bytes, 4 + owner.byteLength);
-      const { invoke } = await import('@tauri-apps/api/core');
-      signal?.throwIfAborted();
-      await invoke('project_audio_write', payload.buffer);
-      signal?.throwIfAborted();
+      await queueNativeAudioTransfer(signal, async () => {
+        const { invoke } = await import('@tauri-apps/api/core');
+        signal?.throwIfAborted();
+        await invoke('project_audio_write', payload.buffer);
+        signal?.throwIfAborted();
+      });
     },
   };
 }

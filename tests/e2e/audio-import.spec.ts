@@ -19,7 +19,27 @@ import { highRateClipAuditionFixture, playHighRateClipAudition, prepareHighRateC
 import { audioAssetStopFixture, audioClipStopFixture, savedAudioStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
 import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
 import { libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
-import { testMovieAudioFixture, testMovieAuthoredStopFixture, testMovieEventFixture, testMovieStartFixture, verifyMovieAuthoredStop, verifyMovieDynamicStart, verifyMovieEventTail, verifyMovieLoopEvent, verifyTestMovieAudio } from '../test-movie-audio';
+import { holdInitialWaveformRead, testMovieAudioFixture, testMovieAuthoredStopFixture, testMovieEventFixture, testMovieStartFixture, verifyMovieAuthoredStop, verifyMovieDynamicStart, verifyMovieEventTail, verifyMovieLoopEvent, verifyTestMovieAudio, verifyTestMovieDuringWaveformRead } from '../test-movie-audio';
+
+test('Test Movie starts while the initial waveform read is in progress', async ({ page }) => {
+  const { project, bytes } = testMovieAudioFixture();
+  const folder = 'C:/SplashTests/AudioTransfer.spl';
+  await page.addInitScript(({ project, folder, bytes }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        return null;
+      } });
+  }, { project, folder, bytes: [...bytes] });
+  await page.goto('/');
+  await holdInitialWaveformRead(page);
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await verifyTestMovieDuringWaveformRead(page);
+  expect(await recovery(page)).toEqual(project);
+});
 
 test('Test Movie applies authored Stop when the paused playhead reaches its frame', async ({ page }) => {
   const { project, bytes } = testMovieAuthoredStopFixture();

@@ -111,6 +111,50 @@ async function installMovieAudioClock(page: Page, rate: number) {
   return () => page.evaluate(() => Reflect.get(window, 'movieAudioClock') as MovieAudioClock);
 }
 
+export async function holdInitialWaveformRead(page: Page) {
+  await page.evaluate(() => {
+    const internals = Reflect.get(window, '__TAURI_INTERNALS__');
+    const invoke = internals.invoke;
+    const transfer = { active: 0, attempts: 0, overlap: 0, release: undefined as (() => void) | undefined };
+    Reflect.set(window, 'initialWaveformTransfer', transfer);
+    Reflect.set(internals, 'invoke', async (command: string, ...args: unknown[]) => {
+      if (command !== 'project_audio_read') return Reflect.apply(invoke, internals, [command, ...args]);
+      transfer.attempts++;
+      transfer.active++;
+      try {
+        if (transfer.active > 1) {
+          transfer.overlap++;
+          throw Error('Another audio transfer is in progress.');
+        }
+        if (transfer.attempts === 1) await new Promise<void>(resolve => { transfer.release = resolve; });
+        return await Reflect.apply(invoke, internals, [command, ...args]);
+      } finally { transfer.active--; }
+    });
+  });
+}
+
+export async function verifyTestMovieDuringWaveformRead(page: Page) {
+  const transfer = () => page.evaluate(() => {
+    const { active, attempts, overlap } = Reflect.get(window, 'initialWaveformTransfer');
+    return { active, attempts, overlap };
+  });
+  await expect.poll(transfer).toEqual({ active: 1, attempts: 1, overlap: 0 });
+  await installMovieAudioClock(page, 8000);
+  const control = page.getByRole('button', { name: 'Control', exact: true });
+  await control.click();
+  await page.getByRole('button', { name: /^Test movie\b/i }).click();
+  const movie = page.getByRole('dialog', { name: 'Test movie', exact: true });
+  await movie.getByRole('button', { name: 'Play with audio', exact: true }).click();
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  expect(await transfer()).toEqual({ active: 1, attempts: 1, overlap: 0 });
+  await page.evaluate(() => Reflect.get(window, 'initialWaveformTransfer').release());
+  await expect(movie.getByRole('button', { name: 'Pause movie', exact: true })).toBeEnabled();
+  await expect(movie.getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state', 'ready');
+  expect(await transfer()).toEqual({ active: 0, attempts: 2, overlap: 0 });
+  await movie.getByRole('button', { name: 'Close ×', exact: true }).click();
+}
+
 export async function verifyMovieAuthoredStop(page: Page, published = false) {
   const rate = published ? 48000 : 8000, clock = await installMovieAudioClock(page, rate);
   const time = (time: number) => page.evaluate(value => { Reflect.get(window, 'movieAudioClock').time = value; }, time);
