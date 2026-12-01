@@ -1384,6 +1384,37 @@ export function symbolAudioMixFixture(name?: string) {
   return fixture;
 }
 
+export async function previewSymbolAudioClip(page: Page, bytes: Uint8Array) {
+  const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+  const before = await recovery();
+  await page.getByRole('option', { name: 'Library item Sound button', exact: true }).dblclick();
+  const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
+  const timeline = workspace.getByLabel('Timeline frames', { exact: true });
+  await expect(workspace.locator('[data-layer-audio="locked-sound"] [data-layer-audio-samples]')).toHaveAttribute('d', /^M/);
+  const clock = await installMovieAudioClock(page, 48000);
+  await timeline.click({ button: 'right', position: { x: 62, y: 65 } });
+  const action = page.getByRole('menuitem', { name: 'Preview audio clip: Beep…', exact: true });
+  await expect(action).toBeEnabled();
+  await action.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+  await expect(dialog.getByRole('heading', { name: 'Preview audio clip: Beep', exact: true })).toBeVisible();
+  await expect(dialog.getByLabel('Audio range first frame')).toHaveValue('2');
+  await expect(dialog.getByLabel('Audio range last frame')).toHaveValue('5');
+  await expect(dialog.getByLabel('Use project folder WAV files')).toBeChecked();
+  await dialog.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await expect(dialog.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Play audio', exact: true }).click();
+  const wav = Buffer.from(bytes);
+  const expected = Array.from({ length: 9600 }, (_, i) => wav.readInt16LE(44 + (2400 + i) * 2) / 65536);
+  await expect.poll(async () => (await clock()).records.map(record => ({
+    rate: record.rate, samples: record.samples,
+  }))).toEqual([{ rate: 48000, samples: expected }]);
+  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(timeline).toBeFocused();
+  expect(await recovery()).toBe(before);
+}
+
 export async function soloSymbolAudioClip(page: Page) {
   const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
   const before = await recovery();

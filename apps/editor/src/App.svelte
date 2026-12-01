@@ -553,7 +553,10 @@
         label: `Duplicate audio clip: ${label}…`, run: () => openAudioPlacement('Duplicate', id, owner, label),
       })) : []),
     ];
-    if (scopedSymbol) return [...mixActions, ...placementActions];
+    const previewActions = shown.map(({ id, owner, label }) => ({
+      label: `Preview audio clip: ${label}…`, run: () => auditionTimelineClip(id, owner, label),
+    }));
+    if (scopedSymbol) return [...previewActions, ...mixActions, ...placementActions];
     const groups = new Map(shown.filter(item => item.canStop && (stopCounts.get(item.assetId) ?? 0) > 1)
       .map(item => [item.assetId, item.name]));
     const actions: ContextAction[] = [
@@ -562,7 +565,7 @@
         disabled: locked, run: () => clearAudioStopAtFrame(clip.id, clip.layerId, at),
       })),
       ...shown.map(({ id, label }) => ({ label: `Edit audio clip: ${label}`, run: () => openAudioClipsAt(at, id) })),
-      ...shown.map(({ id, owner, label }) => ({ label: `Preview audio clip: ${label}…`, run: () => auditionTimelineClip(id, owner, label) })),
+      ...previewActions,
       ...mixActions,
       ...placementActions,
       ...shown.filter(item => item.canTrim).flatMap(({ id, owner, label }) => (['start', 'end'] as const).map(edge => ({
