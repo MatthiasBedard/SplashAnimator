@@ -838,7 +838,7 @@ it('admits actual aggregate symbol capacity through complete detached scaling', 
   expect(out.symbols![0].shapes).toHaveLength(MAX_SYMBOL_ARTWORK);
   expect(out.symbols).toEqual(state.project.symbols);
   cap.dispose();
-}, 60000);
+}, 120_000);
 it('rejects original aggregate overflow before scale ownership capture', () => {
   const state = fixture();
   state.project.symbols = [

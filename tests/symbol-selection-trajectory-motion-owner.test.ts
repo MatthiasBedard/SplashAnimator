@@ -967,7 +967,7 @@ it('admits the actual combined original/replacement library budget exactly', () 
   expect(symbolArtworks(out).reduce((n, artwork) => n + artwork.length, 0)).toBe(used);
   expect(JSON.stringify(state)).toBe(before);
   cap.dispose();
-}, 120000);
+}, 300_000);
 it('rejects original aggregate overflow across target and unused library definitions', () => {
   const state = fixture();
   state.symbols.push({

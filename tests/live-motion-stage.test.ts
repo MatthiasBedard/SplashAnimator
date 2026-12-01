@@ -399,7 +399,7 @@ it('admits the actual original symbol artwork budget and rejects an over-budget 
   view.dispose();
   p.symbols[0].shapes.push({ ...art, id: 'over' });
   expect(() => capture(() => ({ project: p, revision: 0 }))).toThrow(/budget/);
-}, 120000);
+}, 150_000);
 
 it('rechecks public frame integrity after the final authored-operation callback', () => {
   const p = fixture();

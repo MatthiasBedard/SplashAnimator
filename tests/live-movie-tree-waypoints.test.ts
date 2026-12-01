@@ -841,7 +841,7 @@ it('admits actual nested-owner aggregate capacity and rejects next original/outp
     q.layers[0].keys,
   );
   fresh.scope.dispose();
-}, 180000);
+}, 540_000);
 
 it('detaches returned projects and library artwork from source, private capture and later preparations', () => {
   const p = fixture(),

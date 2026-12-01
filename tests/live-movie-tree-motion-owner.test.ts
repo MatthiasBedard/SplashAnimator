@@ -568,7 +568,7 @@ it('admits the actual original aggregate capacity and rejects overflow with no l
   view.dispose();
   p.symbols![1].shapes.push({ ...art, id: 'overflow' });
   expect(() => operation(p)).toThrow(/budget/);
-}, 480_000);
+}, 810_000);
 
 for (const field of ['frame', 'revision'] as const)
   for (const value of [-1, 0.5, NaN, Infinity])

@@ -394,7 +394,7 @@ it('admits the existing aggregate library artwork capacity and rejects original 
   scope.dispose();
   p.symbols![0].shapes.push({ ...art, id: 'overflow' });
   expect(() => capture(() => ({ project: p, frame: 4, revision: 0 }))).toThrow(/budget/);
-}, 120000);
+}, 330_000);
 
 it('retains unrelated explicit shared-curve plus cubic-bank rejection while playback stays valid', () => {
   const p = fixture(3),

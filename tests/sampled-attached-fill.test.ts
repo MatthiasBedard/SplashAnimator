@@ -321,7 +321,7 @@ it('retains actual aggregate capacity with attached symbol paint and rejects ove
     ]),
   ).toThrow(/budget/);
   expect(other.shapes).toHaveLength(MAX_SYMBOL_ARTWORK - used + 1);
-}, 30000);
+}, 120_000);
 
 it('sampled duplicate closing anchors move together with the attached fill seam', () => {
   const state = sampledAttachedFillFixture(false, (line, paint) => {

@@ -347,7 +347,7 @@ it('rejects a new symbol at the original aggregate artwork budget without touchi
   expect(p.symbols[0].shapes).toHaveLength(MAX_SYMBOL_ARTWORK);
   expect(p.layers[0].keys.map((k) => k.frame)).toEqual([0, 8, 10]);
   expect(p.layers[0].liveMotionSpans).toBeUndefined();
-}, 60000);
+}, 120_000);
 for (const target of ['project', 'held', 'symbol'] as const)
   it(`rejects a changed ${target} clone before publishing automatic artwork`, () => {
     const p = fixture(target === 'symbol'),

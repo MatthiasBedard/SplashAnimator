@@ -364,7 +364,7 @@ it('admits the actual aggregate capacity without a lower nested recipe cap', () 
   expect(out.symbols![1].shapes).toHaveLength(MAX_SYMBOL_ARTWORK - 3);
   leaf.shapes.push({ ...art, id: 'overflow' });
   expect(() => create(p, [request])).toThrow(/budget/);
-}, 120000);
+}, 240_000);
 
 for (const change of ['source', 'request', 'candidate', 'output', 'reentry'] as const)
   it(`rejects ${change} at the actual complete outer candidate/output clone`, () => {

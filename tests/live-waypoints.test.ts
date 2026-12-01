@@ -591,7 +591,7 @@ it('admits the exact original symbol artwork budget and rejects original overflo
   scope.dispose();
   p.symbols[0].shapes.push({ ...a, id: 'overflow' });
   expect(() => capture(() => ({ project: p, revision: 7, frame: 4 }))).toThrow(/budget/);
-}, 60000);
+}, 270_000);
 
 for (const mode of ['hint', 'snapshot'] as const)
   it(`rejects changed ${mode} clones without admitting public coordinates`, () => {

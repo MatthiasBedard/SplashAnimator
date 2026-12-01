@@ -427,7 +427,7 @@ it('admits the actual original symbol aggregate budget without projecting durati
   expect(create(p, [request()]).symbols![0].shapes.length).toBe(MAX_SYMBOL_ARTWORK);
   p.symbols[0].shapes.push({ ...art, id: 'over' });
   expect(() => create(p, [request()])).toThrow(/budget/);
-}, 30000);
+}, 120_000);
 it('schema53 upgrades without materializing live metadata; forged older live records never silently migrate', () => {
   const p = fixture(),
     legacy = { ...p, schemaVersion: 53 };

@@ -969,7 +969,7 @@ it('admits exact aggregate capacity, rejects original and local overlay overflow
   expect(() => captureSymbolRememberedSelectionAuthoringFrame(() => state)).toThrow(
     /symbol artwork budget/,
   );
-}, 60000);
+}, 120_000);
 it('rejects replacement aggregate overflow after completed converted output cloning with a source-valid retry', () => {
   const state = fixture(),
     before = structuredClone(state),

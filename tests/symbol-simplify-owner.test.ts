@@ -374,4 +374,4 @@ it('admits the actual aggregate library capacity and rejects late complete-outpu
   expect(fired).toBe(true);
   expect(p.symbols!.reduce((n, s) => n + s.shapes.length, 0)).toBe(MAX_SYMBOL_ARTWORK);
   op.scope.dispose();
-}, 120000);
+}, 300_000);

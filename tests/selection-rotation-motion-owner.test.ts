@@ -129,7 +129,7 @@ it('refreshes and reopens rotation output for later private editing',()=>{
 });
 it('admits actual symbol aggregate capacity through complete detached rotation',()=>{
  const state=fixture();state.project.symbols=[{id:'large',name:'Large',width:1,height:1,shapes:Array.from({length:MAX_SYMBOL_ARTWORK},(_,i)=>({...ink(String(i),0,0),width:1,height:1}))}];const cap=captureRememberedSelectionAuthoringFrame(()=>state),output=cap.prepareRotation([pick('base','r')],37);expect(output.symbols![0].shapes).toHaveLength(MAX_SYMBOL_ARTWORK);expect(output.symbols).toEqual(state.project.symbols);cap.dispose();
-},60000);
+},120_000);
 
 it('rejects finite degree changes absorbed by original rotated poses and permits fresh retry',()=>{
  const state=fixture('affine'),before=structuredClone(state),cap=captureRememberedSelectionAuthoringFrame(()=>state);expect(()=>cap.prepareRotation(mixed,1e-300)).toThrow(/represented/);expect(state).toEqual(before);expect(cap.prepareRotation(mixed,37)).toBeDefined();

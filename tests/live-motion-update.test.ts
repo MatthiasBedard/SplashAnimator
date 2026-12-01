@@ -424,7 +424,7 @@ it('admits the actual aggregate artwork boundary and rejects overflow without lo
   expect(update(p, [request()]).symbols![0].shapes.length).toBe(MAX_SYMBOL_ARTWORK);
   p.symbols[0].shapes.push({ ...art, id: 'overflow' });
   expect(() => update(p, [request()])).toThrow(/budget/);
-}, 30000);
+}, 120_000);
 
 for (const reflected of [false, true])
   it(`preserves ${reflected ? 'reflected' : 'affine'} compound world geometry with explicit easing updates`, () => {

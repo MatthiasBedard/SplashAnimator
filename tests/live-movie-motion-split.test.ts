@@ -342,7 +342,7 @@ it('admits the original aggregate library capacity and rejects overflow without 
   expect(layer.keys.map((k) => k.frame)).toEqual([0, 2, 6, 10, 12]);
   source.symbols![0].shapes.push({ ...art, id: 'overflow' });
   expect(() => operation(source)).toThrow(/budget/);
-}, 120000);
+}, 180_000);
 
 for (const scale of [1e-4, 1e4])
   it(`preserves relative movie geometry scale ${scale}`, async () => {

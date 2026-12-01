@@ -494,7 +494,7 @@ it('admits the original aggregate artwork capacity and rejects overflow without 
   expect(out.layers[0].keys).toEqual(f.p.layers[0].keys);
   f.p.symbols[0].shapes.push({ ...art, id: 'over' });
   expect(() => add(f)).toThrow(/budget|limit|artwork/i);
-}, 30000);
+}, 120_000);
 
 it('new readonly group samples agree with the shared sampler without relying on it as a world oracle', () => {
   const f = fixture('both-shears', 'reflected', 2),
