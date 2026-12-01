@@ -8,7 +8,7 @@ import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWave
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import {test,expect,type Page} from '@playwright/test';
 import {readFile,writeFile} from 'node:fs/promises';
-import {newLayer,newProject,type Project} from '../../packages/document/src';
+import {newLayer,newProject,setAudioClips,type Project} from '../../packages/document/src';
 import {decodePcm16Wav} from '../../packages/audio/src/wav';
 import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture,g711WavFixture} from '../wav-fixture';
 import {auFixture} from '../au-fixture';
@@ -19,7 +19,41 @@ import { highRateClipAuditionFixture, playHighRateClipAudition, prepareHighRateC
 import { audioAssetStopFixture, audioClipStopFixture, savedAudioStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
 import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
 import { libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
-import { testMovieAudioFixture, testMovieEventFixture, verifyMovieEventTail, verifyTestMovieAudio } from '../test-movie-audio';
+import { testMovieAudioFixture, testMovieEventFixture, verifyMovieEventTail, verifyMovieLoopEvent, verifyTestMovieAudio } from '../test-movie-audio';
+
+test('looping Test Movie retriggers a still-playing Event sound', async ({ page }) => {
+  const { project, event, bytes } = testMovieEventFixture(undefined, true);
+  setAudioClips(project, [...project.audioClips!, event]);
+  const folder = 'C:/SplashTests/LoopedEvent.spl';
+  await page.addInitScript(({ project, folder, bytes }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        return null;
+      } });
+  }, { project, folder, bytes: [...bytes] });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const capture = await verifyMovieLoopEvent(page);
+  const levels = await page.evaluate(async ({ main, firstEvent, secondEvent }) => {
+    const context = new OfflineAudioContext(1, Math.ceil((secondEvent.when + .25) * 8000), 8000);
+    for (const record of [main, firstEvent, secondEvent]) {
+      const source = context.createBufferSource();
+      source.buffer = context.createBuffer(1, record.samples.length, record.rate);
+      source.buffer.getChannelData(0).set(record.samples);
+      source.loop = record.loop;
+      source.connect(context.destination);
+      source.start(record.when, record.offset);
+    }
+    const result = (await context.startRendering()).getChannelData(0);
+    return [.05, .25, .82, .97].map(offset => result[Math.round((firstEvent.when + offset) * 8000)]);
+  }, capture);
+  expect(levels).toEqual([.5, .25, .75, .5]);
+  expect(await recovery(page)).toEqual(project);
+});
 
 test('keyframe Event sound finishes after one-pass Test Movie', async ({ page }, testInfo) => {
   const { project, event, bytes } = testMovieEventFixture();

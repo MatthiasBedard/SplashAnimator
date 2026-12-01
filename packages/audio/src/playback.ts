@@ -107,33 +107,41 @@ export function startTimelineAudioPlayback(
  };
 }
 
-/** One-pass movie playback. Pausing releases the main source and scheduled future
+/** Movie playback on a shared clock. Pausing releases the main source and scheduled future
  * Events. Already-triggered Events keep their own time on the shared context. */
 export function startMovieAudioWithEvents(context:AudioContext,channels:readonly Float32Array[],events:readonly PreparedMovieEvent[],
- {fps,endFrame,sampleRate,playbackGain}:Pick<AudioTransportConfig,'fps'|'endFrame'|'sampleRate'>&{playbackGain:number},
+ {fps,endFrame,sampleRate,playbackGain,loop=false,firstFrame=0}:Pick<AudioTransportConfig,'fps'|'endFrame'|'sampleRate'|'loop'>&{playbackGain:number;firstFrame?:number},
 ):TimelineAudioPlayback{
  const frames=audioSampleRange(0,endFrame,fps,sampleRate).end;
- if(context.state!=='running'||fps>sampleRate||!Number.isFinite(playbackGain)||playbackGain<1)
+ if(context.state!=='running'||fps>sampleRate||!Number.isFinite(playbackGain)||playbackGain<1||
+   !Number.isSafeInteger(firstFrame)||firstFrame<0||firstFrame>=endFrame)
   throw Error('Invalid Event playback position or context.');
+ const firstSample=Math.round(firstFrame*sampleRate/fps),lookAhead=sampleRate/4;
+ if(loop&&events.reduce((count,event)=>count+1+Math.ceil(((event.channels[0]?.length??0)+lookAhead)/frames),0)>4096)
+  throw Error('Too many Event sounds overlap during loop playback. Shorten the Events or turn off Loop movie with audio.');
  const main=playbackBuffer(context,channels,frames,sampleRate);
  const voices=events.map(event=>{
   if(!Number.isSafeInteger(event.startSample)||event.startSample<0||event.startSample>=frames||
     event.channels.length!==channels.length||!event.channels[0]?.length)throw Error('Invalid Event playback samples.');
-  return {start:event.startSample/sampleRate,buffer:playbackBuffer(context,event.channels,event.channels[0].length,sampleRate),
-    node:undefined as AudioBufferSourceNode|undefined,when:0,triggered:false};
+  return {next:event.startSample+(loop&&event.startSample<firstSample?frames:0),
+    buffer:playbackBuffer(context,event.channels,event.channels[0].length,sampleRate)};
  });
  const gain=playbackGain===1?undefined:context.createGain();
  if(gain){gain.gain.value=playbackGain;gain.connect(context.destination);}
  const output=gain??context.destination;
- let track:AudioBufferSourceNode|undefined,anchor=0,offset=0,paused=true,stopped=false;
- const cursor=(now:number)=>Math.min(main.duration,offset+(paused?0:Math.max(0,now-anchor)));
+ let track:AudioBufferSourceNode|undefined,anchor=0,offset=firstSample,paused=true,stopped=false;
+ let timer:ReturnType<typeof setInterval>|undefined,failure:unknown;
+ type ScheduledEvent={voice:typeof voices[number];sample:number;when:number;end:number;node:AudioBufferSourceNode};
+ const scheduled=new Set<ScheduledEvent>();
+ const cursor=(now:number)=>Math.min(loop?Infinity:frames,offset+(paused?0:Math.max(0,now-anchor)*sampleRate));
  const release=(source:AudioBufferSourceNode)=>{
   source.onended=null;
   try{source.stop();}catch{/* The source may have ended. */}finally{source.disconnect();}
  };
- const start=(buffer:AudioBuffer,when:number,from:number,onEnd:()=>void)=>{
+ const start=(buffer:AudioBuffer,when:number,from:number,onEnd:()=>void,repeat=false)=>{
   const source=context.createBufferSource();
   source.buffer=buffer;
+  source.loop=repeat;
   source.connect(output);
   source.onended=()=>{source.disconnect();onEnd();};
   try{source.start(when,from);}catch(error){release(source);throw error;}
@@ -142,43 +150,69 @@ export function startMovieAudioWithEvents(context:AudioContext,channels:readonly
  const stop=()=>{
   if(stopped)return;
   stopped=true;
+  clearInterval(timer);
   if(track)release(track);
-  for(const voice of voices)if(voice.node)release(voice.node);
+  for(const cue of scheduled)release(cue.node);
+  scheduled.clear();
   gain?.disconnect();
  };
+ const schedule=(now:number,at:number)=>{
+  if(loop)for(const cue of scheduled)if(now>=cue.end){release(cue.node);scheduled.delete(cue);}
+  const horizon=loop?at+lookAhead:Infinity;
+  for(const voice of voices){
+   const duration=voice.buffer.length;
+   if(loop&&voice.next+duration<=at)voice.next+=(Math.floor((at-voice.next-duration)/frames)+1)*frames;
+   while(voice.next<=horizon&&Number.isFinite(voice.next)){
+    const sample=voice.next;
+    voice.next=loop?sample+frames:Infinity;
+    const from=Math.max(0,at-sample)/sampleRate;
+    if(from>=voice.buffer.duration)continue;
+    const when=now+Math.max(0,sample-at)/sampleRate;
+    const cue:ScheduledEvent={voice,sample,when,end:when+voice.buffer.duration-from,
+      node:start(voice.buffer,when,from,()=>scheduled.delete(cue))};
+    scheduled.add(cue);
+   }
+  }
+ };
  const resume=()=>{
-  if(stopped||!paused||offset>=main.duration)return;
+  if(stopped||!paused||(!loop&&offset>=frames))return;
   try{
    const now=context.currentTime;
-   track=start(main,now,offset,()=>{track=undefined;});
-   for(const voice of voices)if(!voice.triggered){
-    voice.when=now+Math.max(0,voice.start-offset);
-    voice.node=start(voice.buffer,voice.when,0,()=>{voice.node=undefined;voice.triggered=true;});
-   }
+   track=start(main,now,offset%frames/sampleRate,()=>{track=undefined;},loop);
+   schedule(now,offset);
    anchor=now;
    paused=false;
   }catch(error){stop();throw error;}
  };
  resume();
+ if(loop)timer=setInterval(()=>{
+  if(paused||stopped)return;
+  const now=context.currentTime;
+  try{schedule(now,cursor(now));}catch(error){failure=error;stop();}
+ },80);
  return {
   position(){
+   if(failure)throw failure;
    if(stopped||context.state==='closed')throw Error('Timeline audio playback has ended.');
    const now=context.currentTime,at=cursor(now);
-   const frame=audioFrameAtSample(Math.min(frames-1,Math.floor(at*sampleRate)),0,endFrame,fps,sampleRate);
-   const pictureEnded=at>=main.duration;
-   const tailPlaying=pictureEnded&&voices.some(voice=>voice.node&&now<voice.when+voice.buffer.duration);
-   return {frame,absoluteFrame:frame,ended:pictureEnded&&!tailPlaying,tailPlaying};
+   if(loop&&!paused)schedule(now,at);
+   const sample=loop?Math.floor(at)%frames:Math.min(frames-1,Math.floor(at));
+   const frame=audioFrameAtSample(sample,0,endFrame,fps,sampleRate);
+   const pictureEnded=!loop&&at>=frames;
+   const tailPlaying=pictureEnded&&[...scheduled].some(cue=>now<cue.end);
+   return {frame,absoluteFrame:(loop?Math.floor(at/frames)*endFrame:0)+frame,ended:pictureEnded&&!tailPlaying,tailPlaying};
   },
   pause(){
    if(stopped||paused)return;
    const now=context.currentTime;
    offset=cursor(now);
-   if(offset>=main.duration)return;
+   if(!loop&&offset>=frames)return;
    paused=true;
    if(track){release(track);track=undefined;}
-   for(const voice of voices)if(voice.node){
-    if(now>=voice.when)voice.triggered=true;
-    else{release(voice.node);voice.node=undefined;}
+   for(const cue of scheduled)if(now<cue.when){
+    release(cue.node);
+    scheduled.delete(cue);
+    cue.voice.next=Math.min(cue.voice.next,cue.sample);
    }
   },
   resume,stop,

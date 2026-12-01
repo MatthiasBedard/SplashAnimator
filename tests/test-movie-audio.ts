@@ -21,14 +21,15 @@ export function testMovieAudioFixture(name?: string, highRate = false) {
   return { project, bytes };
 }
 
-export function testMovieEventFixture(name?: string) {
+export function testMovieEventFixture(name?: string, loop = false) {
   const { project } = testMovieAudioFixture(name);
   project.layers[0].keys.push({ frame: 6, shapes: [] });
   project.audioClips![0].startFrame = 6;
-  project.assets[0].audio!.frames = 3217;
+  const frames = loop ? 7617 : 3217;
+  project.assets[0].audio!.frames = frames;
   const event = { id: 'event', assetId: 'tone', layerId: project.layers[0].id, startFrame: 6,
-    offsetSamples: 0, gain: 1, startMode: 'event' } as const satisfies NonNullable<Project['audioClips']>[number];
-  return { project, event, bytes: pcm16WavFixture([Array<number>(3217).fill(16384)], 8000) };
+    offsetSamples: 0, gain: loop ? .5 : 1, startMode: 'event' } as const satisfies NonNullable<Project['audioClips']>[number];
+  return { project, event, bytes: pcm16WavFixture([Array<number>(frames).fill(16384)], 8000) };
 }
 
 type MovieAudioRecord = { samples: number[]; offset: number; loop: boolean; rate: number; when: number; gain: number; stopped: boolean };
@@ -70,6 +71,55 @@ async function installMovieAudioClock(page: Page, rate: number) {
     } as unknown as typeof AudioContext;
   }, rate);
   return () => page.evaluate(() => Reflect.get(window, 'movieAudioClock') as MovieAudioClock);
+}
+
+export async function verifyMovieLoopEvent(page: Page) {
+  const clock = await installMovieAudioClock(page, 8000);
+  const setTime = (time: number) => page.evaluate(value => { Reflect.get(window, 'movieAudioClock').time = value; }, time);
+  const control = page.getByRole('button', { name: 'Control', exact: true });
+  await control.click();
+  await page.getByRole('button', { name: /^Test movie\b/i }).click();
+  const movie = page.getByRole('dialog', { name: 'Test movie', exact: true });
+  const pause = movie.getByRole('button', { name: 'Pause movie', exact: true });
+  const resume = movie.getByRole('button', { name: 'Resume movie', exact: true });
+  const position = page.locator('[aria-label="Audio waveform timeline position"]');
+  await expect(movie.getByRole('checkbox', { name: 'Loop movie with audio', exact: true })).toBeChecked();
+  await movie.getByRole('button', { name: 'Play with audio', exact: true }).click();
+  await expect(pause).toBeEnabled();
+  const main = (await clock()).records[0];
+  expect(main).toMatchObject({ loop: true, gain: 1, rate: 8000 });
+  const first = .6 - main.offset + (main.offset > .6 ? .8 : 0);
+  await setTime(Math.max(0, first - .1));
+  await expect.poll(async () => (await clock()).records.length).toBe(2);
+  const firstEvent = (await clock()).records[1];
+  expect(firstEvent.when).toBeCloseTo(first, 10);
+  expect(firstEvent).toMatchObject({ loop: false, offset: 0, gain: 1, rate: 8000 });
+  expect(firstEvent.samples).toEqual(Array<number>(7617).fill(.25));
+  await setTime(first + .62);
+  await expect.poll(async () => (await clock()).records.length).toBe(3);
+  const secondEvent = (await clock()).records[2];
+  expect(secondEvent.when - firstEvent.when).toBeCloseTo(.8, 10);
+  expect(secondEvent.samples).toEqual(firstEvent.samples);
+  await setTime(first + .82);
+  await expect(position).toHaveAttribute('aria-valuenow', '7');
+  await pause.click();
+  await expect(resume).toBeEnabled();
+  await setTime(first + .92);
+  await expect(position).toHaveAttribute('aria-valuenow', '7');
+  expect((await clock()).records.map(record => record.stopped)).toEqual([true, false, false]);
+  await resume.click();
+  await expect(pause).toBeEnabled();
+  const resumed = (await clock()).records[3];
+  expect(resumed).toMatchObject({ loop: true });
+  expect(resumed.offset).toBeCloseTo(.62, 10);
+  await setTime(first + 1.5);
+  await expect.poll(async () => (await clock()).records.length).toBe(5);
+  expect((await clock()).records[4].when).toBeCloseTo(first + 1.7, 10);
+  await movie.getByRole('button', { name: 'Close ×', exact: true }).click();
+  await expect(control).toBeFocused();
+  expect((await clock()).closed).toBe(1);
+  expect((await clock()).records.every(record => record.stopped)).toBe(true);
+  return { main, firstEvent, secondEvent };
 }
 
 export async function verifyMovieEventTail(page: Page) {

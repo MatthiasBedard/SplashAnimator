@@ -124,7 +124,7 @@ it('finishes a non-looping timeline at its exclusive sample end and holds the la
 it('pauses untriggered Events, lets active Events finish and resumes the same picture position', () => {
  const { context, nodes } = fixture();
  context.createBuffer.mockImplementation((_channels?:number,length=0,rate=8000)=>({
-  duration:length/rate,copyToChannel:vi.fn(),
+  length,duration:length/rate,copyToChannel:vi.fn(),
  }));
  const playback=startMovieAudioWithEvents(context as unknown as AudioContext,[new Float32Array(8000)],[
   {startSample:1600,channels:[new Float32Array(6400)]},
@@ -150,4 +150,27 @@ it('pauses untriggered Events, lets active Events finish and resumes the same pi
  expect(playback.position()).toMatchObject({frame:9,tailPlaying:false,ended:true});
  playback.stop();
  expect(nodes[4].stop).toHaveBeenCalledOnce();
+});
+
+it('resumes a missed scheduler window from the still-audible Event offsets', () => {
+ const { context, nodes } = fixture();
+ context.createBuffer.mockImplementation((_channels?:number,length=0,rate=8000)=>({
+  length,duration:length/rate,copyToChannel:vi.fn(),
+ }));
+ const playback=startMovieAudioWithEvents(context as unknown as AudioContext,[new Float32Array(8000)],[
+  {startSample:6400,channels:[new Float32Array(16000)]},
+ ],{fps:10,endFrame:10,sampleRate:8000,playbackGain:1,loop:true,firstFrame:9});
+ try {
+  expect(nodes).toHaveLength(1);
+  expect(nodes[0].start).toHaveBeenCalledWith(0,.9);
+  context.currentTime=4.25;
+  expect(playback.position()).toMatchObject({frame:1,absoluteFrame:51,ended:false});
+  expect(nodes).toHaveLength(3);
+  expect(nodes[1].start.mock.calls[0][1]).toBeCloseTo(1.35,10);
+  expect(nodes[2].start.mock.calls[0][1]).toBeCloseTo(.35,10);
+  playback.position();
+  expect(nodes).toHaveLength(3);
+ } finally {
+  playback.stop();
+ }
 });

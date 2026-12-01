@@ -36,14 +36,16 @@ import { g711AifcFixture, float32AifcFixture, float64AifcFixture, pcm32AiffFixtu
 import { applyChannelPreset, stereoChannelPresetFixture, timelinePanFixture, verifyTimelinePanPlayback } from '../timeline-pan-playback';
 import { highRateClipAuditionFixture, playHighRateClipAudition, prepareHighRateClipAudition, timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
 import { libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
-import { testMovieAudioFixture, testMovieEventFixture, verifyMovieEventTail, verifyTestMovieAudio } from '../test-movie-audio';
+import { testMovieAudioFixture, testMovieEventFixture, verifyMovieEventTail, verifyMovieLoopEvent, verifyTestMovieAudio } from '../test-movie-audio';
 
 const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
 const license = process.env.SPLASH_NATIVE_PROJECT_TEST_LICENSE_FILE;
 const fixtureName = 'Native project acceptance';
 
-for (const mode of ['standard', 'high-rate', 'one-pass', 'event-tail'] as const) test(mode === 'event-tail'
+for (const mode of ['standard', 'high-rate', 'one-pass', 'event-tail', 'event-loop'] as const) test(mode === 'event-loop'
+  ? 'Windows looping Test Movie retriggers a still-playing Event sound'
+  : mode === 'event-tail'
   ? 'Windows Test Movie holds the final frame while a saved Event sound finishes'
   : mode === 'one-pass'
   ? 'Windows Test Movie plays once with audio and holds the final frame'
@@ -54,8 +56,8 @@ for (const mode of ['standard', 'high-rate', 'one-pass', 'event-tail'] as const)
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-test-movie-audio-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
-    const { project, bytes } = mode === 'event-tail' ? (() => {
-      const fixture = testMovieEventFixture(fixtureName);
+    const { project, bytes } = mode === 'event-tail' || mode === 'event-loop' ? (() => {
+      const fixture = testMovieEventFixture(fixtureName, mode === 'event-loop');
       setAudioClips(fixture.project, [...fixture.project.audioClips!, fixture.event]);
       return fixture;
     })() : testMovieAudioFixture(fixtureName, mode === 'high-rate');
@@ -67,7 +69,8 @@ for (const mode of ['standard', 'high-rate', 'one-pass', 'event-tail'] as const)
     app = await launchNative(playwright.chromium, root, 'test-movie-audio');
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await openNativeProject(app, folder);
-    if (mode === 'event-tail') await verifyMovieEventTail(app.page);
+    if (mode === 'event-loop') await verifyMovieLoopEvent(app.page);
+    else if (mode === 'event-tail') await verifyMovieEventTail(app.page);
     else await verifyTestMovieAudio(app.page, mode);
     expect((await loadProject(store)).project).toEqual(project);
     expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);

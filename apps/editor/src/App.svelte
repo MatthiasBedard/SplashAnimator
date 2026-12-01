@@ -297,13 +297,14 @@
           const bytes=await store.readAudio(path,loadSignal);
           active();
           return new Blob([new Uint8Array(bytes)],{type:'audio/wav'});
-        },{signal,timeoutMs:60000,sampleRate,channelCount,separateEvents:!owner.loop,...owner.range});
+        },{signal,timeoutMs:60000,sampleRate,channelCount,separateEvents:owner.movieSession!==undefined,...owner.range});
       };
       const [mixed]=await Promise.all([prepare(),resumed]);
       active();
       owner.playback=mixed.eventSounds.length
         ?startMovieAudioWithEvents(owner.context,mixed.channels,mixed.eventSounds,{
           fps:snapshot.fps,endFrame:snapshot.duration,sampleRate:mixed.sampleRate,playbackGain:mixed.playbackGain,
+          loop:owner.loop,firstFrame:owner.first,
         })
         :startTimelineAudioPlayback(owner.context,mixed.channels,{
           fps:snapshot.fps,firstFrame:owner.first,sampleRate:mixed.sampleRate,loop:owner.loop,
