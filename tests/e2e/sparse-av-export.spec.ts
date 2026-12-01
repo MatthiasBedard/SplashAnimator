@@ -759,7 +759,7 @@ for (const { fullStereo, save } of [false, true].flatMap((fullStereo) =>
   });
 }
 
-test('WebM clipping protection preserves the destination and reports a looping mix', async ({ page }) => {
+for (const saveToFile of [true, false]) test(`WebM clipping preflight protects the ${saveToFile ? 'selected file save' : 'full download'} and reports a looping mix`, async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
   const project = newProject();
@@ -773,15 +773,28 @@ test('WebM clipping protection preserves the destination and reports a looping m
     sampleRate: 48000, channels: 1, frames: source.length } }];
   const cue = { id: 'loop', assetId: 'tone', startFrame: 1, offsetSamples: 400, endSamples: 5200, gain: 1.5 };
   project.audioClips = [{ ...cue, loopToEnd: true }, { ...cue, id: 'overlap' }];
-  const mix = Array.from({ length: 12000 }, (_, i) => source[400 + (i + 2000) % 4800] / 32768 * (i < 2800 ? 3 : 1.5));
+  const frameCount = saveToFile ? 6 : project.duration;
+  const trimOffset = saveToFile ? 2000 : -2000;
+  const mix = Array.from({ length: frameCount * 2000 }, (_, i) => {
+    const elapsed = i + trimOffset;
+    return elapsed < 0 ? 0 : source[400 + elapsed % 4800] / 32768 * (elapsed < 4800 ? 3 : 1.5);
+  });
   const clipped = mix.filter(sample => Math.abs(sample) > 1).length;
   await page.addInitScript(({ project, license }) => {
     if (window !== window.top) return;
     localStorage.setItem('splash-license-v1', license!);
     localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
-    const state = { handle: undefined as FileSystemFileHandle | undefined, writes: 0 };
+    const state = { handle: undefined as FileSystemFileHandle | undefined, writes: 0, compilations: 0, pickers: 0 };
     Reflect.set(window, 'clippingSave', state);
+    const stringify = JSON.stringify;
+    JSON.stringify = new Proxy(stringify, { apply(target, receiver, args) {
+      const value: unknown = args[0];
+      if (value && typeof value === 'object' && 'clockPlan' in value && 'movieFrames' in value && 'buttonPlans' in value)
+        state.compilations++;
+      return Reflect.apply(target, receiver, args);
+    } });
     Reflect.set(window, 'showSaveFilePicker', async () => {
+      state.pickers++;
       if (!state.handle) {
         state.handle = await (await navigator.storage.getDirectory()).getFileHandle('clipping.webm', { create: true });
         const seed = await state.handle.createWritable();
@@ -797,36 +810,46 @@ test('WebM clipping protection preserves the destination and reports a looping m
   const settings = await openExportSettings(page);
   await settings.getByLabel('Export format').selectOption('webm');
   await settings.getByLabel('WebM audio bitrate').selectOption('192000');
-  await settings.getByLabel('Export start frame').fill('3');
-  await settings.getByLabel('Export end frame').fill('8');
-  await settings.getByRole('button', { name: 'Use frame range', exact: true }).click();
-  await settings.getByRole('button', { name: 'Save selected WebM with project audio to file…', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Save WebM with project audio', exact: true });
+  if (saveToFile) {
+    await settings.getByLabel('Export start frame').fill('3');
+    await settings.getByLabel('Export end frame').fill('8');
+    await settings.getByRole('button', { name: 'Use frame range', exact: true }).click();
+  }
+  await settings.getByRole('button', { name: saveToFile ? 'Save selected WebM with project audio to file…' : 'Export WebM with project audio…', exact: true }).click();
+  const action = saveToFile ? 'Save' : 'Export';
+  const dialog = page.getByRole('dialog', { name: `${action} WebM with project audio`, exact: true });
   const protect = dialog.getByLabel('Stop export if the mix clips', { exact: true });
   await expect(protect).toBeVisible();
   await expect(protect).not.toBeChecked();
   await dialog.getByLabel('WAV for ' + path).setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(input) });
-  const save = dialog.getByRole('button', { name: 'Save WebM with audio', exact: true });
+  const run = dialog.getByRole('button', { name: `${action} WebM with audio`, exact: true });
+  let downloads = 0;
+  page.on('download', () => downloads++);
   await protect.check();
-  await save.click();
+  await run.click();
   await expect(dialog.getByRole('alert')).toContainText(`${clipped} channel samples would clip (peak 1.500)`);
   expect(await page.evaluate(async () => {
-    const { handle, writes } = Reflect.get(window, 'clippingSave');
-    return { writes, contents: await (await handle.getFile()).text() };
-  })).toEqual({ writes: 0, contents: 'previous file' });
+    const { handle, writes, compilations, pickers } = Reflect.get(window, 'clippingSave');
+    return { writes, compilations, pickers, contents: handle ? await (await handle.getFile()).text() : undefined };
+  })).toEqual({ writes: 0, compilations: 0, pickers: saveToFile ? 1 : 0, contents: saveToFile ? 'previous file' : undefined });
+  expect(downloads).toBe(0);
+  expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(before);
   await expect(protect).toBeChecked();
   await protect.uncheck();
-  await save.click();
-  await expect(dialog.getByRole('status')).toContainText('Saved 6 WebM frames');
+  const download = saveToFile ? undefined : page.waitForEvent('download');
+  await run.click();
+  await expect(dialog.getByRole('status')).toContainText(`${saveToFile ? 'Saved' : 'Exported'} ${frameCount} WebM frames`);
   await expect(dialog.getByRole('status')).toContainText(`${clipped} clipped samples`);
-  const result = await page.evaluate(async mix => {
-    const { handle, writes } = Reflect.get(window, 'clippingSave');
-    const file: File = await handle.getFile();
+  const downloaded = download && await download;
+  const bytes = downloaded && Array.from(await readFile((await downloaded.path())!));
+  const result = await page.evaluate(async ({ mix, trimOffset, frameCount, bytes }) => {
+    const { handle, writes, compilations } = Reflect.get(window, 'clippingSave');
+    const file: Blob = bytes ? new Blob([Uint8Array.from(bytes)]) : await handle.getFile();
     const audio = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(await file.arrayBuffer());
     const samples = audio.getChannelData(0);
     const errors = [0, 0], energies = [0, 0];
-    for (let i = 400; i < samples.length - 400; i++) {
-      const block = i < 2800 ? 0 : 1, expected = Math.max(-1, Math.min(1, mix[i]));
+    for (let i = 400 + Math.max(0, -trimOffset); i < samples.length - 400; i++) {
+      const block = i + trimOffset < 4800 ? 0 : 1, expected = Math.max(-1, Math.min(1, mix[i]));
       errors[block] += (samples[i] - expected) ** 2;
       energies[block] += expected ** 2;
     }
@@ -846,30 +869,39 @@ test('WebM clipping protection preserves the destination and reports a looping m
       canvas.width = canvas.height = 32;
       const context = canvas.getContext('2d')!;
       const colors = [];
-      for (const time of [5.5 / 24, 0.5 / 24]) {
+      for (const time of [(frameCount - .5) / 24, .5 / 24]) {
         const seeking = once('seeked');
         video.currentTime = time;
         await seeking;
         context.drawImage(video, 0, 0);
         colors.unshift([...context.getImageData(16, 16, 1, 1).data]);
       }
-      return { writes, rate: audio.sampleRate, samples: audio.length, channels: audio.numberOfChannels,
-        errors: errors.map((error, i) => Math.sqrt(error / energies[i])), colors, duration: video.duration };
+      return { writes, compilations, rate: audio.sampleRate, samples: audio.length, channels: audio.numberOfChannels,
+        errors: errors.map((error, i) => Math.sqrt(error / energies[i])), colors, duration: video.duration,
+        leadingPeak: Math.max(...samples.slice(0, Math.max(0, -trimOffset - 400)).map(Math.abs), 0),
+        savedBytes: bytes ? undefined : [...new Uint8Array(await file.arrayBuffer())] };
     } finally {
       video.removeAttribute('src');
       video.load();
       video.remove();
       URL.revokeObjectURL(url);
-      await (await navigator.storage.getDirectory()).removeEntry(handle.name);
+      if (handle) await (await navigator.storage.getDirectory()).removeEntry(handle.name);
     }
-  }, mix);
-  expect(result).toMatchObject({ writes: 1, rate: 48000, samples: 12000, channels: 1 });
+  }, { mix, trimOffset, frameCount, bytes });
+  expect(result).toMatchObject({ writes: saveToFile ? 1 : 0, compilations: 1, rate: 48000, samples: frameCount * 2000, channels: 1 });
+  expect(result.leadingPeak).toBeLessThan(.01);
   for (const error of result.errors) expect(error).toBeLessThan(.16);
-  expect(result.duration).toBeGreaterThanOrEqual(.249);
-  expect(result.duration).toBeLessThan(.27);
+  expect(result.duration).toBeGreaterThanOrEqual(frameCount / 24 - .001);
+  expect(result.duration).toBeLessThan(frameCount / 24 + .02);
   for (const [i, color] of result.colors.entries()) {
     expect(color[i], `Decoded colors: ${JSON.stringify(result.colors)}`).toBeGreaterThan(240);
     expect(color[1 - i]).toBeLessThan(15);
+  }
+  expect(downloads).toBe(saveToFile ? 0 : 1);
+  if (downloaded) await downloaded.saveAs(testInfo.outputPath('protected-retry.webm'));
+  else {
+    expect(result.savedBytes?.length).toBeGreaterThan(0);
+    await writeFile(testInfo.outputPath('protected-retry.webm'), Uint8Array.from(result.savedBytes!));
   }
   expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(before);
 });

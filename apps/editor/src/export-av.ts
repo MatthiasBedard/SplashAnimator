@@ -28,15 +28,15 @@ async function withProjectAvCapture<T extends object>(project:Project,load:(path
  let stop:(e:unknown)=>void=()=>{};const stopped=new Promise<never>((_,reject)=>{stop=reject;});void stopped.catch(()=>{});const reject=()=>stop(controller.signal.reason);
  try{
   signal.addEventListener('abort',abort,{once:true});controller.signal.addEventListener('abort',reject,{once:true});if(signal.aborted)abort();timer=setTimeout(()=>controller.abort(Error('Project AV capture timed out.')),remaining());active();
-  const frames=remembered?await Promise.race([prepareRememberedVideoProject(snapshot,'webm',{range:capturedRange as VideoCaptureOptions['range'],bitrate,keyFrameInterval,maxBytes},{signal:controller.signal,validate:active}),stopped]):snapshot;active();
-  const opening=createVideoFrameReplay(frames,{start:capture.start,end:capture.end},{signal:controller.signal,timeoutMs:remaining(),validate:active});
-  replay=opening instanceof Promise?await Promise.race([opening,stopped]):opening;active();
   const channelCount=audioChannels??authoredProjectAudioChannels(snapshot);
   const mixed=await Promise.race([prepareProjectAudio(snapshot,async(path,scope)=>{active();const blob=await Promise.race([load(path,scope),stopped]);active();return blob;},{signal:controller.signal,timeoutMs:remaining(),startFrame:capture.start,endFrame:capture.end+1,sampleRate:48000,channelCount}),stopped]);active();
   if (rejectClipping && mixed.clippedSamples > 0)
    throw Error(`${mixed.clippedSamples} channel samples would clip (peak ${mixed.peak.toFixed(3)}). Lower clip or scene master volume, or clear Stop export if the mix clips.`);
   const expected=audioSampleRange(capture.start,capture.end+1,snapshot.fps,48000);
   if(mixed.sampleRate!==48000||mixed.startSample!==expected.start||mixed.endSample!==expected.end||mixed.channels.some(c=>c.length!==expected.end-expected.start))throw Error('Project AV mixed audio timing changed.');
+  const frames=remembered?await Promise.race([prepareRememberedVideoProject(snapshot,'webm',{range:capturedRange as VideoCaptureOptions['range'],bitrate,keyFrameInterval,maxBytes},{signal:controller.signal,validate:active}),stopped]):snapshot;active();
+  const opening=createVideoFrameReplay(frames,{start:capture.start,end:capture.end},{signal:controller.signal,timeoutMs:remaining(),validate:active});
+  replay=opening instanceof Promise?await Promise.race([opening,stopped]):opening;active();
   const delivery=deliver({settings:{width:capture.width,height:capture.height,frameCount:capture.count,rate:capture.rate,scale:capture.scale,bitrate:capture.bitrate,keyFrameInterval:capture.keyFrameInterval},channels:mixed.channels,audioBitrate,readFrame:async(index)=>{
    active();const image=await replay!.seek(capture.start+index);active();progress?.(index+1,capture.count);active();return new Uint8Array(image.data);
   },options:{signal:controller.signal,timeoutMs:remaining(),maxBytes:capture.maxBytes},native,active,abort:async(reason)=>{controller.abort(reason);if(timer!==undefined){clearTimeout(timer);timer=undefined;}await disposeReplay();}});
