@@ -4,7 +4,7 @@ import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline,moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
 import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
-import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWaveformFixture,verifyDenseEnvelopeWaveforms,verifyDenseEnvelopeWav,verifyRepeatWaveform} from '../timeline-audio-repeats';
+import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWaveformFixture,selectedHighRateOpusFixture,verifyDenseEnvelopeWaveforms,verifyDenseEnvelopeWav,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import {test,expect,type Page} from '@playwright/test';
 import {readFile,writeFile} from 'node:fs/promises';
@@ -1191,6 +1191,83 @@ for (const mixed of [false, true]) test(mixed
   verifyDenseEnvelopeWav(selectedWav, true);
   await writeFile(testInfo.outputPath('high-rate-selected.wav'), selectedWav);
  }
+ expect(await recovery(page)).toEqual(project);
+});
+
+test('audio-only Opus mixes 96 kHz edits before converting the exact selected range', async ({ page }, testInfo) => {
+ const { project, bytes, tone } = selectedHighRateOpusFixture();
+ const license = process.env.SPLASH_TEST_LICENSE;
+ test.skip(!license, 'Run with the isolated licensing fixture.');
+ await page.addInitScript(({ project, license }) => {
+  if (window !== window.top) return;
+  localStorage.setItem('splash-license-v1', license!);
+  localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+  const Native = AudioEncoder;
+  window.AudioEncoder = class extends Native {
+   override encode(data: AudioData) {
+    const samples = new Float32Array(data.numberOfFrames);
+    data.copyTo(samples, { planeIndex: 0, format: 'f32-planar' });
+    Reflect.set(window, 'highRateOpusInput', Array.from(samples));
+    super.encode(data);
+   }
+  };
+ }, { project, license });
+ await page.goto('/');
+ await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+ const settings = await openExportSettings(page);
+ await settings.getByLabel('Export format').selectOption('opus');
+ await settings.getByRole('button', { name: 'Prepare Opus audio…', exact: true }).click({ timeout: 5000 });
+ const dialog = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+ await dialog.getByLabel('Audio range first frame').fill('3');
+ await dialog.getByLabel('Audio range last frame').fill('9');
+ const select = (wav: Uint8Array) => dialog.getByLabel('WAV for assets/audio/tone.wav')
+   .setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(wav) });
+ const prepare = dialog.getByRole('button', { name: 'Prepare audio', exact: true });
+ const publish = dialog.getByRole('button', { name: 'Download prepared Opus', exact: true });
+ await select(pcm16WavFixture([Array(tone.length).fill(24576)], 96000));
+ await prepare.click();
+ await expect(dialog.getByRole('status')).toContainText('Audio prepared.', { timeout: 4000 });
+ await dialog.getByRole('checkbox', { name: 'Stop export if the mix clips', exact: true }).check();
+ await publish.click();
+ await expect(dialog.getByRole('alert')).toContainText('channel samples would clip (peak 1.500)');
+ expect(await page.evaluate(() => Reflect.has(window, 'highRateOpusInput'))).toBe(false);
+ await select(bytes);
+ await prepare.click();
+ await expect(dialog.getByText('48 kHz Opus from the prepared mix', { exact: false })).toBeVisible();
+ await page.evaluate(() => {
+  const native = OfflineAudioContext.prototype.startRendering;
+  // Model a platform filter overshoot without depending on its implementation.
+  OfflineAudioContext.prototype.startRendering = async function () {
+   OfflineAudioContext.prototype.startRendering = native;
+   const rendered = await native.call(this);
+   rendered.getChannelData(0)[0] = 1.01;
+   return rendered;
+  };
+ });
+ await publish.click();
+ await expect(dialog.getByRole('alert')).toContainText('48 kHz conversion would clip');
+ expect(await page.evaluate(() => Reflect.has(window, 'highRateOpusInput'))).toBe(false);
+ const pending = page.waitForEvent('download');
+ await publish.click();
+ const encoded = await readFile((await (await pending).path())!);
+ const result = await page.evaluate(async ({ encoded, tone }) => {
+  const context = new OfflineAudioContext(1, 11211, 48000);
+  const buffer = context.createBuffer(1, 22423, 96000);
+  const samples = buffer.getChannelData(0);
+  samples.set(tone.slice(1).map(sample => sample / 16384), 3204);
+  samples[3204] *= .25;
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  source.connect(context.destination);
+  source.start();
+  const expected = (await context.startRendering()).getChannelData(0);
+  const input = Reflect.get(window, 'highRateOpusInput') as number[];
+  const audio = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(Uint8Array.from(encoded).buffer);
+  return { frames: audio.length, rate: audio.sampleRate, channels: audio.numberOfChannels,
+   exact: input.length === expected.length && input.every((sample, i) => sample === expected[i]) };
+ }, { encoded: [...encoded], tone });
+ expect(result).toEqual({ frames: 11211, rate: 48000, channels: 1, exact: true });
+ await writeFile(testInfo.outputPath('high-rate-selected.opus'), encoded);
  expect(await recovery(page)).toEqual(project);
 });
 

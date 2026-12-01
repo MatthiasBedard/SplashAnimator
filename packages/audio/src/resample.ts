@@ -22,9 +22,11 @@ export async function resamplePcm(channels:readonly Float32Array[],sourceRate:nu
  let frames=0;
  for(const channel of sources){if(tag.call(channel)!=='Float32Array'||!channel.length||(frames&&frames!==channel.length))throw new Error('Invalid resampling channels.');byteLength.call(channel.buffer);frames=channel.length;}
  const nearest=Math.round(frames*targetRate/sourceRate),outputFrames=options.outputFrames===undefined?nearest:options.outputFrames;
- // A caller mapping the original video endpoint can avoid a second rounding of the PCM length.
- if(options.outputFrames!==undefined&&(!Number.isSafeInteger(outputFrames)||Math.abs(outputFrames-nearest)>1))
-  throw Error('Resampling output length differs from the source duration by more than one sample.');
+ // A selected video range rounds both boundaries at each rate. When downsampling
+ // by less than 2:1, the rounded difference can be two samples from nearest.
+ const boundaryTolerance=targetRate<sourceRate&&targetRate*2>sourceRate?2:1;
+ if(options.outputFrames!==undefined&&(!Number.isSafeInteger(outputFrames)||Math.abs(outputFrames-nearest)>boundaryTolerance))
+  throw Error('Resampling output length exceeds the source duration rounding tolerance.');
  if(!Number.isSafeInteger(outputFrames)||outputFrames<1||frames*sources.length*4>maxBytes||outputFrames*sources.length*4>maxBytes)throw new Error('Resampling exceeds input/output PCM budgets.');
  for(const channel of sources)for(const sample of channel)if(!Number.isFinite(sample)||Math.abs(sample)>1)throw new Error('Invalid resampling source samples.');
  check();

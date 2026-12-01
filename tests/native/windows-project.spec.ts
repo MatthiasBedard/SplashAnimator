@@ -7,7 +7,7 @@ import { changeKeyframeClipVolume, keyframeAudioFixture, keyframeVolumeFixture, 
 import { audioAssetStopFixture, audioClipStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
 import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
 import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
-import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWaveformFixture,verifyDenseEnvelopeWaveforms,verifyDenseEnvelopeWav,verifyRepeatWaveform} from '../timeline-audio-repeats';
+import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWaveformFixture,selectedHighRateOpusFixture,verifyDenseEnvelopeWaveforms,verifyDenseEnvelopeWav,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import { expect, test, type Page } from '@playwright/test';
 import { execFile, spawn } from 'node:child_process';
@@ -187,15 +187,19 @@ for (const mode of ['timeline', 'keyframe', 'high-rate'] as const) test(mode ===
   }
 });
 
-test('Windows exports audio-only Opus from the project mix', async ({ playwright }, testInfo) => {
+for (const highRate of [false, true]) test(highRate
+  ? 'Windows exports audio-only Opus with 96 kHz edits in a selected range'
+  : 'Windows exports audio-only Opus from the project mix', async ({ playwright }, testInfo) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-opus-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
-    const { project } = audioFadeFixture();
-    const bytes = pcm16WavFixture([Array.from({ length: 4000 }, (_, i) =>
-      Math.round(16384 * Math.sin(2 * Math.PI * 440 * i / 8000)),
-    )]);
+    const { project, bytes } = highRate ? selectedHighRateOpusFixture() : {
+      ...audioFadeFixture(),
+      bytes: pcm16WavFixture([Array.from({ length: 4000 }, (_, i) =>
+        Math.round(16384 * Math.sin(2 * Math.PI * 440 * i / 8000)),
+      )]),
+    };
     project.name = fixtureName;
     const folder = path.join(root, project.name + '.spl');
     await mkdir(folder);
@@ -246,6 +250,10 @@ test('Windows exports audio-only Opus from the project mix', async ({ playwright
     await settings.getByRole('button', { name: 'Prepare Opus audio…', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Preview audio', exact: true });
     await dialog.getByLabel('Use project folder WAV files').check();
+    if (highRate) {
+      await dialog.getByLabel('Audio range first frame').fill('3');
+      await dialog.getByLabel('Audio range last frame').fill('9');
+    }
     await dialog.getByRole('button', { name: 'Prepare audio', exact: true }).click();
     await expect(dialog.getByText(/Audio prepared. Playback starts/)).toBeVisible();
     const bitrate = dialog.getByLabel('Opus target bitrate', { exact: true });
@@ -255,21 +263,23 @@ test('Windows exports audio-only Opus from the project mix', async ({ playwright
     await dialog.getByRole('button', { name: 'Download prepared Opus', exact: true }).click();
     await expect(dialog.getByRole('status')).toContainText('Opus download started.');
     await expect(dialog.getByRole('status')).toContainText('192 kbps');
-    const artifact = await page.evaluate(async () => {
+    const artifact = await page.evaluate(async highRate => {
       const blob: Blob = Reflect.get(window, 'nativeOpusBlob');
       const bytes = await blob.arrayBuffer();
       const decoded = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(bytes.slice(0));
       const pcm = decoded.getChannelData(0);
       let error = 0, energy = 0;
-      for (let i = 10000; i < 11000; i++) {
-        const reference = .125 * Math.sin(2 * Math.PI * 440 * (i - 6000) / 48000);
+      const start = highRate ? 2400 : 10000;
+      for (let i = start; i < start + 1000; i++) {
+        const reference = highRate ? .25 * Math.cos(2 * Math.PI * 523 * (2 * (i - 1602) + 1) / 96000)
+          : .125 * Math.sin(2 * Math.PI * 440 * (i - 6000) / 48000);
         error += (pcm[i] - reference) ** 2;
         energy += reference ** 2;
       }
       return { frames: decoded.length, rate: decoded.sampleRate, channels: decoded.numberOfChannels, filename: Reflect.get(window, 'nativeOpusFilename'),
         error: Math.sqrt(error / energy), bytes: [...new Uint8Array(bytes)] };
-    });
-    expect(artifact).toMatchObject({ frames: 48000, rate: 48000, channels: 1, filename: 'splash-audio.opus' });
+    }, highRate);
+    expect(artifact).toMatchObject({ frames: highRate ? 11211 : 48000, rate: 48000, channels: 1, filename: 'splash-audio.opus' });
     await writeFile(testInfo.outputPath('native-project.opus'), Uint8Array.from(artifact.bytes));
     expect(artifact.error).toBeLessThan(.16);
     await dialog.getByRole('button', { name: 'Save prepared Opus to file...', exact: true }).click();

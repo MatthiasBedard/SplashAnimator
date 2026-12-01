@@ -1,5 +1,6 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {resamplePcm} from '../packages/audio/src/resample';
+import {audioSampleRange} from '../packages/audio/src/pcm';
 class Context {
  static instances:Context[]=[];copies:Float32Array[]=[];source={buffer:null as unknown,connect:vi.fn(),disconnect:vi.fn(),start:vi.fn(),stop:vi.fn()};destination={};
  resolve!:(value:unknown)=>void;reject!:(error:unknown)=>void;
@@ -19,6 +20,20 @@ it('accepts a video-aligned endpoint within one sample of the ordinary conversio
  expect(Context.instances[0].length).toBe(2);
  Context.instances[0].complete([0,.25]);
  expect((await pending).channels[0]).toEqual(new Float32Array([0,.25]));
+});
+it('preserves independently rounded boundaries of a selected range with a two-sample adjustment', async () => {
+ vi.stubGlobal('OfflineAudioContext', Context);
+ const input = audioSampleRange(49, 86, 119.88, 64000);
+ const output = audioSampleRange(49, 86, 119.88, 48000);
+ const samples = [new Float32Array(input.end - input.start)];
+ const outputFrames = output.end - output.start;
+ expect(Math.round(samples[0].length * 48000 / 64000) - outputFrames).toBe(2);
+ await expect(resamplePcm(samples, 64000, 48000, {outputFrames:outputFrames - 1})).rejects.toThrow(/duration/);
+ expect(Context.instances).toHaveLength(0);
+ const pending = resamplePcm(samples, 64000, 48000, {outputFrames});
+ expect(Context.instances[0].length).toBe(outputFrames);
+ Context.instances[0].complete(Array<number>(outputFrames).fill(0));
+ expect((await pending).frames).toBe(outputFrames);
 });
 it('waits without allocating a second renderer and respects waiting cancellation and deadlines',async()=>{
  vi.stubGlobal('OfflineAudioContext',Context);vi.useFakeTimers();

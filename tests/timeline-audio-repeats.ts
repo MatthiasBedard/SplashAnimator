@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { newProject, type Project } from '../packages/document/src';
+import { newProject, setAudioClips, type Project } from '../packages/document/src';
 import { pcm16WavFixture } from './wav-fixture';
 import { decodePcm16Wav } from '../packages/audio/src/wav';
 
@@ -35,6 +35,18 @@ export function mixedRateEnvelopeWaveformFixture() {
   project.audioClips!.push({ id: 'second', assetId: 'second', layerId: project.layers[0].id,
     startFrame: 6, offsetSamples: 0, gain: 1 });
   return { project, bytes, second: pcm16WavFixture([Array(4000).fill(0)], 48000) };
+}
+
+export function selectedHighRateOpusFixture() {
+  const project = newProject(), path = 'assets/audio/tone.wav', sampleRate = 96000, frames = 16000;
+  project.fps = 29.97;
+  project.duration = 9;
+  // Frame 4 starts 1,602 output samples after the start of the selected frame 3.
+  project.assets = [{ id: 'tone', path, audio: { name: 'Tone', format: 'pcm16-wav', channels: 1, sampleRate, frames } }];
+  setAudioClips(project, [{ id: 'tone-cue', assetId: 'tone', startFrame: 3, offsetSamples: 1, gain: 2,
+    volumeEnvelope: [{ sample: 0, gain: .25 }, { sample: 1, gain: 1 }] }]);
+  const tone = Array.from({ length: frames }, (_, i) => Math.round(4096 * Math.cos(2 * Math.PI * 523 * i / sampleRate)));
+  return { project, tone, bytes: pcm16WavFixture([tone], sampleRate) };
 }
 
 export function verifyDenseEnvelopeWav(bytes: Uint8Array, selected = false) {

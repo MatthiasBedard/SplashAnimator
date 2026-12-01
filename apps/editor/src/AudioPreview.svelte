@@ -6,12 +6,15 @@
   import type {AudioClipPreview} from './editor-state-types';
   import type {mixTimelinePcm} from '../../../packages/audio/src/pcm';
   import {audioExportSampleRates,audioSampleRange} from '../../../packages/audio/src/pcm';
-  import {automaticProjectAudioSampleRate} from '../../../packages/audio/src/clip-timing';
+  import {automaticProjectAudioSampleRate,timelinePlaybackSampleRate} from '../../../packages/audio/src/clip-timing';
   import {defaultOggOpusBitrate,oggOpusBitratePresets} from '../../../packages/export-video/src/ogg-opus-presets';
   let {fps,duration,exportOpus=false,clipPreview,sourceName,presentationProject,savedProject,loadSaved,followFrame,releaseFrame,draft=false,reduceClipping}:{fps:number;duration:number;exportOpus?:boolean;clipPreview?:AudioClipPreview;sourceName?:string;presentationProject?:Project;savedProject?:Project;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>;followFrame?:(frame:number)=>void;releaseFrame?:()=>void;draft?:boolean;reduceClipping?:(peak:number)=>void}=$props();
   let rangeFirst=$state(1),rangeLast=$state(1),preparedFirst=$state(1),preparedLast=$state(1),rangeInitialized=false;
   $effect(()=>{if(!rangeInitialized){rangeFirst=preparedFirst=seekFrame=currentFrame=clipPreview?.firstFrame??1;rangeLast=preparedLast=clipPreview?.lastFrame??duration;useFolder=(!!sourceName||!!clipPreview||draft)&&!!loadSaved;rangeInitialized=true;}});
-  let targetRate=$state(untrack(()=>exportOpus||clipPreview?.sampleRate===48000?'48000':'source')),conversionNote=$state('');
+  let targetRate=$state(untrack(()=>{
+    if(exportOpus&&savedProject&&timelinePlaybackSampleRate(savedProject,48000)>48000)return 'source';
+    return exportOpus||clipPreview?.sampleRate===48000?'48000':'source';
+  })),conversionNote=$state('');
   let wavBitDepth=$state<8|16|24>(16);
   let listenAtExportPrecision=$state(false);
   let fadeInMs=$state(0),fadeOutMs=$state(0);
@@ -96,6 +99,7 @@
     const old=context;context=undefined;if(old)void old.close().catch(e=>{if(alive)error=String(e);});
   }
   const opusEncodingAvailable=typeof globalThis.AudioEncoder?.isConfigSupported==='function'&&typeof globalThis.AudioData==='function';
+  const canEncodeOpus=$derived(opusEncodingAvailable&&result!==null&&result.sampleRate>=48000);
   let opusBitrate=$state(defaultOggOpusBitrate);
   let rejectClipping=$state(false);
   let exporting=$state(false),exportLabel=$state<'WAV'|'Opus'>('WAV');let exportJob:AbortController|undefined;
@@ -151,8 +155,9 @@
   let committing=$state(false);
   async function download(save=false,format:'wav'|'opus'='wav'){
     const prepared=result;if(!license.canSaveNow()||!prepared||busy||exporting||(save&&!savePicker))return;
-    if(format==='opus'&&(!opusEncodingAvailable||prepared.sampleRate!==48000))return;
-    if (rejectClipping && prepared.clippedSamples > 0) {
+    if(format==='opus'&&!canEncodeOpus)return;
+    const protectAgainstClipping=rejectClipping;
+    if (protectAgainstClipping && prepared.clippedSamples > 0) {
       error = `${prepared.clippedSamples} channel samples would clip (peak ${prepared.peak.toFixed(3)}). Lower the gain or scene master volume and prepare again, or clear Stop export if the mix clips.`;
       status = 'Audio export stopped.';
       return;
@@ -179,7 +184,21 @@
       const work=async()=>{
         if(format==='opus'){
           const {encodeOggOpus}=await import('../../../packages/export-video/src/ogg-opus');
-          return encodeOggOpus(prepared.channels,{signal:controller.signal,timeoutMs:remaining(),maxBytes:64*1024*1024,bitrate});
+          let channels=prepared.channels;
+          if(prepared.sampleRate>48000){
+            const {resamplePcm}=await import('../../../packages/audio/src/resample');
+            active();
+            const range=audioSampleRange(preparedFirst-1,preparedLast,fps,48000);
+            status='Converting the prepared mix to 48 kHz...';
+            const converted=await resamplePcm(channels,prepared.sampleRate,48000,{signal:controller.signal,
+              timeoutMs:remaining(),waitForRenderer:true,outputFrames:range.end-range.start});
+            active();
+            if(protectAgainstClipping&&converted.clippedSamples>0){
+              throw new Error(`48 kHz conversion would clip ${converted.clippedSamples} channel samples (peak ${converted.peak.toFixed(3)}). Lower the gain or scene master volume and prepare again.`);
+            }
+            channels=converted.channels;status='Encoding Opus...';
+          }
+          return encodeOggOpus(channels,{signal:controller.signal,timeoutMs:remaining(),maxBytes:64*1024*1024,bitrate});
         }
         const {encodePcmWavAsync}=await import('../../../packages/audio/src/wav-encode-async');
         return encodePcmWavAsync(prepared.channels,prepared.sampleRate,{signal:controller.signal,timeoutMs:remaining(),bitDepth});
@@ -265,7 +284,7 @@
 {#if clipPreview}<p>Preview this clip on its own with its saved effects and scene master volume. Prepare audio, then press Play.{clipPreview.muted?' This clip is muted.':''}</p>
 {:else if sourceName}<p>Preview this library asset at its original volume, without placing it on the timeline. Prepare audio, then press Play. Closing stops playback. The range ends at the next whole frame after the source ends.</p>
 {:else}<p>Preview {savedProject.audioClips?.length} {draft?'draft':'saved'} clips over {duration} frames at {fps} fps. Select the WAV for each reference. Timing, sample offsets and gains come from the {draft?'draft':'project'}; metadata must match. Preparation is silent and playback is independent of the stage. File selections are temporary.</p>{/if}
-<p>Automatic keeps a common source rate. Mixed rates use 48000 Hz unless closely spaced trims or envelope points need a higher rate. This choice applies to the preview and exported audio.</p>
+<p>Automatic keeps a common source rate. Mixed rates use 48000 Hz unless closely spaced trims or envelope points need a higher rate. This choice applies to preview and WAV export.</p>
 {#if loadSaved}<label><input type="checkbox" bind:checked={useFolder} onchange={()=>{invalidate();status='Prepare audio to load the chosen source.';}}/>Use project folder WAV files</label>{/if}
 {#if !useFolder}{#each referenced as asset (asset.id)}<label>WAV for {asset.path}<input type="file" accept=".wav,audio/wav" onchange={(event)=>selectAsset(asset.path,event)}/></label>{/each}{/if}
 {:else}
@@ -304,8 +323,8 @@
   <button disabled={!license.savingAllowed||!result||busy||exporting} onclick={()=>download()}>Download prepared WAV</button>
   <button disabled={!license.savingAllowed||!result||busy||exporting||!savePicker} onclick={()=>download(true)}>Save prepared WAV to file...</button>
   {#if opusEncodingAvailable||exportOpus}
-    <button disabled={!license.savingAllowed||!opusEncodingAvailable||result?.sampleRate!==48000||busy||exporting} onclick={()=>download(false,'opus')}>Download prepared Opus</button>
-    <button disabled={!license.savingAllowed||!opusEncodingAvailable||result?.sampleRate!==48000||busy||exporting||!savePicker} onclick={()=>download(true,'opus')}>Save prepared Opus to file...</button>
+    <button disabled={!license.savingAllowed||!canEncodeOpus||busy||exporting} onclick={()=>download(false,'opus')}>Download prepared Opus</button>
+    <button disabled={!license.savingAllowed||!canEncodeOpus||busy||exporting||!savePicker} onclick={()=>download(true,'opus')}>Save prepared Opus to file...</button>
   {/if}
   {#if exporting&&!committing}<button onclick={()=>exportJob?.abort(new Error('Audio export cancelled.'))}>Cancel {exportLabel} export</button>{/if}
   <button bind:this={playButton} disabled={!result||busy||playing} onclick={play}>Play audio</button>
@@ -313,7 +332,8 @@
   <button bind:this={stopButton} disabled={!hasPlayback&&!presentationActive&&!auditioning} onclick={()=>{stop();status='Audio stopped.';}}>Stop audio</button>
 </div>
 {#if exportOpus&&!opusEncodingAvailable}<p>Opus export requires a browser with WebCodecs audio encoding.</p>
-{:else if opusEncodingAvailable&&result&&result.sampleRate!==48000}<p>Prepare at 48000 Hz to export Opus.</p>{/if}
+{:else if opusEncodingAvailable&&result&&result.sampleRate<48000}<p>Prepare at 48000 Hz or higher to export Opus.</p>
+{:else if opusEncodingAvailable&&result&&result.sampleRate>48000}<p>Export creates 48 kHz Opus from the prepared mix.</p>{/if}
 <label>Preview volume <input type="range" min="0" max="100" step="1" value={previewVolume} aria-valuetext={`${previewVolume} percent`} oninput={event=>{previewVolume=event.currentTarget.valueAsNumber;updatePreviewVolume();}}/> {previewVolume}%</label>
 <label><input type="checkbox" checked={previewMuted} onchange={event=>{previewMuted=event.currentTarget.checked;updatePreviewVolume();}}/>Mute preview</label>
 <label><input type="checkbox" checked={previewLoop} onchange={event=>{previewLoop=event.currentTarget.checked;stop();status='Loop setting changed. Press Play to listen from the start of the prepared range.';}}/>Loop prepared range</label>
