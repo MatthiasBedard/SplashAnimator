@@ -1,6 +1,7 @@
 <script lang="ts">
   import {onDestroy,tick,untrack} from 'svelte';
   import { license } from './license.svelte';
+  import { desktop, saveNativeAudioFile } from './storage';
   import {createAudioPlayback,applyPlaybackPrecision} from '../../../packages/audio/src/playback';
   import type {AudioClip,Project} from '../../../packages/document/src';
   import type {AudioClipPreview,AudioPreviewRange} from './editor-state-types';
@@ -160,9 +161,12 @@
     finally{clearTimeout(timer);controller.signal.removeEventListener('abort',abort);if(job===controller){job=undefined;busy=false;followAction(cancelButton,result?playButton:prepareButton);}}
   }
   const savePicker=(window as unknown as {showSaveFilePicker?:(options:{suggestedName:string;types:{description:string;accept:Record<string,string[]>}[]})=>Promise<{createWritable:()=>Promise<WritableStream<Uint8Array>>}>}).showSaveFilePicker;
+  const canSaveFile = desktop || typeof savePicker === 'function';
   let committing=$state(false);
   async function download(save=false,format:'wav'|'opus'='wav'){
-    const prepared=result;if(!license.canSaveNow()||!prepared||busy||exporting||(save&&!savePicker))return;
+    const prepared=result;if(!license.canSaveNow()||!prepared||busy||exporting||(save&&!canSaveFile))return;
+    const nativeSave = save && typeof savePicker !== 'function';
+    const origin = nativeSave && document.activeElement instanceof HTMLButtonElement ? document.activeElement : undefined;
     if(format==='opus'&&!canEncodeOpus)return;
     const protectAgainstClipping=rejectClipping;
     if (protectAgainstClipping && prepared.clippedSamples > 0) {
@@ -184,10 +188,10 @@
     const remaining=()=>{active();return Math.max(1,deadline-Date.now());};
     try{
       // Invoke the picker in the click gesture. Its wait time is outside encoding and writing.
-      const handle=save?await Promise.race([savePicker!.call(window,{suggestedName:filename,types:[{description,accept:{[mime]:[`.${format}`]}}]}),stopped]):undefined;
+      const handle=save&&!nativeSave?await Promise.race([savePicker!.call(window,{suggestedName:filename,types:[{description,accept:{[mime]:[`.${format}`]}}]}),stopped]):undefined;
       active();
       const openWritable=handle?.createWritable;
-      if(save&&(!handle||typeof openWritable!=='function'))throw new Error('Invalid audio save destination.');
+      if(save&&!nativeSave&&(!handle||typeof openWritable!=='function'))throw new Error('Invalid audio save destination.');
       deadline=Date.now()+10000;timer=setTimeout(expire,10000);
       const work=async()=>{
         if(format==='opus'){
@@ -212,9 +216,18 @@
         return encodePcmWavAsync(prepared.channels,prepared.sampleRate,{signal:controller.signal,timeoutMs:remaining(),bitDepth});
       };
       // WAV can stream directly. Opus must complete successfully before opening a writer.
-      const bytes=!save||format==='opus'?await Promise.race([work(),stopped]):undefined;
+      const bytes=!handle||format==='opus'?await Promise.race([work(),stopped]):undefined;
       active();
       const detail=format==='opus'?`48 kHz at a target of ${bitrate/1000} kbps.`:`PCM${bitDepth} quantization; no dithering.`;
+      if(nativeSave){
+        if(!bytes)throw new Error('Audio encoding did not produce a file.');
+        clearTimeout(timer);
+        committing=true;
+        status=`Choose where to save the ${label} file…`;
+        const chosen=await saveNativeAudioFile(format,bytes);
+        if(alive&&exportJob===controller)status=chosen?`${label} file saved. ${detail}`:'Audio export cancelled.';
+        return;
+      }
       if(handle){
         const {createMediaWritableDestination}=await Promise.race([import('../../../packages/export-video/src/media-destination'),stopped]);
         const opening=Promise.resolve().then(()=>{active();return openWritable!.call(handle);}).then(async stream=>{
@@ -255,7 +268,14 @@
       try{const link=document.createElement('a');link.href=url;link.download=filename;link.click();status=`${label} download started. ${detail}`;}
       finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
     }catch(e){if(alive&&exportJob===controller){error=String(e);status=save?'Audio export did not save.':'Audio export did not download.';}}
-    finally{clearTimeout(timer);controller.signal.removeEventListener('abort',abort);try{await destination?.abort(new Error('Audio export did not commit.'));}catch(cleanup){if(alive&&exportJob===controller)error=`Audio destination cleanup failed: ${String(cleanup)}`;}if(exportJob===controller){exportJob=undefined;exporting=false;committing=false;}}
+    finally{clearTimeout(timer);controller.signal.removeEventListener('abort',abort);try{await destination?.abort(new Error('Audio export did not commit.'));}catch(cleanup){if(alive&&exportJob===controller)error=`Audio destination cleanup failed: ${String(cleanup)}`;}if(exportJob===controller){
+      exportJob=undefined;exporting=false;committing=false;
+      if(origin)void tick().then(()=>{
+        const focused=document.activeElement;
+        if(alive&&origin.isConnected&&!origin.disabled&&(focused===document.body||focused===origin.closest('dialog')))
+          origin.focus({preventScroll:true});
+      });
+    }}
   }
   function monitor(){
     if(!alive||!playback||!playing)return;
@@ -330,10 +350,10 @@
   <button bind:this={prepareButton} disabled={!ready||busy} onclick={prepare}>Prepare audio</button>
   <button bind:this={cancelButton} disabled={!busy} onclick={cancel}>Cancel audio preparation</button>
   <button disabled={!license.savingAllowed||!result||busy||exporting} onclick={()=>download()}>Download prepared WAV</button>
-  <button disabled={!license.savingAllowed||!result||busy||exporting||!savePicker} onclick={()=>download(true)}>Save prepared WAV to file...</button>
+  <button disabled={!license.savingAllowed||!result||busy||exporting||!canSaveFile} onclick={()=>download(true)}>Save prepared WAV to file...</button>
   {#if opusEncodingAvailable||exportOpus}
     <button disabled={!license.savingAllowed||!canEncodeOpus||busy||exporting} onclick={()=>download(false,'opus')}>Download prepared Opus</button>
-    <button disabled={!license.savingAllowed||!canEncodeOpus||busy||exporting||!savePicker} onclick={()=>download(true,'opus')}>Save prepared Opus to file...</button>
+    <button disabled={!license.savingAllowed||!canEncodeOpus||busy||exporting||!canSaveFile} onclick={()=>download(true,'opus')}>Save prepared Opus to file...</button>
   {/if}
   {#if exporting&&!committing}<button onclick={()=>exportJob?.abort(new Error('Audio export cancelled.'))}>Cancel {exportLabel} export</button>{/if}
   <button bind:this={playButton} disabled={!result||busy||playing} onclick={play}>Play audio</button>

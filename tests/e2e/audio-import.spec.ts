@@ -1533,9 +1533,16 @@ test('a missing audio source leaves healthy layer waveforms visible and can be r
  test.skip(!license, 'Run with the isolated licensing fixture.');
  await page.addInitScript(({ project, sources, folder, license }) => {
   if (window !== window.top) return;
+  Reflect.set(window, 'showSaveFilePicker', undefined);
   localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
   Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
-   invoke: async (command: string, args?: { request?: { op: string }; owner?: { path: string } }) => {
+   invoke: async (command: string, args?: { request?: { op: string }; owner?: { path: string } } | ArrayBuffer) => {
+    if (command === 'export_audio_file') {
+     if (!(args instanceof ArrayBuffer)) throw Error('Expected binary audio');
+     Reflect.set(window, 'savedNativeAudio', [...new Uint8Array(args)]);
+     return 'C:/SplashTests/splash-audio.wav';
+    }
+    if (args instanceof ArrayBuffer) throw Error('Unexpected binary command');
     if (command === 'project_operation') return args?.request?.op === 'select' ? folder : false;
     if (command === 'read_license') return license;
     if (command === 'project_audio_read') {
@@ -1567,7 +1574,13 @@ test('a missing audio source leaves healthy layer waveforms visible and can be r
  await selected.getByRole('button', { name: 'Download prepared WAV', exact: true }).click();
  const rangeOutput = testInfo.outputPath('selected-audio.wav');
  await (await rangeDownload).saveAs(rangeOutput);
- expect(await readFile(rangeOutput)).toEqual(await readFile(output));
+ const expectedWav = await readFile(output);
+ expect(await readFile(rangeOutput)).toEqual(expectedWav);
+ const nativeSave = selected.getByRole('button', { name: 'Save prepared WAV to file...', exact: true });
+ await expect(nativeSave).toBeEnabled({ timeout: 3000 });
+ await nativeSave.press('Enter');
+ await expect(selected.getByRole('status')).toContainText('WAV file saved.');
+ expect(await page.evaluate(() => Reflect.get(window, 'savedNativeAudio'))).toEqual([0, ...expectedWav]);
  await selected.getByRole('button', { name: 'Close dialog', exact: true }).click();
  await expect(selectedAction).toBeFocused();
  await settings.getByRole('button', { name: 'Close dialog', exact: true }).click();

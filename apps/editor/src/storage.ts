@@ -28,6 +28,16 @@ export function directory(project: string): DirectoryStore {
 }
 
 const maxAudioBytes = 64 * 1024 * 1024;
+
+export async function saveNativeAudioFile(format: 'wav' | 'opus', bytes: Uint8Array) {
+  if (bytes.byteLength < 12 || bytes.byteLength > maxAudioBytes)
+    throw Error('Audio output exceeds byte limits.');
+  const payload = new Uint8Array(bytes.byteLength + 1);
+  payload[0] = format === 'wav' ? 0 : 1;
+  payload.set(bytes, 1);
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<string | null>('export_audio_file', payload.buffer);
+}
 const pendingNativeAudioTransfers: (() => void)[] = [];
 let nativeAudioTransferActive = false;
 

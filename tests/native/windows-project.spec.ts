@@ -1204,6 +1204,75 @@ for (const mode of ['timeline', 'keyframe', 'high-rate'] as const) test(mode ===
   }
 });
 
+test('Windows saves prepared WAV and Opus through the native audio picker', async ({ playwright }, testInfo) => {
+  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-audio-file-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const project = newProject(fixtureName);
+    project.duration = 24;
+    project.fps = 24;
+    const source = Array.from({ length: 4800 }, (_, i) => 2 * Math.round(4096 * Math.sin(2 * Math.PI * i / 120)));
+    const bytes = pcm16WavFixture([source], 48000);
+    const assetPath = 'assets/audio/tone.wav';
+    project.assets = [{ id: 'tone', path: assetPath, audio: {
+      name: 'Tone', format: 'pcm16-wav', channels: 1, sampleRate: 48000, frames: source.length,
+    } }];
+    setAudioClips(project, [{ id: 'clip', assetId: 'tone', startFrame: 3, offsetSamples: 240, endSamples: 3840, gain: .5, repeatCount: 2 }]);
+    const folder = path.join(root, fixtureName + '.spl');
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    await store.writeNewAudio(assetPath, bytes);
+    await saveProject(store, project, null);
+    app = await launchNative(playwright.chromium, root, 'native-audio-picker');
+    const { page, owner } = app;
+    await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('button', { name: 'Register…', exact: true }).click();
+    const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+    await registration.getByLabel('Signed license code').fill(await readFile(license!, 'utf8'));
+    await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+    await expect(registration.getByRole('status')).toContainText('License registered.');
+    await page.keyboard.press('Escape');
+    await openNativeProject(app, folder);
+    await page.evaluate(() => Reflect.set(window, 'showSaveFilePicker', undefined));
+    await page.getByRole('button', { name: 'File', exact: true }).click();
+    await page.getByRole('button', { name: 'Export…', exact: true }).click();
+    const settings = page.getByRole('dialog', { name: 'Export', exact: true });
+    await prepareSelectedAudioExport(settings, 'wav', 3, 7);
+    const dialog = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+    await dialog.getByLabel('Use project folder WAV files').check();
+    await dialog.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+    await expect(dialog.getByRole('status')).toContainText('Audio prepared.');
+    for (const format of ['wav', 'opus'] as const) {
+      const label = format === 'wav' ? 'WAV' : 'Opus';
+      const button = dialog.getByRole('button', { name: `Save prepared ${label} to file...`, exact: true });
+      const title = `Save ${label} audio`;
+      const output = path.join(root, `splash-audio.${format}`);
+      if (format === 'wav') {
+        await Promise.all([selectFolder(owner, title), button.press('Enter')]);
+        await expect(dialog.getByRole('status')).toHaveText('Audio export cancelled.');
+        await expect(button).toBeFocused();
+        await expect(readFile(output)).rejects.toMatchObject({ code: 'ENOENT' });
+      }
+      await Promise.all([selectFolder(owner, title, root), button.press('Enter')]);
+      await expect(dialog.getByRole('status')).toContainText(`${label} file saved.`);
+      await expect(button).toBeFocused();
+      const saved = await readFile(output);
+      if (format === 'wav') {
+        const pcm = Array.from({ length: 10000 }, (_, i) => i >= 2000 && i < 9200 ? source[240 + (i - 2000) % 3600] / 2 : 0);
+        expect(saved).toEqual(Buffer.from(pcm16WavFixture([pcm], 48000)));
+      }
+      await writeFile(testInfo.outputPath(`native-audio-picker.${format}`), saved);
+    }
+    expect((await loadProject(store)).project).toEqual(project);
+    expect(await store.readAudio(assetPath)).toEqual(bytes);
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
 for (const highRate of [false, true]) test(highRate
   ? 'Windows exports audio-only Opus with 96 kHz edits in a selected range'
   : 'Windows exports audio-only Opus from the project mix', async ({ playwright }, testInfo) => {

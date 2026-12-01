@@ -21,7 +21,7 @@ pub struct AudioOwner {
     path: String,
 }
 
-fn main_editor(window: &WebviewWindow) -> Result<()> {
+pub(crate) fn main_editor(window: &WebviewWindow) -> Result<()> {
     let url = window.url().map_err(err)?;
     let origin = url.origin();
     if window.label() == "main"
@@ -86,7 +86,7 @@ fn asset_path(root: &Path, name: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
-fn validate_wav(bytes: &[u8]) -> Result<()> {
+pub(crate) fn validate_wav(bytes: &[u8]) -> Result<()> {
     if !(12..=MAX_WAV_BYTES).contains(&bytes.len())
         || &bytes[..4] != b"RIFF"
         || &bytes[8..12] != b"WAVE"
