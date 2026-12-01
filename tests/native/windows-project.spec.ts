@@ -3542,6 +3542,82 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
   }
 });
 
+test('Windows replaces a Library sound and reopens the original timeline edits', async ({ playwright }, testInfo) => {
+  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-replace-sound-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const project = newProject(fixtureName), folder = path.join(root, project.name + '.spl');
+    const sourcePath = 'assets/audio/drum.wav';
+    const frames = 4800;
+    const original = pcm16WavFixture([Array(frames).fill(8192), Array(frames).fill(-8192)], 48000);
+    const updated = pcm16WavFixture([Array(frames).fill(12000), Array(frames).fill(-4096)], 48000);
+    project.assets = [{ id: 'drum', path: sourcePath, audio: {
+      name: 'Drum', format: 'pcm16-wav', channels: 2, sampleRate: 48000, frames,
+    } }];
+    setAudioClips(project, [{
+      id: 'clip', assetId: 'drum', layerId: project.layers[0].id, startFrame: 0,
+      offsetSamples: 300, endSamples: 4000, gain: 0.75, fadeOutSamples: 600,
+    }]);
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    await store.writeNewAudio(sourcePath, original);
+    await saveProject(store, project, null);
+    app = await launchNative(playwright.chromium, root, 'replace-sound');
+    const { page } = app;
+    await page.getByRole('button', { name: 'Open editor', exact: true }).press('Enter');
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('button', { name: 'Register…', exact: true }).click();
+    const register = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+    await register.getByLabel('Signed license code').fill(await readFile(license!, 'utf8'));
+    await register.getByRole('button', { name: 'Register license', exact: true }).click();
+    await expect(register.getByRole('status')).toContainText('License registered.');
+    await page.keyboard.press('Escape');
+    await openNativeProject(app, folder);
+    const timeline = page.getByLabel('Timeline frames', { exact: true });
+    const wave = page.locator(`[data-layer-audio="${project.layers[0].id}"] [data-layer-audio-samples]`);
+    await expect(wave).toHaveAttribute('d', /^M/);
+    const originalShape = await wave.getAttribute('d');
+    const row = page.getByRole('option', { name: 'Library item Drum', exact: true });
+    await row.press('Shift+F10');
+    await page.getByRole('menuitem', { name: 'Replace Library sound…', exact: true }).press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Replace Library sound', exact: true });
+    await dialog.getByLabel('Audio file').setInputFiles({
+      name: 'edited.wav', mimeType: 'audio/wav', buffer: Buffer.from(updated),
+    });
+    await dialog.getByRole('button', { name: 'Replace sound', exact: true }).press('Enter');
+    await expect(dialog.getByRole('status')).toHaveText('Library sound replaced.');
+    const replaced = await projectSnapshot(page);
+    const newPath = replaced.assets[0].path;
+    expect(newPath).not.toBe(sourcePath);
+    const expected = structuredClone(project);
+    expected.assets[0].path = newPath;
+    expect(replaced).toEqual(expected);
+    await page.keyboard.press('Escape');
+    await expect(row).toBeFocused();
+    await expect(wave).toHaveAttribute('d', /^M/);
+    await expect(wave).not.toHaveAttribute('d', originalShape!);
+    const replacementShape = await wave.getAttribute('d');
+    await timeline.press('Control+z');
+    await expect(wave).toHaveAttribute('d', originalShape!);
+    await timeline.press('Control+Shift+z');
+    await expect(wave).toHaveAttribute('d', replacementShape!);
+    await timeline.press('Control+s');
+    await expect.poll(async () => (await loadProject(store)).project).toEqual(expected);
+    await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
+    await openNativeProject(app, folder);
+    await expect(row).toBeVisible();
+    await expect(wave).toHaveAttribute('d', replacementShape!);
+    expect(await readFile(path.join(folder, sourcePath))).toEqual(Buffer.from(original));
+    const reopened = await readFile(path.join(folder, newPath));
+    expect(reopened).toEqual(Buffer.from(updated));
+    await writeFile(testInfo.outputPath('replacement.wav'), reopened);
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
 test('Windows desktop FFmpeg restores keyboard focus after cancelling its native file picker', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-ffmpeg-keys-'));

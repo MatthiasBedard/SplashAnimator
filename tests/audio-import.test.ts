@@ -44,6 +44,32 @@ it('captures an unlocked layer before reading and persists versioned ownership a
   await expect(prepareAudioImport(project,{size:50,arrayBuffer} as unknown as Blob,'Sound',{clip:{...clip,layerId}})).rejects.toThrow(/unlocked/);
  expect(arrayBuffer).not.toHaveBeenCalled();
 });
+it('replaces audio by writing a fresh path and preserves identity and sample-based edits', async () => {
+ const imported = await prepareAudioImport(newProject(), file(), 'Original.wav', {
+  clip: { startFrame: 1, offsetSamples: 1, gain: 0.5 },
+ });
+ const project = imported.nextProject;
+ const before = clone(project);
+ const newBytes = pcm16WavFixture([[2048, -12000, 1024]]);
+ for (const bad of [
+  pcm16WavFixture([[1, 2, 3]], 48000),
+  pcm16WavFixture([[1, 2, 3], [4, 5, 6]]),
+  pcm16WavFixture([[1, 2]]),
+ ]) await expect(prepareAudioImport(project, new Blob([bad]), 'Edited.wav', {
+  replaceAssetId: imported.assetId,
+ })).rejects.toThrow(/preserve existing edits/);
+ const prepared = await prepareAudioImport(project, new Blob([newBytes]), 'Edited.wav', {
+  replaceAssetId: imported.assetId,
+ });
+ expect(prepared.assetId).toBe(imported.assetId);
+ expect(prepared.path).not.toBe(imported.path);
+ const writeNewAudio = vi.fn(async () => {});
+ const saved = await persistAudioImport(prepared, { writeNewAudio }, () => project);
+ expect(writeNewAudio).toHaveBeenCalledExactlyOnceWith(prepared.path, newBytes, undefined);
+ expect(saved.nextProject).toEqual({ ...before, assets: [{ ...before.assets[0], path: prepared.path }] });
+ expect(project).toEqual(before);
+});
+
 it('prepares admitted metadata and immutable bytes without implicit clips or source mutation',async()=>{
  const project=newProject(),before=clone(project),result=await prepareAudioImport(project,file(),'Sound');
  expect(project).toEqual(before);expect(result.baseSignature).toBe(JSON.stringify(before));expect(result.nextProject.audioClips).toBeUndefined();

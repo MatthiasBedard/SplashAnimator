@@ -1,10 +1,12 @@
 <script lang="ts">
  import {onDestroy,tick,untrack} from 'svelte';
  import {audioImportAccept} from '../../../packages/audio/src/import-formats';
- let {importFile,importBatch,initialFiles,timelineFrame,timelineLayerName,placementDisabled=false,initialPlaceOnTimeline=false}:{
+ import type {AudioAsset} from '../../../packages/document/src';
+ let {importFile,importBatch,initialFiles,timelineFrame,timelineLayerName,placementDisabled=false,initialPlaceOnTimeline=false,replacement}:{
   initialFiles?:readonly File[];timelineFrame?:number;timelineLayerName?:string;placementDisabled?:boolean;initialPlaceOnTimeline?:boolean;
   importFile:(file:File,signal:AbortSignal,placeOnTimeline:boolean)=>Promise<void>;
   importBatch?:(files:File[],signal:AbortSignal)=>Promise<void>;
+  replacement?:AudioAsset;
  }=$props();
  let placeOnTimeline=$state(untrack(()=>initialPlaceOnTimeline));
  let files=$state.raw<File[]>(untrack(()=>[...(initialFiles??[])])),running=$state(false),message=$state(''),error=$state('');
@@ -27,11 +29,11 @@
     message=`${selected.length} audio assets imported.`;
    }else{
     await importFile(selected[0],job.signal,placed);
-    message=placed?`Audio asset imported. Placed on the timeline at frame ${at!+1}.`:'Audio asset imported. Use Edit audio clips to place it on the timeline.';
+    message=replacement?'Library sound replaced.':placed?`Audio asset imported. Placed on the timeline at frame ${at!+1}.`:'Audio asset imported. Use Edit audio clips to place it on the timeline.';
    }
    files=[];if(alive)input.value='';
   }
-  catch(e){error=String(e);message='Import did not update the project.';}
+  catch(e){error=String(e);message=replacement?'Replacement did not update the project.':'Import did not update the project.';}
   finally{
    const active=document.activeElement;
    const restore=followsImport&&(active===cancelButton||active===importButton||active===document.body||active===dialog);
@@ -45,13 +47,16 @@
  }
 </script>
 <p>{importBatch?'Choose mono or stereo audio files up to 64 MiB each. A batch can store up to 64 MiB of PCM16 WAV data.':'Choose a mono or stereo audio file up to 64 MiB. The project stores a PCM16 WAV copy.'}</p>
+{#if replacement}
+ <p>Replace <strong>{replacement.name}</strong> with audio at {replacement.sampleRate.toLocaleString('en-US')} Hz with {replacement.channels} {replacement.channels===1?'channel':'channels'} and {replacement.frames.toLocaleString('en-US')} sample frames. Matching the original layout preserves existing clip edits.</p>
+{/if}
 <label>Audio file <input bind:this={input} type="file" accept={audioImportAccept} multiple={!!importBatch} disabled={running}
  onchange={event=>{files=Array.from(event.currentTarget.files??[]);message='';error='';}} /></label>
 {#if files.length===1}<p>Selected: {files[0].name}</p>
 {:else if files.length>1}<p>{files.length} audio files selected</p>{/if}
 {#if timelineFrame!==undefined}<label><input type="checkbox" bind:checked={placeOnTimeline} disabled={running||placementDisabled}/> Place on timeline at frame {timelineFrame+1}</label><p>{placementDisabled?'Choose an unlocked layer to place imported audio. Library-only import is still available.':`Timeline layer: ${timelineLayerName}. The clip will follow this layer during frame edits.`}</p>{/if}
-<button data-import-audio bind:this={importButton} disabled={!files.length||running} onclick={run}>{files.length>1?'Import audio assets':'Import audio asset'}</button>
-{#if running}<button bind:this={cancelButton} onclick={()=>controller?.abort()}>Cancel audio import</button>{/if}
+<button data-import-audio bind:this={importButton} disabled={!files.length||running} onclick={run}>{replacement?'Replace sound':files.length>1?'Import audio assets':'Import audio asset'}</button>
+{#if running}<button bind:this={cancelButton} onclick={()=>controller?.abort()}>{replacement?'Cancel replacement':'Cancel audio import'}</button>{/if}
 <p role="status">{message}</p>{#if error}<p role="alert">{error}</p>{/if}
 <details>
  <summary>Supported audio formats</summary>

@@ -10,6 +10,7 @@ import {test,expect,type Page} from '@playwright/test';
 import {readFile,writeFile} from 'node:fs/promises';
 import {newLayer,newProject,setAudioClips,type Project} from '../../packages/document/src';
 import {decodePcm16Wav} from '../../packages/audio/src/wav';
+import { setLibraryLink } from '../../packages/document/src/library';
 import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture,g711WavFixture,rifxWavFixture,rf64WavFixture,bw64WavFixture} from '../wav-fixture';
 import {auFixture} from '../au-fixture';
 import {flacWithoutSampleTotal} from '../flac-fixture';
@@ -307,6 +308,95 @@ test('finds each Library sound use on the timeline without editing it', async ({
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   await findLibrarySoundUses(page, project);
+});
+
+test('replaces a Library sound while preserving its timeline edits', async ({ page }, testInfo) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing fixture.');
+  const { project, files } = libraryAudioPlacementFixture('Replace Sound', 48000);
+  const source = project.assets[1];
+  const folder = 'C:/SplashTests/ReplaceSound.spl';
+  setLibraryLink(project, 'audio', source.id, 'drumLoop');
+  setAudioClips(project, [{
+    id: 'clip', assetId: source.id, layerId: project.layers[0].id, startFrame: 0,
+    offsetSamples: 300, endSamples: 4000, gain: 0.8, fadeInSamples: 200,
+    volumeEnvelope: [{ sample: 0, gain: 0.7 }, { sample: 3000, gain: 0.2 }],
+  }]);
+  await page.addInitScript(({ project, files, folder, license }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    const audio = new Map(project.assets.map((asset, i) => [asset.path, Uint8Array.from(files[i])]));
+    Reflect.set(window, 'replacementFiles', audio);
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'read_license') return license;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        if (command === 'project_audio_read') {
+          const owner = (args as { owner: { project: string; path: string } }).owner;
+          if (owner.project !== folder) throw Error('Unexpected project.');
+          return audio.get(owner.path)!.slice().buffer;
+        }
+        if (command === 'project_audio_write') {
+          const bytes = new Uint8Array(args as ArrayBuffer);
+          const end = 4 + new DataView(bytes.buffer).getUint32(0, true);
+          const owner = JSON.parse(new TextDecoder().decode(bytes.subarray(4, end)));
+          if (owner.project !== folder || audio.has(owner.path)) throw Error('Unsafe replacement write.');
+          audio.set(owner.path, bytes.slice(end));
+        }
+        return null;
+      },
+    });
+  }, { project, folder, files: files.map(file => [...file]), license });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  const wave = page.locator(`[data-layer-audio="${project.layers[0].id}"] [data-layer-audio-samples]`);
+  await expect(wave).toHaveAttribute('d', /^M/);
+  const oldShape = await wave.getAttribute('d');
+  const row = page.getByRole('option', { name: 'Library item Drum', exact: true });
+  await row.press('Shift+F10');
+  const menu = page.getByRole('menuitem', { name: 'Replace Library sound…', exact: true });
+  await menu.press('Enter', { timeout: 5000 });
+  const dialog = page.getByRole('dialog', { name: 'Replace Library sound', exact: true });
+  const input = dialog.getByLabel('Audio file');
+  const replace = dialog.getByRole('button', { name: 'Replace sound', exact: true });
+  await expect(input).toBeFocused();
+  const loadFile = (bytes: Uint8Array) => input.setInputFiles({ name: 'edited-drum.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes) });
+  await loadFile(pcm16WavFixture([[0, 123, 0], [0, -123, 0]], 48000));
+  await replace.press('Enter');
+  await expect(dialog.getByRole('alert')).toContainText('48,000 Hz, 2 channels, and 4,800 sample frames');
+  expect(await recovery(page)).toEqual(project);
+  expect(await page.evaluate(() => (Reflect.get(window, 'replacementFiles') as Map<string, Uint8Array>).size)).toBe(2);
+  const replacement = pcm16WavFixture([
+    Array.from({ length: 4800 }, (_, i) => i < 2200 ? -16384 : 4096),
+    Array.from({ length: 4800 }, (_, i) => i < 1600 ? 8192 : -12000),
+  ], 48000);
+  await loadFile(replacement);
+  await replace.press('Enter');
+  await expect(dialog.getByRole('status')).toHaveText('Library sound replaced.');
+  const after = await recovery(page) as Project;
+  const replacementPath = after.assets[1].path;
+  expect(replacementPath).not.toBe(source.path);
+  const expected = structuredClone(project);
+  expected.assets[1].path = replacementPath;
+  expect(after).toEqual(expected);
+  const stored = await page.evaluate(([oldPath, newPath]) => {
+    const audio = Reflect.get(window, 'replacementFiles') as Map<string, Uint8Array>;
+    return [Array.from(audio.get(oldPath)!), Array.from(audio.get(newPath)!)];
+  }, [source.path, replacementPath]);
+  expect(stored).toEqual([[...files[1]], [...replacement]]);
+  await writeFile(testInfo.outputPath('replacement.wav'), Uint8Array.from(stored[1]));
+  await page.keyboard.press('Escape');
+  await expect(row).toBeFocused();
+  await expect(wave).toHaveAttribute('d', /^M/);
+  await expect(wave).not.toHaveAttribute('d', oldShape!);
+  const newShape = await wave.getAttribute('d');
+  await timeline.press('Control+z');
+  await expect.poll(() => recovery(page)).toEqual(project);
+  await expect(wave).toHaveAttribute('d', oldShape!);
+  await timeline.press('Control+Shift+z');
+  await expect.poll(() => recovery(page)).toEqual(after);
+  await expect(wave).toHaveAttribute('d', newShape!);
 });
 
 test('places a Library sound from an empty timeline cell', async ({ page }) => {

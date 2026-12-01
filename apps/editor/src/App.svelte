@@ -326,12 +326,14 @@
   let audioImportOnTimeline=$state(false);
   let audioImportPlacement = $state<{ frame: number; layerId: string }>();
   let audioImportFolderOverride = $state<string>();
+  let audioImportReplacement = $state<string>();
   function openAudioImport(input?: File | File[], origin?: HTMLElement,
       target?: { frame: number; layerId: string } | 'library', destination?: string) {
     error='';
     audioImportOnTimeline = typeof target === 'object';
     audioImportPlacement = target === 'library' ? undefined : target ?? { frame, layerId };
     audioImportFolderOverride = destination;
+    audioImportReplacement = undefined;
     libraryAudioFiles=Array.isArray(input)?[...input]:input?[input]:[];
     audioImportOrigin=origin;playing=false;modal='audioImport';menu='';
   }
@@ -347,8 +349,14 @@
     openAudioImport(undefined, applicationMenuTrigger('File') ?? undefined,
       destination === 'library' ? 'library' : { frame, layerId });
   }
+  function openLibrarySoundReplacement(asset: Asset) {
+    if (!canImportAudioFromFile('library') || scopedSymbol) return;
+    openAudioImport(undefined, contextReturn ?? undefined, 'library');
+    audioImportReplacement = asset.id;
+  }
   function dismissAudioImport(){
     modal=null;
+    audioImportReplacement = undefined;
     void restoreFileCommandFocus(audioImportOrigin);
     audioImportOrigin=undefined;
   }
@@ -360,7 +368,7 @@
     const folder = timelineAudioFolder, owner = project, ownerHistory = history, revision = historyTick;
     const libraryOrigin = libraryFolder, folderOverride = audioImportFolderOverride;
     const destination = folderOverride ?? libraryOrigin;
-    if (!audioImportAvailable || !folder || busy || gesture || scopedSymbol || audioImportPlacement || modal !== 'audioImport')
+    if (!audioImportAvailable || !folder || busy || gesture || scopedSymbol || audioImportPlacement || audioImportReplacement || modal !== 'audioImport')
       throw Error('Open Library audio import in a saved project before importing several files.');
     const before = clone(project);
     const current = () => {
@@ -394,6 +402,8 @@
       throw Error('Save the project and finish pending edits before importing audio.');
     license.assertOutputAllowed();
     const scope = scopedSymbol, target = audioImportPlacement, placement = placeOnTimeline ? target : undefined;
+    const replacement = audioImportReplacement;
+    if (replacement && (scope || placeOnTimeline)) throw Error('Replace Library sounds from the main project.');
     if (placeOnTimeline && (!placement || !project.layers.some(layer =>
       layer.id === placement.layerId && !layer.locked && (!scope || layer.visible))))
       throw Error('Choose an unlocked timeline layer before importing audio onto it.');
@@ -407,19 +417,20 @@
       license.assertOutputAllowed();
       if (scopedSymbol !== scope || project !== original || history !== owner || historyTick !== revision ||
           timelineAudioFolder !== folder || modal !== 'audioImport' || audioImportPlacement !== target ||
-          libraryFolder !== libraryOrigin || audioImportFolderOverride !== folderOverride ||
+          audioImportReplacement !== replacement || libraryFolder !== libraryOrigin || audioImportFolderOverride !== folderOverride ||
           (root && (selectionTrajectoryStamp(root.source.project) !== root.session.sourceStamp ||
             drafts.some(draft => selectionTrajectoryStamp(draft.state.project) !== draft.stamp))))
         throw Error('Project or import dialog changed.');
       return project;
     };
-    const label = placement ? 'Import audio onto timeline' : 'Import audio asset';
+    const label = replacement ? 'Replace Library sound' : placement ? 'Import audio onto timeline' : 'Import audio asset';
     busy = true;
     try {
       const { prepareAudioImport, persistAudioImport, AudioImportPersistenceError } = await import('../../../packages/audio/src/import');
       signal.throwIfAborted();
-      const prepared = await prepareAudioImport(before, file, file.name, { signal, clip });
+      const prepared = await prepareAudioImport(before, file, file.name, { signal, clip, replaceAssetId: replacement });
       current();
+      const commitReplacement = replacement ? owner.prepareRecord(before, label) : undefined;
       const asset = prepared.nextProject.assets.find(asset => asset.id === prepared.assetId)!;
       let scopedImport: { candidate: Project; commit: () => void } | undefined;
       if (root) {
@@ -445,6 +456,13 @@
           historyTick++;
           dirty = true;
           status = label;
+        } else if (commitReplacement) {
+          commitReplacement();
+          project = saved.nextProject;
+          historyTick++;
+          dirty = true;
+          status = label;
+          persistRecovery();
         } else {
           placeImportedSoundInLibrary(saved.nextProject, asset.id, asset.audio!.name, destination);
           project = validateProject(saved.nextProject);
@@ -1248,6 +1266,11 @@
       label: desktop ? 'Save Library WAV…' : 'Download Library WAV',
       disabled: !audioImportAvailable || !timelineAudioFolder || !license.savingAllowed,
       run: run(() => void saveLibraryWav(item.asset)),
+    });
+    if (!scope && item?.kind === 'audio') actions.unshift({
+      label: 'Replace Library sound…',
+      disabled: !canImportAudioFromFile('library'),
+      run: run(() => openLibrarySoundReplacement(item.asset)),
     });
     contextReturn=(e.target as HTMLElement|null)?.closest<HTMLElement>('[data-library-key]')??(key?[...document.querySelectorAll<HTMLElement>('[data-library-key]')].find(n=>n.dataset.libraryKey===key):undefined)??document.querySelector<HTMLElement>('[aria-label="Library items"]');
     contextMenu={x:e.clientX,y:e.clientY,items:actions,project:project.id,revision:historyTick};
@@ -22098,7 +22121,8 @@
     <AudioPreview sourceName={audioPreviewConfig.sourceName} presentationProject={audioPreviewConfig.presentationProject} fps={audioPreviewConfig.fps} duration={audioPreviewConfig.duration} exportOpus={audioPreviewConfig.exportOpus} initialRange={audioPreviewConfig.initialRange} sceneSoundtrack={audioPreviewConfig.sceneSoundtrack} movieAudioClips={audioPreviewConfig.movieAudioClips} clipPreview={audioPreviewConfig.clipPreview} savedProject={audioPreviewConfig.savedProject} loadSaved={audioPreviewConfig.loadSaved} followFrame={audioPreviewConfig.followFrame} releaseFrame={audioPreviewConfig.releaseFrame} />
   </PopupWindow>
 {:else if modal==='audioImport'}
-  <PopupWindow class="dialog audio-import-dialog" aria-label="Import audio" title="Import audio" close={dismissAudioImport}
+  {@const importTitle = audioImportReplacement ? 'Replace Library sound' : 'Import audio'}
+  <PopupWindow class="dialog audio-import-dialog" aria-label={importTitle} title={importTitle} close={dismissAudioImport}
     focus={libraryAudioFiles.length?'[data-import-audio]':'input[type="file"]'} onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissAudioImport();}}>
     {@const targetLayer = project.layers.find(layer => layer.id === audioImportPlacement?.layerId)}
@@ -22106,7 +22130,8 @@
     {#if audioImportFolderOverride!==undefined}
       <p>Library folder: {libraryFolders.find(folder => folder.id === audioImportFolderOverride)?.path ?? 'Library root'}</p>
     {/if}
-    <AudioImport importFile={importAudioFile} importBatch={!scopedSymbol&&!audioImportPlacement?importAudioBatch:undefined}
+    <AudioImport importFile={importAudioFile} importBatch={!scopedSymbol&&!audioImportPlacement&&!audioImportReplacement?importAudioBatch:undefined}
+      replacement={project.assets.find(asset => asset.id === audioImportReplacement)?.audio}
       initialFiles={libraryAudioFiles} timelineFrame={audioImportPlacement?.frame}
       timelineLayerName={targetLayer?.name} placementDisabled={!targetLayer || targetLayer.locked || (!!scopedSymbol && !targetLayer.visible)}
       initialPlaceOnTimeline={audioImportOnTimeline} />

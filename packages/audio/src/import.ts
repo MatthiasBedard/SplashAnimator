@@ -40,26 +40,38 @@ export interface AudioImportOptions {
  signal?:AbortSignal;timeoutMs?:number;
  /** Omit to import only the asset. No implicit clip or playback is created. */
  clip?:{startFrame:number;offsetSamples:number;gain:number;layerId?:string};
+ /** Keep the Library identity and every existing sample-relative edit. */
+ replaceAssetId?:string;
 }
 /** Prepares an immutable WAV payload and detached candidate document. No writes or live
  * mutations. Caller must verify baseSignature and persist the payload before publishing.
  */
 export async function prepareAudioImport(project:Project,file:Blob,name:string,options:AudioImportOptions={}){
- const {signal,timeoutMs=10000}=options;signal?.throwIfAborted();
+ const {signal,timeoutMs=10000,replaceAssetId}=options;signal?.throwIfAborted();
  if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000)throw new Error('Invalid audio import deadline.');
  const candidate=validateProject(project),baseSignature=JSON.stringify(candidate);
  if(typeof name!=='string'||!name.length||name.length>200)throw new Error('Invalid audio asset name.');
- if(candidate.assets.length>=10000)throw new Error('Audio import exceeds asset count.');
+ const replacement=replaceAssetId===undefined?undefined:candidate.assets.find(asset=>asset.id===replaceAssetId);
+ if(replaceAssetId!==undefined&&(!replacement?.audio||options.clip))
+  throw Error('Choose an existing Library sound to replace.');
+ if(!replacement&&candidate.assets.length>=10000)throw new Error('Audio import exceeds asset count.');
  const clip=options.clip===undefined?undefined:{...options.clip};
  if(clip&&(!Number.isSafeInteger(clip.startFrame)||clip.startFrame<0||clip.startFrame>=candidate.duration||!Number.isSafeInteger(clip.offsetSamples)||clip.offsetSamples<0||!Number.isFinite(clip.gain)||Math.abs(clip.gain)>16))throw new Error('Invalid imported audio clip.');
  if(clip?.layerId!==undefined&&!candidate.layers.some(layer=>layer.id===clip.layerId&&!layer.locked))throw new Error('Choose an existing unlocked timeline layer for imported audio.');
  if(clip&&(candidate.audioClips?.length??0)>=10000)throw new Error('Audio import exceeds clip count.');
- const remainingPcm=remainingAudioPcm(candidate);
+ const previous=replacement?.audio;
+ const remainingPcm=remainingAudioPcm(candidate)+(previous?previous.frames*previous.channels*4:0);
  const deadline=Date.now()+timeoutMs;
  const {payload,sampleRate,channels,frames}=await prepareAudioPayload(file,name,remainingPcm,signal,timeoutMs);
- const assetId=id(),path=`assets/audio/${assetId}.wav`;
- const audio:AudioAsset={name,format:'pcm16-wav',sampleRate,channels,frames};
- candidate.assets.push({id:assetId,path,audio});
+ const version=id(),assetId=replacement?.id??version,path=`assets/audio/${version}.wav`;
+ if(replacement&&previous){
+  if(sampleRate!==previous.sampleRate||channels!==previous.channels||frames!==previous.frames)
+   throw Error(`Choose a replacement with ${previous.sampleRate.toLocaleString('en-US')} Hz, ${previous.channels} ${previous.channels===1?'channel':'channels'}, and ${previous.frames.toLocaleString('en-US')} sample frames to preserve existing edits.`);
+  replacement.path=path;
+ }else{
+  const audio:AudioAsset={name,format:'pcm16-wav',sampleRate,channels,frames};
+  candidate.assets.push({id:assetId,path,audio});
+ }
  if(clip)setAudioClips(candidate,[...(candidate.audioClips??[]),{id:id(),assetId,...clip}]);
  const nextProject=validateProject(candidate);signal?.throwIfAborted();
  if(Date.now()>=deadline)throw new Error('Audio import timed out.');
