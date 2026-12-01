@@ -123,7 +123,7 @@
         signal.throwIfAborted();
         const store=audioDirectory(owner);
         const mixed=await prepareProjectAudio(visible,async(path,signal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}),
-          {signal,startFrame:first,endFrame:end,sampleRate:rate,channelCount:2,
+          {signal,startFrame:first,endFrame:end,sampleRate:rate,channelCount:2,skipSilentSources:true,
             ...(graphic.cues.length||movie.length?{sceneAudioBaseRate:rate,graphicViewport:{},
               includeMovieAudio:movie.length>0,movieViewport:{}}:{})});
         const next=await audioWaveformPath(mixed.channels,mixed.sampleRate,snapshot.fps,first,cell,count,signal);

@@ -136,7 +136,7 @@
          signal.throwIfAborted();
          try {
            const mixed=await prepareProjectAudio({...visible,audioClips:clips},load,
-             {signal,startFrame:first,endFrame:end,sampleRate:rate,channelCount:2,
+             {signal,startFrame:first,endFrame:end,sampleRate:rate,channelCount:2,skipSilentSources:true,
               ...(symbolCues.has(id)?{sceneAudioBaseRate:rate,graphicViewport:{layerId:id},
                 includeMovieAudio:!!symbolCues.get(id)?.movie,movieViewport:{layerId:id}}:{})});
            const path=await audioWaveformPath(mixed.channels,mixed.sampleRate,snapshot.fps,first,cell,count,signal);

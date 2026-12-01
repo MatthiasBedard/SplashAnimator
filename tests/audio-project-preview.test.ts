@@ -11,6 +11,27 @@ import {hasPlacedMovieAudio,offlineSceneSoundtrack,planMovieSoundtrack} from '..
 import {authoredProjectAudioChannels,prepareProjectAudio} from '../packages/audio/src/project-preview';
 const fixture=()=>{const p=newProject();p.fps=100;p.duration=2;p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:160}}];p.audioClips=[{id:'c',assetId:'a',startFrame:0,offsetSamples:0,gain:1}];return p;};
 const blob=()=>new Blob([pcm16WavFixture([Array(160).fill(16384)])]);
+it('prepares a waveform without loading silent sources and keeps the usual export validation', async () => {
+ const p = fixture();
+ p.schemaVersion = 71;
+ p.assets.push({ ...p.assets[0], id: 'missing', path: 'assets/audio/missing.wav' });
+ p.audioClips!.push({ ...p.audioClips![0], id: 'silent', assetId: 'missing', gain: 0 });
+ const load = vi.fn(async (path: string) => {
+  if (path.endsWith('missing.wav')) throw Error('Missing audio source');
+  return blob();
+ });
+ const wave = await prepareProjectAudio(p, load, { skipSilentSources: true });
+ expect(load).toHaveBeenCalledExactlyOnceWith('assets/audio/a.wav', expect.any(AbortSignal));
+ expect(Array.from(wave.channels[0])).toEqual(Array(160).fill(.5));
+ await expect(prepareProjectAudio(p, load)).rejects.toThrow('Missing audio source');
+
+ p.audioClips![1].solo = true;
+ load.mockClear();
+ const silent = await prepareProjectAudio(p, load, { skipSilentSources: true });
+ expect(load).not.toHaveBeenCalled();
+ expect(Array.from(silent.channels[0])).toEqual(Array(160).fill(0));
+});
+
 it('prepares only visible placed graphic sources and preserves late repeat phase at fractional fps', async () => {
  const p=fixture(), clip=p.audioClips![0];
  p.schemaVersion=77;p.fps=29.97;p.duration=120;

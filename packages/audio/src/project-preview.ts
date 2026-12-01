@@ -14,7 +14,7 @@ export function authoredProjectAudioChannels(project: Pick<Project, 'audioClips'
   return project.assets.some(asset => referenced.has(asset.id) && asset.audio?.channels === 2) ? 2 : 1;
 }
 
-export interface ProjectAudioJob {signal?:AbortSignal;timeoutMs?:number;startFrame?:number;endFrame?:number;channelCount?:1|2;sampleRate?:number;separateEvents?:boolean;dynamicStarts?:boolean;sceneAudioBaseRate?:number;includeMovieAudio?:boolean;loopMovieAudio?:boolean;loopMovieEvents?:boolean;movieViewport?:{layerId?:string};graphicViewport?:{layerId?:string}}
+export interface ProjectAudioJob {signal?:AbortSignal;timeoutMs?:number;startFrame?:number;endFrame?:number;channelCount?:1|2;sampleRate?:number;skipSilentSources?:boolean;separateEvents?:boolean;dynamicStarts?:boolean;sceneAudioBaseRate?:number;includeMovieAudio?:boolean;loopMovieAudio?:boolean;loopMovieEvents?:boolean;movieViewport?:{layerId?:string};graphicViewport?:{layerId?:string}}
 export type PreparedMovieEvent = {startSample:number;channels:Float32Array[];assetId?:string;ifIdle?:boolean;stopSample?:number;startFrame?:number;stopFrame?:number;movieCue?:true};
 /** Loader must honor the signal where possible. Late results are ignored; no playback or writes.
  * Only referenced assets load, once each, serially. Blob admission precedes byte allocation.
@@ -140,8 +140,14 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   const sum=events.size?timelineClips.reduce((total,clip,index)=>total+Math.abs(gainFor(clip,index)),0)+
     exposed.reduce((total,{clip})=>total+Math.abs(clip.gain)*(snapshot.audioMasterGain??1),0):1;
   const playbackGain=2**Math.ceil(Math.log2(Math.max(1,sum)));
+  const gains = clips.map((clip, index) => index < timelineClips.length ? gainFor(clip, index) :
+    clip.gain * (snapshot.audioMasterGain ?? 1));
+  // Timeline waveforms still need silent clips for placement and Solo decisions.
+  // Their sources cannot contribute samples and need not be loaded or decoded.
+  const rendered = gains.map(gain => !job.skipSilentSources || gain !== 0);
+  const requiredSources = clips.filter((_, index) => rendered[index]);
   const admitted=new Set<string>();let convertedBytes=0;
-  for(const clip of clips){const a=assets.get(clip.assetId)!.audio!;
+  for(const clip of requiredSources){const a=assets.get(clip.assetId)!.audio!;
     if((job.sampleRate===undefined&&!scenePlayback&&a.sampleRate!==first!.sampleRate)||(!convertChannels&&a.channels!==first!.channels))throw new Error('Project audio requires matching sample rates and channels.');
     if(!admitted.has(clip.assetId)){admitted.add(clip.assetId);const frames=Math.round(a.frames*sampleRate/a.sampleRate);convertedBytes+=frames*a.channels*4;if(!Number.isSafeInteger(frames)||frames<1||convertedBytes>128*1024*1024)throw new Error('Project converted PCM budget exceeded.');}
   }
@@ -160,7 +166,7 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
     if(signal?.aborted)abort();
     const resampling={assets:0,peak:0,clippedSamples:0};
     const decoded=new Map<string,Awaited<ReturnType<typeof decodePcm16WavAsync>>>();let encodedBytes=0;
-    for(const clip of clips){
+    for(const clip of requiredSources){
       if(decoded.has(clip.assetId))continue;
       remaining();const asset=assets.get(clip.assetId)!,metadata=asset.audio!;
       const blob=await wait(load(asset.path,controller.signal));
@@ -176,10 +182,11 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
         resampling.assets++;resampling.peak=Math.max(resampling.peak,converted.peak);resampling.clippedSamples+=converted.clippedSamples;decoded.set(asset.id,converted);
       }else decoded.set(asset.id,result);
     }
-    const sources:TimelinePcmClip[]=clips.map((clip,index)=>{
+    const sources = clips.map((clip, index): TimelinePcmClip | undefined => {
+      if (!rendered[index]) return;
       const metadata=assets.get(clip.assetId)!.audio!,map=(sample:number)=>Math.round(sample*sampleRate/metadata.sampleRate),offsetSamples=map(clip.offsetSamples),end=clip.endSamples??metadata.frames;
       const exposure=exposed[index-timelineClips.length]?.exposure;
-      const gain=exposure?clip.gain*(snapshot.audioMasterGain??1):gainFor(clip,index);
+      const gain=gains[index];
       const volumeEnvelope=clip.volumeEnvelope?.map(point=>({sample:map(clip.offsetSamples+point.sample)-offsetSamples,gain:point.gain}));
       if(volumeEnvelope?.some((point,i)=>point.sample>=map(end)-offsetSamples||(i>0&&point.sample<=volumeEnvelope[i-1].sample)))throw Error('Volume envelope points are too close for the output sample rate. Space them farther apart or choose a higher sample rate.');
       const balanceEnvelope=clip.balanceEnvelope?.map(point=>({sample:map(clip.offsetSamples+point.sample)-offsetSamples,balance:point.balance}));
@@ -193,11 +200,11 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
     const mix=(input:TimelinePcmClip[],first:number,last:number)=>wait(mixTimelinePcmAsync(input,
       {startFrame:first,endFrame:last,fps:snapshot.fps,sampleRate,channelCount,convertChannels},
       {signal:controller.signal,timeoutMs:remaining()}));
-    const mixed=await mix(sources.filter((_,index)=>looping?index>=timelineClips.length:
-      !events.has(index)&&!timelineBlocked.has(index)),startFrame,endFrame);
+    const mixed=await mix(sources.filter((source, index): source is TimelinePcmClip => source !== undefined &&
+      (looping ? index >= timelineClips.length : !events.has(index) && !timelineBlocked.has(index))),startFrame,endFrame);
     const eventSounds:PreparedMovieEvent[]=[];
     for(const [index,{start,length,stopSample,stopFrame,movieCue}] of events){
-      const event=await mix([{...sources[index],startFrame:0,playbackFrames:undefined}],0,Math.ceil(length*snapshot.fps/sampleRate));
+      const event=await mix([{...sources[index]!,startFrame:0,playbackFrames:undefined}],0,Math.ceil(length*snapshot.fps/sampleRate));
       const clip=clips[index];
       eventSounds.push({startSample:start,channels:event.channels.map(channel=>channel.slice(0,length)),
         ...(stopSample===undefined?{}:{stopSample}),
