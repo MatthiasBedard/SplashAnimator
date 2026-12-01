@@ -995,6 +995,35 @@
     const item=libraryItems.find(i=>libraryKey(i)===key);if(!item||libraryImportBlocked())return;
     if(item.kind==='symbol')void editSymbolContents(item.id);else libraryProperties=key;
   }
+  function findNextLibrarySoundUse(asset: { id: string; name: string }) {
+    if (busy || gesture || timelineDrag || penDraft || timelineEdit.active || timelineScrub.active || preview ||
+        (activeBottomTab === 'script' && scriptPanel?.compositionBlocksSwitch())) return;
+    const layers = folderRows(project).filter(row => !row.folderRowId);
+    const firstLayer = layers[0]?.id;
+    if (!firstLayer) return;
+    const layerOrder = new Map(layers.map((layer, index) => [layer.id, index]));
+    const current = frame * layers.length + (layerOrder.get(layerId) ?? 0);
+    const uses = (project.audioClips ?? []).filter(clip => clip.assetId === asset.id).map(clip => ({
+      clip,
+      position: clip.startFrame * layers.length + (layerOrder.get(clip.layerId ?? firstLayer) ?? 0),
+    })).sort((a, b) => a.position - b.position);
+    const target = (uses.find(use => use.position > current) ?? uses[0])?.clip;
+    if (!target) return;
+
+    selectBottomTab('workspace');
+    const owner = project, targetLayer = target.layerId ?? firstLayer;
+    layerId = targetLayer;
+    revealActiveLayer(true);
+    futureTimelineRange = null;
+    selectBatchLayers([layerId]);
+    groupScope = [];
+    navigateFrame(target.startFrame);
+    status = `${asset.name} · ${target.layerId ? activeLayer.name : 'Scene audio'} · Frame ${target.startFrame + 1}`;
+    void tick().then(() => {
+      if (project === owner && layerId === targetLayer && frame === target.startFrame)
+        timelineCanvas?.focus({ preventScroll: true });
+    });
+  }
   function openLibraryContext(e:MouseEvent,key?:string){
     if((e.target as HTMLElement|null)?.closest('input,textarea,select'))return;
     const scope = scopedSymbol;
@@ -1030,6 +1059,11 @@
       label: audioIds.length === 1 ? 'Place audio on timeline' : 'Place selected audio on timeline',
       disabled: activeLayer.locked || (project.audioClips?.length ?? 0) + audioIds.length > 10000,
       run: run(() => placeLibraryAudio(audioIds, target.frame, target.layerId)),
+    });
+    if (item?.kind === 'audio') actions.unshift({
+      label: 'Find next use on timeline',
+      disabled: !project.audioClips?.some(clip => clip.assetId === item.id),
+      run: run(() => findNextLibrarySoundUse(item)),
     });
     contextReturn=(e.target as HTMLElement|null)?.closest<HTMLElement>('[data-library-key]')??(key?[...document.querySelectorAll<HTMLElement>('[data-library-key]')].find(n=>n.dataset.libraryKey===key):undefined)??document.querySelector<HTMLElement>('[aria-label="Library items"]');
     contextMenu={x:e.clientX,y:e.clientY,items:actions,project:project.id,revision:historyTick};

@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { newLayer, newProject, type Project } from '../packages/document/src';
+import { newLayer, newProject, setAudioClips, type Project } from '../packages/document/src';
 import { decodePcm16Wav } from '../packages/audio/src/wav';
 import { pcm16WavFixture } from './wav-fixture';
 
@@ -17,6 +17,57 @@ export function libraryAudioPlacementFixture(name?: string, drumRate = 8000) {
     pcm16WavFixture([constant(8192, drumRate / 10), constant(-8192, drumRate / 10)], drumRate),
   ];
   return { project, files };
+}
+
+export function librarySoundUsesFixture(name?: string) {
+  const fixture = libraryAudioPlacementFixture(name);
+  const { project } = fixture;
+  project.duration = 160;
+  project.folders = [{ id: 'effects', name: 'Effects folder' }];
+  project.layers.push({ ...newLayer('Distant sounds'), folderId: 'effects' });
+  const base = { assetId: 'bell', gain: 1, offsetSamples: 0 };
+  setAudioClips(project, [
+    { ...base, id: 'distant', layerId: project.layers[2].id, startFrame: 84 },
+    { ...base, id: 'lower', layerId: project.layers[0].id, startFrame: 6 },
+    { ...base, id: 'upper', layerId: project.layers[1].id, startFrame: 6 },
+    { ...base, id: 'scene', startFrame: 110 },
+  ]);
+  return fixture;
+}
+
+export async function findLibrarySoundUses(page: Page, project: Project) {
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  const region = page.getByRole('region', { name: 'Timeline', exact: true });
+  const waves = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+  const bell = page.getByRole('option', { name: 'Library item Bell', exact: true });
+  const drum = page.getByRole('option', { name: 'Library item Drum', exact: true });
+  const find = page.getByRole('menuitem', { name: 'Find next use on timeline', exact: true });
+  const read = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+  const before = await read();
+
+  await page.getByRole('button', { name: 'Toggle folder Effects folder', exact: true }).click();
+  await page.getByRole('button', { name: 'Collapse timeline dock', exact: true }).click();
+  await drum.click();
+  await drum.press('Shift+F10');
+  await expect(find).toBeDisabled();
+  await page.keyboard.press('Escape');
+
+  for (const [index, frame] of [[1, 7], [0, 7], [2, 85], [2, 111], [1, 7]] as const) {
+    await bell.click();
+    await bell.press('Shift+F10');
+    await find.press('Enter');
+    const layer = project.layers[index];
+    await expect(timeline).toBeFocused();
+    await expect(region.getByRole('status')).toContainText(`Frame ${frame} of 160. Layer ${layer.name}.`);
+    if (frame === 111) {
+      await expect(page.getByText('Bell · Scene audio · Frame 111', { exact: true })).toBeVisible();
+    } else {
+      const row = waves.locator(`[data-layer-audio="${layer.id}"]`);
+      await expect(row.locator('[data-layer-audio-active]')).toHaveAttribute('d', /^M/);
+      await expect(row.locator('[data-layer-audio-samples]')).toHaveAttribute('d', /^M/);
+    }
+  }
+  expect(await read()).toBe(before);
 }
 
 export function verifyLibraryAudioMix(bytes: Uint8Array, sampleRate: number, selected: boolean) {

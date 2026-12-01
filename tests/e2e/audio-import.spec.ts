@@ -19,7 +19,7 @@ import { openExportSettings } from './export-settings';
 import { highRateClipAuditionFixture, playHighRateClipAudition, prepareHighRateClipAudition, timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
 import { audioAssetStopFixture, audioClipStopFixture, savedAudioStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
 import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
-import { libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
+import { findLibrarySoundUses, librarySoundUsesFixture, libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
 import { holdInitialWaveformRead, testMovieAudioFixture, testMovieAuthoredStopFixture, testMovieEventFixture, testMovieStartFixture, verifyMovieAuthoredStop, verifyMovieDynamicStart, verifyMovieEventTail, verifyMovieLoopEvent, verifyTestMovieAudio, verifyTestMovieDuringWaveformRead } from '../test-movie-audio';
 
 test('Test Movie starts while the initial waveform read is in progress', async ({ page }) => {
@@ -284,6 +284,29 @@ for (const mode of ['standard', 'high-rate', 'one-pass'] as const) test(mode ===
     await stop.click();
   }
   expect(await recovery(page)).toEqual(project);
+});
+
+test('finds each Library sound use on the timeline without editing it', async ({ page }) => {
+  const { project, files } = librarySoundUsesFixture();
+  const folder = 'C:/SplashTests/LibrarySoundUses.spl';
+  await page.addInitScript(({ project, files, folder }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        if (command === 'project_audio_read') {
+          const path = (args as { owner: { path: string } }).owner.path;
+          return Uint8Array.from(files[project.assets.findIndex(asset => asset.path === path)]).buffer;
+        }
+        if (command === 'project_audio_write') throw Error('Navigation must not write audio.');
+        return null;
+      },
+    });
+  }, { project, files: files.map(file => [...file]), folder });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await findLibrarySoundUses(page, project);
 });
 
 test('places a Library sound from an empty timeline cell', async ({ page }) => {

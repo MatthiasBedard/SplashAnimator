@@ -36,7 +36,7 @@ import { pcm32WavFixture, float32WavFixture, pcm8WavFixture, pcm16WavFixture, pc
 import { g711AifcFixture, float32AifcFixture, float64AifcFixture, pcm32AiffFixture, pcmAifcFixture, pcm8AiffFixture, pcm24AiffFixture, taggedPcmAifcFixture, unsignedPcmAifcFixture } from '../aiff-fixture';
 import { applyChannelPreset, stereoChannelPresetFixture, timelinePanFixture, verifyTimelinePanPlayback } from '../timeline-pan-playback';
 import { highRateClipAuditionFixture, playHighRateClipAudition, prepareHighRateClipAudition, timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
-import { libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
+import { findLibrarySoundUses, librarySoundUsesFixture, libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
 import { installMovieAudioClock, addRememberedEventArtwork, testMovieAudioFixture, testMovieAuthoredStopFixture, testMovieEventFixture, testMovieStartFixture, verifyMovieAuthoredStop, verifyMovieDynamicStart, verifyMovieEventTail, verifyMovieLoopEvent, verifyTestMovieAudio } from '../test-movie-audio';
 import { webExportData } from '../e2e/web-export-files';
 import { gradientTransformFixture, verifyGradientRamp, verifyGradientTransform } from '../gradient-transform-workflow';
@@ -982,6 +982,38 @@ for (const mode of ['standard', 'high-rate', 'one-pass', 'event-tail', 'event-lo
     await app?.close();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
+});
+
+test('Windows finds each Library sound use on the timeline without editing it', async ({ playwright }) => {
+  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-library-sound-uses-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const { project, files } = librarySoundUsesFixture(fixtureName);
+    const folder = path.join(root, project.name + '.spl');
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    for (const [index, asset] of project.assets.entries()) await store.writeNewAudio(asset.path, files[index]);
+    await saveProject(store, project, null);
+    app = await launchNative(playwright.chromium, root, 'library-sound-uses');
+    const { page } = app;
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('button', { name: 'Register…', exact: true }).click();
+    const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+    const code = registration.getByLabel('Signed license code');
+    if (await code.isVisible()) {
+      await code.fill(await readFile(license!, 'utf8'));
+      await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+      await expect(registration.getByRole('status')).toContainText('License registered.');
+    }
+    await page.keyboard.press('Escape');
+    await openNativeProject(app, folder);
+    await findLibrarySoundUses(page, project);
+    expect((await loadProject(store)).project).toEqual(project);
+    for (const [index, asset] of project.assets.entries()) expect(await store.readAudio(asset.path)).toEqual(files[index]);
+  } finally { await app?.close(); }
 });
 
 for (const atCell of [false, true]) test(atCell
