@@ -3,7 +3,7 @@ import { buttonSoundFixture, openButtonSoundTools } from './button-sound';
 import { installMovieAudioClock } from './test-movie-audio';
 import { pcm16WavFixture } from './wav-fixture';
 import { symbolInstance } from '../packages/geometry/src/symbols';
-import { clone, keyAt, type Vector } from '../packages/document/src';
+import { clone, keyAt, type Project, type Vector } from '../packages/document/src';
 
 function graphicMix(samplesPerFrame: number, wave: (sample: number) => number = () => 1) {
   return [0, 0, -.25, .375, 0, .125, -.125, .125, .375, 0, 0, 0]
