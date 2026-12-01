@@ -8,7 +8,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { newProject, symbolLayers, type SymbolDefinition, type Project } from '../../packages/document/src';
 import { convertToSymbol, symbolInstance } from '../../packages/geometry/src/symbols';
 import { exportHTML } from '../../packages/export-web/src';
-import { buttonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring } from '../button-sound';
+import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds } from '../button-sound';
 
 test('button state sound reuses Library audio and plays on keyboard and pointer Down', async ({ page }) => {
   const { project, bytes } = buttonSoundFixture();
@@ -32,6 +32,36 @@ test('button state sound reuses Library audio and plays on keyboard and pointer 
   expect(saved.symbols?.[0].buttonSounds).toEqual({ down: 'beep' });
   expect(saved.assets).toEqual(project.assets);
   expect(saved.audioClips).toBeUndefined();
+});
+
+test('Test Movie plays saved button cues on pointer and keyboard state changes', async ({ page }) => {
+  const { project, bytes, path } = movieButtonSoundFixture();
+  project.assets.push({ ...project.assets[0], id: 'unused', path: 'assets/audio/unused.wav' });
+  project.symbols!.push({ ...project.symbols![0], id: 'unused-button', name: 'Unused button', buttonSounds: { down: 'unused' } });
+  const folder = 'C:/SplashTests/MovieButtonSounds.spl';
+  await page.addInitScript(({ project, folder, bytes, path }) => {
+    if (window !== window.top) return;
+    const reads: string[] = [];
+    Reflect.set(window, 'movieButtonSoundReads', reads);
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'project_audio_read') {
+          const requested = (args as { owner: { path: string } }).owner.path;
+          reads.push(requested);
+          if (requested !== path) throw Error('Unexpected audio read.');
+          return Uint8Array.from(bytes).buffer;
+        }
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        return null;
+      },
+    });
+  }, { project, folder, bytes: [...bytes], path });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await verifyMovieButtonSounds(page);
+  expect(await page.evaluate(() => Reflect.get(window, 'movieButtonSoundReads'))).toEqual([path, path]);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
 });
 async function closeStaticLibraryProperties(page:Page){const close=page.getByRole('button',{name:'Close library properties',exact:true});if(await close.isVisible())await close.click();}
 async function openStaticLibraryProperties(page:Page,name:string){

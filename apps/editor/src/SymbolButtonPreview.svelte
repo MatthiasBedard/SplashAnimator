@@ -52,7 +52,7 @@
       await context.resume();
       current.signal.throwIfAborted();
       if (context.state !== 'running') throw Error('Button sound playback could not start.');
-      const prepared = await prepareButtonSoundPreview(context, structuredClone($state.snapshot(sounds)), assets, load, current.signal);
+      const prepared = await prepareButtonSoundPreview(context, Object.values(sounds), assets, load, current.signal);
       try { current.signal.throwIfAborted(); validateSource(); } catch (error) { prepared.dispose(); throw error; }
       audioPlayer = prepared;
       audioStatus = 'ready';
@@ -67,8 +67,9 @@
     if (state === previousSoundState) return;
     previousSoundState = state;
     untrack(() => {
-      if (!audioPlayer || !usable()) return;
-      try { validateSource(); audioPlayer.play(state); }
+      const assetId = definition.buttonSounds?.[state];
+      if (!assetId || !audioPlayer || !usable()) return;
+      try { validateSource(); audioPlayer.play(assetId); }
       catch (error) { releaseAudio(); audioError = String(error); }
     });
   });

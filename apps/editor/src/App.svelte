@@ -160,7 +160,8 @@
   import { cacheDocumentRecovery, encodeDocumentRecovery, isDiscardedAutosave, packDocumentRecovery, readCachedDocumentRecovery, rememberDiscardedAutosave } from './document-recovery';
   import type {SampledStageDrag,SampledStageProposal,SampledNodeSelection,SampledCompoundSelection,SampledCompoundAnchorSelection,SampledPivotSelection,SampledGroupWaypointRoute,SampledRootWaypointRoute,SampledRootTrajectorySelection,SampledGroupTrajectorySelection,SampledGroupWaypointSelection,SampledRootWaypointSelection,SampledTangentSelection} from './sampled-stage-drag';
   import HierarchyPlacement, {type HierarchyTarget} from './HierarchyPlacement.svelte';
-  import {setAudioClips,setAudioMix,type AudioClip,setFrameScript} from '../../../packages/document/src';
+  import {setAudioClips,setAudioMix,type AudioClip,type ButtonSoundState,setFrameScript} from '../../../packages/document/src';
+  import { movieButtonSoundDefinitions, prepareButtonSoundPreview } from './button-sound-preview';
   import { audioClipCutRates, canSplitAudioClip, splitAudioClip } from '../../../packages/audio/src/split-clip';
   import { audioSampleRange } from '../../../packages/audio/src/pcm';
   import { timelinePlaybackSampleRate } from '../../../packages/audio/src/clip-timing';
@@ -12704,6 +12705,91 @@
   let testPointer: number | null = null,
     testKey: string | null = null;
   let testActivations = $state(0);
+  let movieButtonAudioState = $state<'off' | 'loading' | 'ready'>('off');
+  let movieButtonAudioError = $state('');
+  type MovieButtonAudio = {
+    context: AudioContext;
+    controller: AbortController;
+    definitions: ReturnType<typeof movieButtonSoundDefinitions>;
+    player?: Awaited<ReturnType<typeof prepareButtonSoundPreview>>;
+  };
+  let movieButtonAudio: MovieButtonAudio | undefined;
+  const reachableMovieButtonSounds = $derived(preview && project.symbols?.some(symbol => symbol.buttonSounds)
+    ? movieButtonSoundDefinitions(project) : undefined);
+
+  function stopMovieButtonAudio() {
+    const owner = movieButtonAudio;
+    movieButtonAudio = undefined;
+    movieButtonAudioState = 'off';
+    if (!owner) return;
+    owner.controller.abort();
+    owner.player?.dispose();
+    if (owner.context.state !== 'closed') void owner.context.close().catch(() => {});
+  }
+
+  async function toggleMovieButtonAudio() {
+    if (movieButtonAudio) { stopMovieButtonAudio(); return; }
+    const folder = projectFolder, definitions = reachableMovieButtonSounds;
+    if (!audioImportAvailable || !folder || !definitions?.size || !testMovieInputReady()) return;
+    const source = project, revision = historyTick, session = previewSession;
+    const controller = new AbortController();
+    movieButtonAudioError = '';
+    try {
+      const context = new AudioContext();
+      const owner: MovieButtonAudio = { context, controller, definitions };
+      movieButtonAudio = owner;
+      movieButtonAudioState = 'loading';
+      const assertCurrent = () => {
+        controller.signal.throwIfAborted();
+        if (movieButtonAudio !== owner || !preview || previewSession !== session || project !== source ||
+          projectFolder !== folder || historyTick !== revision || !testMovieInputReady())
+          throw Error('The Test Movie source changed. Reopen the preview.');
+      };
+      await context.resume();
+      assertCurrent();
+      if (context.state !== 'running') throw Error('Button sound playback could not start.');
+      const ids = [...definitions.values()].flatMap(sounds => Object.values(sounds));
+      const player = await prepareButtonSoundPreview(context, ids, source.assets, audioDirectory(folder).readAudio, controller.signal);
+      try { assertCurrent(); } catch (error) { player.dispose(); throw error; }
+      owner.player = player;
+      movieButtonAudioState = 'ready';
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      stopMovieButtonAudio();
+      movieButtonAudioError = String(error);
+    }
+  }
+
+  function testButtonSoundPoses() {
+    if (!movieButtonAudio?.player) return;
+    const poses = new Map<string, ButtonSoundState>();
+    if (testOver) poses.set(testOver, 'over');
+    if (testPressed && (testKey || testPressed === testOver)) poses.set(testPressed, 'down');
+    return poses;
+  }
+
+  function playChangedTestButtonSounds(previous: ReturnType<typeof testButtonSoundPoses>) {
+    const owner = movieButtonAudio, current = testButtonSoundPoses();
+    if (!owner?.player || !previous || !current) return;
+    try {
+      for (const token of new Set([...previous.keys(), ...current.keys()])) {
+        const state = current.get(token) ?? 'up';
+        if (state === previous.get(token)) continue;
+        const symbolId = testButtons.find(button => button.token === token)?.shape.symbolId;
+        const assetId = symbolId && owner.definitions.get(symbolId)?.[state];
+        if (assetId) owner.player.play(assetId);
+      }
+    } catch (error) {
+      stopMovieButtonAudio();
+      movieButtonAudioError = String(error);
+    }
+  }
+
+  function leaveTestButton() {
+    const previous = testButtonSoundPoses();
+    testOver = null;
+    playChangedTestButtonSounds(previous);
+  }
   function resetTestButtonPress() {
     const captured = testPointer;
     testPointer = null;
@@ -12729,22 +12815,29 @@
     if (!button) return;
     e.preventDefault();
     previewCanvas.focus();
+    const previous = testButtonSoundPoses();
     testOver = testFocused = testPressed = button.token;
     testPointer = e.pointerId;
     previewCanvas.setPointerCapture(e.pointerId);
+    playChangedTestButtonSounds(previous);
   }
   function testButtonMove(e: PointerEvent) {
-    if (testPointer === null || testPointer === e.pointerId)
+    if (testPointer === null || testPointer === e.pointerId) {
+      const previous = testButtonSoundPoses();
       testOver = testButtonAt(e)?.token ?? null;
+      playChangedTestButtonSounds(previous);
+    }
   }
   function testButtonUp(e: PointerEvent) {
     if (testPointer !== e.pointerId || !testMovieInputReady()) return;
+    const previous = testButtonSoundPoses();
     const button = testButtonAt(e);
     if (button?.token === testPressed) testActivations++;
     testOver = button?.token ?? null;
     testPointer = null;
     testPressed = null;
     previewCanvas.releasePointerCapture(e.pointerId);
+    playChangedTestButtonSounds(previous);
   }
   function testButtonKey(e: KeyboardEvent, release = false) {
     const available = testMaskedPose?.keyboardButtons() ?? testButtons;
@@ -12753,9 +12846,11 @@
     e.stopPropagation();
     if (release) {
       if (testKey === e.key) {
+        const previous = testButtonSoundPoses();
         if (available.some((b) => b.token === testPressed)) testActivations++;
         testKey = null;
         testPressed = null;
+        playChangedTestButtonSounds(previous);
       }
       return;
     }
@@ -12768,9 +12863,11 @@
             available.length
         ].token;
     } else {
+      const previous = testButtonSoundPoses();
       if (index < 0) testFocused = available[0].token;
       testPressed = testFocused;
       testKey = e.key;
+      playChangedTestButtonSounds(previous);
     }
   }
   let previewSession = 0;
@@ -12779,8 +12876,9 @@
   let loopMovieAudio = $state(true);
   let previewCapture:Project|undefined,previewOpacity:ReturnType<typeof createStageOpacityView>|undefined;
   let previewJob:AbortController|undefined,previewValidate:(()=>void)|undefined;
-  onDestroy(() => previewJob?.abort());
+  onDestroy(() => { previewJob?.abort(); stopMovieButtonAudio(); });
   function failRememberedMovie(cause:unknown){
+    stopMovieButtonAudio();
     resetTestButtonPress();testButtons=[];testFocused=null;previewJob?.abort();previewJob=undefined;previewValidate=undefined;
     previewCapture=undefined;previewOpacity=undefined;previewRenderer?.destroy();previewRenderer=undefined;
     playing=false;previewPreparing=false;previewFailure=String(cause);previewEngine='Remembered preview unavailable';
@@ -12807,6 +12905,7 @@
     menu='';testActivations=0;testFocused=null;testButtons=[];resetTestButtonPress();
     previewRemembered=remembered;previewFailure='';previewPreparing=remembered||hasFonts;previewCapture=undefined;previewOpacity=undefined;
     previewAudioReady=false;previewAudioFailure='';loopMovieAudio=true;
+    movieButtonAudioError='';
     moviePreviewOrigin=origin;
     preview=true;previewEngine=remembered?'Preparing remembered motion':hasFonts?'Waiting for project fonts':'Loading';
     if(hasFonts)playing=false;
@@ -12888,6 +12987,7 @@
     resetTestButtonPress();
     testButtons = [];
     testFocused = null;
+    stopMovieButtonAudio();
     if (timelineAudio?.movieSession === previewSession) stopTimelineAudio();
     previewAudioReady = false;
     previewAudioFailure = '';
@@ -21421,6 +21521,11 @@
       {#snippet actions()}
         <span>{previewEngine}</span>
         {#if previewRemembered}<button disabled={previewPreparing||!!previewFailure} onclick={()=>{playing=!playing;}}>{playing?'Pause remembered movie':'Play remembered movie'}</button>{/if}
+        {#if reachableMovieButtonSounds?.size && audioImportAvailable && projectFolder}
+          <button disabled={!previewAudioReady || !!previewFailure} onclick={toggleMovieButtonAudio}>
+            {movieButtonAudioState === 'loading' ? 'Cancel loading button sounds' : movieButtonAudioState === 'ready' ? 'Mute button sounds' : 'Enable button sounds'}
+          </button>
+        {/if}
         {#if previewAudioAvailable}
           <label><input type="checkbox" bind:checked={loopMovieAudio} disabled={!previewAudioReady || !!timelineAudio} /> Loop movie with audio</label>
           <button disabled={!previewAudioReady || (!!timelineAudio && !playing && !timelineAudio.finishingTail) || timelineAudioPause==='pausing' || timelineAudioPause==='resuming'} onclick={toggleMovieAudio}>
@@ -21431,6 +21536,7 @@
       {#if previewPreparing}<p role="status">{previewEngine === 'Waiting for project fonts' ? 'Close cancels the preview.' : 'Preparing remembered movie. Close cancels preparation.'}</p>{/if}
       {#if previewFailure}<p role="alert">{previewFailure}</p>{/if}
       {#if previewAudioFailure}<p role="alert">{previewAudioFailure}</p>{/if}
+      {#if movieButtonAudioError}<p role="alert">{movieButtonAudioError}</p>{/if}
       {#if previewRemembered&&!testButtons.length}<p>Button activations: {testActivations}</p>{/if}
       {#if testButtons.length}<p>
           Button test: {testButtons.find((b) => b.token === testFocused)?.name ?? 'None'} · Activations:
@@ -21449,9 +21555,7 @@
         onpointerdown={testButtonDown}
         onpointermove={testButtonMove}
         onpointerup={testButtonUp}
-        onpointerleave={() => {
-          testOver = null;
-        }}
+        onpointerleave={leaveTestButton}
         onpointercancel={resetTestButtonPress}
         onlostpointercapture={(e) => {
           if (testPointer===e.pointerId&&!previewCanvas.hasPointerCapture(e.pointerId)) resetTestButtonPress();

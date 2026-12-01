@@ -1694,7 +1694,7 @@
             </select>
           </label>
         {/each}
-        <p>Preview sounds in Test button states. Published players do not play button sounds yet.</p>
+        <p>Preview sounds in Test button states or Test Movie. Published players do not play button sounds yet.</p>
       </fieldset>
     {/if}
   {/if}

@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { newProject, type Vector } from '../packages/document/src';
 import { pcm16WavFixture } from './wav-fixture';
 import { installMovieAudioClock } from './test-movie-audio';
+import { symbolInstance } from '../packages/geometry/src/symbols';
 
 export function buttonSoundFixture(name = 'Button sound test') {
   const project = newProject(name);
@@ -13,6 +14,61 @@ export function buttonSoundFixture(name = 'Button sound test') {
     buttonStates: { up: 0, over: 1, down: 2, hit: 3 }, timeline: { duration: 4, keys: [] } }];
   const bytes = pcm16WavFixture([[0, 4096, -8192, 8192, 0]]);
   return { project, path, bytes };
+}
+
+export function movieButtonSoundFixture(name?: string) {
+  const fixture = buttonSoundFixture(name), project = fixture.project;
+  const symbol = project.symbols![0];
+  symbol.buttonSounds = { up: 'beep', over: 'beep', down: 'beep' };
+  project.layers[0].keys[0].shapes = [symbolInstance(symbol, 100, 100)];
+  project.schemaVersion = 76;
+  return fixture;
+}
+
+export async function verifyMovieButtonSounds(page: Page) {
+  const clock = await installMovieAudioClock(page, 48000);
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: /^Test movie\b/i }).click();
+  const dialog = page.getByRole('dialog', { name: 'Test movie', exact: true });
+  const stage = dialog.getByRole('button', { name: 'Test movie interaction', exact: true });
+  const enable = dialog.getByRole('button', { name: 'Enable button sounds', exact: true });
+  const mute = dialog.getByRole('button', { name: 'Mute button sounds', exact: true });
+  await expect(enable).toBeEnabled({ timeout: 4500 });
+  const bounds = (await stage.boundingBox())!;
+  const move = (x: number, y: number) => page.mouse.move(bounds.x + x * bounds.width / 960, bounds.y + y * bounds.height / 540);
+  await move(135, 135);
+  await page.mouse.down();
+  await page.mouse.up();
+  expect((await clock()).records).toHaveLength(0);
+  await enable.click();
+  await expect(mute).toBeEnabled();
+  expect((await clock()).records).toHaveLength(0);
+  await move(135, 135);
+  await expect.poll(async () => (await clock()).records.length).toBe(1); // Over
+  await move(140, 140);
+  expect((await clock()).records).toHaveLength(1);
+  await page.mouse.down();
+  await expect.poll(async () => (await clock()).records.length).toBe(2); // Down
+  await page.mouse.up();
+  await expect.poll(async () => (await clock()).records.length).toBe(3); // Over
+  await move(240, 140);
+  await expect.poll(async () => (await clock()).records.length).toBe(4); // Up
+  await stage.press('Enter');
+  await expect.poll(async () => (await clock()).records.length).toBe(6); // Down and Up
+  for (const record of (await clock()).records) {
+    expect(record.samples).toEqual([0, 0.125, -0.25, 0.25, 0]);
+    expect(record.rate).toBe(8000);
+  }
+  await mute.click();
+  expect(await clock()).toMatchObject({ closed: 1, stopped: 6 });
+  await stage.press('Space');
+  expect((await clock()).records).toHaveLength(6);
+  await enable.click();
+  await expect(mute).toBeEnabled();
+  await stage.press('Space');
+  await expect.poll(async () => (await clock()).records.length).toBe(8);
+  await dialog.getByRole('button', { name: 'Close ×', exact: true }).click();
+  expect(await clock()).toMatchObject({ closed: 2, stopped: 8 });
 }
 
 export async function openButtonSoundTools(page: Page) {
