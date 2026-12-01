@@ -1,6 +1,7 @@
 import {validateProject,type Project} from '../../../packages/document/src';
 import {authoredProjectAudioChannels,prepareProjectAudio} from '../../../packages/audio/src/project-preview';
 import {audioSampleRange} from '../../../packages/audio/src/pcm';
+import {timelinePlaybackSampleRate} from '../../../packages/audio/src/clip-timing';
 import {encodeAvWebm,encodeAvWebmToSink,type AvFrameSource,type AvNative} from '../../../packages/export-video/src/av-webm';
 import type {AvWebmSink} from '../../../packages/export-video/src/webm-av-sink';
 import type {Vp8PacketSettings} from '../../../packages/export-video/src/vp8-packets';
@@ -29,20 +30,43 @@ async function withProjectAvCapture<T extends object>(project:Project,load:(path
  try{
   signal.addEventListener('abort',abort,{once:true});controller.signal.addEventListener('abort',reject,{once:true});if(signal.aborted)abort();timer=setTimeout(()=>controller.abort(Error('Project AV capture timed out.')),remaining());active();
   const channelCount=audioChannels??authoredProjectAudioChannels(snapshot);
-  const mixed=await Promise.race([prepareProjectAudio(snapshot,async(path,scope)=>{active();const blob=await Promise.race([load(path,scope),stopped]);active();return blob;},{signal:controller.signal,timeoutMs:remaining(),startFrame:capture.start,endFrame:capture.end+1,sampleRate:48000,channelCount}),stopped]);active();
-  if (rejectClipping && mixed.clippedSamples > 0)
-   throw Error(`${mixed.clippedSamples} channel samples would clip (peak ${mixed.peak.toFixed(3)}). Lower clip or scene master volume, or clear Stop export if the mix clips.`);
-  const expected=audioSampleRange(capture.start,capture.end+1,snapshot.fps,48000);
-  if(mixed.sampleRate!==48000||mixed.startSample!==expected.start||mixed.endSample!==expected.end||mixed.channels.some(c=>c.length!==expected.end-expected.start))throw Error('Project AV mixed audio timing changed.');
+  const mixRate=timelinePlaybackSampleRate(snapshot,48000);
+  const startFrame=capture.start,endFrame=capture.end+1;
+  const mixed=await Promise.race([prepareProjectAudio(snapshot,async(path,scope)=>{
+   active();
+   const blob=await Promise.race([load(path,scope),stopped]);
+   active();
+   return blob;
+  },{signal:controller.signal,timeoutMs:remaining(),startFrame,endFrame,sampleRate:mixRate,channelCount}),stopped]);
+  active();
+  const checkClipping=({clippedSamples,peak}: {clippedSamples:number;peak:number},stage='')=>{
+   if(rejectClipping&&clippedSamples>0)
+    throw Error(`${clippedSamples} channel samples would clip (peak ${peak.toFixed(3)})${stage}. Lower clip or scene master volume, or clear Stop export if the mix clips.`);
+  };
+  checkClipping(mixed);
+  const expected=audioSampleRange(startFrame,endFrame,snapshot.fps,48000);
+  const authoredRange=mixRate===48000?expected:audioSampleRange(startFrame,endFrame,snapshot.fps,mixRate);
+  if(mixed.sampleRate!==mixRate||mixed.startSample!==authoredRange.start||mixed.endSample!==authoredRange.end||
+     mixed.channels.some(channel=>channel.length!==authoredRange.end-authoredRange.start))throw Error('Project AV mixed audio timing changed.');
+  let channels=mixed.channels,audioPeak=mixed.peak,audioClippedSamples=mixed.clippedSamples;
+  if(mixRate!==48000){
+   const {resamplePcm}=await Promise.race([import('../../../packages/audio/src/resample'),stopped]);
+   const converted=await Promise.race([resamplePcm(channels,mixRate,48000,{signal:controller.signal,timeoutMs:remaining(),
+     waitForRenderer:true,outputFrames:expected.end-expected.start}),stopped]);active();
+   checkClipping(converted,' during 48 kHz conversion');
+   channels=converted.channels;
+   audioPeak=Math.max(audioPeak,converted.peak);
+   audioClippedSamples+=converted.clippedSamples;
+  }
   const frames=remembered?await Promise.race([prepareRememberedVideoProject(snapshot,'webm',{range:capturedRange as VideoCaptureOptions['range'],bitrate,keyFrameInterval,maxBytes},{signal:controller.signal,validate:active}),stopped]):snapshot;active();
   const opening=createVideoFrameReplay(frames,{start:capture.start,end:capture.end},{signal:controller.signal,timeoutMs:remaining(),validate:active});
   replay=opening instanceof Promise?await Promise.race([opening,stopped]):opening;active();
-  const delivery=deliver({settings:{width:capture.width,height:capture.height,frameCount:capture.count,rate:capture.rate,scale:capture.scale,bitrate:capture.bitrate,keyFrameInterval:capture.keyFrameInterval},channels:mixed.channels,audioBitrate,readFrame:async(index)=>{
+  const delivery=deliver({settings:{width:capture.width,height:capture.height,frameCount:capture.count,rate:capture.rate,scale:capture.scale,bitrate:capture.bitrate,keyFrameInterval:capture.keyFrameInterval},channels,audioBitrate,readFrame:async(index)=>{
    active();const image=await replay!.seek(capture.start+index);active();progress?.(index+1,capture.count);active();return new Uint8Array(image.data);
   },options:{signal:controller.signal,timeoutMs:remaining(),maxBytes:capture.maxBytes},native,active,abort:async(reason)=>{controller.abort(reason);if(timer!==undefined){clearTimeout(timer);timer=undefined;}await disposeReplay();}});
   // The sink branch must await delivery's abort cleanup, even after our deadline.
   const result=ownsDeliveryCleanup?await delivery:await Promise.race([delivery,stopped]);active();
-  return {...result,start:capture.start,end:capture.end,width:capture.width,height:capture.height,remembered,audioStartSample:expected.start,audioEndSample:expected.end,audioPeak:mixed.peak,audioClippedSamples:mixed.clippedSamples,resampling:mixed.resampling};
+  return {...result,start:capture.start,end:capture.end,width:capture.width,height:capture.height,remembered,audioStartSample:expected.start,audioEndSample:expected.end,audioPeak,audioClippedSamples,resampling:mixed.resampling};
  }finally{if(timer!==undefined)clearTimeout(timer);signal.removeEventListener('abort',abort);controller.signal.removeEventListener('abort',reject);controller.abort();await disposeReplay();}
 }
 

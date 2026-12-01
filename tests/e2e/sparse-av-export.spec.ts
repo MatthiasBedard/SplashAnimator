@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import { livePresentationFixture } from '../live-motion-presentation-fixture';
 import { newProject, type Vector } from '../../packages/document/src';
 import { pcm16WavFixture } from '../wav-fixture';
+import { selectedHighRateOpusFixture } from '../timeline-audio-repeats';
 import { openExportSettings } from './export-settings';
 
 const path = 'assets/audio/tone.wav';
@@ -758,6 +759,112 @@ for (const { fullStereo, save } of [false, true].flatMap((fullStereo) =>
     expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(recovery);
   });
 }
+
+for (const save of [true, false]) test(`WebM preserves 96 kHz edits in the ${save ? 'selected file save' : 'full download'}`, async ({ page }, testInfo) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing fixture.');
+  const { project, bytes, tone } = selectedHighRateOpusFixture();
+  project.width = project.height = 32;
+  const art: Vector = { id: 'square', kind: 'rectangle', x: 0, y: 0, width: 32, height: 32, rotation: 0,
+    fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [] };
+  project.layers[0].keys = [{ frame: 0, shapes: [art] }, { frame: 3, shapes: [{ ...art, fill: '#00ff00' }] }];
+  await page.addInitScript(({ project, license }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-license-v1', license!);
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+    const state = { opened: 0, input: [] as number[], file: null as Blob | null };
+    Reflect.set(window, 'highRateWebm', state);
+    Reflect.set(window, 'showSaveFilePicker', async () => ({
+      async createWritable() {
+        state.opened++;
+        const chunks: Uint8Array<ArrayBuffer>[] = [];
+        return new WritableStream<Uint8Array>({
+          write(chunk) { chunks.push(Uint8Array.from(chunk)); },
+          close() { state.file = new Blob(chunks, { type: 'video/webm' }); },
+        });
+      },
+    }));
+    const Native = AudioEncoder;
+    window.AudioEncoder = class extends Native {
+      override encode(data: AudioData) {
+        const samples = new Float32Array(data.numberOfFrames);
+        data.copyTo(samples, { planeIndex: 0, format: 'f32-planar' });
+        state.input = Array.from(samples);
+        super.encode(data);
+      }
+    };
+  }, { project, license });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const before = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+  const settings = await openExportSettings(page);
+  await settings.getByLabel('Export format').selectOption('webm');
+  await settings.getByLabel('WebM audio bitrate').selectOption('192000');
+  if (save) {
+    await settings.getByLabel('Export start frame').fill('3');
+    await settings.getByLabel('Export end frame').fill('9');
+    await settings.getByRole('button', { name: 'Use frame range', exact: true }).click();
+  }
+  await settings.getByRole('button', { name: save ? 'Save selected WebM with project audio to file…' : 'Export WebM with project audio…', exact: true }).click();
+  const action = save ? 'Save' : 'Export';
+  const dialog = page.getByRole('dialog', { name: `${action} WebM with project audio`, exact: true });
+  const run = dialog.getByRole('button', { name: `${action} WebM with audio`, exact: true });
+  const select = (wav: Uint8Array) => dialog.getByLabel('WAV for ' + path)
+    .setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(wav) });
+  const guard = dialog.getByLabel('Stop export if the mix clips');
+  await guard.check();
+  await select(pcm16WavFixture([Array(tone.length).fill(24576)], 96000));
+  await run.click();
+  await expect(dialog.getByRole('alert')).toContainText('channel samples would clip (peak 1.500)');
+  const counts = () => page.evaluate(() => {
+    const state = Reflect.get(window, 'highRateWebm');
+    return { opens: state.opened, encoded: state.input.length };
+  });
+  expect(await counts()).toEqual({ opens: 0, encoded: 0 });
+  await select(bytes);
+  if (save) {
+    await page.evaluate(() => {
+      const native = OfflineAudioContext.prototype.startRendering;
+      OfflineAudioContext.prototype.startRendering = async function () {
+        OfflineAudioContext.prototype.startRendering = native;
+        const rendered = await native.call(this);
+        rendered.getChannelData(0)[0] = 1.01;
+        return rendered;
+      };
+    });
+    await run.click();
+    await expect(dialog.getByRole('alert')).toContainText('during 48 kHz conversion');
+    expect(await counts()).toEqual({ opens: 0, encoded: 0 });
+  }
+  const pending = save ? undefined : page.waitForEvent('download');
+  await run.click();
+  const length = save ? 11211 : 14414;
+  await expect(dialog.getByRole('status')).toContainText(`${length} samples`);
+  const exported = pending ? [...await readFile((await (await pending).path())!)] : await page.evaluate(async () => {
+    const file: Blob = Reflect.get(window, 'highRateWebm').file;
+    return [...new Uint8Array(await file.arrayBuffer())];
+  });
+  const result = await page.evaluate(async ({ save, exported, length, tone }) => {
+    const context = new OfflineAudioContext(1, length, 48000);
+    const buffer = context.createBuffer(1, save ? 22423 : 28829, 96000);
+    const data = buffer.getChannelData(0), start = save ? 3204 : 9610;
+    data.set(tone.slice(1).map(sample => sample / 16384), start);
+    data[start] *= .25;
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(context.destination);
+    source.start();
+    const reference = (await context.startRendering()).getChannelData(0);
+    const input = Reflect.get(window, 'highRateWebm').input as number[];
+    const decoded = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(Uint8Array.from(exported).buffer);
+    return { exact: reference.length === input.length && input.every((sample, i) => sample === reference[i]),
+      frames: decoded.length, channels: decoded.numberOfChannels, rate: decoded.sampleRate };
+  }, { save, exported, length, tone });
+  expect(result).toEqual({ exact: true, frames: length, channels: 1, rate: 48000 });
+  expect(await counts()).toEqual({ opens: save ? 1 : 0, encoded: length });
+  await writeFile(testInfo.outputPath('high-rate.webm'), Uint8Array.from(exported));
+  expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(before);
+});
 
 for (const saveToFile of [true, false]) test(`WebM clipping preflight protects the ${saveToFile ? 'selected file save' : 'full download'} and reports a looping mix`, async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
