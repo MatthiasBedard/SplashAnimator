@@ -1447,6 +1447,96 @@ export function expectSymbolAudioSolo(project: Project, original: Project) {
   expect(project.audioClips).toEqual(original.audioClips);
 }
 
+export function symbolAudioPlacementFixture(name?: string) {
+  const fixture = symbolAudioCutFixture(name, 'start');
+  const timeline = fixture.project.symbols![0].timeline!;
+  timeline.duration = 12;
+  timeline.layers!.push({ id: 'destination-sound', name: 'Destination sound', visible: true, locked: false,
+    keys: [{ frame: 0, shapes: [] }] });
+  return fixture;
+}
+
+export async function moveAndDuplicateSymbolAudio(page: Page) {
+  const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+  const before = await recovery();
+  await page.getByRole('option', { name: 'Library item Sound button', exact: true }).dblclick();
+  const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
+  const timeline = workspace.getByLabel('Timeline frames', { exact: true });
+  const row = (layer: string) => workspace.locator(`[data-layer-audio="${layer}"]`);
+  const original = row('@base'), destination = row('destination-sound');
+  const bounds = (layer: ReturnType<Page['locator']>) => layer.locator('.bounds');
+  const action = (name: string) => page.getByRole('menuitem', { name: name + ' audio clip: Beep…', exact: true });
+  const menu = async (layer: ReturnType<Page['locator']>, x: number) => {
+    const transform = (await layer.getAttribute('transform'))!;
+    const y = Number(transform.match(/translate\(0,(\d+)\)/)![1]) + 10;
+    await timeline.click({ button: 'right', position: { x, y } });
+  };
+  const initial = 'M18,2H90V26H18Z', moved = 'M108,2H180V26H108Z';
+  await expect(bounds(original)).toHaveAttribute('d', initial);
+  await menu(row('locked-sound'), 44);
+  await expect(page.getByRole('menu', { name: 'Editing actions', exact: true })).toBeVisible();
+  await expect(action('Move')).toHaveCount(0);
+  await expect(action('Duplicate')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  async function placement(name: 'Move' | 'Duplicate', layer: ReturnType<Page['locator']>, x: number) {
+    await menu(layer, x);
+    await expect(action(name)).toBeEnabled();
+    await action(name).press('Enter');
+    const dialog = page.getByRole('dialog', { name: name + ' audio clip', exact: true });
+    const frame = dialog.getByLabel('Destination frame', { exact: true });
+    const select = dialog.getByRole('combobox', { name: 'Destination layer', exact: true });
+    await expect(frame).toBeFocused();
+    await expect(select.getByRole('option', { name: 'Scene audio (fixed frame)', exact: true })).toHaveCount(0);
+    await expect(select.getByRole('option', { name: 'Locked sound (locked)', exact: true })).toHaveJSProperty('disabled', true);
+    return { dialog, frame, select, commit: dialog.getByRole('button', { name: name + ' clip', exact: true }) };
+  }
+  const invalid = await placement('Move', original, 44);
+  await invalid.frame.fill('13');
+  await invalid.commit.click();
+  await expect(invalid.dialog.getByRole('alert')).toContainText('Choose a whole frame from 1 to 12.');
+  await invalid.dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(bounds(original)).toHaveAttribute('d', initial);
+
+  const move = await placement('Move', original, 44);
+  await move.frame.fill('7');
+  await move.select.selectOption({ label: 'Destination sound' });
+  await move.commit.click();
+  await expect(move.dialog).toHaveCount(0);
+  await expect(original).toHaveCount(0);
+  await expect(bounds(destination)).toHaveAttribute('d', moved);
+  await timeline.press('Control+z');
+  await expect(bounds(original)).toHaveAttribute('d', initial);
+  await timeline.press('Control+Shift+z');
+  await expect(bounds(destination)).toHaveAttribute('d', moved);
+
+  const duplicate = await placement('Duplicate', destination, 116);
+  await duplicate.frame.fill('2');
+  await duplicate.select.selectOption({ label: 'Artwork' });
+  await duplicate.commit.click();
+  await expect(duplicate.dialog).toHaveCount(0);
+  await expect(bounds(original)).toHaveAttribute('d', initial);
+  await expect(bounds(destination)).toHaveAttribute('d', moved);
+  await timeline.press('Control+z');
+  await expect(original).toHaveCount(0);
+  await timeline.press('Control+Shift+z');
+  await expect(bounds(original)).toHaveAttribute('d', initial);
+  expect(await recovery()).toBe(before);
+  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+  await expect(workspace).toHaveCount(0);
+}
+
+export function expectSymbolAudioPlacement(project: Project, original: Project) {
+  const [cue, locked] = original.symbols![0].timeline!.audioClips!;
+  expect(project.symbols![0].timeline!.audioClips).toEqual([
+    { ...cue, startFrame: 6, layerId: 'destination-sound' }, locked, { ...cue, id: expect.any(String) },
+  ]);
+  expect(project.symbols![0].timeline!.layers).toEqual(original.symbols![0].timeline!.layers);
+  expect(project.assets).toEqual(original.assets);
+  expect(project.layers).toEqual(original.layers);
+  expect(project.audioClips).toEqual(original.audioClips);
+}
+
 export async function authorSymbolClipEffects(page: Page, verifyPreview: (editor: ReturnType<Page['getByRole']>) => Promise<void>) {
   const timeline = await openButtonSoundTools(page);
   const launch = timeline.getByRole('button', { name: 'Edit symbol audio clips…', exact: true });

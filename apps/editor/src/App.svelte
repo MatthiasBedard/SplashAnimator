@@ -439,16 +439,18 @@
     }
     audioClipSnapshot=clone(project);
   }
-  let audioPlacement=$state.raw<{source:Project;revision:number;id:string;owner?:string;name:string;action:'Move'|'Duplicate';origin?:HTMLElement}>();
+  let audioPlacement=$state.raw<{source:Project;scope:ScopedSymbolEditor|null;revision:number;id:string;owner?:string;name:string;action:'Move'|'Duplicate';origin?:HTMLElement}>();
   let audioDestinationFrame=$state<number|undefined>();
   let audioDestinationLayer=$state('');
   let audioPlacementError=$state('');
   function openAudioPlacement(action: 'Move' | 'Duplicate', id: string, owner: string | undefined, name: string) {
-    if (busy || gesture || playing || preview || modal || scopedSymbol || timelineDrag || penDraft || pendingDrawingJobs) return;
+    const scope = scopedSymbol;
+    if (busy || gesture || playing || preview || modal || timelineDrag || penDraft || pendingDrawingJobs ||
+        (scope && (owner === undefined || scopedLibraryPlacementBlocked()))) return;
     const clip = project.audioClips?.find(clip => clip.id === id && clip.layerId === owner);
     if (!clip) return;
     const active = document.activeElement;
-    audioPlacement = { source: project, revision: historyTick, id, owner, name, action,
+    audioPlacement = { source: project, scope, revision: historyTick, id, owner, name, action,
       origin: active instanceof HTMLElement ? active : undefined };
     audioDestinationFrame = clip.startFrame + 1;
     audioDestinationLayer = clip.layerId ?? '';
@@ -471,7 +473,9 @@
       return;
     }
     try {
-      if (request.source !== project || request.revision !== historyTick || busy || playing || gesture || scopedSymbol || pendingDrawingJobs)
+      if (request.source !== project || request.scope !== scopedSymbol || request.revision !== historyTick ||
+          busy || playing || gesture || pendingDrawingJobs ||
+          (request.scope && scopedLibraryPlacementBlocked('audioPlacement')))
         throw Error(`The timeline changed. Close and reopen ${request.action} audio clip.`);
       const clips = project.audioClips ?? [];
       const clip = clips.find(clip => clip.id === request.id && clip.layerId === request.owner);
@@ -479,20 +483,28 @@
       if (request.owner !== undefined && !project.layers.some(layer => layer.id === request.owner && !layer.locked))
         throw Error('Unlock the layer before editing its audio clip.');
       const targetLayer = audioDestinationLayer || undefined;
-      if (targetLayer !== undefined && !project.layers.some(layer => layer.id === targetLayer && !layer.locked))
+      if ((request.scope && targetLayer === undefined) ||
+          (targetLayer !== undefined && !project.layers.some(layer => layer.id === targetLayer && !layer.locked)))
         throw Error('Choose an unlocked destination layer.');
       const startFrame = destination - 1;
       const duplicate = request.action === 'Duplicate';
       if (duplicate || clip.startFrame !== startFrame || clip.layerId !== targetLayer) {
-        const before = clone(project);
         const placed: AudioClip = { ...clone(clip), startFrame };
         if (targetLayer === undefined) delete placed.layerId;
         else placed.layerId = targetLayer;
         const next = duplicate
           ? [...clips, { ...placed, id: crypto.randomUUID() }]
           : clips.map(item => item.id === request.id ? placed : item);
-        setAudioClips(project, next);
-        recordChange(before, `${request.action} audio clip`);
+        const label = `${request.action} audio clip`;
+        const applied = request.scope
+          ? editScopedAudioClips(request.scope, next, label, 'audioPlacement')
+          : editTimelineAudioClips(next, label);
+        if (!applied) throw Error(error || 'The timeline changed. Reopen the clip placement dialog.');
+        if (request.scope && targetLayer !== undefined) {
+          layerId = targetLayer;
+          selectBatchLayers([targetLayer]);
+          revealActiveLayer(true);
+        }
         navigateFrame(startFrame);
       }
       dismissAudioPlacement();
@@ -535,7 +547,13 @@
       { label: `${muted ? 'Unmute' : 'Mute'} audio clip: ${label}`, run: () => toggleTimelineAudioMix(id, owner, 'muted') },
       { label: `${solo ? 'Clear solo for' : 'Solo'} audio clip: ${label}`, run: () => toggleTimelineAudioMix(id, owner, 'solo') },
     ]);
-    if (scopedSymbol) return mixActions;
+    const placementActions: ContextAction[] = [
+      ...shown.map(({ id, owner, label }) => ({ label: `Move audio clip: ${label}…`, run: () => openAudioPlacement('Move', id, owner, label) })),
+      ...(project.audioClips.length < 10000 ? shown.map(({ id, owner, label }) => ({
+        label: `Duplicate audio clip: ${label}…`, run: () => openAudioPlacement('Duplicate', id, owner, label),
+      })) : []),
+    ];
+    if (scopedSymbol) return [...mixActions, ...placementActions];
     const groups = new Map(shown.filter(item => item.canStop && (stopCounts.get(item.assetId) ?? 0) > 1)
       .map(item => [item.assetId, item.name]));
     const actions: ContextAction[] = [
@@ -546,10 +564,7 @@
       ...shown.map(({ id, label }) => ({ label: `Edit audio clip: ${label}`, run: () => openAudioClipsAt(at, id) })),
       ...shown.map(({ id, owner, label }) => ({ label: `Preview audio clip: ${label}…`, run: () => auditionTimelineClip(id, owner, label) })),
       ...mixActions,
-      ...shown.map(({ id, owner, label }) => ({ label: `Move audio clip: ${label}…`, run: () => openAudioPlacement('Move', id, owner, label) })),
-      ...(project.audioClips.length < 10000 ? shown.map(({ id, owner, label }) => ({
-        label: `Duplicate audio clip: ${label}…`, run: () => openAudioPlacement('Duplicate', id, owner, label),
-      })) : []),
+      ...placementActions,
       ...shown.filter(item => item.canTrim).flatMap(({ id, owner, label }) => (['start', 'end'] as const).map(edge => ({
         label: `Trim audio ${edge} here${candidates.length > 1 ? `: ${label}` : ''}`,
         run: () => cutTimelineAudio(id, owner, at, edge),
@@ -1552,7 +1567,7 @@
     keyAt(layer, at).shapes.push(instance);
     return { instance, layer: layer.id };
   }
-  type ScopedEditModal = 'audioClips' | 'librarySoundPlacement' | null;
+  type ScopedEditModal = 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | null;
   function scopedLibraryPlacementBlocked(expectedModal: ScopedEditModal = null) {
     return !canLeaveSymbolScene() || modal !== expectedModal || !!scopedTimeline || playing || multiFrame ||
       !!groupScope.length || activeLayer.locked || !activeLayer.visible || liveInputBlocked();
@@ -11241,7 +11256,7 @@
     else updated.startMode = startMode;
     return editTimelineAudioClips(clips.map(item => item === clip ? updated : item), 'Change keyframe audio sync');
   }
-  function editScopedAudioClips(scope: ScopedSymbolEditor, clips: AudioClip[], action: string, expectedModal: 'audioClips' | null = null) {
+  function editScopedAudioClips(scope: ScopedSymbolEditor, clips: AudioClip[], action: string, expectedModal: ScopedEditModal = null) {
     const revision = historyTick;
     editScopedArtwork(scope, action, candidate => {
       if (clips.some(clip => !clip.layerId)) throw Error('Every symbol clip needs a timeline layer.');
@@ -21886,7 +21901,7 @@
         aria-invalid={!!audioPlacementError || undefined} aria-describedby={audioPlacementError ? 'audio-placement-error' : undefined}
         oninput={()=>{audioPlacementError='';}} /></label>
       <label>Destination layer <select bind:value={audioDestinationLayer} onchange={()=>{audioPlacementError='';}}>
-        <option value="">Scene audio (fixed frame)</option>
+        {#if !audioPlacement.scope}<option value="">Scene audio (fixed frame)</option>{/if}
         {#each project.layers as layer (layer.id)}
           <option value={layer.id} disabled={layer.locked}>{layer.name}{layer.locked ? ' (locked)' : !layer.visible ? ' (hidden)' : ''}</option>
         {/each}
