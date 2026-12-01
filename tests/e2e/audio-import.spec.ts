@@ -21,9 +21,12 @@ import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-st
 import { libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
 import { testMovieAudioFixture, verifyTestMovieAudio } from '../test-movie-audio';
 
-for (const highRate of [false, true]) test(highRate
+for (const mode of ['standard', 'high-rate', 'one-pass'] as const) test(mode === 'one-pass'
+  ? 'Test Movie plays once with audio and holds the final frame'
+  : mode === 'high-rate'
   ? 'Test Movie preserves adjacent high-rate envelope points on a 48 kHz device clock'
   : 'Test Movie plays saved audio on the same clock as the animation', async ({ page }) => {
+  const highRate = mode === 'high-rate';
   const { project, bytes } = testMovieAudioFixture(undefined, highRate);
   const folder = 'C:/SplashTests/TestMovieAudio.spl';
   await page.addInitScript(({ project, folder, bytes }) => {
@@ -47,7 +50,27 @@ for (const highRate of [false, true]) test(highRate
   }, { project, folder, bytes: [...bytes] });
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-  await verifyTestMovieAudio(page, highRate);
+  await verifyTestMovieAudio(page, mode);
+  if (mode === 'one-pass') {
+    const rendered = await page.evaluate(async () => {
+      const { samples, rate, loop, offset } = Reflect.get(window, 'movieAudioClock').records[0];
+      const context = new OfflineAudioContext(1, samples.length * 2, rate);
+      const source = context.createBufferSource();
+      source.buffer = context.createBuffer(1, samples.length, rate);
+      source.buffer.getChannelData(0).set(samples);
+      source.loop = loop;
+      source.connect(context.destination);
+      source.start(0, offset);
+      const output = (await context.startRendering()).getChannelData(0);
+      return {
+        firstPass: output.subarray(0, samples.length).every((sample, index) => sample === samples[index]),
+        afterEnd: output.subarray(samples.length).every(sample => sample === 0),
+      };
+    });
+    expect(rendered).toEqual({ firstPass: true, afterEnd: true });
+    expect(await recovery(page)).toEqual(project);
+    return;
+  }
   await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state', 'ready');
   await page.getByRole('button', { name: 'Control', exact: true }).click();
   await page.getByRole('button', { name: /^Test movie\b/i }).click();

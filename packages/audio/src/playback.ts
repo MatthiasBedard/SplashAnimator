@@ -63,10 +63,10 @@ export function createAudioPlayback(context:AudioContext,channels:readonly Float
  };
 }
 
-/** A single hardware-clock loop keeps visual wrap and waveform wrap on the same sample. */
-export function startTimelineAudioLoop(
+/** A shared audio clock keeps visual wrap or completion aligned with the soundtrack. */
+export function startTimelineAudioPlayback(
  context:AudioContext,channels:readonly Float32Array[],
- {fps,startFrame,endFrame,firstFrame,sampleRate=context.sampleRate}:Pick<AudioTransportConfig,'fps'|'startFrame'|'endFrame'>&{firstFrame:number;sampleRate?:number},
+ {fps,startFrame,endFrame,firstFrame,sampleRate=context.sampleRate,loop=true}:Pick<AudioTransportConfig,'fps'|'startFrame'|'endFrame'|'loop'>&{firstFrame:number;sampleRate?:number},
 ){
  const rate=sampleRate,range=audioSampleRange(startFrame,endFrame,fps,rate),frames=range.end-range.start;
  if(context.state!=='running'||fps>rate||!Number.isSafeInteger(firstFrame)||firstFrame<startFrame||firstFrame>=endFrame)
@@ -77,7 +77,7 @@ export function startTimelineAudioLoop(
  const buffer=playbackBuffer(context,channels,frames,rate);
  const node=context.createBufferSource();
  node.buffer=buffer;
- node.loop=true;
+ node.loop=loop;
  node.connect(context.destination);
  const initialTime=context.currentTime;
  try{node.start(initialTime,firstSample/rate);}catch(error){node.disconnect();throw error;}
@@ -86,8 +86,10 @@ export function startTimelineAudioLoop(
   position(){
    if(stopped||context.state==='closed')throw Error('Timeline audio playback has ended.');
    const absolute=firstSample+Math.floor(Math.max(0,context.currentTime-initialTime)*rate);
-   const frame=audioFrameAtSample(range.start+absolute%frames,startFrame,endFrame,fps,rate);
-   return {frame,absoluteFrame:Math.floor(absolute/frames)*(endFrame-startFrame)+frame};
+   const ended=!loop&&absolute>=frames;
+   const sample=loop?absolute%frames:Math.min(absolute,frames-1);
+   const frame=audioFrameAtSample(range.start+sample,startFrame,endFrame,fps,rate);
+   return {frame,absoluteFrame:(loop?Math.floor(absolute/frames)*(endFrame-startFrame):0)+frame,ended};
   },
   stop(){
    if(stopped)return;

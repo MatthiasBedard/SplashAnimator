@@ -21,7 +21,8 @@ export function testMovieAudioFixture(name?: string, highRate = false) {
   return { project, bytes };
 }
 
-export async function verifyTestMovieAudio(page: Page, highRate = false) {
+export async function verifyTestMovieAudio(page: Page, mode: 'standard' | 'high-rate' | 'one-pass') {
+  const highRate = mode === 'high-rate', onePass = mode === 'one-pass';
   await page.evaluate(deviceRate => {
     const clock = { time: 0, records: [] as { samples: number[]; offset: number; loop: boolean; rate: number }[],
       paused: 0, resumed: 0, stopped: 0, closed: 0 };
@@ -53,6 +54,7 @@ export async function verifyTestMovieAudio(page: Page, highRate = false) {
   await control.click();
   await page.getByRole('button', { name: /^Test movie\b/i }).click();
   const movie = page.getByRole('dialog', { name: 'Test movie', exact: true });
+  const repeat = movie.getByRole('checkbox', { name: 'Loop movie with audio', exact: true });
   const play = movie.getByRole('button', { name: 'Play with audio', exact: true });
   const pause = movie.getByRole('button', { name: 'Pause movie', exact: true });
   const resume = movie.getByRole('button', { name: 'Resume movie', exact: true });
@@ -62,15 +64,20 @@ export async function verifyTestMovieAudio(page: Page, highRate = false) {
   const position = page.locator('[aria-label="Audio waveform timeline position"]');
   await expect(play).toBeEnabled();
   expect((await clock()).records).toEqual([]);
+  if (onePass) {
+    await expect(repeat).toBeChecked();
+    await repeat.uncheck();
+  }
   await play.click();
   await expect(pause).toBeEnabled();
   const record = (await clock()).records[0];
   const rate = highRate ? 96000 : 8000;
-  expect(record).toMatchObject({ loop: true, rate });
+  expect(record).toMatchObject({ loop: !onePass, rate });
   expect(record.samples).toHaveLength(rate * .8);
   expect(record.samples.every((sample, i) => sample ===
     (highRate && i === rate * .2 ? .0625 : i >= rate * .2 && i < rate * .6 ? .25 : 0))).toBe(true);
   const first = Math.round(record.offset * 10);
+  if (onePass) expect(record.offset).toBe(0);
   await expect(position).toHaveAttribute('aria-valuenow', String(first + 1));
   await page.evaluate(() => { Reflect.get(window, 'movieAudioClock').time = .21; });
   await expect(position).toHaveAttribute('aria-valuenow', String((first + 2) % 8 + 1));
@@ -81,11 +88,26 @@ export async function verifyTestMovieAudio(page: Page, highRate = false) {
   await expect(pause).toBeEnabled();
   expect((await clock()).resumed).toBe(1);
   expect((await clock()).records).toHaveLength(1);
+  if (onePass) {
+    await expect(repeat).toBeDisabled();
+    await page.evaluate(() => { Reflect.get(window, 'movieAudioClock').time = .799; });
+    await expect(position).toHaveAttribute('aria-valuenow', '8');
+    await expect(pause).toBeEnabled();
+    await page.evaluate(() => { Reflect.get(window, 'movieAudioClock').time = .81; });
+    await expect(play).toBeEnabled();
+    await expect(repeat).toBeEnabled();
+    await expect(position).toHaveAttribute('aria-valuenow', '8');
+    expect(await clock()).toMatchObject({ stopped: 1, closed: 1 });
+    await play.click();
+    await expect(pause).toBeEnabled();
+    await expect(position).toHaveAttribute('aria-valuenow', '1');
+    expect((await clock()).records[1]).toEqual(record);
+  }
   await movie.getByRole('button', { name: 'Close ×', exact: true }).click();
   await expect(movie).toHaveCount(0);
   await expect.poll(async () => {
     const { stopped, closed } = await clock();
     return { stopped, closed };
-  }).toEqual({ stopped: 1, closed: 1 });
+  }).toEqual({ stopped: onePass ? 2 : 1, closed: onePass ? 2 : 1 });
   await expect(control).toBeFocused();
 }
