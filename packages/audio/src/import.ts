@@ -146,25 +146,33 @@ async function prepareAudioPayload(file:Blob,name:string,remainingPcm:number,sig
    }
    preparedAudio={payload,sampleRate:decoded.sampleRate,channels:decoded.channels.length as 1|2,frames:decoded.frames};
   }
-  if(replacement){
-   if(preparedAudio.channels!==replacement.channels)
-    throw Error(`Choose a replacement with ${replacement.channels} ${replacement.channels===1?'channel':'channels'} to preserve existing edits.`);
-   if(preparedAudio.sampleRate!==replacement.sampleRate){
-    const remaining=()=>{
-     const left=deadline-Date.now();
-     if(left<1)throw Error('Audio import timed out.');
-     return left;
-    };
-    const input=new Uint8Array(await wait(preparedAudio.payload.arrayBuffer()));
-    const decoded=await wait(decodePcm16WavAsync(input,{signal:controller.signal,timeoutMs:remaining(),maxPcmBytes:remainingPcm}));
-    const converted=await wait(resamplePcm(decoded.channels,decoded.sampleRate,replacement.sampleRate,{
+  if(replacement&&(preparedAudio.channels!==replacement.channels||preparedAudio.sampleRate!==replacement.sampleRate)){
+   const remaining=()=>{
+    const left=deadline-Date.now();
+    if(left<1)throw Error('Audio import timed out.');
+    return left;
+   };
+   const frames=Math.round(preparedAudio.frames*replacement.sampleRate/preparedAudio.sampleRate);
+   if(frames*replacement.channels*4>remainingPcm)
+    throw Error('Replacement exceeds the project PCM budget after conversion.');
+   const input=new Uint8Array(await wait(preparedAudio.payload.arrayBuffer()));
+   const decoded=await wait(decodePcm16WavAsync(input,{signal:controller.signal,timeoutMs:remaining(),maxPcmBytes:remainingPcm}));
+   let samples=decoded.channels;
+   if(samples.length===2&&replacement.channels===1){
+    const [left,right]=samples;
+    samples=[left.map((sample,i)=>(sample+right[i])/2)];
+   }
+   if(decoded.sampleRate!==replacement.sampleRate){
+    const converted=await wait(resamplePcm(samples,decoded.sampleRate,replacement.sampleRate,{
      signal:controller.signal,timeoutMs:remaining(),maxBytes:remainingPcm,waitForRenderer:true,
     }));
     if(converted.clippedSamples)throw Error('Sample rate conversion would clip the replacement. Lower its level or use the original sample rate.');
-    const wav=await wait(encodePcm16WavAsync(converted.channels,converted.sampleRate,{signal:controller.signal,timeoutMs:remaining()}));
-    preparedAudio={payload:new Blob([wav as Uint8Array<ArrayBuffer>],{type:'audio/wav'}),
-     sampleRate:converted.sampleRate,channels:preparedAudio.channels,frames:converted.frames};
+    samples=converted.channels;
    }
+   if(samples.length===1&&replacement.channels===2)samples=[samples[0],samples[0]];
+   const wav=await wait(encodePcm16WavAsync(samples,replacement.sampleRate,{signal:controller.signal,timeoutMs:remaining()}));
+   preparedAudio={payload:new Blob([wav as Uint8Array<ArrayBuffer>],{type:'audio/wav'}),
+    sampleRate:replacement.sampleRate,channels:replacement.channels,frames};
   }
   controller.signal.throwIfAborted();
   if(Date.now()>=deadline)throw new Error('Audio import timed out.');

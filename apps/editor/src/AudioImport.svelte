@@ -48,7 +48,7 @@
 </script>
 <p>{importBatch?'Choose mono or stereo audio files up to 64 MiB each. A batch can store up to 64 MiB of PCM16 WAV data.':'Choose a mono or stereo audio file up to 64 MiB. The project stores a PCM16 WAV copy.'}</p>
 {#if replacement}
- <p>Replace <strong>{replacement.name}</strong> with {replacement.channels===1?'mono':'stereo'} audio. Splash converts the file to {replacement.sampleRate.toLocaleString('en-US')} Hz to preserve clip timing. Clips without an out point follow the new end. Existing trims and effects must fit.</p>
+ <p>Replace <strong>{replacement.name}</strong> with mono or stereo audio. Splash keeps the sound’s {replacement.sampleRate.toLocaleString('en-US')} Hz {replacement.channels===1?'mono':'stereo'} format. {replacement.channels===1?'Stereo channels are averaged into mono.':'Mono audio is copied to both stereo channels.'} Clips without an out point follow the new end. Existing trims and effects must fit.</p>
 {/if}
 <label>Audio file <input bind:this={input} type="file" accept={audioImportAccept} multiple={!!importBatch} disabled={running}
  onchange={event=>{files=Array.from(event.currentTarget.files??[]);message='';error='';}} /></label>

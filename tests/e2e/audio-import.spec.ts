@@ -319,7 +319,7 @@ test('replaces a Library sound while preserving its timeline edits', async ({ pa
   setLibraryLink(project, 'audio', source.id, 'drumLoop');
   setAudioClips(project, [{
     id: 'clip', assetId: source.id, layerId: project.layers[0].id, startFrame: 0,
-    offsetSamples: 300, endSamples: 4000, gain: 0.8, fadeInSamples: 200,
+    offsetSamples: 300, endSamples: 4000, gain: 0.8, fadeInSamples: 200, balance: -0.25,
     volumeEnvelope: [{ sample: 0, gain: 0.7 }, { sample: 3000, gain: 0.2 }],
   }, {
     id: 'full-clip', assetId: source.id, layerId: project.layers[0].id, startFrame: 6,
@@ -377,7 +377,6 @@ test('replaces a Library sound while preserving its timeline edits', async ({ pa
   expect(await page.evaluate(() => (Reflect.get(window, 'replacementFiles') as Map<string, Uint8Array>).size)).toBe(2);
   const replacement = pcm16WavFixture([
     Array.from({ length: 3000 }, (_, i) => i < 1100 ? -16384 : 4096),
-    Array.from({ length: 3000 }, (_, i) => i < 800 ? 8192 : -12000),
   ], 24000);
   await loadFile(replacement);
   await replace.press('Enter');
@@ -400,8 +399,7 @@ test('replaces a Library sound while preserving its timeline edits', async ({ pa
   expect(resampled.channels).toHaveLength(2);
   expect(resampled.channels[0][500]).toBeCloseTo(-0.5, 3);
   expect(resampled.channels[0][3000]).toBeCloseTo(4096 / 32768, 3);
-  expect(resampled.channels[1][500]).toBeCloseTo(0.25, 3);
-  expect(resampled.channels[1][3000]).toBeCloseTo(-12000 / 32768, 3);
+  expect(resampled.channels[1]).toEqual(resampled.channels[0]);
   await writeFile(testInfo.outputPath('replacement.wav'), normalized);
   await page.keyboard.press('Escape');
   await expect(row).toBeFocused();

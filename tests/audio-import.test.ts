@@ -65,11 +65,6 @@ it('replaces audio by writing a fresh path and preserves identity and sample-bas
  const project = imported.nextProject;
  const before = clone(project);
  const newBytes = pcm16WavFixture([[2048, -12000, 1024]]);
- for (const bad of [
-  pcm16WavFixture([[1, 2, 3], [4, 5, 6]]),
- ]) await expect(prepareAudioImport(project, new Blob([bad]), 'Edited.wav', {
-  replaceAssetId: imported.assetId,
- })).rejects.toThrow(/preserve existing edits/);
  const prepared = await prepareAudioImport(project, new Blob([newBytes]), 'Edited.wav', {
   replaceAssetId: imported.assetId,
  });
@@ -100,6 +95,25 @@ it('uses the Library sample clock for replacement and rejects clipped conversion
  expect(decodePcm16Wav(new Uint8Array(await prepared.payload.arrayBuffer()))).toMatchObject({ channels, sampleRate: 8000, frames: 3 });
  mock.mockResolvedValueOnce({ channels, sampleRate: 8000, frames: 3, peak: 1.02, clippedSamples: 1 });
  await expect(replace()).rejects.toThrow(/would clip the replacement/);
+});
+
+it('converts either channel layout at the original rate and budgets the expanded PCM', async () => {
+ const create = (channels:number[][]) => prepareAudioImport(newProject(), new Blob([pcm16WavFixture(channels)]), 'Original.wav');
+ const mono = await create([[1, 2, 3]]);
+ const stereo = await create([[1, 2, 3], [4, 5, 6]]);
+ const replace = async (original:typeof mono, samples:number[][]) => {
+  const result = await prepareAudioImport(original.nextProject, new Blob([pcm16WavFixture(samples)]), 'Edited.wav',
+   { replaceAssetId: original.assetId });
+  return decodePcm16Wav(new Uint8Array(await result.payload.arrayBuffer()));
+ };
+ const mixed = await replace(mono, [[32767, -32768, 8192], [-32767, -32768, 4096]]);
+ expect(mixed.channels).toEqual([Float32Array.from([0, -1, 6144/32768])]);
+ const duplicated = await replace(stereo, [[32767, -32768, 4096]]);
+ const expected = Float32Array.from([32767/32768, -1, 4096/32768]);
+ expect(duplicated.channels).toEqual([expected, expected]);
+ stereo.nextProject.assets.push({ id: 'large', path: 'assets/audio/large.wav',
+  audio: { name: 'Large', format: 'pcm16-wav', sampleRate: 8000, channels: 1, frames: 33554424 } });
+ await expect(replace(stereo, [[1, 2, 3, 4, 5]])).rejects.toThrow(/PCM budget after conversion/);
 });
 
 it('checks shortened replacements against inactive scene effects and prevents accidental empty clips', async () => {

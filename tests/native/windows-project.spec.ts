@@ -3551,11 +3551,11 @@ test('Windows replaces a Library sound and reopens the original timeline edits',
     const project = newProject(fixtureName), folder = path.join(root, project.name + '.spl');
     const sourcePath = 'assets/audio/drum.wav';
     const frames = 4800;
-    const original = pcm16WavFixture([Array(frames).fill(8192), Array(frames).fill(-8192)], 48000);
+    const original = pcm16WavFixture([Array(frames).fill(8192)], 48000);
     const updatedFrames = 4200;
     const updated = pcm16WavFixture([Array(updatedFrames * 2).fill(12000), Array(updatedFrames * 2).fill(-4096)], 96000);
     project.assets = [{ id: 'drum', path: sourcePath, audio: {
-      name: 'Drum', format: 'pcm16-wav', channels: 2, sampleRate: 48000, frames,
+      name: 'Drum', format: 'pcm16-wav', channels: 1, sampleRate: 48000, frames,
     } }];
     setAudioClips(project, [{
       id: 'clip', assetId: 'drum', layerId: project.layers[0].id, startFrame: 0,
@@ -3615,9 +3615,8 @@ test('Windows replaces a Library sound and reopens the original timeline edits',
     const reopened = await readFile(path.join(folder, newPath));
     const converted = decodePcm16Wav(reopened);
     expect(converted).toMatchObject({ sampleRate: 48000, frames: updatedFrames });
-    expect(converted.channels).toHaveLength(2);
-    expect(converted.channels[0][1000]).toBeCloseTo(12000 / 32768, 3);
-    expect(converted.channels[1][1000]).toBeCloseTo(-4096 / 32768, 3);
+    expect(converted.channels).toHaveLength(1);
+    expect(converted.channels[0][1000]).toBeCloseTo(3952 / 32768, 3);
     await writeFile(testInfo.outputPath('replacement.wav'), reopened);
   } finally {
     await app?.close();
