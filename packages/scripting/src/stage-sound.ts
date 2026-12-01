@@ -137,6 +137,7 @@ export function createScriptSound(
 ) {
   const links=new Map([...assets.values()].map(asset=>[asset.link,asset]));
   const current=()=>read(state[key],assets);
+  const finiteSamples=(sound:ScriptSound)=>assets.get(sound[0])!.frames*(sound[5]??1);
   function active() {
     const sound=current();
     if(!sound)throw Error('Select a linked sound before changing playback.');
@@ -150,7 +151,7 @@ export function createScriptSound(
     status(): 'stopped'|'playing'|'paused'|'ended' {
       const sound=current();
       if(!sound)return 'stopped';
-      if(!sound[6]&&position(sound,tick,fps,assets.get(sound[0])!)>=assets.get(sound[0])!.frames*(sound[5]??1))return 'ended';
+      if(!sound[6]&&position(sound,tick,fps,assets.get(sound[0])!)>=finiteSamples(sound))return 'ended';
       return sound[4]?'paused':'playing';
     },
     play(link:string, offsetSamples=0, gain=1) {
@@ -164,7 +165,7 @@ export function createScriptSound(
       if(!asset)throw Error('This sound link is unavailable in the script preview.');
       if(offsetSamples===asset.frames)throw Error('Script sound requires a valid sample offset and gain from 0 to 1.');
       const next=read([asset.id,tick+1,offsetSamples,gain],assets)!,sound=current();
-      if(sound&&sound[0]===asset.id&&(sound[6]||position(sound,tick,fps,asset)<asset.frames*(sound[5]??1)))return false;
+      if(sound&&sound[0]===asset.id&&(sound[6]||position(sound,tick,fps,asset)<finiteSamples(sound)))return false;
       state[key]=next;return true;
     },
     playRepeated(link:string,totalPlays:number,gain=1) {
@@ -189,7 +190,7 @@ export function createScriptSound(
     },
     resume(){
       const sound=active();
-      if(!sound[4]||!sound[6]&&sound[2]===assets.get(sound[0])!.frames*(sound[5]??1))return;
+      if(!sound[4]||!sound[6]&&sound[2]===finiteSamples(sound))return;
       update(sound,tick+1,sound[2],sound[3],false);
     },
     seekSamples(offsetSamples:number){
@@ -198,7 +199,7 @@ export function createScriptSound(
     },
     seekSeconds(seconds:number){
       const sound=active(),asset=assets.get(sound[0])!;
-      if(!Number.isFinite(seconds)||seconds<0||seconds>(sound[6]?Number.MAX_SAFE_INTEGER:asset.frames*(sound[5]??1))/asset.sampleRate)
+      if(!Number.isFinite(seconds)||seconds<0||seconds>(sound[6]?Number.MAX_SAFE_INTEGER:finiteSamples(sound))/asset.sampleRate)
         throw Error('Choose a sound position in seconds inside the playback duration.');
       update(sound,tick+1,Math.round(seconds*asset.sampleRate),sound[3],!!sound[4]);
     },
@@ -211,6 +212,14 @@ export function createScriptSound(
     positionSamples() {
       const sound=current();
       return sound ? position(sound,tick,fps,assets.get(sound[0])!) : undefined;
+    },
+    durationSamples() {
+      const sound = current();
+      return sound && !sound[6] ? finiteSamples(sound) : undefined;
+    },
+    durationSeconds() {
+      const sound = current();
+      return sound && !sound[6] ? finiteSamples(sound) / assets.get(sound[0])!.sampleRate : undefined;
     },
   });
 }

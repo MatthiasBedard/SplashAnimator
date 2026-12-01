@@ -475,6 +475,28 @@ it('isolates named sound controls and bounds channel snapshots atomically',()=>{
   expect(()=>readScriptSounds({voices:[['a',undefined]]},assets)).toThrow(/Missing/);
 });
 
+it('reports a finite voice duration across repeats without changing the voice', () => {
+  const asset: SoundItem = { id: 'tone', kind: 'audio', link: 'fx.Tone', name: 'Tone',
+    format: 'pcm16-wav', sampleRate: 8000, channels: 1, frames: 800 };
+  const assets = new Map([['tone', asset]]), state: ScriptState = {};
+  const at = (tick: number) => createScriptSoundChannels(state, scriptSoundKey, assets, tick, 20,
+    readScriptSound, scriptSoundPosition, readScriptSounds, createScriptSound);
+  expect(at(0).durationSamples()).toBeUndefined();
+  at(0).playLooped('fx.Tone');
+  at(0).channel('music').playRepeated('fx.Tone', 3, .5);
+  expect(at(3).durationSeconds()).toBeUndefined();
+  expect(at(3).channel('music').durationSamples()).toBe(2400);
+  at(3).channel('music').pause();
+  const before = structuredClone(state);
+  expect(at(8).channel('music').durationSeconds()).toBe(.3);
+  expect(state).toEqual(before);
+  at(8).channel('music').seekSeconds(.3);
+  expect(at(10).channel('music').status()).toBe('ended');
+  expect(at(10).channel('music').durationSamples()).toBe(2400);
+  at(10).channel('music').stop();
+  expect(at(11).channel('music').durationSamples()).toBeUndefined();
+});
+
 it('preserves finite repeated sound clocks through pause, seeking and volume changes',()=>{
   const asset:SoundItem={id:'tone',kind:'audio',link:'fx.Tone',name:'Tone',format:'pcm16-wav',sampleRate:8000,channels:1,frames:800};
   const assets=new Map([['tone',asset]]),state:ScriptState={};

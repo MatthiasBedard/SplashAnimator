@@ -1202,16 +1202,22 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
       if(input.multi==="stopLink")state.stoppedCount=sound.stopLink("fx.Tone");
       if(input.multi==="startLink")state.linkStarted=sound.startLink("fx.Tone",800,.5);
       state.musicStatus=a.status();state.effectStatus=b.status();
+      state.musicDuration=a.durationSamples()??null;
       state.masterVolume=sound.masterVolume();
     }
     if(input.pause===true)sound.pause();
     if(input.resume===true)sound.resume();
     if(typeof input.seek==="number")sound.seekSamples(input.seek);
     if(typeof input.seekSeconds==="number")sound.seekSeconds(input.seekSeconds);
+    if(input.finish===true){
+      const duration=sound.durationSamples();
+      if(duration!==undefined)sound.seekSamples(duration);
+    }
     state.soundSeconds=sound.positionSeconds()??null;
     if(typeof input.volume==="number")sound.setVolume(input.volume);
     if(input.stop===true){sound.stop();timeline.gotoAndStop(1);}else timeline.stop();
     state.soundStatus=sound.status();
+    state.soundDuration=sound.durationSeconds()??null;
     if(sound.status()==="ended"){state.completed=true;timeline.gotoAndStop(1);}
   `}];
   await page.addInitScript(project=>{if(window===window.top)localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null}));},project);
@@ -1238,6 +1244,7 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
     if('seekSeconds' in input)await expect(dialog.getByLabel('Script preview state')).toContainText('"soundSeconds": 0.2');
     const soundStatus='stop' in input?'stopped':'pause' in input||'seekSeconds' in input?'paused':'playing';
     await expect(dialog.getByLabel('Script preview state')).toContainText(`"soundStatus": "${soundStatus}"`);
+    await expect(dialog.getByLabel('Script preview state')).toContainText(`"soundDuration": ${soundStatus==='stopped'?'null':'0.5'}`);
   }
   // Replacing the picker after Prepare must not alter the committed recording.
   await dialog.getByLabel('WAV for fx.Tone').setInputFiles({
@@ -1341,6 +1348,7 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
     await control('Send input and step').click();
     await expect(status).toHaveText('Completed 1 script tick.');
     await expect(dialog.getByLabel('Script preview state')).toContainText(`"soundStatus": "${index===11?'ended':'playing'}"`);
+    await expect(dialog.getByLabel('Script preview state')).toContainText('"soundDuration": 1');
   }
   const repeatedDownload=page.waitForEvent('download');
   await control('Download script replay HTML').click();
@@ -1352,6 +1360,7 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
   for(const input of [{loop:true},...Array.from({length:11},()=>({}))]){
     await dialog.getByLabel('Script input JSON').fill(JSON.stringify(input));await control('Send input and step').click();
     await expect(status).toHaveText('Completed 1 script tick.');await expect(dialog.getByLabel('Script preview state')).toContainText('"soundStatus": "playing"');
+    await expect(dialog.getByLabel('Script preview state')).toContainText('"soundDuration": null');
   }
   const loopDownload=page.waitForEvent('download');await control('Download script replay HTML').click();
   const loopHtml=await readFile((await (await loopDownload).path())!,'utf8');
@@ -1414,6 +1423,7 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
     const state = dialog.getByLabel('Script preview state');
     await expect(state).toContainText(`"musicStatus": "${tick >= 10 ? 'ended' : 'playing'}"`);
     await expect(state).toContainText(`"effectStatus": "${tick >= 11 ? 'ended' : 'playing'}"`);
+    await expect(state).toContainText('"musicDuration": 8000');
   }
   const eventDownload = page.waitForEvent('download');
   await control('Download script replay HTML').click();
@@ -1499,7 +1509,7 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
     await deliver({volume:.25},9);
     expect(await player.evaluate(()=>Reflect.get(window,'audioProbe').starts.at(-1))).toEqual({offset:.35,gain:.0625,frames:4000});
     const beforeEnd=await player.evaluate(()=>Reflect.get(window,'audioProbe').starts.length);
-    await deliver({seekSeconds:1},10,2);
+    await deliver({finish:true},10,2);
     expect(await player.evaluate(()=>Reflect.get(window,'audioProbe').starts.length)).toBe(beforeEnd);
     await player.reload();await expect(player.getByRole('status')).toContainText('Ready. Press Play scripts');
     const finiteStops=await player.evaluate(()=>Reflect.get(window,'audioProbe').scheduledStops.length);

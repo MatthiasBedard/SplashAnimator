@@ -100,6 +100,10 @@ interface SplashStage {
     positionSeconds(): number | undefined;
     /** Logical sample position on the preview tick clock. */
     positionSamples(): number | undefined;
+    /** Finite playback endpoint in source samples, including repeats. Stopped and looping voices return undefined. */
+    durationSamples(): number | undefined;
+    /** Finite playback endpoint in seconds, including repeats. Stopped and looping voices return undefined. */
+    durationSeconds(): number | undefined;
   };
   /** Place a captured static library graphic in the preview under a script-owned name. */
   spawnGraphic(name: string, symbolId: string, position: SplashPlacementTransform): void;
