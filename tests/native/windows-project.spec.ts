@@ -34,11 +34,51 @@ import { pcm32WavFixture, float32WavFixture, pcm8WavFixture, pcm16WavFixture, pc
 import { g711AifcFixture, float32AifcFixture, float64AifcFixture, pcm32AiffFixture, pcmAifcFixture, pcm8AiffFixture, pcm24AiffFixture, taggedPcmAifcFixture, unsignedPcmAifcFixture } from '../aiff-fixture';
 import { timelinePanFixture, verifyTimelinePanPlayback } from '../timeline-pan-playback';
 import { timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
+import { libraryAudioPlacementFixture, placeLibraryAudioSelection } from '../library-audio-placement';
 
 const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
 const license = process.env.SPLASH_NATIVE_PROJECT_TEST_LICENSE_FILE;
 const fixtureName = 'Native project acceptance';
+
+test('Windows saves and reopens a group of sounds placed from the Library', async ({ playwright }) => {
+  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-library-audio-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const { project, files } = libraryAudioPlacementFixture(fixtureName);
+    const folder = path.join(root, project.name + '.spl');
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    for (const [index, asset] of project.assets.entries()) await store.writeNewAudio(asset.path, files[index]);
+    await saveProject(store, project, null);
+    app = await launchNative(playwright.chromium, root, 'library-audio-placement');
+    const { page } = app;
+    await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('button', { name: 'Register…', exact: true }).click();
+    const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+    const code = registration.getByLabel('Signed license code');
+    if (await code.isVisible()) {
+      await code.fill(await readFile(license!, 'utf8'));
+      await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+      await expect(registration.getByRole('status')).toContainText('License registered.');
+    }
+    await page.keyboard.press('Escape');
+    await openNativeProject(app, folder);
+    const expected = await placeLibraryAudioSelection(page, project);
+    await page.keyboard.press('Control+s');
+    await expect.poll(async () => (await loadProject(store)).project).toEqual(expected);
+    await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
+    await openNativeProject(app, folder);
+    const waves = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+    await expect(waves.locator(`[data-layer-audio="${project.layers[0].id}"] [data-layer-audio-samples]`)).toHaveAttribute('d', /^M108\.5,/);
+    for (const [index, asset] of project.assets.entries()) expect(await store.readAudio(asset.path)).toEqual(files[index]);
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
 
 for (const fromKeyframe of [false, true]) test(fromKeyframe
   ? 'Windows previews one isolated saved clip from Keyframe Properties'

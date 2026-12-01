@@ -18,6 +18,54 @@ import { openExportSettings } from './export-settings';
 import { timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
 import { audioAssetStopFixture, audioClipStopFixture, savedAudioStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
 import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
+import { libraryAudioPlacementFixture, placeLibraryAudioSelection } from '../library-audio-placement';
+
+test('places selected Library sounds on the timeline in one edit', async ({ page }, testInfo) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing test fixture.');
+  const { project, files } = libraryAudioPlacementFixture();
+  const folder = 'C:/SplashTests/LibraryPlacement.spl';
+  await page.addInitScript(({ project, files, license, folder }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'read_license') return license;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        if (command === 'project_audio_read') {
+          const path = (args as { owner: { path: string } }).owner.path;
+          return Uint8Array.from(files[project.assets.findIndex(asset => asset.path === path)]).buffer;
+        }
+        if (command === 'project_audio_write') Reflect.set(window, 'unexpectedAudioWrite', true);
+        return null;
+      },
+    });
+  }, { project, files: files.map(file => [...file]), license, folder });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const placed = await placeLibraryAudioSelection(page, project);
+  const waves = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+  const target = waves.locator(`[data-layer-audio="${project.layers[0].id}"] [data-layer-audio-samples]`);
+  await expect(target).toHaveAttribute('d', /^M108\.5,/);
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+  await preview.getByLabel('Use project folder WAV files').check();
+  await preview.getByLabel('Audio output channels').selectOption('stereo');
+  await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent('download'), preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click()]);
+  const output = await readFile((await download.path())!);
+  await writeFile(testInfo.outputPath('placed-library-mix.wav'), output);
+  const mixed = decodePcm16Wav(output);
+  expect(mixed).toMatchObject({ sampleRate: 8000, frames: 16000 });
+  for (const [channel, value] of [.375, -.125].entries()) {
+    const expected = Float32Array.from({ length: 16000 }, (_, i) => i >= 2000 && i < 2800 ? value : 0);
+    expect(mixed.channels[channel]).toEqual(expected);
+  }
+  expect(await recovery(page)).toEqual(placed);
+  expect(await page.evaluate(() => Reflect.get(window, 'unexpectedAudioWrite'))).toBeUndefined();
+});
 
 test('imports audio from an empty timeline cell onto its unlocked layer', async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
