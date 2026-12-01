@@ -8,24 +8,25 @@ import {resamplePcm} from '../packages/audio/src/resample';
 import {authoredProjectAudioChannels,prepareProjectAudio} from '../packages/audio/src/project-preview';
 const fixture=()=>{const p=newProject();p.fps=100;p.duration=2;p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:160}}];p.audioClips=[{id:'c',assetId:'a',startFrame:0,offsetSamples:0,gain:1}];return p;};
 const blob=()=>new Blob([pcm16WavFixture([Array(160).fill(16384)])]);
-it('extends only an audible finite Event beyond a full scene preview', async () => {
+it('keeps audible finite Events separate in a full scene preview', async () => {
  const p=fixture();
  p.schemaVersion=75;
  const clip=p.audioClips![0];
  const event={...clip,id:'event',startFrame:1,endSamples:101,startMode:'event' as const};
  p.audioClips=[{...clip,startFrame:1,gain:.5},event];
  const load=async()=>blob(),before=clone(p);
- const full=await prepareProjectAudio(p,load,{includeEventTail:true});
- expect(full.endSample).toBe(181);
- expect(full.channels[0]).toEqual(new Float32Array(181).fill(.75,80,160).fill(.5,160));
- expect((await prepareProjectAudio(p,load)).channels[0]).toEqual(full.channels[0].slice(0,160));
+ const full=await prepareProjectAudio(p,load,{separateEvents:true});
+ expect(full.playbackGain).toBe(2);
+ expect(full.channels[0]).toEqual(new Float32Array(160).fill(.125,80));
+ expect(full.eventSounds).toEqual([{startSample:80,channels:[new Float32Array(101).fill(.25)]}]);
+ expect((await prepareProjectAudio(p,load)).channels[0]).toEqual(new Float32Array(160).fill(.75,80));
  expect(p).toEqual(before);
- await expect(prepareProjectAudio(p,load,{startFrame:1,includeEventTail:true})).rejects.toThrow(/full scene/);
+ await expect(prepareProjectAudio(p,load,{startFrame:1,separateEvents:true})).rejects.toThrow(/full scene/);
  event.muted=true;
- expect((await prepareProjectAudio(p,load,{includeEventTail:true})).endSample).toBe(160);
+ expect((await prepareProjectAudio(p,load,{separateEvents:true})).eventSounds).toEqual([]);
  event.muted=false;
  Object.assign(event,{loopToEnd:true});
- expect((await prepareProjectAudio(p,load,{includeEventTail:true})).endSample).toBe(160);
+ expect((await prepareProjectAudio(p,load,{separateEvents:true})).eventSounds).toEqual([]);
 });
 it('uses the authored clip layout and ignores unreferenced stereo library assets',()=>{
  const p=fixture(),mono=p.audioClips![0];

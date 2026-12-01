@@ -1,5 +1,5 @@
 import {expect,it,vi} from 'vitest';
-import {createAudioPlayback,startTimelineAudioPlayback} from '../packages/audio/src/playback';
+import {createAudioPlayback,startMovieAudioWithEvents,startTimelineAudioPlayback} from '../packages/audio/src/playback';
 const config={startFrame:0,endFrame:24,fps:24,sampleRate:8000};
 it('auditions selected PCM precision in owned playback buffers without changing the mix',()=>{
  const {context}=fixture(),input=new Float32Array(8000);input.set([-1,-.5,-1/256,0,1/256,.123456,1]);const before=input.slice();
@@ -119,4 +119,35 @@ it('finishes a non-looping timeline at its exclusive sample end and holds the la
  expect(playback.position()).toEqual({frame:4,absoluteFrame:4,ended:true});
  playback.stop();
  expect(nodes[0].disconnect).toHaveBeenCalledOnce();
+});
+
+it('pauses untriggered Events, lets active Events finish and resumes the same picture position', () => {
+ const { context, nodes } = fixture();
+ context.createBuffer.mockImplementation((_channels?:number,length=0,rate=8000)=>({
+  duration:length/rate,copyToChannel:vi.fn(),
+ }));
+ const playback=startMovieAudioWithEvents(context as unknown as AudioContext,[new Float32Array(8000)],[
+  {startSample:1600,channels:[new Float32Array(6400)]},
+  {startSample:6400,channels:[new Float32Array(3200)]},
+ ],{fps:10,endFrame:10,sampleRate:8000,playbackGain:1});
+ expect(nodes[1].start).toHaveBeenCalledWith(.2,0);
+ expect(nodes[2].start).toHaveBeenCalledWith(.8,0);
+ context.currentTime=.5;
+ playback.pause!();
+ expect(nodes[0].stop).toHaveBeenCalledOnce();
+ expect(nodes[1].stop).not.toHaveBeenCalled();
+ expect(nodes[2].stop).toHaveBeenCalledOnce();
+ context.currentTime=1.1;
+ nodes[1].onended?.();
+ expect(playback.position()).toMatchObject({frame:5,ended:false});
+ playback.resume!();
+ expect(nodes).toHaveLength(5);
+ expect(nodes[3].start).toHaveBeenCalledWith(1.1,.5);
+ expect(nodes[4].start.mock.calls[0][0]).toBeCloseTo(1.4,10);
+ context.currentTime=1.65;
+ expect(playback.position()).toMatchObject({frame:9,tailPlaying:true,ended:false});
+ context.currentTime=1.81;
+ expect(playback.position()).toMatchObject({frame:9,tailPlaying:false,ended:true});
+ playback.stop();
+ expect(nodes[4].stop).toHaveBeenCalledOnce();
 });

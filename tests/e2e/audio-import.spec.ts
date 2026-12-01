@@ -52,6 +52,29 @@ test('keyframe Event sound finishes after one-pass Test Movie', async ({ page },
   await timeline.press('Control+Shift+z');
   await expect.poll(() => recovery(page)).toEqual(expected);
   await verifyMovieEventTail(page);
+  const rendered = await page.evaluate(async () => {
+    const [track, event, resumed] = Reflect.get(window, 'movieAudioClock').records;
+    const context = new OfflineAudioContext(1, 8800, 8000);
+    for (const record of [track, event, resumed]) {
+      const source = context.createBufferSource(), gain = context.createGain();
+      source.buffer = context.createBuffer(1, record.samples.length, record.rate);
+      source.buffer.getChannelData(0).set(record.samples);
+      gain.gain.value = record.gain;
+      source.connect(gain).connect(context.destination);
+      source.start(record.when, record.offset);
+      if (record === track) source.stop(.65);
+    }
+    const output = (await context.startRendering()).getChannelData(0);
+    return {
+      lead: output.slice(0, 4800).every(value => value === 0),
+      beforePause: output.slice(4800, 5200).every(value => value === .75),
+      paused: output.slice(5200, 5360).every(value => value === .5),
+      resumed: output.slice(5360, 6560).every(value => value === .75),
+      tail: output.slice(6560, 8017).every(value => value === .5),
+      ended: output.slice(8017).every(value => value === 0),
+    };
+  });
+  expect(rendered).toEqual({ lead: true, beforePause: true, paused: true, resumed: true, tail: true, ended: true });
   await page.getByRole('button', { name: 'Control', exact: true }).click();
   await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
   const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });

@@ -175,7 +175,7 @@
   import TimelineAudioWaveform from './TimelineAudioWaveform.svelte';
   import TimelineLayerAudio from './TimelineLayerAudio.svelte';
   import { audioImportFormat } from '../../../packages/audio/src/import-formats';
-  import {startTimelineAudioPlayback} from '../../../packages/audio/src/playback';
+  import {startMovieAudioWithEvents,startTimelineAudioPlayback,type TimelineAudioPlayback} from '../../../packages/audio/src/playback';
   let libraryAudioFile=$state.raw<File|undefined>();
   const audioImportAvailable=desktop||(import.meta.env.DEV&&location.origin==='http://127.0.0.1:1420');
   type TimelineAudioRange = { startFrame: number; endFrame: number };
@@ -191,7 +191,7 @@
     movieSession?: number;
     loop: boolean;
     finishingTail?: boolean;
-    playback?: ReturnType<typeof startTimelineAudioPlayback>;
+    playback?: TimelineAudioPlayback;
   };
   let timelineAudio=$state.raw<TimelineAudioJob|undefined>();
   let timelineAudioPause = $state<'playing' | 'pausing' | 'paused' | 'resuming'>('playing');
@@ -224,13 +224,18 @@
     const resume = timelineAudioPause === 'paused';
     timelineAudioPause = resume ? 'resuming' : 'pausing';
     menu = '';
-    // The scheduled buffer and the playhead use this same context clock.
     try {
-      if (resume) await owner.context.resume();
-      else await owner.context.suspend();
+      if (owner.playback.pause && owner.playback.resume) {
+        if (resume) owner.playback.resume();
+        else owner.playback.pause();
+      } else {
+        if (resume) await owner.context.resume();
+        else await owner.context.suspend();
+        if (!ownsTimelineAudio(owner)) return;
+        if (owner.context.state !== (resume ? 'running' : 'suspended'))
+          throw Error(resume ? 'Timeline audio could not resume.' : 'Timeline audio could not pause.');
+      }
       if (!ownsTimelineAudio(owner)) return;
-      if (owner.context.state !== (resume ? 'running' : 'suspended'))
-        throw Error(resume ? 'Timeline audio could not resume.' : 'Timeline audio could not pause.');
       timelineAudioPause = resume ? 'playing' : 'paused';
       status = resume ? 'Playing timeline audio.' : 'Timeline playback paused.';
     } catch (cause) {
@@ -292,14 +297,18 @@
           const bytes=await store.readAudio(path,loadSignal);
           active();
           return new Blob([new Uint8Array(bytes)],{type:'audio/wav'});
-        },{signal,timeoutMs:60000,sampleRate,channelCount,includeEventTail:!owner.loop,...owner.range});
+        },{signal,timeoutMs:60000,sampleRate,channelCount,separateEvents:!owner.loop,...owner.range});
       };
       const [mixed]=await Promise.all([prepare(),resumed]);
       active();
-      owner.playback=startTimelineAudioPlayback(owner.context,mixed.channels,{
-        fps:snapshot.fps,firstFrame:owner.first,sampleRate:mixed.sampleRate,loop:owner.loop,allowTail:!owner.loop,
-        ...(owner.range??{startFrame:0,endFrame:snapshot.duration}),
-      });
+      owner.playback=mixed.eventSounds.length
+        ?startMovieAudioWithEvents(owner.context,mixed.channels,mixed.eventSounds,{
+          fps:snapshot.fps,endFrame:snapshot.duration,sampleRate:mixed.sampleRate,playbackGain:mixed.playbackGain,
+        })
+        :startTimelineAudioPlayback(owner.context,mixed.channels,{
+          fps:snapshot.fps,firstFrame:owner.first,sampleRate:mixed.sampleRate,loop:owner.loop,
+          ...(owner.range??{startFrame:0,endFrame:snapshot.duration}),
+        });
       playing=true;status='Playing timeline audio.';
     }catch(cause){
       if(timelineAudio===owner){stopTimelineAudio();reportTimelineAudioFailure(cause,owner.movieSession);}

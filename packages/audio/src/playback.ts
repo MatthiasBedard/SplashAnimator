@@ -1,5 +1,13 @@
 import {audioSampleRange} from './pcm';
 import {audioFrameAtSample,createAudioTransport,type AudioTransportConfig} from './transport';
+import type {PreparedMovieEvent} from './project-preview';
+
+export type TimelineAudioPlayback = {
+ position():{frame:number;absoluteFrame:number;ended:boolean;tailPlaying?:boolean};
+ stop():void;
+ pause?():void;
+ resume?():void;
+};
 
 /** Quantize an owned platform buffer for listening; never apply to the prepared source mix. */
 export function applyPlaybackPrecision(buffer:AudioBuffer,bitDepth:8|16|24){
@@ -66,12 +74,10 @@ export function createAudioPlayback(context:AudioContext,channels:readonly Float
 /** A shared audio clock keeps visual wrap or completion aligned with the soundtrack. */
 export function startTimelineAudioPlayback(
  context:AudioContext,channels:readonly Float32Array[],
- {fps,startFrame,endFrame,firstFrame,sampleRate=context.sampleRate,loop=true,allowTail=false}:Pick<AudioTransportConfig,'fps'|'startFrame'|'endFrame'|'loop'>&{firstFrame:number;sampleRate?:number;allowTail?:boolean},
-){
- const rate=sampleRate,range=audioSampleRange(startFrame,endFrame,fps,rate),pictureSamples=range.end-range.start;
- const frames=allowTail?(channels[0]?.length??0):pictureSamples;
- if(context.state!=='running'||fps>rate||!Number.isSafeInteger(firstFrame)||firstFrame<startFrame||firstFrame>=endFrame||
-   (allowTail&&(loop||frames<pictureSamples)))
+ {fps,startFrame,endFrame,firstFrame,sampleRate=context.sampleRate,loop=true}:Pick<AudioTransportConfig,'fps'|'startFrame'|'endFrame'|'loop'>&{firstFrame:number;sampleRate?:number},
+):TimelineAudioPlayback{
+ const rate=sampleRate,range=audioSampleRange(startFrame,endFrame,fps,rate),frames=range.end-range.start;
+ if(context.state!=='running'||fps>rate||!Number.isSafeInteger(firstFrame)||firstFrame<startFrame||firstFrame>=endFrame)
   throw Error('Invalid timeline audio playback position or context.');
  const firstSample=Math.round(firstFrame*rate/fps)-range.start;
  // Web Audio resamples the buffer for the device. The playhead uses the
@@ -89,15 +95,92 @@ export function startTimelineAudioPlayback(
    if(stopped||context.state==='closed')throw Error('Timeline audio playback has ended.');
    const absolute=firstSample+Math.floor(Math.max(0,context.currentTime-initialTime)*rate);
    const ended=!loop&&absolute>=frames;
-   const sample=loop?absolute%frames:Math.min(absolute,pictureSamples-1);
+   const sample=loop?absolute%frames:Math.min(absolute,frames-1);
    const frame=audioFrameAtSample(range.start+sample,startFrame,endFrame,fps,rate);
-   const tailPlaying=!loop&&!ended&&absolute>=pictureSamples;
-   return {frame,absoluteFrame:(loop?Math.floor(absolute/frames)*(endFrame-startFrame):0)+frame,ended,...(tailPlaying?{tailPlaying:true}:{})};
+   return {frame,absoluteFrame:(loop?Math.floor(absolute/frames)*(endFrame-startFrame):0)+frame,ended};
   },
   stop(){
    if(stopped)return;
    stopped=true;
    try{node.stop();}catch{/* The context may already have closed. */}finally{node.disconnect();}
   },
+ };
+}
+
+/** One-pass movie playback. Pausing releases the main source and scheduled future
+ * Events. Already-triggered Events keep their own time on the shared context. */
+export function startMovieAudioWithEvents(context:AudioContext,channels:readonly Float32Array[],events:readonly PreparedMovieEvent[],
+ {fps,endFrame,sampleRate,playbackGain}:Pick<AudioTransportConfig,'fps'|'endFrame'|'sampleRate'>&{playbackGain:number},
+):TimelineAudioPlayback{
+ const frames=audioSampleRange(0,endFrame,fps,sampleRate).end;
+ if(context.state!=='running'||fps>sampleRate||!Number.isFinite(playbackGain)||playbackGain<1)
+  throw Error('Invalid Event playback position or context.');
+ const main=playbackBuffer(context,channels,frames,sampleRate);
+ const voices=events.map(event=>{
+  if(!Number.isSafeInteger(event.startSample)||event.startSample<0||event.startSample>=frames||
+    event.channels.length!==channels.length||!event.channels[0]?.length)throw Error('Invalid Event playback samples.');
+  return {start:event.startSample/sampleRate,buffer:playbackBuffer(context,event.channels,event.channels[0].length,sampleRate),
+    node:undefined as AudioBufferSourceNode|undefined,when:0,triggered:false};
+ });
+ const gain=playbackGain===1?undefined:context.createGain();
+ if(gain){gain.gain.value=playbackGain;gain.connect(context.destination);}
+ const output=gain??context.destination;
+ let track:AudioBufferSourceNode|undefined,anchor=0,offset=0,paused=true,stopped=false;
+ const cursor=(now:number)=>Math.min(main.duration,offset+(paused?0:Math.max(0,now-anchor)));
+ const release=(source:AudioBufferSourceNode)=>{
+  source.onended=null;
+  try{source.stop();}catch{/* The source may have ended. */}finally{source.disconnect();}
+ };
+ const start=(buffer:AudioBuffer,when:number,from:number,onEnd:()=>void)=>{
+  const source=context.createBufferSource();
+  source.buffer=buffer;
+  source.connect(output);
+  source.onended=()=>{source.disconnect();onEnd();};
+  try{source.start(when,from);}catch(error){release(source);throw error;}
+  return source;
+ };
+ const stop=()=>{
+  if(stopped)return;
+  stopped=true;
+  if(track)release(track);
+  for(const voice of voices)if(voice.node)release(voice.node);
+  gain?.disconnect();
+ };
+ const resume=()=>{
+  if(stopped||!paused||offset>=main.duration)return;
+  try{
+   const now=context.currentTime;
+   track=start(main,now,offset,()=>{track=undefined;});
+   for(const voice of voices)if(!voice.triggered){
+    voice.when=now+Math.max(0,voice.start-offset);
+    voice.node=start(voice.buffer,voice.when,0,()=>{voice.node=undefined;voice.triggered=true;});
+   }
+   anchor=now;
+   paused=false;
+  }catch(error){stop();throw error;}
+ };
+ resume();
+ return {
+  position(){
+   if(stopped||context.state==='closed')throw Error('Timeline audio playback has ended.');
+   const now=context.currentTime,at=cursor(now);
+   const frame=audioFrameAtSample(Math.min(frames-1,Math.floor(at*sampleRate)),0,endFrame,fps,sampleRate);
+   const pictureEnded=at>=main.duration;
+   const tailPlaying=pictureEnded&&voices.some(voice=>voice.node&&now<voice.when+voice.buffer.duration);
+   return {frame,absoluteFrame:frame,ended:pictureEnded&&!tailPlaying,tailPlaying};
+  },
+  pause(){
+   if(stopped||paused)return;
+   const now=context.currentTime;
+   offset=cursor(now);
+   if(offset>=main.duration)return;
+   paused=true;
+   if(track){release(track);track=undefined;}
+   for(const voice of voices)if(voice.node){
+    if(now>=voice.when)voice.triggered=true;
+    else{release(voice.node);voice.node=undefined;}
+   }
+  },
+  resume,stop,
  };
 }

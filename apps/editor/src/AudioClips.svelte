@@ -234,7 +234,7 @@
    if (event.currentTarget.checked) clip.startMode = 'event';
    else if (clip.startMode === 'event') delete clip.startMode;
    status = 'Unapplied changes.';
- }} /> Let clip {i+1} finish after one-pass Test Movie</label>
+ }} /> Play clip {i+1} as an Event in one-pass Test Movie</label>
  {#if clip.playbackFrames !== undefined}
    <p>Playback stops before frame {clip.startFrame + clip.playbackFrames + 1}.</p>
    <button onclick={()=>{delete clip.playbackFrames;status='Playback limit cleared in this draft.';}}>Clear clip {i+1} playback limit</button>

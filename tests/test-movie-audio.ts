@@ -31,14 +31,15 @@ export function testMovieEventFixture(name?: string) {
   return { project, event, bytes: pcm16WavFixture([Array<number>(3217).fill(16384)], 8000) };
 }
 
+type MovieAudioRecord = { samples: number[]; offset: number; loop: boolean; rate: number; when: number; gain: number; stopped: boolean };
 type MovieAudioClock = {
-  records: { samples: number[]; offset: number; loop: boolean; rate: number }[];
+  records: MovieAudioRecord[];
   paused: number; resumed: number; stopped: number; closed: number;
 };
 
 async function installMovieAudioClock(page: Page, rate: number) {
   await page.evaluate(deviceRate => {
-    const clock = { time: 0, records: [] as { samples: number[]; offset: number; loop: boolean; rate: number }[],
+    const clock = { time: 0, records: [] as MovieAudioRecord[],
       paused: 0, resumed: 0, stopped: 0, closed: 0 };
     Reflect.set(window, 'movieAudioClock', clock);
     window.AudioContext = class {
@@ -49,16 +50,20 @@ async function installMovieAudioClock(page: Page, rate: number) {
       async suspend() { this.state = 'suspended'; clock.paused++; }
       async resume() { if (this.state === 'suspended') clock.resumed++; this.state = 'running'; }
       async close() { this.state = 'closed'; clock.closed++; }
+      createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} }; }
       createBuffer(channels: number, length: number, sampleRate: number) {
         return new AudioBuffer({ numberOfChannels: channels, length, sampleRate });
       }
       createBufferSource() {
+        let gain = 1, record: MovieAudioRecord | undefined;
         return {
           buffer: null as AudioBuffer | null, loop: false,
-          connect() {}, disconnect() {}, stop() { clock.stopped++; },
-          start(_when: number, offset: number) {
-            clock.records.push({ samples: Array.from(this.buffer!.getChannelData(0)), offset, loop: this.loop,
-              rate: this.buffer!.sampleRate });
+          connect(target: {gain?: {value: number}}) { gain = target.gain?.value ?? 1; },
+          disconnect() {}, stop() { if (record) record.stopped = true; clock.stopped++; },
+          start(when: number, offset: number) {
+            record = { samples: Array.from(this.buffer!.getChannelData(0)), offset, loop: this.loop,
+              rate: this.buffer!.sampleRate, when, gain, stopped: false };
+            clock.records.push(record);
           },
         };
       }
@@ -76,25 +81,52 @@ export async function verifyMovieEventTail(page: Page) {
   const play = movie.getByRole('button', { name: 'Play with audio', exact: true });
   const pause = movie.getByRole('button', { name: 'Pause movie', exact: true });
   const stop = movie.getByRole('button', { name: 'Stop audio tail', exact: true });
+  const resume = movie.getByRole('button', { name: 'Resume movie', exact: true });
   const position = page.locator('[aria-label="Audio waveform timeline position"]');
+  const advance = (seconds: number) => page.evaluate(value => { Reflect.get(window, 'movieAudioClock').time += value; }, seconds);
   await movie.getByRole('checkbox', { name: 'Loop movie with audio', exact: true }).uncheck();
   for (const finish of ['natural', 'stop', 'close'] as const) {
+    const firstSource = (await clock()).records.length;
     await play.click();
     await expect(pause).toBeEnabled();
-    const record = (await clock()).records.at(-1)!;
-    expect(record).toMatchObject({ loop: false, offset: 0, rate: 8000 });
-    expect(record.samples).toHaveLength(8017);
-    expect(record.samples.every((sample, index) => sample === (index < 4800 ? 0 : index < 6400 ? .75 : .5))).toBe(true);
+    expect((await clock()).records.length).toBe(firstSource + 2);
+    const [track, sound] = (await clock()).records.slice(firstSource);
+    expect(track).toMatchObject({ loop: false, offset: 0, rate: 8000, gain: 2 });
+    expect(sound).toMatchObject({ loop: false, offset: 0, rate: 8000, gain: 2 });
+    expect(sound.when - track.when).toBeCloseTo(.6, 10);
+    expect(track.samples).toHaveLength(6400);
+    expect(sound.samples).toHaveLength(3217);
+    expect(track.samples.every((sample, index) => sample * track.gain === (index < 4800 ? 0 : .25))).toBe(true);
+    expect(sound.samples.every(sample => sample * sound.gain === .5)).toBe(true);
+    if (finish === 'natural') {
+      await advance(.65);
+      await expect(position).toHaveAttribute('aria-valuenow', '7');
+      await pause.click();
+      await expect(resume).toBeEnabled();
+      await advance(.02);
+      const paused = await clock();
+      expect(paused.paused).toBe(0);
+      expect(paused.records[firstSource].stopped).toBe(true);
+      expect(paused.records[firstSource + 1].stopped).toBe(false);
+      await expect(position).toHaveAttribute('aria-valuenow', '7');
+      await resume.click();
+      await expect(pause).toBeEnabled();
+      const resumed = (await clock()).records.slice(firstSource);
+      expect(resumed).toHaveLength(3);
+      expect(resumed[2].offset).toBeCloseTo(.65, 10);
+      expect(resumed[1].stopped).toBe(false);
+      await advance(.17);
+    } else await advance(.82);
     const before = (await clock()).closed;
-    await page.evaluate(() => { Reflect.get(window, 'movieAudioClock').time += .82; });
     await expect(stop).toBeEnabled();
     await expect(position).toHaveAttribute('aria-valuenow', '8');
     expect((await clock()).closed).toBe(before);
-    if (finish === 'natural') await page.evaluate(() => { Reflect.get(window, 'movieAudioClock').time += .19; });
+    if (finish === 'natural') await advance(.19);
     else if (finish === 'stop') await stop.click();
     else await movie.getByRole('button', { name: 'Close ×', exact: true }).click();
     if (finish !== 'close') await expect(play).toBeEnabled();
-    expect(await clock()).toMatchObject({ stopped: before + 1, closed: before + 1 });
+    expect((await clock()).closed).toBe(before + 1);
+    expect((await clock()).records.slice(firstSource).every(record => record.stopped)).toBe(true);
   }
   await expect(control).toBeFocused();
 }
@@ -150,7 +182,7 @@ export async function verifyTestMovieAudio(page: Page, mode: 'standard' | 'high-
     await play.click();
     await expect(pause).toBeEnabled();
     await expect(position).toHaveAttribute('aria-valuenow', '1');
-    expect((await clock()).records[1]).toEqual(record);
+    expect((await clock()).records[1]).toEqual({ ...record, when: .81 });
   }
   await movie.getByRole('button', { name: 'Close ×', exact: true }).click();
   await expect(movie).toHaveCount(0);

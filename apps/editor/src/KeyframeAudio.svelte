@@ -84,7 +84,7 @@
           }}>
           <option value="overlap">Allow overlap</option>
           <option value="if-idle">Start only if idle</option>
-          <option value="event">Event (tail in one-pass Test Movie)</option>
+          <option value="event">Event (one-pass Test Movie)</option>
         </select>
       </label>
       <label class="clip-volume">Volume %
@@ -114,7 +114,7 @@
     <label>Sync<select aria-label="Sound sync mode" bind:value={sync} {disabled}>
       <option value="overlap">Allow overlap</option>
       <option value="if-idle">Start only if idle</option>
-      <option value="event">Event (tail in one-pass Test Movie)</option>
+      <option value="event">Event (one-pass Test Movie)</option>
       <option value="stop">Stop earlier instances</option>
     </select></label>
     <button type="submit" disabled={actionDisabled}>{stopping ? 'Stop sound' : 'Add sound'}</button>
