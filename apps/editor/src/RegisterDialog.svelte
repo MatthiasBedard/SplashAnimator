@@ -179,7 +179,6 @@
     width: min(670px, calc(100vw - 32px));
     max-height: calc(100dvh - 32px);
     overflow: auto;
-    padding: clamp(18px, 4vw, 28px);
     background: #292c36;
     color: inherit;
   }

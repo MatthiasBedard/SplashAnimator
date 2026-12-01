@@ -3082,6 +3082,13 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
     const before = await recovery();
     await open();
     await expect(input).toBeFocused();
+    await expect(dialog).toHaveCSS('padding', '0px');
+    await expect.poll(() => dialog.locator('.popup-header').evaluate(header => {
+      const modal = header.closest('dialog')!;
+      const box = modal.getBoundingClientRect();
+      const bar = header.getBoundingClientRect();
+      return Math.round(bar.top - box.top - modal.clientTop);
+    })).toBe(0);
     await page.keyboard.press('Shift+Tab');
     await expect(dialog.getByRole('button', { name: 'Close dialog', exact: true })).toBeFocused();
     await page.keyboard.press('Shift+Tab');

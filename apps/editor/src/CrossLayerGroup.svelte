@@ -176,7 +176,6 @@
     color: #f0f0f5;
     border: 1px solid #626575;
     border-radius: 5px;
-    padding: 20px;
   }
   :global(.popup-cross-layer-group::backdrop) {
     background: #0008;

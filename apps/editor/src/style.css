@@ -973,7 +973,6 @@ kbd {
   background: #2b2e38;
   border: 1px solid var(--accent-divider);
   border-radius: 10px;
-  padding: 34px;
   width: 480px;
   box-shadow: 0 25px 80px #0008;
 }
@@ -1053,6 +1052,8 @@ dialog.script-preview-dialog::backdrop,
 }
 .dialog.close-document-dialog {
   width: min(416px, calc(100vw - 32px));
+}
+.close-document-dialog > .popup-body {
   padding: 0;
 }
 .close-document-body {

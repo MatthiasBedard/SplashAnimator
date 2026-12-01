@@ -39,6 +39,9 @@
     background: var(--surface-dark, #2b2e38);
     border-bottom: 1px solid var(--accent-divider, #60636d);
   }
+  :global(.popup-window) > .popup-header {
+    padding-inline-start: 16px;
+  }
   .popup-header h2 {
     flex: 1;
     min-width: 0;

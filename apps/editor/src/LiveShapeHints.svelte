@@ -187,7 +187,6 @@
     position: fixed;
     inset: 0;
     margin: 0;
-    padding: 0;
     width: 100%;
     height: 100%;
     max-width: none;
@@ -198,6 +197,7 @@
     box-shadow: none;
     overflow: visible;
   }
+  :global(.shape-hint-dialog:has(.endpoint-stage) > .popup-body) { padding: 0; }
   .endpoint-stage { position:fixed; overflow:hidden; background:#414550; }
   .endpoint-stage canvas { width:100%; height:100%; background:transparent; }
   .back { position:absolute; top:4px; right:4px; }

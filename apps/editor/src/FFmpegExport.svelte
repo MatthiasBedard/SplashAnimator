@@ -132,7 +132,6 @@
     color: #eee;
     border: 1px solid #60636d;
     border-radius: 8px;
-    padding: 20px;
     width: min(642px, calc(100vw - 32px));
     max-height: 85vh;
     overflow: auto;

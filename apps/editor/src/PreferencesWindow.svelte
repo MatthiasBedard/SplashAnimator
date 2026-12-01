@@ -76,9 +76,9 @@
     width: min(740px, calc(100vw - 24px));
     height: min(600px, calc(100dvh - 24px));
     max-height: calc(100dvh - 24px);
-    padding: 0;
     overflow: hidden;
   }
+  :global(.popup-preferences-window > .popup-body) { display: contents; }
   :global(.popup-preferences-window[open]) { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
   :global(.popup-preferences-window::backdrop) { background: #1012189c; backdrop-filter: blur(4px); }
   footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px; }

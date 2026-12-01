@@ -4205,7 +4205,6 @@
     color: var(--surface-text);
     border: 1px solid #777;
     border-radius: 8px;
-    padding: 20px;
   }
   :global(dialog.popup-symbol-editor::backdrop) {
     background: #0009;

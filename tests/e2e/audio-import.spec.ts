@@ -437,16 +437,37 @@ test('imports audio from an empty timeline cell onto its unlocked layer', async 
     await expect(dialog.getByText('Timeline layer: Audio. The clip will follow this layer during frame edits.')).toBeVisible();
   };
   await open();
+  const header = dialog.locator('.popup-header');
+  await expect(dialog).toHaveCSS('padding', '0px');
+  await expect.poll(() => header.evaluate(node => {
+    const modal = node.closest('dialog')!;
+    const content = modal.querySelector('.popup-body')!;
+    const headerBox = node.getBoundingClientRect();
+    const modalBox = modal.getBoundingClientRect();
+    const labelBox = content.querySelector('input[type=file]')!.closest('label')!.getBoundingClientRect();
+    return {
+      top: Math.round(headerBox.top - modalBox.top - modal.clientTop),
+      left: Math.round(headerBox.left - modalBox.left - modal.clientLeft),
+      labelInset: Math.round(labelBox.left - headerBox.left),
+    };
+  })).toEqual({ top: 0, left: 0, labelInset: 20 });
   await expect.poll(() => dialog.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(false);
   await expect(file).toBeInViewport({ ratio: 1 });
   await expect(dialog.getByRole('button', { name: 'Import audio asset', exact: true })).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: testInfo.outputPath('import-audio.png') });
   const help = dialog.locator('details');
   const summary = help.locator('summary');
   await expect(help).toHaveJSProperty('open', false);
   await summary.press('Enter');
   await expect(help).toHaveJSProperty('open', true);
   await expect(help.getByText('Sun AU', { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 1024, height: 400 });
+  await dialog.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  expect(await dialog.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
   await expect(dialog.getByRole('button', { name: 'Close dialog', exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(header.getByRole('heading', { name: 'Import audio', exact: true })).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: testInfo.outputPath('import-audio-scrolled.png') });
+  await page.setViewportSize({ width: 1024, height: 560 });
   await summary.press('Enter');
   await expect(help).toHaveJSProperty('open', false);
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();

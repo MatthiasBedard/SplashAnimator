@@ -60,15 +60,20 @@
     }
   }}>
   <PopupHeader {title} {titleId} {closeDisabled} {closeLabel} {actions} close={requestClose} />
-  {@render children?.()}
+  <div class="popup-body">{@render children?.()}</div>
 </dialog>
 
 <style>
   :where(dialog.popup-window) {
     box-sizing: border-box;
+    padding: 0;
     max-width: calc(100vw - 24px);
     max-height: calc(100dvh - 24px);
     overflow: auto;
     scroll-padding-block-start: 48px;
+  }
+  :where(.popup-body) {
+    min-width: 0;
+    padding: 16px 20px;
   }
 </style>
