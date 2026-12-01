@@ -33,6 +33,44 @@ export function extensibleWavFixture(samples:number[][],rate=8000,bits:16|24|32|
   bytes.set([floating?3:1,0,0,0,0,0,16,0,128,0,0,170,0,56,155,113],44);
   return bytes;
 }
+/** Wrap standard fmt/data chunks in an RF64 container, with an optional extended JUNK size. */
+export function rf64WavFixture(riff: Uint8Array, frames: number, extendedChunk = false) {
+  const input = new DataView(riff.buffer, riff.byteOffset, riff.byteLength);
+  const dsSize = extendedChunk ? 40 : 28;
+  const begin = 20 + dsSize;
+  const metadataSize = extendedChunk ? 10 : 0;
+  const bytes = new Uint8Array(riff.length + begin - 12 + metadataSize);
+  const view = new DataView(bytes.buffer);
+  const ascii = (offset: number, name: string) => bytes.set(new TextEncoder().encode(name), offset);
+  ascii(0, 'RF64');
+  view.setUint32(4, 0xffffffff, true);
+  ascii(8, 'WAVE');
+  ascii(12, 'ds64');
+  view.setUint32(16, dsSize, true);
+  view.setBigUint64(20, BigInt(bytes.length - 8), true);
+  view.setBigUint64(36, BigInt(frames), true);
+  if (extendedChunk) {
+    view.setUint32(44, 1, true);
+    ascii(48, 'JUNK');
+    view.setBigUint64(52, 1n, true);
+    ascii(begin, 'JUNK');
+    view.setUint32(begin + 4, 0xffffffff, true);
+    bytes[begin + 8] = 0x42;
+  }
+  const out = begin + metadataSize;
+  bytes.set(riff.subarray(12), out);
+  for (let at = 12; at < riff.length;) {
+    const size = input.getUint32(at + 4, true);
+    if (String.fromCharCode(...riff.subarray(at, at + 4)) === 'data') {
+      view.setBigUint64(28, BigInt(size), true);
+      view.setUint32(out + at - 12 + 4, 0xffffffff, true);
+      return bytes;
+    }
+    at += 8 + size + (size % 2);
+  }
+  throw Error('The WAV fixture needs a data chunk.');
+}
+
 export function rifxWavFixture(samples: number[][], rate = 8000, bits: 8 | 16 | 24 | 32 = 16, oddChunk = false, dataFirst = false) {
   return pcmWavFixture(samples, rate, oddChunk, dataFirst, bits, false, false);
 }

@@ -1,6 +1,51 @@
 import {expect,it} from 'vitest';
 import {decodePcm16Wav,decodePcmWav} from '../packages/audio/src/wav';
-import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture,g711WavFixture,rifxWavFixture} from './wav-fixture';
+import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture,g711WavFixture,rifxWavFixture,rf64WavFixture} from './wav-fixture';
+
+it('imports bounded RF64 PCM using its 64-bit sizes and optional chunk table', () => {
+ const values = [-32768, -257, 0, 0x1234, 32767];
+ for (const stereo of [false, true]) for (const extendedChunk of [false, true]) {
+  const samples = stereo ? [values, [...values].reverse()] : [values];
+  const riff = pcm16WavFixture(samples, 48000, true, true);
+  const bytes = rf64WavFixture(riff, values.length, extendedChunk);
+  const original = bytes.slice();
+  const decoded = decodePcmWav(bytes);
+  expect(decoded).toMatchObject({ container: 'RF64', bitsPerSample: 16, sampleRate: 48000, frames: values.length });
+  expect(decoded.channels).toEqual(decodePcm16Wav(riff).channels);
+  expect(bytes).toEqual(original);
+  expect(() => decodePcm16Wav(bytes)).toThrow(/header/);
+  expect(() => decodePcmWav(bytes, { maxPcmBytes: values.length * samples.length * 4 - 1 })).toThrow(/budget/);
+ }
+});
+
+it('uses RF64 frame counts for extended fact entries and keeps RIFF decoding rules', () => {
+ const g711 = g711WavFixture([[0, 128, 255]], 'ulaw');
+ const source = decodePcmWav(g711);
+ new DataView(g711.buffer).setUint32(46, 0xffffffff, true);
+ const expanded = decodePcmWav(rf64WavFixture(g711, 3));
+ expect(expanded.channels).toEqual(source.channels);
+ const floats = extensibleWavFixture([[-1, -.125, .5, 1], [0, .25, -.5, .125]], 44100, 32);
+ const wav = rf64WavFixture(floats, 4);
+ const view = new DataView(wav.buffer);
+ view.setUint32(4, wav.length - 8, true);
+ view.setBigUint64(28, 0n, true);
+ view.setUint32(100, 32, true);
+ expect(decodePcmWav(wav).channels).toEqual(decodePcmWav(floats).channels);
+});
+
+it('rejects RF64 truncation, missing or inconsistent size entries, and oversized declarations', () => {
+ const bytes = rf64WavFixture(pcm16WavFixture([[0, 100, -100]]), 3, true);
+ for (let length = 0; length < bytes.length; length++) expect(() => decodePcmWav(bytes.slice(0, length))).toThrow();
+ for (const [offset, value] of [[20, 1n], [28, 2n ** 54n], [36, 2n], [52, 2n ** 64n - 1n]] as const) {
+  const broken = bytes.slice();
+  new DataView(broken.buffer).setBigUint64(offset, value, true);
+  expect(() => decodePcmWav(broken)).toThrow(/RF64/);
+ }
+ const missing = bytes.slice();
+ missing[48] = 88;
+ expect(() => decodePcmWav(missing)).toThrow(/RF64.*size/);
+ expect(() => decodePcmWav(bytes, { maxChunks: 3 })).toThrow(/chunk budget/);
+});
 
 it('imports big-endian RIFX integer PCM with the original channel order and rate', () => {
  for (const bits of [8,16,24,32] as const) for (const stereo of [false, true]) {
@@ -11,7 +56,7 @@ it('imports big-endian RIFX integer PCM with the original channel order and rate
    44100, bits, true, true);
   const original = bytes.slice();
   const decoded = decodePcmWav(bytes);
-  expect(decoded).toMatchObject({ bigEndian: true, bitsPerSample: bits, sampleRate: 44100, frames: values.length });
+  expect(decoded).toMatchObject({ container: 'RIFX', bitsPerSample: bits, sampleRate: 44100, frames: values.length });
   expect(decoded.channels.map(channel => Array.from(channel, value => value || 0))).toEqual(samples.map(channel =>
    channel.map(sample => bits === 32 ? Math.min(32767, Math.max(-32768, Math.round(sample / 65536))) / 32768 || 0 : sample / peak)));
   expect(bytes).toEqual(original);

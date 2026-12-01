@@ -90,7 +90,7 @@ export async function prepareAudioImport(project:Project,file:Blob,name:string,o
    const bytes=new Uint8Array(await wait(payload.arrayBuffer()));
    const left=deadline-Date.now();if(left<1)throw new Error('Audio import timed out.');
    const decoded=await wait(decodePcmWavImportAsync(bytes,{signal:controller.signal,timeoutMs:left,maxPcmBytes:remainingPcm}));
-   if(decoded.bitsPerSample!==16||decoded.extensible||decoded.bigEndian){
+   if(decoded.bitsPerSample!==16||decoded.extensible||decoded.container){
     const encodeLeft=deadline-Date.now();if(encodeLeft<1)throw new Error('Audio import timed out.');
     const wav=await wait(encodePcm16WavAsync(decoded.channels,decoded.sampleRate,{signal:controller.signal,timeoutMs:encodeLeft}));
     payload=new Blob([wav as Uint8Array<ArrayBuffer>],{type:'audio/wav'});
