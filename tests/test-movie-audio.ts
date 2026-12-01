@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
-import { newProject, type Project } from '../packages/document/src';
+import { newProject, type Project, type Vector } from '../packages/document/src';
+import { createBasicMotionSpan } from '../packages/animation/src/motion-spans';
 import { pcm16WavFixture } from './wav-fixture';
 
 export function testMovieAudioFixture(name?: string, highRate = false) {
@@ -30,6 +31,18 @@ export function testMovieEventFixture(name?: string, loop = false) {
   const event = { id: 'event', assetId: 'tone', layerId: project.layers[0].id, startFrame: 6,
     offsetSamples: 0, gain: loop ? .5 : 1, startMode: 'event' } as const satisfies NonNullable<Project['audioClips']>[number];
   return { project, event, bytes: pcm16WavFixture([Array<number>(frames).fill(16384)], 8000) };
+}
+
+export function addRememberedEventArtwork(project: Project) {
+  project.width = 72;
+  project.height = 32;
+  const artwork: Vector = { id: 'remembered-art', kind: 'rectangle', x: 4, y: 8, width: 8, height: 8,
+    rotation: 0, fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [] };
+  const layer = project.layers[0];
+  layer.keys = [{ frame: 0, shapes: [artwork] }, { frame: 7, shapes: [{ ...artwork, x: 32 }] }];
+  createBasicMotionSpan(project, [layer.id], 0, 7, 'linear');
+  layer.keys.find(key => key.frame === 7)!.shapes[0].x = 60;
+  project.frameScripts = [{ frame: 6, source: 'globalThis.unexpectedRememberedEventScript = true' }];
 }
 
 type MovieAudioRecord = { samples: number[]; offset: number; loop: boolean; rate: number; when: number; gain: number; stopped: boolean };

@@ -36,7 +36,8 @@ import { g711AifcFixture, float32AifcFixture, float64AifcFixture, pcm32AiffFixtu
 import { applyChannelPreset, stereoChannelPresetFixture, timelinePanFixture, verifyTimelinePanPlayback } from '../timeline-pan-playback';
 import { highRateClipAuditionFixture, playHighRateClipAudition, prepareHighRateClipAudition, timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
 import { libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
-import { testMovieAudioFixture, testMovieEventFixture, verifyMovieEventTail, verifyMovieLoopEvent, verifyTestMovieAudio } from '../test-movie-audio';
+import { addRememberedEventArtwork, testMovieAudioFixture, testMovieEventFixture, verifyMovieEventTail, verifyMovieLoopEvent, verifyTestMovieAudio } from '../test-movie-audio';
+import { webExportData } from '../e2e/web-export-files';
 
 const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
@@ -1940,16 +1941,17 @@ test('Windows Web folder export restores keyboard focus and retries through the 
   }
 });
 
-test('Windows web folder preserves adjacent 96 kHz Event envelope samples', async ({ playwright }, testInfo) => {
+test('Windows remembered web folder preserves motion and adjacent 96 kHz Event samples', async ({ playwright }, testInfo) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-hi-rate-web-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
     const { project, event } = testMovieEventFixture(fixtureName, true);
+    addRememberedEventArtwork(project);
     Object.assign(project.assets[0].audio!, { sampleRate: 96000, frames: 92000 });
     setAudioClips(project, [...project.audioClips!, { ...event, offsetSamples: 1,
       volumeEnvelope: [{ sample: 0, gain: .25 }, { sample: 1, gain: 1 }] }]);
-    const folder = path.join(root, `${project.name}.spl`), exportName = `${project.name.replace(/ /g, '-')}-web`;
+    const folder = path.join(root, `${project.name}.spl`), exportName = `${project.name.replace(/ /g, '-')}-remembered-web`;
     await mkdir(folder);
     const store = new NodeDirectoryStore(folder), source = pcm16WavFixture([Array<number>(92000).fill(16384)], 96000);
     await store.writeNewAudio(project.assets[0].path, source);
@@ -1975,9 +1977,12 @@ test('Windows web folder preserves adjacent 96 kHz Event envelope samples', asyn
     await dialog.getByLabel('HTML audio format', { exact: true }).selectOption('wav-events');
     await dialog.getByLabel('HTML audio channels', { exact: true }).selectOption('stereo');
     await Promise.all([selectFolder(owner, `Choose where to create ${exportName}`, root),
-      dialog.getByRole('button', { name: 'Export HTML animation…', exact: true }).click()]);
+      dialog.getByRole('button', { name: 'Export remembered HTML animation…', exact: true }).click()]);
     await expect(dialog).toHaveCount(0);
     const cue = await readFile(path.join(root, exportName, 'assets', 'audio', 'event-1.wav'));
+    const animation = await readFile(path.join(root, exportName, 'data', 'animation.js'), 'utf8');
+    expect(webExportData(animation).layers[0].keys.find((key: { frame: number }) => key.frame === 6).shapes[0].x).toBeCloseTo(52, 9);
+    expect(animation).not.toContain('unexpectedRememberedEventScript');
     expect(cue.readUInt32LE(24)).toBe(96000);
     expect(cue.length).toBe(44 + 91999 * 4);
     expect([44, 46, 48, 50].map(at => cue.readInt16LE(at))).toEqual([2048, 2048, 8192, 8192]);

@@ -12626,7 +12626,7 @@
     const format = htmlAudioFormat, sizing = htmlCanvasSizing;
     const independentEvents = format === 'wav-events';
     const opusBitrate = htmlOpusBitrate, rejectClipping = htmlRejectClipping, channels = htmlAudioChannels;
-    if (!canPublishOutput() || busy || scopedSymbol || modal !== 'export' || !htmlAudioReady || (independentEvents && remembered)) return false;
+    if (!canPublishOutput() || busy || scopedSymbol || modal !== 'export' || !htmlAudioReady) return false;
     const original = project, folder = projectFolder, savedManifest = manifest;
     const revision = historyTick, signature = projectRenderSignature, files = htmlAudioFiles;
     const job = new AbortController();
@@ -20990,7 +20990,7 @@
                   <option value="stereo">Convert to stereo</option>
                 </select></label>
                 {#if htmlAudioFormat === 'wav-events'}
-                  <p>Event sounds can continue while the animation is paused and overlap on repeat. Mixed WAV and Opus support clipping checks and remembered export.</p>
+                  <p>Event sounds can continue while the animation is paused and overlap on repeat. For a clipping check, choose mixed WAV or Opus.</p>
                 {:else}
                   <label><input type="checkbox" bind:checked={htmlRejectClipping} disabled={busy} /> Stop export if the mix clips</label>
                 {/if}
@@ -21006,7 +21006,7 @@
               {/if}
               {#if license.savingAllowed}
                 <button disabled={busy||!htmlAudioReady} onclick={()=>runConfiguredExport(()=>downloadConfiguredHTML(false))}>Export HTML animation…</button>
-                <button disabled={busy||preview||!htmlAudioReady||htmlAudioFormat==='wav-events'} onclick={()=>runConfiguredExport(()=>downloadConfiguredHTML(true))}>Export remembered HTML animation…</button>
+                <button disabled={busy||preview||!htmlAudioReady} onclick={()=>runConfiguredExport(()=>downloadConfiguredHTML(true))}>Export remembered HTML animation…</button>
               {/if}
               {#if htmlAudioExport}<button onclick={()=>htmlAudioExport?.abort()}>Cancel web folder export</button>{/if}
 
