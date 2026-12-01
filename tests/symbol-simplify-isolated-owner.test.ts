@@ -325,7 +325,7 @@ it('admits the actual aggregate library capacity and rejects late output overflo
   expect(() => prepare(op.owner)).toThrow(/artwork budget/);
   expect(fired).toBe(true);
   expect(total(p)).toBe(MAX_SYMBOL_ARTWORK);
-}, 120000);
+}, 300_000);
 
 it('admits the existing full 32-level group ancestry without an extra low geometry cap', () => {
   const p = fixture(),

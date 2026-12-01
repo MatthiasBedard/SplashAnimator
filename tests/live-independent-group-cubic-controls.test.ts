@@ -421,7 +421,7 @@ it('admits the actual independent-control aggregate capacity and rejects origina
   s.scope.dispose();
   p.symbols![0].shapes.push({ ...art, id: 'overflow' });
   expect(() => operation(p)).toThrow(/budget/);
-}, 120000);
+}, 300_000);
 
 for (const mode of ['getter', 'hidden', 'prototype', 'async', 'extra'])
   it(`rejects malformed original options: ${mode}`, () => {

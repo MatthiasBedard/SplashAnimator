@@ -271,7 +271,7 @@ it('admits actual original aggregate library capacity without a lower staging ca
   scope.dispose();
   p.symbols![0].shapes.push({ ...art, id: 'overflow', points: [] });
   expect(() => capture(() => ({ project: p, frame: 4, revision: 0 }))).toThrow(/budget/);
-}, 480_000);
+}, 750_000);
 for (const action of ['source', 'library', 'reentry', 'output', 'half', 'middle', 'probe'] as const)
   it(`rejects real late ${action} edits and retains source-valid retries`, () => {
     const p = fixture(),

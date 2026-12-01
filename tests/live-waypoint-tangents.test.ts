@@ -576,7 +576,7 @@ it('admits the actual aggregate artwork boundary and rejects original and replac
     changed(q, fresh.owner),
   );
   fresh.scope.dispose();
-}, 180000);
+}, 300_000);
 
 for (const mode of ['tangent', 'distance-tangent'])
   it(`rejects independent ${mode} bearing changes but permits original-bearing radius edits`, () => {

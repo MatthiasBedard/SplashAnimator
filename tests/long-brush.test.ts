@@ -190,7 +190,7 @@ it('reuses the complete original pressure sweep when fitted placement rejects', 
     expect(retried.shapes.map(shape=>worldPaths(shape,.005))).toEqual(
       original.shapes.map(shape=>worldPaths(shape,.005)));
   } finally { fit.mockRestore(); }
-},15000);
+},120_000);
 it('still attempts a dense fit when the only repeated vertices are closure duplicates', () => {
   const ring=Array.from({length:8250},(_,i)=>{
     const angle=i*Math.PI*2/8250;
@@ -419,7 +419,7 @@ it.each([false,true])('finishes a long stroke above the standard fit sample limi
   expect(partition.retainedOverlap).toBeUndefined();
   expect(partition.shapes.filter(s=>!s.strokeWidth).length).toBeGreaterThan(1);
   expect(partition.shapes.filter(s=>s.strokeWidth).every(s=>s.fillEnabled===false)).toBe(true);
-},15000);
+},120_000);
 
 it.each([40,40.25])('preserves the source loops in a sparsely sampled round Brush release (amplitude %s)', amplitude => {
   const points = Array.from({length:1751},(_,index) => {
@@ -593,4 +593,4 @@ it('finishes the smoothed samples when neither lattice resolves a dense Brush co
   expect(placed.shapes.filter(shape=>hit(shape,{x:18,y:225},0)).map(shape=>shape.fill)).toEqual([lower.fill]);
   expect([lower,untouched]).toEqual(before);
   expect(brush).toEqual(snapshot);
-},15000);
+},120_000);

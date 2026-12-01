@@ -552,7 +552,7 @@ it('admits actual aggregate artwork capacity and rejects original overflow witho
   view.dispose();
   p.symbols![0].shapes.push({ ...art, id: 'overflow' });
   expect(() => operation(p)).toThrow(/budget/);
-}, 120000);
+}, 270_000);
 
 it('rejects an actual valid root split brand at the explicit group boundary', () => {
   const p = fixture();

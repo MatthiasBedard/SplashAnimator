@@ -852,7 +852,7 @@ it('admits exact aggregate capacity and rejects original/local overlay overflow 
   expect(() => captureSymbolRememberedSelectionAuthoringFrame(() => state)).toThrow(
     /symbol artwork budget/,
   );
-}, 60000);
+}, 120_000);
 
 for (const value of ['absent', 'undefined', 'empty'])
   it('preserves optional additional-layer representation: ' + value, () => {

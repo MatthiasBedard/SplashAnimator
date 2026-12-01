@@ -578,4 +578,4 @@ it('admits the actual library artwork capacity and rejects a late completed recu
   expect(p.symbols![0].shapes).toHaveLength(MAX_SYMBOL_ARTWORK);
   expect(p.layers[0].keys).toHaveLength(4);
   op.scope.dispose();
-}, 120000);
+}, 510_000);

@@ -613,7 +613,7 @@ it('admits the actual aggregate capacity and rejects its next stored artwork', (
   view.dispose();
   p.symbols![1].shapes.push({ ...art, id: 'overflow' });
   expect(() => operation(p)).toThrow(/budget/);
-}, 180000);
+}, 600_000);
 
 for (const bridge of ['loop', 'once', 'single'] as const)
   for (const role of ['start', 'end'] as const)

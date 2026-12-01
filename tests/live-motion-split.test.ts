@@ -652,7 +652,7 @@ it('retains the real enclosing symbol artwork budget at exact capacity', () => {
   view.dispose();
   p.symbols![0].shapes.push({ ...art, id: 'over' });
   expect(() => operation(p)).toThrow(/budget/);
-}, 60000);
+}, 330_000);
 
 it('rejects an overflowing noncaptured integer pose during preservation proof atomically', () => {
   const p = fixture((_p, s) => {

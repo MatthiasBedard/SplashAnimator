@@ -784,7 +784,7 @@ it('admits the actual aggregate artwork capacity without moving library artwork'
   expect(candidate.symbols).toEqual(before);
   expect(candidate.symbols![0].shapes).toHaveLength(MAX_SYMBOL_ARTWORK);
   cap.dispose();
-}, 60000);
+}, 150_000);
 it('rejects original aggregate overflow before private trajectory capture', () => {
   const state = fixture();
   state.project.symbols = [

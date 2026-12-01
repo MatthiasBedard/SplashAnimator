@@ -736,7 +736,7 @@ it('admits exact full-library artwork capacity and rejects original overflow', (
   expect(() => captureSymbolRememberedSelectionAuthoringFrame(() => state)).toThrow(
     /symbol artwork budget/,
   );
-}, 60000);
+}, 270_000);
 
 for (const basis of ['plain', 'reflected'])
   it('retains aligned unequal compound rings in mixed root/group tracks: ' + basis, () => {

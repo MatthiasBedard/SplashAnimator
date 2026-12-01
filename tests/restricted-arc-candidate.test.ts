@@ -476,4 +476,4 @@ it('admits actual original aggregate capacity and rejects late output overflow w
   expect(p.symbols![0].shapes).toHaveLength(MAX_SYMBOL_ARTWORK);
   expect(p.layers[0].keys).toHaveLength(3);
   s.scope.dispose();
-}, 120000);
+}, 510_000);

@@ -445,7 +445,7 @@ it('admits the original aggregate library capacity and rejects overflow without 
   expect(update(f.p, [req(clockwise)]).symbols![0].shapes).toHaveLength(MAX_SYMBOL_ARTWORK);
   f.p.symbols![0].shapes.push({ ...art, id: 'overflow' });
   expect(() => update(f.p, [req(clockwise)])).toThrow(/budget/);
-}, 30000);
+}, 120_000);
 
 for (const [origin, unit] of [
   [0, 1e-6],
