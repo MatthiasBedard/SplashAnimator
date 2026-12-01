@@ -602,9 +602,13 @@ test('Windows tests Library audio from a symbol without placing a clip', async (
     app = await launchNative(playwright.chromium, root, 'symbol-library-sound-test');
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await openNativeProject(app, folder);
-    const { workspace, start, playback } = await openSymbolLibrarySoundTest(app.page);
+    const { workspace, start, volume, playback } = await openSymbolLibrarySoundTest(app.page);
+    await volume.fill('25');
     await start.click();
     await expect.poll(() => playback.evaluate(({ sources }) => sources.length)).toBe(1);
+    expect(await playback.evaluate(({ gains }) => gains.map(gain => gain.gain.value))).toEqual([0.25]);
+    await volume.press('End');
+    expect(await playback.evaluate(({ targets }) => targets)).toEqual([1]);
     expect(await playback.evaluate(({ sources }) => {
       const buffer = sources[0].buffer!;
       return { rate: buffer.sampleRate, samples: Array.from(buffer.getChannelData(0)) };

@@ -89,7 +89,15 @@ test('tests Library audio from a symbol without placing a clip', async ({ page }
   }, { project, folder, bytes: [...bytes], path });
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-  const { workspace, start, stop, playback } = await openSymbolLibrarySoundTest(page);
+  await page.getByRole('option', { name: 'Library item Beep', exact: true }).click();
+  const sceneVolume = page.getByRole('slider', { name: 'Sound test volume', exact: true });
+  await expect(sceneVolume).toBeInViewport({ ratio: 1 });
+  await sceneVolume.fill('30');
+  await expect(sceneVolume).toHaveAttribute('aria-valuetext', '30%');
+  const { workspace, start, stop, volume, playback } = await openSymbolLibrarySoundTest(page);
+  await expect(volume).toHaveValue('100');
+  await volume.fill('40');
+  expect(await playback.evaluate(({ contexts }) => contexts.length)).toBe(0);
   const playingBuffers = () => playback.evaluate(({ sources }) => sources.map(source => {
     const buffer = source.buffer!;
     return { rate: buffer.sampleRate, samples: Array.from(buffer.getChannelData(0)) };
@@ -114,6 +122,17 @@ test('tests Library audio from a symbol without placing a clip', async ({ page }
   await start.click();
   await expect.poll(async () => (await playingBuffers()).length).toBe(1);
   expect(await playingBuffers()).toEqual([{ rate: 8000, samples: samples.map(sample => sample / 32768) }]);
+  expect(await playback.evaluate(({ contexts, sources, gains, routes }) => ({
+    level: gains[0]?.gain.value,
+    routed: routes.some(({ from, to }) => from === sources[0] && to === gains[0]) &&
+      routes.some(({ from, to }) => from === gains[0] && to === contexts.at(-1)?.destination),
+  }))).toEqual({ level: expect.closeTo(0.4, 5), routed: true });
+  await volume.press('Home');
+  await expect(volume).toHaveAttribute('aria-valuetext', '0%');
+  await volume.press('End');
+  await expect(volume).toHaveAttribute('aria-valuetext', '100%');
+  expect(await playback.evaluate(({ sources, targets }) => ({ sources: sources.length, targets })))
+    .toEqual({ sources: 1, targets: [0, 1] });
   await workspace.getByRole('option', { name: 'Library item Sound button', exact: true }).click();
   await expect.poll(() => playback.evaluate(({ contexts }) => contexts.map(context => context.state)))
     .toEqual(['closed', 'closed', 'closed']);

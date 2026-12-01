@@ -1020,10 +1020,18 @@ export async function openSymbolLibrarySoundTest(page: Page) {
   await item.click();
   const start = workspace.getByRole('button', { name: 'Test sound', exact: true });
   const stop = workspace.getByRole('button', { name: 'Stop sound test', exact: true });
+  const volume = workspace.getByRole('slider', { name: 'Sound test volume', exact: true });
   await expect(start).toBeEnabled({ timeout: 4500 });
   const playback = await page.evaluateHandle(() => {
     const Base = window.AudioContext;
     const contexts: AudioContext[] = [], sources: AudioBufferSourceNode[] = [];
+    const gains: GainNode[] = [], targets: number[] = [];
+    const routes: { from: AudioNode; to: AudioNode | AudioParam }[] = [];
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = (function (this: AudioNode, ...args: [AudioNode | AudioParam, ...number[]]) {
+      routes.push({ from: this, to: args[0] });
+      return Reflect.apply(connect, this, args);
+    }) as typeof connect;
     window.AudioContext = class extends Base {
       constructor(options?: AudioContextOptions) { super(options); contexts.push(this); }
       override createBufferSource() {
@@ -1031,10 +1039,20 @@ export async function openSymbolLibrarySoundTest(page: Page) {
         sources.push(source);
         return source;
       }
+      override createGain() {
+        const gain = super.createGain();
+        gains.push(gain);
+        const setTarget = gain.gain.setTargetAtTime.bind(gain.gain);
+        gain.gain.setTargetAtTime = (value, start, constant) => {
+          targets.push(value);
+          return setTarget(value, start, constant);
+        };
+        return gain;
+      }
     };
-    return { contexts, sources };
+    return { contexts, sources, gains, targets, routes };
   });
-  return { workspace, start, stop, playback };
+  return { workspace, start, stop, volume, playback };
 }
 
 export async function placeLibrarySoundFromSymbolStageAndFrameMenu(page: Page) {

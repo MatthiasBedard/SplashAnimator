@@ -6,11 +6,13 @@
 
   let { asset, folder, disabled }: { asset: Asset; folder: string; disabled: boolean } = $props();
   let active = $state(false), status = $state(''), error = $state('');
+  let volume = $state(100);
   type SoundTest = {
     context: AudioContext;
     controller: AbortController;
     timeout?: ReturnType<typeof setTimeout>;
     source?: AudioBufferSourceNode;
+    gain?: GainNode;
   };
   let test: SoundTest | undefined;
 
@@ -26,6 +28,7 @@
       try { owner.source.stop(); } catch { /* The sound may have already ended. */ }
       owner.source.disconnect();
     }
+    owner.gain?.disconnect();
     void owner.context.close().catch(() => {});
   }
 
@@ -36,6 +39,12 @@
       status = '';
     }
   });
+
+  function adjustVolume(event: Event & { currentTarget: HTMLInputElement }) {
+    volume = event.currentTarget.valueAsNumber;
+    const owner = test;
+    owner?.gain?.gain.setTargetAtTime(volume / 100, owner.context.currentTime, 0.015);
+  }
 
   async function toggle() {
     if (disabled) return;
@@ -71,7 +80,11 @@
       const source = context.createBufferSource();
       owner.source = source;
       source.buffer = buffer;
-      source.connect(context.destination);
+      const gain = context.createGain();
+      owner.gain = gain;
+      gain.gain.value = volume / 100;
+      source.connect(gain);
+      gain.connect(context.destination);
       source.onended = () => {
         if (test !== owner) return;
         stop();
@@ -89,10 +102,28 @@
 </script>
 
 <button type="button" {disabled} onclick={toggle}>{active ? 'Stop sound test' : 'Test sound'}</button>
+<label class="test-volume">
+  <input type="range" min="0" max="100" value={volume} {disabled} aria-label="Sound test volume"
+    aria-valuetext={`${volume}%`} oninput={adjustVolume} />
+  <span aria-hidden="true">{volume}%</span>
+</label>
 <span class="screen-reader-status" role="status">{status}</span>
 {#if error}<small role="alert">{error}</small>{/if}
 
 <style>
+  .test-volume {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+  .test-volume input {
+    width: 72px;
+    margin: 0;
+  }
+  .test-volume span {
+    min-width: 4ch;
+  }
   .screen-reader-status {
     position: absolute;
     width: 1px;
