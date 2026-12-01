@@ -3,7 +3,29 @@ import {decodePcmAiff} from '../packages/audio/src/aiff';
 import {encodePcm16Wav} from '../packages/audio/src/wav-encode';
 import {decodePcm16Wav} from '../packages/audio/src/wav';
 import {audioImportFormat} from '../packages/audio/src/import-formats';
-import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture} from './aiff-fixture';
+import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,taggedPcmAifcFixture} from './aiff-fixture';
+for (const bits of [24, 32] as const) it(`imports signed AIFF-C in${bits} with a matching sample width`, () => {
+  const half = 2 ** (bits - 17);
+  const peak = 2 ** (bits - 1);
+  const left = [-peak, -half - 1, -half, half - 1, half, peak - 1];
+  const right = [...left].reverse();
+  for (const channels of [[left], [left, right]]) {
+    const bytes = taggedPcmAifcFixture(channels, bits, 3);
+    const before = bytes.slice();
+    const decoded = decodePcmAiff(bytes);
+    const wav = decodePcm16Wav(encodePcm16Wav(decoded.channels, decoded.sampleRate));
+    const expected = [-32768, -1, 0, 0, 1, 32767];
+    expect(wav.channels.map(channel => Array.from(channel, value => value * 32768))).toEqual(
+      channels.length === 1 ? [expected] : [expected, [...expected].reverse()],
+    );
+    expect(bytes).toEqual(before);
+    expect(() => decodePcmAiff(bytes, { maxPcmBytes: channels.length * left.length * 4 - 1 })).toThrow(/budget/);
+    expect(() => decodePcmAiff(bytes.subarray(0, bytes.length - 1))).toThrow();
+    new DataView(bytes.buffer).setUint16(38, bits === 24 ? 32 : 24);
+    expect(() => decodePcmAiff(bytes)).toThrow(new RegExp(`in${bits} requires ${bits}-bit`));
+  }
+});
+
 it('decodes AIFF-C sowt PCM with little-endian samples and unchanged big-endian headers',()=>{
  for(const bits of [16] as const)for(const count of [1,2]){
   const values=[-(2**(bits-1)),-1,0,1,Math.min(0x123456,2**(bits-1)-1)],samples=Array.from({length:count},()=>values);

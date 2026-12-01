@@ -1,6 +1,7 @@
 import type {WavDecodeOptions} from './wav';
 import {decodeALaw,decodeMuLaw} from './g711';
 /** Strict PCM8/16/24/32 AIFF/AIFF-C NONE, PCM16 sowt, fl32/fl64 or G.711 A-law/mu-law.
+ * AIFF-C in24 and in32 carry signed big-endian PCM.
  * PCM32 and fl64 are rounded to project PCM16 before Float32 storage to avoid double rounding. */
 export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
  const {maxInputBytes=64*1024*1024,maxPcmBytes=128*1024*1024,maxChunks=10000}=options;
@@ -23,14 +24,17 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
    if(format||(!aifc&&size!==18)||(aifc&&size<24))throw new Error('Invalid or duplicate AIFF/AIFF-C common chunk.');
    const encoding=aifc?text(start+18):'NONE';
    const little=encoding==='sowt',floatBits=encoding==='fl32'?32:encoding==='fl64'?64:undefined;
+   const taggedPcmBits = encoding === 'in24' ? 24 : encoding === 'in32' ? 32 : undefined;
    const g711=encoding==='alaw'||encoding==='ALAW'?'alaw':encoding==='ulaw'||encoding==='ULAW'?'ulaw':undefined;
    if(aifc){
-    if(encoding!=='NONE'&&!little&&!floatBits&&!g711)throw new Error('Unsupported AIFF-C encoding. Use NONE, sowt, fl32, fl64 or G.711 A-law/μ-law.');
+    if(encoding!=='NONE'&&!little&&!taggedPcmBits&&!floatBits&&!g711)throw new Error('Unsupported AIFF-C encoding. Use NONE, sowt, in24, in32, fl32, fl64 or G.711 A-law/μ-law.');
     const nameSize=1+bytes[start+22],padded=nameSize+nameSize%2;
     if(size!==22+padded||(nameSize%2&&bytes[start+22+nameSize]!==0))throw new Error('Invalid AIFF-C compression name or padding.');
    }
    const count=view.getUint16(start),frames=view.getUint32(start+2),bits=view.getUint16(start+6);
    if(little&&bits!==16)throw new Error('AIFF-C sowt requires 16-bit PCM.');
+   if (taggedPcmBits !== undefined && bits !== taggedPcmBits)
+    throw new Error(`AIFF-C ${encoding} requires ${taggedPcmBits}-bit PCM.`);
    if(floatBits&&bits!==floatBits)throw new Error(`AIFF-C ${encoding} requires ${floatBits}-bit floating-point samples.`);
    // Some writers describe the encoded width, others the decoded PCM width.
    if(g711&&bits!==8&&bits!==16)throw new Error('AIFF-C G.711 requires an 8-bit or 16-bit sample size.');
