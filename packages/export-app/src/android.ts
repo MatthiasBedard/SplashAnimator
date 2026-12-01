@@ -14,7 +14,7 @@ export async function prepareAndroidProjectApp(project: Project, soundtrack?: HT
   const label = title.replace(/["\\]/g, '\\$&').replace(/&/g, '&amp;')
     .replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const aspect = project.width / project.height;
-  const viewport = 'html,body{width:100%;height:100%;overflow:hidden}' + (buttonSounds?.size
+  const viewport = 'html,body{width:100%;height:100%;overflow:hidden}' + (buttonSounds?.size || soundtrack?.movieLoop
     ? 'body{height:100dvh}button{min-height:44px;font:16px system-ui}'
     : (soundtrack?'body{grid-template:minmax(0,1fr) 64px/minmax(0,1fr)}':'body{grid-template:minmax(0,1fr)/minmax(0,1fr)}')
     + 'canvas{width:min(100vw,calc(100vh * ' + aspect + '));height:auto;min-width:0;min-height:0}'

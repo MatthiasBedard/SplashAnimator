@@ -12132,6 +12132,7 @@
   let appIncludeMovieAudio = $state(true);
   let appIncludeButtonSounds = $state(true);
   let appIndependentAudio = $state(false);
+  let appLoopMovieAudio = $state(false);
   let appRejectClipping = $state(false);
   let appAudioExport = $state.raw<AbortController | null>(null);
 
@@ -12156,17 +12157,18 @@
     const ids = new Set(sceneMovieWaveform.cues.map(cue => cue.clip.assetId));
     return [...new Set([...sceneAudioAssets, ...project.assets.filter(asset => ids.has(asset.id))])];
   });
-  const htmlMovieLoopSources = $derived.by(() => {
-    if (!htmlLoopMovieAudio) return { assets: [], error: '' };
+  const appLoopsMovieAudio = $derived(appIncludeAudio && sceneHasMovieAudio && appLoopMovieAudio);
+  const movieLoopSources = $derived.by(() => {
+    if (!htmlLoopMovieAudio && !appLoopsMovieAudio) return { assets: [], error: '' };
     try {
       const { cues } = planLoopingMovieSoundtrack(project, movieLoopSampleRate(project, 48000));
       const ids = new Set([...sceneAudioAssets.map(asset => asset.id), ...cues.map(cue => cue.clip.assetId)]);
       return { assets: project.assets.filter(asset => ids.has(asset.id)), error: '' };
     } catch (cause) {
-      return { assets: [], error: `${cause instanceof Error ? cause.message : String(cause)} Choose WAV for a single pass.` };
+      return { assets: [], error: cause instanceof Error ? cause.message : String(cause) };
     }
   });
-  const htmlTimelineAssets = $derived(htmlLoopMovieAudio ? htmlMovieLoopSources.assets :
+  const htmlTimelineAssets = $derived(htmlLoopMovieAudio ? movieLoopSources.assets :
     htmlUseMovieAudio ? firstPassSoundtrackAssets : sceneAudioAssets);
   const htmlRequiredAssets = $derived([...new Set([
     ...(htmlAudioFormat === 'none' ? [] : htmlTimelineAssets), ...(htmlIncludeButtonSounds ? htmlButtonAssets : []),
@@ -12174,17 +12176,21 @@
   const htmlAudioAutomatic = $derived(audioImportAvailable && !!projectFolder);
   const independentAudioAvailable = $derived(!!project.audioClips?.some(clip =>
     (clip.startMode === 'event' || clip.startMode === 'if-idle') && !clip.loopToEnd));
-  const appUseMovieAudio = $derived(appIncludeAudio && sceneHasMovieAudio &&
-    !(independentAudioAvailable&&appIndependentAudio) && (appIncludeMovieAudio || !sceneAudioAssets.length));
-  const appTimelineAssets = $derived(appUseMovieAudio ? firstPassSoundtrackAssets : sceneAudioAssets);
+  const appUsesIndependentAudio = $derived(appLoopsMovieAudio ||
+    (appIncludeAudio && independentAudioAvailable && appIndependentAudio));
+  const appUseMovieAudio = $derived(appLoopsMovieAudio || (appIncludeAudio && sceneHasMovieAudio &&
+    !appUsesIndependentAudio && (appIncludeMovieAudio || !sceneAudioAssets.length)));
+  const appTimelineAssets = $derived(appLoopsMovieAudio ? movieLoopSources.assets :
+    appUseMovieAudio ? firstPassSoundtrackAssets : sceneAudioAssets);
+  const appClippingProtection = $derived(appIncludeAudio && !appUsesIndependentAudio && appRejectClipping);
   const appRequiredAssets = $derived([...new Set([
     ...(appIncludeAudio ? appTimelineAssets : []), ...(appIncludeButtonSounds ? htmlButtonAssets : []),
   ])]);
   const htmlAudioReady = $derived((htmlAudioFormat === 'none' || htmlTimelineAssets.length > 0) &&
-    (htmlLoopMovieAudio ? !htmlMovieLoopSources.error : (!htmlUseMovieAudio || !sceneMovieWaveform.error)) &&
+    (htmlLoopMovieAudio ? !movieLoopSources.error : (!htmlUseMovieAudio || !sceneMovieWaveform.error)) &&
     (htmlAudioAutomatic || htmlRequiredAssets.every(asset => htmlAudioFiles[asset.path])));
   const appAudioReady = $derived((!appIncludeAudio || appTimelineAssets.length > 0) &&
-    (!appUseMovieAudio || !sceneMovieWaveform.error) &&
+    (appLoopsMovieAudio ? !movieLoopSources.error : (!appUseMovieAudio || !sceneMovieWaveform.error)) &&
     (htmlAudioAutomatic || appRequiredAssets.every(asset => htmlAudioFiles[asset.path])));
   onDestroy(() => htmlAudioExport?.abort());
   $effect(()=>{
@@ -12211,7 +12217,7 @@
     htmlAudioChannels = 'preserve';
     htmlOpusBitrate = defaultOggOpusBitrate;
     htmlRejectClipping = false;
-    htmlAudioFiles = {};appIncludeAudio=false;appIncludeMovieAudio=true;appIncludeButtonSounds=true;appIndependentAudio=false;appRejectClipping=false;
+    htmlAudioFiles = {};appIncludeAudio=false;appIncludeMovieAudio=true;appIncludeButtonSounds=true;appIndependentAudio=false;appLoopMovieAudio=false;appRejectClipping=false;
     exportWindowOpen = true;
     modal = 'export';
   }
@@ -12795,10 +12801,10 @@
   }
   async function downloadProjectApp(target:import('./export-project-app').ProjectAppTarget) {
     if (desktop || busy || scopedSymbol || !canPublishOutput() || !appAudioReady) return;
-    const withAudio=appIncludeAudio, independentEvents=withAudio&&independentAudioAvailable&&appIndependentAudio;
-    const includeMovieAudio=appUseMovieAudio;
+    const withAudio = appIncludeAudio, independentEvents = appUsesIndependentAudio;
+    const includeMovieAudio = appUseMovieAudio, loopMovieAudio = appLoopsMovieAudio;
     const withButtonSounds = appIncludeButtonSounds && htmlButtonAssets.length > 0;
-    const rejectClipping=withAudio&&!independentEvents&&appRejectClipping,folder=projectFolder,savedManifest=manifest,files=htmlAudioFiles;
+    const rejectClipping = appClippingProtection, folder = projectFolder, savedManifest = manifest, files = htmlAudioFiles;
     const job=new AbortController();appAudioExport=job;
     const platform = { android: 'Android', ios: 'iOS', windows: 'Windows' }[target];
     const source = project, revision = historyTick, signature = projectRenderSignature;
@@ -12806,7 +12812,8 @@
       job.signal.throwIfAborted();license.assertOutputAllowed();
       if(modal!=='export'||appAudioExport!==job||projectFolder!==folder||manifest!==savedManifest||htmlAudioFiles!==files||appIncludeAudio!==withAudio||appUseMovieAudio!==includeMovieAudio||
           (appIncludeButtonSounds && htmlButtonAssets.length > 0) !== withButtonSounds ||
-          (withAudio&&((independentAudioAvailable&&appIndependentAudio)!==independentEvents||(!independentEvents&&appRejectClipping!==rejectClipping))))throw Error('App export source or settings changed.');
+          appUsesIndependentAudio !== independentEvents || appLoopsMovieAudio !== loopMovieAudio ||
+          appClippingProtection !== rejectClipping) throw Error('App export source or settings changed.');
       if (project !== source || historyTick !== revision || projectRenderSignature !== signature)
         throw new Error(`The project changed during export. Export the ${platform} app again.`);
     };
@@ -12826,7 +12833,7 @@
       const audio = withAudio || withButtonSounds ? await import('./export-html-audio') : undefined;
       checkSource();
       const soundtrack = withAudio ? await audio!.prepareHTMLSoundtrack(snapshot, 'wav', load,
-        { signal: job.signal, rejectClipping, independentEvents, includeMovieAudio }) : undefined;
+        { signal: job.signal, rejectClipping, independentEvents, includeMovieAudio, loopMovieAudio }) : undefined;
       const buttonSounds = withButtonSounds ? await audio!.prepareHTMLButtonSounds(snapshot, load, job.signal) : undefined;
       checkSource();
       const { filename, blob } = await createProjectAppArchive(snapshot, target, soundtrack, buttonSounds);
@@ -21404,7 +21411,7 @@
                 {#if htmlLoopMovieAudio}
                   <p>Movie Clips keep their own timing as the animation loops. The player includes Play, Pause, and Stop.</p>
                   {#if independentAudioAvailable}<p>Event and Start sounds keep their independent timing. For a clipping check, choose mixed WAV or Opus.</p>{/if}
-                  {#if htmlMovieLoopSources.error}<p role="alert">{htmlMovieLoopSources.error}</p>{/if}
+                  {#if movieLoopSources.error}<p role="alert">{movieLoopSources.error} Choose WAV for a single pass.</p>{/if}
                 {:else if htmlAudioFormat === 'wav-events'}
                   <p>Event sounds can continue during Pause and overlap on repeat. Start plays only if the same sound is idle. For a clipping check, choose mixed WAV or Opus.</p>
                   {#if sceneHasMovieAudio}<p>Choose WAV with looping Movie Clip audio to include Movie Clips and independent scene sounds.</p>{/if}
@@ -21435,12 +21442,18 @@
               {#if htmlButtonAssets.length}<label><input type="checkbox" bind:checked={appIncludeButtonSounds} disabled={busy}/>Include app button sounds</label>{/if}
               <label><input type="checkbox" disabled={busy||!offlineHasSoundtrack} bind:checked={appIncludeAudio}/>Include app audio (WAV)</label>
               <p>The timeline soundtrack starts with Play in the app. Button sounds have their own Enable button sounds control. Project scripts do not run.</p>
-              {#if appIncludeAudio&&independentAudioAvailable}
+              {#if appIncludeAudio && sceneHasMovieAudio}
+                <label><input type="checkbox" bind:checked={appLoopMovieAudio} disabled={busy} />Loop Movie Clip audio in the app</label>
+              {/if}
+              {#if appIncludeAudio && independentAudioAvailable && !appLoopsMovieAudio}
                 <label><input type="checkbox" bind:checked={appIndependentAudio} disabled={busy} />Play Event and Start sounds independently</label>
               {/if}
-              {#if appIncludeAudio&&independentAudioAvailable&&appIndependentAudio}
+              {#if appLoopsMovieAudio}
+                <p>Movie Clip sound and animation continue across scene repeats. Scene Event and Start sounds play independently. Stop returns to the first frame.</p>
+                {#if movieLoopSources.error}<p role="alert">{movieLoopSources.error} Turn off looping for a single pass.</p>{/if}
+              {:else if appUsesIndependentAudio}
                 <p>Event sounds can continue during Pause and overlap across loops. Start plays only if the same sound is idle. Backgrounding stops playback. Press Play to restart. Clipping protection is available with the timeline mix.</p>
-                {#if sceneHasMovieAudio}<p>Turn off independent Event playback to include Movie Clip audio in one scene pass.</p>{/if}
+                {#if sceneHasMovieAudio}<p>Turn on Movie Clip looping to include both, or turn off independent playback for a single Movie Clip pass.</p>{/if}
               {:else if appIncludeAudio}
                 {#if sceneHasMovieAudio && sceneAudioAssets.length}<label><input type="checkbox" bind:checked={appIncludeMovieAudio} disabled={busy} /> Include app Movie Clip audio</label>{/if}
                 {#if appUseMovieAudio}<p>The app plays one scene pass with Movie Clip audio and offers Replay at the end.</p>
