@@ -2,23 +2,32 @@
   import { tick } from 'svelte';
   import type { AudioClip } from '../../../packages/document/src';
 
-  let { sounds, clips, disabled, addDisabled, add, edit, remove }: {
-    sounds: { id: string; name: string }[];
+  type LibrarySound = { id: string; name: string };
+  let { sounds, stoppableSounds, clips, disabled, addDisabled, add, stop, edit, remove }: {
+    sounds: LibrarySound[];
+    stoppableSounds: LibrarySound[];
     clips: { id: string; name: string; number: number; startMode?: AudioClip['startMode'] }[];
     disabled: boolean;
     addDisabled: boolean;
     add: (id: string, startMode: AudioClip['startMode']) => boolean;
+    stop: (id: string) => boolean;
     edit: (id?: string) => void;
     remove: (id: string) => boolean;
   } = $props();
 
   let chosenSound = $state('');
-  let sync = $state<'overlap' | 'if-idle'>('overlap');
+  let sync = $state<'overlap' | 'if-idle' | 'stop'>('overlap');
   let picker: HTMLSelectElement;
+  const stopping = $derived(sync === 'stop');
+  const availableSounds = $derived(stopping ? stoppableSounds : sounds);
+  const pickerDisabled = $derived(disabled || (!stopping && addDisabled));
+  const actionDisabled = $derived(pickerDisabled || !availableSounds.some(sound => sound.id === chosenSound));
 
-  function placeSound(event: SubmitEvent) {
+  function applySound(event: SubmitEvent) {
     event.preventDefault();
-    if (disabled || addDisabled || !chosenSound || !add(chosenSound, sync === 'if-idle' ? sync : undefined)) return;
+    if (actionDisabled) return;
+    const applied = stopping ? stop(chosenSound) : add(chosenSound, sync === 'if-idle' ? sync : undefined);
+    if (!applied) return;
     chosenSound = '';
     sync = 'overlap';
     picker.focus({ preventScroll: true });
@@ -46,18 +55,19 @@
   {#if clips.length > 8}
     <button type="button" {disabled} onclick={() => edit()}>Edit all audio clips…</button>
   {/if}
-  <form onsubmit={placeSound}>
-    <select class="sound-picker" aria-label="Library sound" bind:this={picker} bind:value={chosenSound} disabled={disabled || addDisabled}>
-      <option value="" disabled>Choose Library sound…</option>
-      {#each sounds as sound (sound.id)}
+  <form onsubmit={applySound}>
+    <select class="sound-picker" aria-label="Library sound" bind:this={picker} bind:value={chosenSound} disabled={pickerDisabled}>
+      <option value="" disabled>{stopping && !availableSounds.length ? 'No earlier sounds to stop' : 'Choose Library sound…'}</option>
+      {#each availableSounds as sound (sound.id)}
         <option value={sound.id}>{sound.name}</option>
       {/each}
     </select>
-    <label>Sync<select aria-label="Sound sync mode" bind:value={sync} disabled={disabled || addDisabled}>
+    <label>Sync<select aria-label="Sound sync mode" bind:value={sync} {disabled}>
       <option value="overlap">Allow overlap</option>
       <option value="if-idle">Start only if idle</option>
+      <option value="stop">Stop earlier instances</option>
     </select></label>
-    <button type="submit" disabled={disabled || addDisabled || !chosenSound}>Add sound</button>
+    <button type="submit" disabled={actionDisabled}>{stopping ? 'Stop sound' : 'Add sound'}</button>
   </form>
 </section>
 

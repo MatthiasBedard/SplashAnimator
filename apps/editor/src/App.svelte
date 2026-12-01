@@ -522,34 +522,38 @@
       return false;
     }
   }
+  function audioStopTargets(at: number, assetId?: string) {
+    if (!Number.isSafeInteger(at) || at <= 0 || at >= project.duration || !project.audioClips?.length) return [];
+    const boundary = audioSampleRange(at, at + 1, project.fps, 48000).start;
+    const skipped = skippedTimelineAudioStarts(project);
+    const assets = new Map(project.assets.map(asset => [asset.id, asset.audio]));
+    return project.audioClips.filter(clip => {
+      if ((assetId !== undefined && clip.assetId !== assetId) || clip.startFrame >= at || skipped.has(clip.id)) return false;
+      const audio = assets.get(clip.assetId);
+      return !!audio && waveformClipSamples(clip, audio, project, 48000).end > boundary;
+    });
+  }
   function stopAudioAtFrame(assetId: string, at: number, only?: { id: string; owner?: string }) {
-    if (busy || gesture || preview || playing || timelineAudio || timelineDrag || modal || scopedSymbol ||
-        !Number.isSafeInteger(at) || at <= 0 || at >= project.duration) return;
+    if (busy || gesture || preview || playing || timelineAudio || timelineDrag || modal || scopedSymbol) return false;
     try {
-      const clips = project.audioClips ?? [];
-      const audio = project.assets.find(asset => asset.id === assetId)?.audio;
-      if (!audio) return;
-      const boundary = audioSampleRange(at, at + 1, project.fps, 48000).start;
-      const skipped = skippedTimelineAudioStarts(project);
-      const targets = clips.filter(clip => clip.assetId === assetId && clip.startFrame < at &&
-        !skipped.has(clip.id) &&
-        (!only || clip.id === only.id && clip.layerId === only.owner) &&
-        waveformClipSamples(clip, audio, project, 48000).end > boundary);
-      if (targets.length < (only ? 1 : 2)) return;
+      const targets = audioStopTargets(at, assetId).filter(clip => !only || clip.id === only.id && clip.layerId === only.owner);
+      if (!targets.length) return false;
       const layers = new Map(project.layers.map(layer => [layer.id, layer]));
       for (const clip of targets) {
         if (clip.layerId === undefined) continue;
         const layer = layers.get(clip.layerId);
-        if (only && (!layer?.visible || layer.locked)) return;
+        if (only && (!layer?.visible || layer.locked)) return false;
         if (!layer || layer.locked) throw Error('Unlock the affected layers before stopping this sound.');
       }
       const ids = new Set(targets.map(clip => clip.id));
       const before = clone(project);
-      setAudioClips(project, clips.map(clip => ids.has(clip.id) ? { ...clip, playbackFrames: at - clip.startFrame } : clip));
+      setAudioClips(project, project.audioClips!.map(clip => ids.has(clip.id) ? { ...clip, playbackFrames: at - clip.startFrame } : clip));
       error = '';
       recordChange(before, only ? 'Stop audio clip at frame' : 'Stop sound at frame');
+      return true;
     } catch (cause) {
       error = String(cause);
+      return false;
     }
   }
   function clearAudioStopAtFrame(id: string, owner: string | undefined, at: number) {
@@ -10803,6 +10807,11 @@
     const folder = libraryFolders.find(entry => entry.id === folderId);
     return [{ id: asset.id, name: folder ? `${folder.path} / ${asset.audio.name}` : asset.audio.name }];
   }).sort((a, b) => a.name.localeCompare(b.name)));
+  const keyframeStoppableSounds = $derived.by(() => {
+    if (!selectedKeyframe || scopedSymbol) return [];
+    const targets = new Set(audioStopTargets(frame).map(clip => clip.assetId));
+    return keyframeSoundAssets.filter(asset => targets.has(asset.id));
+  });
   const keyframeSoundClips = $derived.by(() => {
     if (!selectedKeyframe || scopedSymbol) return [];
     const assets = new Map(keyframeSoundAssets.map(asset => [asset.id, asset.name]));
@@ -10819,6 +10828,9 @@
   function addKeyframeSound(at: number, owner: string, asset: string, startMode: AudioClip['startMode']) {
     return canEditKeyframeSound(at, owner) && (project.audioClips?.length ?? 0) < 10000 &&
       keyframeSoundAssets.some(item => item.id === asset) && placeLibraryAudio([asset], at, owner, startMode);
+  }
+  function stopKeyframeSound(at: number, owner: string, asset: string) {
+    return canEditKeyframeSound(at, owner) && stopAudioAtFrame(asset, at);
   }
   function editKeyframeSound(at: number, owner: string, clip?: string) {
     if (canEditKeyframeSound(at, owner) && (clip === undefined || keyframeSoundClips.some(item => item.id === clip)))
@@ -17881,10 +17893,12 @@
             </div>
             {#if !scopedSymbol && !settings.key.endOfLayer && keyframeSoundAssets.length}
               {#key keyframeAnnotationContext}
-                <KeyframeAudio sounds={keyframeSoundAssets} clips={keyframeSoundClips} disabled={keyframeSoundBlocked}
+                <KeyframeAudio sounds={keyframeSoundAssets} stoppableSounds={keyframeStoppableSounds}
+                  clips={keyframeSoundClips} disabled={keyframeSoundBlocked}
                   addDisabled={(project.audioClips?.length ?? 0) >= 10000}
-                  add={(asset, startMode) => addKeyframeSound(at, owner, asset, startMode)} edit={clip => editKeyframeSound(at, owner, clip)}
-                  remove={clip => removeKeyframeSound(at, owner, clip)} />
+                  add={(asset, startMode) => addKeyframeSound(at, owner, asset, startMode)}
+                  stop={asset => stopKeyframeSound(at, owner, asset)}
+                  edit={clip => editKeyframeSound(at, owner, clip)} remove={clip => removeKeyframeSound(at, owner, clip)} />
               {/key}
             {/if}
           </div>

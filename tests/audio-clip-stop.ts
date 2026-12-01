@@ -24,8 +24,9 @@ export async function verifyStoppedWaveform(page: Page, project: Project, x: num
   await expect(page.locator('[data-waveform-stop-frame="12"]')).toHaveAttribute('x', String(x));
 }
 
-export function audioAssetStopFixture(locked = false) {
+export function audioAssetStopFixture(locked = false, keyframe = false) {
   const { project, bytes } = audioClipStopFixture();
+  if (keyframe) project.layers[0].keys.push({ frame: 11, shapes: [] });
   const other = newLayer('Other sound layer');
   other.locked = locked;
   project.layers.push(other);
@@ -39,11 +40,28 @@ export function audioAssetStopFixture(locked = false) {
   return { project, bytes };
 }
 
-export async function stopSoundAcrossLayers(page: Page, project: Project, locked = false) {
+export async function stopSoundAcrossLayers(page: Page, project: Project, locked = false, keyframe = false) {
   const timeline = page.getByLabel('Timeline frames', { exact: true });
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
-  await timeline.click({ button: 'right', position: { x: 11 * 18 + 8, y: 68 } });
-  await page.getByRole('menuitem', { name: 'Stop all clips for Tone here', exact: true }).click({ timeout: 5000 });
+  if (keyframe) {
+    await timeline.click({ position: { x: 11 * 18 + 8, y: 68 } });
+    const panel = page.locator('[data-keyframe-properties]');
+    const sync = panel.getByLabel('Sound sync mode', { exact: true });
+    const sound = panel.getByLabel('Library sound', { exact: true });
+    await sync.selectOption('stop', { timeout: 5000 });
+    const stop = panel.getByRole('button', { name: 'Stop sound', exact: true });
+    await expect(stop).toBeDisabled();
+    await sound.selectOption('tone');
+    await stop.press('Enter');
+    if (!locked) {
+      await expect(sound).toBeFocused();
+      await expect(sound).toHaveValue('');
+      await expect(sync).toHaveValue('overlap');
+    }
+  } else {
+    await timeline.click({ button: 'right', position: { x: 11 * 18 + 8, y: 68 } });
+    await page.getByRole('menuitem', { name: 'Stop all clips for Tone here', exact: true }).click({ timeout: 5000 });
+  }
   if (locked) {
     await expect(page.getByText(/Unlock the affected layers before stopping this sound/)).toBeVisible();
     expect(await read()).toEqual(project);

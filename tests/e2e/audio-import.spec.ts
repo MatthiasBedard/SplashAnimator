@@ -114,8 +114,10 @@ test('shows editable waveform Stop markers on the exact frame through scroll and
   await verifyStoppedWaveform(page, project, 0);
 });
 
-for (const locked of [false, true]) test(`stops earlier instances of one Library sound across layers${locked ? ' with atomic locked-layer rejection' : ''}`, async ({ page }, testInfo) => {
-  const { project, bytes } = audioAssetStopFixture(locked);
+for (const { locked, keyframe } of [
+  { locked: false, keyframe: false }, { locked: false, keyframe: true }, { locked: true, keyframe: true },
+]) test(`stops earlier instances of one Library sound across layers${keyframe ? ' from Keyframe Properties' : ''}${locked ? ' with atomic locked-layer rejection' : ''}`, async ({ page }, testInfo) => {
+  const { project, bytes } = audioAssetStopFixture(locked, keyframe);
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing test fixture.');
   const folder = 'C:/SplashTests/AssetStop.spl';
@@ -133,7 +135,7 @@ for (const locked of [false, true]) test(`stops earlier instances of one Library
   }, { project, bytes: [...bytes], license, folder });
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-  const expected = await stopSoundAcrossLayers(page, project, locked);
+  const expected = await stopSoundAcrossLayers(page, project, locked, keyframe);
   if (locked) return;
   const waveform = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
   await expect(waveform).toHaveAttribute('data-layer-audio-state', 'ready');

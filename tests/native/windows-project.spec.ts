@@ -389,14 +389,14 @@ for (const idle of [false, true]) test(idle
 
 for (const mode of ['clip', 'sound', 'start'] as const) test(mode === 'start'
   ? 'Windows saves and reopens an idle-only timeline Start cue'
-  : mode === 'sound' ? 'Windows saves and reopens a sound stopped across layers'
+  : mode === 'sound' ? 'Windows saves and reopens a sound stopped across layers from Keyframe Properties'
     : 'Windows saves and reopens a clip stopped during a repeat', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-clip-stop-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
     const { project, bytes } = mode === 'start' ? timelineStartFixture()
-      : mode === 'sound' ? audioAssetStopFixture() : audioClipStopFixture();
+      : mode === 'sound' ? audioAssetStopFixture(false, true) : audioClipStopFixture();
     project.name = fixtureName;
     const folder = path.join(root, project.name + '.spl');
     await mkdir(folder);
@@ -418,7 +418,7 @@ for (const mode of ['clip', 'sound', 'start'] as const) test(mode === 'start'
     await page.keyboard.press('Escape');
     await openNativeProject(app, folder);
     const expected = mode === 'start' ? await enableTimelineStarts(page, project)
-      : mode === 'sound' ? await stopSoundAcrossLayers(page, project) : await stopClipDuringRepeat(page, project);
+      : mode === 'sound' ? await stopSoundAcrossLayers(page, project, false, true) : await stopClipDuringRepeat(page, project);
     const wave = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
     const layer = wave.locator(`[data-layer-audio="${project.layers[0].id}"]`);
     await expect(layer.locator('.bounds')).toHaveAttribute('d', 'M54,2H198V26H54Z');
