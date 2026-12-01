@@ -119,7 +119,20 @@ test('unsaved project close is keyboard-safe and restores document focus', async
   const discard = dialog.getByRole('button', { name: 'Discard changes', exact: true });
   await close.press('Enter');
   await expect(cancel).toBeFocused();
-  await expect(dialog.getByRole('button', { name: 'Save and close', exact: true })).toBeDisabled();
+  const save = dialog.getByRole('button', { name: 'Save and close', exact: true });
+  const closeDialog = dialog.getByRole('button', { name: 'Close dialog', exact: true });
+  const title = dialog.getByRole('heading', { name: 'Close project', exact: true });
+  await expect(save).toBeDisabled();
+  const [saveBox, discardBox, cancelBox] = await Promise.all([save.boundingBox(), discard.boundingBox(), cancel.boundingBox()]);
+  expect(saveBox!.y).toBe(discardBox!.y);
+  expect(discardBox!.y).toBe(cancelBox!.y);
+  expect(saveBox!.x + saveBox!.width).toBeLessThan(discardBox!.x);
+  expect(discardBox!.x + discardBox!.width).toBeLessThan(cancelBox!.x);
+  await expect(title).toBeVisible();
+  await expect(dialog).toHaveAccessibleDescription(/Save changes to Keyboard Draft\?/);
+  await page.setViewportSize({ width: 320, height: 480 });
+  for (const control of [title, closeDialog, save, discard, cancel]) await expect(control).toBeInViewport({ ratio: 1 });
+  expect(await dialog.evaluate(element => element.scrollWidth)).toBe(await dialog.evaluate(element => element.clientWidth));
   await page.keyboard.press('Shift+Tab');
   await expect(discard).toBeFocused();
   await page.keyboard.press('Tab');
@@ -218,7 +231,7 @@ test('saved folders reuse tabs and close with Cancel, Save, conflict and Discard
   expect((await loadProject(storeA)).manifest).toBe(originalA.manifest);
 
   await close('Beta').click();
-  await expect(prompt.getByRole('heading')).toHaveText('Save changes to Beta?');
+  await expect(prompt).toHaveAccessibleDescription(/Save changes to Beta\?/);
   await prompt.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(close('Beta')).toBeFocused();
   await expect(tab('Alpha')).toHaveAttribute('aria-current', 'page');

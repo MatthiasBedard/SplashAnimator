@@ -21569,15 +21569,18 @@
 {:else if modal==='programCheck'}
   <ScriptProgramCheck config={scriptProgramSnapshot.config} sources={scriptProgramSnapshot.sources} openSource={openProgramDiagnostic} dismiss={dismissScriptDialog} />
 {:else if modal==='closeDocument' && closeDocumentPrompt}
-  <PopupWindow class="dialog close-document-dialog" aria-label="Close project" title="Close project" close={cancelDocumentClose} closeDisabled={busy} aria-describedby="close-document-title"
+  <PopupWindow class="dialog close-document-dialog" aria-label="Close project" title="Close project" close={cancelDocumentClose} closeDisabled={busy} aria-describedby="close-document-message close-document-detail"
     focus='.cancel-close-document' onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();cancelDocumentClose();}}>
-    <h2 id="close-document-title">Save changes to {closeDocumentPrompt.name}?</h2>
-    <div class="button-row">
+    <div class="close-document-body">
+      <p id="close-document-message">Save changes to {closeDocumentPrompt.name}?</p>
+      <p id="close-document-detail">Unsaved changes will be lost if you discard them.</p>
+    </div>
+    <footer class="close-document-actions">
       <button class="primary-button" disabled={busy || !license.savingAllowed} onclick={saveAndCloseDocument}>Save and close</button>
       <button disabled={busy} onclick={discardAndCloseDocument}>Discard changes</button>
       <button class="cancel-close-document" disabled={busy} onclick={cancelDocumentClose}>Cancel</button>
-    </div>
+    </footer>
   </PopupWindow>
 {:else if modal==='scriptPreview'}
   <PopupWindow class="dialog script-preview-dialog" aria-label="Preview saved scripts" title="Preview saved scripts" close={dismissScriptDialog} focus='.dialog-close'

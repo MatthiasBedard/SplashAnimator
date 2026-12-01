@@ -1051,6 +1051,40 @@ dialog.script-preview-dialog::backdrop,
 .dialog p {
   line-height: 1.7;
 }
+.dialog.close-document-dialog {
+  width: min(416px, calc(100vw - 32px));
+  padding: 0;
+}
+.close-document-body {
+  padding: 18px 20px;
+}
+.close-document-body p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.close-document-body #close-document-message {
+  margin-bottom: 4px;
+  color: inherit;
+  font-size: 15px;
+  font-weight: 600;
+}
+.close-document-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--accent-divider);
+}
+.close-document-actions button {
+  width: auto;
+  min-height: 36px;
+  margin: 0;
+  padding: 6px 12px;
+}
+.close-document-actions button:not(.primary-button) {
+  border-color: var(--accent-divider);
+}
 /* Use dialog-muted for secondary copy outside the usual prose elements. */
 .dialog :where(p:not([role='alert']), small, dt, dd),
 .dialog-muted {
