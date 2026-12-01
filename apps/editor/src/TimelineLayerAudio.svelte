@@ -4,7 +4,9 @@
  import {clone,type AudioClip,type Project} from '../../../packages/document/src';
  import {audioDirectory} from './storage';
  import {audioWaveformPath,skippedTimelineAudioStarts,timelineWaveformSampleRate,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformSilenceReason,waveformStopMarkers} from './audio-waveform';
- let {project,folder,width,height,frame,frameStart,cellWidth,layerIds,refresh=0}:{project:Project;folder:string|null;width:number;height:number;frame:number;frameStart:number;cellWidth:number;layerIds:(string|null)[];refresh?:number}=$props();
+ let {project,folder=null,loadAudio,width,height,frame,frameStart,cellWidth,layerIds,refresh=0,rowOrigin=25,rowStep=28,label='Timeline layer audio waveforms'}:{
+   project:Project;folder?:string|null;loadAudio?:(path:string,signal:AbortSignal)=>Promise<Uint8Array>;width:number;height:number;frame:number;frameStart:number;cellWidth:number;layerIds:(string|null)[];refresh?:number;rowOrigin?:number;rowStep?:number;label?:string;
+ }=$props();
  let paths=$state.raw(new SvelteMap<string,string>()),failures=$state.raw(new SvelteMap<string,string>());
  let waveState=$state('loading'),message=$state('Preparing layer audio'),globalFailure=$state('');
  const pixels=$derived(Math.max(1,Math.min(8192,Math.ceil(width))));
@@ -38,7 +40,7 @@
  const currentEnd=$derived(Math.round((frame+1)*sampleRate/project.fps));
  $effect(()=>{
    void source;void refresh;
-   const snapshot=untrack(()=>clone(project)),owner=folder,ids=[...layerIds],first=frameStart,end=last,count=pixels,cell=cellWidth,rate=sampleRate;
+   const snapshot=untrack(()=>clone(project)),owner=folder,loader=loadAudio,ids=[...layerIds],first=frameStart,end=last,count=pixels,cell=cellWidth,rate=sampleRate;
    const controller=new AbortController(),signal=controller.signal;
    const pending = new SvelteSet<string>();
    const retainedSources = new SvelteMap<string, Blob>();
@@ -77,7 +79,7 @@
          if (clips) clips.push(clip);
          else clipsByLayer.set(id, [clip]);
        }
-       if(clipsByLayer.size&&!owner)throw Error('Save the project to load layer audio.');
+       if(clipsByLayer.size&&!owner&&!loader)throw Error('Save the project to load layer audio.');
        const pathsByAsset = new Map(visible.assets.map(asset => [asset.id, asset.path]));
        const seen = new SvelteSet<string>(), shared = new SvelteSet<string>();
        for (const [id, clips] of clipsByLayer) {
@@ -88,13 +90,13 @@
          }
        }
        const {prepareProjectAudio}=await import('../../../packages/audio/src/project-preview');
-       const store=owner?audioDirectory(owner):undefined;
+       const read=loader??(owner?audioDirectory(owner).readAudio:undefined);
        let retainedBytes = 0;
        const load = async (path: string, readSignal: AbortSignal) => {
          readSignal.throwIfAborted();
          const retained = retainedSources.get(path);
          if (retained) return retained;
-         const bytes = await store!.readAudio(path, readSignal);
+         const bytes = await read!(path, readSignal);
          readSignal.throwIfAborted();
          const blob = new Blob([new Uint8Array(bytes)], { type: 'audio/wav' });
          // Bound extra storage even when many layers reuse large sounds.
@@ -126,11 +128,11 @@
    return()=>{clearTimeout(timer);clearTimeout(timeout);controller.abort();retainedSources.clear();};
  });
 </script>
-<svg class="layer-audio" {width} {height} viewBox={`0 0 ${Math.max(1,width)} ${height}`} role="img" aria-label="Timeline layer audio waveforms" data-layer-audio-state={waveState}>
+<svg class="layer-audio" {width} {height} viewBox={`0 0 ${Math.max(1,width)} ${height}`} role="img" aria-label={label} data-layer-audio-state={waveState} data-start-frame={frameStart}>
  <title>{message}</title>
  {#each rows as row (row.id)}
  {@const failure = failures.get(row.id) ?? globalFailure}
- <g transform={`translate(0,${25+row.index*28})`} data-layer-audio={row.id} aria-label={`${row.name}${row.clips.length ? ': ' + row.clips.map(clip=>clip.name).join(', ') : ''}${failure ? '. Audio unavailable. ' + failure : ''}`}>
+ <g transform={`translate(0,${rowOrigin+row.index*rowStep})`} data-layer-audio={row.id} aria-label={`${row.name}${row.clips.length ? ': ' + row.clips.map(clip=>clip.name).join(', ') : ''}${failure ? '. Audio unavailable. ' + failure : ''}`}>
   {#if failure}<title>{failure}</title>{/if}
   <path d={row.clips.filter(clip=>!clip.silence).map(clip=>clip.path).join('')} class="bounds"/>
   <path d={row.clips.filter(clip=>clip.silence).map(clip=>clip.path).join('')} class="silent-bounds" data-layer-audio-silent/>

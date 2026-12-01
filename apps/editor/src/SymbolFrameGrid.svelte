@@ -1,8 +1,11 @@
 <script lang="ts">
   import { tick, onDestroy } from 'svelte';
-  import type { FrameLabel, FrameScript, Layer } from '../../../packages/document/src';
+  import type { FrameLabel, FrameScript, Layer, Project } from '../../../packages/document/src';
+  import TimelineLayerAudio from './TimelineLayerAudio.svelte';
   let {
     layers,
+    audioProject,
+    loadAudio,
     selectedTracks,
     duration,
     authoredDuration,
@@ -20,6 +23,8 @@
     transfer,
   }: {
     layers: Layer[];
+    audioProject?: Project;
+    loadAudio?: (path: string, signal: AbortSignal) => Promise<Uint8Array>;
     selectedTracks: string[];
     duration: number;
     authoredDuration?:number;
@@ -70,6 +75,17 @@
     }),
   );
   let scroller: HTMLDivElement;
+  const cellWidth = 28;
+  let viewportWidth = $state(0), viewportHeight = $state(0), tableHeight = $state(0);
+  let headerWidth = $state(140), headerHeight = $state(24), scrollLeft = $state(0), scrollTop = $state(0);
+  let waveformRefresh = $state(0);
+  const rowStep = $derived(Math.max(28, (tableHeight - headerHeight) / Math.max(1, rows.length)));
+  const waveformColumn = $derived(Math.floor(scrollLeft / cellWidth));
+  const waveformRow = $derived(Math.floor(scrollTop / rowStep));
+  const waveformWidth = $derived(Math.min((frames.length - waveformColumn) * cellWidth,
+    viewportWidth - headerWidth + scrollLeft % cellWidth));
+  const waveformRows = $derived(rows.slice(waveformRow,
+    waveformRow + Math.max(0, Math.ceil((viewportHeight - headerHeight + scrollTop % rowStep) / rowStep))));
   let gesture = $state<{
     pointer: number;
     track: string;
@@ -340,6 +356,7 @@
       onclick={() => select(layerId, Math.max(0, frame - 64), false)}>Earlier symbol frames</button
     >
     <span>Frames {first + 1}–{first + frames.length} of {duration}</span>
+    {#if audioProject}<button aria-label="Refresh symbol audio waveforms" onclick={() => waveformRefresh++}>↻</button>{/if}
     <button
       disabled={disabled || first + 64 >= duration}
       onclick={() => select(layerId, Math.min(duration - 1, frame + 64), false)}
@@ -349,15 +366,18 @@
   <div
     class="scroll"
     bind:this={scroller}
+    bind:clientWidth={viewportWidth}
+    bind:clientHeight={viewportHeight}
+    onscroll={event => { scrollLeft = event.currentTarget.scrollLeft; scrollTop = event.currentTarget.scrollTop; }}
     onlostpointercapture={(e) => {
       if (e.target === gesture?.element) cancelGesture();
     }}
   >
     <span id={scriptDescriptionId} hidden>Frame script attached</span>
-    <table>
+    <table bind:offsetHeight={tableHeight}>
       <thead
         ><tr
-          ><th scope="col">Layer / frame</th>{#each frames as f}<th scope="col">{f + 1}</th
+          ><th scope="col" bind:offsetWidth={headerWidth} bind:offsetHeight={headerHeight}>Layer / frame</th>{#each frames as f}<th scope="col">{f + 1}</th
             >{/each}</tr
         ></thead
       >
@@ -408,6 +428,15 @@
         {/each}</tbody
       >
     </table>
+    {#if audioProject && waveformWidth > 0 && waveformRows.length}
+      <div class="waveform-overlay" style:left={`${headerWidth + waveformColumn * cellWidth}px`}
+        style:top={`${waveformRow * rowStep}px`}>
+        <TimelineLayerAudio project={audioProject} {loadAudio} width={waveformWidth}
+          height={headerHeight + waveformRows.length * rowStep} {frame} frameStart={first + waveformColumn}
+          {cellWidth} layerIds={waveformRows.map(row => row.layer.id)} refresh={waveformRefresh}
+          rowOrigin={headerHeight} {rowStep} label="Symbol frame grid audio waveforms" />
+      </div>
+    {/if}
   </div>
   <p>
     Alt-drag inside the selected range to move it to blank time on this or another layer. Starting
@@ -437,10 +466,12 @@
     gap: 8px;
   }
   .scroll {
+    position: relative;
     overflow: auto;
     max-height: 240px;
     margin-top: 6px;
   }
+  .waveform-overlay { position: absolute; pointer-events: none; }
   table {
     border-collapse: separate;
     border-spacing: 0;

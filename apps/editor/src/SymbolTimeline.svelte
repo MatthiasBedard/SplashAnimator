@@ -1,5 +1,6 @@
 <script lang="ts">
   import PopupWindow from './PopupWindow.svelte';
+  import { symbolAudioProject } from './symbol-audio-project';
   import AudioPreview from './AudioPreview.svelte';
   import { appendHistory, HistoryEntry, moveHistory } from '../../../packages/document/src/history-storage';
   import {captureFrameSymbolSimplifyContext} from './frame-symbol-simplify-context';
@@ -66,7 +67,6 @@
     clone,
     id,
     keyAt,
-    newProject,
     type SymbolAudioClip,
     symbolLayers,
     type Project,
@@ -336,6 +336,7 @@
   const layer = $derived(layers.find((l) => l.id === layerId)!);
   const writable = $derived(layer.visible && !layer.locked);
   const soundAssets = $derived(assets.filter(asset => asset.audio));
+  const waveformProject = $derived(symbolAudioProject(draft, fps, assets));
   const soundsHere = $derived(draft.timeline?.audioClips?.filter(clip => clip.layerId === layerId && clip.startFrame === frame) ?? []);
   let soundAsset = $state('');
   let soundPreview = $state.raw<Project>();
@@ -359,14 +360,9 @@
   }
 
   function openSymbolAudio() {
-    if (!draft.timeline?.audioClips?.length) return;
+    if (!waveformProject) return;
     releaseRemembered(); playing = false;
-    const preview = newProject(draft.name);
-    preview.schemaVersion = 77; preview.fps = fps; preview.duration = duration;
-    preview.layers = layers.map(({ id, name, visible, locked }) => ({ id, name, visible, locked, keys: [{ frame: 0, shapes: [] }] }));
-    preview.audioClips = clone(draft.timeline.audioClips);
-    preview.assets = clone(soundAssets.filter(asset => preview.audioClips!.some(clip => clip.assetId === asset.id)));
-    soundPreview = preview;
+    soundPreview = waveformProject;
   }
 
   async function loadSymbolAudio(path: string, signal: AbortSignal) {
@@ -2116,6 +2112,8 @@
   </fieldset>
   <SymbolFrameGrid
     {layers}
+    audioProject={waveformProject}
+    loadAudio={loadButtonSound}
     frameScripts={draft.timeline?.frameScripts}
     frameLabels={draft.timeline?.frameLabels}
     {selectedTracks}

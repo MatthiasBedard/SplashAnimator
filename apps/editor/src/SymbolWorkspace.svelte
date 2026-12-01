@@ -49,6 +49,8 @@
   import type { StaticSymbolSimplifyContext } from './symbol-simplify-context';
   import SymbolEditor from './SymbolEditor.svelte';
   import SymbolTimeline from './SymbolTimeline.svelte';
+  import TimelineLayerAudio from './TimelineLayerAudio.svelte';
+  import { symbolAudioProject } from './symbol-audio-project';
   import type { SymbolDrawingSettings } from './symbol-drawing-settings';
 
   let {
@@ -666,6 +668,8 @@
     rowCount = $derived(Math.max(1, Math.floor((timelineContent - 25) / 28)));
   const orderedLayers = $derived([...layers].reverse()),
     visibleLayers = $derived(orderedLayers.slice(layerStart, layerStart + rowCount));
+  const waveformProject = $derived(symbolAudioProject(draft, fps, assets));
+  let waveformRefresh = $state(0);
   type PointerOwner = {
     pointer: number;
     source: SymbolDefinition;
@@ -1521,7 +1525,17 @@
             preview={previewTimeline}
             commit={commitTimeline}
           />{/if}{/snippet}
-      {#snippet extras()}<button
+      {#snippet frameOverlay(width)}
+        {#if waveformProject && width > 0}
+          <TimelineLayerAudio project={waveformProject} loadAudio={loadButtonSound} refresh={waveformRefresh}
+            {width} height={timelineContent} {frame} {frameStart} {cellWidth} layerIds={visibleLayers.map(layer => layer.id)}
+            label="Symbol timeline layer audio waveforms" />
+        {/if}
+      {/snippet}
+      {#snippet extras()}
+        {#if waveformProject}<button aria-label="Refresh symbol audio waveforms" title="Refresh symbol audio waveforms"
+          onclick={() => waveformRefresh++}>↻</button>{/if}
+        <button
           aria-label="Undo symbol timeline change"
           title="Undo symbol timeline change"
           disabled={!past.length}
