@@ -4,7 +4,7 @@ import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline,moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
 import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
-import {repeatWaveformFixture,verifyRepeatWaveform} from '../timeline-audio-repeats';
+import {denseEnvelopeWaveformFixture,repeatWaveformFixture,verifyDenseEnvelopeWaveforms,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import {test,expect,type Page} from '@playwright/test';
 import {readFile,writeFile} from 'node:fs/promises';
@@ -944,6 +944,41 @@ test('trims a source waveform with pointer and keyboard and exports the exact dr
  }, { bytes: [...output], samples: expectedSamples });
  expect(decoded).toEqual({ frames: 6406, rate: 8000, lead: true, repeats: true, tail: true });
  expect(await recovery(page)).toEqual(expected);
+});
+
+test('96 kHz clips with adjacent envelope points draw both timeline waveforms', async ({ page }, testInfo) => {
+ const { project, bytes } = denseEnvelopeWaveformFixture();
+ const folder = 'C:/SplashTests/HighRateWaveform.spl', license = process.env.SPLASH_TEST_LICENSE;
+ await page.addInitScript(({ project, bytes, folder, license }) => {
+  if (window !== window.top) return;
+  localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+  Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+   invoke: async (command: string, args?: unknown) => {
+    if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+    if (command === 'read_license') return license;
+    if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+    return null;
+   },
+  });
+ }, { project, bytes: [...bytes], folder, license });
+ await page.goto('/');
+ await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+ await verifyDenseEnvelopeWaveforms(page, project);
+ await page.getByRole('button', { name: 'Control', exact: true }).click();
+ await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+ const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+ await preview.getByLabel('Use project folder WAV files', { exact: true }).check();
+ await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+ await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+ const download = page.waitForEvent('download');
+ await preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click();
+ const bytesOut = await readFile((await (await download).path())!);
+ const output = decodePcm16Wav(bytesOut);
+ expect(output).toMatchObject({ frames: 192000, sampleRate: 96000 });
+ expect(output.channels).toHaveLength(1);
+ expect(output.channels[0].every((sample, i) => sample === (i === 24000 ? .0625 : i > 24000 && i < 32000 ? .25 : 0))).toBe(true);
+ await writeFile(testInfo.outputPath('high-rate.wav'), bytesOut);
+ expect(await recovery(page)).toEqual(project);
 });
 
 test('timeline waveforms mark exact trimmed repeat boundaries at fractional FPS', async ({ page }) => {

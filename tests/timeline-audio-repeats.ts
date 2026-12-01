@@ -15,6 +15,32 @@ export function repeatWaveformFixture() {
   return { project, bytes };
 }
 
+export function denseEnvelopeWaveformFixture() {
+  const project = newProject();
+  project.schemaVersion = 67;
+  const bytes = pcm16WavFixture([Array(8100).fill(16384)], 96000);
+  project.assets = [{ id: 'tone', path: 'assets/audio/tone.wav',
+    audio: { name: '96 kHz tone', format: 'pcm16-wav', frames: 8100, channels: 1, sampleRate: 96000 } }];
+  project.audioClips = [{ id: 'dense', assetId: 'tone', layerId: project.layers[0].id,
+    startFrame: 6, offsetSamples: 1, endSamples: 8001, gain: .5,
+    volumeEnvelope: [{ sample: 0, gain: .25 }, { sample: 1, gain: 1 }] }];
+  return { project, bytes };
+}
+
+export async function verifyDenseEnvelopeWaveforms(page: Page, project: Project) {
+  const lane = page.locator('[data-waveform-state]');
+  const rows = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+  const layer = rows.locator(`[data-layer-audio="${project.layers[0].id}"]`);
+  await expect(lane).toHaveAttribute('data-waveform-state', 'ready');
+  await expect(rows).toHaveAttribute('data-layer-audio-state', 'ready');
+  const expected = Array.from({ length: 36 }, (_, i) => `M${108.5 + i},18.00V23.00`).join('');
+  await expect(lane.locator('[data-waveform-samples]')).toHaveAttribute('d', expected);
+  await expect(layer.locator('[data-layer-audio-samples]')).toHaveAttribute('d', expected);
+  await lane.getByRole('button', { name: 'Refresh audio waveform', exact: true }).click();
+  await expect(lane.locator('[data-waveform-samples]')).toHaveAttribute('d', expected);
+  await expect(layer.locator('[data-layer-audio-samples]')).toHaveAttribute('d', expected);
+}
+
 export async function verifyRepeatWaveform(page: Page, project: Project) {
   const lane = page.locator('[data-waveform-state]');
   const layer = page.locator(`[data-layer-audio="${project.layers[0].id}"]`);

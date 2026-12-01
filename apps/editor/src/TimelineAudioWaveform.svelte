@@ -2,7 +2,7 @@
   import {untrack} from 'svelte';
   import {clone,type Project} from '../../../packages/document/src';
   import {audioDirectory} from './storage';
-  import {audioWaveformPath,skippedTimelineAudioStarts,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformSilenceReason,waveformStopMarkers} from './audio-waveform';
+  import {audioWaveformPath,skippedTimelineAudioStarts,timelineWaveformSampleRate,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformSilenceReason,waveformStopMarkers} from './audio-waveform';
   import {DEFAULT_FRAME_WIDTH} from './timeline-zoom';
   import {audioSampleRange} from '../../../packages/audio/src/pcm';
   let {project,folder,width,frame,frameStart,cellWidth,edit,seek,refresh,openMenu,auditionAllowed=true}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void;seek:(frame:number)=>boolean;refresh?:()=>void;openMenu:(event:MouseEvent)=>void;auditionAllowed?:boolean}=$props();
@@ -68,6 +68,7 @@
   const descriptionId=`audio-clips-${crypto.randomUUID()}`;
   const pixels=$derived(Math.max(1,Math.min(8192,Math.ceil(width))));
   const last=$derived(Math.min(project.duration,frameStart+Math.ceil(pixels/cellWidth)));
+  const sampleRate=$derived(timelineWaveformSampleRate(project));
   // Playhead movement and artwork edits must not restart audio reads.
   const source=$derived(JSON.stringify({id:project.id,folder,fps:project.fps,duration:project.duration,
     clips:project.audioClips,masterGain:project.audioMasterGain,assets:project.assets.filter(a=>a.audio),frameStart,last,pixels,cellWidth}));
@@ -79,8 +80,8 @@
       const audio=assets.get(clip.assetId);
       if(!audio)return [];
       const left=(clip.startFrame-frameStart)*cellWidth;
-      const timing=waveformClipSamples(clip,audio,project,48000);
-      const right=Math.min(project.duration,timing.end/48000*project.fps)-frameStart;
+      const timing=waveformClipSamples(clip,audio,project,sampleRate);
+      const right=Math.min(project.duration,timing.end/sampleRate*project.fps)-frameStart;
       const end=right*cellWidth;
       if(end<=0||left>=width||end<=left)return [];
       const owner=clip.layerId===undefined?'Scene audio':project.layers.find(layer=>layer.id===clip.layerId)?.name??'Missing layer';
@@ -90,15 +91,15 @@
   });
   const boundaries=$derived(spans.map(span=>span.path).join(''));
   const repeatMarks=$derived(waveformRepeatMarks(spans.map(span=>span.timing),
-    {frameStart,width,cellWidth,fps:project.fps,duration:project.duration,sampleRate:48000}));
+    {frameStart,width,cellWidth,fps:project.fps,duration:project.duration,sampleRate}));
   const stopMarkers = $derived(waveformStopMarkers(project.audioClips ?? [], frameStart, cellWidth, width, project.duration));
-  const currentSpans=$derived(spans.filter(({timing})=>timing.end>timing.start&&timing.start<Math.round((frame+1)*48000/project.fps)&&timing.end>Math.round(frame*48000/project.fps)));
+  const currentSpans=$derived(spans.filter(({timing})=>timing.end>timing.start&&timing.start<Math.round((frame+1)*sampleRate/project.fps)&&timing.end>Math.round(frame*sampleRate/project.fps)));
   const currentDescription=$derived((currentSpans.length
     ?`At this frame: ${currentSpans.slice(0,8).map(span=>span.name).join(', ')}${currentSpans.length>8?` and ${currentSpans.length-8} more clips`:''}. Silent clips are included.`
     :'No visible audio clips overlap this frame.') + (stopMarkers.some(marker => marker.frame === frame + 1) ? ' This frame has an audio stop.' : ''));
   $effect(()=>{
     void source;void retry;const retain=audibleSeek;
-    const snapshot=untrack(()=>clone(project)),owner=folder,first=frameStart,end=last,count=pixels,cell=cellWidth;
+    const snapshot=untrack(()=>clone(project)),owner=folder,first=frameStart,end=last,count=pixels,cell=cellWidth,rate=sampleRate;
     const controller=new AbortController(),signal=controller.signal;
     stopAudition();auditionCache=undefined;path='';clippingWarning='';waveState='loading';message='Preparing waveform…';
     const timeout=setTimeout(()=>{path='';waveState='error';message='Waveform preparation timed out. Refresh to retry.';controller.abort();},15000);
@@ -106,13 +107,13 @@
       try{
         if(!owner)throw Error('Save the project to load its audio waveform.');
         if(end<=first){waveState='ready';message='No audio in this range.';return;}
-        const visible=waveformProjectRange(snapshot,first,end,48000);
+        const visible=waveformProjectRange(snapshot,first,end,rate);
         if(!visible.audioClips?.length){waveState='ready';message='No audio in this range.';return;}
         const {prepareProjectAudio}=await import('../../../packages/audio/src/project-preview');
         signal.throwIfAborted();
         const store=audioDirectory(owner);
         const mixed=await prepareProjectAudio(visible,async(path,signal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}),
-          {signal,startFrame:first,endFrame:end,sampleRate:48000,channelCount:2});
+          {signal,startFrame:first,endFrame:end,sampleRate:rate,channelCount:2});
         const next=await audioWaveformPath(mixed.channels,mixed.sampleRate,snapshot.fps,first,cell,count,signal);
         signal.throwIfAborted();path=next;waveState='ready';message='Combined scene audio. Outlines show clip spans. Bottom ticks show where a clip repeats when zoom allows.';
         if(mixed.clippedSamples){

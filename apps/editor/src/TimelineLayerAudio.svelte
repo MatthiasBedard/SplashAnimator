@@ -3,12 +3,13 @@
  import {SvelteMap,SvelteSet} from 'svelte/reactivity';
  import {clone,type AudioClip,type Project} from '../../../packages/document/src';
  import {audioDirectory} from './storage';
- import {audioWaveformPath,skippedTimelineAudioStarts,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformSilenceReason,waveformStopMarkers} from './audio-waveform';
+ import {audioWaveformPath,skippedTimelineAudioStarts,timelineWaveformSampleRate,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformSilenceReason,waveformStopMarkers} from './audio-waveform';
  let {project,folder,width,height,frame,frameStart,cellWidth,layerIds,refresh=0}:{project:Project;folder:string|null;width:number;height:number;frame:number;frameStart:number;cellWidth:number;layerIds:(string|null)[];refresh?:number}=$props();
  let paths=$state.raw(new SvelteMap<string,string>()),failures=$state.raw(new SvelteMap<string,string>());
  let waveState=$state('loading'),message=$state('Preparing layer audio'),globalFailure=$state('');
  const pixels=$derived(Math.max(1,Math.min(8192,Math.ceil(width))));
  const last=$derived(Math.min(project.duration,frameStart+Math.ceil(pixels/cellWidth)));
+ const sampleRate=$derived(timelineWaveformSampleRate(project));
  const source=$derived(JSON.stringify({id:project.id,folder,fps:project.fps,duration:project.duration,clips:project.audioClips,
    masterGain:project.audioMasterGain,assets:project.assets.filter(asset=>asset.audio),layerIds,frameStart,last,pixels,cellWidth}));
  const rows=$derived.by(()=>{
@@ -21,23 +22,23 @@
      const stopMarkers = waveformStopMarkers(owned, frameStart, cellWidth, width, project.duration);
      const clips=owned.flatMap(clip=>{
        const audio=assets.get(clip.assetId);if(!audio)return [];
-       const timing=waveformClipSamples(clip,audio,project,48000);
-       const left=Math.max(0,(clip.startFrame-frameStart)*cellWidth),right=Math.min(width,(Math.min(project.duration,timing.end/48000*project.fps)-frameStart)*cellWidth);
+       const timing=waveformClipSamples(clip,audio,project,sampleRate);
+       const left=Math.max(0,(clip.startFrame-frameStart)*cellWidth),right=Math.min(width,(Math.min(project.duration,timing.end/sampleRate*project.fps)-frameStart)*cellWidth);
        if(timing.end<=timing.start||right<=left)return [];
        const silence=waveformSilenceReason(clip,project.audioMasterGain,soloing,skipped.has(clip.id));
        return [{name:silence?`${audio.name} [${silence}]`:audio.name,path:`M${left},2H${right}V26H${left}Z`,timing,silence}];
      });
      if (!clips.length && !stopMarkers.length) return [];
      const repeatMarks=waveformRepeatMarks(clips.map(clip=>clip.timing),
-       {frameStart,width,cellWidth,fps:project.fps,duration:project.duration,sampleRate:48000});
+       {frameStart,width,cellWidth,fps:project.fps,duration:project.duration,sampleRate});
      return [{id,index,name:project.layers.find(layer=>layer.id===id)?.name??id,clips,repeatMarks,stopMarkers}];
    });
  });
- const currentStart=$derived(Math.round(frame*48000/project.fps));
- const currentEnd=$derived(Math.round((frame+1)*48000/project.fps));
+ const currentStart=$derived(Math.round(frame*sampleRate/project.fps));
+ const currentEnd=$derived(Math.round((frame+1)*sampleRate/project.fps));
  $effect(()=>{
    void source;void refresh;
-   const snapshot=untrack(()=>clone(project)),owner=folder,ids=[...layerIds],first=frameStart,end=last,count=pixels,cell=cellWidth;
+   const snapshot=untrack(()=>clone(project)),owner=folder,ids=[...layerIds],first=frameStart,end=last,count=pixels,cell=cellWidth,rate=sampleRate;
    const controller=new AbortController(),signal=controller.signal;
    const pending = new SvelteSet<string>();
    const retainedSources = new SvelteMap<string, Blob>();
@@ -66,7 +67,7 @@
    const timer=setTimeout(()=>void(async()=>{
      try{
        if(end<=first){waveState='ready';message='No layer audio in this range.';return;}
-       const visible=waveformProjectRange(snapshot,first,end,48000);
+       const visible=waveformProjectRange(snapshot,first,end,rate);
        const selected=new Set(ids.filter(id=>id!==null));
        const clipsByLayer = new SvelteMap<string, AudioClip[]>();
        for (const clip of visible.audioClips ?? []) {
@@ -108,7 +109,7 @@
          signal.throwIfAborted();
          try {
            const mixed=await prepareProjectAudio({...visible,audioClips:clips},load,
-             {signal,startFrame:first,endFrame:end,sampleRate:48000,channelCount:2});
+             {signal,startFrame:first,endFrame:end,sampleRate:rate,channelCount:2});
            const path=await audioWaveformPath(mixed.channels,mixed.sampleRate,snapshot.fps,first,cell,count,signal);
            signal.throwIfAborted();
            paths.set(id, path);

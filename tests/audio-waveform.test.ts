@@ -1,8 +1,22 @@
 import {describe,it,expect} from 'vitest';
-import {audioWaveformPath,skippedTimelineAudioStarts,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformStopMarkers} from '../apps/editor/src/audio-waveform';
+import {audioWaveformPath,skippedTimelineAudioStarts,timelineWaveformSampleRate,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformStopMarkers} from '../apps/editor/src/audio-waveform';
 import {newProject,clone} from '../packages/document/src';
 import {mixTimelinePcm} from '../packages/audio/src/pcm';
 const signal=()=>new AbortController().signal;
+it('keeps a common high waveform rate and ignores unreferenced sounds', () => {
+  const project = newProject();
+  const audio = { name: 'Tone', format: 'pcm16-wav' as const, channels: 1 as const, frames: 8000 };
+  project.assets = [
+    { id: 'high', path: 'assets/audio/high.wav', audio: { ...audio, sampleRate: 96000 } },
+    { id: 'standard', path: 'assets/audio/standard.wav', audio: { ...audio, sampleRate: 48000 } },
+  ];
+  const clip = { id: 'a', assetId: 'high', startFrame: 0, offsetSamples: 0, gain: 1 };
+  expect(timelineWaveformSampleRate(project)).toBe(48000);
+  project.audioClips = [clip];
+  expect(timelineWaveformSampleRate(project)).toBe(96000);
+  project.audioClips.push({ ...clip, id: 'b', assetId: 'standard' });
+  expect(timelineWaveformSampleRate(project)).toBe(48000);
+});
 it('uses scene order for idle-only starts and retains arbitration after viewport culling', () => {
   const p = newProject();
   p.schemaVersion = 74;

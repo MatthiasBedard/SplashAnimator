@@ -7,7 +7,7 @@ import { changeKeyframeClipVolume, keyframeAudioFixture, keyframeVolumeFixture, 
 import { audioAssetStopFixture, audioClipStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
 import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
 import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
-import {repeatWaveformFixture,verifyRepeatWaveform} from '../timeline-audio-repeats';
+import {denseEnvelopeWaveformFixture,repeatWaveformFixture,verifyDenseEnvelopeWaveforms,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import { expect, test, type Page } from '@playwright/test';
 import { execFile, spawn } from 'node:child_process';
@@ -658,12 +658,14 @@ test('Windows full-clip fades survive project save and reopen',async({playwright
  }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 });
 
-test('Windows timeline waveforms mark trimmed audio repeats', async ({ playwright }) => {
+for (const denseEnvelope of [false, true]) test(denseEnvelope
+ ? 'Windows timeline shows both waveforms for a saved 96 kHz clip with adjacent envelope points'
+ : 'Windows timeline waveforms mark trimmed audio repeats', async ({ playwright }) => {
  test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-audio-repeat-marks-'));
  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
  try {
-  const { project, bytes } = repeatWaveformFixture();
+  const { project, bytes } = denseEnvelope ? denseEnvelopeWaveformFixture() : repeatWaveformFixture();
   project.name = fixtureName;
   const folder = path.join(root, project.name + '.spl');
   await mkdir(folder);
@@ -674,7 +676,8 @@ test('Windows timeline waveforms mark trimmed audio repeats', async ({ playwrigh
   await app.page.setViewportSize({ width: 1280, height: 900 });
   await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
   await openNativeProject(app, folder);
-  await verifyRepeatWaveform(app.page, project);
+  if (denseEnvelope) await verifyDenseEnvelopeWaveforms(app.page, project);
+  else await verifyRepeatWaveform(app.page, project);
   expect((await loadProject(store)).project).toEqual(project);
   expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
  } finally {

@@ -3,6 +3,15 @@ import {audioSampleRange} from '../../../packages/audio/src/pcm';
 import {audioClipStopFrame,skippedTimelineAudioStarts,timelineClipSamples} from '../../../packages/audio/src/clip-timing';
 export {audioClipStopFrame,skippedTimelineAudioStarts,timelineClipSamples as waveformClipSamples};
 
+/** Keep the shared source rate when downsampling would reduce edit resolution. */
+export function timelineWaveformSampleRate(project: Pick<Project, 'assets' | 'audioClips'>) {
+  const referenced = new Set(project.audioClips?.map(clip => clip.assetId));
+  const rates = new Set(project.assets.flatMap(asset =>
+    asset.audio && referenced.has(asset.id) ? [asset.audio.sampleRate] : []));
+  const [rate] = rates;
+  return rates.size === 1 && rate > 48000 ? rate : 48000;
+}
+
 export function waveformSilenceReason(clip: AudioClip, masterGain: number | undefined, soloing: boolean, skipped: boolean) {
   if (clip.muted) return 'muted';
   if (soloing && !clip.solo) return 'excluded by Solo';
