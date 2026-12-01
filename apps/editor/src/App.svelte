@@ -11952,6 +11952,7 @@
   }
   let exportDialogOrigin: HTMLElement | undefined, exportActionFocus: HTMLElement | undefined;
   let htmlAudioFormat = $state<'none' | 'wav-events' | HTMLSoundtrack['format']>('none');
+  let htmlIncludeButtonSounds = $state(true);
   let htmlAudioChannels = $state<HTMLAudioChannels>('preserve');
   let htmlOpusBitrate = $state(defaultOggOpusBitrate);
   let htmlRejectClipping = $state(false);
@@ -11975,11 +11976,19 @@
     const referenced = new Set(project.audioClips?.map(clip => clip.assetId));
     return project.assets.filter(asset => referenced.has(asset.id));
   });
+  const htmlButtonAssets = $derived.by(() => {
+    if (!project.symbols?.some(symbol => symbol.buttonSounds)) return [];
+    const ids = new Set([...movieButtonSoundDefinitions(project).values()].flatMap(sounds => Object.values(sounds)));
+    return project.assets.filter(asset => ids.has(asset.id));
+  });
+  const htmlRequiredAssets = $derived([...new Set([
+    ...(htmlAudioFormat === 'none' ? [] : htmlAudioAssets), ...(htmlIncludeButtonSounds ? htmlButtonAssets : []),
+  ])]);
   const htmlAudioAutomatic = $derived(audioImportAvailable && !!projectFolder);
   const independentAudioAvailable = $derived(!!project.audioClips?.some(clip =>
     (clip.startMode === 'event' || clip.startMode === 'if-idle') && !clip.loopToEnd));
-  const htmlAudioReady = $derived(htmlAudioFormat === 'none' ||
-    (htmlAudioAssets.length > 0 && (htmlAudioAutomatic || htmlAudioAssets.every(asset => htmlAudioFiles[asset.path]))));
+  const htmlAudioReady = $derived((htmlAudioFormat === 'none' || htmlAudioAssets.length > 0) &&
+    (htmlAudioAutomatic || htmlRequiredAssets.every(asset => htmlAudioFiles[asset.path])));
   const appAudioReady = $derived(!appIncludeAudio || (htmlAudioAssets.length > 0 && (htmlAudioAutomatic || htmlAudioAssets.every(asset=>htmlAudioFiles[asset.path]))));
   onDestroy(() => htmlAudioExport?.abort());
   $effect(()=>{
@@ -12634,6 +12643,7 @@
   // remembered-motion evaluation, and the final publication check.
   async function downloadConfiguredHTML(remembered: boolean) {
     const format = htmlAudioFormat, sizing = htmlCanvasSizing;
+    const includeButtonSounds = htmlIncludeButtonSounds && htmlButtonAssets.length > 0;
     const independentEvents = format === 'wav-events';
     const opusBitrate = htmlOpusBitrate, rejectClipping = htmlRejectClipping, channels = htmlAudioChannels;
     if (!canPublishOutput() || busy || scopedSymbol || modal !== 'export' || !htmlAudioReady) return false;
@@ -12650,6 +12660,7 @@
       if (htmlAudioExport !== job || modal !== 'export' || project !== original ||
           projectFolder !== folder || manifest !== savedManifest || historyTick !== revision ||
           projectRenderSignature !== signature || htmlAudioFormat !== format || htmlAudioFiles !== files || htmlCanvasSizing !== sizing ||
+          (htmlIncludeButtonSounds && htmlButtonAssets.length > 0) !== includeButtonSounds ||
           (format !== 'none' && (htmlRejectClipping !== rejectClipping || htmlAudioChannels !== channels)) ||
           (format === 'opus' && htmlOpusBitrate !== opusBitrate))
         throw Error('HTML export source or settings changed.');
@@ -12657,27 +12668,27 @@
     try {
       const snapshot = structuredClone($state.snapshot(project));
       const store = folder && audioImportAvailable ? audioDirectory(folder) : undefined;
-      let soundtrack: HTMLSoundtrack | undefined;
       status = 'Preparing web folder…';
-      if (format !== 'none') {
-        const { prepareHTMLSoundtrack } = await import('./export-html-audio');
+      const load = async (path: string, signal: AbortSignal) => {
         active();
-        soundtrack = await prepareHTMLSoundtrack(snapshot, format === 'wav-events' ? 'wav' : format, async (path, signal) => {
-          active();
-          const file = files[path];
-          if (file) return file;
-          if (!store) throw Error(`Choose the WAV for ${path}.`);
-          const bytes = await store.readAudio(path, signal);
-          active();
-          return new Blob([new Uint8Array(bytes)], { type: 'audio/wav' });
-        }, { signal: job.signal, opusBitrate, rejectClipping: !independentEvents && rejectClipping, channels, independentEvents });
-      }
+        const file = files[path];
+        if (file) return file;
+        if (!store) throw Error(`Choose the WAV for ${path}.`);
+        const bytes = await store.readAudio(path, signal);
+        active();
+        return new Blob([new Uint8Array(bytes)], { type: 'audio/wav' });
+      };
+      const audio = format !== 'none' || includeButtonSounds ? await import('./export-html-audio') : undefined;
+      active();
+      const soundtrack = format !== 'none' ? await audio!.prepareHTMLSoundtrack(snapshot, format === 'wav-events' ? 'wav' : format, load,
+        { signal: job.signal, opusBitrate, rejectClipping: !independentEvents && rejectClipping, channels, independentEvents }) : undefined;
+      const buttonSounds = includeButtonSounds ? await audio!.prepareHTMLButtonSounds(snapshot, load, job.signal) : undefined;
       active();
       const { publishWebFolder } = await import('./export-web-folder');
       active();
       const webFiles = remembered
-        ? await exportRememberedWebFolder(snapshot, { signal: job.signal, validate: active, soundtrack, sizing })
-        : exportWebFolder(snapshot, soundtrack, sizing);
+        ? await exportRememberedWebFolder(snapshot, { signal: job.signal, validate: active, soundtrack, sizing, buttonSounds })
+        : exportWebFolder(snapshot, soundtrack, sizing, buttonSounds);
       const name = snapshot.name.replace(/[^a-zA-Z0-9 _-]/g, '_') + (remembered ? '-remembered' : '');
       const published = await publishWebFolder(name, webFiles, () => {
         active();
@@ -12762,6 +12773,7 @@
 
   function testButtonSoundPoses() {
     if (!movieButtonAudio?.player) return;
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- Temporary snapshot of one input event.
     const poses = new Map<string, ButtonSoundState>();
     if (testOver) poses.set(testOver, 'over');
     if (testPressed && (testKey || testPressed === testOver)) poses.set(testPressed, 'down');
@@ -21040,7 +21052,7 @@
           {:else if exportFormat==='opus'}
             Download or save the timeline soundtrack as a compressed 48 kHz Opus file. The preparation dialog lets you choose the full timeline or a frame range and audition the mix.
           {:else if exportFormat==='html'}
-            {htmlAudioFormat==='none'?'This HTML export has no audio selected. Choose WAV or Opus below to include the project soundtrack.':'This HTML export includes the project soundtrack. Viewers must press Play to start audio.'}
+            {htmlAudioFormat==='none'?'Choose WAV or Opus to include the timeline soundtrack.':'Viewers press Play to start the timeline soundtrack.'}
           {:else if ['windows-app','android-app','ios-app'].includes(exportFormat)}
             Include project audio below to embed a WAV soundtrack. Viewers press Play to start synchronized sound and animation.
           {:else if exportFormat==='ffmpeg'}
@@ -21079,8 +21091,8 @@
                 <option value="actual">Actual size</option>
               </select></label>
               <p>{htmlCanvasSizing==='fit' ? 'Scale up or down to fit the window.' : htmlCanvasSizing==='shrink' ? 'Scale down on smaller windows only.' : 'Use the project dimensions and scroll if needed.'}</p>
-              <label>Audio<select aria-label="HTML audio format" disabled={busy||!htmlAudioAssets.length} bind:value={htmlAudioFormat}>
-                <option value="none">No audio</option>
+              <label>{htmlButtonAssets.length ? 'Timeline audio' : 'Audio'}<select aria-label="HTML audio format" disabled={busy||!htmlAudioAssets.length} bind:value={htmlAudioFormat}>
+                <option value="none">{htmlButtonAssets.length ? 'No timeline audio' : 'No audio'}</option>
                 <option value="opus" disabled={!htmlOpusAvailable}>Opus (smaller file)</option>
                 <option value="wav">WAV (uncompressed)</option>
                 {#if independentAudioAvailable}<option value="wav-events">WAV with independent Event and Start sounds</option>{/if}
@@ -21104,11 +21116,14 @@
                   <label><input type="checkbox" bind:checked={htmlRejectClipping} disabled={busy} /> Stop export if the mix clips</label>
                 {/if}
               {/if}
-              {#if htmlAudioAssets.length&&!htmlAudioAutomatic}
-                <div hidden={htmlAudioFormat==='none'}>
-                {#each htmlAudioAssets as asset (asset.id)}
+              {#if htmlButtonAssets.length}
+                <label><input type="checkbox" bind:checked={htmlIncludeButtonSounds} disabled={busy} /> Include button sounds</label>
+              {/if}
+              {#if htmlRequiredAssets.length&&!htmlAudioAutomatic}
+                <div>
+                {#each htmlRequiredAssets as asset (asset.id)}
                   <label>{asset.audio?.name??asset.path}<input type="file" accept=".wav,audio/wav"
-                    aria-label={`WAV for ${asset.path}`} disabled={busy||htmlAudioFormat==='none'}
+                    aria-label={`WAV for ${asset.path}`} disabled={busy}
                     onchange={event=>{const files={...htmlAudioFiles};const file=event.currentTarget.files?.[0];if(file)files[asset.path]=file;else delete files[asset.path];htmlAudioFiles=files;}} /></label>
                 {/each}
                 </div>
@@ -21121,6 +21136,7 @@
 
 </fieldset>{/if}
 {#if !desktop&&['all','windows-app','android-app','ios-app'].includes(exportFormat)}<fieldset><legend>App audio</legend>
+              {#if htmlButtonAssets.length}<p>Button sounds export with HTML animation folders. App build kits currently include timeline audio.</p>{/if}
               <label><input type="checkbox" disabled={busy||!htmlAudioAssets.length} bind:checked={appIncludeAudio}/>Include app audio (WAV)</label>
               <p>Audio includes the full timeline mix, trims, repeats, volume, balance and envelopes. Press Play in the exported player to start sound. Project scripts do not run. Leaving audio unchecked produces a silent app.</p>
               {#if appIncludeAudio&&independentAudioAvailable}

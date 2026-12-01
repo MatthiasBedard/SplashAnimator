@@ -2,6 +2,7 @@ import {validateProject,type Project} from '../../document/src';
 import {prepareRememberedTimelineCapture} from '../../animation/src/motion-capture';
 import {exportHTML,exportHTMLWithAudio,exportWebFolder} from './index';
 import type {HTMLSoundtrack} from './html-soundtrack';
+import type {HTMLButtonSounds} from './button-sounds';
 import type {WebCanvasSizing} from './web-folder';
 
 /** Compile a detached remembered timeline into the existing script-free interactive
@@ -28,6 +29,6 @@ export function exportRememberedHTML(snapshot:Project, options:Options={}) {
    ? exportHTMLWithAudio(project, options.soundtrack) : exportHTML(project));
 }
 
-export function exportRememberedWebFolder(snapshot:Project, options:Options & {sizing?:WebCanvasSizing}={}) {
- return exportRemembered(snapshot, options, project => exportWebFolder(project, options.soundtrack, options.sizing));
+export function exportRememberedWebFolder(snapshot:Project, options:Options & {sizing?:WebCanvasSizing;buttonSounds?:HTMLButtonSounds}={}) {
+ return exportRemembered(snapshot, options, project => exportWebFolder(project, options.soundtrack, options.sizing, options.buttonSounds));
 }

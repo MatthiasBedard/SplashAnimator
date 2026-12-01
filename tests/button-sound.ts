@@ -71,6 +71,27 @@ export async function verifyMovieButtonSounds(page: Page) {
   expect(await clock()).toMatchObject({ closed: 2, stopped: 8 });
 }
 
+export async function verifyPublishedButtonSounds(page: Page, project: ReturnType<typeof newProject>) {
+  const clock = await installMovieAudioClock(page, 48000);
+  const stage = page.locator('canvas');
+  await expect(stage).toHaveAttribute('role', 'button');
+  const play = page.getByRole('button', { name: 'Enable button sounds', exact: true });
+  await stage.press('Enter');
+  expect((await clock()).records).toHaveLength(0);
+  await play.click();
+  await expect(page.getByRole('button', { name: 'Mute button sounds', exact: true })).toBeVisible();
+  const bounds = (await stage.boundingBox())!;
+  const x = bounds.x + 135 * bounds.width / project.width, y = bounds.y + 135 * bounds.height / project.height;
+  await page.mouse.click(x, y);
+  await page.mouse.move(bounds.x + 240 * bounds.width / project.width, y);
+  await stage.press('Enter');
+  await expect.poll(async () => (await clock()).records.length).toBe(6);
+  for (const entry of (await clock()).records) expect(entry).toMatchObject({ samples: [0, .125, -.25, .25, 0], rate: 8000 });
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  expect(await clock()).toMatchObject({ stopped: 6, closed: 1 });
+  await expect(play).toBeEnabled();
+}
+
 export async function openButtonSoundTools(page: Page) {
   await page.getByRole('option', { name: 'Library item Sound button', exact: true }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Edit timeline', exact: true }).click();

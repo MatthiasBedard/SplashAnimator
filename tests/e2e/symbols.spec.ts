@@ -1,4 +1,5 @@
-import { exportHtmlFromShortcut } from './export-settings';
+import { exportHtmlFromShortcut, openExportSettings } from './export-settings';
+import { writeFile } from 'node:fs/promises';
 import { openWebExport, readWebDownload } from './web-export-files';
 import { editSymbolBasicMotionSpan } from '../../packages/animation/src/motion-spans';
 import { generateMotionFrames } from '../../packages/animation/src/motion-frames';
@@ -8,7 +9,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { newProject, symbolLayers, type SymbolDefinition, type Project } from '../../packages/document/src';
 import { convertToSymbol, symbolInstance } from '../../packages/geometry/src/symbols';
 import { exportHTML } from '../../packages/export-web/src';
-import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds } from '../button-sound';
+import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
 
 test('button state sound reuses Library audio and plays on keyboard and pointer Down', async ({ page }) => {
   const { project, bytes } = buttonSoundFixture();
@@ -62,6 +63,39 @@ test('Test Movie plays saved button cues on pointer and keyboard state changes',
   await verifyMovieButtonSounds(page);
   expect(await page.evaluate(() => Reflect.get(window, 'movieButtonSoundReads'))).toEqual([path, path]);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
+});
+
+test('published HTML plays independent button sounds from one shared WAV', async ({ page, browser }, testInfo) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  const { project, bytes, path } = movieButtonSoundFixture();
+  await page.addInitScript(({ project, license }) => {
+    if (window !== window.top) return;
+    if (license) localStorage.setItem('splash-license-v1', license);
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+  }, { project, license });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const settings = await openExportSettings(page);
+  await settings.getByLabel('Export format').selectOption('html');
+  await expect(settings.getByLabel('Include button sounds', { exact: true })).toBeChecked({ timeout: 4500 });
+  test.skip(!license, 'Requires a signed export fixture.');
+  const exportButton = settings.getByRole('button', { name: 'Export HTML animation…', exact: true });
+  await expect(exportButton).toBeDisabled();
+  await settings.getByLabel(`WAV for ${path}`, { exact: true }).setInputFiles({
+    name: 'beep.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),
+  });
+  const pending = page.waitForEvent('download');
+  await exportButton.click();
+  const files = await readWebDownload(await pending);
+  const audioPath = 'assets/audio/button-1.wav';
+  expect([...files.keys()].filter(path => path.startsWith('assets/audio/'))).toEqual([audioPath]);
+  expect(files.get(audioPath)).toEqual(Buffer.from(bytes));
+  await writeFile(testInfo.outputPath('published-button.wav'), files.get(audioPath)!);
+  const player = await browser.newPage();
+  try {
+    await openWebExport(player, files, true);
+    await verifyPublishedButtonSounds(player, project);
+  } finally { await player.close(); }
 });
 async function closeStaticLibraryProperties(page:Page){const close=page.getByRole('button',{name:'Close library properties',exact:true});if(await close.isVisible())await close.click();}
 async function openStaticLibraryProperties(page:Page,name:string){

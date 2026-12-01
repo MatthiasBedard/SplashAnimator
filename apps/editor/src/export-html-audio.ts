@@ -7,6 +7,39 @@ import { encodeOggOpus } from '../../../packages/export-video/src/ogg-opus';
 import { defaultOggOpusBitrate, oggOpusBitratePresets } from '../../../packages/export-video/src/ogg-opus-presets';
 import { replayWaveByteLimit } from '../../../packages/export-web/src/replay-wave';
 import type { HTMLSoundtrack } from '../../../packages/export-web/src/html-soundtrack';
+import type { HTMLButtonSound, HTMLButtonSounds } from '../../../packages/export-web/src/button-sounds';
+import { decodePcm16WavAsync } from '../../../packages/audio/src/wav-async';
+import { movieButtonSoundDefinitions } from './button-sound-preview';
+
+export async function prepareHTMLButtonSounds(project: Project, load: (path: string, signal: AbortSignal) => Promise<Blob>, signal: AbortSignal): Promise<HTMLButtonSounds> {
+  const ids = new Set([...movieButtonSoundDefinitions(project).values()].flatMap(sounds => Object.values(sounds)));
+  const result = new Map<string, HTMLButtonSound>();
+  const deadline = Date.now() + 60_000;
+  const remaining = () => {
+    signal.throwIfAborted();
+    const timeoutMs = deadline - Date.now();
+    if (timeoutMs < 1) throw Error('Button sound export timed out.');
+    return { signal, timeoutMs };
+  };
+  let total = 0;
+  for (const { id, path, audio } of project.assets) {
+    if (!audio || !ids.has(id)) continue;
+    const { frames, channels, sampleRate } = audio;
+    total += 44 + frames * channels * 2;
+    if (total > replayWaveByteLimit) throw Error('Button WAV files exceed the 48 MiB export limit.');
+    remaining();
+    const file = await load(path, signal);
+    if (file.size > 64 * 1024 * 1024) throw Error('Button WAV exceeds the input size limit.');
+    const raw = new Uint8Array(await file.arrayBuffer());
+    const pcm = await decodePcm16WavAsync(raw, { ...remaining(), maxPcmBytes: frames * channels * 4 });
+    if (pcm.sampleRate !== sampleRate || pcm.frames !== frames || pcm.channels.length !== channels)
+      throw Error(`Button sound metadata does not match ${audio.name}.`);
+    const bytes = await encodePcm16WavAsync(pcm.channels, sampleRate, remaining());
+    result.set(id, { bytes, frames, channels, sampleRate });
+  }
+  signal.throwIfAborted();
+  return result;
+}
 
 export type HTMLAudioChannels = 'preserve' | 'mono' | 'stereo';
 

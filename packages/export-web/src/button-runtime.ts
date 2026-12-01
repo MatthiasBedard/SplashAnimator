@@ -48,6 +48,7 @@ export function createExportButtonRuntime<Paint>(
   interactive = true,
   coverage?: (items: ExportHitItem[], x: number, y: number) => number,
   ancestors?: (masks: readonly LayerMask[], id: string) => string[],
+  onState?: (index: number, state: 'up' | 'over' | 'down') => void,
 ) {
   let ancestorClips: ReadonlyMap<number, (x: number, y: number) => number> | undefined;
   let active: number[] = [],
@@ -147,6 +148,21 @@ export function createExportButtonRuntime<Paint>(
       }),
     );
   }
+  function soundPoses() {
+    if (!onState) return;
+    const poses = new Map<number, 'over' | 'down'>();
+    if (over !== null) poses.set(over, 'over');
+    if (pressed !== null && (key || pressed === over)) poses.set(pressed, 'down');
+    return poses;
+  }
+  function soundChanges(before: ReturnType<typeof soundPoses>) {
+    if (!before || !onState) return;
+    const after = soundPoses()!;
+    for (const index of new Set([...before.keys(), ...after.keys()])) {
+      const state = after.get(index) ?? 'up';
+      if (state !== before.get(index)) onState(index, state);
+    }
+  }
   if (interactive && buttons.length) {
     canvas.tabIndex = 0;
     canvas.setAttribute('role', 'button');
@@ -158,24 +174,30 @@ export function createExportButtonRuntime<Paint>(
       if (index === null) return;
       e.preventDefault();
       canvas.focus();
+      const before = soundPoses();
       over = focused = pressed = index;
       pointer = e.pointerId;
       canvas.setPointerCapture(pointer);
+      soundChanges(before);
     });
     canvas.addEventListener('pointermove', (e) => {
-      if (pointer === null || pointer === e.pointerId) over = pick(e);
+      if (pointer === null || pointer === e.pointerId) {
+        const before = soundPoses(); over = pick(e); soundChanges(before);
+      }
     });
     canvas.addEventListener('pointerup', (e) => {
       if (pointer !== e.pointerId) return;
+      const before = soundPoses();
       const index = pick(e);
       if (index !== null && index === pressed) activate(index);
       over = index;
       pointer = null;
       pressed = null;
       canvas.releasePointerCapture(e.pointerId);
+      soundChanges(before);
     });
     canvas.addEventListener('pointerleave', () => {
-      over = null;
+      const before = soundPoses(); over = null; soundChanges(before);
     });
     canvas.addEventListener('pointercancel', reset);
     canvas.addEventListener('lostpointercapture', () => {
@@ -196,17 +218,21 @@ export function createExportButtonRuntime<Paint>(
         focused =
           active[(index + (e.key === 'ArrowLeft' ? -1 : 1) + active.length) % active.length];
       } else {
+        const before = soundPoses();
         focused ??= active[0];
         pressed = focused;
         key = e.key;
+        soundChanges(before);
       }
     });
     canvas.addEventListener('keyup', (e) => {
       if (key !== e.key) return;
+      const before = soundPoses();
       e.preventDefault();
       if (pressed !== null && active.includes(pressed)) activate(pressed);
       key = null;
       pressed = null;
+      soundChanges(before);
     });
   }
   return {

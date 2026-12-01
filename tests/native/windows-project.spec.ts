@@ -38,12 +38,61 @@ import { highRateClipAuditionFixture, playHighRateClipAudition, prepareHighRateC
 import { libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
 import { addRememberedEventArtwork, testMovieAudioFixture, testMovieAuthoredStopFixture, testMovieEventFixture, testMovieStartFixture, verifyMovieAuthoredStop, verifyMovieDynamicStart, verifyMovieEventTail, verifyMovieLoopEvent, verifyTestMovieAudio } from '../test-movie-audio';
 import { webExportData } from '../e2e/web-export-files';
-import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds } from '../button-sound';
+import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
 
 const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
 const license = process.env.SPLASH_NATIVE_PROJECT_TEST_LICENSE_FILE;
 const fixtureName = 'Native project acceptance';
+
+test('Windows publishes remembered HTML with an independent button WAV', async ({ playwright }, testInfo) => {
+  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-web-button-sound-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const { project, path: assetPath, bytes } = movieButtonSoundFixture(fixtureName);
+    const folder = path.join(root, `${project.name}.spl`), exportName = `${project.name.replace(/ /g, '-')}-remembered-web`;
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    await store.writeNewAudio(assetPath, bytes);
+    await saveProject(store, project, null);
+    app = await launchNative(playwright.chromium, root, 'web-button-sound');
+    const { page, owner } = app;
+    await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('button', { name: 'Register…', exact: true }).click();
+    const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+    await registration.getByLabel('Signed license code').fill(await readFile(license!, 'utf8'));
+    await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+    await expect(registration.getByRole('status')).toContainText('License registered.');
+    await page.keyboard.press('Escape');
+    await openNativeProject(app, folder);
+    await page.getByRole('button', { name: 'File', exact: true }).click();
+    await page.getByRole('button', { name: 'Export…', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
+    await dialog.getByLabel('Export format', { exact: true }).selectOption('html');
+    await expect(dialog.getByLabel('Include button sounds', { exact: true })).toBeChecked();
+    await Promise.all([selectFolder(owner, `Choose where to create ${exportName}`, root),
+      dialog.getByRole('button', { name: 'Export remembered HTML animation…', exact: true }).click()]);
+    await expect(dialog).toHaveCount(0);
+    const output = path.join(root, exportName);
+    const audio = await readFile(path.join(output, 'assets', 'audio', 'button-1.wav'));
+    expect(audio).toEqual(Buffer.from(bytes));
+    expect(await readdir(path.join(output, 'assets', 'audio'))).toEqual(['button-1.wav']);
+    expect(await readFile(path.join(output, 'index.html'), 'utf8')).toContain('Enable button sounds');
+    expect(await store.readAudio(assetPath)).toEqual(bytes);
+    await writeFile(testInfo.outputPath('native-published-button.wav'), audio);
+    const browser = await playwright.chromium.launch();
+    try {
+      const player = await browser.newPage();
+      await player.goto(pathToFileURL(path.join(output, 'index.html')).href);
+      await verifyPublishedButtonSounds(player, project);
+    } finally { await browser.close(); }
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
 
 test('Windows Test Movie plays saved button cues from its project folder', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
