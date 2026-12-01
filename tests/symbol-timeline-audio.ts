@@ -1005,6 +1005,64 @@ export async function verifySymbolLibraryDrop(page: Page) {
   await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
 }
 
+export function symbolKeyframeSoundFixture(name?: string) {
+  const fixture = symbolLibraryDropFixture(name);
+  fixture.project.symbols![0].timeline!.keys = [{ frame: 1, shapes: [] }];
+  Object.assign(fixture.project.assets[0].audio!, { sampleRate: 48000, frames: 3600 });
+  return { ...fixture, bytes: pcm16WavFixture([Array<number>(3600).fill(4096)], 48000) };
+}
+
+export async function editSoundInSymbolKeyframe(page: Page, verifyPreview: (dialog: ReturnType<Page['getByRole']>) => Promise<void>) {
+  await page.getByRole('option', { name: 'Library item Sound button', exact: true }).dblclick();
+  const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
+  const timeline = workspace.getByLabel('Timeline frames', { exact: true });
+  const sound = workspace.getByRole('region', { name: 'Keyframe sound', exact: true });
+  await timeline.click({ position: { x: 9, y: 65 } });
+  await expect(sound).toBeVisible({ timeout: 4500 });
+  await timeline.click({ position: { x: 9, y: 37 } });
+  await expect(sound.getByLabel('Library sound', { exact: true })).toBeDisabled();
+  await timeline.click({ position: { x: 9, y: 65 } });
+  await sound.getByLabel('Library sound', { exact: true }).selectOption('beep');
+  await sound.getByLabel('Sound sync mode', { exact: true }).selectOption('event');
+  await sound.getByRole('button', { name: 'Add sound', exact: true }).click();
+  const sync = sound.getByLabel('Sound sync for Beep', { exact: true });
+  await expect(sync).toHaveValue('event');
+  await sync.selectOption('if-idle');
+  const volume = sound.getByLabel('Volume (%) for Beep', { exact: true });
+  await volume.fill('50');
+  await volume.press('Enter');
+  await expect(volume).toHaveValue('50');
+
+  await sound.getByRole('button', { name: 'Edit audio clip: Beep', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
+  await expect(editor.getByText(/Every symbol sound belongs to a timeline layer/)).toBeVisible();
+  await editor.getByLabel('Clip 1 out point samples', { exact: true }).fill('3000');
+  await editor.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
+  await expect(editor.getByText('Audio clips applied.', { exact: true })).toBeVisible();
+  await editor.getByRole('button', { name: 'Close dialog', exact: true }).click();
+
+  const preview = sound.getByRole('button', { name: 'Preview audio clip: Beep', exact: true });
+  await preview.click();
+  const dialog = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+  await dialog.getByLabel('Use project folder WAV files', { exact: true }).check();
+  await dialog.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await expect(dialog.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+  await verifyPreview(dialog);
+  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await expect(preview).toBeFocused();
+
+  await sound.getByRole('button', { name: 'Remove audio clip: Beep', exact: true }).click();
+  await expect(preview).toHaveCount(0);
+  await timeline.press('Control+z');
+  await expect(preview).toBeVisible();
+  await timeline.click({ position: { x: 27, y: 65 } });
+  await expect(sound).toBeVisible();
+  await sound.getByLabel('Sound sync mode', { exact: true }).selectOption('stop');
+  await sound.getByLabel('Library sound', { exact: true }).selectOption('beep');
+  await sound.getByRole('button', { name: 'Stop sound', exact: true }).click();
+  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+}
+
 export async function verifyNestedSymbolAudio(page: Page, fps: number) {
   await page.getByRole('option', { name: 'Library item Graphic wrapper', exact: true }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Edit timeline', exact: true }).click();
