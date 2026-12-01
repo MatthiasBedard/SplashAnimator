@@ -12,6 +12,7 @@ import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMi
 import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWaveformFixture,selectedHighRateOpusFixture,verifyDenseEnvelopeWaveforms,verifyDenseEnvelopeWav,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import { expect, test, type Page } from '@playwright/test';
+import { decodePcm16Wav } from '../../packages/audio/src/wav';
 import { execFile, spawn } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -3552,7 +3553,7 @@ test('Windows replaces a Library sound and reopens the original timeline edits',
     const frames = 4800;
     const original = pcm16WavFixture([Array(frames).fill(8192), Array(frames).fill(-8192)], 48000);
     const updatedFrames = 4200;
-    const updated = pcm16WavFixture([Array(updatedFrames).fill(12000), Array(updatedFrames).fill(-4096)], 48000);
+    const updated = pcm16WavFixture([Array(updatedFrames * 2).fill(12000), Array(updatedFrames * 2).fill(-4096)], 96000);
     project.assets = [{ id: 'drum', path: sourcePath, audio: {
       name: 'Drum', format: 'pcm16-wav', channels: 2, sampleRate: 48000, frames,
     } }];
@@ -3612,7 +3613,11 @@ test('Windows replaces a Library sound and reopens the original timeline edits',
     await expect(wave).toHaveAttribute('d', replacementShape!);
     expect(await readFile(path.join(folder, sourcePath))).toEqual(Buffer.from(original));
     const reopened = await readFile(path.join(folder, newPath));
-    expect(reopened).toEqual(Buffer.from(updated));
+    const converted = decodePcm16Wav(reopened);
+    expect(converted).toMatchObject({ sampleRate: 48000, frames: updatedFrames });
+    expect(converted.channels).toHaveLength(2);
+    expect(converted.channels[0][1000]).toBeCloseTo(12000 / 32768, 3);
+    expect(converted.channels[1][1000]).toBeCloseTo(-4096 / 32768, 3);
     await writeFile(testInfo.outputPath('replacement.wav'), reopened);
   } finally {
     await app?.close();

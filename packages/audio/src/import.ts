@@ -1,7 +1,8 @@
 import {id,setAudioClips,validateProject,type Project,type AudioAsset} from '../../document/src';
 import type {AudioAssetStore} from '../../document/src/storage';
 import {projectSceneData} from '../../document/src/scenes';
-import {decodePcmWavImportAsync,decodePcmAiffAsync,decodePcmAuAsync} from './wav-async';
+import {decodePcm16WavAsync,decodePcmWavImportAsync,decodePcmAiffAsync,decodePcmAuAsync} from './wav-async';
+import {resamplePcm} from './resample';
 import {encodePcm16WavAsync} from './wav-encode-async';
 import {audioImportFormat} from './import-formats';
 export interface PreparedAudioImport {
@@ -63,11 +64,9 @@ export async function prepareAudioImport(project:Project,file:Blob,name:string,o
  const previous=replacement?.audio;
  const remainingPcm=remainingAudioPcm(candidate)+(previous?previous.frames*previous.channels*4:0);
  const deadline=Date.now()+timeoutMs;
- const {payload,sampleRate,channels,frames}=await prepareAudioPayload(file,name,remainingPcm,signal,timeoutMs);
+ const {payload,sampleRate,channels,frames}=await prepareAudioPayload(file,name,remainingPcm,signal,timeoutMs,previous);
  const version=id(),assetId=replacement?.id??version,path=`assets/audio/${version}.wav`;
  if(replacement&&previous){
-  if(sampleRate!==previous.sampleRate||channels!==previous.channels)
-   throw Error(`Choose a replacement with ${previous.sampleRate.toLocaleString('en-US')} Hz and ${previous.channels} ${previous.channels===1?'channel':'channels'} to preserve existing edits.`);
   if(frames!==previous.frames){
    // The document validator permits zero-length clips. A replacement must not accidentally
    // silence an open-ended clip or activate one that was previously empty.
@@ -103,7 +102,8 @@ function remainingAudioPcm(project:Project) {
  return 128*1024*1024-project.assets.reduce((sum,a)=>sum+(a.audio?a.audio.frames*a.audio.channels*4:0),0);
 }
 
-async function prepareAudioPayload(file:Blob,name:string,remainingPcm:number,signal:AbortSignal|undefined,timeoutMs:number) {
+async function prepareAudioPayload(file:Blob,name:string,remainingPcm:number,signal:AbortSignal|undefined,timeoutMs:number,
+ replacement?:Pick<AudioAsset,'sampleRate'|'channels'>) {
  if(remainingPcm<4)throw new Error('Audio project PCM budget exhausted.');
  const size=file.size;
  if(!Number.isSafeInteger(size)||size<12||size>64*1024*1024)throw new Error('Audio import requires a file between 12 bytes and 64 MiB.');
@@ -145,6 +145,26 @@ async function prepareAudioPayload(file:Blob,name:string,remainingPcm:number,sig
     payload=new Blob([wav as Uint8Array<ArrayBuffer>],{type:'audio/wav'});
    }
    preparedAudio={payload,sampleRate:decoded.sampleRate,channels:decoded.channels.length as 1|2,frames:decoded.frames};
+  }
+  if(replacement){
+   if(preparedAudio.channels!==replacement.channels)
+    throw Error(`Choose a replacement with ${replacement.channels} ${replacement.channels===1?'channel':'channels'} to preserve existing edits.`);
+   if(preparedAudio.sampleRate!==replacement.sampleRate){
+    const remaining=()=>{
+     const left=deadline-Date.now();
+     if(left<1)throw Error('Audio import timed out.');
+     return left;
+    };
+    const input=new Uint8Array(await wait(preparedAudio.payload.arrayBuffer()));
+    const decoded=await wait(decodePcm16WavAsync(input,{signal:controller.signal,timeoutMs:remaining(),maxPcmBytes:remainingPcm}));
+    const converted=await wait(resamplePcm(decoded.channels,decoded.sampleRate,replacement.sampleRate,{
+     signal:controller.signal,timeoutMs:remaining(),maxBytes:remainingPcm,waitForRenderer:true,
+    }));
+    if(converted.clippedSamples)throw Error('Sample rate conversion would clip the replacement. Lower its level or use the original sample rate.');
+    const wav=await wait(encodePcm16WavAsync(converted.channels,converted.sampleRate,{signal:controller.signal,timeoutMs:remaining()}));
+    preparedAudio={payload:new Blob([wav as Uint8Array<ArrayBuffer>],{type:'audio/wav'}),
+     sampleRate:converted.sampleRate,channels:preparedAudio.channels,frames:converted.frames};
+   }
   }
   controller.signal.throwIfAborted();
   if(Date.now()>=deadline)throw new Error('Audio import timed out.');

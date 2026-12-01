@@ -376,9 +376,9 @@ test('replaces a Library sound while preserving its timeline edits', async ({ pa
   expect(await recovery(page)).toEqual(project);
   expect(await page.evaluate(() => (Reflect.get(window, 'replacementFiles') as Map<string, Uint8Array>).size)).toBe(2);
   const replacement = pcm16WavFixture([
-    Array.from({ length: 6000 }, (_, i) => i < 2200 ? -16384 : 4096),
-    Array.from({ length: 6000 }, (_, i) => i < 1600 ? 8192 : -12000),
-  ], 48000);
+    Array.from({ length: 3000 }, (_, i) => i < 1100 ? -16384 : 4096),
+    Array.from({ length: 3000 }, (_, i) => i < 800 ? 8192 : -12000),
+  ], 24000);
   await loadFile(replacement);
   await replace.press('Enter');
   await expect(dialog.getByRole('status')).toHaveText('Library sound replaced.');
@@ -393,8 +393,16 @@ test('replaces a Library sound while preserving its timeline edits', async ({ pa
     const audio = Reflect.get(window, 'replacementFiles') as Map<string, Uint8Array>;
     return [Array.from(audio.get(oldPath)!), Array.from(audio.get(newPath)!)];
   }, [source.path, replacementPath]);
-  expect(stored).toEqual([[...files[1]], [...replacement]]);
-  await writeFile(testInfo.outputPath('replacement.wav'), Uint8Array.from(stored[1]));
+  expect(stored[0]).toEqual([...files[1]]);
+  const normalized = Uint8Array.from(stored[1]);
+  const resampled = decodePcm16Wav(normalized);
+  expect(resampled).toMatchObject({ sampleRate: 48000, frames: 6000 });
+  expect(resampled.channels).toHaveLength(2);
+  expect(resampled.channels[0][500]).toBeCloseTo(-0.5, 3);
+  expect(resampled.channels[0][3000]).toBeCloseTo(4096 / 32768, 3);
+  expect(resampled.channels[1][500]).toBeCloseTo(0.25, 3);
+  expect(resampled.channels[1][3000]).toBeCloseTo(-12000 / 32768, 3);
+  await writeFile(testInfo.outputPath('replacement.wav'), normalized);
   await page.keyboard.press('Escape');
   await expect(row).toBeFocused();
   await expect(wave).toHaveAttribute('d', /^M/);
@@ -424,10 +432,9 @@ test('replaces a Library sound while preserving its timeline edits', async ({ pa
   await writeFile(testInfo.outputPath('replacement-scene.wav'), exported);
   const mix = decodePcm16Wav(exported);
   expect(mix.sampleRate).toBe(48000);
-  expect(mix.channels.map(channel => Array.from(channel.slice(16799, 18001)))).toEqual([
-    [...Array(1201).fill(4096 / 32768), 0],
-    [...Array(1201).fill(-12000 / 32768), 0],
-  ]);
+  expect(mix.channels.map(channel => Array.from(channel.slice(16799, 18001)))).toEqual(
+    resampled.channels.map(channel => [...channel.slice(4799), 0]),
+  );
 });
 
 test('places a Library sound from an empty timeline cell', async ({ page }) => {

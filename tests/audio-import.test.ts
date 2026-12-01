@@ -2,7 +2,20 @@ import {expect,it,vi} from 'vitest';
 import {newProject,clone,setAudioClips} from '../packages/document/src';
 import {changeProjectScenes} from '../packages/document/src/scenes';
 import {pcm16WavFixture} from './wav-fixture';
-vi.mock('../packages/audio/src/wav-async',async()=>{const {decodePcmWav}=await import('../packages/audio/src/wav');return {decodePcmWavImportAsync:vi.fn(async(bytes,options)=>decodePcmWav(bytes,options))};});
+import {decodePcm16Wav} from '../packages/audio/src/wav';
+import {resamplePcm} from '../packages/audio/src/resample';
+vi.mock('../packages/audio/src/wav-async',async()=>{
+ const {decodePcmWav,decodePcm16Wav}=await import('../packages/audio/src/wav');
+ return {
+  decodePcmWavImportAsync:vi.fn(async(bytes,options)=>decodePcmWav(bytes,options)),
+  decodePcm16WavAsync:vi.fn(async(bytes,options)=>decodePcm16Wav(bytes,options)),
+ };
+});
+vi.mock('../packages/audio/src/wav-encode-async',async()=>{
+ const {encodePcm16Wav}=await import('../packages/audio/src/wav-encode');
+ return {encodePcm16WavAsync:vi.fn(async(channels,rate)=>encodePcm16Wav(channels,rate))};
+});
+vi.mock('../packages/audio/src/resample',()=>({resamplePcm:vi.fn()}));
 import {prepareAudioImport,persistAudioImport,AudioImportPersistenceError,importAudioLibraryBatch,AudioImportBatchPersistenceError} from '../packages/audio/src/import';
 const bytes=()=>pcm16WavFixture([[0,16384,-32768]]);
 const file=()=>new Blob([bytes()]);
@@ -53,7 +66,6 @@ it('replaces audio by writing a fresh path and preserves identity and sample-bas
  const before = clone(project);
  const newBytes = pcm16WavFixture([[2048, -12000, 1024]]);
  for (const bad of [
-  pcm16WavFixture([[1, 2, 3]], 48000),
   pcm16WavFixture([[1, 2, 3], [4, 5, 6]]),
  ]) await expect(prepareAudioImport(project, new Blob([bad]), 'Edited.wav', {
   replaceAssetId: imported.assetId,
@@ -68,6 +80,26 @@ it('replaces audio by writing a fresh path and preserves identity and sample-bas
  expect(writeNewAudio).toHaveBeenCalledExactlyOnceWith(prepared.path, newBytes, undefined);
  expect(saved.nextProject).toEqual({ ...before, assets: [{ ...before.assets[0], path: prepared.path }] });
  expect(project).toEqual(before);
+});
+
+it('uses the Library sample clock for replacement and rejects clipped conversion', async () => {
+ const previous = await prepareAudioImport(newProject(), file(), 'Original.wav');
+ const project = previous.nextProject;
+ setAudioClips(project, [{ id: 'trim', assetId: previous.assetId, startFrame: 0,
+  offsetSamples: 1, endSamples: 3, fadeOutSamples: 1, gain: 1 }]);
+ const source = new Blob([pcm16WavFixture([[4096, 4096, -8192, -8192, 2048, 2048]], 16000)]);
+ const channels = [Float32Array.from([4096, -8192, 2048], sample => sample / 32768)];
+ const mock = vi.mocked(resamplePcm);
+ mock.mockResolvedValueOnce({ channels, sampleRate: 8000, frames: 3, peak: 0.25, clippedSamples: 0 });
+ const replace = () => prepareAudioImport(project, source, 'Edited.wav', { replaceAssetId: previous.assetId });
+ const prepared = await replace();
+ expect(mock).toHaveBeenCalledWith(expect.any(Array), 16000, 8000,
+  expect.objectContaining({ waitForRenderer: true, maxBytes: 128 * 1024 * 1024, signal: expect.any(AbortSignal) }));
+ expect(prepared.nextProject.assets[0].audio).toEqual(project.assets[0].audio);
+ expect(prepared.nextProject.audioClips).toEqual(project.audioClips);
+ expect(decodePcm16Wav(new Uint8Array(await prepared.payload.arrayBuffer()))).toMatchObject({ channels, sampleRate: 8000, frames: 3 });
+ mock.mockResolvedValueOnce({ channels, sampleRate: 8000, frames: 3, peak: 1.02, clippedSamples: 1 });
+ await expect(replace()).rejects.toThrow(/would clip the replacement/);
 });
 
 it('checks shortened replacements against inactive scene effects and prevents accidental empty clips', async () => {
