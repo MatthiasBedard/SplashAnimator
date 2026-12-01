@@ -40,7 +40,7 @@ import { addRememberedEventArtwork, testMovieAudioFixture, testMovieAuthoredStop
 import { webExportData } from '../e2e/web-export-files';
 import { gradientTransformFixture, verifyGradientRamp, verifyGradientTransform } from '../gradient-transform-workflow';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { verifyLoopMovieClipLocalEvents, authorMovieTimelineStartStop, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, authorMovieTimelineStartStop, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
 
 const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
@@ -395,14 +395,16 @@ test(`Windows saves audio-only WAV and Opus with ${movie ? 'Movie Clip' : 'place
   }
 });
 
-for (const mode of ['graphic', 'movie', 'loop'] as const)
-test(mode === 'loop' ? 'Windows saves and locally plays remembered HTML with looping Movie Clip audio'
+for (const mode of ['graphic', 'movie', 'loop', 'local-loop'] as const)
+test(mode === 'local-loop' ? 'Windows saves and locally plays remembered HTML with Movie Clip-local cues'
+  : mode === 'loop' ? 'Windows saves and locally plays remembered HTML with looping Movie Clip audio'
   : `Windows saves and locally plays remembered HTML with a ${mode === 'movie' ? 'Movie Clip' : 'graphic symbol'} soundtrack`, async ({ playwright }, testInfo) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-web-graphic-audio-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
-    const loopFixture = mode === 'loop' ? loopMovieClipFixture(fixtureName) : undefined;
+    const loopFixture = mode === 'local-loop' ? publishedMovieTimelineEventFixture(fixtureName)
+      : mode === 'loop' ? loopMovieClipFixture(fixtureName) : undefined;
     const fixture = loopFixture ?? (mode === 'movie'
       ? graphicVideoAudioFixture(fixtureName, 'movie') : sceneGraphicAudioFixture(fixtureName, 48000));
     const { project, path: assetPath, bytes, mix } = fixture;
@@ -430,7 +432,7 @@ test(mode === 'loop' ? 'Windows saves and locally plays remembered HTML with loo
     await page.getByRole('button', { name: 'Export…', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
     await dialog.getByLabel('Export format', { exact: true }).selectOption('html');
-    await dialog.getByLabel('HTML audio format', { exact: true }).selectOption(mode === 'loop' ? 'wav-loop' : 'wav');
+    await dialog.getByLabel('HTML audio format', { exact: true }).selectOption(loopFixture ? 'wav-loop' : 'wav');
     await expect(dialog.getByLabel(`WAV for ${assetPath}`, { exact: true })).toHaveCount(0);
     await Promise.all([selectFolder(owner, `Choose where to create ${name}`, root),
       dialog.getByRole('button', { name: 'Export remembered HTML animation…', exact: true }).click()]);
@@ -440,11 +442,18 @@ test(mode === 'loop' ? 'Windows saves and locally plays remembered HTML with loo
     const expected = loopFixture?.samples ?? mix;
     verifyGraphicSoundtrackWav(wav, expected);
     await writeFile(testInfo.outputPath(`native-${mode}.wav`), wav);
+    if (mode === 'local-loop') {
+      for (let index = 1; index <= 6; index++) {
+        const name = `event-${index}.wav`;
+        await writeFile(testInfo.outputPath(name), await readFile(path.join(output, 'assets', 'audio', name)));
+      }
+    }
     const browser = await playwright.chromium.launch();
     try {
       const player = await browser.newPage();
       await player.goto(pathToFileURL(path.join(output, 'index.html')).href);
-      if (mode === 'loop') await verifyPublishedMovieLoop(player, expected, false);
+      if (mode === 'local-loop') await verifyPublishedMovieTimelineEvents(player);
+      else if (mode === 'loop') await verifyPublishedMovieLoop(player, expected, false);
       else if (mode === 'movie') await verifyPublishedMovieSoundtrack(player);
       else await verifyPublishedGraphicSoundtrack(player);
     } finally { await browser.close(); }

@@ -47,6 +47,27 @@ it('validates separate scene cue timing and multi-pass WAV boundaries for publis
   expect(manifest).toThrow(/event timing/);
 });
 
+it('preserves Movie Clip-local cues and a Stop beyond the published repeat seam', () => {
+  const bytes = pcm16WavFixture([Array(1600).fill(0)], 8000);
+  const soundtrack: HTMLSoundtrack = { format: 'wav', bytes, movieLoop: { startFrame: 3, endFrame: 6 },
+    events: { gain: 1, cues: [{
+      movieCue: true, startFrame: 5, stopFrame: 7, startSample: 1333, stopSample: 1867, bytes, frames: 1600,
+    }] } };
+  const manifest = () => htmlEventAudio(soundtrack, 1, 30, path => path);
+  expect(manifest().cues[0]).toMatchObject({
+    movieCue: true, startFrame: 5, stopFrame: 7, startSample: 1333, stopSample: 1867,
+  });
+  soundtrack.events!.cues[0].stopSample = 1866;
+  expect(manifest).toThrow(/event timing/);
+  soundtrack.events!.cues[0].stopSample = 1867;
+  delete soundtrack.events!.cues[0].movieCue;
+  expect(manifest).toThrow(/cue range/);
+  soundtrack.events!.cues[0].movieCue = true;
+  delete soundtrack.movieLoop;
+  soundtrack.bytes = pcm16WavFixture([Array(267).fill(0)], 8000);
+  expect(manifest).toThrow(/cue clock/);
+});
+
 it('exports one graphic definition and separate affine placements for a live tween', () => {
   const project = newProject();
   project.duration = 5;

@@ -10,7 +10,7 @@ import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { openExportSettings } from './export-settings';
 import { openWebExport, readWebDownload } from './web-export-files';
 import { movieButtonSoundFixture, verifyPublishedButtonSounds } from '../button-sound';
-import { graphicVideoAudioFixture, loopMovieClipFixture, sceneGraphicAudioFixture, verifyPublishedMovieLoop, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifyPublishedMovieSoundtrack } from '../symbol-timeline-audio';
+import { graphicVideoAudioFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, loopMovieClipFixture, sceneGraphicAudioFixture, verifyPublishedMovieLoop, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifyPublishedMovieSoundtrack } from '../symbol-timeline-audio';
 
 function entries(bytes: Buffer) {
   const files = new Map<string, Buffer>();
@@ -29,11 +29,13 @@ function entries(bytes: Buffer) {
   return files;
 }
 
+for (const localCues of [false, true])
 for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android'], ['ios', 'iOS']] as const)
-  test(`${platform} app kit loops Movie Clip audio with independent scene cues`, async ({ page, browser }, testInfo) => {
+  test(`${platform} app kit loops Movie Clip audio with ${localCues ? 'Movie Clip-local cues' : 'independent scene cues'}`, async ({ page, browser }, testInfo) => {
     const license = process.env.SPLASH_TEST_LICENSE;
     test.skip(!license, 'Requires a signed export fixture.');
-    const { project, path, bytes, samples } = loopMovieClipFixture('Looping Movie Kit', true);
+    const { project, path, bytes, samples } = localCues
+      ? publishedMovieTimelineEventFixture('Local Movie Cue Kit') : loopMovieClipFixture('Looping Movie Kit', true);
     await page.addInitScript(({ project, license }) => {
       localStorage.setItem('splash-license-v1', license!);
       localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
@@ -62,7 +64,9 @@ for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android']
     const html = files.get(root + 'index.html')!.toString();
     const script = target === 'ios' ? html : files.get(root + 'player.js')!.toString();
     const waves = [...script.matchAll(/data:audio\/wav;base64,([A-Za-z0-9+/=]+)/g)].map(match => Buffer.from(match[1], 'base64'));
-    expect(waves.map(wav => [wav.readUInt32LE(24), (wav.length - 44) / 2])).toEqual([[48000, 21600], [48000, 9600], [48000, 4800]]);
+    expect(waves.map(wav => wav.readUInt32LE(24))).toEqual(Array(localCues ? 7 : 3).fill(48000));
+    expect(waves.map(wav => (wav.length - 44) / 2).sort((a, b) => a - b)).toEqual(
+      localCues ? [4800, 4800, 4800, 9600, 9600, 9600, 28800] : [4800, 9600, 21600]);
     await Promise.all(waves.map((wave, index) => writeFile(testInfo.outputPath(`loop-${index}.wav`), wave)));
     if (target === 'windows') await writeFile(testInfo.outputPath('loop-windows.zip'), archive);
     const csp = target === 'windows' ? JSON.parse(files.get('tauri.conf.json')!.toString()).app.security.csp
@@ -79,7 +83,8 @@ for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android']
           headers: { 'content-security-policy': csp } }) : route.abort();
       });
       await player.goto(new URL('/movie-loop-app/index.html', page.url()).href);
-      await verifyPublishedMovieLoop(player, samples);
+      if (localCues) await verifyPublishedMovieTimelineEvents(player);
+      else await verifyPublishedMovieLoop(player, samples);
       if (target !== 'windows') {
         const stop = await player.getByRole('button', { name: 'Stop animation', exact: true }).boundingBox();
         expect(stop?.height).toBeGreaterThanOrEqual(44);

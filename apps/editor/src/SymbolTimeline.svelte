@@ -1690,7 +1690,7 @@
             <option value="if-idle">Start only if idle</option>
           </select></label>
           {#if clip.startMode}
-            <small>Test Movie plays Movie Clip Event and Start sounds independently. Exports use the synchronized mix.</small>
+            <small>Test Movie and looping WAV playback in HTML and app kits play Movie Clip Event and Start sounds independently.</small>
           {/if}
         {/if}
         <label>{name} volume (%)<input type="number" min="0" max="1600" value={clip.gain * 100} disabled={!canEditSounds}

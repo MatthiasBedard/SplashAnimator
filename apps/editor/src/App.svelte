@@ -12162,8 +12162,10 @@
   const movieLoopSources = $derived.by(() => {
     if (!htmlLoopMovieAudio && !appLoopsMovieAudio) return { assets: [], error: '' };
     try {
-      const { cues } = planLoopingMovieSoundtrack(project, movieLoopSampleRate(project, 48000));
-      const ids = new Set([...sceneAudioAssets.map(asset => asset.id), ...cues.map(cue => cue.clip.assetId)]);
+      const { cues, events } = planLoopingMovieSoundtrack(project, movieLoopSampleRate(project, 48000),
+        undefined, { dynamicStarts: true });
+      const ids = new Set([...sceneAudioAssets.map(asset => asset.id), ...cues.map(cue => cue.clip.assetId),
+        ...events.map(clip => clip.assetId)]);
       return { assets: project.assets.filter(asset => ids.has(asset.id)), error: '' };
     } catch (cause) {
       return { assets: [], error: cause instanceof Error ? cause.message : String(cause) };
@@ -21410,8 +21412,7 @@
                   <option value="stereo">Convert to stereo</option>
                 </select></label>
                 {#if htmlLoopMovieAudio}
-                  <p>Movie Clips keep their own timing as the animation loops. The player includes Play, Pause, and Stop.</p>
-                  {#if independentAudioAvailable}<p>Event and Start sounds keep their independent timing. For a clipping check, choose mixed WAV or Opus.</p>{/if}
+                  <p>Movie Clips keep their own clock as the animation loops. Event and Start sounds play independently. For a clipping check, choose mixed WAV or Opus.</p>
                   {#if movieLoopSources.error}<p role="alert">{movieLoopSources.error} Choose WAV for a single pass.</p>{/if}
                 {:else if htmlAudioFormat === 'wav-events'}
                   <p>Event sounds can continue during Pause and overlap on repeat. Start plays only if the same sound is idle. For a clipping check, choose mixed WAV or Opus.</p>
@@ -21450,7 +21451,7 @@
                 <label><input type="checkbox" bind:checked={appIndependentAudio} disabled={busy} />Play Event and Start sounds independently</label>
               {/if}
               {#if appLoopsMovieAudio}
-                <p>Movie Clip sound and animation continue across scene repeats. Scene Event and Start sounds play independently. Stop returns to the first frame.</p>
+                <p>Movie Clip sound and animation continue across scene repeats. Scene and Movie Clip Event and Start sounds play independently. Stop returns to the first frame.</p>
                 {#if movieLoopSources.error}<p role="alert">{movieLoopSources.error} Turn off looping for a single pass.</p>{/if}
               {:else if appUsesIndependentAudio}
                 <p>Event sounds can continue during Pause and overlap across loops. Start plays only if the same sound is idle. Backgrounding stops playback. Press Play to restart. Clipping protection is available with the timeline mix.</p>

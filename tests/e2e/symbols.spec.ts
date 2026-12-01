@@ -10,7 +10,7 @@ import { newProject, symbolLayers, type SymbolDefinition, type Project } from '.
 import { convertToSymbol, symbolInstance } from '../../packages/geometry/src/symbols';
 import { exportHTML } from '../../packages/export-web/src';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { verifyLoopMovieClipLocalEvents, authorMovieTimelineStartStop, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, graphicVideoAudioFixture, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, authorMovieTimelineStartStop, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, graphicVideoAudioFixture, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
 
 test('scene layer waveforms put Movie Clip sounds on their owning rows and isolate loss', async ({ page }) => {
   const { project, bytes, levels, distantPath, ownerId } = sceneMovieLayerWaveformFixture();
@@ -409,10 +409,13 @@ test(`HTML publishes a synchronized soundtrack from ${movie ? 'Movie Clips' : 'p
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
 });
 
-test('published HTML can loop Movie Clip audio with independent scene sounds', async ({ page, browser }, testInfo) => {
+for (const localCues of [false, true]) test(
+  localCues ? 'published HTML loops Movie Clip-local Event and Start cues' : 'published HTML can loop Movie Clip audio with independent scene sounds',
+  async ({ page, browser }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Requires the signed export fixture.');
-  const { project, path, bytes, samples } = loopMovieClipFixture('Published Movie Clip loop', true);
+  const { project, path, bytes, samples } = localCues
+    ? publishedMovieTimelineEventFixture('Published Movie Clip cues') : loopMovieClipFixture('Published Movie Clip loop', true);
   await page.addInitScript(({ project, license }) => {
     if (window !== window.top) return;
     localStorage.setItem('splash-license-v1', license!);
@@ -436,12 +439,14 @@ test('published HTML can loop Movie Clip audio with independent scene sounds', a
   const soundtrack = files.get('assets/audio/soundtrack.wav')!;
   expect(soundtrack).toHaveLength(44 + samples.length * 2);
   await writeFile(testInfo.outputPath('movie-clip-loop.wav'), soundtrack);
-  for (const name of ['event-1.wav', 'event-2.wav'])
-    await writeFile(testInfo.outputPath(name), files.get(`assets/audio/${name}`)!);
+  const cues = [...files].filter(([name]) => name.startsWith('assets/audio/event-'));
+  expect(cues).toHaveLength(localCues ? 6 : 2);
+  for (const [name, cue] of cues) await writeFile(testInfo.outputPath(name.split('/').at(-1)!), cue);
   const player = await browser.newPage();
   try {
     await openWebExport(player, files);
-    await verifyPublishedMovieLoop(player, samples);
+    if (localCues) await verifyPublishedMovieTimelineEvents(player);
+    else await verifyPublishedMovieLoop(player, samples);
   } finally { await player.close(); }
 });
 

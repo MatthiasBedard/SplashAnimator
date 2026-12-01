@@ -63,7 +63,7 @@ export async function prepareHTMLSoundtrack(
   const mixed = await prepareProjectAudio(project, load, {
     signal, timeoutMs: 60_000, sceneAudioBaseRate: 48_000,
     channelCount: channels === 'mono' ? 1 : channels === 'stereo' ? 2 : undefined,
-    separateEvents: independentEvents, dynamicStarts: independentEvents, includeMovieAudio, loopMovieAudio,
+    separateEvents: independentEvents, dynamicStarts: independentEvents, includeMovieAudio, loopMovieAudio, loopMovieEvents: loopMovieAudio,
   });
   const channelCount = mixed.channels.length;
   signal.throwIfAborted();
@@ -107,6 +107,7 @@ export async function prepareHTMLSoundtrack(
       ...(event.stopSample === undefined ? {} : { stopSample: event.stopSample }),
       ...(event.startFrame === undefined ? {} : { startFrame: event.startFrame }),
       ...(event.stopFrame === undefined ? {} : { stopFrame: event.stopFrame }),
+      ...(event.movieCue ? { movieCue: true as const } : {}),
       bytes: await encodePcm16WavAsync(event.channels, mixed.sampleRate, remaining()) });
   }
   signal.throwIfAborted();

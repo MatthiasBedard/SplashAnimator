@@ -324,6 +324,76 @@ export function movieTimelineEventFixture(name?: string, authored = true) {
   return fixture;
 }
 
+export function publishedMovieTimelineEventFixture(name?: string) {
+  const fixture = movieTimelineEventFixture(name);
+  const { project } = fixture;
+  const timeline = project.symbols![0].timeline!;
+  timeline.duration = 4;
+  const event = timeline.audioClips![0];
+  event.playbackFrames = 2;
+  timeline.audioClips!.push({ ...event, id: 'start', startFrame: 1, endSamples: 7200,
+    gain: .25, startMode: 'if-idle', playbackFrames: 1 });
+  const artwork = project.layers[0].keys[0].shapes[0];
+  project.layers[0].keys = [{ frame: 0, shapes: [{ ...artwork, symbolPlayback: { mode: 'movie', firstFrame: 1 } }] }];
+  return { ...fixture, samples: Array<number>(28800).fill(0) };
+}
+
+export async function verifyPublishedMovieTimelineEvents(page: Page) {
+  const clock = await installMovieAudioClock(page, 48000);
+  const canvas = page.locator('canvas');
+  const play = page.getByRole('button', { name: 'Play animation', exact: true });
+  const pause = page.getByRole('button', { name: 'Pause animation', exact: true });
+  const stop = page.getByRole('button', { name: 'Stop animation', exact: true });
+  const at = (seconds: number) => page.evaluate(time => { Reflect.get(window, 'movieAudioClock').time = time; }, seconds);
+  await expect(play).toBeEnabled();
+  await play.click();
+  await expect(pause).toBeEnabled();
+  const [main, ...first] = (await clock()).records;
+  expect(main).toMatchObject({ loop: true, loopStart: 0, loopEnd: .6 });
+  expect(main.samples).toHaveLength(28800);
+  expect(main.samples.every(sample => sample === 0)).toBe(true);
+  const event = first.find(record => record.samples.length === 9600)!;
+  const firstStart = first.find(record => record.samples.length === 4800)!;
+  expect(event).toMatchObject({ when: .15, scheduledStop: .25 });
+  expect(firstStart).toMatchObject({ when: 0, scheduledStop: .05 });
+  const verifySamples = (record: typeof event, levels: number[]) => {
+    expect(record.samples).toHaveLength(levels.length * 2400);
+    const error = record.samples.reduce((peak, sample, index) =>
+      Math.max(peak, Math.abs(sample * record.gain - levels[Math.floor(index / 2400)])), 0);
+    expect(error).toBeLessThanOrEqual(record.gain / 32768 + 1e-7);
+  };
+  verifySamples(event, [8192, -16384, 24576, 4096].map(sample => sample / 65536));
+  verifySamples(firstStart, [8192, -16384].map(sample => sample / 131072));
+  await at(.21);
+  await expect(canvas).toHaveAttribute('data-frame', '1');
+  expect((await clock()).records.filter(record => record.samples.length === 4800)).toHaveLength(1);
+  await at(.37);
+  await expect.poll(async () => (await clock()).records.some(record => Math.abs(record.when - .35) < 1e-8)).toBe(true);
+  await pause.click();
+  await expect(play).toBeEnabled();
+  await at(.6);
+  await play.click();
+  await expect(pause).toBeEnabled();
+  await at(.633);
+  await expect.poll(async () => (await clock()).records.filter(record => record.samples.length === 4800).length).toBe(2);
+  const resumedStart = (await clock()).records.at(-1)!;
+  expect(resumedStart.when).toBeCloseTo(.633, 8);
+  expect(resumedStart.scheduledStop).toBeCloseTo(.68, 8);
+  verifySamples(resumedStart, [8192, -16384].map(sample => sample / 131072));
+  const acrossSeam = (await clock()).records.find(record => Math.abs(record.when - .78) < 1e-8)!;
+  expect(acrossSeam.scheduledStop).toBeCloseTo(.88, 8);
+  await at(.834);
+  await expect(canvas).toHaveAttribute('data-frame', '0');
+  expect((await clock()).records.find(record => Math.abs(record.when - .78) < 1e-8)?.stopped).toBe(false);
+  await stop.click();
+  await expect(play).toBeFocused();
+  await expect(stop).toBeDisabled();
+  await expect(canvas).toHaveAttribute('data-frame', '0');
+  expect((await clock()).closed).toBe(1);
+  await play.click();
+  await expect(pause).toBeEnabled();
+}
+
 export function movieTimelineStartStopFixture(name?: string) {
   const fixture = movieTimelineEventFixture(name);
   const { project } = fixture;

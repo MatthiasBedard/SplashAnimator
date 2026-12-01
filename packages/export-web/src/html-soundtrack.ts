@@ -8,7 +8,7 @@ export interface HTMLSoundtrack {
   onePass?: true;
   movieLoop?: { startFrame: number; endFrame: number };
   events?: { gain: number; cues: { startSample: number; frames: number; bytes: Uint8Array;
-    assetGroup?: number; ifIdle?: true; stopSample?: number; startFrame?: number; stopFrame?: number }[] };
+    assetGroup?: number; ifIdle?: true; stopSample?: number; startFrame?: number; stopFrame?: number; movieCue?: true }[] };
 }
 
 export function htmlEventAudio(soundtrack: HTMLSoundtrack, frames: number, fps: number,
@@ -41,21 +41,24 @@ export function htmlEventAudio(soundtrack: HTMLSoundtrack, frames: number, fps: 
   };
   const main = { path: addWav('assets/audio/soundtrack.wav', bytes, samples), frames: samples };
   const cues = eventCues.map((cue, index) => {
-    if (!Number.isSafeInteger(cue.startSample) || cue.startSample < 0 || cue.startSample >= sceneSamples ||
+    const { assetGroup, ifIdle, stopSample, startFrame, stopFrame, movieCue } = cue;
+    if (movieCue !== undefined && (movieCue !== true || !movieLoop))
+      throw Error('Invalid HTML Movie Clip cue clock.');
+    if (!Number.isSafeInteger(cue.startSample) || cue.startSample < 0 || cue.startSample >= (movieCue ? samples : sceneSamples) ||
         !Number.isSafeInteger(cue.frames) || cue.frames < 1) throw Error('Invalid HTML Event cue range.');
-    const { assetGroup, ifIdle, stopSample, startFrame, stopFrame } = cue;
     if ((assetGroup !== undefined && (!Number.isSafeInteger(assetGroup) || assetGroup < 0 || assetGroup >= eventCues.length)) ||
         (ifIdle !== undefined && (ifIdle !== true || assetGroup === undefined))) throw Error('Invalid HTML Start cue identity.');
-    if (stopSample !== undefined && (!Number.isSafeInteger(stopSample) || stopSample <= cue.startSample || stopSample > sceneSamples))
+    if (stopSample !== undefined && (!Number.isSafeInteger(stopSample) || stopSample <= cue.startSample ||
+        (!movieCue && stopSample > sceneSamples)))
       throw Error('Invalid HTML Stop cue range.');
-    if (movieLoop && (!Number.isSafeInteger(startFrame) || startFrame! < 0 || startFrame! >= frames ||
+    if (movieLoop && (!Number.isSafeInteger(startFrame) || startFrame! < 0 || startFrame! >= (movieCue ? movieLoop.endFrame : frames) ||
         Math.round(startFrame! * sampleRate / fps) !== cue.startSample ||
         ((stopSample === undefined) !== (stopFrame === undefined)) ||
         (stopFrame !== undefined && (!Number.isSafeInteger(stopFrame) || stopFrame <= startFrame! ||
-          stopFrame > frames || Math.round(stopFrame * sampleRate / fps) !== stopSample))))
+          stopFrame > (movieCue ? movieLoop.endFrame + 10000 : frames) || Math.round(stopFrame * sampleRate / fps) !== stopSample))))
       throw Error('Invalid HTML Movie Clip event timing.');
     return { startSample: cue.startSample, frames: cue.frames,
-      ...(movieLoop ? { startFrame, stopFrame } : {}),
+      ...(movieLoop ? { startFrame, stopFrame, ...(movieCue ? { movieCue } : {}) } : {}),
       ...(assetGroup === undefined ? {} : { assetGroup }), ...(ifIdle ? { ifIdle } : {}),
       ...(stopSample === undefined ? {} : { stopSample }),
       path: addWav(`assets/audio/event-${index + 1}.wav`, cue.bytes, cue.frames) };
@@ -155,7 +158,7 @@ function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, 
       const main = await decode(manifest.main), events = [];
       for (const cue of manifest.cues) events.push({ startSample: cue.startSample, channels: await decode(cue),
         assetId: cue.assetGroup === undefined ? undefined : String(cue.assetGroup), ifIdle: cue.ifIdle,
-        stopSample: cue.stopSample, startFrame: cue.startFrame, stopFrame: cue.stopFrame });
+        stopSample: cue.stopSample, startFrame: cue.startFrame, stopFrame: cue.stopFrame, movieCue: cue.movieCue });
       request.signal.throwIfAborted();
       const loop = manifest.movieLoop;
       playback = start(audio, main, events, { fps, endFrame: loop?.endFrame ?? frames, sampleRate: manifest.sampleRate,
