@@ -2,6 +2,28 @@ import {expect,it} from 'vitest';
 import {newProject,validateProject,migrateProject,setAudioClips,setAudioMix,clone,History,type AudioClip} from '../packages/document/src';
 const project=()=>{const p=newProject();p.assets=[{id:'sound',path:'assets/audio/sound.wav',audio:{name:'Sound',format:'pcm16-wav' as const,sampleRate:8000,channels:1 as const,frames:8000}}];return p;};
 const clip=():AudioClip=>({id:'clip',assetId:'sound',startFrame:4,offsetSamples:12,gain:0.5});
+it('versions idle-only Start and rejects unknown modes atomically', () => {
+ const p = project();
+ setAudioClips(p, [{ ...clip(), startMode: 'if-idle' }]);
+ const before = clone(p);
+ expect(p.schemaVersion).toBe(74);
+ expect(() => validateProject({ ...p, schemaVersion: 73 })).toThrow(/schema 74/);
+ expect(() => setAudioClips(p, [{ ...clip(), startMode: 'later' as AudioClip['startMode'] }])).toThrow(/start mode/);
+ expect(p).toEqual(before);
+});
+it('versions clip playback limits and rejects invalid frame counts atomically', () => {
+ const p = project();
+ setAudioClips(p, [{ ...clip(), playbackFrames: 6 }]);
+ expect(p.schemaVersion).toBe(73);
+ expect(() => validateProject({ ...p, schemaVersion: 72 })).toThrow(/schema 73/);
+ const before = clone(p);
+ for (const playbackFrames of [0, -1, 1.5, 100001]) {
+  expect(() => setAudioClips(p, [{ ...clip(), playbackFrames }])).toThrow(/playback length/);
+  expect(p).toEqual(before);
+ }
+ setAudioClips(p, [clip()]);
+ expect(p.schemaVersion).toBe(73);
+});
 it('validates, owns and versions balance envelope edits atomically',()=>{
  const p=project(),balanceEnvelope=[{sample:0,balance:-1},{sample:40,balance:1}];setAudioClips(p,[{...clip(),balanceEnvelope}]);
  expect(p.schemaVersion).toBe(71);expect(()=>validateProject({...p,schemaVersion:70})).toThrow(/schema 71/);

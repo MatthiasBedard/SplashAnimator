@@ -1,3 +1,5 @@
+export const audioExportSampleRates: readonly number[] = [8000, 11025, 16000, 22050, 44100, 48000, 96000];
+
 /** Absolute frame boundaries avoid accumulating per-frame sample rounding. */
 export function audioSampleRange(startFrame:number,endFrame:number,fps:number,sampleRate:number){
   if(!Number.isSafeInteger(startFrame)||!Number.isSafeInteger(endFrame)||startFrame<0||endFrame<=startFrame||
@@ -22,6 +24,8 @@ export interface TimelinePcmClip {
   repeatCount?:number;
   /** Repeat the trimmed source through the requested timeline end without expanding PCM. */
   loopToEnd?:boolean;
+  /** Optional hard playback limit in timeline frames from the clip start. */
+  playbackFrames?:number;
   gain?:number;
   /** Linear stereo balance: -1 keeps left only, 0 preserves both, 1 keeps right
    * only. Mono sources duplicate before balance; mono output averages afterward. */
@@ -111,7 +115,13 @@ export function mixTimelinePcm(clips:readonly TimelinePcmClip[],options:Timeline
     const at=Math.round(clip.startFrame*sampleRate/fps);
     const span=endSamples-offset,total=span*repeatCount;
     if(!Number.isSafeInteger(at)||!Number.isSafeInteger(total)||!Number.isSafeInteger(at+total))throw new Error('Audio clip exceeds numeric timing limits.');
-    return {channels,gain,offset,fadeIn,fadeOut,at,span,balance,balanceEnvelope,envelope,end:clip.loopToEnd?Math.max(at,range.end):at+total};
+    let end = clip.loopToEnd ? Math.max(at, range.end) : at + total;
+    if (clip.playbackFrames !== undefined) {
+      if (!Number.isSafeInteger(clip.playbackFrames) || clip.playbackFrames < 1 || clip.playbackFrames > 100000)
+        throw Error('Invalid audio clip playback length.');
+      end = Math.min(end, audioSampleRange(clip.startFrame, clip.startFrame + clip.playbackFrames, fps, sampleRate).end);
+    }
+    return {channels,gain,offset,fadeIn,fadeOut,at,span,balance,balanceEnvelope,envelope,end};
   });
   if(!Number.isSafeInteger(work)||work>maxWorkSamples)throw new Error('Audio mixing exceeds the synchronous work budget.');
   for(const clip of prepared)for(const channel of clip.channels)for(const sample of channel)

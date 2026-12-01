@@ -1,3 +1,5 @@
+import {decodeALaw,decodeMuLaw} from './g711';
+
 export interface WavDecodeOptions {maxInputBytes?:number;maxPcmBytes?:number;maxChunks?:number}
 /** Strict little-endian RIFF/WAVE PCM16 admission. No platform decoder, resampling or playback.
  * Unsupported encodings reject; unknown RIFF chunks are skipped with validated sizes/padding.
@@ -10,7 +12,7 @@ export function decodePcm16Wav(bytes:Uint8Array,options:WavDecodeOptions={}){
 }
 type WavBitDepth = 8|16|24|32|64;
 
-/** Import admission for packed or left-aligned PCM and normalized IEEE float32/64. Stored project assets remain PCM16. */
+/** Import admission for PCM, normalized IEEE float and standard G.711 WAV. Stored assets remain PCM16. */
 export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16Only=false){
   const {maxInputBytes=64*1024*1024,maxPcmBytes=128*1024*1024,maxChunks=10000}=options;
   for(const [value,limit] of [[maxInputBytes,64*1024*1024],[maxPcmBytes,128*1024*1024],[maxChunks,10000]])
@@ -20,7 +22,8 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
   const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
   const text=(at:number)=>String.fromCharCode(bytes[at],bytes[at+1],bytes[at+2],bytes[at+3]);
   if(text(0)!=='RIFF'||text(8)!=='WAVE'||view.getUint32(4,true)!==bytes.length-8)throw new Error('Invalid WAV RIFF header or file length.');
-  let format:{channels:number;sampleRate:number;blockAlign:number;bits:WavBitDepth;paddingBits:number;floating:boolean;extensible:boolean}|undefined,data:{at:number;size:number}|undefined,chunks=0;
+  let format:{channels:number;sampleRate:number;blockAlign:number;bits:WavBitDepth;paddingBits:number;floating:boolean;extensible:boolean;expandG711?:typeof decodeALaw}|undefined,data:{at:number;size:number}|undefined,chunks=0;
+  let factFrames:number|undefined,invalidFact=false;
   for(let at=12;at<bytes.length;){
     if(++chunks>maxChunks)throw new Error('WAV exceeds the chunk budget.');
     if(bytes.length-at<8)throw new Error('Truncated WAV chunk header.');
@@ -45,17 +48,23 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
       }
       const validPcm=encoding===1&&(bits===16||(!pcm16Only&&(bits===24||bits===32||(bits===8&&!extensible))));
       const validFloat=!pcm16Only&&encoding===3&&(bits===32||bits===64);
-      if((!validPcm&&!validFloat)||(size===40&&!extensible)||(size===18&&view.getUint16(start+16,true)!==0))throw new Error(pcm16Only?'Only PCM16 WAV encoding is supported.':'WAV encoding must be integer PCM (8-, 16-, 24- or 32-bit containers) or IEEE float (32 or 64 bits).');
+      const expandG711=pcm16Only?undefined:encoding===6?decodeALaw:encoding===7?decodeMuLaw:undefined;
+      if(expandG711&&(size!==18||bits!==8))throw new Error('G.711 WAV requires an 8-bit WAVEFORMATEX header.');
+      if((!validPcm&&!validFloat&&!expandG711)||(size===40&&!extensible)||(size===18&&view.getUint16(start+16,true)!==0))throw new Error(pcm16Only?'Only PCM16 WAV encoding is supported.':'WAV encoding must be integer PCM (8-, 16-, 24- or 32-bit containers), IEEE float (32 or 64 bits), or G.711 A-law/μ-law.');
       if((channels!==1&&channels!==2)||sampleRate<8000||sampleRate>192000||blockAlign!==channels*(bits/8)||rate!==sampleRate*blockAlign)throw new Error('Invalid WAV channels, sample rate or alignment.');
-      format={channels,sampleRate,blockAlign,bits:bits as WavBitDepth,paddingBits:bits-validBits,floating:encoding===3,extensible};
+      format={channels,sampleRate,blockAlign,bits:bits as WavBitDepth,paddingBits:bits-validBits,floating:encoding===3,extensible,expandG711};
     }else if(kind==='data'){
       if(data)throw new Error('Duplicate WAV data chunk.');
       data={at:start,size};
+    }else if(kind==='fact'){
+      if(size<4||factFrames!==undefined)invalidFact=true;
+      else factFrames=view.getUint32(start,true);
     }
     at=next;
   }
   if(!format||!data||!data.size||data.size%format.blockAlign)throw new Error('Missing, empty or unaligned WAV audio data.');
   const frames=data.size/format.blockAlign;
+  if(format.expandG711&&(invalidFact||factFrames!==frames))throw new Error('G.711 WAV fact chunk must declare the matching per-channel sample count.');
   if(frames*format.channels*4>maxPcmBytes)throw new Error('WAV decoded PCM exceeds the byte budget.');
   const channels=Array.from({length:format.channels},()=>new Float32Array(frames));
   const paddingMask=2**format.paddingBits-1;
@@ -69,7 +78,11 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
       channels[c][i]=format.bits===64?Math.min(32767,Math.max(-32768,Math.round(value*32768)))/32768:value;
       continue;
     }
-    if(format.bits===8){channels[c][i]=(view.getUint8(at)-128)/128;continue;}
+    if(format.bits===8){
+      const code=view.getUint8(at);
+      channels[c][i]=format.expandG711?format.expandG711(code)/32768:(code-128)/128;
+      continue;
+    }
     const sample=format.bits===16?view.getInt16(at,true):format.bits===32?view.getInt32(at,true):
       view.getInt8(at+2)*65536+view.getUint16(at,true);
     if((sample&paddingMask)!==0)throw new Error('Extensible WAV PCM samples must have zero padding bits.');

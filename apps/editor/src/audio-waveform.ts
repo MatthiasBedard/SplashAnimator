@@ -1,13 +1,17 @@
 import {validateProject,type AudioClip,type Project} from '../../../packages/document/src';
 import {audioSampleRange} from '../../../packages/audio/src/pcm';
+import {audioClipStopFrame,skippedTimelineAudioStarts,timelineClipSamples} from '../../../packages/audio/src/clip-timing';
+export {audioClipStopFrame,skippedTimelineAudioStarts,timelineClipSamples as waveformClipSamples};
 
-export function waveformClipSamples(clip: AudioClip, audio: { frames: number; sampleRate: number },
-  { fps, duration }: Pick<Project, 'fps' | 'duration'>, sampleRate: number) {
-  const start = Math.round(clip.startFrame * sampleRate / fps);
-  const passSamples = Math.round((clip.endSamples ?? audio.frames) * sampleRate / audio.sampleRate) -
-    Math.round(clip.offsetSamples * sampleRate / audio.sampleRate);
-  const end = clip.loopToEnd ? Math.round(duration * sampleRate / fps) : start + passSamples * (clip.repeatCount ?? 1);
-  return { start, end, passSamples };
+export function waveformStopMarkers(clips: readonly AudioClip[], frameStart: number, cellWidth: number,
+  width: number, duration: number) {
+  const frames = new Set<number>();
+  for (const clip of clips) {
+    const at = audioClipStopFrame(clip);
+    if (at !== undefined && at >= frameStart && at < duration && (at - frameStart) * cellWidth < width)
+      frames.add(at);
+  }
+  return Array.from(frames).sort((a, b) => a - b).map(at => ({ frame: at + 1, x: (at - frameStart) * cellWidth }));
 }
 
 /** Draw one tick per visible restart. Suppress subpixel-dense copies and merge nearby marks from overlapping clips. */
@@ -44,12 +48,17 @@ export function waveformProjectRange(project:Project,first:number,last:number,sa
   const snapshot=validateProject(project),range=audioSampleRange(first,last,snapshot.fps,sampleRate);
   if(last>snapshot.duration)throw Error('Waveform range exceeds project duration.');
   const assets=new Map(snapshot.assets.map(asset=>[asset.id,asset.audio]));
+  const skipped = skippedTimelineAudioStarts(snapshot);
   // Resolve scene-wide solo before viewport/layer filtering. An offscreen or
   // other-layer solo must still silence nonsolo clips in this detached view.
-  if(snapshot.audioClips?.some(clip=>clip.solo===true))for(const clip of snapshot.audioClips)if(!clip.solo)clip.muted=true;
+  const soloing = snapshot.audioClips?.some(clip => clip.solo === true);
+  for (const clip of snapshot.audioClips ?? []) {
+    if (skipped.has(clip.id) || soloing && !clip.solo) clip.muted = true;
+    delete clip.startMode;
+  }
   snapshot.audioClips=(snapshot.audioClips??[]).filter(clip=>{
     const audio=assets.get(clip.assetId)!;
-    const {start,end}=waveformClipSamples(clip,audio,snapshot,sampleRate);
+    const {start,end}=timelineClipSamples(clip,audio,snapshot,sampleRate);
     return end>start&&start<range.end&&end>range.start;
   });
   return snapshot;

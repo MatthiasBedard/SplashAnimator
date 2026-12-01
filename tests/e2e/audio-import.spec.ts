@@ -1,19 +1,520 @@
 import {audioTailFixture,removeArtworkTail} from '../audio-tail-removal';
-import {audioClippingFixture,reduceDraftClipping} from '../audio-reduce-clipping';
+import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from '../audio-reduce-clipping';
 import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline,moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
-import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,verifyTimelineAudioState} from '../timeline-audio-state';
+import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
 import {repeatWaveformFixture,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import {test,expect,type Page} from '@playwright/test';
-import {readFile} from 'node:fs/promises';
+import {readFile,writeFile} from 'node:fs/promises';
 import {newLayer,newProject,type Project} from '../../packages/document/src';
 import {decodePcm16Wav} from '../../packages/audio/src/wav';
-import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture} from '../wav-fixture';
+import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture,g711WavFixture} from '../wav-fixture';
 import {auFixture} from '../au-fixture';
-import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture} from '../aiff-fixture';
+import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,taggedPcmAifcFixture} from '../aiff-fixture';
 import {timelinePanFixture,verifyTimelinePanPlayback} from '../timeline-pan-playback';
+import { openExportSettings } from './export-settings';
+import { timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
+import { audioAssetStopFixture, audioClipStopFixture, savedAudioStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
+import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
+
+test('timeline Start skips an overlapping sound and plays a cue at the exact Stop frame', async ({ page }, testInfo) => {
+  const { project, bytes } = timelineStartFixture();
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing test fixture.');
+  const folder = 'C:/SplashTests/TimelineStart.spl';
+  await page.addInitScript(({ project, bytes, license, folder }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'read_license') return license;
+        if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        return null;
+      },
+    });
+  }, { project, bytes: [...bytes], license, folder });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const expected = await enableTimelineStarts(page, project);
+  const waveform = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+  const layer = waveform.locator(`[data-layer-audio="${project.layers[1].id}"]`);
+  await expect(waveform).toHaveAttribute('data-layer-audio-state', 'ready');
+  await expect(layer.locator('[data-layer-audio-samples]')).toHaveAttribute('d', /^M198\.5,/);
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+  await preview.getByLabel('Use project folder WAV files').check();
+  for (const first of [1, 7]) {
+    await preview.getByLabel('Audio range first frame').fill(String(first));
+    await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+    await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+    const [download] = await Promise.all([page.waitForEvent('download'), preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click()]);
+    const exported = await readFile((await download.path())!);
+    if (first === 1) await writeFile(testInfo.outputPath('timeline-start.wav'), exported);
+    const output = decodePcm16Wav(exported);
+    const offset = first === 1 ? 0 : 2000;
+    expect(output.frames).toBe(8000 - offset);
+    const expectedSamples = Float32Array.from({ length: output.frames }, (_, sample) =>
+      sample + offset >= 1000 && sample + offset < 7667 ? .125 : 0);
+    expect(output.channels).toEqual([expectedSamples]);
+  }
+  expect(await recovery(page)).toEqual(expected);
+});
+
+test('shows editable waveform Stop markers on the exact frame through scroll and zoom', async ({ page }) => {
+  const { project, bytes } = savedAudioStopFixture();
+  const folder = 'C:/SplashTests/StopMarker.spl';
+  await page.addInitScript(({ project, bytes, folder }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        return null;
+      },
+    });
+  }, { project, bytes: [...bytes], folder });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await verifyStoppedWaveform(page, project, 198);
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  const lane = page.locator('[data-waveform-state]');
+  const rail = page.getByLabel('Timeline scroll', { exact: true });
+  await rail.evaluate(element => { element.scrollLeft = 5 * 18; });
+  await expect(lane).toHaveAttribute('data-start-frame', '5');
+  await verifyStoppedWaveform(page, project, 108);
+  const box = (await timeline.boundingBox())!;
+  await page.mouse.move(box.x + 1, box.y + 10);
+  await page.mouse.wheel(0, -100);
+  await verifyStoppedWaveform(page, project, 144);
+  await rail.evaluate(element => { element.scrollLeft = 11 * 24; });
+  await expect(lane).toHaveAttribute('data-start-frame', '11');
+  await verifyStoppedWaveform(page, project, 0);
+
+  const expected = structuredClone(project);
+  delete expected.audioClips![0].playbackFrames;
+  const clear = page.getByRole('menuitem', { name: 'Clear audio stop: Tone', exact: true });
+  await timeline.click({ button: 'right', position: { x: 8, y: 40 } });
+  await clear.click();
+  await expect(page.locator('[data-waveform-stop-frame]')).toHaveCount(0);
+  await expect(page.locator('[data-layer-audio-stop-frame]')).toHaveCount(0);
+  expect(await recovery(page)).toEqual(expected);
+  await timeline.press('Control+z');
+  await verifyStoppedWaveform(page, project, 0);
+  const mix = page.getByRole('slider', { name: 'Audio waveform timeline position' });
+  await mix.click({ button: 'right', position: { x: 8, y: 16 } });
+  await clear.click();
+  expect(await recovery(page)).toEqual(expected);
+  await timeline.press('Control+z');
+  expect(await recovery(page)).toEqual(project);
+  await verifyStoppedWaveform(page, project, 0);
+});
+
+for (const { locked, keyframe } of [
+  { locked: false, keyframe: false }, { locked: false, keyframe: true }, { locked: true, keyframe: true },
+]) test(`stops earlier instances of one Library sound across layers${keyframe ? ' from Keyframe Properties' : ''}${locked ? ' with atomic locked-layer rejection' : ''}`, async ({ page }, testInfo) => {
+  const { project, bytes } = audioAssetStopFixture(locked, keyframe);
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing test fixture.');
+  const folder = 'C:/SplashTests/AssetStop.spl';
+  await page.addInitScript(({ project, bytes, license, folder }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'read_license') return license;
+        if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        return null;
+      },
+    });
+  }, { project, bytes: [...bytes], license, folder });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const expected = await stopSoundAcrossLayers(page, project, locked, keyframe);
+  if (locked) return;
+  const waveform = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+  await expect(waveform).toHaveAttribute('data-layer-audio-state', 'ready');
+  await expect(waveform.locator(`[data-layer-audio="${project.layers[0].id}"] .bounds`)).toHaveAttribute('d', 'M54,2H198V26H54Z');
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+  await preview.getByLabel('Use project folder WAV files').check();
+  await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent('download'), preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click()]);
+  const exported = await readFile((await download.path())!);
+  await writeFile(testInfo.outputPath('stopped-asset.wav'), exported);
+  const output = decodePcm16Wav(exported);
+  expect(output.frames).toBe(8000);
+  expect(output.channels).toHaveLength(1);
+  let error = 0;
+  for (let i = 0; i < output.frames; i++) {
+    const age = (i - 1000) % 2000;
+    const first = i >= 1000 && i < 3667 ? .125 * Math.min(1, age / 799) * Math.min(1, (1999 - age) / 199) : 0;
+    const second = i >= 1667 && i < 3667 ? .0625 : 0;
+    const scene = i >= 2000 && i < 3667 ? .0625 : 0;
+    const restart = i >= 3667 && i < 7667 ? .125 : 0;
+    const distinct = i >= 3000 && i < 7000 ? .03125 : 0;
+    error = Math.max(error, Math.abs(output.channels[0][i] - (first + second + scene + restart + distinct)));
+  }
+  expect(error).toBeLessThan(1 / 32768);
+  expect(await recovery(page)).toEqual(expected);
+});
+
+test('stops a layered audio clip during a repeat without changing retained faded samples', async ({ page }, testInfo) => {
+  const { project, bytes } = audioClipStopFixture();
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing test fixture.');
+  const folder = 'C:/SplashTests/AudioStop.spl';
+  await page.addInitScript(({ project, bytes, license, folder }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'read_license') return license;
+        if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        return null;
+      },
+    });
+  }, { project, bytes: [...bytes], license, folder });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const expected = await stopClipDuringRepeat(page, project);
+  const wave = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+  await expect(wave).toHaveAttribute('data-layer-audio-state', 'ready');
+  await expect(wave.locator('.bounds')).toHaveAttribute('d', 'M54,2H198V26H54Z');
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+  await preview.getByLabel('Use project folder WAV files').check();
+  await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'), preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click(),
+  ]);
+  const exported = await readFile((await download.path())!);
+  await writeFile(testInfo.outputPath('stopped-clip.wav'), exported);
+  const output = decodePcm16Wav(exported);
+  expect(output.frames).toBe(8000);
+  const source = output.channels[0];
+  let maxError = 0;
+  for (let sample = 0; sample < source.length; sample++) {
+    const age = (sample - 1000) % 2000;
+    const value = sample < 1000 || sample >= 3667 ? 0 : .125 * Math.min(1, age / 799) * Math.min(1, (1999 - age) / 199);
+    maxError = Math.max(maxError, Math.abs(source[sample] - value));
+  }
+  expect(maxError).toBeLessThan(1 / 32768);
+  expect(await recovery(page)).toEqual(expected);
+  await preview.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
+  await expect(editor.getByText('Playback stops before frame 12.', { exact: true })).toBeVisible();
+  await editor.getByRole('button', { name: 'Clear clip 1 playback limit', exact: true }).click();
+  expect(await recovery(page)).toEqual(expected);
+  await editor.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
+  expect(await recovery(page)).toEqual({ ...project, schemaVersion: 73 });
+});
+
+for (const fromKeyframe of [false, true]) test(fromKeyframe
+  ? 'previews a single saved audio clip from Keyframe Properties on a locked layer'
+  : 'previews a single saved audio clip from its timeline context', async ({ page }) => {
+  const { project, bytes, source } = timelineClipAuditionFixture(fromKeyframe);
+  const license = process.env.SPLASH_TEST_LICENSE;
+  const folder = 'C:/SplashTests/ClipAudition.spl';
+  await page.addInitScript(({ project, bytes, folder, license }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+        if (command === 'read_license') return license;
+        if (command === 'project_operation') return (args as {request:{op:string}}).request.op === 'select' ? folder : false;
+        return null;
+      },
+    });
+  }, { project, bytes: [...bytes], folder, license });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await verifyTimelineClipAudition(page, project, source, fromKeyframe);
+});
+
+test('saves and downloads an audio-only Opus soundtrack for the full timeline and a selected range', async ({ page }, testInfo) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing fixture.');
+  const project = newProject();
+  Object.assign(project, { schemaVersion: 71, duration: 8, fps: 20 });
+  const source = [440, 670].map(frequency => Array.from({ length: 6000 }, (_, i) =>
+    Math.round(14000 * Math.sin(2 * Math.PI * frequency * i / 48000)),
+  ));
+  const wav = pcm16WavFixture(source, 48000), path = 'assets/audio/tone.wav';
+  const mono = pcm16WavFixture([source[0]], 48000), monoPath = 'assets/audio/mono.wav';
+  project.assets = [{ id: 'tone', path, audio: { name: 'Tone', format: 'pcm16-wav',
+    frames: source[0].length, channels: 2, sampleRate: 48000 } },
+    { id: 'mono', path: monoPath, audio: { name: 'Mono', format: 'pcm16-wav',
+      frames: source[0].length, channels: 1, sampleRate: 48000 } }];
+  const cue = { id: 'repeat', assetId: 'tone', startFrame: 1, offsetSamples: 400, endSamples: 5200, gain: .4 };
+  project.audioClips = [{ ...cue, repeatCount: 2 }, { ...cue, id: 'overlap', assetId: 'mono', startFrame: 2, gain: .2 }];
+  const folder = 'C:/SplashTests/OpusAudio.spl';
+  const files: Record<string, number[]> = { [path]: [...wav], [monoPath]: [...mono] };
+  await page.addInitScript(({ project, files, license, folder }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    const Native = AudioEncoder;
+    const opuses: AudioEncoderConfig[] = [];
+    Reflect.set(window, 'audioOnlyOpusConfigs', opuses);
+    globalThis.AudioEncoder = class extends Native {
+      override configure(config: AudioEncoderConfig) {
+        if (config.codec === 'opus') opuses.push(config);
+        super.configure(config);
+      }
+    };
+    const save = { handle: undefined as FileSystemFileHandle | undefined,
+      opens: 0, closes: 0, aborts: 0, hold: false, release: undefined as (() => void) | undefined,
+      name: '', types: undefined as unknown, activated: false };
+    Reflect.set(window, 'opusSave', save);
+    Reflect.set(window, 'showSaveFilePicker', async (options: { suggestedName: string; types: unknown }) => {
+      save.name = options.suggestedName;
+      save.types = options.types;
+      save.activated = navigator.userActivation.isActive;
+      save.handle ??= await (await navigator.storage.getDirectory()).getFileHandle('soundtrack.opus', { create: true });
+      return { async createWritable() {
+        save.opens++;
+        const file = await save.handle!.createWritable();
+        return new WritableStream({
+          async write(bytes: Uint8Array<ArrayBuffer>) {
+            await file.write(bytes);
+            if (save.hold) await new Promise<void>(resolve => { save.release = resolve; });
+          },
+          async abort(reason) { save.aborts++; await file.abort(reason); },
+          async close() { await file.close(); save.closes++; },
+        });
+      } };
+    });
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'read_license') return license;
+        if (command === 'project_audio_read') return Uint8Array.from(files[(args as { owner: {path:string} }).owner.path]).buffer;
+        if (command === 'project_operation') return (args as {request:{op:string}}).request.op === 'select' ? folder : false;
+        return null;
+      },
+    });
+  }, { project, files, license, folder });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const original = await recovery(page);
+  const settings = await openExportSettings(page);
+  await settings.getByLabel('Export format').selectOption('opus', { timeout: 4000 });
+  await settings.getByRole('button', { name: 'Prepare Opus audio…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+  await expect(dialog.getByLabel('Audio output sample rate')).toHaveValue('48000');
+  await dialog.getByLabel('Use project folder WAV files').check();
+  const prepare = async () => {
+    await dialog.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+    await expect(dialog.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+  };
+  const download = dialog.getByRole('button', { name: 'Download prepared Opus', exact: true });
+  const save = dialog.getByRole('button', { name: 'Save prepared Opus to file...', exact: true });
+  const bitrate = dialog.getByLabel('Opus target bitrate', { exact: true });
+  await expect(bitrate).toHaveValue('128000', { timeout: 4000 });
+  const savedFile = () => page.evaluate(async () => {
+    const state = Reflect.get(window, 'opusSave');
+    return {
+      data: [...new Uint8Array(await (await state.handle.getFile()).arrayBuffer())],
+      opens: state.opens, closes: state.closes, aborts: state.aborts, name: state.name,
+      types: state.types, activated: state.activated,
+    } as { data: number[]; opens: number; closes: number; aborts: number; name: string; types: unknown; activated: boolean };
+  });
+  let downloads = 0;
+  page.on('download', () => { downloads++; });
+  for (const selected of [false, true]) {
+    if (selected) {
+      await dialog.getByLabel('Audio range first frame').fill('3');
+      await dialog.getByLabel('Audio range last frame').fill('6');
+    }
+    await prepare();
+    let defaultBytes: number | undefined;
+    if (!selected) {
+      const pending = page.waitForEvent('download');
+      await download.click();
+      defaultBytes = (await readFile((await (await pending).path())!)).length;
+      await expect(dialog.getByRole('status')).toContainText('128 kbps');
+    }
+    const target = selected ? 64000 : 256000;
+    await bitrate.selectOption(String(target));
+    await expect(save).toBeEnabled({ timeout: 4000 });
+    const downloadsBeforeSave = downloads;
+    if (selected) {
+      const previous = await savedFile();
+      await page.evaluate(() => {
+        const original = AudioEncoder.isConfigSupported;
+        Reflect.set(window, 'restoreOpusEncoder', () => { AudioEncoder.isConfigSupported = original; });
+        AudioEncoder.isConfigSupported = config => config.codec === 'opus'
+          ? Promise.resolve({ supported: true, config: { ...config, bitrate: 128000 } })
+          : original.call(AudioEncoder, config);
+      });
+      await save.click();
+      await expect(dialog.getByRole('alert')).toContainText('Opus configuration is unsupported');
+      expect(await savedFile()).toEqual(previous);
+      await page.evaluate(() => Reflect.get(window, 'restoreOpusEncoder')());
+      await page.evaluate(() => { Reflect.get(window, 'opusSave').hold = true; });
+      await save.click();
+      await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, 'opusSave').release)).toBe('function');
+      await dialog.getByRole('button', { name: 'Cancel Opus export', exact: true }).click();
+      await page.evaluate(() => {
+        const state = Reflect.get(window, 'opusSave');
+        state.hold = false;
+        state.release();
+      });
+      await expect(dialog.getByRole('alert')).toContainText('Audio export cancelled.');
+      const cancelled = await savedFile();
+      expect(cancelled).toEqual({ ...previous, opens: 2, aborts: 1 });
+    }
+    await save.click();
+    await expect(dialog.getByRole('status')).toContainText('Opus file saved');
+    await expect(dialog.getByRole('status')).toContainText(`${target / 1000} kbps`);
+    const saved = await savedFile();
+    expect(saved).toMatchObject({
+      opens: selected ? 3 : 1, closes: selected ? 2 : 1, aborts: selected ? 1 : 0,
+      activated: true, name: 'splash-audio.opus',
+      types: [{ description: 'Ogg Opus audio', accept: { 'audio/ogg': ['.opus'] } }],
+    });
+    expect(downloads).toBe(downloadsBeforeSave);
+    await writeFile(testInfo.outputPath(selected ? 'saved-selected.opus' : 'saved-full.opus'), Buffer.from(saved.data));
+    const ready = page.waitForEvent('download');
+    await download.click();
+    const received = await ready;
+    expect(received.suggestedFilename()).toBe('splash-audio.opus');
+    const file = testInfo.outputPath(selected ? 'selected.opus' : 'full.opus');
+    await received.saveAs(file);
+    const audioBytes = await readFile(file);
+    expect(audioBytes.equals(Buffer.from(saved.data))).toBe(true);
+    if (defaultBytes !== undefined) expect(audioBytes.length).toBeGreaterThan(defaultBytes);
+    expect(await page.evaluate(() => Reflect.get(window, 'audioOnlyOpusConfigs').at(-1))).toMatchObject({
+      codec: 'opus', numberOfChannels: 2, sampleRate: 48000, bitrate: target,
+    });
+    const bytes = audioBytes.toString('base64');
+    const decoded = await page.evaluate(async ({ bytes, source, selected }) => {
+      const raw = Uint8Array.from(atob(bytes), value => value.charCodeAt(0));
+      const audio = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(raw.buffer);
+      const begin = selected ? 4800 : 0;
+      let silence = 0, tail = 0;
+      const errors = source.map((plane, channel) => {
+        const pcm = audio.getChannelData(channel);
+        let error = 0, energy = 0;
+        for (let index = 0; index < pcm.length; index++) {
+          const at = begin + index;
+          if (at < 1600) silence = Math.max(silence, Math.abs(pcm[index]));
+          if (at > 12700) tail = Math.max(tail, Math.abs(pcm[index]));
+          if (index < 400 || [2400,4800,7200,9600,12000].some(boundary => Math.abs(boundary - at) < 320)) continue;
+          let expected = 0;
+          if (at >= 2400 && at < 12000) expected += plane[400 + (at - 2400) % 4800] / 32768 * .4;
+          if (at >= 4800 && at < 9600) expected += source[0][400 + at - 4800] / 32768 * .2;
+          error += (pcm[index] - expected) ** 2;
+          energy += expected ** 2;
+        }
+        return Math.sqrt(error / energy);
+      });
+      return { frames: audio.length, channels: audio.numberOfChannels, rate: audio.sampleRate, errors, silence, tail };
+    }, { bytes, source, selected });
+    expect(decoded).toMatchObject({ frames: selected ? 9600 : 19200, channels: 2, rate: 48000 });
+    for (const error of decoded.errors) expect(error).toBeLessThan(.16);
+    expect(decoded.silence).toBeLessThan(.008);
+    expect(decoded.tail).toBeLessThan(.008);
+  }
+  expect(await recovery(page)).toEqual(original);
+});
+
+for (const loopToEnd of [false, true]) {
+ test(`cuts ${loopToEnd ? 'scene-end loops' : 'finite repeats'} at a frame-aligned repeat restart`, async ({ page }) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing fixture.');
+  const { project, bytes } = audioFadeFixture();
+  project.fps = 20;
+  const clip = project.audioClips![0];
+  Object.assign(clip, {
+   startFrame: 1, endSamples: 2000, repeatCount: 3, loopToEnd,
+   ...(loopToEnd ? {} : { layerId: project.layers[0].id }),
+   fadeInSamples: 80, fadeOutSamples: 100,
+   volumeEnvelope: [{ sample: 0, gain: .5 }, { sample: 1200, gain: 1 }],
+   balanceEnvelope: [{ sample: 0, balance: -1 }, { sample: 1300, balance: 1 }],
+  });
+  const folder = 'C:/SplashTests/RepeatCut.spl';
+  await page.addInitScript(({ project, bytes, folder, license }) => {
+   if (window !== window.top) return;
+   localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+   Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+    invoke: async (command: string, args?: unknown) => {
+     if (command === 'read_license') return license;
+     if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+     if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+     return null;
+    } });
+  }, { project, bytes: [...bytes], folder, license });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  const surface = loopToEnd ? page.getByRole('slider', { name: 'Audio waveform timeline position' }) : timeline;
+  const menuAt = (frame: number) => surface.click({ button: 'right', position: { x: frame * 18 + 8, y: loopToEnd ? 16 : 40 } });
+  const wave = async (rate: number) => {
+   await page.getByRole('button', { name: 'Control', exact: true }).click();
+   await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+   const dialog = page.getByRole('dialog');
+   await dialog.getByLabel('Audio output sample rate').selectOption(String(rate), { timeout: 5000 });
+   await dialog.getByLabel('Use project folder WAV files').check();
+   await dialog.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+   await expect(dialog.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+   const ready = page.waitForEvent('download');
+   await dialog.getByRole('button', { name: 'Download prepared WAV', exact: true }).click();
+   const output = await readFile((await (await ready).path())!);
+   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+   return output;
+  };
+  const original = await recovery(page);
+  const before = [await wave(8000), await wave(48000)];
+  await menuAt(4);
+  await expect(page.getByRole('menuitem', { name: 'Split audio', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  const expectedLeft = { ...clip, repeatCount: 1 };
+  delete expectedLeft.loopToEnd;
+  const edge = loopToEnd ? 'start' : 'end';
+  await menuAt(5);
+  await page.getByRole('menuitem', { name: `Trim audio ${edge} here`, exact: true }).click();
+  expect((await recovery(page) as Project).audioClips).toEqual([
+   loopToEnd ? { ...clip, startFrame: 5 } : expectedLeft,
+  ]);
+  await timeline.press('Control+z');
+  await expect.poll(() => recovery(page)).toEqual(original);
+  await menuAt(5);
+  await page.getByRole('menuitem', { name: 'Split audio', exact: true }).click({ timeout: 3500 });
+  const after = await recovery(page) as Project;
+  const [left, right] = after.audioClips!;
+  expect(left).toEqual(expectedLeft);
+  expect(right.id).not.toBe(clip.id);
+  expect(right).toEqual({ ...clip, id: right.id, startFrame: 5, repeatCount: loopToEnd ? 3 : 2 });
+  const result = [await wave(8000), await wave(48000)];
+  for (const [index, file] of result.entries()) {
+   expect(file.equals(before[index])).toBe(true);
+   const decoded = await page.evaluate(async data => {
+    const audio = await new OfflineAudioContext(2, 1, data.rate).decodeAudioData(Uint8Array.from(data.bytes).buffer);
+    return { frames: audio.length, channels: audio.numberOfChannels, peak: Math.max(...audio.getChannelData(0).slice(0, data.rate / 2)) };
+   }, { bytes: [...file], rate: index === 0 ? 8000 : 48000 });
+   expect(decoded.frames).toBe(project.duration * (index === 0 ? 8000 : 48000) / project.fps);
+   expect(decoded.channels).toBe(2);
+   expect(decoded.peak).toBeGreaterThan(.03);
+  }
+  await timeline.press('Control+z');
+  await expect.poll(() => recovery(page)).toEqual(original);
+  await timeline.press('Control+Shift+z');
+  await expect.poll(() => recovery(page)).toEqual(after);
+ });
+}
 
 test('mutes and solos an audio clip directly from the timeline and exports the chosen mix', async ({ page }) => {
  const { project, bytes } = timelineMixControlFixture(), folder = 'C:/SplashTests/TimelineMix.spl';
@@ -131,15 +632,19 @@ test('moves an audio clip to the playhead with retained trim and export timing',
  await verifyOutput(.375);expect(await recovery(page)).toEqual(expected);
 });
 
-test('reduces draft clipping without changing clip edits or exported timing',async({page})=>{
+test('protects audio-only exports from clipping and exports the corrected draft mix',async({page})=>{
  const {project,bytes}=audioClippingFixture(),folder='C:/SplashTests/Clipping.spl',license=process.env.SPLASH_TEST_LICENSE;
  await page.addInitScript(({project,bytes,folder,license})=>{
   if(window!==window.top)return;localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder,manifest:null}));
   Reflect.set(window,'__TAURI_INTERNALS__',{metadata:{currentWindow:{label:'main'}},invoke:async(command:string,args?:unknown)=>command==='project_operation'?((args as {request:{op:string}}).request.op==='select'?folder:false):command==='read_license'?license:command==='project_audio_read'?Uint8Array.from(bytes).buffer:null});
  },{project,bytes:[...bytes],folder,license});
- await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();const expected=await reduceDraftClipping(page);
+ await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
+ await rejectClippedAudioExport(page);
+ const expected=await reduceDraftClipping(page);
  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved audio...',exact:true}).click();
  await page.getByLabel('Use project folder WAV files').check();await page.getByRole('button',{name:'Prepare audio',exact:true}).click();await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+ const guard=page.getByRole('checkbox',{name:'Stop export if the mix clips',exact:true});
+ await expect(guard).not.toBeChecked();await guard.check();
  const pending=page.waitForEvent('download');await page.getByRole('button',{name:'Download prepared WAV',exact:true}).click();const exported=await readFile((await (await pending).path())!),output=decodePcm16Wav(exported);
  expect(output.frames).toBe(8000);expect(output.channels).toHaveLength(1);
  for(let i=0;i<8000;i++){const value=i<1000||i>=5000?0:.99;expect(Math.abs(output.channels[0][i]-value)).toBeLessThanOrEqual(1/32768);}
@@ -280,6 +785,52 @@ test('timeline waveform distinguishes muted zero-volume and Solo-excluded clips'
  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();await verifyTimelineAudioState(page,project);
 });
 
+test('a missing audio source leaves healthy layer waveforms visible and can be retried', async ({ page }) => {
+ const { project, sources } = unavailableLayerAudioFixture(), folder = 'C:/SplashTests/PartialWaveforms.spl';
+ const license = process.env.SPLASH_TEST_LICENSE;
+ test.skip(!license, 'Run with the isolated licensing fixture.');
+ await page.addInitScript(({ project, sources, folder, license }) => {
+  if (window !== window.top) return;
+  localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+  Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+   invoke: async (command: string, args?: { request?: { op: string }; owner?: { path: string } }) => {
+    if (command === 'project_operation') return args?.request?.op === 'select' ? folder : false;
+    if (command === 'read_license') return license;
+    if (command === 'project_audio_read') {
+     const source = sources.find(item => item.path === args?.owner?.path);
+     if (!source || source.id === 'missing' && !Reflect.get(window, 'restoreLayerAudio')) throw Error('Audio source unavailable');
+     return Uint8Array.from(source.bytes).buffer;
+    }
+    return null;
+   } });
+ }, { project, sources: sources.map(({ bytes, ...source }) => ({ ...source, bytes: [...bytes] })), folder, license });
+ await page.goto('/');
+ await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+ await verifyPartialLayerWaveforms(page, project, async () => {
+  await page.evaluate(() => Reflect.set(window, 'restoreLayerAudio', true));
+ });
+ await page.getByRole('button', { name: 'Control', exact: true }).click();
+ await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+ await page.getByLabel('Use project folder WAV files').check();
+ await page.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+ await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+ const download = page.waitForEvent('download');
+ await page.getByRole('button', { name: 'Download prepared WAV', exact: true }).click();
+ const bytes = [...await readFile((await (await download).path())!)];
+ const decoded = await page.evaluate(async bytes => {
+  const audio = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(Uint8Array.from(bytes).buffer);
+  let error = 0;
+  for (const [i, actual] of audio.getChannelData(0).entries()) {
+   const expected = (i < 4000 ? .25 : 0) - (i >= 2000 && i < 6000 ? .125 : 0);
+   error = Math.max(error, Math.abs(actual - expected));
+  }
+  return { frames: audio.length, rate: audio.sampleRate, channels: audio.numberOfChannels, error };
+ }, bytes);
+ expect(decoded).toMatchObject({ frames: 8000, rate: 8000, channels: 1 });
+ expect(decoded.error).toBeLessThan(1 / 32768);
+ expect(await recovery(page)).toEqual(project);
+});
+
 test('audio preview exports 22050 Hz WAV with retained pitch and duration',async({page})=>{
  const license=process.env.SPLASH_TEST_LICENSE;test.skip(!license,'Run with the isolated licensing fixture.');
  const project=newProject();project.duration=24;project.fps=24;
@@ -350,7 +901,7 @@ test('timeline playback preserves animated stereo balance on a mono source',asyn
  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
  await verifyTimelinePanPlayback(page);expect(await recovery(page)).toEqual(project);
 });
-for(const bits of [8,16,24,32,'AIFC32','AIFCFloat','AIFCFloat64','AIFCMuLaw','AIFCALaw','FLAC','AIFC_LE','AIFC','PCM32','ExtensiblePCM32','ExtensibleFloat','Float32','Float64','ExtensibleFloat64','WAV8','WAV24','Extensible16','Extensible20','Extensible24','Vorbis','AU'] as const)test(`imports ${bits==='AU'?'Sun AU':bits==='AIFCALaw'?'A-law AIFF-C':bits==='AIFCMuLaw'?'mu-law AIFF-C':bits==='AIFCFloat'?'float32 AIFF-C fl32':bits==='AIFCFloat64'?'float64 AIFF-C fl64':bits==='AIFC32'?'PCM32 AIFF-C NONE':bits==='FLAC'?'FLAC':bits==='AIFC_LE'?'AIFF-C sowt':bits==='AIFC'?'AIFF-C NONE':bits==='PCM32'?'PCM32 WAV':bits==='ExtensiblePCM32'?'extensible PCM32 WAV':bits==='ExtensibleFloat'?'extensible float32 WAV':bits==='Float32'?'float32 WAV':bits==='Float64'?'float64 WAV':bits==='ExtensibleFloat64'?'extensible float64 WAV':bits==='WAV8'?'PCM8 WAV':bits==='Vorbis'?'Ogg Vorbis':bits==='WAV24'?'PCM24 WAV':bits==='Extensible16'?'extensible PCM16 WAV':bits==='Extensible20'?'extensible 20-bit-in-24-bit PCM WAV':bits==='Extensible24'?'extensible PCM24 WAV':`PCM${bits} AIFF`} onto the timeline as normalized WAV and rejects malformed AIFF-C without writes`,async({page})=>{
+for(const bits of [8,16,24,32,'in24','in32','ima4','AIFC32','AIFCFloat','AIFCFloat64','AIFCMuLaw','AIFCALaw','WavALaw','WavMuLaw','FLAC','AIFC_LE','AIFC','PCM32','ExtensiblePCM32','ExtensibleFloat','Float32','Float64','ExtensibleFloat64','WAV8','WAV24','Extensible16','Extensible20','Extensible24','Vorbis','AU'] as const)test(`imports ${bits==='AU'?'Sun AU':bits==='WavALaw'?'A-law WAV':bits==='WavMuLaw'?'mu-law WAV':bits==='AIFCALaw'?'A-law AIFF-C':bits==='AIFCMuLaw'?'mu-law AIFF-C':bits==='AIFCFloat'?'float32 AIFF-C fl32':bits==='AIFCFloat64'?'float64 AIFF-C fl64':bits==='AIFC32'?'PCM32 AIFF-C NONE':bits==='ima4'?'AIFF-C ima4':bits==='in24'||bits==='in32'?`AIFF-C ${bits}`:bits==='FLAC'?'FLAC':bits==='AIFC_LE'?'AIFF-C sowt':bits==='AIFC'?'AIFF-C NONE':bits==='PCM32'?'PCM32 WAV':bits==='ExtensiblePCM32'?'extensible PCM32 WAV':bits==='ExtensibleFloat'?'extensible float32 WAV':bits==='Float32'?'float32 WAV':bits==='Float64'?'float64 WAV':bits==='ExtensibleFloat64'?'extensible float64 WAV':bits==='WAV8'?'PCM8 WAV':bits==='Vorbis'?'Ogg Vorbis':bits==='WAV24'?'PCM24 WAV':bits==='Extensible16'?'extensible PCM16 WAV':bits==='Extensible20'?'extensible 20-bit-in-24-bit PCM WAV':bits==='Extensible24'?'extensible PCM24 WAV':`PCM${bits} AIFF`} onto the timeline as normalized WAV and rejects malformed AIFF-C without writes`,async({page})=>{
  const license=process.env.SPLASH_TEST_LICENSE;test.skip(!license,'Run with the isolated licensing fixture.');
  const project=newProject(),folder='C:/SplashTests/Aiff.spl';
  await page.addInitScript(({license,project,folder})=>{
@@ -375,7 +926,8 @@ for(const bits of [8,16,24,32,'AIFC32','AIFCFloat','AIFCFloat64','AIFCMuLaw','AI
  const dialog=page.getByRole('dialog',{name:'Import audio',exact:true}),input=dialog.getByLabel('Audio file'),submit=dialog.getByRole('button',{name:'Import audio asset',exact:true});
  await dialog.getByLabel('Place on timeline at frame 1',{exact:true}).check();
  const au=bits==='AU';
- const g711=bits==='AIFCALaw'?'alaw':bits==='AIFCMuLaw'?'ulaw':undefined;
+ const g711Wav = bits === 'WavALaw' || bits === 'WavMuLaw';
+ const g711=bits==='AIFCALaw'||bits==='WavALaw'?'alaw':bits==='AIFCMuLaw'||bits==='WavMuLaw'?'ulaw':undefined;
  const codes=g711==='alaw'?[0,15,85,127,128,143,213,255]:[0,15,126,127,128,143,254,255];
  const decodedG711=g711==='alaw'?[-5504,-6784,-8,-848,5504,6784,8,848]:[-32124,-16764,-8,0,32124,16764,8,0];
  const floatAifc = bits === 'AIFCFloat64' ? float64AifcFixture : bits === 'AIFCFloat' ? float32AifcFixture : undefined;
@@ -384,9 +936,12 @@ for(const bits of [8,16,24,32,'AIFC32','AIFCFloat','AIFCFloat64','AIFCMuLaw','AI
  const float64Wav = bits === 'Float64' || bits === 'ExtensibleFloat64';
  const doublePrecision = float64Wav || bits === 'AIFCFloat64';
  const floating = !!floatAifc || float64Wav || bits === 'Float32' || bits === 'ExtensibleFloat';
- const aifc=bits==='AIFC'||bits==='AIFC_LE'||bits==='AIFC32'||!!floatAifc||g711!==undefined;
- const channels=g711?[Array.from({length:4410},(_,i)=>codes[i%8]),Array.from({length:4410},(_,i)=>codes[7-i%8])]:bits===32||bits==='AIFC32'||bits==='PCM32'||bits==='ExtensiblePCM32'?[Array.from({length:4410},(_,i)=>[-2147483648,2147483647,1073774591,1073774592,1073774593,-1073774593,-1073774592,-1073774591][i%8]),Array.from({length:4410},(_,i)=>i%2?32768:-32769)]:floating?[Array.from({length:4410},(_,i)=>(doublePrecision?[-1,1,1/65536-2**-45,-1/65536-2**-45,0,.25]:[-1,1,0,1/65536,-1/65536,.25])[i%6]),Array.from({length:4410},(_,i)=>i%2?.125:-.125)]:partialPcm?[Array.from({length:4410},(_,i)=>[-524288,524287,-9,-8,-7,7,8,9][i%8]*16),Array.from({length:4410},(_,i)=>i%2?1920:-1920)]:bits===8?[Array.from({length:4410},(_,i)=>[-128,-1,0,1,127][i%5]),Array.from({length:4410},(_,i)=>i%2?72:-72)]:bits==='WAV8'?[Array.from({length:4410},(_,i)=>[0,127,128,129,255][i%5]),Array.from({length:4410},(_,i)=>i%2?200:56)]:bits===16||(bits==='AIFC'||bits==='AIFC_LE')||bits==='Extensible16'?[Array.from({length:4410},(_,i)=>i%2?32767:-32768),Array.from({length:4410},(_,i)=>i%3?1234:-2345)]:[Array.from({length:4410},(_,i)=>[-8388608,8388607,-129,128,1,0][i%6]),Array.from({length:4410},(_,i)=>i%3?345678:-456789)];
- const source=au?auFixture(channels):g711?g711AifcFixture(channels,3,g711):floatAifc?floatAifc(channels,3):bits==='FLAC'?await readFile(new URL('../fixtures/import-tone.flac',import.meta.url)):(bits==='AIFC'||bits==='AIFC_LE'||bits==='AIFC32')?pcmAifcFixture(channels,bits==='AIFC32'?32:16,3,bits==='AIFC_LE'):bits==='PCM32'?pcm32WavFixture(channels,44100,true,true):bits==='ExtensiblePCM32'?extensibleWavFixture(channels,44100,32,false):bits==='ExtensibleFloat'?extensibleWavFixture(channels,44100,32):bits==='Float32'?float32WavFixture(channels,44100,true,true):bits==='Float64'?float64WavFixture(channels,44100,true,true):bits==='ExtensibleFloat64'?extensibleWavFixture(channels,44100,64):bits==='WAV8'?pcm8WavFixture(channels,44100,true,true):bits==='Vorbis'?await readFile(new URL('../fixtures/import-tone.ogg',import.meta.url)):bits==='Extensible16'||extensiblePcm24?extensibleWavFixture(channels,44100,bits==='Extensible16'?16:24,false,partialPcm?20:undefined):bits==='WAV24'?pcm24WavFixture(channels,44100,true,true):(bits===8?pcm8AiffFixture:bits===16?pcm16AiffFixture:bits===32?pcm32AiffFixture:pcm24AiffFixture)(channels,3),before=Uint8Array.from(source),broken=pcm16AiffFixture([[0]]);broken[11]=67;
+ const ima4 = bits === 'ima4';
+ const taggedPcm = bits === 'in24' ? 24 : bits === 'in32' ? 32 : undefined;
+ const pcm32 = bits === 32 || bits === 'AIFC32' || bits === 'PCM32' || bits === 'ExtensiblePCM32' || taggedPcm === 32;
+ const aifc=ima4||taggedPcm!==undefined||bits==='AIFC'||bits==='AIFC_LE'||bits==='AIFC32'||!!floatAifc||(g711!==undefined&&!g711Wav);
+ const channels=g711?[Array.from({length:4410},(_,i)=>codes[i%8]),Array.from({length:4410},(_,i)=>codes[7-i%8])]:pcm32?[Array.from({length:4410},(_,i)=>[-2147483648,2147483647,1073774591,1073774592,1073774593,-1073774593,-1073774592,-1073774591][i%8]),Array.from({length:4410},(_,i)=>i%2?32768:-32769)]:floating?[Array.from({length:4410},(_,i)=>(doublePrecision?[-1,1,1/65536-2**-45,-1/65536-2**-45,0,.25]:[-1,1,0,1/65536,-1/65536,.25])[i%6]),Array.from({length:4410},(_,i)=>i%2?.125:-.125)]:partialPcm?[Array.from({length:4410},(_,i)=>[-524288,524287,-9,-8,-7,7,8,9][i%8]*16),Array.from({length:4410},(_,i)=>i%2?1920:-1920)]:bits===8?[Array.from({length:4410},(_,i)=>[-128,-1,0,1,127][i%5]),Array.from({length:4410},(_,i)=>i%2?72:-72)]:bits==='WAV8'?[Array.from({length:4410},(_,i)=>[0,127,128,129,255][i%5]),Array.from({length:4410},(_,i)=>i%2?200:56)]:bits===16||(bits==='AIFC'||bits==='AIFC_LE')||bits==='Extensible16'?[Array.from({length:4410},(_,i)=>i%2?32767:-32768),Array.from({length:4410},(_,i)=>i%3?1234:-2345)]:[Array.from({length:4410},(_,i)=>[-8388608,8388607,-129,128,1,0][i%6]),Array.from({length:4410},(_,i)=>i%3?345678:-456789)];
+ const source=ima4?await readFile(new URL('../fixtures/import-tone-ima4.aifc',import.meta.url)):au?auFixture(channels):taggedPcm?taggedPcmAifcFixture(channels,taggedPcm,3):g711?(g711Wav?g711WavFixture(channels,g711,44100):g711AifcFixture(channels,3,g711)):floatAifc?floatAifc(channels,3):bits==='FLAC'?await readFile(new URL('../fixtures/import-tone.flac',import.meta.url)):(bits==='AIFC'||bits==='AIFC_LE'||bits==='AIFC32')?pcmAifcFixture(channels,bits==='AIFC32'?32:16,3,bits==='AIFC_LE'):bits==='PCM32'?pcm32WavFixture(channels,44100,true,true):bits==='ExtensiblePCM32'?extensibleWavFixture(channels,44100,32,false):bits==='ExtensibleFloat'?extensibleWavFixture(channels,44100,32):bits==='Float32'?float32WavFixture(channels,44100,true,true):bits==='Float64'?float64WavFixture(channels,44100,true,true):bits==='ExtensibleFloat64'?extensibleWavFixture(channels,44100,64):bits==='WAV8'?pcm8WavFixture(channels,44100,true,true):bits==='Vorbis'?await readFile(new URL('../fixtures/import-tone.ogg',import.meta.url)):bits==='Extensible16'||extensiblePcm24?extensibleWavFixture(channels,44100,bits==='Extensible16'?16:24,false,partialPcm?20:undefined):bits==='WAV24'?pcm24WavFixture(channels,44100,true,true):(bits===8?pcm8AiffFixture:bits===16?pcm16AiffFixture:bits===32?pcm32AiffFixture:pcm24AiffFixture)(channels,3),before=Uint8Array.from(source),broken=pcm16AiffFixture([[0]]);broken[11]=67;
  await expect(dialog).toContainText('24-bit WAV and AIFF samples are rounded to 16-bit without dither');
  await input.setInputFiles({name:'compressed.aiff',mimeType:'audio/aiff',buffer:Buffer.from(broken)});await submit.click();await expect(dialog.getByRole('alert')).toContainText('AIFF-C');
  expect(await page.evaluate(()=>Reflect.get(window,'importedAudio').size)).toBe(0);expect((await recovery(page)).assets).toEqual([]);
@@ -405,10 +960,28 @@ for(const bits of [8,16,24,32,'AIFC32','AIFCFloat','AIFCFloat64','AIFCMuLaw','AI
   expect(await page.evaluate(()=>Reflect.get(window,'flacDecodeContexts'))).toBe(0);expect(await page.evaluate(()=>Reflect.get(window,'importedAudio').size)).toBe(0);
  }
  if(aifc){
-  const compressed=pcmAifcFixture([[0]]);compressed.set(new TextEncoder().encode('ima4'),38);
+  const compressed=pcmAifcFixture([[0]]);compressed.set(new TextEncoder().encode('MAC3'),38);
   await input.setInputFiles({name:'compressed.aifc',mimeType:'audio/aiff',buffer:Buffer.from(compressed)});await submit.click();
   await expect(dialog.getByRole('alert')).toContainText('Unsupported AIFF-C encoding');
   expect(await page.evaluate(()=>Reflect.get(window,'importedAudio').size)).toBe(0);expect((await recovery(page)).assets).toEqual([]);
+ }
+ if (ima4) {
+  const invalid = Uint8Array.from(source);
+  invalid[73] = 127;
+  await input.setInputFiles({name:'invalid-step.aifc',mimeType:'audio/aiff',buffer:Buffer.from(invalid)});
+  await submit.click();
+  await expect(dialog.getByRole('alert')).toContainText('ima4 packet step index');
+  expect(await page.evaluate(()=>Reflect.get(window,'importedAudio').size)).toBe(0);
+  expect((await recovery(page)).assets).toEqual([]);
+ }
+ if (taggedPcm) {
+  const invalid = Uint8Array.from(source);
+  new DataView(invalid.buffer).setUint16(38, 16);
+  await input.setInputFiles({name:'wrong-width.aifc',mimeType:'audio/aiff',buffer:Buffer.from(invalid)});
+  await submit.click();
+  await expect(dialog.getByRole('alert')).toContainText(`requires ${taggedPcm}-bit PCM`);
+  expect(await page.evaluate(()=>Reflect.get(window,'importedAudio').size)).toBe(0);
+  expect((await recovery(page)).assets).toEqual([]);
  }
  if(bits==='Extensible24'){
   const invalid=extensibleWavFixture([[0],[0]]);new DataView(invalid.buffer).setUint32(40,12,true);
@@ -429,31 +1002,42 @@ for(const bits of [8,16,24,32,'AIFC32','AIFCFloat','AIFCFloat64','AIFCMuLaw','AI
   await expect(dialog.getByRole('alert')).toContainText('zero padding bits');
   expect(await page.evaluate(()=>Reflect.get(window,'importedAudio').size)).toBe(0);expect((await recovery(page)).assets).toEqual([]);
  }
+ if(g711Wav){
+  const invalid=Uint8Array.from(source);
+  new DataView(invalid.buffer).setUint32(46,1,true);
+  await input.setInputFiles({name:'invalid-fact.wav',mimeType:'audio/wav',buffer:Buffer.from(invalid)});await submit.click();
+  await expect(dialog.getByRole('alert')).toContainText('G.711 WAV fact');
+  expect(await page.evaluate(()=>Reflect.get(window,'importedAudio').size)).toBe(0);expect((await recovery(page)).assets).toEqual([]);
+ }
  if(bits==='WAV24'){
   const invalid=pcm24WavFixture([[0]]);invalid[20]=3;
   await input.setInputFiles({name:'float.wav',mimeType:'audio/wav',buffer:Buffer.from(invalid)});await submit.click();
   await expect(dialog.getByRole('alert')).toContainText('WAV encoding must be integer PCM');
   expect(await page.evaluate(()=>Reflect.get(window,'importedAudio').size)).toBe(0);expect((await recovery(page)).assets).toEqual([]);
  }
- const wav = bits==='PCM32'||bits==='ExtensiblePCM32'||(floating&&!aifc)||bits==='WAV8'||bits==='WAV24'||bits==='Extensible16'||extensiblePcm24;
+ const wav = g711Wav||bits==='PCM32'||bits==='ExtensiblePCM32'||(floating&&!aifc)||bits==='WAV8'||bits==='WAV24'||bits==='Extensible16'||extensiblePcm24;
  const name = au?'stereo.SND':bits==='FLAC'?'stereo.flac':aifc?'stereo.aifc':bits==='Vorbis'?'stereo.ogg':wav?'stereo.wav':'stereo.AIF';
  const mimeType = au?'audio/basic':bits==='FLAC'?'audio/flac':bits==='Vorbis'?'audio/ogg':wav?'audio/wav':'audio/aiff';
  await input.setInputFiles({name,mimeType,buffer:Buffer.from(source)});
- if(bits==='FLAC')await dropFlacOnTimeline(page,Uint8Array.from(source),name,0);
+ const expectSamePlayhead = bits === 'FLAC' ? await dropFlacOnTimeline(page, Uint8Array.from(source), name, 0) : undefined;
  if(au){
   await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
   await dropAudioOnStage(page,Uint8Array.from(source),name,1,project.layers[0].name);
  }
  await submit.click();await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
+ await expectSamePlayhead?.();
  const loaded=await recovery(page) as Project,asset=loaded.assets[0];
- expect(asset.audio).toEqual({name,format:'pcm16-wav',sampleRate:bits==='Vorbis'||bits==='FLAC'?48000:44100,channels:2,frames:bits==='FLAC'?11520:bits==='Vorbis'?11392:4410});
+ expect(asset.audio).toEqual({name,format:'pcm16-wav',sampleRate:ima4||bits==='Vorbis'||bits==='FLAC'?48000:44100,channels:2,frames:ima4||bits==='FLAC'?11520:bits==='Vorbis'?11392:4410});
  expect(loaded.audioClips?.[0]).toMatchObject({assetId:asset.id,layerId:project.layers[0].id,startFrame:0});
  const stored=await page.evaluate(path=>Array.from((Reflect.get(window,'importedAudio') as Map<string,Uint8Array>).get(path)!),asset.path);
  const decoded=decodePcm16Wav(Uint8Array.from(stored));
- if(bits==='Vorbis'||bits==='FLAC'){
+ if (ima4) {
+  const reference = await readFile(new URL('../fixtures/import-tone-ima4.pcm', import.meta.url));
+  expect(Buffer.from(stored).subarray(44)).toEqual(reference);
+ } else if(bits==='Vorbis'||bits==='FLAC'){
   const reference=await readFile(new URL(bits==='FLAC'?'../fixtures/import-tone-flac.pcm':'../fixtures/import-tone-vorbis.pcm',import.meta.url));
   for(let frame=0;frame<reference.length/4;frame++)for(let channel=0;channel<2;channel++)expect(Math.abs(decoded.channels[channel][frame]-reference.readInt16LE(frame*4+channel*2)/32768)).toBeLessThan(.0001);
- }else expect(decoded.channels.map(c=>Array.from(c))).toEqual(channels.map(c=>c.map(n=>{const q=g711?decodedG711[codes.indexOf(n)]:bits===32||bits==='AIFC32'||bits==='PCM32'||bits==='ExtensiblePCM32'?Math.min(32767,Math.max(-32768,Math.floor(n/65536+.5))):floating?Math.min(32767,Math.max(-32768,Math.round(n*32768))):bits===8?n*256:bits==='WAV8'?(n-128)*256:Math.min(32767,Math.max(-32768,Math.floor(n/(au||bits===24||bits==='WAV24'||extensiblePcm24?256:1)+.5)));return q===0?0:q/32768;})));
+ }else expect(decoded.channels.map(c=>Array.from(c))).toEqual(channels.map(c=>c.map(n=>{const q=g711?decodedG711[codes.indexOf(n)]:pcm32?Math.min(32767,Math.max(-32768,Math.floor(n/65536+.5))):floating?Math.min(32767,Math.max(-32768,Math.round(n*32768))):bits===8?n*256:bits==='WAV8'?(n-128)*256:Math.min(32767,Math.max(-32768,Math.floor(n/(au||bits===24||taggedPcm===24||bits==='WAV24'||extensiblePcm24?256:1)+.5)));return q===0?0:q/32768;})));
  expect(Uint8Array.from(source)).toEqual(before);
  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
  await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
@@ -1547,7 +2131,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByRole('button',{name:'Export…',exact:true}).click();
   const exporter=page.getByRole('dialog',{name:'Export',exact:true});
   const guidance=exporter.getByLabel('Export audio guidance',{exact:true});
-  for(const [format,notice] of [['gif','cannot contain audio'],['png','cannot contain audio'],['still','cannot contain audio'],['ivf','cannot carry an audio track'],['mp4','does not support it yet'],['webm','commands labelled with project audio'],['ffmpeg','leaving it unchecked produces silent output'],['html','no audio selected']]){
+  for(const [format,notice] of [['gif','cannot contain audio'],['png','cannot contain audio'],['still','cannot contain audio'],['ivf','cannot carry an audio track'],['mp4','timeline mix as 48 kHz AAC'],['webm','commands labelled with project audio'],['ffmpeg','leaving it unchecked produces silent output'],['html','no audio selected']]){
    await exporter.getByLabel('Export format',{exact:true}).selectOption(format);
    await expect(guidance).toContainText(notice);
   }

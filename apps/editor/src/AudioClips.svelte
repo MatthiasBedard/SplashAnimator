@@ -2,7 +2,7 @@
  import {tick,untrack} from 'svelte';
  import {SvelteSet} from 'svelte/reactivity';
  import {clone,setAudioMix,type Project,type AudioClip} from '../../../packages/document/src';
- import {splitAudioClip} from '../../../packages/audio/src/split-clip';
+ import {audioClipCutRates,splitAudioClip} from '../../../packages/audio/src/split-clip';
  import AudioPreview from './AudioPreview.svelte';
  import AudioEnvelope from './AudioEnvelope.svelte';
  import AudioSourceTrim from './AudioSourceTrim.svelte';
@@ -94,7 +94,7 @@
      const audio = assets.find(asset => asset.id === clip.assetId)?.audio;
      if (!audio) throw Error('The clip source is unavailable.');
      const rightId = action === 'split' ? crypto.randomUUID() : clip.id;
-     const [before, after] = splitAudioClip(draft[index], audio, snapshot.fps, at, rightId);
+     const [before, after] = splitAudioClip(draft[index], audio, snapshot.fps, at, rightId, audioClipCutRates(snapshot.assets));
      const replacement = action === 'split' ? [before, after] : [action === 'start' ? after : before];
      setAudioMix(candidate, [...draft.slice(0, index), ...replacement, ...draft.slice(index + 1)], masterVolume / 100);
      clips.splice(index, 1, ...replacement);
@@ -214,6 +214,15 @@
  <label>Clip {i+1} asset <select bind:value={clip.assetId}>{#each assets as asset}<option value={asset.id}>{asset.audio!.name} — {asset.path}</option>{/each}</select></label>
  <label>Clip {i+1} timeline layer <select value={clip.layerId??''} onchange={event=>owner(clip,event.currentTarget.value)}><option value="">Scene audio (fixed frame)</option>{#each snapshot.layers as layer}<option value={layer.id} disabled={layer.locked}>{layer.name}{layer.locked?' (locked)':''}</option>{/each}</select></label>
  <label>Clip {i+1} start frame <input type="number" min="1" max={snapshot.duration} value={clip.startFrame+1} oninput={e=>clip.startFrame=e.currentTarget.valueAsNumber-1}/></label>
+ <label><input type="checkbox" checked={clip.startMode === 'if-idle'} onchange={event=>{
+   if (event.currentTarget.checked) clip.startMode = 'if-idle';
+   else delete clip.startMode;
+   status = 'Unapplied changes.';
+ }} /> Start clip {i+1} only if this sound is idle</label>
+ {#if clip.playbackFrames !== undefined}
+   <p>Playback stops before frame {clip.startFrame + clip.playbackFrames + 1}.</p>
+   <button onclick={()=>{delete clip.playbackFrames;status='Playback limit cleared in this draft.';}}>Clear clip {i+1} playback limit</button>
+ {/if}
  {#if placementFrame!==undefined}<button onclick={()=>{clip.startFrame=placementFrame!;status='Clip moved to the captured playhead frame in this draft.';}}>Move clip {i+1} to frame {placementFrame+1}</button>{/if}
  {#if placementFrame!==undefined && placementFrame>clip.startFrame}
    <button title="Start at the playhead and keep the remaining sound in place" onclick={()=>editAtPlayhead(clip,'start')}>Trim start of clip {i+1} to frame {placementFrame+1}</button>

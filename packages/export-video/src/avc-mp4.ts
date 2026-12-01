@@ -7,6 +7,7 @@ import {
 } from './avc-encoder';
 import { prepareAvcMp4, type PreparedAvcMp4 } from './mp4-avc';
 import type { PreparedAvcSamples } from './avc-samples';
+import type { AacCapture } from './aac';
 
 export type AvcFrameSource = (
   index: number,
@@ -18,16 +19,16 @@ export interface AvcMp4Result extends ReturnType<PreparedAvcMp4['metadata']> {
 /** Source-owned complete-only native AVC -> fragmented MP4 coordination.
  * The caller provides already composited, opaque integer-frame RGBA artwork.
  * One deadline/cancellation scope includes support, capture, flush and mux.
- * No editor, sink, audio, renderer or external publication is performed here.
+ * An optional pre-encoded AAC track is muxed with the captured video.
  */
 export async function encodeAvcMp4(
   settings: AvcEncoderSettings,
   readFrame: AvcFrameSource,
-  options: AvcEncoderOptions = {},
+  options: AvcEncoderOptions & { audio?: AacCapture } = {},
   native?: AvcNative,
 ): Promise<AvcMp4Result> {
   const started = performance.now();
-  const { signal, timeoutMs = 10000, maxBytes = 128 * 1024 * 1024, validate } = options;
+  const { signal, timeoutMs = 10000, maxBytes = 128 * 1024 * 1024, validate, audio } = options;
   const { width, height, frameCount, rate, scale, bitrate, keyFrameInterval } =
     prepareAvcEncoderSettings(settings, maxBytes);
   if (
@@ -127,7 +128,7 @@ export async function encodeAvcMp4(
     }
     capture = host.finish();
     check();
-    mux = prepareAvcMp4(capture, { maxBytes, signal: scope.signal });
+    mux = prepareAvcMp4(capture, { maxBytes, signal: scope.signal, audio });
     check();
     const metadata = mux.metadata(),
       bytes = mux.bytes(scope.signal);

@@ -12,6 +12,16 @@ export function pcmAifcFixture(channels:readonly number[][],bits:8|16|24|32=16,o
  if(little){bytes.set(new TextEncoder().encode('sowt'),38);for(let at=74+offset;at<74+offset+channels.length*channels[0].length*bits/8;at+=bits/8)bytes.subarray(at,at+bits/8).reverse();}
  return bytes;
 }
+export function taggedPcmAifcFixture(channels: readonly number[][], bits: 24 | 32, offset = 0) {
+  const bytes = pcmAifcFixture(channels, bits, offset);
+  bytes.set(new TextEncoder().encode(bits === 24 ? 'in24' : 'in32'), 38);
+  // Place the format version before COMM for external decoders.
+  const version = bytes.slice(-12);
+  bytes.copyWithin(24, 12, bytes.length - 12);
+  bytes.set(version, 12);
+  return bytes;
+}
+
 function aifcFixture(channels:readonly number[][],bits:8|16|24|32|64,offset:number){
  const original=pcmAiffFixture(channels,offset,bits),bytes=new Uint8Array(original.length+32),view=new DataView(bytes.buffer);
  bytes.set(original.subarray(0,38));bytes.set(new TextEncoder().encode('AIFC'),8);view.setUint32(16,38);

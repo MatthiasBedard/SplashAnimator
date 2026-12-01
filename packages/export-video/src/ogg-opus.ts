@@ -1,4 +1,5 @@
 import { encodeOpus } from './opus';
+import { defaultOggOpusBitrate } from './ogg-opus-presets';
 
 const encoder = new TextEncoder();
 const vendor = encoder.encode('Splash Animator');
@@ -16,22 +17,24 @@ const crcTable = Uint32Array.from({ length: 256 }, (_, index) => {
 /** Mux the bounded 48 kHz encoder output into a single Ogg Opus logical stream. */
 export async function encodeOggOpus(
   channels: readonly Float32Array[],
-  options: { signal: AbortSignal; timeoutMs: number; maxBytes: number },
+  { signal, timeoutMs, maxBytes, bitrate = defaultOggOpusBitrate }: {
+    signal: AbortSignal; timeoutMs: number; maxBytes: number; bitrate?: number;
+  },
 ): Promise<Uint8Array> {
   const started = performance.now();
-  const { packets, track, description } = await encodeOpus(channels, 128_000, options);
+  const { packets, track, description } = await encodeOpus(channels, bitrate, { signal, timeoutMs, maxBytes });
   const pages: Uint8Array[] = [];
   let total = 0;
   const active = () => {
-    options.signal.throwIfAborted();
-    if (performance.now() - started >= options.timeoutMs) throw Error('Ogg Opus encoding timed out.');
+    signal.throwIfAborted();
+    if (performance.now() - started >= timeoutMs) throw Error('Ogg Opus encoding timed out.');
   };
 
   function page(payloads: readonly Uint8Array[], flags: number, granule: number) {
     active();
     const segments = payloads.reduce((sum, bytes) => sum + Math.floor(bytes.length / 255) + 1, 0);
     const size = payloads.reduce((sum, bytes) => sum + bytes.length, 27 + segments);
-    if (segments > 255 || total + size > options.maxBytes) throw Error('Ogg Opus exceeds the output byte limit.');
+    if (segments > 255 || total + size > maxBytes) throw Error('Ogg Opus exceeds the output byte limit.');
     const bytes = new Uint8Array(size), view = new DataView(bytes.buffer);
     bytes.set([79, 103, 103, 83]); // OggS
     bytes[5] = flags;

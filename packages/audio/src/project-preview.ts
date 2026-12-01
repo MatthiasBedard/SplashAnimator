@@ -2,6 +2,7 @@ import {validateProject,type Project} from '../../document/src';
 import {audioSampleRange,type TimelinePcmClip} from './pcm';
 import {decodePcm16WavAsync} from './wav-async';
 import {mixTimelinePcmAsync} from './pcm-async';
+import {skippedTimelineAudioStarts} from './clip-timing';
 
 /** Select the authored mix layout without changing the strict preparation defaults. */
 export function authoredProjectAudioChannels(project: Pick<Project, 'audioClips' | 'assets'>): 1 | 2 {
@@ -23,6 +24,7 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   const snapshot=validateProject(project),clips=snapshot.audioClips??[];
   if(!clips.length)throw new Error('Project has no audio clips.');
   const soloing=clips.some(clip=>clip.solo===true);
+  const skipped = skippedTimelineAudioStarts(snapshot);
   const assets=new Map(snapshot.assets.map(a=>[a.id,a]));
   const first=assets.get(clips[0].assetId)!.audio!;
   const balanced=clips.some(clip=>(clip.balance??0)!==0||clip.balanceEnvelope!==undefined);
@@ -75,7 +77,7 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
       const balanceEnvelope=clip.balanceEnvelope?.map(point=>({sample:map(clip.offsetSamples+point.sample)-offsetSamples,balance:point.balance}));
       if(balanceEnvelope?.some((point,i)=>point.sample>=map(end)-offsetSamples||(i>0&&point.sample<=balanceEnvelope[i-1].sample)))throw Error('Balance envelope points are too close for the output sample rate. Space them farther apart or choose a higher sample rate.');
       // Map only versioned document fields; extra metadata must not enable PCM-only features.
-      return {startFrame:clip.startFrame,gain:clip.muted||(soloing&&!clip.solo)?0:clip.gain*(snapshot.audioMasterGain??1),offsetSamples,endSamples:map(end),repeatCount:clip.repeatCount,loopToEnd:clip.loopToEnd,balance:clip.balance,balanceEnvelope,volumeEnvelope,
+      return {startFrame:clip.startFrame,gain:clip.muted||(soloing&&!clip.solo)||skipped.has(clip.id)?0:clip.gain*(snapshot.audioMasterGain??1),offsetSamples,endSamples:map(end),repeatCount:clip.repeatCount,loopToEnd:clip.loopToEnd,playbackFrames:clip.playbackFrames,balance:clip.balance,balanceEnvelope,volumeEnvelope,
         fadeInSamples:clip.fadeInSamples===undefined?undefined:map(clip.offsetSamples+clip.fadeInSamples)-offsetSamples,
         fadeOutSamples:clip.fadeOutSamples===undefined?undefined:map(end)-map(end-clip.fadeOutSamples),
         channels:decoded.get(clip.assetId)!.channels,sampleRate};

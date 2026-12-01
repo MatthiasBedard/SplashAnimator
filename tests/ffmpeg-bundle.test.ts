@@ -13,7 +13,10 @@ vi.mock('../apps/editor/src/export-png', () => ({ capturePNGSequenceFrames: deps
 vi.mock('../apps/editor/src/remembered-png', () => ({
   prepareRememberedPNGProject: deps.remembered,
 }));
-vi.mock('../packages/audio/src/project-preview', () => ({ prepareProjectAudio: deps.audio }));
+vi.mock('../packages/audio/src/project-preview', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../packages/audio/src/project-preview')>()),
+  prepareProjectAudio: deps.audio,
+}));
 vi.mock('../packages/audio/src/wav-encode-async', () => ({ encodePcm16WavAsync: deps.wav }));
 import {
   exportFFmpegBundle,
@@ -212,6 +215,7 @@ it('routes remembered capture through detached original input and the same frame
 });
 for (const options of [
   { includeAudio: 1 },
+  { rejectClipping: 1 },
   { transparent: 'false' },
   { remembered: 1 },
   { scale: NaN },

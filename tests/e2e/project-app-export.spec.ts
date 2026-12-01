@@ -331,6 +331,7 @@ for(const target of ['windows','android','ios'] as const)test(`${target} app kit
   const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
   const settings=await openExportSettings(page);await settings.getByLabel('Export format',{exact:true}).selectOption(target+'-app');
   await settings.getByLabel('Include app audio (WAV)',{exact:true}).check();
+  await settings.getByLabel('Stop export if the mix clips', { exact: true }).check();
   const save=settings.getByRole('button',{name:target==='windows'?'Export Windows app build kit…':target==='android'?'Export Android app build kit…':'Export iOS app build kit…',exact:true});await expect(save).toBeDisabled();
   await settings.getByLabel(`App WAV for ${path}`,{exact:true}).setInputFiles({name:'tone.wav',mimeType:'audio/wav',buffer:Buffer.from(wav)});
   const downloads:string[]=[];page.on('download',download=>downloads.push(download.suggestedFilename()));
@@ -387,3 +388,69 @@ for(const target of ['windows','android','ios'] as const)test(`${target} app kit
     await expect(player.locator('canvas')).toHaveAttribute('data-audio','error');
   }finally{await playback.close();}
 });
+
+for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android'], ['ios', 'iOS']] as const)
+  test(`${platform} build kit stops a clipped soundtrack before downloading`, async ({ page }, testInfo) => {
+    const license = process.env.SPLASH_TEST_LICENSE;
+    test.skip(!license, 'Run with the isolated licensing fixture.');
+    const project = livePresentationFixture('button');
+    Object.assign(project, { fps: 24, schemaVersion: 67 });
+    const path = 'assets/audio/tone.wav';
+    project.assets = [{ id: 'tone', path, audio: {
+      name: 'Tone', format: 'pcm16-wav', sampleRate: 48000, channels: 2, frames: 4000,
+    } }];
+    project.audioClips = [{ id: 'cue', assetId: 'tone', startFrame: 1, offsetSamples: 0, gain: 3 }];
+    await page.addInitScript(({ project, license }) => {
+      if (window !== window.top) return;
+      localStorage.setItem('splash-license-v1', license!);
+      localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+    }, { project, license });
+    await page.goto('/');
+    const splash = page.getByRole('button', { name: 'Open editor', exact: true });
+    const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+    await expect(splash.or(recover).first()).toBeVisible();
+    if (await splash.isVisible()) await splash.click();
+    await recover.click();
+    const before = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+    const settings = await openExportSettings(page);
+    await settings.getByLabel('Export format', { exact: true }).selectOption(target + '-app');
+    const guard = settings.getByLabel('Stop export if the mix clips', { exact: true });
+    await expect(guard).toHaveCount(0);
+    await settings.getByLabel('Include app audio (WAV)', { exact: true }).check();
+    await expect(guard).toBeVisible({ timeout: 4000 });
+    await expect(guard).not.toBeChecked();
+    const input = settings.getByLabel(`App WAV for ${path}`, { exact: true });
+    const selectSource = (sample: number) => input.setInputFiles({
+      name: 'tone.wav', mimeType: 'audio/wav',
+      buffer: Buffer.from(pcm16WavFixture([Array(4000).fill(sample), Array(4000).fill(-sample)], 48000)),
+    });
+    await selectSource(16384);
+    let downloads = 0;
+    page.on('download', () => downloads++);
+    const action = settings.getByRole('button', { name: `Export ${platform} app build kit…`, exact: true });
+    await guard.check();
+    await action.click();
+    await expect(page.getByRole('alert')).toContainText('8000 channel samples would clip (peak 1.500)');
+    await expect(guard).toBeChecked();
+    await expect(action).toBeEnabled();
+    expect(downloads).toBe(0);
+
+    await selectSource(4096);
+    const pending = page.waitForEvent('download');
+    await action.click();
+    const download = await pending;
+    const archive = await readFile((await download.path())!);
+    if (target === 'windows') await writeFile(testInfo.outputPath('guarded-windows.zip'), archive);
+    const files = entries(archive);
+    const html = files.get(target === 'android' ? 'src/main/assets/index.html' : 'index.html')!.toString();
+    const wav = Buffer.from(html.match(/data:audio\/wav;base64,([A-Za-z0-9+/=]+)/)![1], 'base64');
+    expect(wav.length).toBe(44 + 20000 * 4);
+    const expected = Buffer.alloc(20000 * 4);
+    for (let frame = 2000; frame < 6000; frame++) {
+      expected.writeInt16LE(12288, frame * 4);
+      expected.writeInt16LE(-12288, frame * 4 + 2);
+    }
+    expect(wav.subarray(44)).toEqual(expected);
+    await writeFile(testInfo.outputPath('guarded-app.wav'), wav);
+    expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(before);
+  });

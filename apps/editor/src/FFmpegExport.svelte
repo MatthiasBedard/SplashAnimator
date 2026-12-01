@@ -23,11 +23,14 @@
     working: boolean;
     message: string;
     failure: string;
-    start: (files: Map<string, File>, audio: boolean, validate: () => void) => Promise<void>;
+    start: (files: Map<string, File>, audio: boolean, protectMix: boolean, channels: 1 | 2 | undefined,
+      validate: () => void) => Promise<void>;
     cancel: () => void;
     close: () => void;
   } = $props();
   let audio = $state(false),
+    rejectClipping = $state(false),
+    channels = $state<'authored' | 'mono' | 'stereo'>('authored'),
     files = $state<Record<string, File>>({});
   let revision = 0;
   let dialog = $state<HTMLDialogElement>(null!);
@@ -38,10 +41,12 @@
   );
   async function run() {
     const originalRevision = revision,
-      includeAudio = audio;
+      includeAudio = audio,
+      protectMix = includeAudio && rejectClipping;
+    const channelCount = !includeAudio || channels === 'authored' ? undefined : channels === 'mono' ? 1 : 2;
     const selected = new Map(Object.entries(files));
-    const job = start(selected, includeAudio, () => {
-      if (revision !== originalRevision || audio !== includeAudio)
+    const job = start(selected, includeAudio, protectMix, channelCount, () => {
+      if (revision !== originalRevision || audio !== includeAudio || (audio && rejectClipping !== protectMix))
         throw Error('FFmpeg bundle controls changed. Output was not published.');
     });
     void focusDialogFooter(dialog);
@@ -75,7 +80,17 @@
         }}
       />Include mixed 48 kHz PCM WAV</label
     >
-    {#if audio}<p>
+    {#if audio}
+      <label>Audio channels
+        <select aria-label="Audio channels" bind:value={channels} disabled={working} onchange={() => revision++}>
+          <option value="authored">Authored channels</option>
+          <option value="mono">Mono</option>
+          <option value="stereo">Stereo</option>
+        </select>
+      </label>
+      {#if channels === 'mono'}<p>Mono averages the left and right channels after balance.</p>{/if}
+      <label><input type="checkbox" bind:checked={rejectClipping} disabled={working} />Stop export if the mix clips</label>
+      <p>
         {automatic
           ? 'Saved WAVs will load; optional files override them for this bundle.'
           : 'Choose every referenced WAV. Files stay separate from project artwork and are validated against saved metadata.'}

@@ -1,0 +1,40 @@
+import { expect, type Page } from '@playwright/test';
+import { newLayer, type Project } from '../packages/document/src';
+import { audioFadeFixture } from './audio-fade-preset';
+
+export function timelineStartFixture() {
+  const { project, bytes } = audioFadeFixture();
+  project.schemaVersion = 73;
+  const secondLayer = newLayer('Responses');
+  project.layers.push(secondLayer);
+  Object.assign(project.audioClips![0], { layerId: project.layers[0].id, playbackFrames: 8 });
+  project.audioClips!.push(
+    { id: 'early', layerId: secondLayer.id, assetId: 'tone', startFrame: 5, offsetSamples: 0, gain: .25 },
+    { id: 'after-stop', layerId: secondLayer.id, assetId: 'tone', startFrame: 11, offsetSamples: 0, gain: .5 },
+  );
+  return { project, bytes };
+}
+
+export async function enableTimelineStarts(page: Page, project: Project) {
+  const control = page.getByRole('button', { name: 'Control', exact: true });
+  await control.click();
+  await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
+  for (const number of [2, 3]) await dialog.getByRole('checkbox', {
+    name: `Start clip ${number} only if this sound is idle`, exact: true,
+  }).check({ timeout: 5000 });
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+  await dialog.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  const expected: Project = { ...project, schemaVersion: 74, audioClips: project.audioClips!.map((clip, index) =>
+    index === 0 ? clip : { ...clip, startMode: 'if-idle' }) };
+  await expect.poll(read).toEqual(expected);
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  await timeline.press('Control+z');
+  expect(await read()).toEqual(project);
+  await timeline.press('Control+Shift+z');
+  expect(await read()).toEqual(expected);
+  await timeline.click({ position: { x: 6 * 18 + 8, y: 40 } });
+  await expect(page.getByLabel('Visible audio clips at current frame')).toHaveAttribute('title', /sound already playing/);
+  return expected;
+}

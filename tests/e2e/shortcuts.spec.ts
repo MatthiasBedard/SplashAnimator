@@ -55,19 +55,22 @@ test('shortcut edits run real commands and round-trip through files without chan
   const { enter, stage } = await setup(page);
   const menu = page.getByRole('button', { name: 'Window', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Keyboard Shortcuts' });
-  const select = dialog.getByRole('combobox', { name: 'Command' });
+  const list = dialog.getByRole('region', { name: 'Shortcut commands', exact: true });
+  const first = dialog.getByRole('button', { name: 'Set shortcut for Open project', exact: true });
+  const brush = list.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Brush tool', exact: true }) });
+  const set = brush.getByRole('button', { name: 'Set shortcut for Brush tool', exact: true });
+  const binding = brush.getByRole('cell').first();
   const unsaved = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
   const prefs = () => page.evaluate(key => localStorage.getItem(key), storageKey);
   async function open() {
     await menu.press('Enter');
     await page.getByRole('button', { name: 'Keyboard Shortcuts…', exact: true }).press('Enter');
-    await expect(select).toBeFocused();
+    await expect(first).toBeFocused();
   }
-  const recording = dialog.getByRole('button', { name: 'Press a shortcut…' });
-  async function bind(id: string, key: string) {
-    await select.selectOption(id);
-    await dialog.getByRole('button', { name: 'Change shortcut' }).click();
-    await recording.press(key);
+  async function bind(key: string) {
+    await set.click();
+    await expect(binding).toHaveText('Press a shortcut…');
+    await set.press(key);
   }
   await open();
   const close = dialog.getByRole('button', { name: 'Close Keyboard Shortcuts', exact: true });
@@ -79,26 +82,32 @@ test('shortcut edits run real commands and round-trip through files without chan
   await page.keyboard.press('Tab');
   await expect(close).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(select).toBeFocused();
-  await select.selectOption('tool:brush');
-  const clear = dialog.getByRole('button', { name: 'Clear shortcut', exact: true });
+  await expect(first).toBeFocused();
+  await list.hover();
+  await page.mouse.wheel(0, 600);
+  await expect.poll(() => list.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  await expect(list.getByRole('columnheader', { name: 'Command', exact: true })).toBeInViewport();
+  const clear = brush.getByRole('button', { name: 'Clear shortcut for Brush tool', exact: true });
+  await expect(binding).toHaveText('B');
   await clear.press('Enter');
   await expect(dialog.getByRole('status')).toHaveText('Shortcut removed.');
   await expect(clear).toBeDisabled();
-  await expect(dialog.getByRole('button', { name: 'Change shortcut', exact: true })).toBeFocused();
+  await expect(binding).toHaveText('Unassigned');
+  await expect(set).toBeFocused();
   await reset.press('Enter');
   const resetPrefs = await prefs();
-  await bind('tool:brush', 'v');
+  await bind('v');
   await expect(dialog.getByRole('alert')).toContainText('Selection tool');
-  await bind('tool:brush', 'Control+w');
+  await bind('Control+w');
   await expect(dialog.getByRole('alert')).toContainText('reserved');
-  await bind('tool:brush', 'Escape');
+  await bind('Escape');
   await expect(dialog).toBeVisible();
   expect(await prefs()).toBe(resetPrefs);
-  await bind('tool:brush', 'u');
+  await bind('u');
   await expect(dialog.getByRole('status')).toHaveText('Shortcut saved.');
   const saved = await prefs();
   expect(JSON.parse(saved!).bindings).toEqual({ 'tool:brush': 'u' });
+  await expect(binding).toHaveText('U');
 
   const [download] = await Promise.all([
     page.waitForEvent('download'), dialog.getByRole('button', { name: 'Export shortcuts' }).click(),
@@ -118,7 +127,7 @@ test('shortcut edits run real commands and round-trip through files without chan
   await file.setInputFiles({ name: 'splash-shortcuts.json', mimeType: 'application/json', buffer: Buffer.from(exported) });
   await expect(dialog.getByRole('status')).toHaveText('Shortcuts imported.');
   expect(await prefs()).toBe(saved);
-  await select.press('Escape');
+  await set.press('Escape');
   await expect(menu).toBeFocused();
   await expect(page.getByRole('button', { name: 'Brush', exact: true })).toHaveAttribute('title', 'Brush (U)');
 

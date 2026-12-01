@@ -1,9 +1,12 @@
 import {audioTailFixture,removeArtworkTail} from '../audio-tail-removal';
-import {audioClippingFixture,reduceDraftClipping} from '../audio-reduce-clipping';
+import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from '../audio-reduce-clipping';
 import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
-import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,verifyTimelineAudioState} from '../timeline-audio-state';
+import { changeKeyframeClipVolume, keyframeAudioFixture, keyframeVolumeFixture, placeSoundAtSelectedKeyframe, removeSoundAtSelectedKeyframe } from '../keyframe-audio';
+import { audioAssetStopFixture, audioClipStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
+import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
+import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
 import {repeatWaveformFixture,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import { expect, test, type Page } from '@playwright/test';
@@ -27,16 +30,147 @@ import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { addDenseTimeline, denseDrawingProject } from '../e2e/dense-drawing-project';
 import { expectSource, fillSource, sourceEditor } from '../e2e/monaco-source';
 import { auFixture } from '../au-fixture';
-import { pcm32WavFixture, float32WavFixture, pcm8WavFixture, pcm16WavFixture, pcm24WavFixture, extensibleWavFixture } from '../wav-fixture';
-import { g711AifcFixture, float32AifcFixture, float64AifcFixture, pcm32AiffFixture, pcmAifcFixture, pcm8AiffFixture, pcm24AiffFixture } from '../aiff-fixture';
+import { pcm32WavFixture, float32WavFixture, pcm8WavFixture, pcm16WavFixture, pcm24WavFixture, extensibleWavFixture, g711WavFixture } from '../wav-fixture';
+import { g711AifcFixture, float32AifcFixture, float64AifcFixture, pcm32AiffFixture, pcmAifcFixture, pcm8AiffFixture, pcm24AiffFixture, taggedPcmAifcFixture } from '../aiff-fixture';
 import { timelinePanFixture, verifyTimelinePanPlayback } from '../timeline-pan-playback';
+import { timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
 
 const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
 const license = process.env.SPLASH_NATIVE_PROJECT_TEST_LICENSE_FILE;
 const fixtureName = 'Native project acceptance';
 
-for (const operation of ['split', 'trim', 'remove', 'waveform trim'] as const) test(operation === 'remove'
+for (const fromKeyframe of [false, true]) test(fromKeyframe
+  ? 'Windows previews one isolated saved clip from Keyframe Properties'
+  : 'Windows previews one isolated saved clip from the timeline', async ({ playwright }) => {
+  test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-clip-audition-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const { project, bytes, source } = timelineClipAuditionFixture(fromKeyframe);
+    project.name = fixtureName;
+    const folder = path.join(root, project.name + '.spl');
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    await store.writeNewAudio(project.assets[0].path, bytes);
+    await saveProject(store, project, null);
+    app = await launchNative(playwright.chromium, root, 'clip-audition');
+    await app.page.setViewportSize({ width: 1280, height: 900 });
+    await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await openNativeProject(app, folder);
+    await verifyTimelineClipAudition(app.page, project, source, fromKeyframe);
+    expect((await loadProject(store)).project).toEqual(project);
+    expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test('Windows exports audio-only Opus from the project mix', async ({ playwright }, testInfo) => {
+  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-opus-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const { project } = audioFadeFixture();
+    const bytes = pcm16WavFixture([Array.from({ length: 4000 }, (_, i) =>
+      Math.round(16384 * Math.sin(2 * Math.PI * 440 * i / 8000)),
+    )]);
+    project.name = fixtureName;
+    const folder = path.join(root, project.name + '.spl');
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    await store.writeNewAudio(project.assets[0].path, bytes);
+    await saveProject(store, project, null);
+    app = await launchNative(playwright.chromium, root, 'audio-opus');
+    const { page } = app;
+    await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('button', { name: 'Register…', exact: true }).click();
+    const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+    const licenseCode = registration.getByLabel('Signed license code');
+    if (await licenseCode.isVisible()) {
+      await licenseCode.fill(await readFile(license!, 'utf8'));
+      await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+      await expect(registration.getByRole('status')).toContainText('License registered.');
+    }
+    await page.keyboard.press('Escape');
+    await openNativeProject(app, folder);
+    const before = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+    await page.evaluate(() => {
+      Reflect.set(window, 'showSaveFilePicker', async () => ({
+        async createWritable() {
+          const chunks: Uint8Array<ArrayBuffer>[] = [];
+          return new WritableStream<Uint8Array>({
+            write(chunk) { chunks.push(Uint8Array.from(chunk)); },
+            close() { Reflect.set(window, 'nativeOpusSaved', new Blob(chunks, { type: 'audio/ogg' })); },
+          });
+        },
+      }));
+      const create = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = (source) => {
+        if (source instanceof Blob && source.type === 'audio/ogg')
+          Reflect.set(window, 'nativeOpusBlob', source);
+        return create(source);
+      };
+      const click = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () {
+        if (this.download === 'splash-audio.opus') Reflect.set(window, 'nativeOpusFilename', this.download);
+        else click.call(this);
+      };
+    });
+    await page.getByRole('button', { name: 'File', exact: true }).click();
+    await page.getByRole('button', { name: 'Export…', exact: true }).click();
+    const settings = page.getByRole('dialog', { name: 'Export', exact: true });
+    await settings.getByLabel('Export format').selectOption('opus');
+    await settings.getByRole('button', { name: 'Prepare Opus audio…', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+    await dialog.getByLabel('Use project folder WAV files').check();
+    await dialog.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+    await expect(dialog.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+    const bitrate = dialog.getByLabel('Opus target bitrate', { exact: true });
+    await expect(bitrate).toHaveValue('128000');
+    await bitrate.selectOption('192000');
+    await dialog.getByRole('checkbox', { name: 'Stop export if the mix clips', exact: true }).check();
+    await dialog.getByRole('button', { name: 'Download prepared Opus', exact: true }).click();
+    await expect(dialog.getByRole('status')).toContainText('Opus download started.');
+    await expect(dialog.getByRole('status')).toContainText('192 kbps');
+    const artifact = await page.evaluate(async () => {
+      const blob: Blob = Reflect.get(window, 'nativeOpusBlob');
+      const bytes = await blob.arrayBuffer();
+      const decoded = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(bytes.slice(0));
+      const pcm = decoded.getChannelData(0);
+      let error = 0, energy = 0;
+      for (let i = 10000; i < 11000; i++) {
+        const reference = .125 * Math.sin(2 * Math.PI * 440 * (i - 6000) / 48000);
+        error += (pcm[i] - reference) ** 2;
+        energy += reference ** 2;
+      }
+      return { frames: decoded.length, rate: decoded.sampleRate, channels: decoded.numberOfChannels, filename: Reflect.get(window, 'nativeOpusFilename'),
+        error: Math.sqrt(error / energy), bytes: [...new Uint8Array(bytes)] };
+    });
+    expect(artifact).toMatchObject({ frames: 48000, rate: 48000, channels: 1, filename: 'splash-audio.opus' });
+    await writeFile(testInfo.outputPath('native-project.opus'), Uint8Array.from(artifact.bytes));
+    expect(artifact.error).toBeLessThan(.16);
+    await dialog.getByRole('button', { name: 'Save prepared Opus to file...', exact: true }).click();
+    await expect(dialog.getByRole('status')).toContainText('Opus file saved.');
+    await expect(dialog.getByRole('status')).toContainText('192 kbps');
+    const saved = await page.evaluate(async () => {
+      const blob: Blob = Reflect.get(window, 'nativeOpusSaved');
+      return [...new Uint8Array(await blob.arrayBuffer())];
+    });
+    expect(saved).toEqual(artifact.bytes);
+    await writeFile(testInfo.outputPath('native-saved.opus'), Uint8Array.from(saved));
+    expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(before);
+    expect((await loadProject(store)).project).toEqual(project);
+    expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+for (const operation of ['split', 'repeat split', 'trim', 'remove', 'waveform trim'] as const) test(operation === 'remove'
  ? 'Windows remove audio preserves source bytes and layers after save and reopen'
  : operation === 'waveform trim' ? 'Windows waveform trim preserves exact samples and source bytes after save and reopen'
  : `Windows ${operation} audio preserves clip effects and source bytes after save and reopen`, async ({ playwright }) => {
@@ -53,6 +187,11 @@ for (const operation of ['split', 'trim', 'remove', 'waveform trim'] as const) t
     clip.fadeInSamples = 80;
     clip.fadeOutSamples = 100;
     clip.volumeEnvelope = [{ sample: 0, gain: .5 }, { sample: 1500, gain: 1 }];
+  }
+  const repeated = operation === 'repeat split';
+  if (repeated) {
+    project.fps = 20;
+    Object.assign(clip, { startFrame: 1, endSamples: 2000, repeatCount: 3 });
   }
   const folder = path.join(root, fixtureName + '.spl');
   await mkdir(folder);
@@ -122,17 +261,21 @@ for (const operation of ['split', 'trim', 'remove', 'waveform trim'] as const) t
     await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   }
   const expected: Project = await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project);
-  const tailNumber = operation === 'split' ? 2 : 1;
+  const tailNumber = operation === 'split' || repeated ? 2 : 1;
   expect(expected.audioClips).toHaveLength(tailNumber);
-  if (operation === 'split') {
+  if (repeated) {
+    const [left, right] = expected.audioClips!;
+    expect(left).toEqual({ ...clip, repeatCount: 1 });
+    expect(right).toEqual({ ...clip, id: right.id, startFrame: 5, repeatCount: 2 });
+  } else if (operation === 'split') {
     expect(expected.audioClips![0]).toMatchObject({ endSamples: 1067, fadeInSamples: 80, layerId: clip.layerId });
   } else {
     expect(expected.audioClips![0].id).toBe(clip.id);
   }
   expect(expected.audioClips![tailNumber - 1]).toMatchObject({
-    startFrame: 5, offsetSamples: 1067, fadeOutSamples: 100, layerId: clip.layerId,
+    startFrame: 5, offsetSamples: repeated ? 400 : 1067, fadeOutSamples: 100, layerId: clip.layerId,
   });
-  if (operation === 'trim') {
+  if (operation === 'trim' || repeated) {
     await timeline.press('Control+z');
     await expect.poll(() => projectSnapshot(page)).toEqual(project);
     await timeline.press('Control+Shift+z');
@@ -143,7 +286,8 @@ for (const operation of ['split', 'trim', 'remove', 'waveform trim'] as const) t
   await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
   await openNativeProject(app, folder);
   await open();
-  await expect(dialog.getByLabel(`Clip ${tailNumber} offset samples`, { exact: true })).toHaveValue('1067');
+  await expect(dialog.getByLabel(`Clip ${tailNumber} offset samples`, { exact: true })).toHaveValue(repeated ? '400' : '1067');
+  if (repeated) await expect(dialog.getByLabel('Clip 2 total plays', { exact: true })).toHaveValue('2');
   expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
  } finally {
   await app?.close();
@@ -184,6 +328,164 @@ for (const duplicate of [false, true]) test(`Windows timeline audio ${duplicate 
  }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 });
 
+for (const idle of [false, true]) test(idle
+  ? 'Windows keyframe Start-only sound survives save and reopen with its sync setting'
+  : 'Windows keyframe Library sound placement and removal survive save and reopen with the correct waveform', async ({ playwright }) => {
+  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged editor and fixture license.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-keyframe-sound-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const { project, bytes } = keyframeAudioFixture(idle);
+    project.name = fixtureName;
+    const folder = path.join(root, project.name + '.spl');
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    await store.writeNewAudio(project.assets[0].path, bytes);
+    await saveProject(store, project, null);
+
+    app = await launchNative(playwright.chromium, root, 'keyframe-sound');
+    const { page } = app;
+    await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('button', { name: 'Register…', exact: true }).click();
+    const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+    const code = registration.getByLabel('Signed license code');
+    if (await code.isVisible()) {
+      await code.fill(await readFile(license!, 'utf8'));
+      await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+      await expect(registration.getByRole('status')).toContainText('License registered.');
+    }
+    await page.keyboard.press('Escape');
+    await openNativeProject(app, folder);
+    const expected = await placeSoundAtSelectedKeyframe(page, project, idle);
+    const waves = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+    const samples = waves.locator(`[data-layer-audio="${project.layers[0].id}"] [data-layer-audio-samples]`);
+    await expect(waves).toHaveAttribute('data-layer-audio-state', 'ready');
+    await expect(samples).toHaveAttribute('d', idle ? '' : /^M54\.5,/);
+    const waveform = await samples.getAttribute('d');
+    await page.keyboard.press('Control+s');
+    await expect.poll(async () => (await loadProject(store)).project).toEqual(expected);
+    await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
+    await openNativeProject(app, folder);
+    await page.getByLabel('Timeline frames', { exact: true }).click({ position: { x: 62, y: 68 } });
+    await expect(page.locator('[data-keyframe-properties]').getByRole('button', { name: 'Edit audio clip: Tone', exact: true })).toBeVisible();
+    await expect(samples).toHaveAttribute('d', waveform!);
+
+    const removed = await removeSoundAtSelectedKeyframe(page, expected, expected.audioClips!.at(-1)!.id, 'Tone');
+    await expect(samples).toHaveCount(0);
+    await page.keyboard.press('Control+s');
+    await expect.poll(async () => (await loadProject(store)).project).toEqual(removed);
+    await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
+    await openNativeProject(app, folder);
+    await page.getByLabel('Timeline frames', { exact: true }).click({ position: { x: 62, y: 68 } });
+    const panel = page.locator('[data-keyframe-properties]');
+    await expect(panel.getByRole('button', { name: 'Remove audio clip: Tone', exact: true })).toHaveCount(0);
+    await expect(panel.getByRole('combobox', { name: 'Library sound', exact: true }).getByRole('option', { name: 'Tone', exact: true })).toHaveCount(1);
+    await expect(samples).toHaveCount(0);
+    expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test('Windows saves and reopens clip volume changed in Keyframe Properties', async ({ playwright }) => {
+  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged editor and fixture license.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-keyframe-volume-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const { project, bytes } = keyframeVolumeFixture();
+    project.name = fixtureName;
+    const folder = path.join(root, project.name + '.spl');
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    await store.writeNewAudio(project.assets[0].path, bytes);
+    await saveProject(store, project, null);
+    app = await launchNative(playwright.chromium, root, 'keyframe-volume');
+    const { page } = app;
+    await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('button', { name: 'Register…', exact: true }).click();
+    const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+    const code = registration.getByLabel('Signed license code');
+    if (await code.isVisible()) {
+      await code.fill(await readFile(license!, 'utf8'));
+      await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+      await expect(registration.getByRole('status')).toContainText('License registered.');
+    }
+    await page.keyboard.press('Escape');
+    await openNativeProject(app, folder);
+    const expected = await changeKeyframeClipVolume(page, project);
+    await page.keyboard.press('Control+s');
+    await expect.poll(async () => (await loadProject(store)).project).toEqual(expected);
+    await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
+    await openNativeProject(app, folder);
+    await page.getByLabel('Timeline frames', { exact: true }).click({ position: { x: 62, y: 68 } });
+    await expect(page.getByRole('spinbutton', { name: 'Volume (%) for Tone (clip 2)', exact: true })).toHaveValue('75');
+    expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+for (const mode of ['clip', 'sound', 'start'] as const) test(mode === 'start'
+  ? 'Windows saves and reopens an idle-only timeline Start cue'
+  : mode === 'sound' ? 'Windows saves and reopens a sound stopped across layers from Keyframe Properties'
+    : 'Windows saves and reopens a clip stopped during a repeat', async ({ playwright }) => {
+  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-clip-stop-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const { project, bytes } = mode === 'start' ? timelineStartFixture()
+      : mode === 'sound' ? audioAssetStopFixture(false, true) : audioClipStopFixture();
+    project.name = fixtureName;
+    const folder = path.join(root, project.name + '.spl');
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    for (const asset of project.assets) await store.writeNewAudio(asset.path, bytes);
+    await saveProject(store, project, null);
+    app = await launchNative(playwright.chromium, root, 'clip-stop');
+    const { page } = app;
+    await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('button', { name: 'Register…', exact: true }).click();
+    const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+    const code = registration.getByLabel('Signed license code');
+    if (await code.isVisible()) {
+      await code.fill(await readFile(license!, 'utf8'));
+      await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+      await expect(registration.getByRole('status')).toContainText('License registered.');
+    }
+    await page.keyboard.press('Escape');
+    await openNativeProject(app, folder);
+    const expected = mode === 'start' ? await enableTimelineStarts(page, project)
+      : mode === 'sound' ? await stopSoundAcrossLayers(page, project, false, true) : await stopClipDuringRepeat(page, project);
+    const wave = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+    const layer = wave.locator(`[data-layer-audio="${project.layers[0].id}"]`);
+    await expect(layer.locator('.bounds')).toHaveAttribute('d', 'M54,2H198V26H54Z');
+    await verifyStoppedWaveform(page, project, 198);
+    await expect(wave).toHaveAttribute('data-layer-audio-state', 'ready');
+    const shape = await layer.locator('[data-layer-audio-samples]').getAttribute('d');
+    expect(shape).toBeTruthy();
+    await page.keyboard.press('Control+s');
+    await expect.poll(async () => (await loadProject(store)).project).toEqual(expected);
+    await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
+    await openNativeProject(app, folder);
+    await expect(wave).toHaveAttribute('data-layer-audio-state', 'ready');
+    await expect(layer.locator('[data-layer-audio-samples]')).toHaveAttribute('d', shape!);
+    await verifyStoppedWaveform(page, project, 198);
+    if (mode === 'start') {
+      const response = wave.locator(`[data-layer-audio="${project.layers[1].id}"]`);
+      await expect(response.locator('[data-layer-audio-samples]')).toHaveAttribute('d', /^M198\.5,/);
+    }
+    for (const asset of project.assets) expect(await store.readAudio(asset.path)).toEqual(bytes);
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
 test('Windows clipping reduction survives project save and reopen',async({playwright})=>{
  test.skip(process.platform!=='win32'||!binary||!license,'Requires the packaged editor and fixture license.');
  const root=await mkdtemp(path.join(tmpdir(),'splash-native-reduce-clipping-'));let app:Awaited<ReturnType<typeof launchNative>>|undefined;
@@ -193,8 +495,14 @@ test('Windows clipping reduction survives project save and reopen',async({playwr
   app=await launchNative(playwright.chromium,root,'reduce-clipping');const {page}=app;await page.getByRole('button',{name:'Open editor',exact:true}).click();
   await page.getByRole('button',{name:'Help',exact:true}).click();await page.getByRole('button',{name:'Register…',exact:true}).click();
   const registration=page.getByRole('dialog',{name:'Register Splash Animator',exact:true});
-  await registration.getByLabel('Signed license code').fill(await readFile(license!,'utf8'));await registration.getByRole('button',{name:'Register license',exact:true}).click();await expect(registration.getByRole('status')).toContainText('License registered.');await page.keyboard.press('Escape');
-  await openNativeProject(app,folder);const expected=await reduceDraftClipping(page);
+  const code = registration.getByLabel('Signed license code');
+  if (await code.isVisible()) {
+    await code.fill(await readFile(license!, 'utf8'));
+    await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+    await expect(registration.getByRole('status')).toContainText('License registered.');
+  }
+  await page.keyboard.press('Escape');
+  await openNativeProject(app,folder);await rejectClippedAudioExport(page);const expected=await reduceDraftClipping(page);
   await page.keyboard.press('Control+s');await expect.poll(async()=>(await loadProject(store)).project).toEqual(expected);
   await page.getByRole('button',{name:'Close '+fixtureName,exact:true}).click();await openNativeProject(app,folder);
   await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
@@ -273,6 +581,31 @@ test('Windows timeline shows why overlapping audio clips are silenced',async({pl
   app=await launchNative(playwright.chromium,root,'audio-state');await app.page.setViewportSize({width:1280,height:900});await app.page.getByRole('button',{name:'Open editor',exact:true}).click();await openNativeProject(app,folder);
   await verifyTimelineAudioState(app.page,project);expect((await loadProject(store)).project).toEqual(project);expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
  }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
+});
+
+test('Windows keeps healthy layer waveforms when an audio file is missing', async ({ playwright }) => {
+ test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
+ const root = await mkdtemp(path.join(tmpdir(), 'splash-native-partial-waveforms-'));
+ let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+ try {
+  const { project, sources } = unavailableLayerAudioFixture();
+  project.name = fixtureName;
+  const [missing, healthy] = sources;
+  const folder = path.join(root, project.name + '.spl');
+  await mkdir(folder);
+  const store = new NodeDirectoryStore(folder);
+  await store.writeNewAudio(healthy.path, healthy.bytes);
+  await saveProject(store, project, null);
+  app = await launchNative(playwright.chromium, root, 'partial-waveforms');
+  await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
+  await openNativeProject(app, folder);
+  await verifyPartialLayerWaveforms(app.page, project, () => store.writeNewAudio(missing.path, missing.bytes));
+  expect((await loadProject(store)).project).toEqual(project);
+  for (const source of sources) expect(await store.readAudio(source.path)).toEqual(source.bytes);
+ } finally {
+  await app?.close();
+  await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+ }
 });
 
 test('Windows timeline mute and solo preserve the saved mix and source audio', async ({ playwright }) => {
@@ -1203,7 +1536,7 @@ test('Windows File dialogs keep keyboard focus and return it after cancellation'
   }
 });
 
-test('Windows Web folder export restores keyboard focus and retries through the native folder chooser', async ({ playwright }) => {
+test('Windows Web folder export restores keyboard focus and retries through the native folder chooser', async ({ playwright }, testInfo) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-export-keys-'));
   let current: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -1223,7 +1556,8 @@ test('Windows Web folder export restores keyboard focus and retries through the 
     project.frameScripts = [{ frame: 0, source: 'globalThis.unexpectedNativeExportScript = true;' }];
     project.schemaVersion = 71;
     const audioPath = 'assets/audio/pan.wav';
-    const sourceAudio = pcm16WavFixture([Array(4800).fill(16384)], 48000);
+    const tone = Array.from({ length: 4800 }, (_, index) => Math.round(16384 * Math.cos(2 * Math.PI * index / 80)));
+    const sourceAudio = pcm16WavFixture([tone], 48000);
     project.assets = [{ id: 'pan', path: audioPath,
       audio: { name: 'Pan', format: 'pcm16-wav', sampleRate: 48000, channels: 1, frames: 4800 } }];
     project.audioClips = [{ id: 'pan-clip', assetId: 'pan', startFrame: 1, offsetSamples: 0, gain: .5,
@@ -1318,6 +1652,72 @@ test('Windows Web folder export restores keyboard focus and retries through the 
     const samples = [at - 1, at, at + 2000, at + 4000, at + 4800].map(index =>
       [soundtrack.readInt16LE(44 + index * 4), soundtrack.readInt16LE(46 + index * 4)]);
     expect(samples).toEqual([[0, 0], [8192, 0], [8192, 8192], [0, 8192], [0, 0]]);
+    await rename(output, path.join(secondParent, `wav-${exportName}`));
+
+    await menu.getByRole('button', { name: 'Control', exact: true }).click();
+    await menu.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
+    const clips = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
+    await clips.getByLabel('Clip 1 volume (%)', { exact: true }).fill('400');
+    await clips.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
+    await clips.getByRole('button', { name: 'Close dialog', exact: true }).click();
+    await file.focus();
+    await openQuickExport();
+    await settings.getByLabel('HTML audio format', { exact: true }).selectOption('wav');
+    const guard = settings.getByRole('checkbox', { name: 'Stop export if the mix clips', exact: true });
+    await guard.check();
+    await exportAction.click();
+    await expect(settings.getByRole('alert')).toContainText(/channel samples would clip \(peak 2\.000\)/);
+    expect(await readdir(root)).not.toContain(exportName);
+    await page.keyboard.press('Escape');
+    await page.getByLabel('Drawing stage', { exact: true }).press('Control+z');
+    await expect.poll(() => projectSnapshot(page)).toEqual(draft);
+    await file.focus();
+
+    await page.evaluate(() => {
+      const Native = AudioEncoder;
+      globalThis.AudioEncoder = class extends Native {
+        override configure(config: AudioEncoderConfig) {
+          if (config.codec === 'opus') Reflect.set(window, 'nativeHtmlOpusConfig', config);
+          super.configure(config);
+        }
+      };
+    });
+    await openQuickExport();
+    await settings.getByLabel('HTML audio format', { exact: true }).selectOption('opus');
+    const channels = settings.getByLabel('HTML audio channels', { exact: true });
+    await expect(channels).toHaveValue('preserve');
+    await channels.selectOption('mono');
+    const bitrate = settings.getByLabel('HTML Opus target bitrate', { exact: true });
+    await expect(bitrate).toHaveValue('128000');
+    await bitrate.selectOption('192000');
+    await expect(guard).not.toBeChecked();
+    await guard.check();
+    await exportAction.focus();
+    await chooseDestination(root);
+    await expect(settings).toHaveCount(0);
+    await expect(file).toBeFocused();
+    expect(await page.evaluate(() => Reflect.get(window, 'nativeHtmlOpusConfig'))).toMatchObject({
+      codec: 'opus', bitrate: 192000, sampleRate: 48000, numberOfChannels: 1,
+    });
+    expect(await readFile(path.join(output, 'index.html'), 'utf8')).toContain('assets/audio/soundtrack.ogg');
+    const opus = await readFile(path.join(output, 'assets', 'audio', 'soundtrack.ogg'));
+    await writeFile(testInfo.outputPath('native-html-soundtrack.ogg'), opus);
+    const decoded = await page.evaluate(async ({ bytes, tone, at }) => {
+      const result = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(new Uint8Array(bytes).buffer);
+      let delta = 0, energy = 0;
+      const samples = result.getChannelData(0);
+      for (let sample = 0; sample < samples.length; sample++) {
+        const input = sample - at;
+        const balance = Math.min(1, input / 2000 - 1);
+        const scale = 1 - Math.abs(balance) / 2;
+        const expected = (tone[input] ?? 0) / 65536 * scale;
+        delta += (samples[sample] - expected) ** 2;
+        energy += expected ** 2;
+      }
+      return { frames: result.length, channels: result.numberOfChannels, rate: result.sampleRate, error: Math.sqrt(delta / energy) };
+    }, { bytes: [...opus], tone, at });
+    expect(decoded).toMatchObject({ frames: Math.round(project.duration * 48000 / project.fps), channels: 1, rate: 48000 });
+    expect(decoded.error).toBeLessThan(.12);
     expect(await store.readAudio(audioPath)).toEqual(sourceAudio);
     expect(await projectSnapshot(page)).toEqual(draft);
     expect(await loadProject(store)).toEqual(before);
@@ -1327,7 +1727,7 @@ test('Windows Web folder export restores keyboard focus and retries through the 
   }
 });
 
-for(const stereoFormat of ['opus','flac','aiff','sowt.aifc','aifc','ogg','wav','extensible.wav','partial-pcm.wav','pcm8.wav','pcm8.aiff','float.wav','extensible-float.wav','pcm32.wav','pcm32.aiff','float.aifc','float64.aifc','extensible-float64.wav','mulaw.aifc','alaw.aifc','au'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
+for(const stereoFormat of ['opus','flac','aiff','sowt.aifc','aifc','in24.aifc','in32.aifc','ima4.aifc','ogg','wav','extensible.wav','partial-pcm.wav','pcm8.wav','pcm8.aiff','float.wav','extensible-float.wav','pcm32.wav','pcm32.aiff','float.aifc','float64.aifc','extensible-float64.wav','mulaw.aifc','alaw.aifc','mulaw.wav','alaw.wav','au'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-wav-keys-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -1401,23 +1801,32 @@ for(const stereoFormat of ['opus','flac','aiff','sowt.aifc','aifc','ogg','wav','
       const float64Wav = extension === 'extensible-float64.wav';
       const floats=[Array.from({length:11520},(_,i)=>(float64Aifc||float64Wav?[-1,1,1/65536-2**-45,-1/65536-2**-45,0,.25]:[-1,1,0,1/65536,-1/65536,.25])[i%6]),Array.from({length:11520},(_,i)=>i%2?.125:-.125)];
       const pcm32=[Array.from({length:11520},(_,i)=>[-2147483648,2147483647,1073774591,1073774592,1073774593,-1073774593,-1073774592,-1073774591][i%8]),Array.from({length:11520},(_,i)=>i%2?32768:-32769)];
-      const g711 = extension === 'alaw.aifc' ? 'alaw' : extension === 'mulaw.aifc' ? 'ulaw' : undefined;
-      const source = extension === 'au' ? Buffer.from(auFixture(pcm24, 4, 48000, true)) : g711 ? Buffer.from(g711AifcFixture([Array.from({length:11520},(_,i)=>i%256),Array.from({length:11520},(_,i)=>255-i%256)],3,g711)) : float64Aifc?Buffer.from(float64AifcFixture(floats,3)):extension==='float.aifc'?Buffer.from(float32AifcFixture(floats,3)):extension==='pcm32.aiff'?Buffer.from(pcm32AiffFixture(pcm32,3)):(extension==='aifc'||extension==='sowt.aifc')?Buffer.from(pcmAifcFixture(extension==='sowt.aifc'?pcm24.map(c=>c.map(n=>Math.min(32767,Math.max(-32768,Math.floor(n/256+.5))))):pcm24,extension==='sowt.aifc'?16:24,3,extension==='sowt.aifc')):extension==='pcm32.wav'?Buffer.from(pcm32WavFixture(pcm32,48000,true,true)):extension==='extensible-float.wav'?Buffer.from(extensibleWavFixture(floats,48000,32)):float64Wav?Buffer.from(extensibleWavFixture(floats,48000,64)):extension==='float.wav'?Buffer.from(float32WavFixture(floats,48000,true,true)):extension==='pcm8.aiff'?Buffer.from(pcm8AiffFixture(pcm8.map(c=>c.map(v=>v-128)),3)):extension==='pcm8.wav'?Buffer.from(pcm8WavFixture(pcm8,48000,true,true)):extension==='extensible.wav'||partialPcm?Buffer.from(extensibleWavFixture(pcm24,48000,24,false,partialPcm?20:24)):extension==='wav'?Buffer.from(pcm24WavFixture(pcm24,48000,true,true)):extension==='aiff'?Buffer.from(pcm24AiffFixture(pcm24,3)):await readFile(new URL(`../fixtures/import-tone.${extension}`, import.meta.url));
-      if(extension==='aiff'||(extension==='aifc'||extension==='sowt.aifc')||(extension==='pcm8.aiff'||extension==='pcm32.aiff'||extension==='float.aifc'||float64Aifc||g711!==undefined))source.set([0x40,0x0e,0xbb,0x80,0,0,0,0,0,0],28); // Exact 48000 Hz extended rate.
+      const g711Wav = extension === 'alaw.wav' || extension === 'mulaw.wav';
+      const g711 = extension === 'alaw.aifc' || extension === 'alaw.wav' ? 'alaw' : extension === 'mulaw.aifc' || extension === 'mulaw.wav' ? 'ulaw' : undefined;
+      const g711Codes = g711 ? [Array.from({length:11520},(_,i)=>i%256),Array.from({length:11520},(_,i)=>255-i%256)] : undefined;
+      const ima4 = extension === 'ima4.aifc';
+      const taggedPcm = extension === 'in24.aifc' ? 24 : extension === 'in32.aifc' ? 32 : undefined;
+      const source = ima4 ? await readFile(new URL('../fixtures/import-tone-ima4.aifc', import.meta.url)) : taggedPcm ? Buffer.from(taggedPcmAifcFixture(taggedPcm === 24 ? pcm24 : pcm32, taggedPcm, 3)) : extension === 'au' ? Buffer.from(auFixture(pcm24, 4, 48000, true)) : g711 && g711Codes ? Buffer.from(g711Wav ? g711WavFixture(g711Codes,g711,48000) : g711AifcFixture(g711Codes,3,g711)) : float64Aifc?Buffer.from(float64AifcFixture(floats,3)):extension==='float.aifc'?Buffer.from(float32AifcFixture(floats,3)):extension==='pcm32.aiff'?Buffer.from(pcm32AiffFixture(pcm32,3)):(extension==='aifc'||extension==='sowt.aifc')?Buffer.from(pcmAifcFixture(extension==='sowt.aifc'?pcm24.map(c=>c.map(n=>Math.min(32767,Math.max(-32768,Math.floor(n/256+.5))))):pcm24,extension==='sowt.aifc'?16:24,3,extension==='sowt.aifc')):extension==='pcm32.wav'?Buffer.from(pcm32WavFixture(pcm32,48000,true,true)):extension==='extensible-float.wav'?Buffer.from(extensibleWavFixture(floats,48000,32)):float64Wav?Buffer.from(extensibleWavFixture(floats,48000,64)):extension==='float.wav'?Buffer.from(float32WavFixture(floats,48000,true,true)):extension==='pcm8.aiff'?Buffer.from(pcm8AiffFixture(pcm8.map(c=>c.map(v=>v-128)),3)):extension==='pcm8.wav'?Buffer.from(pcm8WavFixture(pcm8,48000,true,true)):extension==='extensible.wav'||partialPcm?Buffer.from(extensibleWavFixture(pcm24,48000,24,false,partialPcm?20:24)):extension==='wav'?Buffer.from(pcm24WavFixture(pcm24,48000,true,true)):extension==='aiff'?Buffer.from(pcm24AiffFixture(pcm24,3)):await readFile(new URL(`../fixtures/import-tone.${extension}`, import.meta.url));
+      if(extension==='aiff'||(extension==='aifc'||extension==='sowt.aifc')||(extension==='pcm8.aiff'||extension==='pcm32.aiff'||extension==='float.aifc'||float64Aifc||(g711!==undefined&&!g711Wav)))source.set([0x40,0x0e,0xbb,0x80,0,0,0,0,0,0],28); // Exact 48000 Hz extended rate.
+      if (taggedPcm) {
+        source.set([0x40,0x0e,0xbb,0x80,0,0,0,0,0,0],40); // Exact 48000 Hz extended rate.
+        await writeFile(test.info().outputPath(`source-${extension}`), source);
+      }
       if((extension==='aifc'||extension==='sowt.aifc'))await writeFile(test.info().outputPath('source.aifc'),source);
       const original=Buffer.from(source);
       await input.setInputFiles({
         name: `keyboard.${extension}`,
-        mimeType: extension === 'au' ? 'audio/basic' : extension === 'flac'?'audio/flac':extension === 'mp3' ? 'audio/mpeg' : extension==='aiff'||(extension==='aifc'||extension==='sowt.aifc')||(extension==='pcm8.aiff'||extension==='pcm32.aiff'||extension==='float.aifc'||float64Aifc||g711!==undefined)?'audio/aiff':extension==='wav'||extension==='extensible.wav'||partialPcm||extension==='pcm8.wav'||extension==='float.wav'||extension==='extensible-float.wav'||float64Wav||extension==='pcm32.wav'?'audio/wav':'audio/ogg',
+        mimeType: extension === 'au' ? 'audio/basic' : extension === 'flac'?'audio/flac':extension === 'mp3' ? 'audio/mpeg' : ima4 || taggedPcm || extension==='aiff'||(extension==='aifc'||extension==='sowt.aifc')||(extension==='pcm8.aiff'||extension==='pcm32.aiff'||extension==='float.aifc'||float64Aifc||(g711!==undefined&&!g711Wav))?'audio/aiff':g711Wav||extension==='wav'||extension==='extensible.wav'||partialPcm||extension==='pcm8.wav'||extension==='float.wav'||extension==='extensible-float.wav'||float64Wav||extension==='pcm32.wav'?'audio/wav':'audio/ogg',
         buffer: source,
       });
-      if(extension==='flac')await dropFlacOnTimeline(page,source,`keyboard.${extension}`,6);
+      const expectSamePlayhead = extension === 'flac' ? await dropFlacOnTimeline(page, source, `keyboard.${extension}`, 6) : undefined;
       if (extension === 'wav') {
         await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
         await dropAudioOnStage(page, source, 'keyboard.wav', 7, project.layers[0].name);
       }
       await action.press('Enter');
       await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
+      await expectSamePlayhead?.();
       const imported = (await projectSnapshot(page)).assets.at(-1)!;
       expect(imported.audio).toMatchObject({
         name: `keyboard.${extension}`, format: 'pcm16-wav', frames: extension==='ogg'?11392:11520, channels, sampleRate: 48000,
@@ -1432,11 +1841,17 @@ for(const stereoFormat of ['opus','flac','aiff','sowt.aifc','aifc','ogg','wav','
         for(let at=0;at<reference.length;at+=2)expect(Math.abs(wave.readInt16LE(44+at)-reference.readInt16LE(at))).toBeLessThanOrEqual(3);
       }
       if (g711) {
-        await writeFile(test.info().outputPath(g711 === 'ulaw' ? 'source-mulaw.aifc' : 'source-alaw.aifc'), source);
+        await writeFile(test.info().outputPath(`source-${g711 === 'ulaw' ? 'mulaw' : 'alaw'}.${g711Wav ? 'wav' : 'aifc'}`), source);
         await writeFile(test.info().outputPath(g711 === 'ulaw' ? 'imported-mulaw.wav' : 'imported-alaw.wav'), wave);
         expect([wave.readInt16LE(44), wave.readInt16LE(46)]).toEqual(g711 === 'ulaw' ? [-32124, 0] : [-5504, 848]);
       }
-      if(extension==='pcm32.wav'||extension==='pcm32.aiff'){
+      if (ima4) {
+        const reference = await readFile(new URL('../fixtures/import-tone-ima4.pcm', import.meta.url));
+        expect(wave.subarray(44)).toEqual(reference);
+        await writeFile(test.info().outputPath('imported-ima4.wav'), wave);
+      }
+      if (taggedPcm) await writeFile(test.info().outputPath(`imported-in${taggedPcm}.wav`), wave);
+      if(extension==='pcm32.wav'||extension==='pcm32.aiff'||taggedPcm===32){
         await writeFile(test.info().outputPath(extension==='pcm32.aiff'?'source-pcm32.aiff':'source-pcm32.wav'),source);
         await writeFile(test.info().outputPath('imported-pcm32.wav'),wave);
         for(let frame=0;frame<11520;frame++)for(let channel=0;channel<2;channel++)expect(wave.readInt16LE(44+(frame*2+channel)*2)).toBe(Math.min(32767,Math.max(-32768,Math.floor(pcm32[channel][frame]/65536+.5)))||0);
@@ -1451,7 +1866,7 @@ for(const stereoFormat of ['opus','flac','aiff','sowt.aifc','aifc','ogg','wav','
         await writeFile(test.info().outputPath('imported-pcm8.wav'),wave);
         for(let frame=0;frame<11520;frame++)for(let channel=0;channel<2;channel++)expect(wave.readInt16LE(44+(frame*2+channel)*2)).toBe((pcm8[channel][frame]-128)*256);
       }
-      if(extension==='au'||extension==='aiff'||(extension==='aifc'||extension==='sowt.aifc')||extension==='wav'||extension==='extensible.wav'||partialPcm){
+      if(extension==='au'||extension==='aiff'||(extension==='aifc'||extension==='sowt.aifc')||taggedPcm===24||extension==='wav'||extension==='extensible.wav'||partialPcm){
         if (partialPcm) await writeFile(test.info().outputPath('source-partial-pcm.wav'), source);
         await writeFile(test.info().outputPath('imported-pcm24.wav'),wave);
         for(let frame=0;frame<11520;frame++)for(let channel=0;channel<2;channel++)expect(wave.readInt16LE(44+(frame*2+channel)*2)).toBe(Math.min(32767,Math.max(-32768,Math.floor(pcm24[channel][frame]/256+.5))));
@@ -2676,10 +3091,29 @@ test('Windows project folders save, reopen and recover edited nested artwork', a
   }
 });
 
-for(const profile of [
+type DesktopAudioProfile = {
+  name: string;
+  format: 'matroska' | 'quickTime' | 'avi' | 'hevc' | 'mpeg';
+  extension: string;
+  title: string;
+  label: string;
+  codec: string;
+  start: number;
+  end: number;
+  full: boolean;
+  mono?: boolean;
+  clipping?: boolean;
+  output?: 'mono' | 'stereo';
+};
+
+const desktopAudioProfiles: DesktopAudioProfile[] = [
   {name:'mono animated balance full timeline',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:0,end:6,full:true,mono:true},
   {name:'mono animated balance selected range',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:2,end:5,full:false,mono:true},
   {name:'Matroska full timeline',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:0,end:6,full:true},
+  {name:'clipping-protected Matroska selection',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:2,end:5,full:false,clipping:true},
+  {name:'mono output Matroska',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:2,end:5,full:false,output:'mono'},
+  {name:'stereo output Matroska from mono',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:0,end:6,full:true,mono:true,output:'stereo'},
+  {name:'mono output MPEG-2',format:'mpeg',extension:'mpg',title:'Save MPEG-2 video',label:'MPEG-2',codec:'mpeg2video',start:2,end:5,full:false,output:'mono'},
   {name:'Matroska',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:2,end:5,full:false},
   {name:'QuickTime MOV full timeline',format:'quickTime',extension:'mov',title:'Save QuickTime MOV video',label:'lossless QuickTime MOV',codec:'qtrle',start:0,end:6,full:true},
   {name:'QuickTime MOV selected range',format:'quickTime',extension:'mov',title:'Save QuickTime MOV video',label:'lossless QuickTime MOV',codec:'qtrle',start:2,end:5,full:false},
@@ -2689,7 +3123,9 @@ for(const profile of [
   {name:'HEVC MP4 selected range',format:'hevc',extension:'mp4',title:'Save HEVC MP4 video',label:'HEVC MP4',codec:'hevc',start:2,end:5,full:false},
   {name:'MPEG-2 full timeline',format:'mpeg',extension:'mpg',title:'Save MPEG-2 video',label:'MPEG-2',codec:'mpeg2video',start:0,end:6,full:true},
   {name:'MPEG-2 selected range',format:'mpeg',extension:'mpg',title:'Save MPEG-2 video',label:'MPEG-2',codec:'mpeg2video',start:2,end:5,full:false},
-].flatMap(profile=>profile.format==='matroska'?[profile]:[profile,{...profile,name:`mono animated balance ${profile.name}`,mono:true}]))test(`Windows desktop timeline exports authored audio into a decoded ${profile.name} file`, async ({playwright},testInfo)=>{
+];
+
+for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='matroska'||profile.output?[profile]:[profile,{...profile,name:`mono animated balance ${profile.name}`,mono:true}]))test(`Windows desktop timeline exports authored audio into a decoded ${profile.name} file`, async ({playwright},testInfo)=>{
   const ffmpeg=process.env.SPLASH_QA_FFMPEG,ffprobe=process.env.SPLASH_QA_FFPROBE;
   test.skip(process.platform!=='win32'||!binary||!license||!ffmpeg||!ffprobe,'Requires packaged Windows editor and explicit FFmpeg/ffprobe paths.');
   test.setTimeout(120000);
@@ -2700,7 +3136,9 @@ for(const profile of [
     const project=newProject(fixtureName);Object.assign(project,{width:16,height,fps,duration:6,schemaVersion:71,audioMasterGain:.5});
     const art:Vector={id:'picture',kind:'rectangle',x:0,y:0,width:16,height,rotation:0,fill:'#ff0000',stroke:'#ff0000',strokeWidth:0,points:[]};
     project.layers[0].keys=[{frame:0,shapes:[art]},{frame:3,shapes:[{...art,fill:'#0000ff',stroke:'#0000ff'}]}];
-    const mono='mono' in profile&&profile.mono;
+    const mono = profile.mono === true;
+    const channelChoice = profile.output ?? 'authored';
+    const outputChannels = channelChoice === 'mono' ? 1 : 2;
     const source=(mono?[443]:[443,733]).map(frequency=>Array.from({length:4000},(_,i)=>Math.round(12000*Math.sin(i*2*Math.PI*frequency/48000))));
     const wav=pcm16WavFixture(source,48000),audioPath='assets/audio/native-tone.wav';
     project.assets=[{id:'tone',path:audioPath,audio:{name:'Tone',format:'pcm16-wav',sampleRate:48000,channels:mono?1:2,frames:4000}}];
@@ -2710,7 +3148,15 @@ for(const profile of [
       {id:'muted',assetId:'tone',startFrame:0,offsetSamples:0,gain:16,muted:true},
       {id:'excluded',assetId:'tone',startFrame:0,offsetSamples:0,gain:16},
     ];
-    if(mono)for(const clip of project.audioClips)delete clip.balance;
+    if (mono) for (const clip of project.audioClips) {
+      delete clip.balance;
+      if (channelChoice === 'stereo') delete clip.balanceEnvelope;
+    }
+    const clipping = profile.clipping === true;
+    if (clipping) project.audioClips.push({
+      id: 'clipping-cue', assetId: 'tone', startFrame: profile.start, offsetSamples: 0,
+      endSamples: 4000, gain: 16, solo: true,
+    });
     const folder=path.join(root,fixtureName+'.spl');await mkdir(folder);
     const store=new NodeDirectoryStore(folder);await store.writeNewAudio(audioPath,wav);await saveProject(store,project,null);
     app=await launchNative(playwright.chromium,root,'audio-export');const {page,owner}=app;
@@ -2732,15 +3178,37 @@ for(const profile of [
     const dialog=page.getByRole('dialog',{name:'Encode desktop timeline',exact:true});
     await dialog.getByLabel('Desktop video format').selectOption(profile.format);
     await dialog.getByLabel('Include project audio (48 kHz PCM)',{exact:true}).check();
+    const channels = dialog.getByLabel('Audio channels', { exact: true });
+    await expect(channels).toHaveValue('authored');
+    if (channelChoice !== 'authored') await channels.selectOption(channelChoice);
     const output=path.join(root,`authored-audio.${profile.extension}`),frameCount=profile.end-profile.start;
     const choose=async(title:string,file:string)=>exec('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',path.resolve('tests/native/select-windows-audio-file.ps1'),'-OwnerProcess',String(owner),'-Title',title,'-FilePath',file],{timeout:20000});
-    const selectors=(async()=>{await choose('Choose your FFmpeg executable',ffmpeg!);await choose(profile.title,output);})();
-    await Promise.all([selectors,dialog.getByRole('button',{name:'Choose files and encode…',exact:true}).click()]);
-    await expect(dialog.getByRole('status')).toHaveText(`Saved ${frameCount} frames as ${profile.label} with stereo PCM audio.`,{timeout:60000});
+    const start = dialog.getByRole('button', { name: 'Choose files and encode…', exact: true });
+    const encode = () => Promise.all([
+      (async () => { await choose('Choose your FFmpeg executable', ffmpeg!); await choose(profile.title, output); })(),
+      start.click(),
+    ]);
+    if (clipping) {
+      const protect = dialog.getByLabel('Stop export if the mix clips', { exact: true });
+      await protect.check();
+      await encode();
+      await expect(dialog.getByRole('alert')).toContainText(/\d+ channel samples would clip/);
+      await expect(start).toBeEnabled();
+      await expect(readFile(output)).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(protect).toBeChecked();
+      await protect.uncheck();
+    }
+    await encode();
+    const success = `Saved ${frameCount} frames as ${profile.label} with ${outputChannels === 1 ? 'mono' : 'stereo'} PCM audio.`;
+    const result = dialog.getByRole('status');
+    if (clipping) {
+      await expect(result).toContainText(success, { timeout: 60000 });
+      await expect(result).toContainText(/\d+ channel samples clipped/);
+    } else await expect(result).toHaveText(success, { timeout: 60000 });
     expect(await recovery()).toBe(before);expect((await loadProject(store)).project).toEqual(project);expect(await store.readAudio(audioPath)).toEqual(wav);
     const {stdout:metadata}=await exec(ffprobe!,['-v','error','-show_streams','-show_packets','-of','json',output]);
     const probe=JSON.parse(metadata);expect(probe.streams).toHaveLength(2);
-    expect(probe.streams.find((s:{codec_type:string})=>s.codec_type==='audio')).toMatchObject({codec_name:profile.format==='mpeg'?'pcm_dvd':'pcm_s16le',sample_rate:'48000',channels:2});
+    expect(probe.streams.find((s:{codec_type:string})=>s.codec_type==='audio')).toMatchObject({codec_name:profile.format==='mpeg'?'pcm_dvd':'pcm_s16le',sample_rate:'48000',channels:outputChannels});
     expect(probe.streams.find((s:{codec_type:string})=>s.codec_type==='video')).toMatchObject({codec_name:profile.codec,width:16,height});
     const audioStart=Number(probe.packets.find((p:{codec_type:string})=>p.codec_type==='audio').pts_time);
     const videoPackets=probe.packets.filter((p:{codec_type:string})=>p.codec_type==='video');
@@ -2752,9 +3220,9 @@ for(const profile of [
     if(profile.format==='mpeg')expect(Math.abs(audioStart-Number(videoPackets[0].pts_time))).toBeLessThanOrEqual(tolerance);else expect(audioStart).toBe(0);
     expect(times).toHaveLength(frameCount);times.forEach((time:number,i:number)=>expect(Math.abs(time-base-i/fps)).toBeLessThanOrEqual(tolerance));
     const {stdout:pcm}=await exec(ffmpeg!,['-v','error','-i',output,'-map','0:a:0','-f','s16le','pipe:1'],{encoding:'buffer',maxBuffer:4*1024*1024});
-    const first=Math.round(profile.start*48000/fps),last=Math.round(profile.end*48000/fps);expect(pcm.length).toBe((last-first)*4);
+    const first=Math.round(profile.start*48000/fps),last=Math.round(profile.end*48000/fps);expect(pcm.length).toBe((last-first)*outputChannels*2);
     let peak=0;
-    for(let i=0;i<last-first;i++)for(let channel=0;channel<2;channel++){
+    for(let i=0;i<last-first;i++)for(let channel=0;channel<outputChannels;channel++){
       let sum=0;
       for(const clip of project.audioClips){
         if(clip.muted||(project.audioClips.some(c=>c.solo)&&!clip.solo))continue;
@@ -2764,13 +3232,17 @@ for(const profile of [
         // Fixture-specific independent formula: the cue sweeps left to right
         // over its first 800 trimmed samples, then holds right until it loops.
         const balance=clip.balanceEnvelope?Math.min(1,-1+age/400):(clip.balance??0);
-        const level=channel===0?1-Math.max(0,balance):1+Math.min(0,balance);
-        sum+=source[mono?0:channel][clip.offsetSamples+age]/32768*(clip.gain*project.audioMasterGain!)*level*fadeIn*fadeOut*(clip.volumeEnvelope?Math.min(1,.25+.75*age/800):1);
+        const sourceSample = clip.offsetSamples + age;
+        const left = source[0][sourceSample] / 32768 * (1 - Math.max(0, balance));
+        const right = source[mono ? 0 : 1][sourceSample] / 32768 * (1 + Math.min(0, balance));
+        const value = outputChannels === 1 ? (left + right) / 2 : channel === 0 ? left : right;
+        sum += value * (clip.gain * project.audioMasterGain!) * fadeIn * fadeOut *
+          (clip.volumeEnvelope ? Math.min(1, .25 + .75 * age / 800) : 1);
       }
       const quantized=Math.min(32767,Math.max(-32768,Math.round(Math.fround(Math.max(-1,Math.min(1,sum)))*32768)));
       // Signed integer PCM has one zero; JavaScript rounding can return -0.
       const expected=quantized===0?0:quantized;
-      expect(pcm.readInt16LE((i*2+channel)*2)).toBe(expected);peak=Math.max(peak,Math.abs(expected));
+      expect(pcm.readInt16LE((i*outputChannels+channel)*2)).toBe(expected);peak=Math.max(peak,Math.abs(expected));
     }
     expect(peak).toBeGreaterThan(1000);
     const {stdout:rgba}=await exec(ffmpeg!,['-v','error','-i',output,'-map','0:v:0','-pix_fmt','rgba','-f','rawvideo','pipe:1'],{encoding:'buffer',maxBuffer:4*1024*1024});

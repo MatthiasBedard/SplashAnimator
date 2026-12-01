@@ -45,6 +45,12 @@ export async function dropFlacOnTimeline(page:Page,bytes:Uint8Array,name:string,
  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
  const timeline=page.getByLabel('Timeline frames',{exact:true});
+ const positionId = (await timeline.getAttribute('aria-describedby'))!.split(' ')[0];
+ const position = page.locator(`[id="${positionId}"]`);
+ await timeline.press('ArrowRight');
+ const beforeDrop = (await position.textContent())!;
+ expect(beforeDrop).toContain(`Frame ${frame + 2}`);
+ const expectSamePlayhead = () => expect(position).toHaveText(beforeDrop);
  const drop=async(fileName:string)=>timeline.evaluate((element,{bytes,name,frame})=>{
   const dataTransfer=new DataTransfer(),box=element.getBoundingClientRect();
   dataTransfer.items.add(new File([Uint8Array.from(bytes)],name,{type:'audio/flac'}));
@@ -56,7 +62,11 @@ export async function dropFlacOnTimeline(page:Page,bytes:Uint8Array,name:string,
  await drop(name);await expect(dialog.getByText(`Selected: ${name}`,{exact:true})).toBeVisible();
  await expect(page.getByRole('alert')).toHaveCount(0);
  await expect(dialog.getByLabel(`Place on timeline at frame ${frame+1}`,{exact:true})).toBeChecked();
+ await expectSamePlayhead();
  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
+ await expect(timeline).toBeFocused();
+ await expectSamePlayhead();
  await drop(name);
+ return expectSamePlayhead;
 }

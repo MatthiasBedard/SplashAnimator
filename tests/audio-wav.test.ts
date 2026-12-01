@@ -1,6 +1,44 @@
 import {expect,it} from 'vitest';
 import {decodePcm16Wav,decodePcmWav} from '../packages/audio/src/wav';
-import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture} from './wav-fixture';
+import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture,g711WavFixture} from './wav-fixture';
+
+for (const encoding of ['alaw', 'ulaw'] as const) {
+ it(`decodes ${encoding} WAV in mono and stereo without accepting it as stored PCM16`, () => {
+  const codes = [0, 15, 85, 126, 127, 128, 143, 213, 255];
+  const values = encoding === 'alaw'
+   ? [-5504, -6784, -8, -880, -848, 5504, 6784, 8, 848]
+   : [-32124, -16764, -716, -8, 0, 32124, 16764, 716, 0];
+  for (const stereo of [false, true]) {
+   const input = g711WavFixture(stereo ? [codes, [...codes].reverse()] : [codes], encoding);
+   const original = input.slice();
+   const result = decodePcmWav(input);
+   expect(result).toMatchObject({ bitsPerSample: 8, sampleRate: 8000, frames: codes.length });
+   expect(result.channels.map(channel => Array.from(channel, sample => sample * 32768)))
+    .toEqual(stereo ? [values, [...values].reverse()] : [values]);
+   expect(input).toEqual(original);
+   expect(() => decodePcm16Wav(input)).toThrow(/PCM16/);
+   expect(() => decodePcmWav(input, { maxPcmBytes: result.channels.length * codes.length * 4 - 1 })).toThrow(/budget/);
+  }
+ });
+}
+
+it('rejects incorrect G.711 WAV widths, alignment, frame counts and fact chunks', () => {
+ const input = g711WavFixture([[0, 128, 255]], 'ulaw');
+ for (const [at, value] of [[32, 2], [34, 16], [36, 2], [46, 2]]) {
+  const bad = input.slice();
+  bad[at] = value;
+  expect(() => decodePcmWav(bad)).toThrow();
+ }
+ const missingFact = input.slice();
+ missingFact.set(new TextEncoder().encode('JUNK'), 38);
+ expect(() => decodePcmWav(missingFact)).toThrow(/fact/);
+ const duplicate = new Uint8Array(input.length + 12);
+ duplicate.set(input);
+ duplicate.set(input.subarray(38, 50), input.length);
+ new DataView(duplicate.buffer).setUint32(4, duplicate.length - 8, true);
+ expect(() => decodePcmWav(duplicate)).toThrow(/fact/);
+ for (let length = 0; length < input.length; length++) expect(() => decodePcmWav(input.slice(0, length))).toThrow();
+});
 it('imports extensible PCM16 and PCM24 with standard or unspecified channel layouts',()=>{
  for(const bits of [16,24] as const)for(const channels of [1,2])for(const unspecified of [false,true]){
   const samples=Array.from({length:channels},(_,c)=>[-(2**(bits-1)),c,2**(bits-1)-1]),bytes=extensibleWavFixture(samples,48000,bits);

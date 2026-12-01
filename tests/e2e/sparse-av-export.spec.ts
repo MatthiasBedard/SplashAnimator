@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { livePresentationFixture } from '../live-motion-presentation-fixture';
 import { newProject, type Vector } from '../../packages/document/src';
@@ -8,6 +8,402 @@ import { openExportSettings } from './export-settings';
 const path = 'assets/audio/tone.wav';
 const stereoPath = 'assets/audio/stereo.wav';
 const frequency = 443;
+
+for (const { selected, save } of [false, true].flatMap((selected) =>
+  [false, true].map((save) => ({ selected, save })),
+)) {
+  test(`browser MP4 ${save ? 'saves' : 'downloads'} ${selected ? 'selected range' : 'full timeline'} with synchronized project audio`, async ({
+    page,
+  }, testInfo) => {
+    const license = process.env.SPLASH_TEST_LICENSE;
+    test.skip(!license, 'Run with the isolated licensing fixture.');
+    const customAudio =
+      selected && save
+        ? { bitrate: 96000, layout: 'mono' }
+        : !selected && !save
+          ? { bitrate: 192000, layout: 'stereo' }
+          : undefined;
+    const channels = customAudio?.layout === 'mono' ? 1 : 2;
+    const project = newProject();
+    Object.assign(project, { width: 32, height: 32, duration: 8, fps: 24, schemaVersion: 70 });
+    const square: Vector = {
+      id: 'square',
+      kind: 'rectangle',
+      x: 0,
+      y: 0,
+      width: 32,
+      height: 32,
+      rotation: 0,
+      fill: '#ff0000',
+      stroke: '#000000',
+      strokeWidth: 0,
+      points: [],
+    };
+    project.layers[0].keys = [
+      { frame: 0, shapes: [square] },
+      { frame: 4, shapes: [{ ...square, fill: '#00ff00' }] },
+    ];
+    const source = [360, 720].map((frequency) =>
+      Array.from({ length: 5600 }, (_, i) =>
+        Math.round(10000 * Math.sin((i * 2 * Math.PI * frequency) / 48000)),
+      ),
+    );
+    const input = pcm16WavFixture(source, 48000);
+    project.assets = [
+      {
+        id: 'tone',
+        path,
+        audio: {
+          name: 'Tone',
+          format: 'pcm16-wav',
+          sampleRate: 48000,
+          channels: 2,
+          frames: source[0].length,
+        },
+      },
+    ];
+    const cue = {
+      id: 'loop',
+      assetId: 'tone',
+      startFrame: 2,
+      offsetSamples: 400,
+      endSamples: 5200,
+      gain: 0.6,
+    };
+    project.audioClips = [
+      { ...cue, loopToEnd: true },
+      { ...cue, id: 'overlap', gain: 0.4 },
+    ];
+    await page.addInitScript(
+      ({ project, license, save }) => {
+        if (window !== window.top) return;
+        localStorage.setItem('splash-license-v1', license!);
+        localStorage.setItem(
+          'splash-recovery-v1',
+          JSON.stringify({ project, folder: null, manifest: null }),
+        );
+        const Native = AudioEncoder;
+        const configs: AudioEncoderConfig[] = [];
+        Reflect.set(window, 'mp4AudioConfigs', configs);
+        globalThis.AudioEncoder = class extends Native {
+          override configure(config: AudioEncoderConfig) {
+            if (config.codec === 'mp4a.40.2') configs.push(config);
+            super.configure(config);
+          }
+        };
+        if (!save) return;
+        const state = {
+          handle: undefined as FileSystemFileHandle | undefined,
+          hold: false,
+          release: undefined as (() => void) | undefined,
+          activePicker: false,
+          filename: '',
+          types: undefined as unknown,
+          opens: 0,
+          aborts: 0,
+          closes: 0,
+        };
+        Reflect.set(window, 'mp4AudioSave', state);
+        Reflect.set(
+          window,
+          'showSaveFilePicker',
+          async (options: { suggestedName: string; types: unknown }) => {
+            state.activePicker = navigator.userActivation.isActive;
+            state.filename = options.suggestedName;
+            state.types = options.types;
+            if (!state.handle) {
+              state.handle = await (
+                await navigator.storage.getDirectory()
+              ).getFileHandle('project-audio.mp4', { create: true });
+              const seed = await state.handle.createWritable();
+              await seed.write('previous MP4');
+              await seed.close();
+            }
+            return {
+              async createWritable() {
+                state.opens++;
+                const writer = await state.handle!.createWritable();
+                return new WritableStream({
+                  async write(bytes: Uint8Array<ArrayBuffer>) {
+                    await writer.write(bytes);
+                    if (state.hold)
+                      await new Promise<void>((resolve) => {
+                        state.release = resolve;
+                      });
+                  },
+                  async abort(reason) {
+                    state.aborts++;
+                    await writer.abort(reason);
+                  },
+                  async close() {
+                    await writer.close();
+                    state.closes++;
+                  },
+                });
+              },
+            };
+          },
+        );
+      },
+      { project, license, save },
+    );
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+    const recovery = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+    const settings = await openExportSettings(page);
+    const format = settings.getByLabel('Export format');
+    await format.selectOption('mp4');
+    if (customAudio) {
+      const bitrate = settings.getByLabel('MP4 audio target bitrate');
+      const layout = settings.getByLabel('MP4 audio channels');
+      await expect(bitrate).toHaveValue('128000', { timeout: 4000 });
+      await expect(layout).toHaveValue('preserve');
+      await bitrate.selectOption(String(customAudio.bitrate));
+      await layout.selectOption(customAudio.layout);
+      await format.selectOption('webm');
+      await expect(settings.getByLabel('WebM audio bitrate')).toHaveValue('128000');
+      await expect(settings.getByLabel('WebM audio channels')).toHaveValue('preserve');
+      await format.selectOption('mp4');
+      await expect(bitrate).toHaveValue(String(customAudio.bitrate));
+      await expect(layout).toHaveValue(customAudio.layout);
+    }
+    if (selected) {
+      await settings.getByLabel('Export start frame').fill('2');
+      await settings.getByLabel('Export end frame').fill('6');
+      await settings.getByRole('button', { name: 'Use frame range', exact: true }).click();
+    }
+    await settings
+      .getByRole('button', {
+        name: `${save ? 'Save' : 'Export'}${selected ? ' selected' : ''} MP4 with project audio${save ? ' to file' : ''}…`,
+        exact: true,
+      })
+      .click({ timeout: 3500 });
+    const action = save ? 'Save' : 'Export';
+    const dialog = page.getByRole('dialog', {
+      name: `${action} MP4 with project audio`,
+      exact: true,
+    });
+    if (customAudio)
+      await expect(
+        dialog.getByText(`${customAudio.bitrate / 1000} kbps target · ${customAudio.layout}`, {
+          exact: false,
+        }),
+      ).toBeVisible();
+    await dialog.getByLabel('WAV for ' + path).setInputFiles({
+      name: 'tone.wav',
+      mimeType: 'audio/wav',
+      buffer: Buffer.from(input),
+    });
+    const exportMp4 = dialog.getByRole('button', { name: `${action} MP4 with audio`, exact: true });
+    if (selected) {
+      let unintendedDownloads = 0;
+      const countDownload = () => {
+        unintendedDownloads++;
+      };
+      page.on('download', countDownload);
+      await page.evaluate((save) => {
+        const original = AudioEncoder.isConfigSupported;
+        Reflect.set(window, 'restoreAacSupport', () => {
+          AudioEncoder.isConfigSupported = original;
+        });
+        AudioEncoder.isConfigSupported = (config) => {
+          if (config.codec !== 'mp4a.40.2') return original.call(AudioEncoder, config);
+          return Promise.resolve(
+            save
+              ? { supported: true, config: { ...config, bitrate: 128000 } }
+              : { supported: false, config },
+          );
+        };
+      }, save);
+      await exportMp4.click();
+      await expect(dialog.getByRole('alert')).toContainText(
+        'does not support 48 kHz AAC-LC encoding',
+      );
+      expect(unintendedDownloads).toBe(0);
+      if (save)
+        expect(
+          await page.evaluate(async () => {
+            const state = Reflect.get(window, 'mp4AudioSave');
+            return { opens: state.opens, contents: await (await state.handle.getFile()).text() };
+          }),
+        ).toEqual({ opens: 0, contents: 'previous MP4' });
+      page.off('download', countDownload);
+      await page.evaluate(() => Reflect.get(window, 'restoreAacSupport')());
+    }
+    if (save && selected) {
+      await page.evaluate(() => {
+        Reflect.get(window, 'mp4AudioSave').hold = true;
+      });
+      await exportMp4.click();
+      await expect
+        .poll(() => page.evaluate(() => typeof Reflect.get(window, 'mp4AudioSave').release))
+        .toBe('function');
+      await dialog.getByRole('button', { name: 'Cancel audio-video save', exact: true }).click();
+      await page.evaluate(() => {
+        const state = Reflect.get(window, 'mp4AudioSave');
+        state.hold = false;
+        state.release();
+      });
+      await expect(dialog.getByRole('status')).toContainText('MP4 audio export cancelled');
+      expect(
+        await page.evaluate(async () => {
+          const state = Reflect.get(window, 'mp4AudioSave');
+          return {
+            aborts: state.aborts,
+            closes: state.closes,
+            contents: await (await state.handle.getFile()).text(),
+          };
+        }),
+      ).toEqual({ aborts: 1, closes: 0, contents: 'previous MP4' });
+    }
+    const frameCount = selected ? 5 : 8;
+    const artifact = testInfo.outputPath('project-audio.mp4');
+    if (save) {
+      let downloads = 0;
+      page.on('download', () => {
+        downloads++;
+      });
+      await exportMp4.click();
+      await expect(dialog.getByRole('status')).toContainText(`Saved ${frameCount} MP4 frames`);
+      const result = await page.evaluate(async () => {
+        const { handle, activePicker, filename, types, opens, closes, aborts } = Reflect.get(
+          window,
+          'mp4AudioSave',
+        );
+        const file = await handle.getFile();
+        return {
+          bytes: [...new Uint8Array(await file.arrayBuffer())],
+          activePicker,
+          filename,
+          types,
+          opens,
+          closes,
+          aborts,
+        };
+      });
+      expect(result).toMatchObject({
+        activePicker: true,
+        opens: selected ? 2 : 1,
+        closes: 1,
+        aborts: selected ? 1 : 0,
+        types: [{ description: 'MP4 video with AAC audio', accept: { 'video/mp4': ['.mp4'] } }],
+      });
+      expect(result.filename).toMatch(/-audio\.mp4$/);
+      expect(downloads).toBe(0);
+      await writeFile(artifact, Buffer.from(result.bytes));
+    } else {
+      const ready = page.waitForEvent('download');
+      await exportMp4.click();
+      await expect(dialog.getByRole('status')).toContainText(`Exported ${frameCount} MP4 frames`);
+      const download = await ready;
+      expect(download.suggestedFilename()).toMatch(/-audio\.mp4$/);
+      await download.saveAs(artifact);
+    }
+    const file = (await readFile(artifact)).toString('base64');
+    await expect(dialog.getByRole('status')).toContainText(
+      `48 kHz AAC ${channels === 1 ? 'mono' : 'stereo'} at target ${(customAudio?.bitrate ?? 128000) / 1000} kbps`,
+    );
+    expect(await page.evaluate(() => Reflect.get(window, 'mp4AudioConfigs').at(-1))).toMatchObject({
+      codec: 'mp4a.40.2',
+      sampleRate: 48000,
+      numberOfChannels: channels,
+      bitrate: customAudio?.bitrate ?? 128000,
+    });
+    const expectedStart = selected ? 2000 : 4000;
+    const decoded = await page.evaluate(
+      async ({ file, source, expectedStart, channels }) => {
+        const bytes = Uint8Array.from(atob(file), (character) => character.charCodeAt(0));
+        const audio = await new OfflineAudioContext(channels, 1, 48000).decodeAudioData(
+          bytes.buffer.slice(0),
+        );
+        let leadingPeak = 0;
+        const expectedPlanes =
+          channels === 2
+            ? source
+            : [source[0].map((value, index) => (value + source[1][index]) / 2)];
+        const channelErrors = expectedPlanes.map((expected, channel) => {
+          const actual = audio.getChannelData(channel);
+          let error = 0,
+            energy = 0;
+          for (let i = 0; i < expectedStart - 400; i++)
+            leadingPeak = Math.max(leadingPeak, Math.abs(actual[i]));
+          for (let i = expectedStart + 600; i < actual.length - 500; i++) {
+            const relative = i - expectedStart;
+            if (relative % 4800 < 240 || relative % 4800 > 4560) continue;
+            const sample =
+              (expected[400 + (relative % 4800)] / 32768) * (relative < 4800 ? 1 : 0.6);
+            error += (sample - actual[i]) ** 2;
+            energy += sample ** 2;
+          }
+          return Math.sqrt(error / energy);
+        });
+        const video = document.createElement('video');
+        video.muted = true;
+        document.body.append(video);
+        const url = URL.createObjectURL(new Blob([bytes], { type: 'video/mp4' }));
+        const once = (name: string) =>
+          new Promise<void>((resolve, reject) => {
+            video.addEventListener(name, () => resolve(), { once: true });
+            video.addEventListener(
+              'error',
+              () => reject(Error(video.error?.message ?? 'MP4 playback failed.')),
+              { once: true },
+            );
+          });
+        try {
+          const ready = once('loadeddata');
+          video.src = url;
+          await ready;
+          const canvas = new OffscreenCanvas(32, 32).getContext('2d')!;
+          const frame = async (time: number, channel: number) => {
+            const seeked = once('seeked');
+            video.currentTime = time;
+            await seeked;
+            const deadline = performance.now() + 1000;
+            let color: number[] = [];
+            do {
+              canvas.drawImage(video, 0, 0);
+              color = [...canvas.getImageData(16, 16, 1, 1).data];
+              if (color[channel] > 240) break;
+              await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+            } while (performance.now() < deadline);
+            return color;
+          };
+          const green = await frame(0.19, 1);
+          const red = await frame(0.03, 0);
+          return {
+            channelErrors,
+            leadingPeak,
+            length: audio.length,
+            channels: audio.numberOfChannels,
+            rate: audio.sampleRate,
+            duration: video.duration,
+            green,
+            red,
+          };
+        } finally {
+          video.removeAttribute('src');
+          video.load();
+          video.remove();
+          URL.revokeObjectURL(url);
+        }
+      },
+      { file, source, expectedStart, channels },
+    );
+    expect(decoded).toMatchObject({ channels, rate: 48000 });
+    // Chromium converts the exact presentation duration through microseconds before PCM trimming.
+    expect(decoded.length).toBeGreaterThanOrEqual(frameCount * 2000 - 1);
+    expect(decoded.length).toBeLessThanOrEqual(frameCount * 2000);
+    expect(decoded.leadingPeak).toBeLessThan(0.02);
+    for (const error of decoded.channelErrors) expect(error).toBeLessThan(0.2);
+    expect(decoded.duration).toBeCloseTo(frameCount / 24, 4);
+    expect(decoded.green[1]).toBeGreaterThan(240);
+    expect(decoded.green[0]).toBeLessThan(15);
+    expect(decoded.red[0]).toBeGreaterThan(240);
+    expect(decoded.red[1]).toBeLessThan(15);
+    expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(recovery);
+  });
+}
 const sampleCount = 3200;
 const wav = pcm16WavFixture(
   [

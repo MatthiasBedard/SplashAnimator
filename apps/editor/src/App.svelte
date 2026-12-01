@@ -161,14 +161,15 @@
   import type {SampledStageDrag,SampledStageProposal,SampledNodeSelection,SampledCompoundSelection,SampledCompoundAnchorSelection,SampledPivotSelection,SampledGroupWaypointRoute,SampledRootWaypointRoute,SampledRootTrajectorySelection,SampledGroupTrajectorySelection,SampledGroupWaypointSelection,SampledRootWaypointSelection,SampledTangentSelection} from './sampled-stage-drag';
   import HierarchyPlacement, {type HierarchyTarget} from './HierarchyPlacement.svelte';
   import {setAudioClips,setAudioMix,type AudioClip,setFrameScript} from '../../../packages/document/src';
-  import { canSplitAudioClip, splitAudioClip } from '../../../packages/audio/src/split-clip';
+  import { audioClipCutRates, canSplitAudioClip, splitAudioClip } from '../../../packages/audio/src/split-clip';
   import { audioSampleRange } from '../../../packages/audio/src/pcm';
-  import { waveformClipSamples } from './audio-waveform';
+  import { audioClipStopFrame, skippedTimelineAudioStarts, waveformClipSamples } from './audio-waveform';
   import OpacityChannel from './OpacityChannel.svelte';
   import type { RootOpacityBinding } from '../../../packages/document/src/opacity-bindings';
   import AudioPreview from './AudioPreview.svelte';
   import VideoAudioExport from './VideoAudioExport.svelte';
   import AudioClips from './AudioClips.svelte';
+  import KeyframeAudio from './KeyframeAudio.svelte';
   import AudioImport from './AudioImport.svelte';
   import TimelineAudioWaveform from './TimelineAudioWaveform.svelte';
   import TimelineLayerAudio from './TimelineLayerAudio.svelte';
@@ -293,11 +294,11 @@
   }
   let audioImportOrigin:HTMLElement|undefined;
   let audioImportOnTimeline=$state(false);
-  let audioImportLayer=$state<string|undefined>();
-  function openAudioImport(file?:File,origin?:HTMLElement,placeOnTimeline=false,target=layerId){
+  let audioImportPlacement = $state<{ frame: number; layerId: string }>();
+  function openAudioImport(file?: File, origin?: HTMLElement, dropTarget?: { frame: number; layerId: string }) {
     error='';
-    audioImportOnTimeline=placeOnTimeline;
-    audioImportLayer=scopedSymbol?undefined:target;
+    audioImportOnTimeline = dropTarget !== undefined;
+    audioImportPlacement = scopedSymbol ? undefined : dropTarget ?? { frame, layerId };
     libraryAudioFile=file;audioImportOrigin=origin;playing=false;modal='audioImport';menu='';
   }
   function dismissAudioImport(){
@@ -309,8 +310,10 @@
     if(!audioImportAvailable||!projectFolder||busy||gesture)throw new Error('Save the project and finish pending edits before importing audio.');
     if(placeOnTimeline&&scopedSymbol)throw new Error('Return to the scene timeline before placing audio.');
     license.assertOutputAllowed();
-    if(placeOnTimeline&&!project.layers.some(layer=>layer.id===audioImportLayer&&!layer.locked))throw new Error('Choose an unlocked timeline layer before importing audio onto it.');
-    const clip=placeOnTimeline?{startFrame:frame,offsetSamples:0,gain:1,layerId:audioImportLayer!}:undefined;
+    const placement = placeOnTimeline ? audioImportPlacement : undefined;
+    if (placeOnTimeline && (!placement || !project.layers.some(layer => layer.id === placement.layerId && !layer.locked)))
+      throw new Error('Choose an unlocked timeline layer before importing audio onto it.');
+    const clip = placement ? { startFrame: placement.frame, offsetSamples: 0, gain: 1, layerId: placement.layerId } : undefined;
     const original=project,folder=projectFolder,before=clone(project),destination=libraryFolder,audioRevision=historyTick;busy=true;
     try{
       const {prepareAudioImport,persistAudioImport,AudioImportPersistenceError}=await import('../../../packages/audio/src/import');
@@ -421,25 +424,41 @@
   function timelineAudioClipActions(at: number, layerId?: string): ContextAction[] {
     if (scopedSymbol || at < 0 || at >= project.duration || !project.audioClips?.length) return [];
     const range = audioSampleRange(at, at + 1, project.fps, 48000);
-    const assets = new Map(project.assets.map(asset => [asset.id, asset.audio]));
+    const assets = new Map(project.assets.map(asset => [asset.id, asset]));
     const layers = new Map(project.layers.map(layer => [layer.id, layer]));
+    const stopCounts = new SvelteMap<string, number>();
+    const skipped = skippedTimelineAudioStarts(project);
+    const stops: { clip: AudioClip; name: string; locked: boolean; number: number }[] = [];
     const candidates = project.audioClips.flatMap((clip, index) => {
       const layer = clip.layerId === undefined ? undefined : layers.get(clip.layerId);
-      if ((layerId !== undefined && clip.layerId !== layerId) || layer?.locked) return [];
-      const audio = assets.get(clip.assetId);
+      const audio = assets.get(clip.assetId)?.audio;
       if (!audio) return [];
       const { start, end } = waveformClipSamples(clip, audio, project, 48000);
+      const canStop = at > clip.startFrame && range.start < end && !skipped.has(clip.id);
+      if (canStop) stopCounts.set(clip.assetId, (stopCounts.get(clip.assetId) ?? 0) + 1);
+      if (layerId !== undefined && clip.layerId !== layerId) return [];
+      if (audioClipStopFrame(clip) === at) stops.push({ clip, name: audio.name, locked: !!layer?.locked, number: index + 1 });
+      if (layer?.locked) return [];
       return end > start && start < range.end && end > range.start
-        ? [{ clip, audio, visible: layer?.visible ?? true, number: index + 1 }]
+        ? [{ clip, audio, visible: layer?.visible ?? true, number: index + 1, canStop }]
         : [];
     });
-    const shown = candidates.slice(0, 8).map(({ clip, audio, visible, number }) => ({
-      id: clip.id, owner: clip.layerId, muted: clip.muted, solo: clip.solo,
+    const outputRates = audioClipCutRates(project.assets);
+    const shown = candidates.slice(0, 8).map(({ clip, audio, visible, number, canStop }) => ({
+      id: clip.id, owner: clip.layerId, assetId: clip.assetId, name: audio.name, muted: clip.muted, solo: clip.solo,
       label: candidates.length > 1 ? `${audio.name} (clip ${number})` : audio.name,
-      canTrim: visible && canSplitAudioClip(clip, audio, project.fps, at),
+      canTrim: visible && canSplitAudioClip(clip, audio, project.fps, at, outputRates),
+      canStop: visible && canStop,
     }));
-    const actions = [
+    const groups = new Map(shown.filter(item => item.canStop && (stopCounts.get(item.assetId) ?? 0) > 1)
+      .map(item => [item.assetId, item.name]));
+    const actions: ContextAction[] = [
+      ...stops.slice(0, 8).map(({ clip, name, locked, number }) => ({
+        label: `Clear audio stop: ${name}${stops.length > 1 ? ` (clip ${number})` : ''}`,
+        disabled: locked, run: () => clearAudioStopAtFrame(clip.id, clip.layerId, at),
+      })),
       ...shown.map(({ id, label }) => ({ label: `Edit audio clip: ${label}`, run: () => openAudioClipsAt(at, id) })),
+      ...shown.map(({ id, owner, label }) => ({ label: `Preview audio clip: ${label}…`, run: () => auditionTimelineClip(id, owner, label) })),
       ...shown.flatMap(({ id, owner, label, muted, solo }) => [
         { label: `${muted ? 'Unmute' : 'Mute'} audio clip: ${label}`, run: () => toggleTimelineAudioMix(id, owner, 'muted') },
         { label: `${solo ? 'Clear solo for' : 'Solo'} audio clip: ${label}`, run: () => toggleTimelineAudioMix(id, owner, 'solo') },
@@ -452,9 +471,17 @@
         label: `Trim audio ${edge} here${candidates.length > 1 ? `: ${label}` : ''}`,
         run: () => cutTimelineAudio(id, owner, at, edge),
       }))),
+      ...shown.filter(item => item.canStop).map(({ id, owner, assetId, label }) => ({
+        label: `Stop audio clip here: ${label}`, run: () => stopAudioAtFrame(assetId, at, { id, owner }),
+      })),
+      ...Array.from(groups, ([assetId, name]) => {
+        const repeatedName = Array.from(groups).some(([id, otherName]) => id !== assetId && otherName === name);
+        const label = repeatedName ? `${name} (${assets.get(assetId)?.path})` : name;
+        return { label: `Stop all clips for ${label} here`, run: () => stopAudioAtFrame(assetId, at) };
+      }),
       ...shown.map(({ id, owner, label }) => ({ label: `Remove audio clip: ${label}`, run: () => removeTimelineAudio(id, owner) })),
     ];
-    if (layerId !== undefined && candidates.length > shown.length)
+    if (layerId !== undefined && (candidates.length > shown.length || stops.length > 8))
       actions.push({ label: 'Edit audio clips…', run: () => openAudioClipsAt(at) });
     return actions;
   }
@@ -479,8 +506,8 @@
       error = String(cause);
     }
   }
-  function removeTimelineAudio(id: string, owner: string | undefined) {
-    if (busy || gesture || preview || playing || timelineDrag || modal || scopedSymbol) return;
+  function removeTimelineAudio(id: string, owner: string | undefined, focusTimelineWhenEmpty = true) {
+    if (busy || gesture || preview || playing || timelineDrag || modal || scopedSymbol) return false;
     try {
       const clips = project.audioClips ?? [];
       const clip = clips.find(clip => clip.id === id);
@@ -490,7 +517,60 @@
       const before = clone(project);
       setAudioClips(project, clips.filter(clip => clip.id !== id));
       recordChange(before, 'Remove audio clip');
-      if (!project.audioClips?.length) timelineCanvas?.focus({ preventScroll: true });
+      if (focusTimelineWhenEmpty && !project.audioClips?.length) timelineCanvas?.focus({ preventScroll: true });
+      return true;
+    } catch (cause) {
+      error = String(cause);
+      return false;
+    }
+  }
+  function audioStopTargets(at: number, assetId?: string) {
+    if (!Number.isSafeInteger(at) || at <= 0 || at >= project.duration || !project.audioClips?.length) return [];
+    const boundary = audioSampleRange(at, at + 1, project.fps, 48000).start;
+    const skipped = skippedTimelineAudioStarts(project);
+    const assets = new Map(project.assets.map(asset => [asset.id, asset.audio]));
+    return project.audioClips.filter(clip => {
+      if ((assetId !== undefined && clip.assetId !== assetId) || clip.startFrame >= at || skipped.has(clip.id)) return false;
+      const audio = assets.get(clip.assetId);
+      return !!audio && waveformClipSamples(clip, audio, project, 48000).end > boundary;
+    });
+  }
+  function stopAudioAtFrame(assetId: string, at: number, only?: { id: string; owner?: string }) {
+    if (busy || gesture || preview || playing || timelineAudio || timelineDrag || modal || scopedSymbol) return false;
+    try {
+      const targets = audioStopTargets(at, assetId).filter(clip => !only || clip.id === only.id && clip.layerId === only.owner);
+      if (!targets.length) return false;
+      const layers = new Map(project.layers.map(layer => [layer.id, layer]));
+      for (const clip of targets) {
+        if (clip.layerId === undefined) continue;
+        const layer = layers.get(clip.layerId);
+        if (only && (!layer?.visible || layer.locked)) return false;
+        if (!layer || layer.locked) throw Error('Unlock the affected layers before stopping this sound.');
+      }
+      const ids = new Set(targets.map(clip => clip.id));
+      const before = clone(project);
+      setAudioClips(project, project.audioClips!.map(clip => ids.has(clip.id) ? { ...clip, playbackFrames: at - clip.startFrame } : clip));
+      error = '';
+      recordChange(before, only ? 'Stop audio clip at frame' : 'Stop sound at frame');
+      return true;
+    } catch (cause) {
+      error = String(cause);
+      return false;
+    }
+  }
+  function clearAudioStopAtFrame(id: string, owner: string | undefined, at: number) {
+    if (busy || gesture || preview || playing || timelineAudio || timelineDrag || modal || scopedSymbol) return;
+    const clips = project.audioClips ?? [];
+    const clip = clips.find(item => item.id === id && item.layerId === owner);
+    if (!clip || audioClipStopFrame(clip) !== at ||
+        (owner !== undefined && !project.layers.some(layer => layer.id === owner && !layer.locked))) return;
+    try {
+      const updated = { ...clip };
+      delete updated.playbackFrames;
+      const before = clone(project);
+      setAudioClips(project, clips.map(item => item.id === id ? updated : item));
+      error = '';
+      recordChange(before, 'Clear audio stop');
     } catch (cause) {
       error = String(cause);
     }
@@ -501,10 +581,11 @@
     const layer = owner === undefined ? undefined : project.layers.find(layer => layer.id === owner);
     if (owner !== undefined && (!layer || layer.locked || !layer.visible)) return [];
     const assets = new Map(project.assets.map(asset => [asset.id, asset.audio]));
+    const outputRates = audioClipCutRates(project.assets);
     const candidates = project.audioClips.flatMap((clip, index) => {
       if (clip.layerId !== owner) return [];
       const audio = assets.get(clip.assetId);
-      return audio && canSplitAudioClip(clip, audio, project.fps, at)
+      return audio && canSplitAudioClip(clip, audio, project.fps, at, outputRates)
         ? [{ id: clip.id, name: audio.name, number: index + 1 }] : [];
     });
     const actions = candidates.slice(0, 8).map(({ id, name, number }) => ({
@@ -529,7 +610,7 @@
       const audio = project.assets.find(asset => asset.id === clip.assetId)?.audio;
       if (!audio) throw Error('The clip source is unavailable.');
       const rightId = action === 'split' ? crypto.randomUUID() : clip.id;
-      const [left, right] = splitAudioClip(clip, audio, project.fps, at, rightId);
+      const [left, right] = splitAudioClip(clip, audio, project.fps, at, rightId, audioClipCutRates(project.assets));
       const parts = action === 'split' ? [left, right] : [action === 'start' ? right : left];
       const before = clone(project);
       setAudioClips(project, [...clips.slice(0, index), ...parts, ...clips.slice(index + 1)]);
@@ -539,11 +620,12 @@
     }
   }
   let audioPreviewConfig=$state<EditorAudioPreviewConfig>({fps:24,duration:1});
-  function openAudioPreview(saved:boolean){
+  let clipPreviewOrigin:HTMLElement|undefined;
+  function openAudioPreview(saved:boolean,format:'wav'|'opus'='wav'){
     if(busy||gesture)return;
     const original=project,revision=historyTick,originalFrame=frame;let owned=false;
     const valid=()=>project===original&&historyTick===revision&&modal==='audioPreview';
-    audioPreviewConfig={fps:project.fps,duration:project.duration,presentationProject:desktop?undefined:clone($state.snapshot(project)),savedProject:saved?clone($state.snapshot(project)):undefined,
+    audioPreviewConfig={fps:project.fps,duration:project.duration,exportOpus:format==='opus',presentationProject:desktop?undefined:clone($state.snapshot(project)),savedProject:saved?clone($state.snapshot(project)):undefined,
       loadSaved:saved&&audioImportAvailable&&projectFolder?((store)=>async(path:string,signal:AbortSignal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}))(audioDirectory(projectFolder)):undefined,
       followFrame:next=>{if(!valid()||playing)throw new Error('Stage changed; reopen audio preview.');if(!Number.isSafeInteger(next)||next<0||next>=project.duration)throw new Error('Invalid audio stage frame.');owned=true;frame=next;},
       releaseFrame:()=>{if(owned&&project===original&&historyTick===revision&&!playing)frame=originalFrame;owned=false;},
@@ -551,7 +633,33 @@
   }
   function dismissAudioPreview(){
     modal=null;
-    void restoreFileCommandFocus(audioPreviewConfig.sourceName?document.querySelector<HTMLElement>('[data-library-audition]')??undefined:applicationMenuTrigger('Control')??undefined);
+    const origin=audioPreviewConfig.clipPreview?clipPreviewOrigin:audioPreviewConfig.sourceName?
+      document.querySelector<HTMLElement>('[data-library-audition]')??undefined:applicationMenuTrigger('Control')??undefined;
+    clipPreviewOrigin=undefined;
+    void restoreFileCommandFocus(origin);
+  }
+  function auditionTimelineClip(id: string, owner: string | undefined, name: string, origin = contextReturn ?? undefined) {
+    if(busy||gesture||playing||preview||modal||scopedSymbol)return;
+    try{
+      const audition=validateProject($state.snapshot(project));
+      const clip=audition.audioClips?.find(clip=>clip.id===id&&clip.layerId===owner);
+      const audio=audition.assets.find(asset=>asset.id===clip?.assetId)?.audio;
+      if(!clip||!audio)throw Error('This timeline audio clip is no longer available.');
+      const rate=48000;
+      const {start,end}=waveformClipSamples(clip,audio,audition,rate);
+      const limit=Math.min(end,Math.round(audition.duration*rate/audition.fps));
+      if(limit<=start)throw Error('This clip has no audio within the scene.');
+      const firstFrame=clip.startFrame+1;
+      // Use the audio clock's rounded frame boundary to avoid an extra frame at exact cuts.
+      let lastFrame=Math.min(audition.duration,Math.max(firstFrame,Math.ceil((limit-.5)*audition.fps/rate)));
+      if(lastFrame<audition.duration&&Math.round(lastFrame*rate/audition.fps)<limit)lastFrame++;
+      audition.audioClips=[clip];
+      clipPreviewOrigin = origin;
+      audioPreviewConfig={fps:audition.fps,duration:audition.duration,savedProject:audition,
+        clipPreview:{name,firstFrame,lastFrame,muted:clip.muted===true},
+        loadSaved:audioImportAvailable&&projectFolder?((store)=>async(path:string,signal:AbortSignal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}))(audioDirectory(projectFolder)):undefined};
+      menu='';modal='audioPreview';
+    }catch(cause){error=String(cause);}
   }
   function auditionLibraryAudio(assetId:string){
     if(busy||gesture||playing)return;
@@ -603,6 +711,8 @@
   import {prepareRememberedPNGProject} from './remembered-png';
   import {exportRememberedWebFolder} from '../../../packages/export-web/src/remembered';
   import type { HTMLSoundtrack } from '../../../packages/export-web/src/html-soundtrack';
+  import type { HTMLAudioChannels } from './export-html-audio';
+  import { defaultOggOpusBitrate, oggOpusBitratePresets } from '../../../packages/export-video/src/ogg-opus-presets';
   import { bakeRememberedTimeline,prepareRememberedTimelineCapture } from "../../../packages/animation/src/motion-capture";
   import ScriptProgramCheck from "./ScriptProgramCheck.svelte";
   import {emptyWorkspace, frameScriptPath, frameScriptStarter, type ScriptWorkspace, type FileOperation, type FrameScriptFile} from './script-workspace';
@@ -9324,12 +9434,14 @@
     const row=y<25?activeLayer:visibleLayers[Math.floor((y-25)/28)];
     return row&&!('folderRowId' in row&&row.folderRowId)&&!row.locked?row.id:undefined;
   }
-  function placeLibraryAudio(assetIds:string[],at=frame,owner=layerId){
-    edit('Place library audio on timeline',()=>{
+  function placeLibraryAudio(assetIds:string[],at=frame,owner=layerId,startMode?:AudioClip['startMode']){
+    return !!edit('Place library audio on timeline',()=>{
       if(scopedSymbol)throw Error('Return to the scene timeline before placing audio.');
       const layer=project.layers.find(layer=>layer.id===owner);
       if(!layer||layer.locked)throw Error('Choose an unlocked timeline layer for the audio.');
-      setAudioClips(project,[...(project.audioClips??[]),...assetIds.map(assetId=>({id:id(),assetId,layerId:owner,startFrame:at,offsetSamples:0,gain:1}))]);
+      setAudioClips(project,[...(project.audioClips??[]),...assetIds.map(assetId=>({
+        id:id(),assetId,layerId:owner,startFrame:at,offsetSamples:0,gain:1,...(startMode === undefined ? {} : { startMode }),
+      }))]);
     },true);
   }
   function timelineAudioDragOver(e: DragEvent) {
@@ -9353,8 +9465,7 @@
       error = 'Drop one WAV, AIFF/AIFF-C, Sun AU, MP3, FLAC, or Ogg Opus/Vorbis audio file.';
       return;
     }
-    if (at !== frame) transportTimeline(at);
-    openAudioImport(files[0], origin, true, target);
+    openAudioImport(files[0], origin, { frame: at, layerId: target });
   }
   function dropAudioOnTimeline(e: DragEvent) {
     const data=e.dataTransfer;
@@ -10779,6 +10890,71 @@
       comment: project.frameComments?.find(comment => comment.frame === frame && comment.layerId === layerId)?.text,
       scripted: project.frameScripts?.some(script => script.frame === frame) ?? false };
   });
+  const keyframeSoundAssets = $derived.by(() => project.assets.flatMap(asset => {
+    if (!asset.audio) return [];
+    const folderId = libraryItemFolder(project, 'audio', asset.id);
+    const folder = libraryFolders.find(entry => entry.id === folderId);
+    return [{ id: asset.id, name: folder ? `${folder.path} / ${asset.audio.name}` : asset.audio.name }];
+  }).sort((a, b) => a.name.localeCompare(b.name)));
+  const keyframeStoppableSounds = $derived.by(() => {
+    if (!selectedKeyframe || scopedSymbol) return [];
+    const targets = new Set(audioStopTargets(frame).map(clip => clip.assetId));
+    return keyframeSoundAssets.filter(asset => targets.has(asset.id));
+  });
+  const keyframeSoundClips = $derived.by(() => {
+    if (!selectedKeyframe || scopedSymbol) return [];
+    const assets = new Map(keyframeSoundAssets.map(asset => [asset.id, asset.name]));
+    return (project.audioClips ?? []).flatMap((clip, index) =>
+      clip.layerId === layerId && clip.startFrame === frame && assets.has(clip.assetId)
+        ? [{ id: clip.id, number: index + 1, name: assets.get(clip.assetId)!, gain: clip.gain, startMode: clip.startMode }] : []);
+  });
+  const keyframeSoundPreviewBlocked = $derived(libraryActionBlocked() || !!modal || !!preview || !!stageText ||
+    playing || !!timelineAudio || !!timelineDrag || timelineScrub.active);
+  const keyframeSoundBlocked = $derived(keyframeSoundPreviewBlocked || activeLayer.locked);
+
+  function isKeyframeSoundContext(at: number, owner: string) {
+    const key = selectedKeyframe?.key;
+    return !scopedSymbol && layerId === owner && key?.frame === at && !key.endOfLayer;
+  }
+  function canEditKeyframeSound(at: number, owner: string) {
+    return !keyframeSoundBlocked && isKeyframeSoundContext(at, owner);
+  }
+  function addKeyframeSound(at: number, owner: string, asset: string, startMode: AudioClip['startMode']) {
+    return canEditKeyframeSound(at, owner) && (project.audioClips?.length ?? 0) < 10000 &&
+      keyframeSoundAssets.some(item => item.id === asset) && placeLibraryAudio([asset], at, owner, startMode);
+  }
+  function stopKeyframeSound(at: number, owner: string, asset: string) {
+    return canEditKeyframeSound(at, owner) && stopAudioAtFrame(asset, at);
+  }
+  function setKeyframeClipVolume(at: number, owner: string, id: string, percent: number) {
+    if (!canEditKeyframeSound(at, owner) || !Number.isFinite(percent) || percent < 0 || percent > 1600) return false;
+    const clips = project.audioClips ?? [];
+    const clip = clips.find(item => item.id === id && item.layerId === owner && item.startFrame === at);
+    if (!clip) return false;
+    const gain = percent === 0 ? 0 : (percent / 100) * (clip.gain < 0 ? -1 : 1);
+    if (gain === clip.gain) return true;
+    try {
+      const before = clone(project);
+      setAudioClips(project, clips.map(item => item.id === id ? { ...item, gain } : item));
+      recordChange(before, 'Change keyframe audio volume');
+      return true;
+    } catch (cause) {
+      error = String(cause);
+      return false;
+    }
+  }
+  function previewKeyframeSound(at: number, owner: string, clip: string, label: string, origin: HTMLElement) {
+    if (!keyframeSoundPreviewBlocked && isKeyframeSoundContext(at, owner) && keyframeSoundClips.some(item => item.id === clip))
+      auditionTimelineClip(clip, owner, label, origin);
+  }
+  function editKeyframeSound(at: number, owner: string, clip?: string) {
+    if (canEditKeyframeSound(at, owner) && (clip === undefined || keyframeSoundClips.some(item => item.id === clip)))
+      openAudioClipsAt(at, clip);
+  }
+  function removeKeyframeSound(at: number, owner: string, clip: string) {
+    return canEditKeyframeSound(at, owner) && keyframeSoundClips.some(item => item.id === clip) &&
+      removeTimelineAudio(clip, owner, false);
+  }
   const multiLayers = $derived(crossLayerMode?project.layers.filter(l=>l.visible&&!l.locked).map(l=>l.id):selectedBatchLayers.length ? selectedBatchLayers : [layerId]);
   const rangeGhosts = $derived.by(() => {
     if (!multiFrame || crossLayerMode) return [];
@@ -11768,6 +11944,9 @@
   }
   let exportDialogOrigin: HTMLElement | undefined, exportActionFocus: HTMLElement | undefined;
   let htmlAudioFormat = $state<'none' | HTMLSoundtrack['format']>('none');
+  let htmlAudioChannels = $state<HTMLAudioChannels>('preserve');
+  let htmlOpusBitrate = $state(defaultOggOpusBitrate);
+  let htmlRejectClipping = $state(false);
   let htmlCanvasSizing = $state<WebCanvasSizing>('fit');
   let stillFrame = $state(1);
   let stillFormat = $state<StillFormat>('png');
@@ -11777,11 +11956,12 @@
   onDestroy(() => stillExport?.abort());
   let htmlAudioFiles = $state.raw<Record<string, File>>({});
   let appIncludeAudio = $state(false);
+  let appRejectClipping = $state(false);
   let appAudioExport = $state.raw<AbortController | null>(null);
 
   onDestroy(()=>appAudioExport?.abort());
   let htmlAudioExport = $state.raw<AbortController | null>(null);
-  const htmlOpusAvailable = typeof globalThis.AudioEncoder === 'function' && typeof globalThis.AudioData === 'function';
+  const htmlOpusAvailable = typeof globalThis.AudioEncoder?.isConfigSupported === 'function' && typeof globalThis.AudioData === 'function';
   const htmlAudioAssets = $derived.by(() => {
     const referenced = new Set(project.audioClips?.map(clip => clip.assetId));
     return project.assets.filter(asset => referenced.has(asset.id));
@@ -11811,7 +11991,10 @@
     exportRangeEnd = project.duration;
     stillFrame = frame + 1;
     htmlAudioFormat = 'none';
-    htmlAudioFiles = {};appIncludeAudio=false;
+    htmlAudioChannels = 'preserve';
+    htmlOpusBitrate = defaultOggOpusBitrate;
+    htmlRejectClipping = false;
+    htmlAudioFiles = {};appIncludeAudio=false;appRejectClipping=false;
     exportWindowOpen = true;
     modal = 'export';
   }
@@ -11953,85 +12136,145 @@
   let mp4Finalizing=$state(false);
   onDestroy(() => videoExport?.abort());
   let videoExportLabel = $state('IVF');
-  let videoAudioBitrate=$state(128000),videoAudioChannels=$state<'preserve'|'mono'|'stereo'>('preserve');
+  type VideoAudioChannels='preserve'|'mono'|'stereo';
+  const mp4AudioBitrates=[96000,128000,160000,192000];
+  let videoAudioBitrate=$state(128000),videoAudioChannels=$state<VideoAudioChannels>('preserve');
+  let mp4AudioBitrate=$state(128000),mp4AudioChannels=$state<VideoAudioChannels>('preserve');
   const videoAudioAvailable=videoEncodingAvailable&&typeof globalThis.AudioEncoder!=='undefined'&&typeof globalThis.AudioData!=='undefined';
-  let videoAudioConfig=$state<{id:number;save:boolean;assets:{path:string;name:string}[];automatic:boolean;summary:string}|null>(null),videoAudioFailure=$state('');
+  const mp4AudioAvailable=mp4EncodingAvailable&&videoAudioAvailable&&typeof globalThis.AudioEncoder.isConfigSupported==='function';
+  type VideoAudioFormat='webm'|'mp4';
+  let videoAudioConfig=$state<{id:number;save:boolean;format:VideoAudioFormat;assets:{path:string;name:string}[];automatic:boolean;summary:string}|null>(null),videoAudioFailure=$state('');
   let videoAudioSerial=0;
   let videoAudioJob=$state<AbortController|null>(null);
-  let videoAudioOwner:{id:number;save:boolean;picker:typeof gifSavePicker;snapshot:Project;range:{start:number;end:number}|undefined;bitrate:number;keyFrameInterval:number;audioBitrate:number;audioChannels:1|2|undefined;remembered:boolean;active:(controller?:AbortController)=>void;load?:((path:string,signal:AbortSignal)=>Promise<Blob>)}|undefined;
+  let videoAudioOwner:{id:number;save:boolean;format:VideoAudioFormat;picker:typeof gifSavePicker;snapshot:Project;range:{start:number;end:number}|undefined;bitrate:number;keyFrameInterval:number;audioBitrate:number;audioChannels:1|2|undefined;remembered:boolean;active:(controller?:AbortController)=>void;load?:((path:string,signal:AbortSignal)=>Promise<Blob>)}|undefined;
   function closeVideoAudio(id:number){if(!videoAudioOwner||videoAudioOwner.id!==id)return;if(videoAudioJob&&videoExport===videoAudioJob)videoAudioJob.abort();videoAudioOwner=undefined;videoAudioConfig=null;if(modal==='videoAudioExport')modal=exportWindowOpen?'export':null;}
   function videoAudioCloseFor(id:number){return()=>closeVideoAudio(id);}
-  function openVideoAudio(selected=false,save=false){
+  function openVideoAudio(selected=false,save=false,format:VideoAudioFormat='webm'){
     if (!canPublishOutput()) return;
     if(busy||desktop||!videoAudioAvailable||(save&&!gifSavePicker)||gesture||timelineDrag||penDraft||pendingDrawingJobs||preview)return;
+    if(format==='mp4'&&(!mp4AudioAvailable||symbolEditing||sampledStageMode))return;
     menu='';
     try{
       playing=false;const original=project,folder=projectFolder,savedManifest=manifest,revision=historyTick,range=selected?{start:rangeStart,end:rangeEnd}:undefined;
-      const bitrate=videoBitrate,keyFrameInterval=videoKeyFrameInterval,audioBitrate=videoAudioBitrate,audioChannels=videoAudioChannels==='preserve'?undefined:videoAudioChannels==='mono'?1:videoAudioChannels==='stereo'?2:0,remembered=videoRemembered;
+      const audioSettings=()=>format==='mp4'?[mp4AudioBitrate,mp4AudioChannels] as const:[videoAudioBitrate,videoAudioChannels] as const;
+      const [audioBitrate,channelMode]=audioSettings();
+      const bitrate=videoBitrate,keyFrameInterval=videoKeyFrameInterval,remembered=videoRemembered,
+        audioChannels=channelMode==='preserve'?undefined:channelMode==='mono'?1:channelMode==='stereo'?2:0;
       if(!Number.isSafeInteger(keyFrameInterval)||keyFrameInterval<1||keyFrameInterval>300)throw Error('Video keyframe interval must be a whole number from 1 to 300.');
-      if(![64000,128000,192000,256000].includes(audioBitrate)||audioChannels===0)throw Error('Invalid WebM audio bitrate or channel choice.');
-      const options=()=>JSON.stringify([videoRemembered,videoBitrate,videoKeyFrameInterval,videoAudioBitrate,videoAudioChannels,selected?rangeStart:null,selected?rangeEnd:null]),expected=options();
+      const allowedBitrates=format==='mp4'?mp4AudioBitrates:[64000,128000,192000,256000];
+      if(!allowedBitrates.includes(audioBitrate)||audioChannels===0)throw Error('Invalid video audio bitrate or channel choice.');
+      const options=()=>JSON.stringify([videoRemembered,videoBitrate,videoKeyFrameInterval,...audioSettings(),selected?rangeStart:null,selected?rangeEnd:null]),expected=options();
       const snapshot=structuredClone($state.snapshot(project)),signature=JSON.stringify(snapshot),references=new Set(snapshot.audioClips?.map(c=>c.assetId)??[]);
       if(!references.size)throw Error('Project has no audio clips.');
       const assets=snapshot.assets.filter(a=>references.has(a.id)).map(a=>({path:a.path,name:a.audio?.name??a.path}));
       const store=audioImportAvailable&&folder?audioDirectory(folder):undefined;
-      const owner:NonNullable<typeof videoAudioOwner>={id:++videoAudioSerial,save,picker:save?gifSavePicker:undefined,snapshot,range,bitrate,keyFrameInterval,audioBitrate,audioChannels,remembered,
+      const owner:NonNullable<typeof videoAudioOwner>={id:++videoAudioSerial,save,format,picker:save?gifSavePicker:undefined,snapshot,range,bitrate,keyFrameInterval,audioBitrate,audioChannels,remembered,
         active:controller=>{license.assertOutputAllowed();controller?.signal.throwIfAborted();if(videoAudioOwner!==owner||modal!=='videoAudioExport'||project!==original||projectFolder!==folder||manifest!==savedManifest||historyTick!==revision||projectRenderSignature!==signature||options()!==expected||(controller&&videoAudioJob!==controller))throw Error('Audio-video source, folder or options changed. Export was not published.');},
         load:store?async(path,signal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}):undefined};
-      videoAudioOwner=owner;videoAudioFailure='';videoAudioConfig={id:owner.id,save,assets,automatic:!!owner.load,summary:`${selected?`Frames ${range!.start+1}-${range!.end+1}`:'Full timeline'} · VP8 video and 48 kHz Opus audio · ${audioBitrate/1000} kbps · ${audioChannels===1?'mono':audioChannels===2?'stereo':'authored channels and stereo balance'}${remembered?' · remembered motion':''} · buttons Up`};
+      const codecs=format==='mp4'?'H.264 video and 48 kHz AAC audio':'VP8 video and 48 kHz Opus audio';
+      videoAudioOwner=owner;videoAudioFailure='';videoAudioConfig={id:owner.id,save,format,assets,automatic:!!owner.load,summary:`${selected?`Frames ${range!.start+1}-${range!.end+1}`:'Full timeline'} · ${codecs} · ${audioBitrate/1000} kbps${format==='mp4'?' target':''} · ${audioChannels===1?'mono':audioChannels===2?'stereo':'authored channels and stereo balance'}${remembered?' · remembered motion':''} · buttons Up`};
       status=save?'Choose project WAV files, then save.':'Choose project WAV files, then export.';modal='videoAudioExport';owner.active();
     }catch(e){error=String(e);}
   }
   async function downloadVideoAudio(files:Map<string,File>,rejectClipping:boolean){
     if (!canPublishOutput()) return;
     const owner=videoAudioOwner;if(!owner||busy||desktop)return;
+    const label=owner.format==='mp4'?'MP4':'WebM';
     const capturedFiles=new Map(files),controller=new AbortController();let begun:number|undefined,timer:ReturnType<typeof setTimeout>|undefined,timedOut=false,committing=false;
-    const timeout=()=>{if(controller.signal.aborted)return;timedOut=true;controller.abort(Error('WebM audio export timed out.'));};let rejectWait:(e:unknown)=>void=()=>{};const stopped=new Promise<never>((_,reject)=>{rejectWait=reject;});void stopped.catch(()=>{});const stop=()=>rejectWait(controller.signal.reason);controller.signal.addEventListener('abort',stop,{once:true});const active=()=>{if(begun!==undefined&&performance.now()-begun>=60000)timeout();owner.active(controller);if(begun!==undefined&&performance.now()-begun>=60000)timeout();controller.signal.throwIfAborted();};
-    videoAudioJob=controller;videoExport=controller;videoExportLabel='WebM audio';busy=true;videoAudioFailure='';
+    const timeout=()=>{if(controller.signal.aborted)return;timedOut=true;controller.abort(Error(`${label} audio export timed out.`));};let rejectWait:(e:unknown)=>void=()=>{};const stopped=new Promise<never>((_,reject)=>{rejectWait=reject;});void stopped.catch(()=>{});const stop=()=>rejectWait(controller.signal.reason);controller.signal.addEventListener('abort',stop,{once:true});const active=()=>{if(begun!==undefined&&performance.now()-begun>=60000)timeout();owner.active(controller);if(begun!==undefined&&performance.now()-begun>=60000)timeout();controller.signal.throwIfAborted();};
+    videoAudioJob=controller;videoExport=controller;videoExportLabel=`${label} audio`;busy=true;videoAudioFailure='';
     let destination:ReturnType<typeof import('../../../packages/export-video/src/media-destination').createMediaWritableDestination>|undefined;
     try{
-      active();const filename=`${owner.snapshot.name.replace(/[^a-zA-Z0-9 _-]/g,'_')}${owner.remembered?'-remembered':''}-audio.webm`;
+      active();const filename=`${owner.snapshot.name.replace(/[^a-zA-Z0-9 _-]/g,'_')}${owner.remembered?'-remembered':''}-audio.${owner.format}`;
       // Preserve transient user activation; picker time is outside encoding/writing.
-      const handle=owner.save?await Promise.race([owner.picker!.call(window,{suggestedName:filename,types:[{description:'WebM video with Opus audio',accept:{'video/webm':['.webm']}}]}),stopped]):undefined;
+      const mime=`video/${owner.format}`,description=owner.format==='mp4'?'MP4 video with AAC audio':'WebM video with Opus audio';
+      const handle=owner.save?await Promise.race([owner.picker!.call(window,{suggestedName:filename,types:[{description,accept:{[mime]:[`.${owner.format}`]}}]}),stopped]):undefined;
+      active();
       const openWritable=handle?.createWritable;
-      if(owner.save&&(!handle||typeof openWritable!=='function'))throw Error('Invalid WebM audio save destination.');
-      active();begun=performance.now();timer=setTimeout(timeout,60000);status='Preparing WebM project audio…';
-      const api=await Promise.race([import('./export-av'),stopped]);active();
+      if(owner.save&&(!handle||typeof openWritable!=='function'))throw Error(`Invalid ${label} audio save destination.`);
+      active();begun=performance.now();timer=setTimeout(timeout,60000);status=`Preparing ${label} project audio…`;
       const load=async(path:string,signal:AbortSignal)=>{active();const file=capturedFiles.get(path);if(file)return file;if(!owner.load)throw Error(`Choose the WAV for ${path}.`);const blob=await owner.load(path,signal);active();return blob;};
-      const capture={range:owner.range,bitrate:owner.bitrate,keyFrameInterval:owner.keyFrameInterval,audioBitrate:owner.audioBitrate,audioChannels:owner.audioChannels,rejectClipping,remembered:owner.remembered,timeoutMs:Math.max(1,Math.ceil(60000-(performance.now()-begun))),validate:()=>active(),progress:(done:number,total:number)=>{active();status=`Rendering WebM audio-video: ${done} / ${total}`;}};
+      const capture={range:owner.range,bitrate:owner.bitrate,keyFrameInterval:owner.keyFrameInterval,remembered:owner.remembered,timeoutMs:Math.max(1,Math.ceil(60000-(performance.now()-begun))),validate:()=>active(),progress:(done:number,total:number)=>{active();status=`Rendering ${label} audio-video: ${done} / ${total}`;}};
+      const download=(bytes:Uint8Array)=>{
+        active();
+        const url=URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>],{type:mime})),link=document.createElement('a');link.href=url;link.download=filename;
+        try{active();link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){URL.revokeObjectURL(url);throw e;}
+      };
+      const openDestination=async(admit=active)=>{
+        if(!handle||!openWritable)throw Error(`Invalid ${label} audio save destination.`);
+        const {createMediaWritableDestination}=await Promise.race([import('../../../packages/export-video/src/media-destination'),stopped]);
+        admit();
+        const opening=Promise.resolve().then(()=>{
+          admit();
+          return openWritable.call(handle);
+        }).then(async stream=>{
+          let opened:ReturnType<typeof createMediaWritableDestination>;
+          try{opened=createMediaWritableDestination(stream,128*1024*1024);}
+          catch(cause){
+            try{await stream.abort(cause);}
+            catch(cleanup){throw new AggregateError([cause,cleanup],`${label} audio destination admission and cleanup failed.`);}
+            throw cause;
+          }
+          try{admit();destination=opened;return opened;}
+          catch(cause){
+            try{await opened.abort(cause);}
+            catch(cleanup){
+              error=`Late ${label} audio destination cleanup failed: ${String(cleanup)}`;
+              throw new AggregateError([cause,cleanup],`${label} audio destination admission and cleanup failed.`);
+            }
+            throw cause;
+          }
+        });
+        return Promise.race([opening,stopped]);
+      };
+      const finishFile=async(bytesWritten:number)=>{
+        active();
+        if(!destination)throw Error(`${label} audio output did not open a destination.`);
+        // The native close publishes the file. Keep the job busy until it settles.
+        if(timer!==undefined)clearTimeout(timer);
+        timer=undefined;committing=true;videoExport=null;status=`Finishing ${label} audio file…`;
+        await destination.commit({bytesWritten},controller.signal);
+        destination=undefined;
+      };
+      if(owner.format==='mp4'){
+        const {exportProjectMp4}=await Promise.race([import('./export-mp4'),stopped]);active();
+        const result=await exportProjectMp4(owner.snapshot,controller.signal,{...capture,audio:{load,rejectClipping,bitrate:owner.audioBitrate,channels:owner.audioChannels}});
+        if(!result.audio)throw Error('MP4 export did not produce the project audio track.');
+        if(handle){
+          const output=await openDestination();
+          active();
+          status='Writing MP4 audio file…';
+          await output.write(result.bytes,controller.signal);
+          await finishFile(result.byteLength);
+        }else download(result.bytes);
+        status=`${owner.save?'Saved':'Exported'} ${owner.remembered?'remembered ':''}${result.frameCount} MP4 frames · H.264 video · 48 kHz AAC ${result.audio.channels===1?'mono':'stereo'} at target ${result.audio.bitrate/1000} kbps · ${result.audio.inputSampleCount} samples · ${result.audio.clippedSamples} clipped samples · buttons Up`;
+        return;
+      }
+      const api=await Promise.race([import('./export-av'),stopped]);active();
+      const webmCapture={...capture,audioBitrate:owner.audioBitrate,audioChannels:owner.audioChannels,rejectClipping};
       let result:Awaited<ReturnType<typeof api.exportProjectAvWebm>>|Awaited<ReturnType<typeof api.exportProjectAvWebmToSink>>;
       if(handle){
         let closed=false,reason:unknown;
         // Open provisional storage only after the complete owned packet/layout preflight.
         result=await api.exportProjectAvWebmToSink(owner.snapshot,load,controller.signal,{
           async write(chunk,signal){
-            active();signal.throwIfAborted();if(closed)throw reason;
-            if(!destination){
-              const {createMediaWritableDestination}=await Promise.race([import('../../../packages/export-video/src/media-destination'),stopped]);active();signal.throwIfAborted();if(closed)throw reason;
-              const opening=openWritable!.call(handle).then(async stream=>{
-                const opened=createMediaWritableDestination(stream,128*1024*1024);
-                try{active();signal.throwIfAborted();if(closed)throw reason;destination=opened;return opened;}
-                catch(e){try{await opened.abort(e);}catch(cleanup){throw new AggregateError([e,cleanup],'WebM audio destination admission and cleanup failed.');}throw e;}
-              });
-              destination=await Promise.race([opening,stopped]);active();signal.throwIfAborted();if(closed)throw reason;
-            }
-            status='Writing WebM audio file…';await destination.write(chunk,signal);active();
+            const admit=()=>{active();signal.throwIfAborted();if(closed)throw reason;};
+            admit();
+            const output=destination??await openDestination(admit);
+            admit();
+            status='Writing WebM audio file…';await output.write(chunk,signal);active();
           },
           async abort(error){closed=true;reason=error;await destination?.abort(error);},
-        },capture);
-        const receipt={bytesWritten:result.bytesWritten};active();if(!destination)throw Error('WebM audio output did not open a destination.');
-        // Receipt/source admission ends at close; keep job ownership until it settles.
-        if(timer!==undefined)clearTimeout(timer);timer=undefined;committing=true;videoExport=null;status='Finishing WebM audio file…';
-        await destination.commit(receipt,controller.signal);destination=undefined;
+        },webmCapture);
+        await finishFile(result.bytesWritten);
       }else{
-        const complete=await api.exportProjectAvWebm(owner.snapshot,load,controller.signal,capture);result=complete;active();
-        const url=URL.createObjectURL(new Blob([complete.bytes as Uint8Array<ArrayBuffer>],{type:'video/webm'})),link=document.createElement('a');link.href=url;link.download=filename;
-        try{active();link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){URL.revokeObjectURL(url);throw e;}
+        const complete=await api.exportProjectAvWebm(owner.snapshot,load,controller.signal,webmCapture);result=complete;
+        download(complete.bytes);
       }
       status=`${owner.save?'Saved':'Exported'} ${owner.remembered?'remembered ':''}${result.frameCount} WebM frames · VP8 video · ${result.keyFrames} key / ${result.deltaFrames} delta · 48 kHz Opus ${result.audioTrack.channels===1?'mono':'stereo'} at target ${owner.audioBitrate/1000} kbps · ${result.audioInputSampleCount} samples · ${result.resampling.assets} resampled assets · ${result.audioClippedSamples} clipped samples · buttons Up`;
-    }catch(e){if(videoAudioJob===controller){if((controller.signal.aborted&&!timedOut&&e===controller.signal.reason)||(begun===undefined&&e instanceof DOMException&&e.name==='AbortError'))status='WebM audio export cancelled';else if(videoAudioOwner===owner)videoAudioFailure=String(e);else error=String(e);}}
+    }catch(e){if(videoAudioJob===controller){if((controller.signal.aborted&&!timedOut&&e===controller.signal.reason)||(begun===undefined&&e instanceof DOMException&&e.name==='AbortError'))status=`${label} audio export cancelled`;else if(videoAudioOwner===owner)videoAudioFailure=String(e);else error=String(e);}}
     finally{
-      try{await destination?.abort(Error('WebM audio output did not commit.'));}catch(e){if(videoAudioJob===controller){if(videoAudioOwner===owner)videoAudioFailure=`WebM audio destination cleanup failed: ${String(e)}`;else error=String(e);}}
+      try{await destination?.abort(Error(`${label} audio output did not commit.`));}catch(e){if(videoAudioJob===controller){if(videoAudioOwner===owner)videoAudioFailure=`${label} audio destination cleanup failed: ${String(e)}`;else error=String(e);}}
       if(timer!==undefined)clearTimeout(timer);controller.signal.removeEventListener('abort',stop);
       if(videoAudioJob===controller){videoAudioJob=null;if(videoExport===controller){videoExport=null;busy=false;}else if(committing&&videoExport===null)busy=false;}
     }
@@ -12176,7 +12419,7 @@
       ffmpegOwner=owner;ffmpegFailure='';ffmpegConfig={id:owner.id,save,summary:`${selected?`Frames ${range!.start+1}-${range!.end+1}`:'Full timeline'} · ${snapshot.fps} fps · ${scale}× PNG · ${transparent?'transparent':'document background'}${remembered?' · remembered motion':''} · buttons Up`,assets,automatic:!!owner.load};modal='ffmpegExport';owner.active();status='Choose FFmpeg input bundle options.';
     }catch(e){error=String(e);}
   }
-  async function downloadFFmpeg(files:Map<string,File>,includeAudio:boolean,validateControls:()=>void){
+  async function downloadFFmpeg(files:Map<string,File>,includeAudio:boolean,rejectClipping:boolean,audioChannels:1|2|undefined,validateControls:()=>void){
     if (!canPublishOutput()) return;
     const owner=ffmpegOwner;if(!owner||busy||desktop)return;
     const selected=new Map(files),job=new AbortController();ffmpegJob=job;ffmpegFinalizing=false;busy=true;ffmpegFailure='';status='Preparing FFmpeg inputs…';
@@ -12196,7 +12439,7 @@
       if(owner.save){begun=performance.now();timer=setTimeout(()=>job.abort(Error('FFmpeg file save timed out.')),60000);}
       const api=await Promise.race([import('./export-ffmpeg'),stopped]);active();
       const load=async(path:string,signal:AbortSignal)=>{active();const file=selected.get(path);if(file)return file;if(!owner.load)throw Error(`Choose the WAV for ${path}.`);const result=await owner.load(path,signal);active();return result;};
-      const settings={range:owner.range,scale:owner.scale,transparent:owner.transparent,remembered:owner.remembered,includeAudio,timeoutMs:begun===undefined?60000:Math.max(1,Math.ceil(60000-(performance.now()-begun))),validate:active,progress:(done:number,total:number)=>{active();status=`Capturing FFmpeg inputs: ${done} / ${total}`;}};
+      const settings={range:owner.range,scale:owner.scale,transparent:owner.transparent,remembered:owner.remembered,includeAudio,rejectClipping,audioChannels,timeoutMs:begun===undefined?60000:Math.max(1,Math.ceil(60000-(performance.now()-begun))),validate:active,progress:(done:number,total:number)=>{active();status=`Capturing FFmpeg inputs: ${done} / ${total}`;}};
       let manifest:Awaited<ReturnType<typeof api.exportFFmpegBundle>>['manifest'];
       if(handle){
         let closed=false,reason:unknown;
@@ -12226,7 +12469,9 @@
         const url=URL.createObjectURL(result.blob),link=document.createElement('a');link.href=url;link.download=filename;
         try{active();link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){URL.revokeObjectURL(url);throw e;}
       }
-      status=`${owner.save?'Saved':'Exported'} ${manifest.video.frameCount} FFmpeg PNG inputs${includeAudio?' with 48 kHz WAV':''} · no video encoded · buttons Up`;
+      const clippedSamples = manifest.audio?.clippedSamples ?? 0;
+      const clipping = clippedSamples ? ` · ${clippedSamples} clipped audio channel samples` : '';
+      status=`${owner.save?'Saved':'Exported'} ${manifest.video.frameCount} FFmpeg PNG inputs${includeAudio?' with 48 kHz WAV':''}${clipping} · no video encoded · buttons Up`;
     }catch(e){if(ffmpegJob===job){if((job.signal.aborted&&job.signal.reason?.name==='AbortError')||(begun===undefined&&e instanceof DOMException&&e.name==='AbortError'))status='FFmpeg bundle cancelled';else if(ffmpegOwner===owner)ffmpegFailure=String(e);else error=String(e);}}
     finally{
       try{await destination?.abort(Error('FFmpeg output did not commit.'));}catch(e){if(ffmpegOwner===owner)ffmpegFailure=`FFmpeg destination cleanup failed: ${String(e)}`;else error=String(e);}
@@ -12331,13 +12576,14 @@
   }
   async function downloadProjectApp(target:import('./export-project-app').ProjectAppTarget) {
     if (desktop || busy || scopedSymbol || !canPublishOutput() || !appAudioReady) return;
-    const withAudio=appIncludeAudio,folder=projectFolder,savedManifest=manifest,files=htmlAudioFiles;
+    const withAudio=appIncludeAudio, rejectClipping=withAudio&&appRejectClipping,folder=projectFolder,savedManifest=manifest,files=htmlAudioFiles;
     const job=new AbortController();appAudioExport=job;
     const platform = { android: 'Android', ios: 'iOS', windows: 'Windows' }[target];
     const source = project, revision = historyTick, signature = projectRenderSignature;
     const checkSource = () => {
       job.signal.throwIfAborted();license.assertOutputAllowed();
-      if(modal!=='export'||appAudioExport!==job||projectFolder!==folder||manifest!==savedManifest||htmlAudioFiles!==files||(appIncludeAudio!==withAudio))throw Error('App export source or settings changed.');
+      if(modal!=='export'||appAudioExport!==job||projectFolder!==folder||manifest!==savedManifest||htmlAudioFiles!==files||(appIncludeAudio!==withAudio)||
+          (withAudio&&appRejectClipping!==rejectClipping))throw Error('App export source or settings changed.');
       if (project !== source || historyTick !== revision || projectRenderSignature !== signature)
         throw new Error(`The project changed during export. Export the ${platform} app again.`);
     };
@@ -12355,7 +12601,7 @@
           checkSource();if(files[path])return files[path];
           if(!store)throw Error('Choose the WAV for '+path+'.');
           const bytes=await store.readAudio(path,signal);checkSource();return new Blob([new Uint8Array(bytes)],{type:'audio/wav'});
-        },job.signal);
+        },{ signal:job.signal, rejectClipping });
       }
       checkSource();
       const { filename, blob } = await createProjectAppArchive(snapshot, target, soundtrack);
@@ -12376,6 +12622,7 @@
   // remembered-motion evaluation, and the final publication check.
   async function downloadConfiguredHTML(remembered: boolean) {
     const format = htmlAudioFormat, sizing = htmlCanvasSizing;
+    const opusBitrate = htmlOpusBitrate, rejectClipping = htmlRejectClipping, channels = htmlAudioChannels;
     if (!canPublishOutput() || busy || scopedSymbol || modal !== 'export' || !htmlAudioReady) return false;
     const original = project, folder = projectFolder, savedManifest = manifest;
     const revision = historyTick, signature = projectRenderSignature, files = htmlAudioFiles;
@@ -12389,7 +12636,9 @@
       license.assertOutputAllowed();
       if (htmlAudioExport !== job || modal !== 'export' || project !== original ||
           projectFolder !== folder || manifest !== savedManifest || historyTick !== revision ||
-          projectRenderSignature !== signature || htmlAudioFormat !== format || htmlAudioFiles !== files || htmlCanvasSizing !== sizing)
+          projectRenderSignature !== signature || htmlAudioFormat !== format || htmlAudioFiles !== files || htmlCanvasSizing !== sizing ||
+          (format !== 'none' && (htmlRejectClipping !== rejectClipping || htmlAudioChannels !== channels)) ||
+          (format === 'opus' && htmlOpusBitrate !== opusBitrate))
         throw Error('HTML export source or settings changed.');
     };
     try {
@@ -12408,7 +12657,7 @@
           const bytes = await store.readAudio(path, signal);
           active();
           return new Blob([new Uint8Array(bytes)], { type: 'audio/wav' });
-        }, job.signal);
+        }, { signal: job.signal, opusBitrate, rejectClipping, channels });
       }
       active();
       const { publishWebFolder } = await import('./export-web-folder');
@@ -17744,6 +17993,7 @@
       {#if selectedKeyframe && !playing && !timelineDrag}
         {@const settings = selectedKeyframe}
         {@const at = settings.key.frame}
+        {@const owner = activeLayer.id}
         {@const commandsBlocked = busy || !!modal || !!penDraft || !!preview || !!stageText}
         {@const tweenBlocked = commandsBlocked || activeLayer.locked || sampledStageMode || !!liveCurveConfig || multiFrame}
         <DockPanel id="keyframe" heading="Keyframe">
@@ -17786,6 +18036,18 @@
                 <button type="button" disabled={tweenBlocked} onclick={() => insertTimelineCell(kind === 'motion' ? 'remove-motion' : 'remove-shape', at, true)}>Remove {kind} tween</button>
               {/if}
             </div>
+            {#if !scopedSymbol && !settings.key.endOfLayer && keyframeSoundAssets.length}
+              {#key keyframeAnnotationContext}
+                <KeyframeAudio sounds={keyframeSoundAssets} stoppableSounds={keyframeStoppableSounds}
+                  clips={keyframeSoundClips} disabled={keyframeSoundBlocked} previewDisabled={keyframeSoundPreviewBlocked}
+                  addDisabled={(project.audioClips?.length ?? 0) >= 10000}
+                  add={(asset, startMode) => addKeyframeSound(at, owner, asset, startMode)}
+                  stop={asset => stopKeyframeSound(at, owner, asset)}
+                  setVolume={(clip, percent) => setKeyframeClipVolume(at, owner, clip, percent)}
+                  preview={(clip, label, origin) => previewKeyframeSound(at, owner, clip, label, origin)}
+                  edit={clip => editKeyframeSound(at, owner, clip)} remove={clip => removeKeyframeSound(at, owner, clip)} />
+              {/key}
+            {/if}
           </div>
         </DockPanel>
       {/if}
@@ -20630,8 +20892,8 @@
   <PopupWindow class="dialog export-dialog" aria-label="Export" title="Export" close={()=>modal=null} closeDisabled={busy} manage={showExportDialog} visible={modal==='export'}
     onkeydown={wrapDialogTab} oncancel={event=>{event.preventDefault();if(!busy)modal=null;}}>
         <p>{project.name} · {project.width} × {project.height} · {project.fps} fps · {project.duration} frames</p>
-        <label>Format<select aria-label="Export format" disabled={busy} bind:value={exportFormat}><option value="still">Single frame</option><option value="png">PNG image / sequence / sprite sheet</option><option value="gif">Animated GIF</option><option value="html">HTML animation</option>{#if !desktop}<option value="windows-app">Windows desktop app</option><option value="android-app">Android app</option><option value="ios-app">iPhone and iPad app</option>{/if}<option value="webm">WebM video / audio</option><option value="mp4">MP4 video</option><option value="ivf">IVF video</option><option value="wav">WAV audio</option><option value="ffmpeg">FFmpeg input bundle</option><option value="all">All formats</option></select></label>
-        {#if !['still','wav','windows-app','android-app','ios-app'].includes(exportFormat)}
+        <label>Format<select aria-label="Export format" disabled={busy} bind:value={exportFormat}><option value="still">Single frame</option><option value="png">PNG image / sequence / sprite sheet</option><option value="gif">Animated GIF</option><option value="html">HTML animation</option>{#if !desktop}<option value="windows-app">Windows desktop app</option><option value="android-app">Android app</option><option value="ios-app">iPhone and iPad app</option>{/if}<option value="webm">WebM video / audio</option><option value="mp4">MP4 video</option><option value="ivf">IVF video</option><option value="wav">WAV audio</option><option value="opus">Opus audio</option><option value="ffmpeg">FFmpeg input bundle</option><option value="all">All formats</option></select></label>
+        {#if !['still','wav','opus','windows-app','android-app','ios-app'].includes(exportFormat)}
         <div class="export-range"><label>Start frame<input aria-label="Export start frame" type="number" min="1" max={project.duration} disabled={busy} bind:value={exportRangeStart}/></label><label>End frame<input aria-label="Export end frame" type="number" min="1" max={project.duration} disabled={busy} bind:value={exportRangeEnd}/></label><button disabled={busy} onclick={useExportRange}>Use frame range</button></div>
         <p>Current frame: {frame+1}. Selected range: {rangeStart+1}–{rangeEnd+1}. Range commands use this timeline selection. HTML exports the full timeline. Each format keeps its supported background, playback and size limits.</p>
         {/if}
@@ -20642,11 +20904,19 @@
           {:else if exportFormat==='ivf'}
             IVF contains video only and cannot carry an audio track. Choose WebM with project audio to keep the soundtrack.
           {:else if exportFormat==='mp4'}
-            This browser MP4 exporter produces silent video. MP4 can carry audio, but this export path does not support it yet. Choose WebM with project audio, or a desktop FFmpeg format with Include project audio enabled.
+            {#if desktop}
+              Use a desktop FFmpeg format with Include project audio enabled.
+            {:else if !mp4AudioAvailable}
+              This browser does not provide the encoding APIs for MP4 with audio. Choose WebM with project audio or use desktop FFmpeg.
+            {:else}
+              Choose an MP4 command labelled with project audio to include the timeline mix as 48 kHz AAC. Project scripts do not run. The silent MP4 commands export video alone.
+            {/if}
           {:else if exportFormat==='webm'}
             The WebM video commands export silent video. Use the commands labelled with project audio to include the soundtrack, for either the full timeline or selected range.
           {:else if exportFormat==='wav'}
             Export the project soundtrack as uncompressed WAV audio. In the preparation dialog, choose 8-, 16- or 24-bit PCM precision, the audio range, sample rate and channels, then download or save the prepared WAV. The default is 16-bit. Enable Listen at WAV export precision to audition the chosen quality before saving. Preparation does not start playback or change your project.
+          {:else if exportFormat==='opus'}
+            Download or save the timeline soundtrack as a compressed 48 kHz Opus file. The preparation dialog lets you choose the full timeline or a frame range and audition the mix.
           {:else if exportFormat==='html'}
             {htmlAudioFormat==='none'?'This HTML export has no audio selected. Choose WAV or Opus below to include the project soundtrack.':'This HTML export includes the project soundtrack. Viewers must press Play to start audio.'}
           {:else if ['windows-app','android-app','ios-app'].includes(exportFormat)}
@@ -20654,13 +20924,16 @@
           {:else if exportFormat==='ffmpeg'}
             Audio is optional. Enable Include project audio when creating a bundle or capturing the desktop timeline; leaving it unchecked produces silent output. Encoding an existing bundle uses the audio already included in that bundle.
           {:else}
-            Audio support depends on the export path. Images, GIF and IVF are silent. Browser MP4 currently omits audio. For sound, choose HTML with WAV or Opus, WebM with project audio, or enable project audio in FFmpeg output.
+            Images, GIF and IVF are silent. For sound, choose MP4 or WebM with project audio, HTML with WAV or Opus, or enable project audio in FFmpeg output.
           {/if}
         </p>
 {#if exportFormat==='all'||exportFormat==='wav'}<fieldset><legend>WAV audio</legend>
               <p>Prepare the full timeline or an audio frame range in the next dialog. Existing clip timing, offsets, volume and fades are included. Project scripts do not run.</p>
               {#if !project.audioClips?.length}<p>Place an audio asset on the timeline before exporting its soundtrack.</p>{/if}
               <button disabled={busy||!project.audioClips?.length} onclick={()=>openAudioPreview(true)}>Prepare WAV audio…</button>
+</fieldset>{/if}
+{#if exportFormat==='all'||exportFormat==='opus'}<fieldset><legend>Opus audio</legend>
+              <button disabled={busy||!project.audioClips?.length} onclick={()=>openAudioPreview(true,'opus')}>Prepare Opus audio…</button>
 </fieldset>{/if}
 {#if exportFormat==='all'||exportFormat==='still'}<fieldset><legend>Single frame</legend>
               <label>Frame <input aria-label="Single frame number" type="number" min="1" max={project.duration} disabled={busy} bind:value={stillFrame}/></label>
@@ -20689,6 +20962,21 @@
                 <option value="opus" disabled={!htmlOpusAvailable}>Opus (smaller file)</option>
                 <option value="wav">WAV (uncompressed)</option>
               </select></label>
+              {#if htmlAudioFormat === 'opus'}
+                <label>Opus target bitrate<select aria-label="HTML Opus target bitrate" disabled={busy} bind:value={htmlOpusBitrate}>
+                  {#each oggOpusBitratePresets as bitrate}
+                    <option value={bitrate}>{bitrate / 1000} kbps</option>
+                  {/each}
+                </select></label>
+              {/if}
+              {#if htmlAudioFormat !== 'none'}
+                <label>Audio channels<select aria-label="HTML audio channels" disabled={busy} bind:value={htmlAudioChannels}>
+                  <option value="preserve">Authored channels and balance</option>
+                  <option value="mono">Convert to mono</option>
+                  <option value="stereo">Convert to stereo</option>
+                </select></label>
+                <label><input type="checkbox" bind:checked={htmlRejectClipping} disabled={busy} /> Stop export if the mix clips</label>
+              {/if}
               {#if htmlAudioAssets.length&&!htmlAudioAutomatic}
                 <div hidden={htmlAudioFormat==='none'}>
                 {#each htmlAudioAssets as asset (asset.id)}
@@ -20708,6 +20996,9 @@
 {#if !desktop&&['all','windows-app','android-app','ios-app'].includes(exportFormat)}<fieldset><legend>App audio</legend>
               <label><input type="checkbox" disabled={busy||!htmlAudioAssets.length} bind:checked={appIncludeAudio}/>Include app audio (WAV)</label>
               <p>Audio includes the full timeline mix, trims, repeats, volume, balance and envelopes. Press Play in the exported player to start sound. Project scripts do not run. Leaving audio unchecked produces a silent app.</p>
+              {#if appIncludeAudio}
+                <label><input type="checkbox" bind:checked={appRejectClipping} disabled={busy} />Stop export if the mix clips</label>
+              {/if}
               {#if appIncludeAudio&&!htmlAudioAutomatic}
                 {#each htmlAudioAssets as asset (asset.id)}
                   <label>{asset.audio?.name??asset.path}<input type="file" accept=".wav,audio/wav" aria-label={`App WAV for ${asset.path}`} disabled={busy} onchange={event=>{const files={...htmlAudioFiles};const file=event.currentTarget.files?.[0];if(file)files[asset.path]=file;else delete files[asset.path];htmlAudioFiles=files;}}/></label>
@@ -20796,6 +21087,16 @@
 
 </fieldset>{/if}
 {#if license.savingAllowed && (exportFormat==='all'||exportFormat==='mp4')}<fieldset><legend>MP4 video</legend>
+              <label>MP4 audio target bitrate <select aria-label="MP4 audio target bitrate" disabled={busy||desktop||!mp4AudioAvailable||!project.audioClips?.length} bind:value={mp4AudioBitrate}>
+                {#each mp4AudioBitrates as bitrate}<option value={bitrate}>{bitrate/1000} kbps</option>{/each}
+              </select></label>
+              <label>MP4 audio channels <select aria-label="MP4 audio channels" disabled={busy||desktop||!mp4AudioAvailable||!project.audioClips?.length} bind:value={mp4AudioChannels}>
+                <option value="preserve">Authored channels and balance</option><option value="mono">Convert to mono</option><option value="stereo">Convert to stereo</option>
+              </select></label>
+              <button disabled={busy||desktop||!mp4AudioAvailable||!project.audioClips?.length} title="Download H.264 video with 48 kHz AAC project audio. Requires browser H.264 and AAC encoding." onclick={()=>openVideoAudio(false,false,'mp4')}>Export MP4 with project audio…</button>
+              <button disabled={busy||desktop||!mp4AudioAvailable||!project.audioClips?.length} title="Download selected frames with their project audio." onclick={()=>openVideoAudio(true,false,'mp4')}>Export selected MP4 with project audio…</button>
+              <button disabled={busy||desktop||!mp4AudioAvailable||!project.audioClips?.length||!gifSavePicker} onclick={()=>openVideoAudio(false,true,'mp4')}>Save MP4 with project audio to file…</button>
+              <button disabled={busy||desktop||!mp4AudioAvailable||!project.audioClips?.length||!gifSavePicker} onclick={()=>openVideoAudio(true,true,'mp4')}>Save selected MP4 with project audio to file…</button>
 <button disabled={busy||desktop||!mp4EncodingAvailable} title="Browser Baseline H.264 MP4; document background; no audio; codec support depends on the browser" onclick={()=>runConfiguredExport(()=>downloadMp4())}>Export silent MP4 video…</button>
               <button disabled={busy||desktop||!mp4EncodingAvailable} title="Selected frames as silent Baseline H.264 MP4" onclick={()=>runConfiguredExport(()=>downloadMp4(true))}>Export selected silent MP4 range…</button>
               <button disabled={busy||desktop||!mp4EncodingAvailable||!gifSavePicker} title="Save complete silent MP4 through a transactional browser file destination" onclick={()=>runConfiguredExport(()=>downloadMp4(false,true))}>Save silent MP4 video to file…</button>
@@ -20838,7 +21139,7 @@
 {/if}
 {#if modal==='ffmpegExport'&&ffmpegConfig}{#key ffmpegConfig.id}<FFmpegExport save={ffmpegConfig.save} finalizing={ffmpegFinalizing} assets={ffmpegConfig.assets} automatic={ffmpegConfig.automatic} summary={ffmpegConfig.summary} working={!!ffmpegJob} message={status} failure={ffmpegFailure} start={downloadFFmpeg} cancel={()=>ffmpegJob?.abort()} close={ffmpegCloseFor(ffmpegConfig.id)}/>{/key}
 {:else if modal==='nativeFFmpeg'}<NativeFFmpegExport capture={nativeCapture} validate={()=>{license.assertOutputAllowed();nativeCapture?.validate();}} close={()=>{nativeCapture=undefined;modal=exportWindowOpen?'export':null;}}/>
-{:else if modal==='videoAudioExport'&&videoAudioConfig}{#key videoAudioConfig.id}<VideoAudioExport assets={videoAudioConfig.assets} automatic={videoAudioConfig.automatic} summary={videoAudioConfig.summary} save={videoAudioConfig.save} encoding={!!videoAudioJob} cancellable={!!videoAudioJob&&videoExport===videoAudioJob} message={status} failure={videoAudioFailure} start={downloadVideoAudio} cancel={()=>{if(videoAudioJob&&videoExport===videoAudioJob)videoAudioJob.abort();}} close={videoAudioCloseFor(videoAudioConfig.id)}/>{/key}
+{:else if modal==='videoAudioExport'&&videoAudioConfig}{#key videoAudioConfig.id}<VideoAudioExport assets={videoAudioConfig.assets} automatic={videoAudioConfig.automatic} summary={videoAudioConfig.summary} save={videoAudioConfig.save} format={videoAudioConfig.format} encoding={!!videoAudioJob} cancellable={!!videoAudioJob&&videoExport===videoAudioJob} message={status} failure={videoAudioFailure} start={downloadVideoAudio} cancel={()=>{if(videoAudioJob&&videoExport===videoAudioJob)videoAudioJob.abort();}} close={videoAudioCloseFor(videoAudioConfig.id)}/>{/key}
 {:else if modal==='open'||modal==='save'}
   <ProjectFileDialog kind={modal} bind:name={saveName} {folders} {desktop} copy={!!projectFolder}
     {busy} {error} save={()=>save(true)} {open} close={()=>closeProjectFileDialog()}/>
@@ -20934,16 +21235,18 @@
     </form>
   </PopupWindow>
 {:else if modal==='audioPreview'}
-  <PopupWindow class="dialog audio-preview-dialog" aria-label="Preview audio" title={audioPreviewConfig.sourceName ? `Preview ${audioPreviewConfig.sourceName}` : audioPreviewConfig.savedProject ? 'Preview saved audio' : 'Preview audio'} close={dismissAudioPreview}
+  <PopupWindow class="dialog audio-preview-dialog" aria-label="Preview audio" title={audioPreviewConfig.clipPreview ? `Preview audio clip: ${audioPreviewConfig.clipPreview.name}` : audioPreviewConfig.sourceName ? `Preview ${audioPreviewConfig.sourceName}` : audioPreviewConfig.savedProject ? 'Preview saved audio' : 'Preview audio'} close={dismissAudioPreview}
     focus='input[type="file"]' onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissAudioPreview();}}>
-    <AudioPreview sourceName={audioPreviewConfig.sourceName} presentationProject={audioPreviewConfig.presentationProject} fps={audioPreviewConfig.fps} duration={audioPreviewConfig.duration} savedProject={audioPreviewConfig.savedProject} loadSaved={audioPreviewConfig.loadSaved} followFrame={audioPreviewConfig.followFrame} releaseFrame={audioPreviewConfig.releaseFrame} />
+    <AudioPreview sourceName={audioPreviewConfig.sourceName} presentationProject={audioPreviewConfig.presentationProject} fps={audioPreviewConfig.fps} duration={audioPreviewConfig.duration} exportOpus={audioPreviewConfig.exportOpus} clipPreview={audioPreviewConfig.clipPreview} savedProject={audioPreviewConfig.savedProject} loadSaved={audioPreviewConfig.loadSaved} followFrame={audioPreviewConfig.followFrame} releaseFrame={audioPreviewConfig.releaseFrame} />
   </PopupWindow>
 {:else if modal==='audioImport'}
   <PopupWindow class="dialog audio-import-dialog" aria-label="Import audio" title="Import audio" close={dismissAudioImport}
     focus={libraryAudioFile?'[data-import-audio]':'input[type="file"]'} onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissAudioImport();}}>
-    <AudioImport importFile={importAudioFile} initialFile={libraryAudioFile} timelineFrame={scopedSymbol?undefined:frame} timelineLayerName={project.layers.find(layer=>layer.id===audioImportLayer)?.name} placementDisabled={!project.layers.some(layer=>layer.id===audioImportLayer&&!layer.locked)} initialPlaceOnTimeline={audioImportOnTimeline} />
+    {@const targetLayer = project.layers.find(layer => layer.id === audioImportPlacement?.layerId)}
+    <AudioImport importFile={importAudioFile} initialFile={libraryAudioFile} timelineFrame={audioImportPlacement?.frame}
+      timelineLayerName={targetLayer?.name} placementDisabled={!targetLayer || targetLayer.locked} initialPlaceOnTimeline={audioImportOnTimeline} />
   </PopupWindow>
 {:else if modal==='maskPreview' && maskPreviewConfig}
   {#key maskPreviewConfig.id}
