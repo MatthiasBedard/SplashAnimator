@@ -67,10 +67,11 @@ interface SplashStage {
      * Returns false without changing any voice; validates arguments even when skipped.
      * Ended selections may be reused; shares the eight-channel limit and master volume. */
     startLink(link: string, offsetSamples?: number, gain?: number): boolean;
-    /** Start an independent one-shot voice and return its event1..event8 channel name.
+    /** Start an independent voice and return its event1..event8 channel name.
+     * Offset applies to the first pass. Total plays defaults to 1 and accepts 1–10000.
      * Releases ended selections first; preserves active/paused voices and master volume.
      * Rejects atomically when all eight channels remain occupied. */
-    playEvent(link: string, offsetSamples?: number, gain?: number): string;
+    playEvent(link: string, offsetSamples?: number, gain?: number, totalPlays?: number): string;
     /** Logical tick-clock status. Ended includes seeking to the playback endpoint, even while paused.
      * Read each tick to detect completion; this is not an audio-device callback. Muting still plays. */
     status(): "stopped" | "playing" | "paused" | "ended";

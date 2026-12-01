@@ -638,3 +638,30 @@ it('starts a linked sound once across all voices without retriggering paused or 
  at(54).stopLink('fx.Tone');at(54).channel('last').playLooped('fx.Other');const occupied=structuredClone(state);
  expect(()=>at(54).startLink('fx.Tone')).toThrow(/8 channels/);expect(state).toEqual(occupied);
 });
+
+it('keeps repeated events independent until their final source pass ends', () => {
+  const asset: SoundItem = { id: 'tone', kind: 'audio', link: 'fx.Tone', name: 'Tone', format: 'pcm16-wav', sampleRate: 8000, channels: 1, frames: 800 };
+  const assets = new Map([['tone', asset]]);
+  const state: ScriptState = {};
+  const at = (tick: number) => createScriptSoundChannels(
+    state, scriptSoundKey, assets, tick, 20, readScriptSound, scriptSoundPosition, readScriptSounds, createScriptSound);
+  expect(at(0).playEvent('fx.Tone', 200, .25, 2)).toBe('event1');
+  expect(at(0).playEvent('fx.Tone')).toBe('event2');
+  expect(at(3).channel('event1').status()).toBe('playing');
+  expect(at(3).channel('event1').positionSamples()).toBe(1000);
+  expect(at(3).channel('event2').status()).toBe('ended');
+  const before = structuredClone(state);
+  for (const totalPlays of [0, 1.5, Infinity, 10001])
+    expect(() => at(3).playEvent('fx.Tone', 0, 1, totalPlays)).toThrow(/total plays/);
+  expect(() => at(3).playEvent('fx.Tone', 801, 1, 2)).toThrow(/sample offset/);
+  const invalidOffset = { valueOf() { throw new Error('Offset coercion ran'); } };
+  expect(() => at(3).playEvent('fx.Tone', invalidOffset as unknown as number, 1, 2)).toThrow(/sample offset/);
+  expect(state).toEqual(before);
+  at(3).channel('event1').pause();
+  expect(at(12).channel('event1').positionSamples()).toBe(1000);
+  expect(at(12).playEvent('fx.Tone', 0, 1, 3)).toBe('event2');
+  at(12).channel('event1').resume();
+  expect(at(15).channel('event1').status()).toBe('ended');
+  expect(at(15).channel('event2').status()).toBe('playing');
+  expect(at(15).playEvent('fx.Tone')).toBe('event1');
+});

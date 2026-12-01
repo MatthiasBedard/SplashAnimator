@@ -1187,6 +1187,10 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
     if(typeof input.multi==="string"){
       const a=sound.channel("event2"),b=sound.channel("event1");
       if(input.multi==="start"){sound.setMasterVolume(.5);state.firstEvent=sound.playEvent("fx.Tone",0,.25);state.secondEvent=sound.playEvent("fx.Tone",800,.5);state.didStart=state.secondEvent==="event2";}
+      if (input.multi === "eventRepeat") {
+        state.firstEvent = sound.playEvent("fx.Tone", 0, .25, 2);
+        state.secondEvent = sound.playEvent("fx.Tone", 800, .5, 2);
+      }
       if(input.multi==="volume"){state.didStart=a.start("fx.Tone",0,1);sound.setMasterVolume(.25);}
       if(input.multi==="pause"){a.pause();state.didStart=a.start("fx.Tone",0,1);sound.setMasterVolume(0);}
       if(input.multi==="stop")b.stop();
@@ -1401,6 +1405,29 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
   const linkedHtml=await readFile((await (await linkedDownload).path())!,'utf8'),linkedWave=decodePcm16Wav(Buffer.from(linkedHtml.match(/data:audio\/wav;base64,([A-Za-z0-9+/=]+)/)![1],'base64'));
   await writeFile(testInfo.outputPath('start-link.wav'),Buffer.from(linkedHtml.match(/data:audio\/wav;base64,([A-Za-z0-9+/=]+)/)![1],'base64'));
   expect(linkedWave.frames).toBe(5600);expect(linkedWave.channels[0].every((value,index)=>Math.abs(value-(index>=800&&index<2400?samples[index]*.5:index>=4800?samples[index-4000]*.5:0))<.00005)).toBe(true);
+
+  await control('Reset script preview').click();
+  for (let tick = 0; tick <= 11; tick++) {
+    await dialog.getByLabel('Script input JSON').fill(JSON.stringify({ multi: tick === 0 ? 'eventRepeat' : 'observe' }));
+    await control('Send input and step').click();
+    await expect(status).toHaveText('Completed 1 script tick.');
+    const state = dialog.getByLabel('Script preview state');
+    await expect(state).toContainText(`"musicStatus": "${tick >= 10 ? 'ended' : 'playing'}"`);
+    await expect(state).toContainText(`"effectStatus": "${tick >= 11 ? 'ended' : 'playing'}"`);
+  }
+  const eventDownload = page.waitForEvent('download');
+  await control('Download script replay HTML').click();
+  const eventHtml = await readFile((await (await eventDownload).path())!, 'utf8');
+  const eventBytes = Buffer.from(eventHtml.match(/data:audio\/wav;base64,([A-Za-z0-9+/=]+)/)![1], 'base64');
+  const eventWave = decodePcm16Wav(eventBytes);
+  expect(eventWave).toMatchObject({ frames: 10400, sampleRate: 8000 });
+  expect(eventWave.channels[0].every((value, index) => {
+    const elapsed = index - 800;
+    const first = elapsed >= 0 && elapsed < 8000 ? samples[elapsed % 4000] * .25 : 0;
+    const second = elapsed >= 0 && elapsed < 7200 ? samples[(elapsed + 800) % 4000] * .5 : 0;
+    return Math.abs(value - first - second) < .00005;
+  })).toBe(true);
+  await writeFile(testInfo.outputPath('repeated-event.wav'), eventBytes);
   await dialog.getByLabel('WAV for fx.Tone').setInputFiles({name:'tone.wav',mimeType:'audio/wav',buffer:Buffer.from(encodePcm16Wav([samples],8000))});
   await page.evaluate(()=>{
     const read=Blob.prototype.arrayBuffer;
@@ -1504,6 +1531,17 @@ test('script replay HTML and WebM preserve recorded sound with the visual clock'
     await deliver({multi:'groupPause'},3);const linkedStarts=await player.evaluate(()=>Reflect.get(window,'audioProbe').starts.length);
     await deliver({multi:'startLink'},4);expect(await player.evaluate(()=>Reflect.get(window,'audioProbe').starts.length)).toBe(linkedStarts);
     await deliver({multi:'stopLink'},5);await deliver({multi:'startLink'},6);expect(await player.evaluate(()=>Reflect.get(window,'audioProbe').starts)).toEqual([{offset:.1,gain:.5,frames:4000},{offset:.1,gain:.5,frames:4000}]);
+    await player.reload();
+    await expect(player.getByRole('status')).toContainText('Ready. Press Play scripts');
+    await deliver({ multi: 'eventRepeat' }, 1);
+    const repeating = await player.evaluate(() => {
+      const { starts, loops, scheduledStops } = Reflect.get(window, 'audioProbe');
+      return { starts, loops, scheduledStops };
+    });
+    expect(repeating.starts).toEqual([{ offset: 0, gain: .25, frames: 4000 }, { offset: .1, gain: .5, frames: 4000 }]);
+    expect(repeating.loops).toEqual([true, true]);
+    expect(repeating.scheduledStops).toHaveLength(2);
+    expect(repeating.scheduledStops[0] - repeating.scheduledStops[1]).toBeCloseTo(.1, 2);
     await player.evaluate(()=>dispatchEvent(new PageTransitionEvent('pagehide')));
     await expect.poll(()=>player.evaluate(()=>Reflect.get(window,'audioProbe').contexts[0].state)).toBe('closed');
     await expect(player.getByRole('button',{name:'Send JSON'})).toBeDisabled();

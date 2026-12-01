@@ -69,11 +69,13 @@ export function createScriptSoundChannels(state:ScriptState,key:string,assets:Re
     if(changed)publish(voices,gain);
     return changed;
   }
-  function playEvent(link:string,offsetSamples=0,gain=1):string {
+  function playEvent(link: string, offsetSamples = 0, gain = 1, totalPlays = 1): string {
     const asset=[...assets.values()].find(item=>item.link===link);
     if(typeof link!=='string'||!asset)throw Error('This sound link is unavailable in the script preview.');
-    if(offsetSamples===asset.frames)throw Error('Script sound requires a valid sample offset and gain from 0 to 1.');
-    const next=read([asset.id,tick+1,offsetSamples,gain],assets)!,voices=readMany(state[key],assets,read);
+    if (typeof offsetSamples === 'number' && offsetSamples >= asset.frames) throw Error('Script sound requires a valid sample offset and gain from 0 to 1.');
+    const firstPass: PlayingSound = [asset.id, tick + 1, offsetSamples, gain];
+    const next = read(totalPlays === 1 ? firstPass : [...firstPass, false, totalPlays], assets)!;
+    const voices = readMany(state[key], assets, read);
     for(const [name,sound] of voices)if(!sound[6]&&position(sound,tick,fps,assets.get(sound[0])!)>=assets.get(sound[0])!.frames*(sound[5]??1))voices.delete(name);
     if(voices.size>=8)throw Error('Script sound supports at most 8 channels.');
     let name='';for(let i=1;i<=8;i++)if(!voices.has('event'+i)){name='event'+i;break;}
