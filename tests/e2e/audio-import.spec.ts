@@ -19,6 +19,85 @@ import { timelineClipAuditionFixture, verifyTimelineClipAudition } from '../time
 import { audioAssetStopFixture, audioClipStopFixture, savedAudioStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
 import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
 
+test('imports audio from an empty timeline cell onto its unlocked layer', async ({ page }, testInfo) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing test fixture.');
+  const project = newProject();
+  project.layers[0].name = 'Audio';
+  project.layers.push({ ...newLayer('Locked'), locked: true });
+  const folder = 'C:/SplashTests/TimelineImport.spl';
+  await page.addInitScript(({ project, folder, license }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    const stored = new Map<string, Uint8Array>();
+    Reflect.set(window, 'timelineImportFiles', stored);
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'read_license') return license;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        if (command === 'project_audio_write') {
+          const bytes = new Uint8Array(args as ArrayBuffer);
+          const end = 4 + new DataView(bytes.buffer).getUint32(0, true);
+          const owner = JSON.parse(new TextDecoder().decode(bytes.subarray(4, end)));
+          if (owner.project !== folder || stored.has(owner.path)) throw Error('Invalid audio asset write.');
+          stored.set(owner.path, bytes.slice(end));
+        }
+        if (command === 'project_audio_read') return stored.get((args as { owner: { path: string } }).owner.path)!.slice().buffer;
+        return null;
+      },
+    });
+  }, { project, folder, license });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  const item = page.getByRole('menuitem', { name: 'Import audio here…', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Import audio', exact: true });
+  const file = dialog.getByLabel('Audio file');
+  const clickCell = (y: number) => timeline.click({ button: 'right', position: { x: 6 * 18 + 8, y } });
+  await clickCell(40);
+  await expect(item).toBeDisabled();
+  await page.keyboard.press('Escape');
+  const open = async () => {
+    await clickCell(68);
+    await item.click();
+    await expect(file).toBeFocused();
+    await expect(dialog.getByLabel('Place on timeline at frame 7', { exact: true })).toBeChecked();
+    await expect(dialog.getByText('Timeline layer: Audio. The clip will follow this layer during frame edits.')).toBeVisible();
+  };
+  await open();
+  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await expect(timeline).toBeFocused();
+  expect(await recovery(page)).toEqual(project);
+  await open();
+  const samples = [Array.from({ length: 1200 }, (_, i) => i % 2 ? -16384 : 8192)];
+  const bytes = pcm16WavFixture(samples);
+  await file.setInputFiles({ name: 'cell.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes) });
+  await dialog.getByRole('button', { name: 'Import audio asset', exact: true }).press('Enter');
+  await expect(dialog.getByRole('status')).toContainText('Placed on the timeline at frame 7.');
+  const imported = await recovery(page) as Project;
+  expect(imported.layers).toEqual(project.layers);
+  expect(imported.assets).toHaveLength(1);
+  expect(imported.audioClips).toEqual([{
+    id: expect.any(String), assetId: imported.assets[0].id, layerId: project.layers[0].id,
+    startFrame: 6, offsetSamples: 0, gain: 1,
+  }]);
+  const stored = await page.evaluate(path => {
+    const files = Reflect.get(window, 'timelineImportFiles') as Map<string, Uint8Array>;
+    return Array.from(files.get(path)!);
+  }, imported.assets[0].path);
+  expect(stored).toEqual([...bytes]);
+  await writeFile(testInfo.outputPath('timeline-cell.wav'), Uint8Array.from(stored));
+  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  const waves = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+  const wave = waves.locator(`[data-layer-audio="${project.layers[0].id}"] [data-layer-audio-samples]`);
+  await expect(wave).toHaveAttribute('d', /^M108\.5,/);
+  await timeline.press('Control+z');
+  await expect.poll(() => recovery(page)).toEqual(project);
+  await timeline.press('Control+Shift+z');
+  await expect.poll(() => recovery(page)).toEqual(imported);
+  await expect(wave).toHaveAttribute('d', /^M108\.5,/);
+});
+
 test('timeline Start skips an overlapping sound and plays a cue at the exact Stop frame', async ({ page }, testInfo) => {
   const { project, bytes } = timelineStartFixture();
   const license = process.env.SPLASH_TEST_LICENSE;

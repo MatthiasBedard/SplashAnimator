@@ -1794,8 +1794,16 @@ for(const stereoFormat of ['opus','flac','aiff','sowt.aifc','aifc','in24.aifc','
     await expect.poll(() => projectSnapshot(page)).toEqual(project);
     await timeline.press('Home');
     for(let i=0;i<6;i++)await timeline.press('ArrowRight');
-    await open();
-    await dialog.getByLabel('Place on timeline at frame 7',{exact:true}).check();
+    const placeOnTimeline = dialog.getByLabel('Place on timeline at frame 7', { exact: true });
+    if (stereoFormat === 'wav') {
+      await timeline.press('Shift+F10');
+      await page.getByRole('menuitem', { name: 'Import audio here…', exact: true }).press('Enter');
+      await expect(input).toBeFocused();
+      await expect(placeOnTimeline).toBeChecked();
+    } else {
+      await open();
+      await placeOnTimeline.check();
+    }
     for (const [extension, channels] of [['mp3', 1], [stereoFormat, 2]] as const) {
       const partialPcm = extension === 'partial-pcm.wav';
       const pcm24=[Array.from({length:11520},(_,i)=>[-8388608,8388607,128,-129][i%4]),Array.from({length:11520},(_,i)=>i%2?456789:-345678)];

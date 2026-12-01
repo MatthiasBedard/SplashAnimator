@@ -295,10 +295,10 @@
   let audioImportOrigin:HTMLElement|undefined;
   let audioImportOnTimeline=$state(false);
   let audioImportPlacement = $state<{ frame: number; layerId: string }>();
-  function openAudioImport(file?: File, origin?: HTMLElement, dropTarget?: { frame: number; layerId: string }) {
+  function openAudioImport(file?: File, origin?: HTMLElement, timelineTarget?: { frame: number; layerId: string }) {
     error='';
-    audioImportOnTimeline = dropTarget !== undefined;
-    audioImportPlacement = scopedSymbol ? undefined : dropTarget ?? { frame, layerId };
+    audioImportOnTimeline = timelineTarget !== undefined;
+    audioImportPlacement = scopedSymbol ? undefined : timelineTarget ?? { frame, layerId };
     libraryAudioFile=file;audioImportOrigin=origin;playing=false;modal='audioImport';menu='';
   }
   function dismissAudioImport(){
@@ -6269,7 +6269,15 @@
       const removalBlocked = activeLayer.locked || timelineAt >= project.duration || multiFrame ||
         crossLayerMode || (timelineBlockSelected && project.layers.some(layer =>
           selectedBatchLayers.includes(layer.id) && layer.locked));
+      const importTarget = { frame: timelineAt, layerId };
+      const importOrigin = contextReturn ?? timelineCanvas;
       items = [
+        ...(!scopedSymbol && timelineAt < project.duration ? [{
+          label: 'Import audio here…',
+          disabled: activeLayer.locked || libraryImportBlocked() || !audioImportAvailable ||
+            !projectFolder || !license.savingAllowed,
+          run: () => openAudioImport(undefined, importOrigin, importTarget),
+        }] : []),
         ...timelineAudioClipActions(timelineAt, layerId),
         ...timelineAudioSplitActions(layerId, timelineAt),
         { label: 'Convert to motion tween', disabled: conversionBlocked, run:()=>convertTimelineTween('motion') },
