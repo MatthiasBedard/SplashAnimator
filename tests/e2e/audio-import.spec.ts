@@ -51,17 +51,26 @@ test('places selected Library sounds on the timeline in one edit', async ({ page
   await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
   const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
   await preview.getByLabel('Use project folder WAV files').check();
-  await preview.getByLabel('Audio output channels').selectOption('stereo');
-  await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
-  await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
-  const [download] = await Promise.all([page.waitForEvent('download'), preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click()]);
-  const output = await readFile((await download.path())!);
-  await writeFile(testInfo.outputPath('placed-library-mix.wav'), output);
-  const mixed = decodePcm16Wav(output);
-  expect(mixed).toMatchObject({ sampleRate: 8000, frames: 16000 });
-  for (const [channel, value] of [.375, -.125].entries()) {
-    const expected = Float32Array.from({ length: 16000 }, (_, i) => i >= 2000 && i < 2800 ? value : 0);
-    expect(mixed.channels[channel]).toEqual(expected);
+  await expect(preview.getByLabel('Audio output channels')).toHaveValue('source');
+  for (const selected of [false, true]) {
+    if (selected) {
+      await preview.getByLabel('Audio range first frame').fill('6');
+      await preview.getByLabel('Audio range last frame').fill('9');
+    }
+    await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+    await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+    const [download] = await Promise.all([page.waitForEvent('download'), preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click()]);
+    const output = await readFile((await download.path())!);
+    await writeFile(testInfo.outputPath(selected ? 'authored-mix-selected.wav' : 'authored-mix-full.wav'), output);
+    const mixed = decodePcm16Wav(output);
+    const offset = selected ? 1667 : 0;
+    const frames = selected ? 1333 : 16000;
+    expect(mixed).toMatchObject({ sampleRate: 8000, frames });
+    expect(mixed.channels).toHaveLength(2);
+    for (const [channel, value] of [.375, -.125].entries()) {
+      const expected = Float32Array.from({ length: frames }, (_, i) => i + offset >= 2000 && i + offset < 2800 ? value : 0);
+      expect(mixed.channels[channel]).toEqual(expected);
+    }
   }
   expect(await recovery(page)).toEqual(placed);
   expect(await page.evaluate(() => Reflect.get(window, 'unexpectedAudioWrite'))).toBeUndefined();

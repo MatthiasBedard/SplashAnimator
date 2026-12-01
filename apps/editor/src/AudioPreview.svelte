@@ -122,7 +122,7 @@
     const active=()=>{controller.signal.throwIfAborted();if(!alive||job!==controller)throw new Error('Stale audio preparation.');};
     const work=async()=>{
       if(savedProject){const snapshot=$state.snapshot(savedProject);const {authoredProjectAudioChannels,prepareProjectAudio}=await import('../../../packages/audio/src/project-preview');active();
-        const channels=channelCount??(exportOpus?authoredProjectAudioChannels(snapshot):undefined);
+        const channels=channelCount??authoredProjectAudioChannels(snapshot);
         const prepared=await prepareProjectAudio(snapshot,async(path,signal)=>{if(folderLoader){const blob=await folderLoader(path,signal);active();return blob;}const asset=selectedFiles[path];if(!asset)throw new Error(`Select WAV for ${path}`);return asset;},{signal:controller.signal,timeoutMs:Math.max(1,deadline-Date.now()),startFrame:from,endFrame:to,channelCount:channels,sampleRate:rate});active();
         if(prepared.resampling.assets)conversion=`Resampled ${prepared.resampling.assets} saved assets to ${prepared.sampleRate} Hz. Filter peak ${prepared.resampling.peak.toFixed(3)}; ${prepared.resampling.clippedSamples} clipped samples before mixing.`;return prepared;}
 
@@ -255,7 +255,7 @@
 {#if draft}<h2>Preview unapplied audio</h2>{/if}
 {#if draft}<p>Listen to your draft placement, volume, source in points and fades before applying them. Prepare audio, then press Play. Returning to edits stops playback and keeps your draft; the document changes only when you apply it.</p>{/if}
 <fieldset disabled={committing} class="preview-controls">
-<label>Audio output channels <select bind:value={outputChannels} onchange={()=>{invalidate();status='Prepare the changed output channels.';}}><option value="source">{exportOpus?'Authored channels and balance':'Source channels (stereo for balance)'}</option><option value="mono">Mono (average stereo)</option><option value="stereo">Stereo (duplicate mono)</option></select></label>
+<label>Audio output channels <select bind:value={outputChannels} onchange={()=>{invalidate();status='Prepare the changed output channels.';}}><option value="source">{savedProject?'Authored channels and balance':'Source channels'}</option><option value="mono">Mono (average stereo)</option><option value="stereo">Stereo (duplicate mono)</option></select></label>
 {#if savedProject}
 {#if clipPreview}<p>Preview this clip on its own with its saved effects and scene master volume. Prepare audio, then press Play.{clipPreview.muted?' This clip is muted.':''}</p>
 {:else if sourceName}<p>Preview this library asset at its original volume, without placing it on the timeline. Prepare audio, then press Play. Closing stops playback. The range ends at the next whole frame after the source ends.</p>

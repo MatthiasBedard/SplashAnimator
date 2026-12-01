@@ -73,6 +73,33 @@ test('Windows saves and reopens a group of sounds placed from the Library', asyn
     await openNativeProject(app, folder);
     const waves = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
     await expect(waves.locator(`[data-layer-audio="${project.layers[0].id}"] [data-layer-audio-samples]`)).toHaveAttribute('d', /^M108\.5,/);
+    await page.evaluate(() => {
+      Reflect.set(window, 'showSaveFilePicker', async () => ({
+        createWritable: async () => {
+          const saved: number[] = [];
+          return new WritableStream<Uint8Array>({
+            write(bytes) { saved.push(...bytes); },
+            close() { Reflect.set(window, 'authoredWav', saved); },
+          });
+        },
+      }));
+    });
+    await page.getByRole('button', { name: 'Control', exact: true }).click();
+    await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+    const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+    await preview.getByLabel('Use project folder WAV files').check();
+    await expect(preview.getByLabel('Audio output channels')).toHaveValue('source');
+    await preview.getByLabel('Audio range first frame').fill('6');
+    await preview.getByLabel('Audio range last frame').fill('9');
+    await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+    await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+    await preview.getByRole('button', { name: 'Save prepared WAV to file...', exact: true }).click();
+    await expect(preview.getByRole('status')).toHaveText('WAV file saved. PCM16 quantization; no dithering.');
+    const saved = await page.evaluate(() => Reflect.get(window, 'authoredWav') as number[]);
+    const channel = (sample: number) => Array.from({ length: 1333 }, (_, i) => i >= 333 && i < 1133 ? sample : 0);
+    expect(saved).toEqual([...pcm16WavFixture([channel(12288), channel(-4096)])]);
+    await writeFile(test.info().outputPath('authored-mix-native.wav'), Uint8Array.from(saved));
+    expect((await loadProject(store)).project).toEqual(expected);
     for (const [index, asset] of project.assets.entries()) expect(await store.readAudio(asset.path)).toEqual(files[index]);
   } finally {
     await app?.close();
