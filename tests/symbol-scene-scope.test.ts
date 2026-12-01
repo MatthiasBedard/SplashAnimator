@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addScopedBitmaps, scopedBitmaps, composeScopedSymbolProject, finishSymbolScene, ownScopedSymbolCreation, prepareSymbolScene, replaceScopedTimeline, scopedNestedDefinitions, setSymbolSceneButtonFrame, stageScopedNestedDefinitions, symbolSceneButtonStates } from '../apps/editor/src/symbol-scene-scope';
+import { addScopedAssets, scopedAssets, composeScopedSymbolProject, finishSymbolScene, ownScopedSymbolCreation, prepareSymbolScene, replaceScopedTimeline, scopedNestedDefinitions, setSymbolSceneButtonFrame, stageScopedNestedDefinitions, symbolSceneButtonStates } from '../apps/editor/src/symbol-scene-scope';
 import { newProject, validateProject, type SymbolDefinition, type Vector } from '../packages/document/src';
 import { symbolEditContext } from '../packages/geometry/src/symbol-context';
 import { symbolInstance } from '../packages/geometry/src/symbols';
@@ -78,19 +78,42 @@ describe('shared symbol scene scope', () => {
       bitmap: { name: id + '.png', width: 1, height: 1, dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jT1sAAAAASUVORK5CYII=' } });
     source.assets.push(bitmap('existing'));
     const parent = prepareSymbolScene(source, definition)!;
-    addScopedBitmaps(parent.project, [bitmap('parent')]);
+    addScopedAssets(parent.project, [bitmap('parent')]);
     const child = prepareSymbolScene(parent.project, definition)!;
-    addScopedBitmaps(child.project, [bitmap('child')]);
-    const additions = scopedBitmaps(child.original, child.project);
+    addScopedAssets(child.project, [bitmap('child')]);
+    const additions = scopedAssets(child.original, child.project);
     const staged = stageScopedNestedDefinitions(parent.original, parent.project, [definition], additions);
-    const all = scopedBitmaps(parent.original, staged);
+    const all = scopedAssets(parent.original, staged);
     expect(all.map(item => item.id)).toEqual(['parent', 'child']);
     const result = composeScopedSymbolProject(source, [definition], all);
     expect(result.assets.map(item => item.id)).toEqual(['existing', 'parent', 'child']);
     expect(source.assets).toHaveLength(1);
     expect(parent.project.assets).toHaveLength(2);
     staged.assets[0].bitmap!.name = 'unowned edit';
-    expect(() => finishSymbolScene(definition, parent.original, staged)).toThrow(/unowned bitmap/);
+    expect(() => finishSymbolScene(definition, parent.original, staged)).toThrow(/unowned library assets/);
+  });
+
+  it('promotes a child audio asset and its clip together without changing the enclosing drafts', () => {
+    const { definition, source } = fixture();
+    const parent = prepareSymbolScene(source, definition)!;
+    const child = prepareSymbolScene(parent.project, definition)!;
+    const audio = { id: 'tone', path: 'assets/audio/tone.wav', audio: {
+      name: 'tone.wav', format: 'pcm16-wav' as const, sampleRate: 8000, channels: 1 as const, frames: 80,
+    } };
+    addScopedAssets(child.project, [audio]);
+    child.project.schemaVersion = 77;
+    child.project.audioClips = [{ id: 'cue', assetId: audio.id, layerId: '@base', startFrame: 0, offsetSamples: 0, gain: 1 }];
+    const edited = finishSymbolScene(definition, child.original, child.project);
+    const staged = stageScopedNestedDefinitions(parent.original, parent.project, [edited], scopedAssets(child.original, child.project));
+    const result = composeScopedSymbolProject(source, [edited], scopedAssets(parent.original, staged));
+    expect(result.assets).toEqual([audio]);
+    expect(result.symbols![0].timeline!.audioClips).toEqual(child.project.audioClips);
+    expect(result.audioClips).toBeUndefined();
+    expect(source.assets).toEqual([]);
+    expect(parent.project.assets).toEqual([]);
+    const invalid = structuredClone(child.project);
+    invalid.assets.push({ ...audio, id: 'second', path: 'assets/audio/second.wav' });
+    expect(() => finishSymbolScene(definition, child.original, invalid)).toThrow(/unowned library assets/);
   });
 
   it('admits new nested definitions with the edited parent and rejects a cycle atomically', () => {

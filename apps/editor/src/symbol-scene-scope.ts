@@ -7,7 +7,7 @@ import { updateSymbolTimelines } from '../../../packages/geometry/src/symbols';
 import { authoringLayerMasks } from './layer-outline';
 import { extractEditedSymbolMask, prepareSymbolReferencePass } from './symbol-reference-masks';
 
-type SymbolSceneProject = Project & { symbolSceneButtonStates?: ButtonStates; symbolSceneButtonSounds?: ButtonSounds; symbolSceneNestedIds?: string[]; symbolSceneBitmapIds?: string[] };
+type SymbolSceneProject = Project & { symbolSceneButtonStates?: ButtonStates; symbolSceneButtonSounds?: ButtonSounds; symbolSceneNestedIds?: string[]; symbolSceneAssetIds?: string[] };
 export const buttonStateRoles = ['up', 'over', 'down', 'hit'] as const;
 
 export function symbolSceneButtonStates(project: Project) {
@@ -21,21 +21,26 @@ export function setSymbolSceneButtonFrame(project: Project, role: keyof ButtonSt
   states[role] = frame;
 }
 
-export function scopedBitmaps(original: Project, edited: SymbolSceneProject): Project['assets'] {
-  const ids = edited.symbolSceneBitmapIds;
+export function scopedAssets(original: Project, edited: SymbolSceneProject): Project['assets'] {
+  const ids = edited.symbolSceneAssetIds;
   if (ids === undefined) return [];
   const added = edited.assets.slice(original.assets.length);
   if (!Array.isArray(ids) || !added.length || ids.length !== added.length ||
       stamp(edited.assets.slice(0, original.assets.length)) !== stamp(original.assets) ||
-      added.some((asset, i) => asset.id !== ids[i] || !asset.bitmap?.dataUrl || asset.audio || asset.font))
-    throw Error('The symbol draft changes unowned bitmap data.');
+      added.some((asset, i) => asset.id !== ids[i] || asset.font ||
+        (asset.audio ? asset.bitmap !== undefined : !asset.bitmap?.dataUrl)))
+    throw Error('The symbol draft changes unowned library assets.');
   return added;
 }
 
-export function addScopedBitmaps(draft: SymbolSceneProject, assets: Project['assets']) {
-  if (!assets.length) return;
+function ownScopedAssets(draft: SymbolSceneProject, assets: Project['assets']) {
+  if (assets.length)
+    draft.symbolSceneAssetIds = [...draft.symbolSceneAssetIds ?? [], ...assets.map(asset => asset.id)];
+}
+
+export function addScopedAssets(draft: SymbolSceneProject, assets: Project['assets']) {
   draft.assets.push(...clone(assets));
-  draft.symbolSceneBitmapIds = [...draft.symbolSceneBitmapIds ?? [], ...assets.map(asset => asset.id)];
+  ownScopedAssets(draft, assets);
 }
 
 export function scopedNestedDefinitions(original: Project, edited: Project): SymbolDefinition[] {
@@ -57,11 +62,11 @@ export function scopedNestedDefinitions(original: Project, edited: Project): Sym
   return edited.symbols!.filter(definition => owned.has(definition.id));
 }
 
-export function stageScopedNestedDefinitions(original: Project, edited: Project, definitions: readonly SymbolDefinition[], bitmaps: Project['assets'] = []): Project {
+export function stageScopedNestedDefinitions(original: Project, edited: Project, definitions: readonly SymbolDefinition[], assets: Project['assets'] = []): Project {
   validateLiveGraphicData(edited);
   const previous = scopedNestedDefinitions(original, edited);
-  const candidate: SymbolSceneProject = composeScopedSymbolProject(edited, definitions, bitmaps);
-  if (bitmaps.length) candidate.symbolSceneBitmapIds = [...(edited as SymbolSceneProject).symbolSceneBitmapIds ?? [], ...bitmaps.map(asset => asset.id)];
+  const candidate: SymbolSceneProject = composeScopedSymbolProject(edited, definitions, assets);
+  ownScopedAssets(candidate, assets);
   candidate.symbolSceneNestedIds = [...new Set([...previous, ...definitions].map(definition => definition.id))];
   scopedNestedDefinitions(original, candidate);
   return candidate;
@@ -76,9 +81,9 @@ export function ownScopedSymbolCreation(original: Project, before: Project, cand
 }
 
 /** Compose the full graph before replacing any definition or publishing new library entries. */
-export function composeScopedSymbolProject(source: Project, definitions: readonly SymbolDefinition[], bitmaps: Project['assets'] = []): Project {
+export function composeScopedSymbolProject(source: Project, definitions: readonly SymbolDefinition[], assets: Project['assets'] = []): Project {
   validateLiveGraphicData(source);
-  validateLiveGraphicData(bitmaps);
+  validateLiveGraphicData(assets);
   validateLiveGraphicData(definitions);
   const replacements = new Map(definitions.map(definition => [definition.id, definition]));
   if (replacements.size !== definitions.length) throw Error('Duplicate scoped symbol draft.');
@@ -87,10 +92,10 @@ export function composeScopedSymbolProject(source: Project, definitions: readonl
   const additions = definitions.filter(definition => !existingIds.has(definition.id));
   const symbols = [...existing.map(definition => replacements.get(definition.id) ?? definition), ...additions];
   const schemaVersion = schemaVersionForSymbols(symbols, source.schemaVersion);
-  validateProject({ ...source, schemaVersion, assets: [...source.assets, ...bitmaps], symbols });
+  validateProject({ ...source, schemaVersion, assets: [...source.assets, ...assets], symbols });
   const candidate = clone(source);
   candidate.schemaVersion = schemaVersion;
-  candidate.assets.push(...clone(bitmaps));
+  candidate.assets.push(...clone(assets));
   candidate.symbols = [...(candidate.symbols ?? []), ...clone(additions)];
   updateSymbolTimelines(candidate, definitions.filter(definition => existingIds.has(definition.id)).map(definition => [definition.id, definition]));
   return candidate;
@@ -214,9 +219,9 @@ export function finishSymbolScene(definition: SymbolDefinition, original: Projec
     localFields.add('symbols');
     localFields.add('symbolSceneNestedIds');
   }
-  if (scopedBitmaps(original, edited).length) {
+  if (scopedAssets(original, edited).length) {
     localFields.add('assets');
-    localFields.add('symbolSceneBitmapIds');
+    localFields.add('symbolSceneAssetIds');
   }
   localFields.add('symbolSceneButtonStates');
   const header = (p: Project) => Object.fromEntries(Object.entries(p).filter(([key]) => !localFields.has(key)));

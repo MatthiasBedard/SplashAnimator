@@ -36,7 +36,7 @@
   import {prepareTimelineFrameMove} from './timeline-frame-move';
   import {captureAnimatedFrameClipboard,prepareAnimatedFramePaste,type AnimatedFrameClipboard} from '../../../packages/animation/src/animated-frame-clipboard';
   import LibraryIcon from './LibraryIcon.svelte';
-  import { addScopedBitmaps, scopedBitmaps, buttonStateRoles, composeScopedSymbolProject, ownScopedSymbolCreation, prepareSymbolScene, finishSymbolScene, replaceScopedTimeline, scopedNestedDefinitions, setSymbolSceneButtonFrame, stageScopedNestedDefinitions, symbolSceneButtonStates } from './symbol-scene-scope';
+  import { addScopedAssets, scopedAssets, buttonStateRoles, composeScopedSymbolProject, ownScopedSymbolCreation, prepareSymbolScene, finishSymbolScene, replaceScopedTimeline, scopedNestedDefinitions, setSymbolSceneButtonFrame, stageScopedNestedDefinitions, symbolSceneButtonStates } from './symbol-scene-scope';
 
 
   import DockPanel from './DockPanel.svelte';
@@ -327,7 +327,7 @@
   function openAudioImport(file?: File, origin?: HTMLElement, timelineTarget?: { frame: number; layerId: string }) {
     error='';
     audioImportOnTimeline = timelineTarget !== undefined;
-    audioImportPlacement = scopedSymbol ? undefined : timelineTarget ?? { frame, layerId };
+    audioImportPlacement = timelineTarget ?? { frame, layerId };
     libraryAudioFile=file;audioImportOrigin=origin;playing=false;modal='audioImport';menu='';
   }
   function dismissAudioImport(){
@@ -335,28 +335,68 @@
     void restoreFileCommandFocus(audioImportOrigin);
     audioImportOrigin=undefined;
   }
-  async function importAudioFile(file:File,signal:AbortSignal,placeOnTimeline=false){
-    if(!audioImportAvailable||!projectFolder||busy||gesture)throw new Error('Save the project and finish pending edits before importing audio.');
-    if(placeOnTimeline&&scopedSymbol)throw new Error('Return to the scene timeline before placing audio.');
+  async function importAudioFile(file: File, signal: AbortSignal, placeOnTimeline = false) {
+    const folder = timelineAudioFolder;
+    if (!audioImportAvailable || !folder || busy || gesture)
+      throw Error('Save the project and finish pending edits before importing audio.');
     license.assertOutputAllowed();
-    const placement = placeOnTimeline ? audioImportPlacement : undefined;
-    if (placeOnTimeline && (!placement || !project.layers.some(layer => layer.id === placement.layerId && !layer.locked)))
-      throw new Error('Choose an unlocked timeline layer before importing audio onto it.');
+    const scope = scopedSymbol, target = audioImportPlacement, placement = placeOnTimeline ? target : undefined;
+    if (placeOnTimeline && (!placement || !project.layers.some(layer =>
+      layer.id === placement.layerId && !layer.locked && (!scope || layer.visible))))
+      throw Error('Choose an unlocked timeline layer before importing audio onto it.');
     const clip = placement ? { startFrame: placement.frame, offsetSamples: 0, gain: 1, layerId: placement.layerId } : undefined;
-    const original=project,folder=projectFolder,before=clone(project),destination=libraryFolder,audioRevision=historyTick;busy=true;
-    try{
-      const {prepareAudioImport,persistAudioImport,AudioImportPersistenceError}=await import('../../../packages/audio/src/import');
+    const original = project, owner = history, before = clone(project), destination = libraryFolder, revision = historyTick;
+    const drafts = scope ? symbolDraftStack(captureSymbolDraft(scope)) : [];
+    const root = drafts.at(-1)?.scope;
+    const current = () => {
+      license.assertOutputAllowed();
+      if (scopedSymbol !== scope || project !== original || history !== owner || historyTick !== revision ||
+          timelineAudioFolder !== folder || modal !== 'audioImport' || audioImportPlacement !== target || libraryFolder !== destination ||
+          (root && (selectionTrajectoryStamp(root.source.project) !== root.session.sourceStamp ||
+            drafts.some(draft => selectionTrajectoryStamp(draft.state.project) !== draft.stamp))))
+        throw Error('Project or import dialog changed.');
+      return project;
+    };
+    const label = placement ? 'Import audio onto timeline' : 'Import audio asset';
+    busy = true;
+    try {
+      const { prepareAudioImport, persistAudioImport, AudioImportPersistenceError } = await import('../../../packages/audio/src/import');
       signal.throwIfAborted();
-      const prepared=await prepareAudioImport(before,file,file.name,{signal,clip});
-      const current=()=>{license.assertOutputAllowed();if(project!==original||projectFolder!==folder||modal!=='audioImport'||libraryFolder!==destination||historyTick!==audioRevision)throw new Error('Project or import dialog changed.');return project;};
-      const saved=await persistAudioImport(prepared,audioDirectory(folder),current,signal);
-      try{signal.throwIfAborted();if(JSON.stringify(current())!==saved.baseSignature)throw new Error('Project changed.');}
-      catch(cause){throw new AudioImportPersistenceError(saved.path,cause);}
-      const asset=saved.nextProject.assets.find(asset=>!before.assets.some(old=>old.id===asset.id))!;
-      setLibraryLink(saved.nextProject,'audio',asset.id,suggestLibraryLink(saved.nextProject,asset.audio!.name));
-      if(destination)moveLibraryItem(saved.nextProject,'audio',asset.id,destination);
-      project=validateProject(saved.nextProject);changed(before,placeOnTimeline?'Import audio onto timeline':'Import audio asset');
-    }finally{busy=false;}
+      const prepared = await prepareAudioImport(before, file, file.name, { signal, clip });
+      current();
+      const asset = prepared.nextProject.assets.find(asset => asset.id === prepared.assetId)!;
+      let scopedImport: { candidate: Project; commit: () => void } | undefined;
+      if (root) {
+        const candidate = clone(before);
+        addScopedAssets(candidate, [asset]);
+        if (clip) {
+          candidate.schemaVersion = 77;
+          setAudioClips(candidate, prepared.nextProject.audioClips!);
+        }
+        const draft = { ...drafts[0], state: { ...drafts[0].state, project: candidate, dirty: true } };
+        const next = [draft, ...drafts.slice(1)];
+        const definitions = finishSymbolDraftStack(next);
+        composeScopedSymbolProject(root.source.project, [...definitions.values()], symbolDraftAssets(next));
+        scopedImport = { candidate, commit: owner.prepareRecord(before, label) };
+      }
+      const saved = await persistAudioImport(prepared, audioDirectory(folder), current, signal);
+      try {
+        signal.throwIfAborted();
+        if (JSON.stringify(current()) !== saved.baseSignature) throw Error('Project changed.');
+        if (scopedImport) {
+          scopedImport.commit();
+          project = scopedImport.candidate;
+          historyTick++;
+          dirty = true;
+          status = label;
+        } else {
+          setLibraryLink(saved.nextProject, 'audio', asset.id, suggestLibraryLink(saved.nextProject, asset.audio!.name));
+          if (destination) moveLibraryItem(saved.nextProject, 'audio', asset.id, destination);
+          project = validateProject(saved.nextProject);
+          changed(before, label);
+        }
+      } catch (cause) { throw new AudioImportPersistenceError(saved.path, cause); }
+    } finally { busy = false; }
   }
   let layerAudioRefresh=$state(0);
   let audioClipSnapshot=$state<Project|undefined>();
@@ -685,7 +725,7 @@
     void restoreFileCommandFocus(origin);
   }
   function timelineAudioPreviewLoader(): EditorAudioPreviewConfig['loadSaved'] {
-    const folder = timelineLayerAudioFolder;
+    const folder = timelineAudioFolder;
     if (!audioImportAvailable || !folder) return;
     const store = audioDirectory(folder);
     return async (path, signal) => new Blob([new Uint8Array(await store.readAudio(path, signal))], { type: 'audio/wav' });
@@ -1436,7 +1476,7 @@
           refreshEndpointEdits(before,candidate);
           if (scopedDraft && root) {
             const drafts = [{ ...scopedDraft, state: { ...scopedDraft.state, project: candidate, dirty: true } }, ...stack.slice(1)];
-            composeScopedSymbolProject(root.source.project, [...finishSymbolDraftStack(drafts).values()], draftBitmaps(drafts));
+            composeScopedSymbolProject(root.source.project, [...finishSymbolDraftStack(drafts).values()], symbolDraftAssets(drafts));
           }
           validateProject(candidate);validateLiveGraphicData(candidate);admit();
           const output=selectionTrajectoryStamp(candidate),commit=sourceHistory.prepareRecord(before,mode==='movie'?'Convert selection to movie clip':'Convert selection to symbol'),recovery=JSON.stringify({project:candidate,folder:projectFolder,manifest});
@@ -1494,7 +1534,7 @@
       catch (cause) { warning = `Endpoint edit kept; automatic motion refresh failed: ${String(cause)}`; }
       const draft = { ...current, state: { ...current.state, project: candidate, dirty: true } };
       const definitions = finishSymbolDraftStack([draft, ...stack.slice(1)]);
-      composeScopedSymbolProject(scene, [...definitions.values()], draftBitmaps([draft, ...stack.slice(1)]));
+      composeScopedSymbolProject(scene, [...definitions.values()], symbolDraftAssets([draft, ...stack.slice(1)]));
       const stamp = selectionTrajectoryStamp(candidate);
       if (JSON.stringify(candidate) === JSON.stringify(source)) { admit(); return; }
       const commit = owner.prepareRecord(source, label);
@@ -3660,8 +3700,8 @@
     for (let parent = current.scope.suspendedParent; parent; parent = parent.scope.suspendedParent) drafts.push(parent);
     return drafts;
   }
-  function draftBitmaps(drafts: readonly SuspendedSymbolDraft[]) {
-    return [...drafts].reverse().flatMap(draft => scopedBitmaps(draft.scope.initial, draft.state.project));
+  function symbolDraftAssets(drafts: readonly SuspendedSymbolDraft[]) {
+    return [...drafts].reverse().flatMap(draft => scopedAssets(draft.scope.initial, draft.state.project));
   }
   function finishSymbolDraftStack(drafts: readonly SuspendedSymbolDraft[]) {
     const definitions = new SvelteMap<string, SymbolDefinition>();
@@ -3694,11 +3734,11 @@
       const definition = finishSymbolScene(scope.session.definition, scope.initial, project);
       const edits = [...scopedNestedDefinitions(scope.initial, project), definition];
       const previous = parent.state.project;
-      const candidate = stageScopedNestedDefinitions(parent.scope.initial, previous, edits, scopedBitmaps(scope.initial, project));
+      const candidate = stageScopedNestedDefinitions(parent.scope.initial, previous, edits, scopedAssets(scope.initial, project));
       const nextParent = { ...parent, state: { ...parent.state, project: candidate, dirty: true } };
       const enclosing = symbolDraftStack(nextParent);
       const definitions = finishSymbolDraftStack(enclosing);
-      composeScopedSymbolProject(source, [...definitions.values()], draftBitmaps(enclosing));
+      composeScopedSymbolProject(source, [...definitions.values()], symbolDraftAssets(enclosing));
       const unchanged = previous.assets.length === candidate.assets.length && JSON.stringify(previous.symbols) === JSON.stringify(candidate.symbols);
       const commit = unchanged ? undefined : parent.state.history.prepareRecord(previous, 'Apply child symbol edits');
       admit();
@@ -3725,7 +3765,7 @@
     scopedSymbol = null;
     restoreSceneEditor(root.scope.source);
     symbolEditing = root.scope.session;
-    const failure = applySymbolTimelineDraft(definition, admit, [...definitions.values()], draftBitmaps(drafts));
+    const failure = applySymbolTimelineDraft(definition, admit, [...definitions.values()], symbolDraftAssets(drafts));
     if (failure) {
       symbolEditing = null;
       scopedSymbol = current.scope;
@@ -3744,7 +3784,7 @@
       const definition = finishSymbolScene(scope.session.definition, scope.initial, project);
       const definitions = finishSymbolDraftStack(drafts);
       definitions.set(definition.id, definition);
-      const source = composeScopedSymbolProject(scene, [...definitions.values()], draftBitmaps(drafts));
+      const source = composeScopedSymbolProject(scene, [...definitions.values()], symbolDraftAssets(drafts));
       const signature = selectionTrajectoryStamp(source);
       const verify = () => {
         if (scopedSymbol !== scope || project !== current.state.project || history !== current.state.history ||
@@ -3825,7 +3865,7 @@
       const edited = sceneEditorState();
       const result = apply && dirty ? finishSymbolScene(scope.session.definition, scope.initial, project) : undefined;
       const children = result ? scopedNestedDefinitions(scope.initial, project) : [];
-      const bitmaps = result ? scopedBitmaps(scope.initial, project) : [];
+      const assets = result ? scopedAssets(scope.initial, project) : [];
       if (scopedSymbol !== scope || project !== edited.project || historyTick !== edited.historyTick)
         throw Error('The symbol draft changed before saving.');
       scopedSymbol = null;
@@ -3833,7 +3873,7 @@
       if (advanced) { symbolEditing = scope.session; return; }
       if (result) {
         symbolEditing = scope.session;
-        const failure = applySymbolTimelineDraft(result, undefined, children, bitmaps);
+        const failure = applySymbolTimelineDraft(result, undefined, children, assets);
         if (failure) {
           symbolEditing = null;
           scopedSymbol = scope;
@@ -3932,7 +3972,7 @@
   const sceneTimelineHasAudio = $derived(!!project.audioClips?.length || sceneHasGraphicAudio);
   const sceneHasMovieAudio=$derived(hasPlacedMovieAudio(project));
   const sceneMovieWaveform=$derived(waveformMovieCues(project,sceneHasMovieAudio));
-  const timelineLayerAudioFolder = $derived.by(() => {
+  const timelineAudioFolder = $derived.by(() => {
     let scope = scopedSymbol;
     while (scope?.suspendedParent) scope = scope.suspendedParent.scope;
     return scope?.source.projectFolder ?? projectFolder;
@@ -3957,7 +3997,7 @@
   }
   let autoRefreshRemembered = $state(false);
   let publishingSymbolTimeline=false,publishingSymbolTimelinePoisoned=false;
-  function applySymbolTimelineDraft(definition:SymbolDefinition,admit?:()=>void,related:readonly SymbolDefinition[]=[],bitmaps:Project['assets']=[]):string|null {
+  function applySymbolTimelineDraft(definition:SymbolDefinition,admit?:()=>void,related:readonly SymbolDefinition[]=[],assets:Project['assets']=[]):string|null {
     if(publishingSymbolTimeline){publishingSymbolTimelinePoisoned=true;return 'Symbol timeline publication cannot reenter.';}
     publishingSymbolTimeline=true;publishingSymbolTimelinePoisoned=false;
     try{
@@ -3967,17 +4007,21 @@
       const symbolId=session?.id;
       if(!session||original.id!==session.projectId||revision!==session.revision||busy||gesture||pendingDrawingJobs||selectionTrajectoryStamp(original)!==session.sourceStamp||definition.id!==symbolId)
         throw Error('Project changed. Cancel and reopen the symbol timeline.');
-      const bitmapStamp=selectionTrajectoryStamp(bitmaps);
+      const assetStamp=selectionTrajectoryStamp(assets);
       const input=selectionTrajectoryStamp(definitions),originalStamp=selectionTrajectoryStamp(original),stageStamp=selectionTrajectoryStamp([session.stagePath,session.context]),signature=JSON.stringify(original);
       const active=()=>{
         admit?.();if(session.context)admitStageSymbolSession();validateLiveGraphicData(original);validateLiveGraphicData(definitions);
-        if(publishingSymbolTimelinePoisoned||symbolEditing!==session||session.id!==symbolId||project!==original||history!==originalHistory||historyTick!==revision||frame!==at||layerId!==track||projectFolder!==folder||manifest!==savedManifest||autoRefreshRemembered!==refresh||busy||gesture||pendingDrawingJobs||selectionTrajectoryStamp(original)!==originalStamp||selectionTrajectoryStamp(definitions)!==input||selectionTrajectoryStamp(bitmaps)!==bitmapStamp||selectionTrajectoryStamp([session.stagePath,session.context])!==stageStamp)
+        if(publishingSymbolTimelinePoisoned||symbolEditing!==session||session.id!==symbolId||project!==original||history!==originalHistory||historyTick!==revision||frame!==at||layerId!==track||projectFolder!==folder||manifest!==savedManifest||autoRefreshRemembered!==refresh||busy||gesture||pendingDrawingJobs||selectionTrajectoryStamp(original)!==originalStamp||selectionTrajectoryStamp(definitions)!==input||selectionTrajectoryStamp(assets)!==assetStamp||selectionTrajectoryStamp([session.stagePath,session.context])!==stageStamp)
           throw Error('Project or symbol source changed during preparation. Cancel and reopen the symbol timeline.');
       };
       active();validateProject(original);
       if (!original.symbols?.some(item => item.id === symbolId)) throw Error('The original symbol is missing.');
-      const before=clone(original),candidate=composeScopedSymbolProject(original,definitions,bitmaps);active();
-      for (const asset of bitmaps) setLibraryLink(candidate, 'bitmap', asset.id, suggestLibraryLink(candidate, asset.bitmap!.name));
+      const before=clone(original),candidate=composeScopedSymbolProject(original,definitions,assets);active();
+      for (const asset of assets) {
+        const kind = asset.audio ? 'audio' : 'bitmap';
+        const name = asset.audio?.name ?? asset.bitmap!.name;
+        setLibraryLink(candidate, kind, asset.id, suggestLibraryLink(candidate, name));
+      }
       const originalIds = new Set(original.symbols.map(item => item.id));
       for (const added of related.filter(item => !originalIds.has(item.id)))
         setLibraryLink(candidate, 'symbol', added.id, suggestLibraryLink(candidate, added.name));
@@ -6463,12 +6507,13 @@
       const importTarget = { frame: timelineAt, layerId };
       const importOrigin = contextReturn ?? timelineCanvas;
       items = [
-        ...(!scopedSymbol && timelineAt < project.duration ? [{
+        ...(timelineAt < project.duration ? [{
           label: 'Import audio here…',
-          disabled: activeLayer.locked || libraryImportBlocked() || !audioImportAvailable ||
-            !projectFolder || !license.savingAllowed,
+          disabled: activeLayer.locked || (scopedSymbol ? scopedLibraryPlacementBlocked() : libraryImportBlocked()) ||
+            !audioImportAvailable || !timelineAudioFolder || !license.savingAllowed,
           run: () => openAudioImport(undefined, importOrigin, importTarget),
-        }, {
+        }] : []),
+        ...(!scopedSymbol && timelineAt < project.duration ? [{
           label: 'Place Library sound here…',
           disabled: activeLayer.locked || libraryImportBlocked() || !librarySoundOptions.length ||
             (project.audioClips?.length ?? 0) >= 10000,
@@ -9603,7 +9648,7 @@
     if(!data?.types.some(type=>type===libraryDragType||type==='Files'))return;
     e.preventDefault();e.stopPropagation();
     if(!data.types.includes(libraryDragType)){
-      data.dropEffect=timelineAudioDropFrame(e)!==undefined&&timelineAudioDropLayer(e)!==undefined&&audioImportAvailable&&projectFolder&&license.savingAllowed?'copy':'none';
+      data.dropEffect=timelineAudioDropFrame(e)!==undefined&&timelineAudioDropLayer(e)!==undefined&&audioImportAvailable&&timelineAudioFolder&&license.savingAllowed?'copy':'none';
       return;
     }
     const items=owner?libraryPicked(owner.keys):[];
@@ -9611,7 +9656,7 @@
       items.length===owner.keys.length&&items.length>0&&items.every(item=>item.kind==='audio')?'copy':'none';
   }
   function openDroppedAudioImport(files: File[], origin: HTMLCanvasElement, at: number, target: string) {
-    if (!audioImportAvailable || !projectFolder || !license.savingAllowed) {
+    if (!audioImportAvailable || !timelineAudioFolder || !license.savingAllowed) {
       error = 'Save the project in a supported editor before importing audio.';
       return;
     }
@@ -9626,7 +9671,6 @@
     if(!data?.types.some(type=>type===libraryDragType||type==='Files'))return;
     e.preventDefault();e.stopPropagation();
     if(!data.types.includes(libraryDragType)){
-      if (scopedSymbol) return;
       const at=timelineAudioDropFrame(e),target=timelineAudioDropLayer(e);
       if(at===undefined||target===undefined)return;
       openDroppedAudioImport([...data.files], timelineCanvas, at, target);
@@ -9695,8 +9739,8 @@
     if (fromLibrary && !owner) return;
     const files = owner ? [] : [...data.files];
     if (files.some(file => audioImportFormat(file.name))) {
-      if (stageDropBlocked() || libraryImportBlocked() || timelineAudio || timelineScrub.active || timelineEdit.active) {
-        error = 'Choose an editable scene frame and an unlocked layer before dropping audio.';
+      if (stageDropBlocked() || libraryImportBlocked(true, !!scopedSymbol) || timelineAudio || timelineScrub.active || timelineEdit.active) {
+        error = 'Choose an editable frame and an unlocked layer before dropping audio.';
         return;
       }
       openDroppedAudioImport(files, canvas, frame, layerId);
@@ -9761,7 +9805,7 @@
         if (importing) busy = false;
         editScopedArtwork(scope, label, (candidate, layer, at) => {
           current();
-          addScopedBitmaps(candidate, assets);
+          addScopedAssets(candidate, assets);
           return placeDroppedArtwork(candidate, layer, at, artwork);
         });
         return;
@@ -10055,7 +10099,7 @@
       if (scoped.scope) {
         editScopedArtwork(scoped.scope, label, (draft, layer, at) => {
           current();
-          if (pastedBitmap) addScopedBitmaps(draft, [pastedBitmap]);
+          if (pastedBitmap) addScopedAssets(draft, [pastedBitmap]);
           return insertClipboardArtwork(draft, layer, at, artwork, true);
         });
         if (document.activeElement === focus || document.activeElement === document.body)
@@ -18316,7 +18360,7 @@
         {/snippet}
         {#snippet frameOverlay(width)}
           {#if sceneHasGraphicAudio || (!scopedSymbol && sceneHasMovieAudio) || project.audioClips?.some(clip => clip.layerId !== undefined)}
-            <TimelineLayerAudio refresh={layerAudioRefresh} {project} folder={timelineLayerAudioFolder} {width}
+            <TimelineLayerAudio refresh={layerAudioRefresh} {project} folder={timelineAudioFolder} {width}
               height={timelineArtworkHeight} {frame} {frameStart} {cellWidth} includeGraphicAudio={sceneHasGraphicAudio}
               moviePlan={scopedSymbol ? undefined : sceneMovieWaveform} layerIds={visibleLayers.map(layer => layer.folderRowId ? null : layer.id)}
               label={scopedSymbol ? 'Symbol timeline layer audio waveforms' : 'Timeline layer audio waveforms'} />
@@ -21776,8 +21820,10 @@
     focus={libraryAudioFile?'[data-import-audio]':'input[type="file"]'} onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissAudioImport();}}>
     {@const targetLayer = project.layers.find(layer => layer.id === audioImportPlacement?.layerId)}
+    {#if scopedSymbol}<p>Save the symbol to add the imported sound to the project Library.</p>{/if}
     <AudioImport importFile={importAudioFile} initialFile={libraryAudioFile} timelineFrame={audioImportPlacement?.frame}
-      timelineLayerName={targetLayer?.name} placementDisabled={!targetLayer || targetLayer.locked} initialPlaceOnTimeline={audioImportOnTimeline} />
+      timelineLayerName={targetLayer?.name} placementDisabled={!targetLayer || targetLayer.locked || (!!scopedSymbol && !targetLayer.visible)}
+      initialPlaceOnTimeline={audioImportOnTimeline} />
   </PopupWindow>
 {:else if modal==='maskPreview' && maskPreviewConfig}
   {#key maskPreviewConfig.id}

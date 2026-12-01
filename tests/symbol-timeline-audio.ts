@@ -1005,6 +1005,69 @@ export async function verifySymbolLibraryDrop(page: Page) {
   await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
 }
 
+export async function importAudioIntoSymbol(page: Page, bytes: Uint8Array, mode: 'drop' | 'picker') {
+  await page.getByRole('option', { name: 'Library item Sound button', exact: true }).dblclick();
+  const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
+  const timeline = workspace.getByLabel('Timeline frames', { exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Import audio', exact: true });
+  const name = 'External tone.wav';
+  const before = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+  const drop = (y: number) => timeline.evaluate((element, { bytes, name, y }) => {
+    const box = element.getBoundingClientRect();
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([Uint8Array.from(bytes)], name, { type: 'audio/wav' }));
+    element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer,
+      clientX: box.x + 26, clientY: box.y + y }));
+  }, { bytes: [...bytes], name, y });
+  await drop(37);
+  await expect(dialog).toHaveCount(0);
+  const checkTarget = async () => {
+    await expect(dialog.getByLabel('Place on timeline at frame 2', { exact: true })).toBeChecked({ timeout: 4500 });
+    await expect(dialog.getByText('Timeline layer: Artwork. The clip will follow this layer during frame edits.')).toBeVisible();
+  };
+  await drop(65);
+  await checkTarget();
+  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await expect(timeline).toBeFocused();
+  await timeline.click({ position: { x: 26, y: 65 } });
+  const stage = workspace.getByLabel('Drawing stage', { exact: true });
+  await stage.evaluate((element, { bytes, name }) => {
+    const box = element.getBoundingClientRect();
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([Uint8Array.from(bytes)], name, { type: 'audio/wav' }));
+    element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer,
+      clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 }));
+  }, { bytes: [...bytes], name });
+  await checkTarget();
+  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await expect(stage).toBeFocused();
+  if (mode === 'drop') await drop(65);
+  else {
+    await timeline.click({ position: { x: 26, y: 65 }, button: 'right' });
+    await page.getByRole('menuitem', { name: 'Import audio here…', exact: true }).click();
+    await dialog.getByLabel('Audio file', { exact: true }).setInputFiles({
+      name, mimeType: 'audio/wav', buffer: Buffer.from(bytes),
+    });
+  }
+  await checkTarget();
+  await dialog.getByRole('button', { name: 'Import audio asset', exact: true }).click();
+  await expect(dialog.getByRole('status')).toHaveText('Audio asset imported. Placed on the timeline at frame 2.');
+  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  const libraryItem = workspace.getByRole('option', { name: /^Library item External tone/ });
+  const overlay = workspace.getByRole('img', { name: 'Symbol timeline layer audio waveforms', exact: true });
+  const waveform = overlay.locator('[data-layer-audio="@base"] [data-layer-audio-samples]');
+  await expect(libraryItem).toBeVisible();
+  await expect(waveform).toHaveAttribute('d', /^M18\.5,/);
+  await timeline.press('Control+z');
+  await expect(libraryItem).toHaveCount(0);
+  await expect(overlay).toHaveCount(0);
+  await timeline.press('Control+Shift+z');
+  await expect(libraryItem).toBeVisible();
+  await expect(waveform).toHaveAttribute('d', /^M18\.5,/);
+  expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(before);
+  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+}
+
 export function symbolKeyframeSoundFixture(name?: string) {
   const fixture = symbolLibraryDropFixture(name);
   fixture.project.symbols![0].timeline!.keys = [{ frame: 1, shapes: [] }];

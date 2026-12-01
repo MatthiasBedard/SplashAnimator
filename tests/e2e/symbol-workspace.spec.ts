@@ -2012,8 +2012,9 @@ for (const finish of ['save', 'cancel'] as const) {
     expect(saved.assets[0].bitmap?.name).toBe('drop.png');
     const placed = saved.symbols![0].timeline!.layers![0].keys[0].shapes;
     expect(placed).toMatchObject([{ bitmap: { assetId: saved.assets[0].id } }]);
-    expect(placed[0].x).toBeCloseTo(70, 0);
-    expect(placed[0].y).toBeCloseTo(40, 0);
+    // DragEvent coordinates are integral, so the transformed center can be half a pixel off.
+    expect(Math.abs(placed[0].x - 70)).toBeLessThanOrEqual(.5);
+    expect(Math.abs(placed[0].y - 40)).toBeLessThanOrEqual(.5);
     await f.stage.press('Control+z');
     await expect.poll(f.read).toEqual(f.p);
   });
