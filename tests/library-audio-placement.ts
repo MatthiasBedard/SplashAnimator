@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { newLayer, newProject, setAudioClips, type Project } from '../packages/document/src';
+import { moveLibraryItem, setLibraryFolder } from '../packages/document/src/library';
 import { decodePcm16Wav } from '../packages/audio/src/wav';
 import { pcm16WavFixture } from './wav-fixture';
 
@@ -25,6 +26,9 @@ export function librarySoundUsesFixture(name?: string) {
   project.duration = 160;
   project.folders = [{ id: 'effects', name: 'Effects folder' }];
   project.layers.push({ ...newLayer('Distant sounds'), folderId: 'effects' });
+  setLibraryFolder(project, { id: 'sounds', name: 'Sounds' });
+  setLibraryFolder(project, { id: 'effects-audio', name: 'Effects', parentId: 'sounds' });
+  moveLibraryItem(project, 'audio', 'bell', 'effects-audio');
   const base = { assetId: 'bell', gain: 1, offsetSamples: 0 };
   setAudioClips(project, [
     { ...base, id: 'distant', layerId: project.layers[2].id, startFrame: 84 },
@@ -52,6 +56,8 @@ export async function findLibrarySoundUses(page: Page, project: Project) {
   await expect(find).toBeDisabled();
   await page.keyboard.press('Escape');
 
+  const folder = page.getByLabel('Library folder', { exact: true });
+  await folder.selectOption('effects-audio');
   for (const [index, frame] of [[1, 7], [0, 7], [2, 85], [2, 111], [1, 7]] as const) {
     await bell.click();
     await bell.press('Shift+F10');
@@ -67,6 +73,40 @@ export async function findLibrarySoundUses(page: Page, project: Project) {
       await expect(row.locator('[data-layer-audio-samples]')).toHaveAttribute('d', /^M/);
     }
   }
+  const reveal = page.getByRole('menuitem', { name: 'Reveal Bell in Library', exact: true });
+  const search = page.getByRole('searchbox', { name: 'Search library', exact: true });
+  await folder.selectOption('');
+  await search.fill('Drum');
+  await expect(bell).toHaveCount(0);
+  await page.getByRole('button', { name: 'Window', exact: true }).click();
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(search).toBeHidden();
+
+  // Locked layers still identify their sound without granting edit actions.
+  await timeline.press('Shift+F10');
+  await expect(reveal).toBeVisible({ timeout: 3000 });
+  await expect(page.getByRole('menuitem', { name: 'Remove audio clip: Bell', exact: true })).toHaveCount(0);
+  await reveal.press('Enter');
+  await expect(folder).toHaveValue('effects-audio');
+  await expect(search).toHaveValue('');
+  await expect(bell).toHaveAttribute('aria-selected', 'true');
+  await expect(bell).toBeFocused();
+  await expect(region.getByRole('status')).toContainText('Frame 7 of 160. Layer Locked sounds.');
+
+  await bell.press('Shift+F10');
+  await find.press('Enter');
+  await bell.press('Shift+F10');
+  await find.press('Enter');
+  await bell.press('Shift+F10');
+  await find.press('Enter');
+  const sceneWave = page.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
+  await expect(sceneWave).toHaveAttribute('aria-valuenow', '111');
+  await folder.selectOption('');
+  await sceneWave.press('Shift+F10');
+  await reveal.press('Enter');
+  await expect(bell).toBeFocused();
+  await expect(sceneWave).toHaveAttribute('aria-valuenow', '111');
   expect(await read()).toBe(before);
 }
 

@@ -58,7 +58,7 @@
     SNAP_DISTANCE_MAX, SNAP_DISTANCE_MIN, loadEditorPreferences, normalizeEditorPreferences, type TouchMode } from './editor-preferences';
   import { exportShortcuts, loadShortcuts, shortcutDisplay, shortcutForKey, shortcutText, SHORTCUTS_KEY, toolShortcut, type ShortcutAction, type ShortcutOverrides } from './editor-shortcuts';
   import { BOTTOM_DOCK_HEADER_HEIGHT, workspaceSizing, DEFAULT_WORKSPACE_SIZES, type WorkspaceSizeKey } from './workspace-sizes';
-  import {PANEL_CATALOG,PANEL_LAYOUT_KEY,loadPanelLayout,defaultPanelLayout,togglePanel} from './panel-layout';
+  import {PANEL_CATALOG,PANEL_LAYOUT_KEY,loadPanelLayout,defaultPanelLayout,togglePanel,activatePanel} from './panel-layout';
   let panelLayout=$state.raw(loadPanelLayout());
   let workspaceManagerOpen=$state(false);
   let shortcutsOpen=$state(false);
@@ -531,18 +531,24 @@
       if (canStop) stopCounts.set(clip.assetId, (stopCounts.get(clip.assetId) ?? 0) + 1);
       if (layerId !== undefined && clip.layerId !== layerId) return [];
       if (audioClipStopFrame(clip) === at) stops.push({ clip, name: audio.name, locked: !!layer?.locked, number: index + 1 });
-      if (layer?.locked) return [];
       return end > start && start < range.end && end > range.start
-        ? [{ clip, audio, visible: layer?.visible ?? true, number: index + 1, canStop }]
+        ? [{ clip, audio, locked: !!layer?.locked, visible: layer?.visible ?? true, number: index + 1, canStop }]
         : [];
     });
     const outputRates = audioClipCutRates(project.assets);
-    const shown = candidates.slice(0, 8).map(({ clip, audio, visible, number, canStop }) => ({
+    const editable = candidates.filter(({ locked }) => !locked);
+    const shown = editable.slice(0, 8).map(({ clip, audio, visible, number, canStop }) => ({
       id: clip.id, owner: clip.layerId, assetId: clip.assetId, name: audio.name, muted: clip.muted, solo: clip.solo,
-      label: candidates.length > 1 ? `${audio.name} (clip ${number})` : audio.name,
+      label: editable.length > 1 ? `${audio.name} (clip ${number})` : audio.name,
       canTrim: visible && canSplitAudioClip(clip, audio, project.fps, at, outputRates),
       canStop: visible && canStop,
     }));
+    const sources = [...new Map(candidates.map(item => [item.clip.assetId, item])).values()];
+    const revealActions = sources.slice(0, 8).map(({ clip, audio, number }) => {
+      const name = sources.some(other => other.clip.assetId !== clip.assetId && other.audio.name === audio.name)
+        ? `${audio.name} (clip ${number})` : audio.name;
+      return { label: `Reveal ${name} in Library`, run: () => revealLibraryAudio(clip.assetId) };
+    });
     const mixActions = shown.flatMap(({ id, owner, label, muted, solo }) => [
       { label: `${muted ? 'Unmute' : 'Mute'} audio clip: ${label}`, run: () => toggleTimelineAudioMix(id, owner, 'muted') },
       { label: `${solo ? 'Clear solo for' : 'Solo'} audio clip: ${label}`, run: () => toggleTimelineAudioMix(id, owner, 'solo') },
@@ -564,13 +570,14 @@
       label: `Remove audio clip: ${label}`, run: () => removeTimelineAudio(id, owner),
     }));
     if (scopedSymbol) {
-      const actions = [...editActions, ...previewActions, ...mixActions, ...placementActions, ...removalActions];
-      if (candidates.length > shown.length) actions.push(editAll);
+      const actions = [...revealActions, ...editActions, ...previewActions, ...mixActions, ...placementActions, ...removalActions];
+      if (editable.length > shown.length) actions.push(editAll);
       return actions;
     }
     const groups = new Map(shown.filter(item => item.canStop && (stopCounts.get(item.assetId) ?? 0) > 1)
       .map(item => [item.assetId, item.name]));
     const actions: ContextAction[] = [
+      ...revealActions,
       ...stops.slice(0, 8).map(({ clip, name, locked, number }) => ({
         label: `Clear audio stop: ${name}${stops.length > 1 ? ` (clip ${number})` : ''}`,
         disabled: locked, run: () => clearAudioStopAtFrame(clip.id, clip.layerId, at),
@@ -580,7 +587,7 @@
       ...mixActions,
       ...placementActions,
       ...shown.filter(item => item.canTrim).flatMap(({ id, owner, label }) => (['start', 'end'] as const).map(edge => ({
-        label: `Trim audio ${edge} here${candidates.length > 1 ? `: ${label}` : ''}`,
+        label: `Trim audio ${edge} here${editable.length > 1 ? `: ${label}` : ''}`,
         run: () => cutTimelineAudio(id, owner, at, edge),
       }))),
       ...shown.filter(item => item.canStop).map(({ id, owner, assetId, label }) => ({
@@ -593,7 +600,7 @@
       }),
       ...removalActions,
     ];
-    if (layerId !== undefined && (candidates.length > shown.length || stops.length > 8))
+    if (layerId !== undefined && (editable.length > shown.length || stops.length > 8))
       actions.push(editAll);
     return actions;
   }
@@ -1040,6 +1047,27 @@
   function editLibraryItem(key:string){
     const item=libraryItems.find(i=>libraryKey(i)===key);if(!item||libraryImportBlocked())return;
     if(item.kind==='symbol')void editSymbolContents(item.id);else libraryProperties=key;
+  }
+  async function revealLibraryAudio(assetId: string) {
+    const owner = project;
+    if (pendingDrawingJobs || modal || !owner.assets.some(asset => asset.id === assetId && asset.audio)) return;
+    const key = libraryKey({ kind: 'audio', id: assetId });
+    panelLayout = activatePanel({
+      ...panelLayout,
+      sidebarVisible: true,
+      sidebarCollapsed: false,
+      hidden: panelLayout.hidden.filter(id => id !== 'library'),
+    }, 'library');
+    libraryFolder = libraryItemFolder(owner, 'audio', assetId);
+    librarySearch = '';
+    if (libraryKind !== 'all' && libraryKind !== 'audio') libraryKind = 'audio';
+    librarySelection = { selected: [key], focus: key, anchor: key };
+    await tick();
+    if (project !== owner || modal || librarySelection.focus !== key) return;
+    const row = [...document.querySelectorAll<HTMLElement>('[data-library-key]')]
+      .find(element => element.dataset.libraryKey === key);
+    row?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    row?.focus({ preventScroll: true });
   }
   function findNextLibrarySoundUse(asset: { id: string; name: string }) {
     if (busy || gesture || timelineDrag || penDraft || timelineEdit.active || timelineScrub.active || preview ||
