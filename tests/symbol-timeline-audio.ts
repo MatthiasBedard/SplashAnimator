@@ -1384,6 +1384,53 @@ export function symbolAudioMixFixture(name?: string) {
   return fixture;
 }
 
+export function symbolAudioRemovalFixture(name?: string) {
+  const fixture = symbolAudioMixFixture(name);
+  const clips = fixture.project.symbols![0].timeline!.audioClips!;
+  clips.push({ ...clips[0], id: 'overlapping-cue', startFrame: 2, gain: .125 });
+  return fixture;
+}
+
+export function expectSymbolAudioRemoval(saved: Project, original: Project) {
+  expect(saved.symbols![0].timeline!.audioClips).toEqual(original.symbols![0].timeline!.audioClips!.slice(1));
+  expect(saved.assets).toEqual(original.assets);
+  expect(saved.layers).toEqual(original.layers);
+  expect(saved.audioClips).toEqual(original.audioClips);
+}
+
+export async function removeSymbolAudioClip(page: Page) {
+  const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+  const before = await recovery();
+  await page.getByRole('option', { name: 'Library item Sound button', exact: true }).dblclick();
+  const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
+  const timeline = workspace.getByLabel('Timeline frames', { exact: true });
+  const bounds = workspace.locator('[data-layer-audio="@base"] .bounds');
+  const waveform = workspace.locator('[data-layer-audio="@base"] [data-layer-audio-samples]');
+  await expect(waveform).toHaveAttribute('d', /^M/);
+  const initial = 'M18,2H90V26H18ZM36,2H108V26H36Z';
+  const remaining = 'M36,2H108V26H36Z';
+  await expect(bounds).toHaveAttribute('d', initial);
+  const menu = (y: number) => timeline.click({ button: 'right', position: { x: 62, y } });
+  await menu(37);
+  await expect(page.getByRole('menu', { name: 'Editing actions', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /^Remove audio clip/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await menu(65);
+  const remove = page.getByRole('menuitem', { name: 'Remove audio clip: Beep (clip 1)', exact: true });
+  await expect(remove).toBeEnabled();
+  await expect(page.getByRole('menuitem', { name: 'Remove audio clip: Beep (clip 3)', exact: true })).toBeEnabled();
+  await remove.press('Enter');
+  await expect(bounds).toHaveAttribute('d', remaining);
+  await expect(timeline).toBeFocused();
+  await timeline.press('Control+z');
+  await expect(bounds).toHaveAttribute('d', initial);
+  await timeline.press('Control+Shift+z');
+  await expect(bounds).toHaveAttribute('d', remaining);
+  expect(await recovery()).toBe(before);
+  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+  await expect(workspace).toHaveCount(0);
+}
+
 export async function previewSymbolAudioClip(page: Page, bytes: Uint8Array) {
   const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
   const before = await recovery();

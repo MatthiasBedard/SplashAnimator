@@ -556,7 +556,10 @@
     const previewActions = shown.map(({ id, owner, label }) => ({
       label: `Preview audio clip: ${label}…`, run: () => auditionTimelineClip(id, owner, label),
     }));
-    if (scopedSymbol) return [...previewActions, ...mixActions, ...placementActions];
+    const removalActions = shown.map(({ id, owner, label }) => ({
+      label: `Remove audio clip: ${label}`, run: () => removeTimelineAudio(id, owner),
+    }));
+    if (scopedSymbol) return [...previewActions, ...mixActions, ...placementActions, ...removalActions];
     const groups = new Map(shown.filter(item => item.canStop && (stopCounts.get(item.assetId) ?? 0) > 1)
       .map(item => [item.assetId, item.name]));
     const actions: ContextAction[] = [
@@ -580,7 +583,7 @@
         const label = repeatedName ? `${name} (${assets.get(assetId)?.path})` : name;
         return { label: `Stop all clips for ${label} here`, run: () => stopAudioAtFrame(assetId, at) };
       }),
-      ...shown.map(({ id, owner, label }) => ({ label: `Remove audio clip: ${label}`, run: () => removeTimelineAudio(id, owner) })),
+      ...removalActions,
     ];
     if (layerId !== undefined && (candidates.length > shown.length || stops.length > 8))
       actions.push({ label: 'Edit audio clips…', run: () => openAudioClipsAt(at) });
@@ -607,16 +610,15 @@
     }
   }
   function removeTimelineAudio(id: string, owner: string | undefined, focusTimelineWhenEmpty = true) {
-    if (busy || gesture || preview || playing || timelineDrag || modal || scopedSymbol) return false;
+    if (busy || gesture || preview || playing || timelineDrag || modal ||
+        (scopedSymbol && (owner === undefined || scopedLibraryPlacementBlocked()))) return false;
     try {
       const clips = project.audioClips ?? [];
       const clip = clips.find(clip => clip.id === id);
       const layer = owner === undefined ? undefined : project.layers.find(layer => layer.id === owner);
       if (!clip || clip.layerId !== owner) throw Error('This audio clip is no longer on the timeline.');
       if (owner !== undefined && (!layer || layer.locked)) throw Error('Unlock the layer before removing its audio clip.');
-      const before = clone(project);
-      setAudioClips(project, clips.filter(clip => clip.id !== id));
-      recordChange(before, 'Remove audio clip');
+      if (!editTimelineAudioClips(clips.filter(clip => clip.id !== id), 'Remove audio clip')) return false;
       if (focusTimelineWhenEmpty && !project.audioClips?.length) timelineCanvas?.focus({ preventScroll: true });
       return true;
     } catch (cause) {
@@ -11291,9 +11293,7 @@
   }
   function removeKeyframeSound(at: number, owner: string, clip: string) {
     if (!canEditKeyframeSound(at, owner) || !keyframeSoundClips.some(item => item.id === clip)) return false;
-    return scopedSymbol
-      ? editTimelineAudioClips(project.audioClips!.filter(item => item.id !== clip), 'Remove audio clip')
-      : removeTimelineAudio(clip, owner, false);
+    return removeTimelineAudio(clip, owner, false);
   }
   const multiLayers = $derived(crossLayerMode?project.layers.filter(l=>l.visible&&!l.locked).map(l=>l.id):selectedBatchLayers.length ? selectedBatchLayers : [layerId]);
   const rangeGhosts = $derived.by(() => {
