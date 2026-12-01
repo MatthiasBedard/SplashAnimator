@@ -654,14 +654,15 @@
     }
   }
   function timelineAudioSplitActions(owner: string | undefined, at: number): ContextAction[] {
-    if (scopedSymbol || at >= project.duration || !project.audioClips?.length ||
+    if ((scopedSymbol && (owner === undefined || scopedLibraryPlacementBlocked())) ||
+        at >= project.duration || !project.audioClips?.length ||
         project.audioClips.length >= 10000) return [];
     const layer = owner === undefined ? undefined : project.layers.find(layer => layer.id === owner);
     if (owner !== undefined && (!layer || layer.locked || !layer.visible)) return [];
     const assets = new Map(project.assets.map(asset => [asset.id, asset.audio]));
     const outputRates = audioClipCutRates(project.assets);
     const candidates = project.audioClips.flatMap((clip, index) => {
-      if (clip.layerId !== owner) return [];
+      if (clip.layerId !== owner || (scopedSymbol && clip.startMode === 'event')) return [];
       const audio = assets.get(clip.assetId);
       return audio && canSplitAudioClip(clip, audio, project.fps, at, outputRates)
         ? [{ id: clip.id, name: audio.name, number: index + 1 }] : [];
@@ -675,7 +676,8 @@
     return actions;
   }
   function cutTimelineAudio(id: string, owner: string | undefined, at: number, action: 'split' | 'start' | 'end') {
-    if (busy || gesture || preview || playing || timelineDrag || modal || scopedSymbol) return;
+    if (busy || gesture || preview || playing || timelineDrag || modal ||
+        (scopedSymbol && (owner === undefined || scopedLibraryPlacementBlocked()))) return;
     try {
       const clips = project.audioClips ?? [];
       const index = clips.findIndex(clip => clip.id === id);
@@ -685,14 +687,15 @@
         throw Error('Choose an unlocked, visible layer to cut its audio.');
       if (!clip || clip.layerId !== owner || at >= project.duration || (action === 'split' && clips.length >= 10000))
         throw Error('This audio clip can no longer be cut at the selected frame.');
+      if (scopedSymbol && clip.startMode === 'event')
+        throw Error('Choose a timeline-synchronized symbol clip to split its playback.');
       const audio = project.assets.find(asset => asset.id === clip.assetId)?.audio;
       if (!audio) throw Error('The clip source is unavailable.');
       const rightId = action === 'split' ? crypto.randomUUID() : clip.id;
       const [left, right] = splitAudioClip(clip, audio, project.fps, at, rightId, audioClipCutRates(project.assets));
       const parts = action === 'split' ? [left, right] : [action === 'start' ? right : left];
-      const before = clone(project);
-      setAudioClips(project, [...clips.slice(0, index), ...parts, ...clips.slice(index + 1)]);
-      recordChange(before, action === 'split' ? 'Split audio' : `Trim audio ${action}`);
+      editTimelineAudioClips([...clips.slice(0, index), ...parts, ...clips.slice(index + 1)],
+        action === 'split' ? 'Split audio' : `Trim audio ${action}`);
     } catch (cause) {
       error = String(cause);
     }

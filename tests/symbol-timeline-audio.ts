@@ -1303,6 +1303,62 @@ export function symbolClipEffectsFixture(name?: string) {
   return fixture;
 }
 
+export function symbolAudioSplitFixture(name?: string) {
+  const fixture = symbolClipEffectsFixture(name);
+  const timeline = fixture.project.symbols![0].timeline!;
+  timeline.duration = 6;
+  Object.assign(timeline.audioClips![0], { fadeInSamples: 3, fadeOutSamples: 3 });
+  return fixture;
+}
+
+export function expectSymbolAudioSplit(project: Project, original: Project) {
+  const [cue, locked] = original.symbols![0].timeline!.audioClips!;
+  const left = { ...cue }, right = { ...cue };
+  delete left.fadeOutSamples;
+  delete right.fadeInSamples;
+  expect(project.symbols![0].timeline!.audioClips).toEqual([
+    { ...left, endSamples: 7200 },
+    { ...right, id: expect.any(String), startFrame: 3, offsetSamples: 7200 },
+    locked,
+  ]);
+  expect(project.assets).toEqual(original.assets);
+  expect(project.layers).toEqual(original.layers);
+  expect(project.audioClips).toEqual(original.audioClips);
+}
+
+export async function splitSymbolAudio(page: Page) {
+  const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+  const before = await recovery();
+  await page.getByRole('option', { name: 'Library item Sound button', exact: true }).dblclick();
+  const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
+  const timeline = workspace.getByLabel('Timeline frames', { exact: true });
+  const row = workspace.locator('[data-layer-audio="@base"]');
+  const waveform = row.locator('[data-layer-audio-samples]');
+  await expect(waveform).toHaveAttribute('d', /^M/);
+  const samples = await waveform.getAttribute('d');
+  const bounds = row.locator('.bounds');
+  const initial = 'M18,2H90V26H18Z';
+  const split = 'M18,2H54V26H18ZM54,2H90V26H54Z';
+  await expect(bounds).toHaveAttribute('d', initial);
+  const action = page.getByRole('menuitem', { name: 'Split audio', exact: true });
+  await timeline.click({ button: 'right', position: { x: 62, y: 37 } });
+  await expect(page.getByRole('menu', { name: 'Editing actions', exact: true })).toBeVisible();
+  await expect(action).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await timeline.click({ button: 'right', position: { x: 62, y: 65 } });
+  await expect(action).toBeEnabled();
+  await action.press('Enter');
+  await expect(bounds).toHaveAttribute('d', split);
+  await expect(waveform).toHaveAttribute('d', samples!);
+  await timeline.press('Control+z');
+  await expect(bounds).toHaveAttribute('d', initial);
+  await timeline.press('Control+Shift+z');
+  await expect(bounds).toHaveAttribute('d', split);
+  expect(await recovery()).toBe(before);
+  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+  await expect(workspace).toHaveCount(0);
+}
+
 export async function authorSymbolClipEffects(page: Page, verifyPreview: (editor: ReturnType<Page['getByRole']>) => Promise<void>) {
   const timeline = await openButtonSoundTools(page);
   const launch = timeline.getByRole('button', { name: 'Edit symbol audio clips…', exact: true });
