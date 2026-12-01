@@ -15,6 +15,17 @@ export function pcmAifcFixture(channels:readonly number[][],bits:8|16|24|32=16,o
 export function taggedPcmAifcFixture(channels: readonly number[][], bits: 24 | 32, offset = 0) {
   const bytes = pcmAifcFixture(channels, bits, offset);
   bytes.set(new TextEncoder().encode(bits === 24 ? 'in24' : 'in32'), 38);
+  return moveAifcVersionBeforeCommonChunk(bytes);
+}
+
+export function unsignedPcmAifcFixture(channels: readonly number[][], offset = 0) {
+  const bytes = pcmAifcFixture(channels, 8, offset);
+  bytes.set(new TextEncoder().encode('raw '), 38);
+  bytes.set(new TextEncoder().encode('unsigned 8-bit'), 43);
+  return moveAifcVersionBeforeCommonChunk(bytes);
+}
+
+function moveAifcVersionBeforeCommonChunk(bytes: Uint8Array) {
   // Place the format version before COMM for external decoders.
   const version = bytes.slice(-12);
   bytes.copyWithin(24, 12, bytes.length - 12);
