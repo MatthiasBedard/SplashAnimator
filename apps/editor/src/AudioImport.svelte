@@ -1,13 +1,13 @@
 <script lang="ts">
  import {onDestroy,tick,untrack} from 'svelte';
  import {audioImportAccept} from '../../../packages/audio/src/import-formats';
- let {importFile,importBatch,initialFile,timelineFrame,timelineLayerName,placementDisabled=false,initialPlaceOnTimeline=false}:{
-  initialFile?:File;timelineFrame?:number;timelineLayerName?:string;placementDisabled?:boolean;initialPlaceOnTimeline?:boolean;
+ let {importFile,importBatch,initialFiles,timelineFrame,timelineLayerName,placementDisabled=false,initialPlaceOnTimeline=false}:{
+  initialFiles?:readonly File[];timelineFrame?:number;timelineLayerName?:string;placementDisabled?:boolean;initialPlaceOnTimeline?:boolean;
   importFile:(file:File,signal:AbortSignal,placeOnTimeline:boolean)=>Promise<void>;
   importBatch?:(files:File[],signal:AbortSignal)=>Promise<void>;
  }=$props();
  let placeOnTimeline=$state(untrack(()=>initialPlaceOnTimeline));
- let files=$state.raw<File[]>(untrack(()=>initialFile?[initialFile]:[])),running=$state(false),message=$state(''),error=$state('');
+ let files=$state.raw<File[]>(untrack(()=>[...(initialFiles??[])])),running=$state(false),message=$state(''),error=$state('');
  let controller:AbortController|undefined,alive=true;
  let input:HTMLInputElement,importButton:HTMLButtonElement;
  let cancelButton=$state<HTMLButtonElement>();

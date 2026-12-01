@@ -179,7 +179,7 @@
   import TimelineLayerAudio from './TimelineLayerAudio.svelte';
   import { audioImportFormat } from '../../../packages/audio/src/import-formats';
   import {startMovieAudioWithEvents,startTimelineAudioPlayback,type TimelineAudioPlayback} from '../../../packages/audio/src/playback';
-  let libraryAudioFile=$state.raw<File|undefined>();
+  let libraryAudioFiles=$state.raw<File[]>([]);
   const audioImportAvailable=desktop||(import.meta.env.DEV&&location.origin==='http://127.0.0.1:1420');
   type TimelineAudioRange = { startFrame: number; endFrame: number };
   type TimelineAudioJob = {
@@ -325,13 +325,14 @@
   let audioImportOnTimeline=$state(false);
   let audioImportPlacement = $state<{ frame: number; layerId: string }>();
   let audioImportFolderOverride = $state<string>();
-  function openAudioImport(file?: File, origin?: HTMLElement,
+  function openAudioImport(input?: File | File[], origin?: HTMLElement,
       target?: { frame: number; layerId: string } | 'library', destination?: string) {
     error='';
     audioImportOnTimeline = typeof target === 'object';
     audioImportPlacement = target === 'library' ? undefined : target ?? { frame, layerId };
     audioImportFolderOverride = destination;
-    libraryAudioFile=file;audioImportOrigin=origin;playing=false;modal='audioImport';menu='';
+    libraryAudioFiles=Array.isArray(input)?[...input]:input?[input]:[];
+    audioImportOrigin=origin;playing=false;modal='audioImport';menu='';
   }
   function canImportAudioFromFile(destination: 'library' | 'timeline') {
     if (!audioImportAvailable || !timelineAudioFolder || !license.savingAllowed ||
@@ -1254,8 +1255,8 @@
       if (owner && !scopedSymbol && moveLibrarySelection(owner.keys, folder)) restoreLibraryFocus();
       return;
     }
-    const file = data.files.length === 1 ? data.files[0] : undefined;
-    if (!file || !audioImportFormat(file.name)) return;
+    const files = Array.from(data.files);
+    if (!files.length || !files.every(file => audioImportFormat(file.name))) return;
     e.preventDefault();
     e.stopPropagation();
     libraryDragging = false;
@@ -1265,7 +1266,7 @@
     }
     if (folder && !project.libraryFolders?.some(item => item.id === folder)) return;
     const origin = e.currentTarget instanceof HTMLElement ? e.currentTarget : undefined;
-    openAudioImport(file, origin, 'library', folder);
+    openAudioImport(files, origin, 'library', folder);
   }
   function changeLibraryLink(kind:LibraryItemKind,itemId:string,name:string){edit('Set library link name',()=>setLibraryLink(project,kind,itemId,name.trim()),true);}
   function newLibrarySymbol(kind:'graphic'|'movie'|'button'='graphic') {
@@ -3030,7 +3031,7 @@
     registerFromToolbar = false;
     updateFromToolbar = false;
   }
-  $effect(()=>{if(modal!=='audioImport')libraryAudioFile=undefined;});
+  $effect(()=>{if(modal!=='audioImport')libraryAudioFiles=[];});
   let recovery = $state<EditorRecovery | null>(null);
   let recoveryAction = $state<HTMLButtonElement>();
   let recoveryQueue = $state.raw<EditorRecovery[]>([]);
@@ -10333,9 +10334,17 @@
   async function importBitmap(input?: File | File[]) {
     const files=Array.isArray(input)?input:input?[input]:[];
     if(!files.length)return;
-    if(files.length===1&&audioImportFormat(files[0].name)){
-      if(libraryImportBlocked()||!audioImportAvailable||!projectFolder){error='Audio import requires a saved project in the desktop editor or local development browser.';return;}
-      openAudioImport(files[0],canvas);return;
+    if(files.some(file=>audioImportFormat(file.name))){
+      if(!files.every(file=>audioImportFormat(file.name))){
+        error='Import audio and images separately.';
+        return;
+      }
+      if(libraryImportBlocked()||!audioImportAvailable||!projectFolder){
+        error='Audio import requires a saved project in the desktop editor or local development browser.';
+        return;
+      }
+      openAudioImport(files,canvas,files.length>1?'library':undefined);
+      return;
     }
     if(libraryImportBlocked()){error='Finish the current edit before importing into the Library.';return;}
     const before=clone(project),source=project,revision=historyTick,destination=libraryFolder;
@@ -22036,7 +22045,7 @@
   </PopupWindow>
 {:else if modal==='audioImport'}
   <PopupWindow class="dialog audio-import-dialog" aria-label="Import audio" title="Import audio" close={dismissAudioImport}
-    focus={libraryAudioFile?'[data-import-audio]':'input[type="file"]'} onkeydown={wrapDialogTab}
+    focus={libraryAudioFiles.length?'[data-import-audio]':'input[type="file"]'} onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissAudioImport();}}>
     {@const targetLayer = project.layers.find(layer => layer.id === audioImportPlacement?.layerId)}
     {#if scopedSymbol}<p>Save the symbol to add the imported sound to the project Library.</p>{/if}
@@ -22044,7 +22053,7 @@
       <p>Library folder: {libraryFolders.find(folder => folder.id === audioImportFolderOverride)?.path ?? 'Library root'}</p>
     {/if}
     <AudioImport importFile={importAudioFile} importBatch={!scopedSymbol&&!audioImportPlacement?importAudioBatch:undefined}
-      initialFile={libraryAudioFile} timelineFrame={audioImportPlacement?.frame}
+      initialFiles={libraryAudioFiles} timelineFrame={audioImportPlacement?.frame}
       timelineLayerName={targetLayer?.name} placementDisabled={!targetLayer || targetLayer.locked || (!!scopedSymbol && !targetLayer.visible)}
       initialPlaceOnTimeline={audioImportOnTimeline} />
   </PopupWindow>

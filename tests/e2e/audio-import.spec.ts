@@ -1,6 +1,6 @@
 import {audioTailFixture,removeArtworkTail,removeFramesBeforeAudio,shiftedAudioTailFixture} from '../audio-tail-removal';
 import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from '../audio-reduce-clipping';
-import {dropAudioOnStage,dropFlacOnTimeline,importAudioIntoLibraryFolder,openLibraryAudioBatch} from '../audio-file-drop';
+import {dropAudioOnStage,dropFlacOnTimeline,importAudioIntoLibraryFolder,openLibraryAudioBatch,dropLibraryAudioBatch} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline,moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
 import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,prepareRangeBeforeMissingAudio,prepareRangeWithManualWav,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
@@ -565,6 +565,45 @@ test('imports audio from an empty timeline cell onto its unlocked layer', async 
   await expect.poll(() => recovery(page)).toEqual(withFolderAudio);
   await timeline.press('Control+Shift+z');
   await expect.poll(() => recovery(page)).toEqual(afterBatch);
+  await libraryFolder.selectOption('sounds');
+  const target = page.getByRole('button', { name: 'Open library folder Percussion', exact: true });
+  const storedCount = await countWrites();
+  await dropLibraryAudioBatch(target, bytes, second, true);
+  await expect(page.getByRole('alert')).toContainText('Import audio and images separately.');
+  await expect(dialog).toHaveCount(0);
+  expect(await countWrites()).toBe(storedCount);
+  await dropLibraryAudioBatch(target, bytes, second);
+  await expect(dialog.getByText('Library folder: Sounds / Percussion', { exact: true })).toBeVisible({ timeout: 3000 });
+  await expect(dialog.getByText('2 audio files selected', { exact: true })).toBeVisible();
+  const batchAction = dialog.getByRole('button', { name: 'Import audio assets', exact: true });
+  await expect(batchAction).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(target).toBeFocused();
+  expect(await countWrites()).toBe(storedCount);
+  await dropLibraryAudioBatch(target, bytes, second);
+  await batchAction.press('Enter');
+  await expect(dialog.getByRole('status')).toHaveText('2 audio assets imported.');
+  await page.keyboard.press('Escape');
+  await expect(target).toBeFocused();
+  const afterDrop = await recovery(page) as Project;
+  expect(afterDrop.audioClips).toEqual(afterBatch.audioClips);
+  const dropped = afterDrop.assets.slice(-2);
+  expect(dropped.map(item => item.audio?.name)).toEqual(['drop-first.wav', 'drop-second.wav']);
+  expect(afterDrop.libraryItems?.slice(-2)).toEqual(dropped.map(item => ({ kind: 'audio', id: item.id, folderId: 'percussion' })));
+  for (const item of dropped) {
+    const stored = await page.evaluate(path => [...(Reflect.get(window, 'timelineImportFiles') as Map<string, Uint8Array>).get(path)!], item.path);
+    await writeFile(testInfo.outputPath(item.audio!.name), Uint8Array.from(stored));
+  }
+  await timeline.press('Control+z');
+  await expect.poll(() => recovery(page)).toEqual(afterBatch);
+  await timeline.press('Control+Shift+z');
+  await expect.poll(() => recovery(page)).toEqual(afterDrop);
+  const library = page.getByRole('group', { name: 'Library browser', exact: true });
+  await dropLibraryAudioBatch(library, bytes, second);
+  await expect(dialog.getByText('2 audio files selected', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('checkbox', { name: /Place on timeline/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  expect(await recovery(page)).toEqual(afterDrop);
 });
 
 for (const highRate of [false, true]) test(highRate

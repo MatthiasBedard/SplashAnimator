@@ -1,4 +1,4 @@
-import {expect,type Page} from '@playwright/test';
+import {expect,type Locator,type Page} from '@playwright/test';
 
 /** Exercise Stage audio drops at the current scene frame, including discard and retry. */
 export async function dropAudioOnStage(page: Page, bytes: Uint8Array, name: string, frame: number, layer: string) {
@@ -45,6 +45,16 @@ export async function importAudioIntoLibraryFolder(page: Page, bytes: Uint8Array
  await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
  await page.keyboard.press('Escape');
  await expect(folder).toBeFocused();
+}
+
+export async function dropLibraryAudioBatch(target: Locator, first: Uint8Array, second: Uint8Array, mixed = false) {
+ await target.evaluate((element, { first, second, mixed }) => {
+  const dataTransfer = new DataTransfer();
+  dataTransfer.items.add(new File([Uint8Array.from(first)], 'drop-first.wav', { type: 'audio/wav' }));
+  dataTransfer.items.add(new File([Uint8Array.from(second)], mixed ? 'picture.png' : 'drop-second.wav',
+   { type: mixed ? 'image/png' : 'audio/wav' }));
+  element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+ }, { first: [...first], second: [...second], mixed });
 }
 
 export async function openLibraryAudioBatch(page: Page) {
