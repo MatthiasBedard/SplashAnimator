@@ -1,18 +1,44 @@
 import { expect, type Page } from '@playwright/test';
 import { newLayer, newProject, type Project } from '../packages/document/src';
+import { decodePcm16Wav } from '../packages/audio/src/wav';
 import { pcm16WavFixture } from './wav-fixture';
 
-export function libraryAudioPlacementFixture(name?: string) {
+export function libraryAudioPlacementFixture(name?: string, drumRate = 8000) {
   const project = newProject(name);
   project.layers[0].name = 'Sound placement';
   project.layers.push({ ...newLayer('Locked sounds'), locked: true });
   project.assets = [
     { id: 'bell', path: 'assets/audio/bell.wav', audio: { name: 'Bell', format: 'pcm16-wav', sampleRate: 8000, channels: 1, frames: 800 } },
-    { id: 'drum', path: 'assets/audio/drum.wav', audio: { name: 'Drum', format: 'pcm16-wav', sampleRate: 8000, channels: 2, frames: 800 } },
+    { id: 'drum', path: 'assets/audio/drum.wav', audio: { name: 'Drum', format: 'pcm16-wav', sampleRate: drumRate, channels: 2, frames: drumRate / 10 } },
   ];
-  const constant = (value: number) => Array<number>(800).fill(value);
-  const files = [pcm16WavFixture([constant(4096)]), pcm16WavFixture([constant(8192), constant(-8192)])];
+  const constant = (value: number, frames: number) => Array<number>(frames).fill(value);
+  const files = [
+    pcm16WavFixture([constant(4096, 800)]),
+    pcm16WavFixture([constant(8192, drumRate / 10), constant(-8192, drumRate / 10)], drumRate),
+  ];
   return { project, files };
+}
+
+export function verifyLibraryAudioMix(bytes: Uint8Array, sampleRate: number, selected: boolean) {
+  const mix = decodePcm16Wav(bytes);
+  const offset = selected ? Math.round(5 * sampleRate / 24) : 0;
+  const frames = selected ? Math.round(9 * sampleRate / 24) - offset : 2 * sampleRate;
+  expect(mix).toMatchObject({ sampleRate, frames });
+  expect(mix.channels).toHaveLength(2);
+  const start = sampleRate / 4, end = start + sampleRate / 10;
+  for (const [index, level] of [.375, -.125].entries()) {
+    const channel = mix.channels[index];
+    let error = 0;
+    for (let i = 0; i < frames; i++) {
+      const sample = offset + i;
+      const active = sample >= start && sample < end;
+      // The platform resampler can produce edge transients at the source boundaries.
+      if (sampleRate === 48000 && active && (sample < start + 256 || sample >= end - 256)) continue;
+      error = Math.max(error, Math.abs(channel[i] - (active ? level : 0)));
+    }
+    expect(error).toBeLessThanOrEqual(sampleRate === 48000 ? .0002 : 0);
+  }
+  return mix;
 }
 
 export async function placeLibraryAudioSelection(page: Page, original: Project) {

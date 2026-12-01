@@ -70,6 +70,7 @@
   }
   const publishFrame=()=>{if(followRoot)followFrame?.(currentFrame-1);void renderPresentation();};
   const referenced=$derived(savedProject?.assets.filter(asset=>savedProject.audioClips?.some(clip=>clip.assetId===asset.id))??[]);
+  const mixedSourceRates=$derived(referenced.some(asset=>asset.audio?.sampleRate!==referenced[0]?.audio?.sampleRate));
   let files=$state.raw<Record<string,File>>({});
   let file=$state<File|null>(null),start=$state(1),gain=$state(1),busy=$state(false),playing=$state(false),status=$state('Choose a PCM16 WAV file.'),error=$state('');
   const ready=$derived(savedProject?referenced.length>0&&((useFolder&&!!loadSaved)||referenced.every(a=>files[a.path])):!!file);
@@ -109,7 +110,7 @@
     if(!savedProject&&(!Number.isInteger(start)||start<1||start>duration||!Number.isFinite(gain)||gain<0||gain>4)){error='Choose a valid start frame and gain from 0 to 4.';return;}
     if(!savedProject&&selected&&(selected.size<12||selected.size>64*1024*1024)){error='WAV file must be between 12 bytes and 64 MiB.';return;}
     if(!savedProject&&(!Number.isFinite(fadeInMs)||!Number.isFinite(fadeOutMs)||fadeInMs<0||fadeOutMs<0)){error='Choose nonnegative finite fade durations.';return;}
-    const rate=targetRate==='source'?undefined:Number(targetRate);
+    const rate=targetRate==='source'?(mixedSourceRates?48000:undefined):Number(targetRate);
     if(rate!==undefined&&!audioExportSampleRates.includes(rate)){error='Choose a supported output rate.';return;}
     let conversion='';
     const fadeIn=fadeInMs,fadeOut=fadeOutMs;
@@ -124,7 +125,10 @@
       if(savedProject){const snapshot=$state.snapshot(savedProject);const {authoredProjectAudioChannels,prepareProjectAudio}=await import('../../../packages/audio/src/project-preview');active();
         const channels=channelCount??authoredProjectAudioChannels(snapshot);
         const prepared=await prepareProjectAudio(snapshot,async(path,signal)=>{if(folderLoader){const blob=await folderLoader(path,signal);active();return blob;}const asset=selectedFiles[path];if(!asset)throw new Error(`Select WAV for ${path}`);return asset;},{signal:controller.signal,timeoutMs:Math.max(1,deadline-Date.now()),startFrame:from,endFrame:to,channelCount:channels,sampleRate:rate});active();
-        if(prepared.resampling.assets)conversion=`Resampled ${prepared.resampling.assets} saved assets to ${prepared.sampleRate} Hz. Filter peak ${prepared.resampling.peak.toFixed(3)}; ${prepared.resampling.clippedSamples} clipped samples before mixing.`;return prepared;}
+        const { assets, peak, clippedSamples } = prepared.resampling;
+        if (assets) conversion = `Resampled ${assets} saved ${assets === 1 ? 'asset' : 'assets'} to ${prepared.sampleRate} Hz. Filter peak ${peak.toFixed(3)}. ${clippedSamples} clipped samples before mixing.`;
+        return prepared;
+      }
 
       const [{decodePcm16WavAsync},{mixTimelinePcmAsync},buffer]=await Promise.all([import('../../../packages/audio/src/wav-async'),import('../../../packages/audio/src/pcm-async'),selected!.arrayBuffer()]);active();
       const decoded=await decodePcm16WavAsync(new Uint8Array(buffer),{signal:controller.signal,timeoutMs:Math.max(1,deadline-Date.now())});active();
@@ -260,7 +264,7 @@
 {#if clipPreview}<p>Preview this clip on its own with its saved effects and scene master volume. Prepare audio, then press Play.{clipPreview.muted?' This clip is muted.':''}</p>
 {:else if sourceName}<p>Preview this library asset at its original volume, without placing it on the timeline. Prepare audio, then press Play. Closing stops playback. The range ends at the next whole frame after the source ends.</p>
 {:else}<p>Preview {savedProject.audioClips?.length} {draft?'draft':'saved'} clips over {duration} frames at {fps} fps. Select the WAV for each reference. Timing, sample offsets and gains come from the {draft?'draft':'project'}; metadata must match. Preparation is silent and playback is independent of the stage. File selections are temporary.</p>{/if}
-<p>Conversion applies to preview and WAV download only. Keep source rate requires matching rates; choose an output rate to convert mixed-rate assets.</p>
+<p>Automatic keeps the common source rate or uses 48000 Hz for mixed rates. Conversion applies to preview and exported audio.</p>
 {#if loadSaved}<label><input type="checkbox" bind:checked={useFolder} onchange={()=>{invalidate();status='Prepare audio to load the chosen source.';}}/>Use project folder WAV files</label>{/if}
 {#if !useFolder}{#each referenced as asset (asset.id)}<label>WAV for {asset.path}<input type="file" accept=".wav,audio/wav" onchange={(event)=>selectAsset(asset.path,event)}/></label>{/each}{/if}
 {:else}
@@ -272,7 +276,7 @@
 <label>Audio fade out (ms) <input type="number" min="0" step="1" bind:value={fadeOutMs} onchange={()=>{invalidate();status='Prepare the changed fades.';}}/></label>
 <p>Linear fades use the source WAV endpoints, rounded to the nearest sample. Zero disables a fade; overlapping fades multiply. Each fade must fit the source duration.</p>
 {/if}
-<label>Audio output sample rate <select bind:value={targetRate} onchange={()=>{invalidate();status='Prepare the changed sample rate.';}}><option value="source">Keep source rate</option>{#each audioExportSampleRates as rate}<option value={String(rate)}>{rate} Hz</option>{/each}</select></label>
+<label>Audio output sample rate <select bind:value={targetRate} onchange={()=>{invalidate();status='Prepare the changed sample rate.';}}><option value="source">{savedProject?'Automatic (48000 Hz for mixed rates)':'Keep source rate'}</option>{#each audioExportSampleRates as rate}<option value={String(rate)}>{rate} Hz</option>{/each}</select></label>
 <p>Optional browser resampling affects preview and WAV download. At 11025 Hz, PCM16 WAV uses one quarter of the sample storage of 44100 Hz; 22050 Hz uses half. Duration and channel count stay the same. Frequencies above half the selected sample rate cannot be retained (5512.5 Hz at 11025 Hz output). Cancel discards results; native rendering may finish in the background before another conversion can start.</p>
 <fieldset><legend>Audio range (inclusive document frames)</legend>
 <label>Audio range first frame <input type="number" min="1" max={duration} step="1" bind:value={rangeFirst} onchange={()=>{invalidate();status='Prepare the changed range.';}}/></label>

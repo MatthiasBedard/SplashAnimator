@@ -34,7 +34,7 @@ import { pcm32WavFixture, float32WavFixture, pcm8WavFixture, pcm16WavFixture, pc
 import { g711AifcFixture, float32AifcFixture, float64AifcFixture, pcm32AiffFixture, pcmAifcFixture, pcm8AiffFixture, pcm24AiffFixture, taggedPcmAifcFixture, unsignedPcmAifcFixture } from '../aiff-fixture';
 import { timelinePanFixture, verifyTimelinePanPlayback } from '../timeline-pan-playback';
 import { timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
-import { libraryAudioPlacementFixture, placeLibraryAudioSelection } from '../library-audio-placement';
+import { libraryAudioPlacementFixture, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
 
 const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
@@ -46,7 +46,7 @@ test('Windows saves and reopens a group of sounds placed from the Library', asyn
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-library-audio-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
-    const { project, files } = libraryAudioPlacementFixture(fixtureName);
+    const { project, files } = libraryAudioPlacementFixture(fixtureName, 48000);
     const folder = path.join(root, project.name + '.spl');
     await mkdir(folder);
     const store = new NodeDirectoryStore(folder);
@@ -89,16 +89,17 @@ test('Windows saves and reopens a group of sounds placed from the Library', asyn
     const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
     await preview.getByLabel('Use project folder WAV files').check();
     await expect(preview.getByLabel('Audio output channels')).toHaveValue('source');
+    await expect(preview.getByLabel('Audio output sample rate')).toHaveValue('source');
     await preview.getByLabel('Audio range first frame').fill('6');
     await preview.getByLabel('Audio range last frame').fill('9');
     await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
     await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+    await expect(preview.getByText(/Resampled 1 saved asset to 48000 Hz/)).toBeVisible();
     await preview.getByRole('button', { name: 'Save prepared WAV to file...', exact: true }).click();
     await expect(preview.getByRole('status')).toHaveText('WAV file saved. PCM16 quantization; no dithering.');
-    const saved = await page.evaluate(() => Reflect.get(window, 'authoredWav') as number[]);
-    const channel = (sample: number) => Array.from({ length: 1333 }, (_, i) => i >= 333 && i < 1133 ? sample : 0);
-    expect(saved).toEqual([...pcm16WavFixture([channel(12288), channel(-4096)])]);
-    await writeFile(test.info().outputPath('authored-mix-native.wav'), Uint8Array.from(saved));
+    const saved = Uint8Array.from(await page.evaluate(() => Reflect.get(window, 'authoredWav') as number[]));
+    verifyLibraryAudioMix(saved, 48000, true);
+    await writeFile(test.info().outputPath('authored-mix-native.wav'), saved);
     expect((await loadProject(store)).project).toEqual(expected);
     for (const [index, asset] of project.assets.entries()) expect(await store.readAudio(asset.path)).toEqual(files[index]);
   } finally {

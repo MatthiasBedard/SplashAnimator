@@ -18,12 +18,13 @@ import { openExportSettings } from './export-settings';
 import { timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
 import { audioAssetStopFixture, audioClipStopFixture, savedAudioStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
 import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
-import { libraryAudioPlacementFixture, placeLibraryAudioSelection } from '../library-audio-placement';
+import { libraryAudioPlacementFixture, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
 
-test('places selected Library sounds on the timeline in one edit', async ({ page }, testInfo) => {
+for (const mixedRates of [false, true]) test(`places selected Library sounds on the timeline in one edit${mixedRates ? ' with mixed sample rates' : ''}`, async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing test fixture.');
-  const { project, files } = libraryAudioPlacementFixture();
+  const sampleRate = mixedRates ? 48000 : 8000;
+  const { project, files } = libraryAudioPlacementFixture(undefined, sampleRate);
   const folder = 'C:/SplashTests/LibraryPlacement.spl';
   await page.addInitScript(({ project, files, license, folder }) => {
     if (window !== window.top) return;
@@ -52,6 +53,8 @@ test('places selected Library sounds on the timeline in one edit', async ({ page
   const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
   await preview.getByLabel('Use project folder WAV files').check();
   await expect(preview.getByLabel('Audio output channels')).toHaveValue('source');
+  await expect(preview.getByLabel('Audio output sample rate')).toHaveValue('source');
+  let full: ReturnType<typeof decodePcm16Wav> | undefined;
   for (const selected of [false, true]) {
     if (selected) {
       await preview.getByLabel('Audio range first frame').fill('6');
@@ -59,18 +62,15 @@ test('places selected Library sounds on the timeline in one edit', async ({ page
     }
     await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
     await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+    if (mixedRates) await expect(preview.getByText(/Resampled 1 saved asset to 48000 Hz/)).toBeVisible();
     const [download] = await Promise.all([page.waitForEvent('download'), preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click()]);
     const output = await readFile((await download.path())!);
     await writeFile(testInfo.outputPath(selected ? 'authored-mix-selected.wav' : 'authored-mix-full.wav'), output);
-    const mixed = decodePcm16Wav(output);
-    const offset = selected ? 1667 : 0;
-    const frames = selected ? 1333 : 16000;
-    expect(mixed).toMatchObject({ sampleRate: 8000, frames });
-    expect(mixed.channels).toHaveLength(2);
-    for (const [channel, value] of [.375, -.125].entries()) {
-      const expected = Float32Array.from({ length: frames }, (_, i) => i + offset >= 2000 && i + offset < 2800 ? value : 0);
-      expect(mixed.channels[channel]).toEqual(expected);
-    }
+    const mix = verifyLibraryAudioMix(output, sampleRate, selected);
+    if (full) {
+      const offset = Math.round(5 * sampleRate / 24);
+      expect(mix.channels).toEqual(full.channels.map(channel => channel.slice(offset, offset + mix.frames)));
+    } else full = mix;
   }
   expect(await recovery(page)).toEqual(placed);
   expect(await page.evaluate(() => Reflect.get(window, 'unexpectedAudioWrite'))).toBeUndefined();

@@ -9412,14 +9412,16 @@ test('PCM worker converts channels and snapshots clip fades without changing def
 });
 
 test('saved audio output channels convert mixed assets and invalidate prepared downloads',async({page})=>{
+ test.skip(!process.env.SPLASH_TEST_LICENSE,'WAV download requires the isolated licensing fixture.');
+ await page.addInitScript(token=>localStorage.setItem('splash-license-v1',token),process.env.SPLASH_TEST_LICENSE!);
  const p=newProject();p.fps=24;p.duration=48;p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:8000}},{id:'b',path:'assets/audio/b.wav',audio:{name:'B',format:'pcm16-wav',sampleRate:8000,channels:2,frames:8000}}];p.audioClips=p.assets.map(a=>({id:'clip-'+a.id,assetId:a.id,startFrame:0,offsetSamples:0,gain:1}));
  await page.addInitScript(p=>localStorage.setItem('splash-recovery-v1',JSON.stringify({project:p,folder:null,manifest:null})),p);await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved audio...',exact:true}).click();
  await page.getByLabel('WAV for assets/audio/a.wav').setInputFiles({name:'a.wav',mimeType:'audio/wav',buffer:Buffer.from(pcm16WavFixture([Array(8000).fill(16384)]))});await page.getByLabel('WAV for assets/audio/b.wav').setInputFiles({name:'b.wav',mimeType:'audio/wav',buffer:Buffer.from(pcm16WavFixture([Array(8000).fill(8192),Array(8000).fill(-8192)]))});const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
- await page.getByRole('button',{name:'Prepare audio',exact:true}).click();await expect(page.getByRole('alert')).toContainText('matching sample rates and channels');
- for(const mode of ['stereo','mono']){
+ for(const mode of ['source','stereo','mono']){
   await page.getByLabel('Audio output channels').selectOption(mode);await expect(page.getByRole('button',{name:'Download prepared WAV',exact:true})).toBeDisabled();await page.getByRole('button',{name:'Prepare audio',exact:true}).click();await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();
-  const pending=page.waitForEvent('download');await page.getByRole('button',{name:'Download prepared WAV',exact:true}).click();const decoded=decodePcm16Wav(new Uint8Array(await fs.readFile((await (await pending).path())!)));expect(decoded.channels.map(c=>c[0])).toEqual(mode==='stereo'?[0.75,0.25]:[0.5]);expect(decoded.frames).toBe(16000);expect(decoded.channels.every(c=>c[8000]===0)).toBe(true);
-  await page.getByRole('button',{name:'Play audio',exact:true}).click();await expect(page.getByRole('status')).toHaveText('Playing audio.');
+  const pending=page.waitForEvent('download');await page.getByRole('button',{name:'Download prepared WAV',exact:true}).click();const decoded=decodePcm16Wav(new Uint8Array(await fs.readFile((await (await pending).path())!)));expect(decoded.channels.map(c=>c[0])).toEqual(mode==='mono'?[0.5]:[0.75,0.25]);expect(decoded.frames).toBe(16000);expect(decoded.channels.every(c=>c[8000]===0)).toBe(true);
+  await page.getByRole('button',{name:'Play audio',exact:true}).click();
+  await expect(page.getByRole('dialog',{name:'Preview audio',exact:true}).getByRole('status')).toHaveText('Playing audio.');
  }
  await page.getByLabel('Audio output channels').selectOption('source');await expect(page.getByRole('button',{name:'Pause audio',exact:true})).toBeDisabled();await expect(page.getByRole('button',{name:'Download prepared WAV',exact:true})).toBeDisabled();expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
  await page.getByRole('button',{name:'Close dialog',exact:true}).click();await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved audio...',exact:true}).click();await expect(page.getByLabel('Audio output channels')).toHaveValue('source');
@@ -9476,12 +9478,21 @@ test('saved mixed-rate preparation maps offsets and fades through actual offline
 });
 
 test('saved preview resamples mixed-rate clips with mapped fades and unchanged recovery',async({page})=>{
+ test.skip(!process.env.SPLASH_TEST_LICENSE,'WAV download requires the isolated licensing fixture.');
+ await page.addInitScript(token=>localStorage.setItem('splash-license-v1',token),process.env.SPLASH_TEST_LICENSE!);
  const p=newProject();p.duration=24;p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:8000}},{id:'b',path:'assets/audio/b.wav',audio:{name:'B',format:'pcm16-wav',sampleRate:16000,channels:1,frames:16000}}];p.audioClips=[{id:'ca',assetId:'a',startFrame:0,offsetSamples:4000,gain:1,fadeInSamples:800,fadeOutSamples:800},{id:'cb',assetId:'b',startFrame:0,offsetSamples:8000,gain:1}];
  await page.addInitScript(p=>localStorage.setItem('splash-recovery-v1',JSON.stringify({project:p,folder:null,manifest:null})),p);await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved audio...',exact:true}).click();
  for(const [name,rate,value] of [['a',8000,16384],['b',16000,8192]] as const)await page.getByLabel(`WAV for assets/audio/${name}.wav`).setInputFiles({name:name+'.wav',mimeType:'audio/wav',buffer:Buffer.from(pcm16WavFixture([Array(rate).fill(value)],rate))});const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
- await page.getByRole('button',{name:'Prepare audio',exact:true}).click();await expect(page.getByRole('alert')).toContainText('matching sample rates');await page.getByLabel('Audio output sample rate').selectOption('16000');await page.getByRole('button',{name:'Prepare audio',exact:true}).click();await expect(page.getByText(/Resampled 1 saved assets to 16000 Hz/)).toBeVisible();
+ await page.getByRole('button',{name:'Prepare audio',exact:true}).click();
+ await expect(page.getByText(/Resampled 2 saved assets to 48000 Hz/)).toBeVisible();
+ await page.getByLabel('Audio output sample rate').selectOption('16000');
+ await expect(page.getByRole('button',{name:'Download prepared WAV',exact:true})).toBeDisabled();
+ await page.getByRole('button',{name:'Prepare audio',exact:true}).click();
+ await expect(page.getByText(/Resampled 1 saved asset to 16000 Hz/)).toBeVisible();
  const pending=page.waitForEvent('download');await page.getByRole('button',{name:'Download prepared WAV',exact:true}).click();const decoded=decodePcm16Wav(new Uint8Array(await fs.readFile((await (await pending).path())!)));expect(decoded.sampleRate).toBe(16000);expect(decoded.frames).toBe(16000);expect(decoded.channels[0][0]).toBe(0.25);expect(decoded.channels[0][1600]).toBeCloseTo(0.75,4);expect([7999,8000].map(i=>decoded.channels[0][i])).toEqual([0.25,0]);
- await page.getByRole('button',{name:'Play audio',exact:true}).click();await expect(page.getByRole('status')).toHaveText('Playing audio.');await page.getByLabel('Audio output sample rate').selectOption('source');await expect(page.getByRole('button',{name:'Pause audio',exact:true})).toBeDisabled();await expect(page.getByRole('button',{name:'Download prepared WAV',exact:true})).toBeDisabled();await expect(page.getByText(/Resampled 1 saved assets/)).toHaveCount(0);expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
+ await page.getByRole('button',{name:'Play audio',exact:true}).click();
+ await expect(page.getByRole('dialog',{name:'Preview audio',exact:true}).getByRole('status')).toHaveText('Playing audio.');
+ await page.getByLabel('Audio output sample rate').selectOption('source');await expect(page.getByRole('button',{name:'Pause audio',exact:true})).toBeDisabled();await expect(page.getByRole('button',{name:'Download prepared WAV',exact:true})).toBeDisabled();await expect(page.getByText(/Resampled 1 saved asset/)).toHaveCount(0);expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
 });
 test('detached frame replay preserves nested clocks across skips and backward seeks',async({page})=>{
  const {build}=await import('vite');const bundle=await build({configFile:false,logLevel:'silent',build:{write:false,minify:false,lib:{entry:'apps/editor/src/frame-replay.ts',formats:['es'],fileName:()=> 'frame-replay-test.js'}}});
