@@ -39,12 +39,37 @@ import { libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudi
 import { addRememberedEventArtwork, testMovieAudioFixture, testMovieAuthoredStopFixture, testMovieEventFixture, testMovieStartFixture, verifyMovieAuthoredStop, verifyMovieDynamicStart, verifyMovieEventTail, verifyMovieLoopEvent, verifyTestMovieAudio } from '../test-movie-audio';
 import { webExportData } from '../e2e/web-export-files';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
 
 const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
 const license = process.env.SPLASH_NATIVE_PROJECT_TEST_LICENSE_FILE;
 const fixtureName = 'Native project acceptance';
+
+test('Windows shows graphic sounds on their own scene layer rows', async ({ playwright }) => {
+  test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-layer-graphic-wave-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const { project, path: assetPath, otherPath, layerId, bytes } = sceneLayerGraphicWaveformFixture(fixtureName);
+    const folder = path.join(root, `${project.name}.spl`);
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    await store.writeNewAudio(assetPath, bytes);
+    await store.writeNewAudio(otherPath, bytes);
+    await saveProject(store, project, null);
+    app = await launchNative(playwright.chromium, root, 'layer-graphic-wave');
+    await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await openNativeProject(app, folder);
+    await verifySceneLayerGraphicWaveform(app.page, layerId);
+    expect((await loadProject(store)).project).toEqual(project);
+    expect(await store.readAudio(assetPath)).toEqual(bytes);
+    expect(await store.readAudio(otherPath)).toEqual(bytes);
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
 
 test('Windows shows the placed graphic audio waveform in its scene', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');

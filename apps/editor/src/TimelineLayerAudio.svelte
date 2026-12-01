@@ -2,18 +2,31 @@
  import {untrack} from 'svelte';
  import {SvelteMap,SvelteSet} from 'svelte/reactivity';
  import {clone,type AudioClip,type Project} from '../../../packages/document/src';
+ import type {GraphicCue} from '../../../packages/audio/src/graphic-symbol-audio';
  import {audioDirectory} from './storage';
- import {audioWaveformPath,skippedTimelineAudioStarts,timelineWaveformSampleRate,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformSilenceReason,waveformStopMarkers} from './audio-waveform';
- let {project,folder=null,loadAudio,width,height,frame,frameStart,cellWidth,layerIds,refresh=0,rowOrigin=25,rowStep=28,label='Timeline layer audio waveforms'}:{
-   project:Project;folder?:string|null;loadAudio?:(path:string,signal:AbortSignal)=>Promise<Uint8Array>;width:number;height:number;frame:number;frameStart:number;cellWidth:number;layerIds:(string|null)[];refresh?:number;rowOrigin?:number;rowStep?:number;label?:string;
+ import {audioWaveformPath,graphicWaveformSpan,skippedTimelineAudioStarts,timelineWaveformSampleRate,waveformClipSamples,waveformGraphicCues,waveformProjectRange,waveformRepeatMarks,waveformSilenceReason,waveformStopMarkers} from './audio-waveform';
+ let {project,folder=null,loadAudio,width,height,frame,frameStart,cellWidth,layerIds,refresh=0,rowOrigin=25,rowStep=28,label='Timeline layer audio waveforms',includeGraphicAudio=false}:{
+   project:Project;folder?:string|null;loadAudio?:(path:string,signal:AbortSignal)=>Promise<Uint8Array>;width:number;height:number;frame:number;frameStart:number;cellWidth:number;layerIds:(string|null)[];refresh?:number;rowOrigin?:number;rowStep?:number;label?:string;includeGraphicAudio?:boolean;
  }=$props();
  let paths=$state.raw(new SvelteMap<string,string>()),failures=$state.raw(new SvelteMap<string,string>());
  let waveState=$state('loading'),message=$state('Preparing layer audio'),globalFailure=$state('');
  const pixels=$derived(Math.max(1,Math.min(8192,Math.ceil(width))));
  const last=$derived(Math.min(project.duration,frameStart+Math.ceil(pixels/cellWidth)));
- const sampleRate=$derived(timelineWaveformSampleRate(project));
+ const sampleRate=$derived(timelineWaveformSampleRate(project,includeGraphicAudio));
+ const viewport=$derived({frameStart,width,cellWidth,fps:project.fps,duration:project.duration,sampleRate});
+ const selectedLayers=$derived(new SvelteSet(layerIds.filter(id=>id!==null)));
+ const graphicAudio=$derived(waveformGraphicCues(project,includeGraphicAudio,frameStart,last,sampleRate,selectedLayers));
+ const graphicByLayer=$derived.by(()=>{
+   const cues=new SvelteMap<string,GraphicCue[]>();
+   for(const cue of graphicAudio.cues){
+     const owned=cues.get(cue.layerId);
+     if(owned)owned.push(cue);
+     else cues.set(cue.layerId,[cue]);
+   }
+   return cues;
+ });
  const source=$derived(JSON.stringify({id:project.id,folder,fps:project.fps,duration:project.duration,clips:project.audioClips,
-   masterGain:project.audioMasterGain,assets:project.assets.filter(asset=>asset.audio),layerIds,frameStart,last,pixels,cellWidth}));
+   graphicAudio,masterGain:project.audioMasterGain,assets:project.assets.filter(asset=>asset.audio),layerIds,frameStart,last,pixels,cellWidth}));
  const rows=$derived.by(()=>{
    const assets=new Map(project.assets.map(asset=>[asset.id,asset.audio]));
    const soloing=project.audioClips?.some(clip=>clip.solo===true)??false;
@@ -30,9 +43,12 @@
        const silence=waveformSilenceReason(clip,project.audioMasterGain,soloing,skipped.has(clip.id));
        return [{name:silence?`${audio.name} [${silence}]`:audio.name,path:`M${left},2H${right}V26H${left}Z`,timing,silence}];
      });
+     for(const cue of graphicByLayer.get(id)??[]){
+       const audio=assets.get(cue.clip.assetId);
+       if(audio)clips.push(...graphicWaveformSpan(cue,audio,viewport,26,project.audioMasterGain));
+     }
      if (!clips.length && !stopMarkers.length) return [];
-     const repeatMarks=waveformRepeatMarks(clips.map(clip=>clip.timing),
-       {frameStart,width,cellWidth,fps:project.fps,duration:project.duration,sampleRate});
+     const repeatMarks=waveformRepeatMarks(clips.map(clip=>clip.timing),viewport);
      return [{id,index,name:project.layers.find(layer=>layer.id===id)?.name??id,clips,repeatMarks,stopMarkers}];
    });
  });
@@ -40,7 +56,8 @@
  const currentEnd=$derived(Math.round((frame+1)*sampleRate/project.fps));
  $effect(()=>{
    void source;void refresh;
-   const snapshot=untrack(()=>clone(project)),owner=folder,loader=loadAudio,ids=[...layerIds],first=frameStart,end=last,count=pixels,cell=cellWidth,rate=sampleRate;
+   const snapshot=untrack(()=>clone(project)),owner=folder,loader=loadAudio,selected=selectedLayers,first=frameStart,end=last,count=pixels,cell=cellWidth,rate=sampleRate;
+   const [graphicError,graphicCues]=untrack(()=>[graphicAudio.error,graphicByLayer] as const);
    const controller=new AbortController(),signal=controller.signal;
    const pending = new SvelteSet<string>();
    const retainedSources = new SvelteMap<string, Blob>();
@@ -68,9 +85,9 @@
    },15000);
    const timer=setTimeout(()=>void(async()=>{
      try{
+       if(graphicError)throw Error(graphicError);
        if(end<=first){waveState='ready';message='No layer audio in this range.';return;}
        const visible=waveformProjectRange(snapshot,first,end,rate);
-       const selected=new Set(ids.filter(id=>id!==null));
        const clipsByLayer = new SvelteMap<string, AudioClip[]>();
        for (const clip of visible.audioClips ?? []) {
          const id = clip.layerId;
@@ -79,12 +96,14 @@
          if (clips) clips.push(clip);
          else clipsByLayer.set(id, [clip]);
        }
+       for(const id of graphicCues.keys())if(!clipsByLayer.has(id))clipsByLayer.set(id,[]);
        if(clipsByLayer.size&&!owner&&!loader)throw Error('Save the project to load layer audio.');
        const pathsByAsset = new Map(visible.assets.map(asset => [asset.id, asset.path]));
        const seen = new SvelteSet<string>(), shared = new SvelteSet<string>();
        for (const [id, clips] of clipsByLayer) {
          pending.add(id);
-         for (const path of new Set(clips.map(clip => pathsByAsset.get(clip.assetId)!))) {
+         const references=[...clips,...(graphicCues.get(id)??[]).map(cue=>cue.clip)];
+         for (const path of new Set(references.map(clip => pathsByAsset.get(clip.assetId)!))) {
            if (seen.has(path)) shared.add(path);
            else seen.add(path);
          }
@@ -111,7 +130,8 @@
          signal.throwIfAborted();
          try {
            const mixed=await prepareProjectAudio({...visible,audioClips:clips},load,
-             {signal,startFrame:first,endFrame:end,sampleRate:rate,channelCount:2});
+             {signal,startFrame:first,endFrame:end,sampleRate:rate,channelCount:2,
+              ...(graphicCues.has(id)?{sceneAudioBaseRate:rate,graphicViewport:{layerId:id}}:{})});
            const path=await audioWaveformPath(mixed.channels,mixed.sampleRate,snapshot.fps,first,cell,count,signal);
            signal.throwIfAborted();
            paths.set(id, path);

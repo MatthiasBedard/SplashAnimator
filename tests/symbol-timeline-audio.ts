@@ -3,7 +3,7 @@ import { buttonSoundFixture, openButtonSoundTools } from './button-sound';
 import { installMovieAudioClock } from './test-movie-audio';
 import { pcm16WavFixture } from './wav-fixture';
 import { symbolInstance } from '../packages/geometry/src/symbols';
-import type { Vector } from '../packages/document/src';
+import { clone, type Vector } from '../packages/document/src';
 
 function graphicMix(samplesPerFrame: number, wave: (sample: number) => number = () => 1) {
   return [0, 0, -.25, .375, 0, .125, -.125, .125, .375, 0, 0, 0]
@@ -58,18 +58,71 @@ export function sceneGraphicWaveformFixture(name?: string) {
   return { ...fixture, bytes: pcm16WavFixture([mono], 48000) };
 }
 
+export function sceneLayerGraphicWaveformFixture(name?: string) {
+  const fixture = sceneGraphicWaveformFixture(name);
+  const { project } = fixture, otherPath = 'assets/audio/other.wav';
+  project.assets.push({ ...clone(project.assets[0]), id: 'other', path: otherPath });
+  const once = clone(project.symbols![0]);
+  once.id = 'once-definition';
+  once.name = 'Once graphic';
+  once.shapes[0].id = 'once-artwork';
+  once.timeline!.audioClips![0].assetId = 'other';
+  project.symbols!.push(once);
+  project.layers[1].keys[1].shapes[0].symbolId = once.id;
+  return { ...fixture, otherPath, layerId: project.layers[0].id };
+}
+
+function graphicWavePath(values: number[], cell: number, start = 0) {
+  return values.flatMap((value, frame) => value === 0 ? [] : Array.from({ length: cell }, (_, x) =>
+    `M${(start + frame) * cell + x + .5},${(23 - Math.max(0, value) * 20).toFixed(2)}V${(23 - Math.min(0, value) * 20).toFixed(2)}`)).join('');
+}
+
+export async function verifySceneLayerGraphicWaveform(page: Page, layerId: string, initiallyMissing = false) {
+  const timeline = page.getByRole('region', { name: 'Timeline', exact: true });
+  const overlay = timeline.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+  const loop = overlay.locator(`[data-layer-audio="${layerId}"]`), once = overlay.locator('[data-layer-audio="once"]');
+  const loopSamples = loop.locator('[data-layer-audio-samples]'), onceSamples = once.locator('[data-layer-audio-samples]');
+  const activeLoop = loop.locator('[data-layer-audio-active]'), activeOnce = once.locator('[data-layer-audio-active]');
+  const loopLevels = [-.25, .375, 0, .125, -.25, .375], onceLevels = [.125, -.25, .375];
+  const refresh = timeline.getByRole('button', { name: 'Refresh audio waveform', exact: true });
+  if (initiallyMissing) {
+    await expect(overlay).toHaveAttribute('data-layer-audio-state', 'partial', { timeout: 4500 });
+    await expect(loopSamples).toHaveAttribute('d', graphicWavePath(loopLevels, 18, 2));
+    await expect(onceSamples).toHaveAttribute('d', '');
+    await expect(once).toHaveAttribute('aria-label', /Audio unavailable/);
+    await page.evaluate(() => Reflect.set(window, 'missingGraphicLayerAudio', false));
+    await refresh.click();
+  }
+  await expect(overlay).toHaveAttribute('data-layer-audio-state', 'ready', { timeout: 4500 });
+  await expect(loopSamples).toHaveAttribute('d', graphicWavePath(loopLevels, 18, 2));
+  await expect(onceSamples).toHaveAttribute('d', graphicWavePath(onceLevels, 18, 6));
+  await expect(once).toHaveAttribute('aria-label', /Beep \(Once graphic\)/);
+
+  const grid = timeline.getByLabel('Timeline frames', { exact: true });
+  const box = (await grid.boundingBox())!;
+  await page.mouse.click(box.x + 6 * 18 + 1, box.y + 10);
+  await expect(activeLoop).toHaveAttribute('d', 'M90,2H144V26H90Z');
+  await expect(activeOnce).toHaveAttribute('d', 'M108,2H162V26H108Z');
+  await page.mouse.move(box.x + 1, box.y + 10);
+  await page.mouse.wheel(0, -100);
+  await expect(loopSamples).toHaveAttribute('d', graphicWavePath(loopLevels, 24, 2));
+  await expect(onceSamples).toHaveAttribute('d', graphicWavePath(onceLevels, 24, 6));
+  const rail = timeline.getByRole('scrollbar', { name: 'Timeline scroll', exact: true });
+  await rail.evaluate(element => { element.scrollLeft = 110 * 24; });
+  await expect(overlay).toHaveAttribute('data-start-frame', '110');
+  await expect(loopSamples).toHaveAttribute('d', graphicWavePath([-.25, .375, 0, .125], 24, 8));
+  await expect(once).toHaveCount(0);
+}
+
 export async function verifySceneGraphicWaveform(page: Page) {
   const timeline = page.getByRole('region', { name: 'Timeline', exact: true });
   const lane = timeline.locator('[data-waveform-state]');
   const samples = lane.locator('[data-waveform-samples]');
   const active = lane.locator('[data-current-enabled-audio-spans]');
   const slider = lane.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
-  const wave = (values: number[], cell: number, start = 0) => values.flatMap((value, frame) =>
-    value === 0 ? [] : Array.from({ length: cell }, (_, x) =>
-      `M${(start + frame) * cell + x + .5},${(23 - Math.max(0, value) * 20).toFixed(2)}V${(23 - Math.min(0, value) * 20).toFixed(2)}`)).join('');
   const initial = [0, 0, -.25, .375, 0, .125, -.125, .125, .375];
   await expect(lane).toHaveAttribute('data-waveform-state', 'ready', { timeout: 4500 });
-  await expect(samples).toHaveAttribute('d', wave(initial, 18));
+  await expect(samples).toHaveAttribute('d', graphicWavePath(initial, 18));
   await expect(active).toHaveAttribute('d', '');
 
   const box = (await slider.boundingBox())!;
@@ -91,14 +144,14 @@ export async function verifySceneGraphicWaveform(page: Page) {
   const trackBox = (await track.boundingBox())!;
   await page.mouse.move(trackBox.x + 1, trackBox.y + 10);
   await page.mouse.wheel(0, -100);
-  await expect(samples).toHaveAttribute('d', wave(initial, 24));
+  await expect(samples).toHaveAttribute('d', graphicWavePath(initial, 24));
   const rail = timeline.getByRole('scrollbar', { name: 'Timeline scroll', exact: true });
   await rail.evaluate((element) => { element.scrollLeft = 110 * 24; });
   await expect(lane).toHaveAttribute('data-start-frame', '110');
-  await expect(samples).toHaveAttribute('d', wave([-.25, .375, 0, .125], 24, 8));
+  await expect(samples).toHaveAttribute('d', graphicWavePath([-.25, .375, 0, .125], 24, 8));
   await expect(active).toHaveAttribute('d', '');
   await lane.getByRole('button', { name: 'Refresh audio waveform', exact: true }).click();
-  await expect(samples).toHaveAttribute('d', wave([-.25, .375, 0, .125], 24, 8));
+  await expect(samples).toHaveAttribute('d', graphicWavePath([-.25, .375, 0, .125], 24, 8));
 }
 
 export function verifyGraphicSoundtrackWav(wav: Buffer, mix: number[], channels = 1) {

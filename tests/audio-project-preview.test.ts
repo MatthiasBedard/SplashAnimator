@@ -28,7 +28,7 @@ it('prepares only visible placed graphic sources and preserves late repeat phase
  const full=await prepareProjectAudio(p,load,range);
  expect(load.mock.calls).toHaveLength(2);
  load.mockClear();
- const viewport=await prepareProjectAudio(p,load,{...range,graphicViewport:true});
+ const viewport=await prepareProjectAudio(p,load,{...range,graphicViewport:{}});
  expect(load).toHaveBeenCalledExactlyOnceWith('assets/audio/a.wav',expect.any(AbortSignal));
  expect(viewport.channels).toEqual(full.channels);
  expect(viewport.channels[0].some(sample=>sample<0)).toBe(true);

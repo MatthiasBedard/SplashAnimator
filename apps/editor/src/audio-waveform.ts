@@ -1,10 +1,33 @@
-import {validateProject,type AudioClip,type Project} from '../../../packages/document/src';
+import {validateProject,type AudioAsset,type AudioClip,type Project} from '../../../packages/document/src';
 import {audioSampleRange} from '../../../packages/audio/src/pcm';
 import {audioClipStopFrame,automaticProjectAudioSampleRate,skippedTimelineAudioStarts,timelineClipSamples} from '../../../packages/audio/src/clip-timing';
+import {graphicClipSamples,planSceneGraphicAudio,sceneSoundtrackClips,type GraphicCue} from '../../../packages/audio/src/graphic-symbol-audio';
 export {audioClipStopFrame,skippedTimelineAudioStarts,timelineClipSamples as waveformClipSamples};
 
-export function timelineWaveformSampleRate(project: Pick<Project, 'assets' | 'audioClips'>) {
-  return automaticProjectAudioSampleRate(project, 48000);
+export function timelineWaveformSampleRate(project: Project, includeGraphicAudio = false) {
+  return automaticProjectAudioSampleRate(includeGraphicAudio
+    ? { assets: project.assets, audioClips: sceneSoundtrackClips(project) } : project, 48000);
+}
+
+export function waveformGraphicCues(project: Project, include: boolean, first: number, end: number, sampleRate: number, layerIds?: ReadonlySet<string>) {
+  try {
+    const cues = include && end > first && !project.audioClips?.some(clip => clip.solo)
+      ? planSceneGraphicAudio(project, undefined, { first, end, sampleRate, layerIds }) : [];
+    return { cues, error: '' };
+  } catch (cause) { return { cues: [], error: String(cause) }; }
+}
+
+type WaveformViewport = { frameStart: number; width: number; cellWidth: number; fps: number; duration: number; sampleRate: number };
+
+export function graphicWaveformSpan(cue: GraphicCue, audio: AudioAsset, viewport: WaveformViewport, bottom: number, masterGain?: number) {
+  const { fps, sampleRate, frameStart, cellWidth, width } = viewport;
+  const timing = graphicClipSamples(cue, audio, fps, sampleRate);
+  const position = (sample: number) => Number(((sample / sampleRate * fps - frameStart) * cellWidth).toFixed(3));
+  const left = Math.max(0, position(timing.start)), right = Math.min(width, position(timing.end));
+  if (right <= left) return [];
+  const silence = waveformSilenceReason(cue.clip, masterGain, false, false);
+  return [{name:`${audio.name} (${cue.symbolName})${silence?` [${silence}]`:''}`,silence,
+    path:`M${left},2H${right}V${bottom}H${left}Z`,timing}];
 }
 
 export function waveformSilenceReason(clip: AudioClip, masterGain: number | undefined, soloing: boolean, skipped: boolean) {
@@ -29,9 +52,7 @@ export function waveformStopMarkers(clips: readonly AudioClip[], frameStart: num
 
 /** Draw one tick per visible restart. Suppress subpixel-dense copies and merge nearby marks from overlapping clips. */
 export function waveformRepeatMarks(spans: readonly { start: number; end: number; passSamples: number; phaseStart?: number }[],
-  { frameStart, width, cellWidth, fps, duration, sampleRate }: {
-    frameStart: number; width: number; cellWidth: number; fps: number; duration: number; sampleRate: number;
-  }) {
+  { frameStart, width, cellWidth, fps, duration, sampleRate }: WaveformViewport) {
   const pixelsPerSample = fps * cellWidth / sampleRate;
   const left = frameStart * cellWidth;
   const right = Math.min(width, 8192);

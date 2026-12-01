@@ -4,18 +4,19 @@ import { audioSampleRange, type PcmExposure } from './pcm';
 
 type GraphicPlacement = {
   definition: SymbolDefinition;
+  layerId: string;
   startFrame: number;
   endFrame: number;
   firstFrame: number;
   loop: boolean;
 };
 
-function* graphicPlacements(project: Project): Generator<GraphicPlacement> {
+function* graphicPlacements(project: Project, layerIds?: ReadonlySet<string>): Generator<GraphicPlacement> {
   const definitions = new Map(project.symbols?.filter(symbol =>
     !symbol.buttonStates && symbol.timeline?.audioClips?.length).map(symbol => [symbol.id, symbol]));
   if (!definitions.size) return;
   for (const layer of project.layers) {
-    if (!layer.visible || layer.guideLayer) continue;
+    if (!layer.visible || layer.guideLayer || (layerIds && !layerIds.has(layer.id))) continue;
     for (const [index, key] of layer.keys.entries()) {
       const endFrame = Math.min(project.duration, layer.keys[index + 1]?.frame ?? project.duration);
       if (endFrame <= key.frame) continue;
@@ -24,7 +25,7 @@ function* graphicPlacements(project: Project): Generator<GraphicPlacement> {
         const playback = shape.symbolPlayback;
         if (playback?.mode === 'movie' || playback?.mode === 'single') continue;
         const definition = definitions.get(shape.symbolId!);
-        if (definition) yield { definition, startFrame: key.frame, endFrame,
+        if (definition) yield { definition, layerId: layer.id, startFrame: key.frame, endFrame,
           firstFrame: Math.min(playback?.firstFrame ?? 0, definition.timeline!.duration - 1),
           loop: playback?.mode !== 'once' };
       }
@@ -32,9 +33,9 @@ function* graphicPlacements(project: Project): Generator<GraphicPlacement> {
   }
 }
 
-function* graphicSoundSources(project: Project, signal?: AbortSignal) {
+function* graphicSoundSources(project: Project, signal?: AbortSignal, layerIds?: ReadonlySet<string>) {
   const eligible = new Map<string, readonly AudioClip[]>();
-  for (const placement of graphicPlacements(project)) {
+  for (const placement of graphicPlacements(project, layerIds)) {
     signal?.throwIfAborted();
     const { definition } = placement;
     const { duration, audioClips } = definition.timeline!;
@@ -74,8 +75,9 @@ export function sceneSoundtrackAssets(project: Project) {
   return project.assets.filter(asset => ids.has(asset.id));
 }
 
-type GraphicAudioViewport = { first: number; end: number; sampleRate: number };
-type GraphicCue = { clip: AudioClip; exposure: PcmExposure; symbolName: string };
+type GraphicAudioViewport = { first: number; end: number; sampleRate: number; layerIds?: ReadonlySet<string> };
+/** The placement belongs to a scene layer and the clip retains its symbol layer. */
+export type GraphicCue = { clip: AudioClip; exposure: PcmExposure; symbolName: string; layerId: string };
 
 export function graphicClipSamples({ clip, exposure }: GraphicCue, audio: { frames: number; sampleRate: number },
   fps: number, sampleRate: number) {
@@ -92,7 +94,7 @@ export function planSceneGraphicAudio(project: Project, signal?: AbortSignal, vi
   const assets = viewport && new Map(project.assets.map(asset => [asset.id, asset.audio]));
   const range = viewport && audioSampleRange(viewport.first, viewport.end, project.fps, viewport.sampleRate);
   let visits = 0;
-  for (const { definition, startFrame, endFrame, firstFrame, loop, duration, clips } of graphicSoundSources(project, signal)) {
+  for (const { definition, layerId, startFrame, endFrame, firstFrame, loop, duration, clips } of graphicSoundSources(project, signal, viewport?.layerIds)) {
     if (viewport && (startFrame >= viewport.end || endFrame <= viewport.first)) continue;
     let localFrame = firstFrame;
     let start = startFrame;
@@ -106,7 +108,7 @@ export function planSceneGraphicAudio(project: Project, signal?: AbortSignal, vi
       for (const clip of clips) {
         if (++visits > 2000000) throw Error('Graphic symbol audio exceeds the scene mix budget.');
         if (clip.startFrame >= localFrame + end - start) continue;
-        const cue = { clip, exposure: { startFrame: start, endFrame: end, localFrame }, symbolName: definition.name };
+        const cue = { clip, exposure: { startFrame: start, endFrame: end, localFrame }, symbolName: definition.name, layerId };
         if (viewport && range && assets) {
           const audio = assets.get(clip.assetId);
           if (!audio) continue;

@@ -10,7 +10,32 @@ import { newProject, symbolLayers, type SymbolDefinition, type Project } from '.
 import { convertToSymbol, symbolInstance } from '../../packages/geometry/src/symbols';
 import { exportHTML } from '../../packages/export-web/src';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { sceneGraphicAudioFixture, sceneGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+
+test('scene layer waveforms show each graphic placement and isolate missing sources', async ({ page }) => {
+  const { project, otherPath, bytes, layerId } = sceneLayerGraphicWaveformFixture();
+  const folder = 'C:/SplashTests/SceneLayerGraphicWaveform.spl';
+  await page.addInitScript(({ project, folder, bytes, otherPath }) => {
+    if (window !== window.top) return;
+    Reflect.set(window, 'missingGraphicLayerAudio', true);
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'project_audio_read') {
+          if ((args as {owner:{path:string}}).owner.path === otherPath && Reflect.get(window, 'missingGraphicLayerAudio'))
+            throw Error('Missing graphic audio source.');
+          return Uint8Array.from(bytes).buffer;
+        }
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        return null;
+      },
+    });
+  }, { project, folder, otherPath, bytes: [...bytes] });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await verifySceneLayerGraphicWaveform(page, layerId, true);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
+});
 
 test('scene audio waveform shows placed graphic sounds and auditions the exact frame', async ({ page }) => {
   const { project, bytes } = sceneGraphicWaveformFixture();
