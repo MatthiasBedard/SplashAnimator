@@ -12114,6 +12114,7 @@
   let exportDialogOrigin: HTMLElement | undefined, exportActionFocus: HTMLElement | undefined;
   let htmlAudioFormat = $state<'none' | 'wav-events' | HTMLSoundtrack['format']>('none');
   let htmlIncludeButtonSounds = $state(true);
+  let htmlIncludeMovieAudio = $state(true);
   let htmlAudioChannels = $state<HTMLAudioChannels>('preserve');
   let htmlOpusBitrate = $state(defaultOggOpusBitrate);
   let htmlRejectClipping = $state(false);
@@ -12145,8 +12146,15 @@
     const ids = new Set([...movieButtonSoundDefinitions(project).values()].flatMap(sounds => Object.values(sounds)));
     return project.assets.filter(asset => ids.has(asset.id));
   });
+  const htmlUseMovieAudio = $derived(sceneHasMovieAudio && (htmlAudioFormat==='wav'||htmlAudioFormat==='opus') &&
+    (htmlIncludeMovieAudio || !sceneAudioAssets.length));
+  const htmlTimelineAssets = $derived.by(() => {
+    if (!htmlUseMovieAudio) return sceneAudioAssets;
+    const ids = new Set(sceneMovieWaveform.cues.map(cue => cue.clip.assetId));
+    return [...new Set([...sceneAudioAssets, ...project.assets.filter(asset => ids.has(asset.id))])];
+  });
   const htmlRequiredAssets = $derived([...new Set([
-    ...(htmlAudioFormat === 'none' ? [] : sceneAudioAssets), ...(htmlIncludeButtonSounds ? htmlButtonAssets : []),
+    ...(htmlAudioFormat === 'none' ? [] : htmlTimelineAssets), ...(htmlIncludeButtonSounds ? htmlButtonAssets : []),
   ])]);
   const appRequiredAssets = $derived([...new Set([
     ...(appIncludeAudio ? sceneAudioAssets : []), ...(appIncludeButtonSounds ? htmlButtonAssets : []),
@@ -12154,7 +12162,8 @@
   const htmlAudioAutomatic = $derived(audioImportAvailable && !!projectFolder);
   const independentAudioAvailable = $derived(!!project.audioClips?.some(clip =>
     (clip.startMode === 'event' || clip.startMode === 'if-idle') && !clip.loopToEnd));
-  const htmlAudioReady = $derived((htmlAudioFormat === 'none' || sceneAudioAssets.length > 0) &&
+  const htmlAudioReady = $derived((htmlAudioFormat === 'none' || htmlTimelineAssets.length > 0) &&
+    (!htmlUseMovieAudio || !sceneMovieWaveform.error) &&
     (htmlAudioAutomatic || htmlRequiredAssets.every(asset => htmlAudioFiles[asset.path])));
   const appAudioReady = $derived((!appIncludeAudio || sceneAudioAssets.length > 0) &&
     (htmlAudioAutomatic || appRequiredAssets.every(asset => htmlAudioFiles[asset.path])));
@@ -12179,6 +12188,7 @@
     exportRangeEnd = project.duration;
     stillFrame = frame + 1;
     htmlAudioFormat = 'none';
+    htmlIncludeMovieAudio = true;
     htmlAudioChannels = 'preserve';
     htmlOpusBitrate = defaultOggOpusBitrate;
     htmlRejectClipping = false;
@@ -12818,7 +12828,7 @@
   async function downloadConfiguredHTML(remembered: boolean) {
     const format = htmlAudioFormat, sizing = htmlCanvasSizing;
     const includeButtonSounds = htmlIncludeButtonSounds && htmlButtonAssets.length > 0;
-    const independentEvents = format === 'wav-events';
+    const independentEvents = format === 'wav-events', includeMovieAudio = htmlUseMovieAudio;
     const opusBitrate = htmlOpusBitrate, rejectClipping = htmlRejectClipping, channels = htmlAudioChannels;
     if (!canPublishOutput() || busy || scopedSymbol || modal !== 'export' || !htmlAudioReady) return false;
     const original = project, folder = projectFolder, savedManifest = manifest;
@@ -12833,7 +12843,7 @@
       license.assertOutputAllowed();
       if (htmlAudioExport !== job || modal !== 'export' || project !== original ||
           projectFolder !== folder || manifest !== savedManifest || historyTick !== revision ||
-          projectRenderSignature !== signature || htmlAudioFormat !== format || htmlAudioFiles !== files || htmlCanvasSizing !== sizing ||
+          projectRenderSignature !== signature || htmlAudioFormat !== format || htmlUseMovieAudio !== includeMovieAudio || htmlAudioFiles !== files || htmlCanvasSizing !== sizing ||
           (htmlIncludeButtonSounds && htmlButtonAssets.length > 0) !== includeButtonSounds ||
           (format !== 'none' && (htmlRejectClipping !== rejectClipping || htmlAudioChannels !== channels)) ||
           (format === 'opus' && htmlOpusBitrate !== opusBitrate))
@@ -12855,7 +12865,7 @@
       const audio = format !== 'none' || includeButtonSounds ? await import('./export-html-audio') : undefined;
       active();
       const soundtrack = format !== 'none' ? await audio!.prepareHTMLSoundtrack(snapshot, format === 'wav-events' ? 'wav' : format, load,
-        { signal: job.signal, opusBitrate, rejectClipping: !independentEvents && rejectClipping, channels, independentEvents }) : undefined;
+        { signal: job.signal, opusBitrate, rejectClipping: !independentEvents && rejectClipping, channels, independentEvents, includeMovieAudio }) : undefined;
       const buttonSounds = includeButtonSounds ? await audio!.prepareHTMLButtonSounds(snapshot, load, job.signal) : undefined;
       active();
       const { publishWebFolder } = await import('./export-web-folder');
@@ -21338,12 +21348,18 @@
                 <option value="actual">Actual size</option>
               </select></label>
               <p>{htmlCanvasSizing==='fit' ? 'Scale up or down to fit the window.' : htmlCanvasSizing==='shrink' ? 'Scale down on smaller windows only.' : 'Use the project dimensions and scroll if needed.'}</p>
-              <label>{htmlButtonAssets.length ? 'Timeline audio' : 'Audio'}<select aria-label="HTML audio format" disabled={busy||!sceneAudioAssets.length} bind:value={htmlAudioFormat}>
+              <label>{htmlButtonAssets.length ? 'Timeline audio' : 'Audio'}<select aria-label="HTML audio format" disabled={busy||!offlineHasSoundtrack} bind:value={htmlAudioFormat}>
                 <option value="none">{htmlButtonAssets.length ? 'No timeline audio' : 'No audio'}</option>
                 <option value="opus" disabled={!htmlOpusAvailable}>Opus (smaller file)</option>
                 <option value="wav">WAV (uncompressed)</option>
                 {#if independentAudioAvailable}<option value="wav-events">WAV with independent Event and Start sounds</option>{/if}
               </select></label>
+              {#if (htmlAudioFormat==='wav'||htmlAudioFormat==='opus')&&sceneHasMovieAudio}
+                {#if sceneAudioAssets.length}<label><input type="checkbox" disabled={busy} bind:checked={htmlIncludeMovieAudio} /> Include Movie Clip audio</label>{/if}
+                {#if htmlUseMovieAudio}<p>The player plays one scene pass with Movie Clip audio and offers Replay at the end.</p>
+                  {#if sceneMovieWaveform.error}<p role="alert">{sceneMovieWaveform.error}</p>{/if}
+                {/if}
+              {/if}
               {#if htmlAudioFormat === 'opus'}
                 <label>Opus target bitrate<select aria-label="HTML Opus target bitrate" disabled={busy} bind:value={htmlOpusBitrate}>
                   {#each oggOpusBitratePresets as bitrate}
@@ -21359,6 +21375,7 @@
                 </select></label>
                 {#if htmlAudioFormat === 'wav-events'}
                   <p>Event sounds can continue during Pause and overlap on repeat. Start plays only if the same sound is idle. For a clipping check, choose mixed WAV or Opus.</p>
+                  {#if sceneHasMovieAudio}<p>Choose mixed WAV or Opus to include Movie Clip audio in one scene pass.</p>{/if}
                 {:else}
                   <label><input type="checkbox" bind:checked={htmlRejectClipping} disabled={busy} /> Stop export if the mix clips</label>
                 {/if}

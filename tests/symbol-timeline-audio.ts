@@ -393,6 +393,53 @@ export function verifyGraphicSoundtrackWav(wav: Buffer, mix: number[], channels 
   expect(wav.subarray(44)).toEqual(expected);
 }
 
+export async function verifyPublishedMovieSoundtrack(page: Page) {
+  const audio = page.locator('audio'), canvas = page.locator('canvas');
+  const play = page.getByRole('button', { name: 'Play animation', exact: true });
+  const pause = page.getByRole('button', { name: 'Pause animation', exact: true });
+  const replay = page.getByRole('button', { name: 'Replay animation', exact: true });
+  const pixel = () => canvas.evaluate(element =>
+    Array.from((element as HTMLCanvasElement).getContext('2d')!.getImageData(4, 4, 1, 1).data));
+  await expect(audio).toHaveJSProperty('loop', false);
+  await audio.evaluate((media: HTMLAudioElement) => { media.playbackRate = .5; });
+  await expect(canvas).toHaveAttribute('data-frame', '0');
+  await expect.poll(pixel).toEqual([255, 0, 0, 255]);
+
+  await canvas.evaluate(element => {
+    const stage = element as HTMLCanvasElement, context = stage.getContext('2d')!;
+    const poses: Record<string, number[]> = {};
+    Reflect.set(window, 'moviePlaybackPoses', poses);
+    function sample() {
+      const frame = stage.dataset.frame!;
+      poses[frame] ??= [...context.getImageData(4, 4, 1, 1).data];
+      if (stage.dataset.audio !== 'ended') requestAnimationFrame(sample);
+    }
+    requestAnimationFrame(sample);
+  });
+  await play.click();
+  await expect(pause).toBeEnabled();
+  await expect.poll(async () => Number(await canvas.getAttribute('data-frame'))).toBeGreaterThanOrEqual(2);
+  await pause.click();
+  await expect(canvas).toHaveAttribute('data-audio', 'paused');
+  const paused = await audio.evaluate((media: HTMLAudioElement) => media.currentTime);
+  expect(await audio.evaluate((media: HTMLAudioElement) =>
+    new Promise<number>(resolve => setTimeout(() => resolve(media.currentTime), 120)))).toBe(paused);
+  await play.click();
+  await expect(replay).toBeEnabled({ timeout: 3000 });
+  await expect(canvas).toHaveAttribute('data-frame', '11');
+  await expect.poll(pixel).toEqual([0, 0, 0, 255]);
+  const poses = await page.evaluate(() => Reflect.get(window, 'moviePlaybackPoses'));
+  expect(poses['2']).toEqual([66, 66, 66, 255]);
+  expect(poses['4']).toEqual([255, 255, 255, 255]);
+  expect(poses['9']).toEqual([187, 187, 187, 255]);
+  await audio.evaluate(media => media.addEventListener('play', () => {
+    const stage = document.querySelector('canvas')!;
+    Reflect.set(window, 'movieReplayPose', [...stage.getContext('2d')!.getImageData(4, 4, 1, 1).data]);
+  }, { once: true }));
+  await replay.click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'movieReplayPose'))).toEqual([255, 0, 0, 255]);
+}
+
 export async function verifyPublishedGraphicSoundtrack(page: Page, durationTolerance = .001) {
   const audio = page.locator('audio'), canvas = page.locator('canvas');
   await expect.poll(async () => Math.abs(await audio.evaluate((media: HTMLAudioElement) => media.duration) - .6))

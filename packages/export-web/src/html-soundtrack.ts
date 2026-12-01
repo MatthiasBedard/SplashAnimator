@@ -5,6 +5,7 @@ import { movieAudioPlaybackSource } from '../../audio/src/playback';
 export interface HTMLSoundtrack {
   format: 'wav' | 'opus';
   bytes: Uint8Array;
+  onePass?: true;
   events?: { gain: number; cues: { startSample: number; frames: number; bytes: Uint8Array; assetGroup?: number; ifIdle?: true; stopSample?: number }[] };
 }
 
@@ -182,7 +183,8 @@ export function htmlSoundtrackSource(soundtrack: HTMLSoundtrack, frames: number,
 }
 
 /** Only used by normal animation HTML with an embedded soundtrack. */
-export const soundtrackPlayback = `const soundtrack=document.querySelector('audio'),transport=document.querySelector('button');
+export const soundtrackPlayback = (onePass: boolean) => `const soundtrack=document.querySelector('audio'),transport=document.querySelector('button');
+const onePass=${onePass};
 let failed=false,raf=0,cycle=0,previous=0;
 const fail=()=>{
   failed=true;
@@ -204,9 +206,9 @@ function paintSound(){
   if(failed)return;
   try{
     const seconds=soundtrack.currentTime;
-    if(seconds<previous)cycle++;
+    if(!onePass&&seconds<previous)cycle++;
     previous=seconds;
-    const frame=Math.min(p.duration-1,Math.floor(seconds*p.fps));
+    const frame=onePass&&soundtrack.ended?p.duration-1:Math.min(p.duration-1,Math.floor(seconds*p.fps));
     draw(0,cycle*p.duration+frame);
     c.dataset.frame=String(frame);
     raf=requestAnimationFrame(paintSound);
@@ -214,11 +216,15 @@ function paintSound(){
 }
 soundtrack.addEventListener('error',fail);
 soundtrack.addEventListener('play',()=>{transport.textContent='Pause animation';c.dataset.audio='playing';});
-soundtrack.addEventListener('pause',()=>{if(!failed){transport.textContent='Play animation';c.dataset.audio='paused';}});
+soundtrack.addEventListener('pause',()=>{if(!failed&&!(onePass&&soundtrack.ended)){transport.textContent='Play animation';c.dataset.audio='paused';}});
+soundtrack.addEventListener('ended',()=>{if(onePass&&!failed){transport.textContent='Replay animation';c.dataset.audio='ended';}});
 transport.onclick=async()=>{
   if(!soundtrack.paused){soundtrack.pause();return;}
   transport.disabled=true;
-  try{await soundtrack.play();}catch(error){
+  try{
+    if(onePass&&soundtrack.ended){soundtrack.currentTime=0;previous=0;draw(0,0);c.dataset.frame='0';}
+    await soundtrack.play();
+  }catch(error){
     if(!failed&&error?.name==='AbortError'&&soundtrack.paused&&!soundtrack.error){
       transport.textContent='Play animation';c.dataset.audio='paused';
     }else fail();

@@ -908,6 +908,9 @@ paintReplay(0);transport.disabled=false;`:`let first;function play(now){try{firs
 if(next<poses.length)requestAnimationFrame(play);}catch{c.dataset.capture='error';}}requestAnimationFrame(play);`}
 }).catch(()=>{c.dataset.capture='error';${wave?"transport.textContent='Replay unavailable';":''}});`
     : undefined;
+  const onePassSoundtrack = soundtrack?.onePass === true;
+  if (soundtrack?.onePass !== undefined && (!onePassSoundtrack || soundtrack.events))
+    throw Error('Invalid single-pass HTML soundtrack.');
   const eventAudio = soundtrack?.events
     ? htmlEventAudio(soundtrack, p.duration, p.fps, webFiles ? folderMedia : (_path, data) => data)
     : undefined;
@@ -921,7 +924,7 @@ if(next<poses.length)requestAnimationFrame(play);}catch{c.dataset.capture='error
   const standaloneSound = webFiles && soundData
     ? addWebMedia(webFiles, `assets/audio/soundtrack.${soundtrack?.format === 'opus' ? 'ogg' : 'wav'}`, soundData)
     : soundData;
-  const standalonePlayback = eventAudio ? htmlEventPlayback(eventAudio, !!webFiles) : standaloneSound ? soundtrackPlayback : interactiveArtwork ? `Promise.all([ready,document.fonts.ready]).then(()=>{
+  const standalonePlayback = eventAudio ? htmlEventPlayback(eventAudio, !!webFiles) : standaloneSound ? soundtrackPlayback(onePassSoundtrack) : interactiveArtwork ? `Promise.all([ready,document.fonts.ready]).then(()=>{
     draw(0,0,0);
     c.splashPresentScriptFrame=(frame,tick)=>{draw(0,frame,tick);c.dataset.frame=String(frame);c.dataset.tick=String(tick);};
     c.dataset.frame='0';c.dataset.tick='0';c.dataset.scriptArtwork='ready';
@@ -944,7 +947,7 @@ if(next<poses.length)requestAnimationFrame(play);}catch{c.dataset.capture='error
     ? `<div class="event-transport" role="group" aria-label="Audio controls">${playControl}${eventAudio ? '<button type="button" id="stop-event-sounds" disabled>Stop Event sounds</button>' : ''}${hasButtonAudio ? '<button type="button" id="button-sounds">Enable button sounds</button>' : ''}</div>`
     : playControl;
   const eventStyle = eventAudio || hasButtonAudio ? '.event-transport{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;max-width:100%}' : '';
-  const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${replayText?'Splash script replay':'Splash animation'}</title><style>body{margin:0;background:#20232a;display:grid;place-items:center;height:100vh}canvas{max-width:100%;max-height:100vh;object-fit:contain;touch-action:none}.asset-error{margin:24px;color:#f4f5f8;font:16px system-ui;text-align:center}${hasAudio?'body{grid-template-rows:minmax(0,1fr) auto}canvas{max-height:100%}button{margin:8px 0 16px;padding:7px 14px;font:inherit}':''}${canvasStyle}${eventStyle}</style>${useStageLayout ? `<main class="web-stage">${canvas}</main>` : canvas}${audioControls}${embeddedAudio?`<audio hidden preload="auto"${standaloneSound?' loop':''} src="${embeddedAudio}"></audio>`:''}`;
+  const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${replayText?'Splash script replay':'Splash animation'}</title><style>body{margin:0;background:#20232a;display:grid;place-items:center;height:100vh}canvas{max-width:100%;max-height:100vh;object-fit:contain;touch-action:none}.asset-error{margin:24px;color:#f4f5f8;font:16px system-ui;text-align:center}${hasAudio?'body{grid-template-rows:minmax(0,1fr) auto}canvas{max-height:100%}button{margin:8px 0 16px;padding:7px 14px;font:inherit}':''}${canvasStyle}${eventStyle}</style>${useStageLayout ? `<main class="web-stage">${canvas}</main>` : canvas}${audioControls}${embeddedAudio?`<audio hidden preload="auto"${standaloneSound&&!onePassSoundtrack?' loop':''} src="${embeddedAudio}"></audio>`:''}`;
   const player = `
 const {fontFamilyForRendering:fontFamilies}=(${createFontFamilyResolver.toString()})();
 const selectSoftwareBlend=${softwareBlend.toString()}, paintBoxBlur=${paintBoxBlur.toString()};
