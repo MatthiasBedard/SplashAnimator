@@ -26,5 +26,7 @@ sounds can finish while the timeline is paused and overlap across loops.
 Start plays only when the same sound is idle. Use Stop Event sounds to silence the active cues.
 Backgrounding stops independent playback. Tap Play to restart. The ordinary
 timeline mix resumes from its paused position when you tap Play.
+With Movie Clip audio, the soundtrack plays one scene pass. Replay restarts
+sound and animation from the beginning.
 No network audio access is needed.
 Project scripts are never executed.

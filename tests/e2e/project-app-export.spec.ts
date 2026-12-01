@@ -10,7 +10,7 @@ import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { openExportSettings } from './export-settings';
 import { openWebExport, readWebDownload } from './web-export-files';
 import { movieButtonSoundFixture, verifyPublishedButtonSounds } from '../button-sound';
-import { sceneGraphicAudioFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack } from '../symbol-timeline-audio';
+import { graphicVideoAudioFixture, sceneGraphicAudioFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifyPublishedMovieSoundtrack } from '../symbol-timeline-audio';
 
 function entries(bytes: Buffer) {
   const files = new Map<string, Buffer>();
@@ -29,11 +29,13 @@ function entries(bytes: Buffer) {
   return files;
 }
 
+for (const movie of [false, true])
 for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android'], ['ios', 'iOS']] as const)
-  test(`${platform} build kit includes the synchronized graphic symbol soundtrack`, async ({ page, browser }, testInfo) => {
+  test(`${platform} build kit includes the synchronized ${movie ? 'Movie Clip' : 'graphic symbol'} soundtrack`, async ({ page, browser }, testInfo) => {
     const license = process.env.SPLASH_TEST_LICENSE;
     test.skip(!license, 'Requires a signed export fixture.');
-    const { project, path, bytes, mix } = sceneGraphicAudioFixture('Graphic soundtrack', 48000);
+    const { project, path, bytes, mix } = movie
+      ? graphicVideoAudioFixture('Movie soundtrack', 'movie') : sceneGraphicAudioFixture('Graphic soundtrack', 48000);
     await page.addInitScript(({ project, license }) => {
       if (window !== window.top) return;
       localStorage.setItem('splash-license-v1', license!);
@@ -56,16 +58,32 @@ for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android']
     const html = files.get(root + 'index.html')!.toString();
     const wav = Buffer.from(html.match(/data:audio\/wav;base64,([A-Za-z0-9+/=]+)/)![1], 'base64');
     verifyGraphicSoundtrackWav(wav, mix);
-    await writeFile(testInfo.outputPath('graphic-app.wav'), wav);
+    await writeFile(testInfo.outputPath(movie ? 'movie-app.wav' : 'graphic-app.wav'), wav);
+    if (movie && target === 'windows') await writeFile(testInfo.outputPath('movie-windows.zip'), archive);
+    const csp = target === 'windows' ? JSON.parse(files.get('tauri.conf.json')!.toString()).app.security.csp
+      : html.match(/http-equiv="Content-Security-Policy" content="([^"]+)/)![1];
     const player = await browser.newPage();
     try {
       await player.route('**/graphic-app/**', route => {
         const name = new URL(route.request().url()).pathname.split('/').at(-1)!;
         const body = files.get(root + name);
-        return body ? route.fulfill({ body, contentType: name === 'index.html' ? 'text/html' : 'text/javascript' }) : route.abort();
+        return body ? route.fulfill({ body, contentType: name === 'index.html' ? 'text/html' : 'text/javascript',
+          headers: { 'content-security-policy': csp } }) : route.abort();
       });
       await player.goto(new URL('/graphic-app/index.html', page.url()).href);
-      await verifyPublishedGraphicSoundtrack(player);
+      if (movie) {
+        await verifyPublishedMovieSoundtrack(player);
+        if (target !== 'windows') {
+          await player.evaluate(() => {
+            Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+            document.dispatchEvent(new Event('visibilitychange'));
+          });
+          await expect(player.locator('canvas')).toHaveAttribute('data-audio', 'paused');
+          await player.evaluate(() => Reflect.deleteProperty(document, 'hidden'));
+          await player.getByRole('button', { name: 'Play animation', exact: true }).click();
+          await expect(player.getByRole('button', { name: 'Replay animation', exact: true })).toBeEnabled();
+        }
+      } else await verifyPublishedGraphicSoundtrack(player);
     } finally { await player.close(); }
   });
 

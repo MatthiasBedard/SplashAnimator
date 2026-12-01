@@ -24,5 +24,7 @@ sound and animation. With Play Event and Start sounds independently selected, tr
 sounds can finish while the timeline is paused and overlap across loops.
 Start plays only when the same sound is idle. Use Stop Event sounds to silence the active cues.
 Backgrounding stops independent playback. Press Play to restart.
+With Movie Clip audio, the soundtrack plays one scene pass. Replay restarts
+sound and animation from the beginning.
 No network audio access is needed.
 Without that option the player is silent. Project scripts are never executed.

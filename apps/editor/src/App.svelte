@@ -12127,6 +12127,7 @@
   onDestroy(() => stillExport?.abort());
   let htmlAudioFiles = $state.raw<Record<string, File>>({});
   let appIncludeAudio = $state(false);
+  let appIncludeMovieAudio = $state(true);
   let appIncludeButtonSounds = $state(true);
   let appIndependentAudio = $state(false);
   let appRejectClipping = $state(false);
@@ -12148,24 +12149,28 @@
   });
   const htmlUseMovieAudio = $derived(sceneHasMovieAudio && (htmlAudioFormat==='wav'||htmlAudioFormat==='opus') &&
     (htmlIncludeMovieAudio || !sceneAudioAssets.length));
-  const htmlTimelineAssets = $derived.by(() => {
-    if (!htmlUseMovieAudio) return sceneAudioAssets;
+  const firstPassSoundtrackAssets = $derived.by(() => {
     const ids = new Set(sceneMovieWaveform.cues.map(cue => cue.clip.assetId));
     return [...new Set([...sceneAudioAssets, ...project.assets.filter(asset => ids.has(asset.id))])];
   });
+  const htmlTimelineAssets = $derived(htmlUseMovieAudio ? firstPassSoundtrackAssets : sceneAudioAssets);
   const htmlRequiredAssets = $derived([...new Set([
     ...(htmlAudioFormat === 'none' ? [] : htmlTimelineAssets), ...(htmlIncludeButtonSounds ? htmlButtonAssets : []),
-  ])]);
-  const appRequiredAssets = $derived([...new Set([
-    ...(appIncludeAudio ? sceneAudioAssets : []), ...(appIncludeButtonSounds ? htmlButtonAssets : []),
   ])]);
   const htmlAudioAutomatic = $derived(audioImportAvailable && !!projectFolder);
   const independentAudioAvailable = $derived(!!project.audioClips?.some(clip =>
     (clip.startMode === 'event' || clip.startMode === 'if-idle') && !clip.loopToEnd));
+  const appUseMovieAudio = $derived(appIncludeAudio && sceneHasMovieAudio &&
+    !(independentAudioAvailable&&appIndependentAudio) && (appIncludeMovieAudio || !sceneAudioAssets.length));
+  const appTimelineAssets = $derived(appUseMovieAudio ? firstPassSoundtrackAssets : sceneAudioAssets);
+  const appRequiredAssets = $derived([...new Set([
+    ...(appIncludeAudio ? appTimelineAssets : []), ...(appIncludeButtonSounds ? htmlButtonAssets : []),
+  ])]);
   const htmlAudioReady = $derived((htmlAudioFormat === 'none' || htmlTimelineAssets.length > 0) &&
     (!htmlUseMovieAudio || !sceneMovieWaveform.error) &&
     (htmlAudioAutomatic || htmlRequiredAssets.every(asset => htmlAudioFiles[asset.path])));
-  const appAudioReady = $derived((!appIncludeAudio || sceneAudioAssets.length > 0) &&
+  const appAudioReady = $derived((!appIncludeAudio || appTimelineAssets.length > 0) &&
+    (!appUseMovieAudio || !sceneMovieWaveform.error) &&
     (htmlAudioAutomatic || appRequiredAssets.every(asset => htmlAudioFiles[asset.path])));
   onDestroy(() => htmlAudioExport?.abort());
   $effect(()=>{
@@ -12192,7 +12197,7 @@
     htmlAudioChannels = 'preserve';
     htmlOpusBitrate = defaultOggOpusBitrate;
     htmlRejectClipping = false;
-    htmlAudioFiles = {};appIncludeAudio=false;appIncludeButtonSounds=true;appIndependentAudio=false;appRejectClipping=false;
+    htmlAudioFiles = {};appIncludeAudio=false;appIncludeMovieAudio=true;appIncludeButtonSounds=true;appIndependentAudio=false;appRejectClipping=false;
     exportWindowOpen = true;
     modal = 'export';
   }
@@ -12777,6 +12782,7 @@
   async function downloadProjectApp(target:import('./export-project-app').ProjectAppTarget) {
     if (desktop || busy || scopedSymbol || !canPublishOutput() || !appAudioReady) return;
     const withAudio=appIncludeAudio, independentEvents=withAudio&&independentAudioAvailable&&appIndependentAudio;
+    const includeMovieAudio=appUseMovieAudio;
     const withButtonSounds = appIncludeButtonSounds && htmlButtonAssets.length > 0;
     const rejectClipping=withAudio&&!independentEvents&&appRejectClipping,folder=projectFolder,savedManifest=manifest,files=htmlAudioFiles;
     const job=new AbortController();appAudioExport=job;
@@ -12784,7 +12790,7 @@
     const source = project, revision = historyTick, signature = projectRenderSignature;
     const checkSource = () => {
       job.signal.throwIfAborted();license.assertOutputAllowed();
-      if(modal!=='export'||appAudioExport!==job||projectFolder!==folder||manifest!==savedManifest||htmlAudioFiles!==files||(appIncludeAudio!==withAudio)||
+      if(modal!=='export'||appAudioExport!==job||projectFolder!==folder||manifest!==savedManifest||htmlAudioFiles!==files||appIncludeAudio!==withAudio||appUseMovieAudio!==includeMovieAudio||
           (appIncludeButtonSounds && htmlButtonAssets.length > 0) !== withButtonSounds ||
           (withAudio&&((independentAudioAvailable&&appIndependentAudio)!==independentEvents||(!independentEvents&&appRejectClipping!==rejectClipping))))throw Error('App export source or settings changed.');
       if (project !== source || historyTick !== revision || projectRenderSignature !== signature)
@@ -12806,7 +12812,7 @@
       const audio = withAudio || withButtonSounds ? await import('./export-html-audio') : undefined;
       checkSource();
       const soundtrack = withAudio ? await audio!.prepareHTMLSoundtrack(snapshot, 'wav', load,
-        { signal: job.signal, rejectClipping, independentEvents }) : undefined;
+        { signal: job.signal, rejectClipping, independentEvents, includeMovieAudio }) : undefined;
       const buttonSounds = withButtonSounds ? await audio!.prepareHTMLButtonSounds(snapshot, load, job.signal) : undefined;
       checkSource();
       const { filename, blob } = await createProjectAppArchive(snapshot, target, soundtrack, buttonSounds);
@@ -21401,14 +21407,19 @@
 </fieldset>{/if}
 {#if !desktop&&['all','windows-app','android-app','ios-app'].includes(exportFormat)}<fieldset><legend>App audio</legend>
               {#if htmlButtonAssets.length}<label><input type="checkbox" bind:checked={appIncludeButtonSounds} disabled={busy}/>Include app button sounds</label>{/if}
-              <label><input type="checkbox" disabled={busy||!sceneAudioAssets.length} bind:checked={appIncludeAudio}/>Include app audio (WAV)</label>
+              <label><input type="checkbox" disabled={busy||!offlineHasSoundtrack} bind:checked={appIncludeAudio}/>Include app audio (WAV)</label>
               <p>The timeline soundtrack starts with Play in the app. Button sounds have their own Enable button sounds control. Project scripts do not run.</p>
               {#if appIncludeAudio&&independentAudioAvailable}
                 <label><input type="checkbox" bind:checked={appIndependentAudio} disabled={busy} />Play Event and Start sounds independently</label>
               {/if}
               {#if appIncludeAudio&&independentAudioAvailable&&appIndependentAudio}
                 <p>Event sounds can continue during Pause and overlap across loops. Start plays only if the same sound is idle. Backgrounding stops playback. Press Play to restart. Clipping protection is available with the timeline mix.</p>
+                {#if sceneHasMovieAudio}<p>Turn off independent Event playback to include Movie Clip audio in one scene pass.</p>{/if}
               {:else if appIncludeAudio}
+                {#if sceneHasMovieAudio && sceneAudioAssets.length}<label><input type="checkbox" bind:checked={appIncludeMovieAudio} disabled={busy} /> Include app Movie Clip audio</label>{/if}
+                {#if appUseMovieAudio}<p>The app plays one scene pass with Movie Clip audio and offers Replay at the end.</p>
+                  {#if sceneMovieWaveform.error}<p role="alert">{sceneMovieWaveform.error}</p>{/if}
+                {/if}
                 <label><input type="checkbox" bind:checked={appRejectClipping} disabled={busy} />Stop export if the mix clips</label>
               {/if}
               {#if appRequiredAssets.length&&!htmlAudioAutomatic}
