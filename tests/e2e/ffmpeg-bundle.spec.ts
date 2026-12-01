@@ -168,6 +168,59 @@ test('desktop timeline stages exact selected PNG pixels and discards cancelled o
   expect(errors).toEqual([]);
 });
 
+test('desktop FFmpeg rejects a clipped selected mix before staging media', async ({ page }) => {
+  const token = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!token, 'Run with the isolated licensing test fixture.');
+  const project = fixture(true);
+  project.audioClips![0].gain = 3;
+  const plane = Array<number>(16000).fill(16384);
+  const bytes = pcm16WavFixture([plane, plane], 48000);
+  const folder = 'C:/SplashTests/FFmpegClipping.spl';
+  await page.addInitScript(({ project, license, bytes, folder }) => {
+    if (window !== window.top) return;
+    const calls: string[] = [];
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, 'ffmpegClippingCalls', calls);
+    Reflect.set(window, '__TAURI_INTERNALS__', {
+      metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args: unknown) => {
+        if (command === 'read_license') return license;
+        if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+        if (command === 'project_operation') {
+          return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        }
+        if (!command.startsWith('ffmpeg_')) return null;
+        calls.push(command);
+        if (command === 'ffmpeg_choose_capture') {
+          const { video, format } = args as { video: { firstNumber: number; frameCount: number; width: number; height: number }; format: string };
+          if (video.firstNumber !== 3 || video.frameCount !== 3) throw Error('Wrong capture range');
+          return { ...video, id: 'clipping-job', audioChannels: 2, format };
+        }
+        if (command === 'ffmpeg_cancel') return;
+        throw Error('A rejected mix must not stage or publish media.');
+      },
+    });
+  }, { project, bytes: [...bytes], license: token, folder });
+  await recoverFixture(page);
+  const exporter = await openExportSettings(page);
+  await exporter.getByLabel('Export format').selectOption('ffmpeg');
+  await exporter.getByLabel('Export start frame').fill('3');
+  await exporter.getByLabel('Export end frame').fill('5');
+  await exporter.getByRole('button', { name: 'Encode selected desktop range…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Encode desktop timeline', exact: true });
+  const protect = dialog.getByLabel('Stop export if the mix clips', { exact: true });
+  await expect(protect).toHaveCount(0);
+  await dialog.getByLabel('Include project audio (48 kHz PCM)', { exact: true }).check();
+  await expect(protect).toBeVisible({ timeout: 4000 });
+  await expect(protect).not.toBeChecked();
+  await protect.check();
+  await dialog.getByRole('button', { name: 'Choose files and encode…', exact: true }).click();
+  const clipped = 2 * (Math.round(5 * 48000 / project.fps) - Math.round(2 * 48000 / project.fps));
+  await expect(dialog.getByRole('alert')).toContainText(`${clipped} channel samples would clip (peak 1.500)`);
+  await expect(protect).toBeEnabled();
+  expect(await page.evaluate(() => Reflect.get(window, 'ffmpegClippingCalls'))).toEqual(['ffmpeg_choose_capture', 'ffmpeg_cancel']);
+});
+
 function fixture(audio = false, remembered = false) {
   const p = newProject();
   p.name = 'FFmpeg source';

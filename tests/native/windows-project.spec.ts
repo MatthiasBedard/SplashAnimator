@@ -3095,6 +3095,7 @@ for(const profile of [
   {name:'mono animated balance full timeline',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:0,end:6,full:true,mono:true},
   {name:'mono animated balance selected range',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:2,end:5,full:false,mono:true},
   {name:'Matroska full timeline',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:0,end:6,full:true},
+  {name:'clipping-protected Matroska selection',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:2,end:5,full:false,clipping:true},
   {name:'Matroska',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:2,end:5,full:false},
   {name:'QuickTime MOV full timeline',format:'quickTime',extension:'mov',title:'Save QuickTime MOV video',label:'lossless QuickTime MOV',codec:'qtrle',start:0,end:6,full:true},
   {name:'QuickTime MOV selected range',format:'quickTime',extension:'mov',title:'Save QuickTime MOV video',label:'lossless QuickTime MOV',codec:'qtrle',start:2,end:5,full:false},
@@ -3126,6 +3127,11 @@ for(const profile of [
       {id:'excluded',assetId:'tone',startFrame:0,offsetSamples:0,gain:16},
     ];
     if(mono)for(const clip of project.audioClips)delete clip.balance;
+    const clipping = 'clipping' in profile && profile.clipping;
+    if (clipping) project.audioClips.push({
+      id: 'clipping-cue', assetId: 'tone', startFrame: profile.start, offsetSamples: 0,
+      endSamples: 4000, gain: 16, solo: true,
+    });
     const folder=path.join(root,fixtureName+'.spl');await mkdir(folder);
     const store=new NodeDirectoryStore(folder);await store.writeNewAudio(audioPath,wav);await saveProject(store,project,null);
     app=await launchNative(playwright.chromium,root,'audio-export');const {page,owner}=app;
@@ -3149,9 +3155,28 @@ for(const profile of [
     await dialog.getByLabel('Include project audio (48 kHz PCM)',{exact:true}).check();
     const output=path.join(root,`authored-audio.${profile.extension}`),frameCount=profile.end-profile.start;
     const choose=async(title:string,file:string)=>exec('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',path.resolve('tests/native/select-windows-audio-file.ps1'),'-OwnerProcess',String(owner),'-Title',title,'-FilePath',file],{timeout:20000});
-    const selectors=(async()=>{await choose('Choose your FFmpeg executable',ffmpeg!);await choose(profile.title,output);})();
-    await Promise.all([selectors,dialog.getByRole('button',{name:'Choose files and encode…',exact:true}).click()]);
-    await expect(dialog.getByRole('status')).toHaveText(`Saved ${frameCount} frames as ${profile.label} with stereo PCM audio.`,{timeout:60000});
+    const start = dialog.getByRole('button', { name: 'Choose files and encode…', exact: true });
+    const encode = () => Promise.all([
+      (async () => { await choose('Choose your FFmpeg executable', ffmpeg!); await choose(profile.title, output); })(),
+      start.click(),
+    ]);
+    if (clipping) {
+      const protect = dialog.getByLabel('Stop export if the mix clips', { exact: true });
+      await protect.check();
+      await encode();
+      await expect(dialog.getByRole('alert')).toContainText(/\d+ channel samples would clip/);
+      await expect(start).toBeEnabled();
+      await expect(readFile(output)).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(protect).toBeChecked();
+      await protect.uncheck();
+    }
+    await encode();
+    const success = `Saved ${frameCount} frames as ${profile.label} with stereo PCM audio.`;
+    const result = dialog.getByRole('status');
+    if (clipping) {
+      await expect(result).toContainText(success, { timeout: 60000 });
+      await expect(result).toContainText(/\d+ channel samples clipped/);
+    } else await expect(result).toHaveText(success, { timeout: 60000 });
     expect(await recovery()).toBe(before);expect((await loadProject(store)).project).toEqual(project);expect(await store.readAudio(audioPath)).toEqual(wav);
     const {stdout:metadata}=await exec(ffprobe!,['-v','error','-show_streams','-show_packets','-of','json',output]);
     const probe=JSON.parse(metadata);expect(probe.streams).toHaveLength(2);

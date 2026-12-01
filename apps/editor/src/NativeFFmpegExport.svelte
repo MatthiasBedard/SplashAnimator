@@ -16,6 +16,7 @@
   let message = $state('');
   let error = $state('');
   let includeAudio = $state(false);
+  let rejectClipping = $state(false);
   const formats = {
     matroska: { label: 'lossless Matroska', saving: 'Matroska', option: 'Lossless Matroska (.mkv)' },
     quickTime: { label: 'lossless QuickTime MOV', saving: 'QuickTime MOV', option: 'QuickTime Animation (.mov)' },
@@ -37,6 +38,7 @@
     const selectedFormat = format;
     const selectedProfile = formats[selectedFormat];
     const soundtrack = includeAudio ? input?.audio : undefined;
+    const protectMix = rejectClipping;
     const active = () => {
       request.signal.throwIfAborted();
       validate();
@@ -48,6 +50,7 @@
     message = input ? 'Choose the FFmpeg executable and a new destination.' :
       'Choose the input manifest, FFmpeg executable and a new destination.';
     let id: string | undefined;
+    let clippingSummary = '';
     let discard: (() => Promise<void>) | undefined;
     let cancellation: Promise<void> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -102,6 +105,12 @@
           if (mixed.startSample !== audio.start || mixed.endSample !== audio.end ||
               mixed.channels.length !== audio.channels || mixed.channels.some(channel => channel.length !== audio.frames))
             throw Error('Prepared WAV timing changed.');
+          if (mixed.clippedSamples > 0) {
+            const peak = mixed.peak.toFixed(3);
+            if (protectMix)
+              throw Error(`${mixed.clippedSamples} channel samples would clip (peak ${peak}). Lower clip or scene master volume, or clear Stop export if the mix clips.`);
+            clippingSummary = ` ${mixed.clippedSamples} channel samples clipped (peak ${peak}).`;
+          }
           const { encodePcm16WavAsync } = await import('../../../packages/audio/src/wav-encode-async');
           active();
           const wav = await encodePcm16WavAsync(mixed.channels, audio.sampleRate, {
@@ -138,7 +147,7 @@
       message = `Saving the complete ${selectedProfile.saving} file…`;
       await invoke('ffmpeg_publish', { id });
       id = undefined;
-      message = `Saved ${selection.frameCount} frames as ${selectedProfile.label}${audioLabel}.`;
+      message = `Saved ${selection.frameCount} frames as ${selectedProfile.label}${audioLabel}.${clippingSummary}`;
     } catch (cause) {
       if (request.signal.aborted && request.signal.reason?.name === 'AbortError') message = 'FFmpeg export cancelled.';
       else {
@@ -176,6 +185,9 @@
       <p>Frames {capture.range.start + 1}–{capture.range.end + 1} · {capture.scale}×</p>
       {#if capture.audio}
         <label><input type="checkbox" bind:checked={includeAudio} disabled={phase !== 'idle'} />Include project audio (48 kHz PCM)</label>
+        {#if includeAudio}
+          <label><input type="checkbox" bind:checked={rejectClipping} disabled={phase !== 'idle'} />Stop export if the mix clips</label>
+        {/if}
       {:else if capture.snapshot.audioClips?.length}
         <p>Save the project before including its audio.</p>
       {/if}
