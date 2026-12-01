@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import type { AudioClip } from '../packages/document/src';
+import { skippedTimelineAudioStarts } from '../packages/audio/src/clip-timing';
 import { mixTimelinePcm } from '../packages/audio/src/pcm';
 import { canSplitAudioClip, splitAudioClip } from '../packages/audio/src/split-clip';
 
@@ -24,14 +25,47 @@ it('keeps every native-rate PCM sample when splitting a trimmed clip between fad
   expect(mix(parts).channels).toEqual(mix([clip]).channels);
 });
 
-it('rejects endpoint, mid-repeat and fade-crossing splits before changing the source', () => {
+it('rejects endpoints and unsupported independent audio cuts before changing the source', () => {
   expect(() => splitAudioClip(clip, metadata, 24, 1, 'right')).toThrow('inside');
   expect(() => splitAudioClip(clip, metadata, 24, 13, 'right')).toThrow('inside');
-  expect(() => splitAudioClip({ ...clip, loopToEnd: true }, metadata, 24, 5, 'right')).toThrow('start of a repeat');
-  expect(() => splitAudioClip({ ...clip, repeatCount: 2 }, metadata, 24, 5, 'right')).toThrow('start of a repeat');
-  expect(() => splitAudioClip({ ...clip, fadeInSamples: 1500 }, metadata, 24, 5, 'right')).toThrow('outside');
-  expect(() => splitAudioClip({ ...clip, fadeOutSamples: 1800 }, metadata, 24, 5, 'right')).toThrow('outside');
+  expect(() => splitAudioClip({ ...clip, startMode: 'event', repeatCount: 2 }, metadata, 24, 5, 'right')).toThrow('start of a repeat');
+  expect(() => splitAudioClip({ ...clip, startMode: 'event', fadeInSamples: 1500 }, metadata, 24, 5, 'right')).toThrow('outside');
   expect(() => splitAudioClip({ ...clip, startMode: 'if-idle' }, metadata, 24, 5, 'right')).toThrow('Allow overlap');
+});
+
+it('splits across overlapping fades and repeat seams with exact PCM in a selected, shifted exposure', () => {
+  const repeated = { ...clip, repeatCount: 3, fadeInSamples: 1800, fadeOutSamples: 2050 };
+  const fps = 23.976;
+  const variants = [
+    repeated, { ...repeated, loopToEnd: true }, { ...repeated, playbackFrames: 12 }, { ...repeated, repeatCount: 1 },
+  ];
+  for (const original of variants) {
+    const [left, right] = splitAudioClip(original, metadata, fps, 5, 'right');
+    expect(left.playbackWindowFrames).toBe(4);
+    expect(right.playbackOffsetFrames).toBe(4);
+    expect(left.offsetSamples).toBe(original.offsetSamples);
+    expect(right.fadeOutSamples).toBe(original.fadeOutSamples);
+    const [middle, tail] = splitAudioClip(right, metadata, fps, 8, 'tail');
+    expect(middle.playbackWindowFrames).toBe(3);
+    expect(tail.playbackOffsetFrames).toBe(7);
+    for (const rate of [8000, 11025, 44100, 48000]) {
+      const map = (sample: number) => Math.round(sample * rate / metadata.sampleRate);
+      const start = map(clip.offsetSamples);
+      const end = map(clip.endSamples!);
+      const channels = [Float32Array.from({ length: map(metadata.frames) }, (_, i) => ((i % 99) - 49) / 100)];
+      const mix = (clips: AudioClip[]) => mixTimelinePcm(clips.map(part => ({
+        ...part, channels, sampleRate: rate, offsetSamples: start, endSamples: end,
+        fadeInSamples: map(clip.offsetSamples + original.fadeInSamples) - start,
+        fadeOutSamples: end - map(clip.endSamples! - original.fadeOutSamples),
+        volumeEnvelope: part.volumeEnvelope?.map(point => ({ ...point, sample: map(clip.offsetSamples + point.sample) - start })),
+        balanceEnvelope: part.balanceEnvelope?.map(point => ({ ...point, sample: map(clip.offsetSamples + point.sample) - start })),
+        exposure: { startFrame: 7, endFrame: 25, localFrame: 2 },
+      })), { startFrame: 8, endFrame: 25, fps, sampleRate: rate, channelCount: 2, convertChannels: true });
+      const before = mix([original]);
+      expect(before.channels[0].some(sample => sample !== 0)).toBe(true);
+      expect(mix([left, middle, tail]).channels).toEqual(before.channels);
+    }
+  }
 });
 
 it('splits finite repeats and scene-end loops without changing their native mix', () => {
@@ -59,9 +93,24 @@ it('splits finite repeats and scene-end loops without changing their native mix'
   expect(canSplitAudioClip({ ...repeated, playbackFrames: 4 }, metadata, 20, 5)).toBe(false);
 });
 
-it('rejects repeat boundaries that would shift samples at a supported export rate', () => {
-  const repeated = { ...clip, endSamples: 1200, repeatCount: 3 };
-  expect(canSplitAudioClip(repeated, metadata, 20, 5)).toBe(false);
-  expect(() => splitAudioClip(repeated, metadata, 20, 5, 'right')).toThrow('11025 Hz');
+it('does not let a Start cue retrigger at the split boundary of playing audio', () => {
+  const original = { ...clip, repeatCount: 2 };
+  const start: AudioClip = { ...clip, id: 'start', startFrame: 5, startMode: 'if-idle' };
+  const parts = splitAudioClip(original, metadata, 24, 5, 'right');
+  const assets = [{ id: 'audio', path: 'assets/audio/tone.wav', audio: {
+    ...metadata, name: 'Tone', format: 'pcm16-wav' as const, channels: 1 as const,
+  } }];
+  const skipped = (audioClips: AudioClip[]) => skippedTimelineAudioStarts({ audioClips, assets, fps: 24, duration: 30 });
+  expect(skipped([start, original])).toEqual(new Set(['start']));
+  expect(skipped([start, ...parts])).toEqual(new Set(['start']));
+});
+
+it('retains the original repeat phase when the repeat boundary moves at an export rate', () => {
+  const repeated = { ...clip, endSamples: 1200, repeatCount: 3, volumeEnvelope: undefined, balanceEnvelope: undefined };
+  expect(canSplitAudioClip(repeated, metadata, 20, 5)).toBe(true);
+  const [left, right] = splitAudioClip(repeated, metadata, 20, 5, 'right');
+  expect(left.playbackWindowFrames).toBe(4);
+  expect(right.playbackOffsetFrames).toBe(4);
+  expect(right.repeatCount).toBe(3);
   expect(canSplitAudioClip({ ...repeated, repeatCount: 2 }, metadata, 20, 5)).toBe(false);
 });

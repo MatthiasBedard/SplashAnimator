@@ -1,7 +1,7 @@
 <script lang="ts">
  import {tick,untrack} from 'svelte';
  import {SvelteSet} from 'svelte/reactivity';
- import {clone,setAudioMix,type Project,type AudioClip} from '../../../packages/document/src';
+ import {clone,hasAudioPlaybackWindow,setAudioMix,type Project,type AudioClip} from '../../../packages/document/src';
  import {audioClipCutRates,splitAudioClip} from '../../../packages/audio/src/split-clip';
  import {sceneSoundtrackClips} from '../../../packages/audio/src/graphic-symbol-audio';
  import AudioPreview from './AudioPreview.svelte';
@@ -229,20 +229,32 @@
  {@const audio=asset?.audio}
  {@const locked=snapshot.layers.some(layer=>layer.id===clip.layerId&&layer.locked)}
  {@const balance=clip.balance??0}
+ {@const playbackWindow=hasAudioPlaybackWindow(clip)}
  <fieldset data-audio-clip={clip.id} disabled={locked}><legend>Clip {i+1}{locked?' — locked layer':''}</legend>
  <label>Clip {i+1} asset <select bind:value={clip.assetId}>{#each assets as asset}<option value={asset.id}>{asset.audio!.name} — {asset.path}</option>{/each}</select></label>
  <label>Clip {i+1} timeline layer <select value={clip.layerId??''} onchange={event=>owner(clip,event.currentTarget.value)}>{#if !symbolLayerId}<option value="">Scene audio (fixed frame)</option>{/if}{#each snapshot.layers as layer}<option value={layer.id} disabled={layer.locked}>{layer.name}{layer.locked?' (locked)':''}</option>{/each}</select></label>
  <label>Clip {i+1} start frame <input type="number" min="1" max={snapshot.duration} value={clip.startFrame+1} oninput={e=>clip.startFrame=e.currentTarget.valueAsNumber-1}/></label>
- <label><input type="checkbox" checked={clip.startMode === 'if-idle'} onchange={event=>{
+ <label><input type="checkbox" disabled={playbackWindow} checked={clip.startMode === 'if-idle'} onchange={event=>{
    if (event.currentTarget.checked) clip.startMode = 'if-idle';
    else if (clip.startMode === 'if-idle') delete clip.startMode;
    status = 'Unapplied changes.';
  }} /> Start clip {i+1} only if this sound is idle</label>
- <label><input type="checkbox" checked={clip.startMode === 'event'} onchange={event=>{
+ <label><input type="checkbox" disabled={playbackWindow} checked={clip.startMode === 'event'} onchange={event=>{
    if (event.currentTarget.checked) clip.startMode = 'event';
    else if (clip.startMode === 'event') delete clip.startMode;
    status = 'Unapplied changes.';
  }} /> Play clip {i+1} as an Event in Test Movie</label>
+ {#if playbackWindow}
+   <p>This split clip keeps its source trim, effects and repeat positions.
+     {#if clip.playbackOffsetFrames}Playback skips the first {clip.playbackOffsetFrames} frames.{/if}
+     {#if clip.playbackWindowFrames}Playback is limited to {clip.playbackWindowFrames} frames.{/if}
+   </p>
+   <button onclick={()=>{
+     delete clip.playbackOffsetFrames;
+     delete clip.playbackWindowFrames;
+     status='Full source playback restored in this draft.';
+   }}>Restore full playback for clip {i+1}</button>
+ {/if}
  {#if clip.playbackFrames !== undefined}
    <p>Playback stops before frame {clip.startFrame + clip.playbackFrames + 1}.</p>
    <button onclick={()=>{delete clip.playbackFrames;status='Playback limit cleared in this draft.';}}>Clear clip {i+1} playback limit</button>

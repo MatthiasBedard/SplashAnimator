@@ -1,5 +1,6 @@
 import {
   clone,
+  hasAudioPlaybackWindow,
   newProject,
   schemaVersionForSymbols,
   symbolLayers,
@@ -25,7 +26,8 @@ export function symbolMultiFrameProject(
   project.symbols = symbols.map((s) => s.id !== definition.id ? s : definition.timeline?.frameScripts
     ? { ...definition, timeline: { ...definition.timeline, frameScripts: undefined } }
     : definition);
-  project.schemaVersion = schemaVersionForSymbols(project.symbols, definition.timeline?.audioClips ? 77
+  const audio = definition.timeline?.audioClips;
+  project.schemaVersion = schemaVersionForSymbols(project.symbols, audio?.some(hasAudioPlaybackWindow) ? 78 : audio ? 77
     : project.layers.some(layer => layer.keys.at(-1)?.endOfLayer) ? 72 : 59);
   return project;
 }

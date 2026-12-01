@@ -1303,10 +1303,11 @@ export function symbolClipEffectsFixture(name?: string) {
   return fixture;
 }
 
-export type SymbolAudioCut = 'split' | 'start' | 'end';
+export type SymbolAudioCut = 'split' | 'start' | 'end' | 'window';
 
 export const symbolAudioCutBounds = {
   split: 'M18,2H54V26H18ZM54,2H90V26H54Z',
+  window: 'M18,2H54V26H18ZM54,2H180V26H54Z',
   start: 'M54,2H90V26H54Z',
   end: 'M18,2H54V26H18Z',
 };
@@ -1314,8 +1315,9 @@ export const symbolAudioCutBounds = {
 export function symbolAudioCutFixture(name?: string, action: SymbolAudioCut = 'split') {
   const fixture = symbolClipEffectsFixture(name);
   const timeline = fixture.project.symbols![0].timeline!;
-  timeline.duration = 6;
-  Object.assign(timeline.audioClips![0], { fadeInSamples: 3, fadeOutSamples: 3 });
+  timeline.duration = action === 'window' ? 10 : 6;
+  Object.assign(timeline.audioClips![0], action === 'window' ?
+    { repeatCount: 3, fadeInSamples: 5600, fadeOutSamples: 5600 } : { fadeInSamples: 3, fadeOutSamples: 3 });
   if (action !== 'split') {
     const instance = symbolInstance(fixture.project.symbols![0], 100, 100);
     instance.symbolPlayback = { mode: 'once', firstFrame: 0 };
@@ -1327,6 +1329,18 @@ export function symbolAudioCutFixture(name?: string, action: SymbolAudioCut = 's
 
 export function expectSymbolAudioCut(project: Project, original: Project, action: SymbolAudioCut) {
   const [cue, locked] = original.symbols![0].timeline!.audioClips!;
+  if (action === 'window') {
+    expect(project.schemaVersion).toBe(78);
+    expect(project.symbols![0].timeline!.audioClips).toEqual([
+      { ...cue, playbackWindowFrames: 2 },
+      { ...cue, id: expect.any(String), startFrame: 3, playbackOffsetFrames: 2 },
+      locked,
+    ]);
+    expect(project.assets).toEqual(original.assets);
+    expect(project.layers).toEqual(original.layers);
+    expect(project.audioClips).toEqual(original.audioClips);
+    return;
+  }
   const left = { ...cue }, right = { ...cue };
   delete left.fadeOutSamples;
   delete right.fadeInSamples;
@@ -1352,10 +1366,10 @@ export async function cutSymbolAudio(page: Page, cut: SymbolAudioCut) {
   await expect(waveform).toHaveAttribute('d', /^M/);
   const samples = await waveform.getAttribute('d');
   const bounds = row.locator('.bounds');
-  const initial = 'M18,2H90V26H18Z';
+  const initial = cut === 'window' ? 'M18,2H180V26H18Z' : 'M18,2H90V26H18Z';
   const expected = symbolAudioCutBounds[cut];
   await expect(bounds).toHaveAttribute('d', initial);
-  const action = page.getByRole('menuitem', { name: cut === 'split' ? 'Split audio' : `Trim audio ${cut} here`, exact: true });
+  const action = page.getByRole('menuitem', { name: cut === 'split' || cut === 'window' ? 'Split audio' : `Trim audio ${cut} here`, exact: true });
   await timeline.click({ button: 'right', position: { x: 62, y: 37 } });
   await expect(page.getByRole('menu', { name: 'Editing actions', exact: true })).toBeVisible();
   await expect(action).toHaveCount(0);
@@ -1364,7 +1378,7 @@ export async function cutSymbolAudio(page: Page, cut: SymbolAudioCut) {
   await expect(action).toBeEnabled();
   await action.press('Enter');
   await expect(bounds).toHaveAttribute('d', expected);
-  await expect(waveform).toHaveAttribute('d', cut === 'split' ? samples! : /^M/);
+  await expect(waveform).toHaveAttribute('d', cut === 'split' || cut === 'window' ? samples! : /^M/);
   await timeline.press('Control+z');
   await expect(bounds).toHaveAttribute('d', initial);
   await timeline.press('Control+Shift+z');

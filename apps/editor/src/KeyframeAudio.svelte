@@ -3,7 +3,7 @@
   import type { AudioClip } from '../../../packages/document/src';
 
   type LibrarySound = { id: string; name: string };
-  type KeyframeClip = { id: string; name: string; number: number; gain: number; startMode?: AudioClip['startMode'] };
+  type KeyframeClip = { id: string; name: string; number: number; gain: number; playbackWindow: boolean; startMode?: AudioClip['startMode'] };
   let { sounds, stoppableSounds, clips, disabled, previewDisabled, addDisabled, add, stop, setVolume, setSync, preview, edit, remove }: {
     sounds: LibrarySound[];
     stoppableSounds: LibrarySound[];
@@ -76,7 +76,7 @@
     <div class="clip">
       <span>{label}</span>
       <label>Sync
-        <select aria-label={`Sound sync for ${label}`} value={clip.startMode ?? 'overlap'} {disabled}
+        <select aria-label={`Sound sync for ${label}`} value={clip.startMode ?? 'overlap'} disabled={disabled || clip.playbackWindow}
           onchange={event => {
             const select = event.currentTarget;
             const mode = select.value === 'if-idle' || select.value === 'event' ? select.value : undefined;

@@ -968,8 +968,16 @@ for (const loopToEnd of [false, true]) {
   const original = await recovery(page);
   const before = [await wave(8000), await wave(48000)];
   await menuAt(4);
-  await expect(page.getByRole('menuitem', { name: 'Split audio', exact: true })).toHaveCount(0);
-  await page.keyboard.press('Escape');
+  await page.getByRole('menuitem', { name: 'Split audio', exact: true }).click();
+  const splitInside = await recovery(page) as Project;
+  const [head, continuation] = splitInside.audioClips!;
+  expect(splitInside.schemaVersion).toBe(78);
+  expect(head).toEqual({ ...clip, playbackWindowFrames: 3 });
+  expect(continuation).toEqual({ ...clip, id: continuation.id, startFrame: 4, playbackOffsetFrames: 3 });
+  expect(await wave(8000)).toEqual(before[0]);
+  expect(await wave(48000)).toEqual(before[1]);
+  await timeline.press('Control+z');
+  await expect.poll(() => recovery(page)).toEqual(original);
   const expectedLeft = { ...clip, repeatCount: 1 };
   delete expectedLeft.loopToEnd;
   const edge = loopToEnd ? 'start' : 'end';

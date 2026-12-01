@@ -42,7 +42,7 @@ export async function mixTimelinePcmAsync(clips:readonly TimelinePcmClip[],setti
       return {sample:point.sample,gain:point.gain};
     }),fadeInSamples:clip.fadeInSamples,fadeOutSamples:clip.fadeOutSamples,startFrame:clip.startFrame,
       exposure:exposure&&{startFrame:exposure.startFrame,endFrame:exposure.endFrame,localFrame:exposure.localFrame},
-      offsetSamples:clip.offsetSamples,endSamples:clip.endSamples,repeatCount:clip.repeatCount,loopToEnd:clip.loopToEnd,playbackFrames:clip.playbackFrames,balance:clip.balance,gain:clip.gain,sampleRate:clip.sampleRate,channels};
+      offsetSamples:clip.offsetSamples,endSamples:clip.endSamples,repeatCount:clip.repeatCount,loopToEnd:clip.loopToEnd,playbackFrames:clip.playbackFrames,playbackOffsetFrames:clip.playbackOffsetFrames,playbackWindowFrames:clip.playbackWindowFrames,balance:clip.balance,gain:clip.gain,sampleRate:clip.sampleRate,channels};
   });
   signal?.throwIfAborted();
   return new Promise((resolve,reject)=>{

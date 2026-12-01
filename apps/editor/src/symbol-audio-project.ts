@@ -1,5 +1,5 @@
 import {
-  clone, newProject, symbolLayers, type Layer, type Project, type SymbolDefinition, type Vector,
+  clone, hasAudioPlaybackWindow, newProject, schemaVersionForSymbols, symbolLayers, type Layer, type Project, type SymbolDefinition, type Vector,
 } from '../../../packages/document/src';
 
 /** An isolated mix for audition and visualizing symbol-local time. */
@@ -60,7 +60,7 @@ export function symbolAudioProject(
 
   const project = newProject(definition.name);
   project.id = definition.id;
-  project.schemaVersion = 77;
+  project.schemaVersion = schemaVersionForSymbols(symbols, clips.some(hasAudioPlaybackWindow) ? 78 : 77);
   project.fps = fps;
   project.duration = timeline.duration;
   project.layers = layers;

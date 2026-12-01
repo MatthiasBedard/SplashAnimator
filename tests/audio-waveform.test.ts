@@ -130,7 +130,7 @@ describe('waveform repeat markers', () => {
   it('skips dense loops and uses separately rounded source in and out points', () => {
     const clip = { id: 'c', assetId: 'a', startFrame: 1, offsetSamples: 5, endSamples: 6, gain: 1, loopToEnd: true };
     const timing = waveformClipSamples(clip, { frames: 100, sampleRate: 44100 }, viewport, 48000);
-    expect(timing).toEqual({ start: 480, end: 1920, passSamples: 2 });
+    expect(timing).toEqual({ start: 480, phaseStart: 480, end: 1920, passSamples: 2 });
     expect(waveformRepeatMarks([timing], viewport)).toBe('');
     expect(waveformRepeatMarks([{ start: 480, end: 1920, passSamples: 480 }], viewport)).toBe('M48,0v1M72,0v1');
   });

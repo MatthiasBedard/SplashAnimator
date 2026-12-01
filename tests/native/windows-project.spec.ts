@@ -732,7 +732,9 @@ test('Windows edits and auditions sound in symbol Keyframe Properties', async ({
   }
 });
 
-for (const edit of ['split', 'start', 'end', 'mix', 'placement', 'preview', 'remove', 'effects'] as const) test(edit === 'effects'
+for (const edit of ['split', 'start', 'end', 'mix', 'placement', 'preview', 'remove', 'effects', 'window'] as const) test(edit === 'window'
+  ? 'Windows splits inside a symbol audio repeat and overlapping fades'
+  : edit === 'effects'
   ? 'Windows edits an overlapping audio clip directly from a symbol timeline'
   : edit === 'remove'
   ? 'Windows removes an overlapping audio clip from a symbol timeline'

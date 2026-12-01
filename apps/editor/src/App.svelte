@@ -161,7 +161,7 @@
   import { cacheDocumentRecovery, encodeDocumentRecovery, isDiscardedAutosave, packDocumentRecovery, readCachedDocumentRecovery, rememberDiscardedAutosave } from './document-recovery';
   import type {SampledStageDrag,SampledStageProposal,SampledNodeSelection,SampledCompoundSelection,SampledCompoundAnchorSelection,SampledPivotSelection,SampledGroupWaypointRoute,SampledRootWaypointRoute,SampledRootTrajectorySelection,SampledGroupTrajectorySelection,SampledGroupWaypointSelection,SampledRootWaypointSelection,SampledTangentSelection} from './sampled-stage-drag';
   import HierarchyPlacement, {type HierarchyTarget} from './HierarchyPlacement.svelte';
-  import {setAudioClips,setAudioMix,type AudioClip,type ButtonSoundState,setFrameScript} from '../../../packages/document/src';
+  import {hasAudioPlaybackWindow,setAudioClips,setAudioMix,type AudioClip,type ButtonSoundState,setFrameScript} from '../../../packages/document/src';
   import { movieButtonSoundDefinitions, prepareButtonSoundPreview } from './button-sound-preview';
   import { audioClipCutRates, canSplitAudioClip, splitAudioClip } from '../../../packages/audio/src/split-clip';
   import { audioSampleRange } from '../../../packages/audio/src/pcm';
@@ -370,7 +370,7 @@
         const candidate = clone(before);
         addScopedAssets(candidate, [asset]);
         if (clip) {
-          candidate.schemaVersion = 77;
+          if (candidate.schemaVersion < 77) candidate.schemaVersion = 77;
           setAudioClips(candidate, prepared.nextProject.audioClips!);
         }
         const draft = { ...drafts[0], state: { ...drafts[0].state, project: candidate, dirty: true } };
@@ -11228,7 +11228,7 @@
     const assets = new Map(librarySoundOptions.map(asset => [asset.id, asset.name]));
     return (project.audioClips ?? []).flatMap((clip, index) =>
       clip.layerId === layerId && clip.startFrame === frame && assets.has(clip.assetId)
-        ? [{ id: clip.id, number: index + 1, name: assets.get(clip.assetId)!, gain: clip.gain, startMode: clip.startMode }] : []);
+        ? [{ id: clip.id, number: index + 1, name: assets.get(clip.assetId)!, gain: clip.gain, startMode: clip.startMode, playbackWindow: hasAudioPlaybackWindow(clip) }] : []);
   });
   const keyframeSoundPreviewBlocked = $derived(libraryActionBlocked() || !!modal || !!preview || !!stageText ||
     playing || !!timelineAudio || !!timelineDrag || timelineScrub.active);
@@ -11264,6 +11264,7 @@
     const clip = clips.find(item => item.id === id && item.layerId === owner && item.startFrame === at);
     if (!clip) return false;
     if (clip.startMode === startMode) return true;
+    if (hasAudioPlaybackWindow(clip)) return false;
     const updated = { ...clip };
     if (startMode === undefined) delete updated.startMode;
     else updated.startMode = startMode;

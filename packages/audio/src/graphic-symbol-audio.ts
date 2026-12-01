@@ -175,7 +175,7 @@ export function graphicClipSamples({ clip, exposure }: Pick<SymbolAudioCue, 'cli
   const shifted = clip.startFrame + exposure.startFrame - exposure.localFrame;
   const timing = timelineClipSamples({ ...clip, startFrame: shifted }, audio,
     { fps, duration: exposure.endFrame }, sampleRate);
-  return { phaseStart: timing.start, start: Math.max(timing.start, Math.round(exposure.startFrame * sampleRate / fps)),
+  return { phaseStart: timing.phaseStart, start: Math.max(timing.start, Math.round(exposure.startFrame * sampleRate / fps)),
     end: Math.min(timing.end, Math.round(exposure.endFrame * sampleRate / fps)), passSamples: timing.passSamples };
 }
 

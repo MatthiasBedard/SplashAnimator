@@ -11,6 +11,19 @@ it('versions idle-only Start and rejects unknown modes atomically', () => {
  expect(() => setAudioClips(p, [{ ...clip(), startMode: 'later' as AudioClip['startMode'] }])).toThrow(/start mode/);
  expect(p).toEqual(before);
 });
+it('versions split playback windows and rejects invalid timing or sync atomically', () => {
+ const p = project();
+ const fragment = { ...clip(), playbackOffsetFrames: 3, playbackWindowFrames: 6 };
+ setAudioClips(p, [fragment]);
+ expect(p.schemaVersion).toBe(78);
+ expect(p.audioClips).toEqual([fragment]);
+ expect(() => validateProject({ ...p, schemaVersion: 77 })).toThrow(/schema 78/);
+ const before = clone(p);
+ for (const edits of [{ playbackOffsetFrames: 0 }, { playbackWindowFrames: 100001 }, { startMode: 'event' as const }]) {
+  expect(() => setAudioClips(p, [{ ...fragment, ...edits }])).toThrow(/playback window/);
+  expect(p).toEqual(before);
+ }
+});
 it('versions clip playback limits and rejects invalid frame counts atomically', () => {
  const p = project();
  setAudioClips(p, [{ ...clip(), playbackFrames: 6 }]);

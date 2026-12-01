@@ -494,7 +494,7 @@ export function insertSymbolTracks(
     });
     const audioClips = clipboard.audioClips?.map(clip => ({ ...clip, layerId: destinations[tracks.findIndex(track => track.layerId === clip.layerId)] }));
     pasteLayerFrames(project, at, {projectId:project.id, tracks:routed, audioClips}, options);
-    if (project.audioClips?.length) project.schemaVersion = 77;
+    if (project.audioClips?.length && project.schemaVersion < 77) project.schemaVersion = 77;
     if (project.duration > 10000) throw new Error('Frame insertion exceeds the symbol duration limit.');
     return finishSymbolClipboardEdit(definition, project);
   }

@@ -1,5 +1,7 @@
 import type { Asset, AudioClip, Project } from '../../document/src';
 
+import { audioClipPlaybackBounds } from './pcm';
+
 type ProjectAudio = Pick<Project, 'assets' | 'audioClips'>;
 
 function rateForEdits(clips: readonly AudioClip[], assets: ReadonlyMap<string, Asset['audio']>, rate: number) {
@@ -53,13 +55,9 @@ export function audioClipStopFrame(clip: AudioClip) {
 
 export function timelineClipSamples(clip: AudioClip, audio: { frames: number; sampleRate: number },
   { fps, duration }: Pick<Project, 'fps' | 'duration'>, sampleRate: number) {
-  const start = Math.round(clip.startFrame * sampleRate / fps);
   const passSamples = Math.round((clip.endSamples ?? audio.frames) * sampleRate / audio.sampleRate) -
     Math.round(clip.offsetSamples * sampleRate / audio.sampleRate);
-  let end = clip.loopToEnd ? Math.round(duration * sampleRate / fps) : start + passSamples * (clip.repeatCount ?? 1);
-  const stopFrame = audioClipStopFrame(clip);
-  if (stopFrame !== undefined) end = Math.min(end, Math.round(stopFrame * sampleRate / fps));
-  return { start, end, passSamples };
+  return { ...audioClipPlaybackBounds(clip, 0, fps, sampleRate, passSamples, Math.round(duration * sampleRate / fps)), passSamples };
 }
 
 /** Decide starts before cropping or converting the mix, retaining trims at the source rate above 48 kHz. */
@@ -71,9 +69,10 @@ export function skippedTimelineAudioStarts(project: Pick<Project, 'audioClips' |
   const soloing = clips.some(clip => clip.solo === true);
   const assets = new Map(project.assets.map(asset => [asset.id, asset.audio]));
   const activeEnds = new Map<string, number>();
-  // The stable sort gives same-frame starts their document order.
+  // A split continuation was already playing at its boundary. Other ties keep document order.
   const ordered = clips.filter(clip => watched.has(clip.assetId) && !clip.muted && (!soloing || clip.solo))
-    .sort((a, b) => a.startFrame - b.startFrame);
+    .sort((a, b) => a.startFrame - b.startFrame ||
+      Number(b.playbackOffsetFrames !== undefined) - Number(a.playbackOffsetFrames !== undefined));
   for (const clip of ordered) {
     const audio = assets.get(clip.assetId);
     if (!audio) continue;

@@ -30,6 +30,9 @@ export interface TimelinePcmClip {
   loopToEnd?:boolean;
   /** Optional hard playback limit in timeline frames from the clip start. */
   playbackFrames?:number;
+  /** A split fragment starts partway through the unchanged source, including its effects. */
+  playbackOffsetFrames?:number;
+  playbackWindowFrames?:number;
   gain?:number;
   /** Linear stereo balance: -1 keeps left only, 0 preserves both, 1 keeps right
    * only. Mono sources duplicate before balance; mono output averages afterward. */
@@ -53,6 +56,20 @@ export interface TimelinePcmOptions {
   convertChannels?:boolean;
   /** Upper bound for source validation plus sample/clip visits in this synchronous call. */
   maxWorkSamples?:number;
+}
+/** Convert the same absolute frame boundaries for mix, waveform, and start scheduling. */
+export function audioClipPlaybackBounds(
+  clip: Pick<TimelinePcmClip, 'startFrame' | 'repeatCount' | 'loopToEnd' | 'playbackFrames' | 'playbackOffsetFrames' | 'playbackWindowFrames'>,
+  frameShift: number, fps: number, rate: number, span: number, loopEnd: number,
+) {
+  const sampleAt = (frame: number) => Math.round(frame * rate / fps);
+  const frame = clip.startFrame + frameShift;
+  const start = sampleAt(frame);
+  const phaseStart = sampleAt(frame - (clip.playbackOffsetFrames ?? 0));
+  let end = clip.loopToEnd ? Math.max(start, loopEnd) : phaseStart + span * (clip.repeatCount ?? 1);
+  const length = Math.min(clip.playbackFrames ?? Infinity, clip.playbackWindowFrames ?? Infinity);
+  if (length !== Infinity) end = Math.min(end, sampleAt(frame + length));
+  return { start, phaseStart, end };
 }
 /** Offline, synchronous mixer. No resampling or source execution. Validates all source samples
  * before allocation, mixes in input order, hard-clips to [-1,1], and reports pre-clip peak/count.
@@ -126,19 +143,14 @@ export function mixTimelinePcm(clips:readonly TimelinePcmClip[],options:Timeline
       windowStart = window.start;
       windowEnd = window.end;
     }
-    const at = Math.round((clip.startFrame + frameShift) * sampleRate / fps);
-    const span=endSamples-offset,total=span*repeatCount;
-    if(!Number.isSafeInteger(at)||!Number.isSafeInteger(total)||!Number.isSafeInteger(at+total))throw new Error('Audio clip exceeds numeric timing limits.');
-    let end = clip.loopToEnd ? Math.max(at, range.end) : at + total;
-    if (clip.playbackFrames !== undefined) {
-      if (!Number.isSafeInteger(clip.playbackFrames) || clip.playbackFrames < 1 || clip.playbackFrames > 100000)
+    for (const count of [clip.playbackFrames, clip.playbackOffsetFrames, clip.playbackWindowFrames])
+      if (count !== undefined && (!Number.isSafeInteger(count) || count < 1 || count > 100000))
         throw Error('Invalid audio clip playback length.');
-      const localStop = audioSampleRange(clip.startFrame, clip.startFrame + clip.playbackFrames, fps, sampleRate).end;
-      const stop = frameShift ? Math.round((clip.startFrame + frameShift + clip.playbackFrames) * sampleRate / fps) : localStop;
-      if (!Number.isSafeInteger(stop)) throw Error('Audio clip exceeds numeric timing limits.');
-      end = Math.min(end, stop);
-    }
-    return {channels,gain,offset,fadeIn,fadeOut,at,first:Math.max(windowStart,at),span,balance,balanceEnvelope,envelope,end:Math.min(end,windowEnd)};
+    const span = endSamples - offset;
+    const { start, phaseStart, end } = audioClipPlaybackBounds(clip, frameShift, fps, sampleRate, span, range.end);
+    if (![start, phaseStart, end, phaseStart + span * repeatCount].every(Number.isSafeInteger))
+      throw new Error('Audio clip exceeds numeric timing limits.');
+    return {channels,gain,offset,fadeIn,fadeOut,at:phaseStart,first:Math.max(windowStart,start),span,balance,balanceEnvelope,envelope,end:Math.min(end,windowEnd)};
   });
   if(!Number.isSafeInteger(work)||work>maxWorkSamples)throw new Error('Audio mixing exceeds the synchronous work budget.');
   for(const clip of prepared)for(const channel of clip.channels)for(const sample of channel)

@@ -119,7 +119,7 @@ export function replaceScopedTimeline(edited: Project, definition: SymbolDefinit
     if (authoredModes.get(layer.id) === undefined && modes.has(layer.id)) layer.drawingMode = modes.get(layer.id);
   const timeline = definition.timeline;
   if (timeline?.audioClips) {
-    candidate.schemaVersion = 77;
+    candidate.schemaVersion = schemaVersionForSymbols([definition], candidate.schemaVersion);
     candidate.audioClips = clone(timeline.audioClips);
   } else delete candidate.audioClips;
   if (timeline?.layerMasks) candidate.layerMasks = clone(timeline.layerMasks);
@@ -211,7 +211,7 @@ export function finishSymbolScene(definition: SymbolDefinition, original: Projec
   if (edited.schemaVersion === 72 && original.schemaVersion < 72 && layers.some(layer => layer.keys.some(key => key.endOfLayer)))
     localFields.add('schemaVersion');
   const children = scopedNestedDefinitions(original, edited);
-  if (original.schemaVersion < 77 && edited.schemaVersion === 77) localFields.add('schemaVersion');
+  if (original.schemaVersion < edited.schemaVersion && edited.schemaVersion >= 77) localFields.add('schemaVersion');
   if (children.length) {
     if (original.schemaVersion === 59 && edited.schemaVersion === 60 &&
         children.some(d => d.timeline?.layerMasks)) localFields.add('schemaVersion');

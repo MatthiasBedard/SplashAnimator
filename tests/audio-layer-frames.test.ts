@@ -22,6 +22,18 @@ it('owns balance points through ordinary and animated clipboard paste and older 
  delete p.audioClips;p.schemaVersion=62;pasteLayerFrames(p,10,copied);expect(p.schemaVersion).toBe(71);
  copied.audioClips![0].balanceEnvelope![0].balance=1;expect(p.audioClips![0].balanceEnvelope![0].balance).toBe(0);expect(validateProject(p)).toEqual(p);
 });
+it('pastes split playback windows after undo to an older schema', () => {
+ const p = fixture(), owner = p.layers[0].id;
+ const source = { ...p.audioClips![0], repeatCount: 15, playbackOffsetFrames: 1, playbackWindowFrames: 2 };
+ setAudioClips(p, [source]);
+ const clipboard = copyLayerFrames(p, [owner], 2, 2);
+ delete p.audioClips;
+ p.schemaVersion = 62;
+ pasteLayerFrames(p, 10, clipboard);
+ expect(p.schemaVersion).toBe(78);
+ expect(p.audioClips).toEqual([{ ...source, id: expect.any(String), startFrame: 10 }]);
+ expect(validateProject(p)).toEqual(p);
+});
 it('pastes looped clips into an older schema and keeps them during master edits',()=>{
  const p=fixture();setAudioClips(p,p.audioClips!.map(c=>({...c,loopToEnd:true,repeatCount:3})));
  const copied=copyLayerFrames(p,[p.layers[0].id],4,8);delete p.audioClips;p.schemaVersion=62;
