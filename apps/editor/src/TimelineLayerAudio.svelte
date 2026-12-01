@@ -1,7 +1,7 @@
 <script lang="ts">
  import {untrack} from 'svelte';
  import {SvelteMap,SvelteSet} from 'svelte/reactivity';
- import {clone,type Project} from '../../../packages/document/src';
+ import {clone,type AudioClip,type Project} from '../../../packages/document/src';
  import {audioDirectory} from './storage';
  import {audioWaveformPath,skippedTimelineAudioStarts,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformSilenceReason,waveformStopMarkers} from './audio-waveform';
  let {project,folder,width,height,frame,frameStart,cellWidth,layerIds,refresh=0}:{project:Project;folder:string|null;width:number;height:number;frame:number;frameStart:number;cellWidth:number;layerIds:(string|null)[];refresh?:number}=$props();
@@ -40,6 +40,7 @@
    const snapshot=untrack(()=>clone(project)),owner=folder,ids=[...layerIds],first=frameStart,end=last,count=pixels,cell=cellWidth;
    const controller=new AbortController(),signal=controller.signal;
    const pending = new SvelteSet<string>();
+   const retainedSources = new SvelteMap<string, Blob>();
    paths = new SvelteMap(); failures = new SvelteMap(); globalFailure = '';
    waveState='loading';message='Preparing layer audio';
    function finish() {
@@ -67,16 +68,46 @@
        if(end<=first){waveState='ready';message='No layer audio in this range.';return;}
        const visible=waveformProjectRange(snapshot,first,end,48000);
        const selected=new Set(ids.filter(id=>id!==null));
-       const clips=(visible.audioClips??[]).filter(clip=>clip.layerId!==undefined&&selected.has(clip.layerId));
-       if(clips.length&&!owner)throw Error('Save the project to load layer audio.');
-       for (const clip of clips) pending.add(clip.layerId!);
+       const clipsByLayer = new SvelteMap<string, AudioClip[]>();
+       for (const clip of visible.audioClips ?? []) {
+         const id = clip.layerId;
+         if (id === undefined || !selected.has(id)) continue;
+         const clips = clipsByLayer.get(id);
+         if (clips) clips.push(clip);
+         else clipsByLayer.set(id, [clip]);
+       }
+       if(clipsByLayer.size&&!owner)throw Error('Save the project to load layer audio.');
+       const pathsByAsset = new Map(visible.assets.map(asset => [asset.id, asset.path]));
+       const seen = new SvelteSet<string>(), shared = new SvelteSet<string>();
+       for (const [id, clips] of clipsByLayer) {
+         pending.add(id);
+         for (const path of new Set(clips.map(clip => pathsByAsset.get(clip.assetId)!))) {
+           if (seen.has(path)) shared.add(path);
+           else seen.add(path);
+         }
+       }
        const {prepareProjectAudio}=await import('../../../packages/audio/src/project-preview');
        const store=owner?audioDirectory(owner):undefined;
+       let retainedBytes = 0;
+       const load = async (path: string, readSignal: AbortSignal) => {
+         readSignal.throwIfAborted();
+         const retained = retainedSources.get(path);
+         if (retained) return retained;
+         const bytes = await store!.readAudio(path, readSignal);
+         readSignal.throwIfAborted();
+         const blob = new Blob([new Uint8Array(bytes)], { type: 'audio/wav' });
+         // Bound extra storage even when many layers reuse large sounds.
+         if (shared.has(path) && retainedBytes + blob.size <= 32 * 1024 * 1024) {
+           retainedSources.set(path, blob);
+           retainedBytes += blob.size;
+         }
+         return blob;
+       };
        // Process one visible layer at a time to bound simultaneous PCM buffers.
-       for(const id of pending){
+       for(const [id, clips] of clipsByLayer){
          signal.throwIfAborted();
          try {
-           const mixed=await prepareProjectAudio({...visible,audioClips:clips.filter(clip=>clip.layerId===id)},async(path,signal)=>new Blob([new Uint8Array(await store!.readAudio(path,signal))],{type:'audio/wav'}),
+           const mixed=await prepareProjectAudio({...visible,audioClips:clips},load,
              {signal,startFrame:first,endFrame:end,sampleRate:48000,channelCount:2});
            const path=await audioWaveformPath(mixed.channels,mixed.sampleRate,snapshot.fps,first,cell,count,signal);
            signal.throwIfAborted();
@@ -89,9 +120,9 @@
        }
        signal.throwIfAborted();finish();
      }catch(cause){if(!signal.aborted){waveState='error';message=globalFailure=String(cause);}}
-     finally{clearTimeout(timeout);}
+     finally{clearTimeout(timeout);retainedSources.clear();}
    })(),60);
-   return()=>{clearTimeout(timer);clearTimeout(timeout);controller.abort();};
+   return()=>{clearTimeout(timer);clearTimeout(timeout);controller.abort();retainedSources.clear();};
  });
 </script>
 <svg class="layer-audio" {width} {height} viewBox={`0 0 ${Math.max(1,width)} ${height}`} role="img" aria-label="Timeline layer audio waveforms" data-layer-audio-state={waveState}>
