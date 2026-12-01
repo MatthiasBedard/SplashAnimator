@@ -2,7 +2,7 @@ import { compileMovieClockPlan, type ClockTimeline } from '../../animation/src/m
 import { createMovieTreeRuntime } from '../../animation/src/movie-tree-clock';
 import { createMovieClock } from '../../animation/src/movie-clock';
 import { movieLayerView, symbolLayers, type AudioClip, type Project, type SymbolDefinition, type Vector } from '../../document/src';
-import { skippedTimelineAudioStarts, timelinePlaybackSampleRate } from './clip-timing';
+import { audioClipStopFrame, skippedTimelineAudioStarts, timelinePlaybackSampleRate } from './clip-timing';
 import { createMovieGraphicAudio, graphicClipSamples, sceneSoundtrackClips, type LayerSymbolAudioCue } from './graphic-symbol-audio';
 import { audioSampleRange, type PcmExposure } from './pcm';
 
@@ -62,6 +62,11 @@ export function planMovieSoundtrack(source: Project, signal?: AbortSignal, layer
   return planMovieAudio(source, signal, layerId).cues;
 }
 
+/** Collect triggers on frames the Movie Clip clock actually visits, alongside its synchronized mix. */
+export function planMovieSoundtrackWithEvents(source: Project, signal?: AbortSignal) {
+  return planMovieAudio(source, signal, undefined, undefined, true);
+}
+
 export function movieLoopSampleRate(project: Project, baseRate: number) {
   return timelinePlaybackSampleRate({ assets: project.assets, audioClips: [
     ...(project.audioClips ?? []), ...(project.symbols ?? []).flatMap(symbol => symbol.timeline?.audioClips ?? []),
@@ -75,12 +80,13 @@ export function planLoopingMovieSoundtrack(source: Project, sampleRate: number, 
   return { cues, startFrame: loopStart, endFrame };
 }
 
-function planMovieAudio(source: Project, signal?: AbortSignal, layerId?: string, loopRate?: number) {
+function planMovieAudio(source: Project, signal?: AbortSignal, layerId?: string, loopRate?: number, separateEvents = false) {
   const result: MovieAudioCue[] = [];
+  const events: AudioClip[] = [];
   signal?.throwIfAborted();
   const project = layerId === undefined ? source : { ...source, layers: source.layers.filter(layer => layer.id === layerId) };
   const graphics = createMovieGraphicAudio(project, signal);
-  if (!findPlacedMovieAudio(project, graphics)) return { cues: result, endFrame: project.duration, loopStart: undefined };
+  if (!findPlacedMovieAudio(project, graphics)) return { cues: result, events, endFrame: project.duration, loopStart: undefined };
 
   const plan = compileMovieClockPlan(movieLayerView(project), undefined, { excludeButtonStates: true });
   const eligible = new Map<string, MovieAudioTrack>();
@@ -110,17 +116,27 @@ function planMovieAudio(source: Project, signal?: AbortSignal, layerId?: string,
     visits += work;
     if (visits > 2000000) throw Error('Movie Clip audio exceeds the scene mix budget.');
   };
-  function addClips(clips: AudioClip[], exposure: PcmExposure, symbolName: string, layerId: string) {
+  function addClips(clips: AudioClip[], exposure: PcmExposure, symbolName: string, layerId: string, fromMovie = false) {
     const end = exposure.localFrame + exposure.endFrame - exposure.startFrame;
     for (const clip of clips) {
       count();
       if (clip.startFrame >= end) continue;
-      if (result.length >= 10000) throw Error('Movie Clip audio exceeds the scene mix budget.');
-      result.push({ clip, exposure, symbolName, layerId });
+      if (result.length + events.length >= 10000) throw Error('Movie Clip audio exceeds the scene mix budget.');
+      if (separateEvents && fromMovie && clip.startMode === 'event' && !clip.loopToEnd) {
+        if (clip.startFrame < exposure.localFrame) continue;
+        const stop = audioClipStopFrame(clip);
+        events.push({
+          ...clip,
+          startFrame: exposure.startFrame + clip.startFrame - exposure.localFrame,
+          playbackFrames: stop !== undefined && stop < end ? clip.playbackFrames : undefined,
+        });
+      } else {
+        result.push({ clip, exposure, symbolName, layerId });
+      }
     }
   }
   function finish({ clips, exposure, symbol, layerId, hasGraphics }: MovieAudioPass) {
-    addClips(clips, exposure, symbol.name, layerId);
+    addClips(clips, exposure, symbol.name, layerId, true);
     if (hasGraphics) {
       for (const pass of graphics.passes(symbol, exposure, count))
         addClips(pass.track.clips, pass.exposure, pass.track.definition.name, layerId);
@@ -176,5 +192,5 @@ function planMovieAudio(source: Project, signal?: AbortSignal, layerId?: string,
       finish(pass);
     }
   }
-  return { cues: result, endFrame: frame, loopStart };
+  return { cues: result, events, endFrame: frame, loopStart };
 }

@@ -40,7 +40,7 @@ import { addRememberedEventArtwork, testMovieAudioFixture, testMovieAuthoredStop
 import { webExportData } from '../e2e/web-export-files';
 import { gradientTransformFixture, verifyGradientRamp, verifyGradientTransform } from '../gradient-transform-workflow';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
 
 const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
@@ -63,6 +63,44 @@ test('Windows Gradient ramp and Gradient Transform edit paint independently', as
     await openNativeProject(app, folder);
     await verifyGradientRamp(app.page, project);
     await verifyGradientTransform(app.page, project);
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test('Windows authors and plays independent Movie Clip Event sounds', async ({ playwright }) => {
+  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-movie-local-events-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const { project, path: audioPath, bytes } = movieTimelineEventFixture(fixtureName, false);
+    const folder = path.join(root, `${project.name}.spl`);
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    await store.writeNewAudio(audioPath, bytes);
+    await saveProject(store, project, null);
+    app = await launchNative(playwright.chromium, root, 'movie-local-events');
+    await app.page.setViewportSize({ width: 1440, height: 1000 });
+    await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await app.page.getByRole('button', { name: 'Help', exact: true }).click();
+    await app.page.getByRole('button', { name: 'Register…', exact: true }).click();
+    const registration = app.page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+    await registration.getByLabel('Signed license code').fill(await readFile(license!, 'utf8'));
+    await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+    await expect(registration.getByRole('status')).toContainText('License registered.');
+    await app.page.keyboard.press('Escape');
+    await openNativeProject(app, folder);
+    await authorMovieTimelineEvent(app.page);
+    await expect(app.page.locator('[data-waveform-samples]')).toHaveAttribute('d', /^M/);
+    await verifyMovieTimelineEvents(app.page);
+    await app.page.keyboard.press('Control+s');
+    await expect.poll(async () => (await loadProject(store)).project.symbols![0].timeline!.audioClips![0].startMode).toBe('event');
+    await app.page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
+    await openNativeProject(app, folder);
+    const timeline = await openButtonSoundTools(app.page);
+    await expect(timeline.getByLabel('Beep sync mode', { exact: true })).toHaveValue('event');
+    expect(await store.readAudio(audioPath)).toEqual(bytes);
   } finally {
     await app?.close();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

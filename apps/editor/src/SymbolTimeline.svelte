@@ -1637,6 +1637,24 @@
       <p>{layer.name} · Frame {frame + 1}. Symbol audio can be auditioned here. Scene playback and exports use the scene soundtrack.</p>
       {#each soundsHere as clip (clip.id)}
         {@const name = soundAssets.find(asset => asset.id === clip.assetId)?.audio?.name ?? clip.assetId}
+        {#if !draft.buttonStates}
+          <label>Sync<select aria-label={`${name} sync mode`} value={clip.startMode ?? 'stream'}
+            disabled={!canEditSounds || !!clip.loopToEnd}
+            onchange={event => editSounds(clips => clips.map(item => {
+              if (item.id !== clip.id) return item;
+              const next = { ...item };
+              if (event.currentTarget.value === 'event') next.startMode = 'event';
+              else delete next.startMode;
+              return next;
+            }))}>
+            <option value="stream">Stream</option>
+            <option value="event">Event</option>
+            {#if clip.startMode === 'if-idle'}<option value="if-idle" disabled>Start</option>{/if}
+          </select></label>
+          {#if clip.startMode === 'event'}
+            <small>Event plays independently in Test Movie with Play once with Movie Clip audio. Looping playback and exports use the synchronized mix.</small>
+          {/if}
+        {/if}
         <label>{name} volume (%)<input type="number" min="0" max="1600" value={clip.gain * 100} disabled={!canEditSounds}
           onchange={event => { const gain = event.currentTarget.valueAsNumber / 100; editSounds(clips => clips.map(item => item.id === clip.id ? { ...item, gain } : item)); }} /></label>
         <button aria-label={`Remove ${name} from symbol frame`} disabled={!canEditSounds}

@@ -119,6 +119,29 @@ it('uses an independent nested Movie Clip clock across parent wraps in an export
  stop.abort(Error('Cancelled'));
  expect(()=>planMovieSoundtrack(p,stop.signal)).toThrow('Cancelled');
 });
+it('schedules Movie Clip Events on reentry and applies only Stops reached by that instance', async () => {
+ const p=fixture(), clip=p.audioClips![0];
+ p.schemaVersion=77;p.duration=8;p.assets[0].audio!.frames=320;
+ delete p.audioClips;
+ const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:16,height:16,
+   rotation:0,fill:'#22cc22',stroke:'#000000',strokeWidth:0,points:[]};
+ const sound={id:'sound',name:'Sound',width:16,height:16,shapes:[art],
+   timeline:{duration:4,keys:[],audioClips:[{...clip,layerId:'@base',startMode:'event' as const,playbackFrames:2}]}};
+ const movie=symbolInstance(sound,0,0);
+ movie.symbolPlayback={mode:'movie',firstFrame:0};
+ p.symbols=[sound];
+ p.layers[0].keys=[{frame:0,shapes:[movie]},{frame:1,shapes:[]},
+   {frame:3,shapes:[movie]},{frame:6,shapes:[]}];
+ const wav=new Blob([pcm16WavFixture([Array<number>(320).fill(16384)])]);
+ const load=vi.fn(async()=>wav);
+ const result=await prepareProjectAudio(p,load,{sceneAudioBaseRate:8000,includeMovieAudio:true,separateEvents:true,dynamicStarts:true});
+ expect(result.channels[0]).toEqual(new Float32Array(640));
+ expect(result.eventSounds.map(cue=>[cue.startSample,cue.stopSample,cue.channels[0].length]))
+   .toEqual([[0,undefined,320],[240,400,320]]);
+ expect(result.eventSounds[0].channels[0]).toEqual(new Float32Array(320).fill(.25));
+ expect(result.playbackGain).toBe(2);
+ expect(load).toHaveBeenCalledOnce();
+});
 it('mixes a Graphic with its containing Movie Clip clock through wraps and reentry', async () => {
  const p=fixture(), clip=p.audioClips![0];
  p.schemaVersion=77;p.duration=9;

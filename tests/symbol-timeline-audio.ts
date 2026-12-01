@@ -316,6 +316,83 @@ export function loopMovieClipFixture(name?: string, independent = false) {
   return { ...fixture, bytes: pcm16WavFixture([source], 48000), samples };
 }
 
+export function movieTimelineEventFixture(name?: string, authored = true) {
+  const fixture = loopMovieClipFixture(name);
+  const clip = fixture.project.symbols![0].timeline!.audioClips![0];
+  Object.assign(clip, { startFrame: 0, offsetSamples: 2400, endSamples: 12000, gain: .5 });
+  if (authored) clip.startMode = 'event';
+  return fixture;
+}
+
+export async function authorMovieTimelineEvent(page: Page) {
+  const timeline = await openButtonSoundTools(page);
+  const sync = timeline.getByLabel('Beep sync mode', { exact: true });
+  await expect(sync).toHaveValue('stream');
+  await sync.selectOption('event');
+  await timeline.getByRole('button', { name: 'Undo symbol timeline change', exact: true }).click();
+  await expect(sync).toHaveValue('stream');
+  await timeline.getByRole('button', { name: 'Redo symbol timeline change', exact: true }).click();
+  await expect(sync).toHaveValue('event');
+  await timeline.getByRole('button', { name: 'Apply symbol timeline', exact: true }).click();
+  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+}
+
+export async function verifyMovieTimelineEvents(page: Page) {
+  const clock = await installMovieAudioClock(page, 48000);
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: /^Test movie\b/i }).click();
+  const movie = page.getByRole('dialog', { name: 'Test movie', exact: true });
+  const play = movie.getByRole('button', { name: 'Play once with Movie Clip audio', exact: true });
+  const pause = movie.getByRole('button', { name: 'Pause movie', exact: true });
+  const resume = movie.getByRole('button', { name: 'Resume movie', exact: true });
+  const at = (seconds: number) => page.evaluate(time => { Reflect.get(window, 'movieAudioClock').time = time; }, seconds);
+  await play.click();
+  await expect(pause).toBeEnabled();
+  const [main, ...events] = (await clock()).records;
+  expect(main.samples).toHaveLength(7200);
+  expect(main.samples.every(sample => sample === 0)).toBe(true);
+  expect(events.map(event => [event.when, event.samples.length])).toEqual([[0, 9600], [.1, 9600]]);
+  const expected = [8192, -16384, 24576, 4096].flatMap(level => Array<number>(2400).fill(level / 65536));
+  for (const event of events) {
+    expect(event.samples.map(sample => sample * event.gain)).toEqual(expected);
+  }
+  const overlap = await page.evaluate(async () => {
+    const records = Reflect.get(window, 'movieAudioClock').records.slice(1);
+    const audio = new OfflineAudioContext(1, 14400, 48000);
+    for (const record of records) {
+      const source = audio.createBufferSource();
+      const buffer = audio.createBuffer(1, record.samples.length, record.rate);
+      buffer.copyToChannel(Float32Array.from(record.samples), 0);
+      source.buffer = buffer;
+      const gain = audio.createGain();
+      gain.gain.value = record.gain;
+      source.connect(gain).connect(audio.destination);
+      source.start(record.when, record.offset);
+    }
+    return Array.from((await audio.startRendering()).getChannelData(0));
+  });
+  expect(overlap).toEqual(Array.from({ length: 14400 }, (_, sample) =>
+    (expected[sample] ?? 0) + (expected[sample - 4800] ?? 0)));
+
+  await at(.075);
+  await pause.click();
+  await expect(resume).toBeEnabled();
+  const paused = (await clock()).records;
+  expect(paused[1].stopped).toBe(false);
+  expect(paused[2].stopped).toBe(true);
+  await at(.09);
+  await resume.click();
+  await expect(pause).toBeEnabled();
+  const resumed = (await clock()).records.at(-1)!;
+  expect(resumed.when).toBeCloseTo(.115, 8);
+  expect(resumed.samples).toHaveLength(9600);
+  await at(.17);
+  await expect(movie.getByRole('button', { name: 'Stop audio tail', exact: true })).toBeEnabled();
+  await movie.getByRole('button', { name: 'Stop audio tail', exact: true }).click();
+  await expect.poll(async () => (await clock()).closed).toBe(1);
+  await movie.getByRole('button', { name: 'Close ×', exact: true }).click();
+}
+
 async function openLoopMovieAudio(page: Page) {
   const clock = await installMovieAudioClock(page, 48000);
   await page.evaluate(() => {
