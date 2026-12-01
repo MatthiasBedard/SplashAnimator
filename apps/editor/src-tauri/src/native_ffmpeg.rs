@@ -24,7 +24,7 @@ mod webm;
 const LIMIT: u64 = 512 * 1024 * 1024;
 const WAV_LIMIT: u64 = 64 * 1024 * 1024;
 const AUDIO_RATE: u32 = 48_000;
-const AAC_DEFAULT_BITRATE: u32 = 128_000;
+const DEFAULT_AUDIO_BITRATE: u32 = 128_000;
 const AUDIO_FILE: &str = "audio.wav";
 const OUTPUT: &str = "result.mkv";
 const MPEG_PACK_BYTES: usize = 2048;
@@ -210,7 +210,7 @@ struct Job {
     format: OutputFormat,
     video: Video,
     audio: Option<Audio>,
-    aac_bitrate: Option<u32>,
+    audio_bitrate: Option<u32>,
     capture: Option<Capture>,
     stage: Option<TempDir>,
     cancel: Arc<AtomicBool>,
@@ -231,7 +231,7 @@ pub struct Selection {
     width: u32,
     height: u32,
     audio_channels: Option<u16>,
-    aac_bitrate: Option<u32>,
+    audio_bitrate: Option<u32>,
     format: OutputFormat,
 }
 
@@ -311,25 +311,31 @@ fn validate_video(v: &Video) -> Result<()> {
     Ok(())
 }
 
-fn aac_target(format: OutputFormat, has_audio: bool, request: Option<u32>) -> Result<Option<u32>> {
-    if matches!(format, OutputFormat::Avc) && has_audio {
-        let bitrate = request.unwrap_or(AAC_DEFAULT_BITRATE);
-        if !matches!(bitrate, 96_000 | 128_000 | 160_000 | 192_000) {
-            return Err("Choose a supported AAC target bitrate.".into());
+fn audio_bitrate_target(
+    format: OutputFormat,
+    has_audio: bool,
+    request: Option<u32>,
+) -> Result<Option<u32>> {
+    let bitrate = request.unwrap_or(DEFAULT_AUDIO_BITRATE);
+    match (format, has_audio) {
+        (OutputFormat::Avc, true) if matches!(bitrate, 96_000 | 128_000 | 160_000 | 192_000) => {
+            Ok(Some(bitrate))
         }
-        return Ok(Some(bitrate));
+        (OutputFormat::Webm, true) if matches!(bitrate, 64_000 | 128_000 | 192_000 | 256_000) => {
+            Ok(Some(bitrate))
+        }
+        (OutputFormat::Avc, true) => Err("Choose a supported AAC target bitrate.".into()),
+        (OutputFormat::Webm, true) => Err("Choose a supported Opus target bitrate.".into()),
+        _ if request.is_some() => Err("Target bitrate requires an AAC or Opus soundtrack.".into()),
+        _ => Ok(None),
     }
-    if request.is_some() {
-        return Err("AAC target bitrate requires an H.264 MP4 soundtrack.".into());
-    }
-    Ok(None)
 }
 
 fn choose_job(
     window: &tauri::WebviewWindow,
     request: Option<(Video, Option<Audio>)>,
     format: OutputFormat,
-    requested_aac_bitrate: Option<u32>,
+    requested_audio_bitrate: Option<u32>,
     cancel: Arc<AtomicBool>,
 ) -> Result<Option<Job>> {
     let (input, video, audio, capture) = if let Some((video, audio)) = request {
@@ -369,7 +375,7 @@ fn choose_job(
             None,
         )
     };
-    let aac_bitrate = aac_target(format, audio.is_some(), requested_aac_bitrate)?;
+    let audio_bitrate = audio_bitrate_target(format, audio.is_some(), requested_audio_bitrate)?;
     let Some(program) = rfd::FileDialog::new()
         .set_parent(window)
         .set_title("Choose your FFmpeg executable")
@@ -439,7 +445,7 @@ fn choose_job(
         format,
         video,
         audio,
-        aac_bitrate,
+        audio_bitrate,
         capture,
         stage: None,
         cancel,
@@ -752,11 +758,17 @@ fn encoder_command(job: &Job, directory: &Path) -> Command {
             _ => "pcm_s16le",
         };
         command.args(["-map", "1:a:0", "-c:a", codec]);
-        if matches!(job.format, OutputFormat::Webm) {
-            command.args(["-b:a", "128k", "-frame_duration", "20"]);
+        match job.format {
+            OutputFormat::Avc => {
+                command.args(["-profile:a", "aac_low"]);
+            }
+            OutputFormat::Webm => {
+                command.args(["-frame_duration", "20"]);
+            }
+            _ => {}
         }
-        if let Some(target) = job.aac_bitrate {
-            command.args(["-profile:a", "aac_low", "-b:a"]).arg(target.to_string());
+        if let Some(target) = job.audio_bitrate {
+            command.arg("-b:a").arg(target.to_string());
         }
     } else {
         command.arg("-frames:v").arg(video.frame_count.to_string());
@@ -1106,7 +1118,7 @@ pub async fn ffmpeg_choose_capture(
     video: Video,
     audio: Option<Audio>,
     format: Option<OutputFormat>,
-    aac_bitrate: Option<u32>,
+    audio_bitrate: Option<u32>,
 ) -> Result<Option<Selection>> {
     main_only(&window)?;
     choose(
@@ -1114,7 +1126,7 @@ pub async fn ffmpeg_choose_capture(
         state,
         Some((video, audio)),
         format.unwrap_or_default(),
-        aac_bitrate,
+        audio_bitrate,
     )
     .await
 }
@@ -1180,7 +1192,7 @@ async fn choose(
     state: State<'_, FFmpeg>,
     request: Option<(Video, Option<Audio>)>,
     format: OutputFormat,
-    aac_bitrate: Option<u32>,
+    audio_bitrate: Option<u32>,
 ) -> Result<Option<Selection>> {
     let cancel = Arc::new(AtomicBool::new(false));
     {
@@ -1192,7 +1204,7 @@ async fn choose(
     }
     let owner = Arc::clone(&cancel);
     let result =
-        tauri::async_runtime::spawn_blocking(move || choose_job(&window, request, format, aac_bitrate, owner))
+        tauri::async_runtime::spawn_blocking(move || choose_job(&window, request, format, audio_bitrate, owner))
             .await;
     let mut slot = state.0.lock().map_err(err)?;
     if !slot
@@ -1212,7 +1224,7 @@ async fn choose(
         width: job.video.width,
         height: job.video.height,
         audio_channels: job.audio.as_ref().map(|audio| audio.channels),
-        aac_bitrate: job.aac_bitrate,
+        audio_bitrate: job.audio_bitrate,
         format: job.format,
     };
     slot.waiting = Some(job);
@@ -1352,7 +1364,7 @@ mod tests {
             format: OutputFormat::Matroska,
             video: read_manifest(&manifest).unwrap().video,
             audio: None,
-            aac_bitrate: None,
+            audio_bitrate: None,
             capture: None,
             stage: None,
             cancel: Arc::default(),
@@ -1913,23 +1925,41 @@ mod tests {
     }
 
     #[test]
-    fn aac_bitrate_is_bounded_and_used_only_for_h264_soundtracks() {
+    fn audio_bitrate_is_bounded_by_codec_and_requires_a_soundtrack() {
         let (root, mut job) = fixture();
         job.format = OutputFormat::Avc;
         mixed(&mut job, 2);
-        assert_eq!(aac_target(job.format, true, None).unwrap(), Some(128_000));
+        assert_eq!(audio_bitrate_target(job.format, true, None).unwrap(), Some(128_000));
         for (target, exact) in [(96_000, "96000"), (128_000, "128000"), (160_000, "160000"), (192_000, "192000")] {
-            job.aac_bitrate = aac_target(job.format, true, Some(target)).unwrap();
+            job.audio_bitrate = audio_bitrate_target(job.format, true, Some(target)).unwrap();
             let command = encoder_command(&job, root.path());
             let args: Vec<_> = command.get_args().map(|arg| arg.to_str().unwrap()).collect();
             assert!(args.windows(2).any(|pair| pair == ["-b:a", exact]));
         }
         for bitrate in [0, 95_999, 150_000, 192_001, u32::MAX] {
-            assert!(aac_target(job.format, true, Some(bitrate)).is_err());
+            assert!(audio_bitrate_target(job.format, true, Some(bitrate)).is_err());
         }
-        assert!(aac_target(job.format, false, Some(128_000)).is_err());
-        assert!(aac_target(OutputFormat::Hevc, true, Some(128_000)).is_err());
-        assert_eq!(aac_target(OutputFormat::Hevc, true, None).unwrap(), None);
+        assert!(audio_bitrate_target(job.format, false, Some(128_000)).is_err());
+        assert!(audio_bitrate_target(OutputFormat::Hevc, true, Some(128_000)).is_err());
+        assert_eq!(audio_bitrate_target(OutputFormat::Hevc, true, None).unwrap(), None);
+
+        job.format = OutputFormat::Webm;
+        assert_eq!(audio_bitrate_target(job.format, true, None).unwrap(), Some(128_000));
+        for target in [64_000, 128_000, 192_000, 256_000] {
+            job.audio_bitrate = audio_bitrate_target(job.format, true, Some(target)).unwrap();
+            let command = encoder_command(&job, root.path());
+            let args: Vec<_> = command.get_args().map(|arg| arg.to_str().unwrap()).collect();
+            let exact = target.to_string();
+            assert!(args.windows(2).any(|pair| pair == ["-b:a", exact.as_str()]));
+            assert!(args.windows(2).any(|pair| pair == ["-c:a", "libopus"]));
+            assert!(args.windows(2).any(|pair| pair == ["-frame_duration", "20"]));
+            assert!(!args.contains(&"-profile:a"));
+        }
+        for bitrate in [0, 63_999, 96_000, 160_000, 256_001, u32::MAX] {
+            assert!(audio_bitrate_target(job.format, true, Some(bitrate)).is_err());
+        }
+        assert!(audio_bitrate_target(job.format, false, Some(128_000)).is_err());
+        assert_eq!(audio_bitrate_target(job.format, false, None).unwrap(), None);
     }
 
     #[test]

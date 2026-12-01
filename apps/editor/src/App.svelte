@@ -804,7 +804,7 @@
   import {exportRememberedWebFolder} from '../../../packages/export-web/src/remembered';
   import type { HTMLSoundtrack } from '../../../packages/export-web/src/html-soundtrack';
   import type { HTMLAudioChannels } from './export-html-audio';
-  import { defaultOggOpusBitrate, oggOpusBitratePresets } from '../../../packages/export-video/src/ogg-opus-presets';
+  import { defaultOpusBitrate, opusBitratePresets } from '../../../packages/export-video/src/opus-presets';
   import { defaultMp4AudioBitrate, mp4AudioBitrates } from '../../../packages/export-video/src/aac-presets';
   import { bakeRememberedTimeline,prepareRememberedTimelineCapture } from "../../../packages/animation/src/motion-capture";
   import ScriptProgramCheck from "./ScriptProgramCheck.svelte";
@@ -12220,7 +12220,7 @@
   let htmlIncludeButtonSounds = $state(true);
   let htmlIncludeMovieAudio = $state(true);
   let htmlAudioChannels = $state<HTMLAudioChannels>('preserve');
-  let htmlOpusBitrate = $state(defaultOggOpusBitrate);
+  let htmlOpusBitrate = $state(defaultOpusBitrate);
   let htmlRejectClipping = $state(false);
   let htmlCanvasSizing = $state<WebCanvasSizing>('fit');
   let stillFrame = $state(1);
@@ -12319,7 +12319,7 @@
     htmlAudioFormat = 'none';
     htmlIncludeMovieAudio = true;
     htmlAudioChannels = 'preserve';
-    htmlOpusBitrate = defaultOggOpusBitrate;
+    htmlOpusBitrate = defaultOpusBitrate;
     htmlRejectClipping = false;
     htmlAudioFiles = {};appIncludeAudio=false;appIncludeMovieAudio=true;appIncludeButtonSounds=true;appIndependentAudio=false;appLoopMovieAudio=false;appRejectClipping=false;
     exportWindowOpen = true;
@@ -12464,7 +12464,7 @@
   onDestroy(() => videoExport?.abort());
   let videoExportLabel = $state('IVF');
   type VideoAudioChannels='preserve'|'mono'|'stereo';
-   let videoAudioBitrate=$state(128000),videoAudioChannels=$state<VideoAudioChannels>('preserve');
+   let videoAudioBitrate=$state(defaultOpusBitrate),videoAudioChannels=$state<VideoAudioChannels>('preserve');
   let mp4AudioBitrate=$state(defaultMp4AudioBitrate),mp4AudioChannels=$state<VideoAudioChannels>('preserve');
   const videoAudioAvailable=videoEncodingAvailable&&typeof globalThis.AudioEncoder!=='undefined'&&typeof globalThis.AudioData!=='undefined';
   const mp4AudioAvailable=mp4EncodingAvailable&&videoAudioAvailable&&typeof globalThis.AudioEncoder.isConfigSupported==='function';
@@ -12487,7 +12487,7 @@
       const bitrate=videoBitrate,keyFrameInterval=videoKeyFrameInterval,remembered=videoRemembered,
         audioChannels=channelMode==='preserve'?undefined:channelMode==='mono'?1:channelMode==='stereo'?2:0;
       if(!Number.isSafeInteger(keyFrameInterval)||keyFrameInterval<1||keyFrameInterval>300)throw Error('Video keyframe interval must be a whole number from 1 to 300.');
-      const allowedBitrates=format==='mp4'?mp4AudioBitrates:[64000,128000,192000,256000];
+      const allowedBitrates=format==='mp4'?mp4AudioBitrates:opusBitratePresets;
       if(!allowedBitrates.includes(audioBitrate)||audioChannels===0)throw Error('Invalid video audio bitrate or channel choice.');
       const options=()=>JSON.stringify([videoRemembered,videoBitrate,videoKeyFrameInterval,...audioSettings(),selected?rangeStart:null,selected?rangeEnd:null]),expected=options();
       const snapshot=structuredClone($state.snapshot(project)),signature=JSON.stringify(snapshot);
@@ -21519,7 +21519,7 @@
               {/if}
               {#if htmlAudioFormat === 'opus'}
                 <label>Opus target bitrate<select aria-label="HTML Opus target bitrate" disabled={busy} bind:value={htmlOpusBitrate}>
-                  {#each oggOpusBitratePresets as bitrate}
+                  {#each opusBitratePresets as bitrate}
                     <option value={bitrate}>{bitrate / 1000} kbps</option>
                   {/each}
                 </select></label>
@@ -21661,7 +21661,7 @@
                 <button disabled={busy || desktop || !videoEncodingAvailable} title="Lossy VP8 WebM video; no audio; requires browser video encoding" onclick={()=>runConfiguredExport(()=>downloadVideo(false, 'webm'))}>Export WebM video…</button>
                 <button disabled={busy || desktop || !videoEncodingAvailable} title="Selected frames as lossy VP8 WebM video; no audio" onclick={()=>runConfiguredExport(()=>downloadVideo(true, 'webm'))}>Export selected WebM range…</button>
               {/if}
-              <label>WebM audio bitrate <select aria-label="WebM audio bitrate" disabled={busy||desktop||!videoAudioAvailable} bind:value={videoAudioBitrate}><option value={64000}>64 kbps</option><option value={128000}>128 kbps</option><option value={192000}>192 kbps</option><option value={256000}>256 kbps</option></select></label>
+              <label>WebM audio bitrate <select aria-label="WebM audio bitrate" disabled={busy||desktop||!videoAudioAvailable} bind:value={videoAudioBitrate}>{#each opusBitratePresets as bitrate}<option value={bitrate}>{bitrate / 1000} kbps</option>{/each}</select></label>
               <label>WebM audio channels <select aria-label="WebM audio channels" disabled={busy||desktop||!videoAudioAvailable} bind:value={videoAudioChannels}><option value="preserve">Authored channels and balance</option><option value="mono">Convert to mono</option><option value="stereo">Convert to stereo</option></select></label>
               <small>Audio commands use referenced project WAVs, converted to 48 kHz Opus. Choose files when saved audio storage is unavailable.</small>
               {#if license.savingAllowed}

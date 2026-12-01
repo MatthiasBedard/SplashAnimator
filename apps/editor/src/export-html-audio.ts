@@ -3,7 +3,7 @@ import { audioSampleRange } from '../../../packages/audio/src/pcm';
 import { encodePcm16WavAsync } from '../../../packages/audio/src/wav-encode-async';
 import type { Project } from '../../../packages/document/src';
 import { encodeOggOpus } from '../../../packages/export-video/src/ogg-opus';
-import { defaultOggOpusBitrate, oggOpusBitratePresets } from '../../../packages/export-video/src/ogg-opus-presets';
+import { defaultOpusBitrate, opusBitratePresets } from '../../../packages/export-video/src/opus-presets';
 import { replayWaveByteLimit } from '../../../packages/export-web/src/replay-wave';
 import type { HTMLSoundtrack } from '../../../packages/export-web/src/html-soundtrack';
 import type { HTMLButtonSound, HTMLButtonSounds } from '../../../packages/export-web/src/button-sounds';
@@ -46,13 +46,13 @@ export async function prepareHTMLSoundtrack(
   project: Project,
   format: HTMLSoundtrack['format'],
   load: (path: string, signal: AbortSignal) => Promise<Blob>,
-  { signal, opusBitrate = defaultOggOpusBitrate, rejectClipping = false, channels = 'preserve', independentEvents = false, includeMovieAudio = false, loopMovieAudio = false }: {
+  { signal, opusBitrate = defaultOpusBitrate, rejectClipping = false, channels = 'preserve', independentEvents = false, includeMovieAudio = false, loopMovieAudio = false }: {
     signal: AbortSignal; opusBitrate?: number; rejectClipping?: boolean; channels?: HTMLAudioChannels;
     independentEvents?: boolean; includeMovieAudio?: boolean; loopMovieAudio?: boolean;
   },
 ): Promise<HTMLSoundtrack> {
   if (format !== 'wav' && format !== 'opus') throw Error('Invalid HTML audio format.');
-  if (format === 'opus' && !oggOpusBitratePresets.includes(opusBitrate)) throw Error('Choose a supported Opus bitrate.');
+  if (format === 'opus' && !opusBitratePresets.includes(opusBitrate)) throw Error('Choose a supported Opus bitrate.');
   if (channels !== 'preserve' && channels !== 'mono' && channels !== 'stereo') throw Error('Choose a supported HTML audio channel layout.');
   if (independentEvents && (format !== 'wav' || rejectClipping)) throw Error('Independent Event playback requires the WAV Event export.');
   if (loopMovieAudio && (!includeMovieAudio || !independentEvents || format !== 'wav'))

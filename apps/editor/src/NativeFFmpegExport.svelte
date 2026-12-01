@@ -9,6 +9,7 @@
   import type { PNGFrameRange } from './export-png';
   import { focusDialogFooter, wrapDialogTab } from './dialog-focus';
   import { defaultMp4AudioBitrate, mp4AudioBitrates } from '../../../packages/export-video/src/aac-presets';
+  import { defaultOpusBitrate, opusBitratePresets } from '../../../packages/export-video/src/opus-presets';
 
   let { validate, close, capture }: { validate: () => void; close: () => void;
     capture?: { snapshot: Project; range: PNGFrameRange; scale: number; transparent: boolean; hasSoundtrack: boolean; audioError: string; audio?: CaptureAudio; audioFormat?: 'mp4' | 'webm' };
@@ -23,6 +24,7 @@
   let includeAudio = $state(false);
   let audioChannels = $state<'authored' | 'mono' | 'stereo'>('authored');
   let aacBitrate = $state(defaultMp4AudioBitrate);
+  let opusBitrate = $state(defaultOpusBitrate);
   let rejectClipping = $state(false);
   const formats = {
     matroska: { label: 'lossless Matroska', saving: 'Matroska', option: 'Lossless Matroska (.mkv)' },
@@ -50,14 +52,15 @@
     const withAudio = !!audioFormat || includeAudio;
     const soundtrack = withAudio ? input?.audio : undefined;
     const requestedChannels = audioChannels;
-    const requestedAacBitrate = selectedFormat === 'avc' && soundtrack ? aacBitrate : undefined;
+    const getBitrate = () => selectedFormat === 'avc' ? aacBitrate : selectedFormat === 'webm' ? opusBitrate : undefined;
+    const requestedBitrate = soundtrack ? getBitrate() : undefined;
     const protectMix = rejectClipping;
     const active = () => {
       request.signal.throwIfAborted();
       validate();
       if (format !== selectedFormat) throw Error('The desktop output format changed. Retry export.');
       if ((!!audioFormat || includeAudio) !== withAudio || (withAudio && (audioChannels !== requestedChannels || rejectClipping !== protectMix ||
-        (requestedAacBitrate !== undefined && aacBitrate !== requestedAacBitrate))))
+        (requestedBitrate !== undefined && getBitrate() !== requestedBitrate))))
         throw Error('The desktop audio settings changed. Retry export.');
     };
     job = request;
@@ -73,8 +76,9 @@
     try {
       validate();
       if (withAudio && !soundtrack) throw Error('The project audio source changed. Reopen export.');
-      if (requestedAacBitrate !== undefined && !mp4AudioBitrates.includes(requestedAacBitrate))
-        throw Error('Choose a supported AAC target bitrate.');
+      const bitratePresets = selectedFormat === 'avc' ? mp4AudioBitrates : opusBitratePresets;
+      if (requestedBitrate !== undefined && !bitratePresets.includes(requestedBitrate))
+        throw Error(`Choose a supported ${audioCodec(selectedFormat)} target bitrate.`);
       const { invoke } = await import('@tauri-apps/api/core');
       request.signal.throwIfAborted();
       const plan = input ? (await import('./ffmpeg-bundle-plan')).ffmpegBundlePlan(
@@ -87,10 +91,10 @@
       active();
       const selection = await invoke<{
         id: string; frameCount: number; width: number; height: number; audioChannels: 1 | 2 | null;
-        format: typeof selectedFormat; aacBitrate: number | null;
+        format: typeof selectedFormat; audioBitrate: number | null;
       } | null>(video ? 'ffmpeg_choose_capture' : 'ffmpeg_choose', {
         format: selectedFormat, ...(video && { video, audio }),
-        ...(requestedAacBitrate !== undefined && { aacBitrate: requestedAacBitrate }),
+        ...(requestedBitrate !== undefined && { audioBitrate: requestedBitrate }),
       });
       if (!selection) {
         message = 'FFmpeg export cancelled.';
@@ -104,7 +108,7 @@
       if (input && video) {
         if (selection.frameCount !== video.frameCount || selection.width !== video.width ||
             selection.height !== video.height || selection.audioChannels !== (audio?.channels ?? null) ||
-            selection.aacBitrate !== (requestedAacBitrate ?? null))
+            selection.audioBitrate !== (requestedBitrate ?? null))
           throw Error('The desktop capture settings changed. Reopen export.');
         phase = 'capturing';
         message = 'Preparing desktop frame capture…';
@@ -164,7 +168,7 @@
       }
       phase = 'encoding';
       const codec = audioCodec(selectedFormat);
-      const targetLabel = selection.aacBitrate === null ? '' : ` at target ${selection.aacBitrate / 1000} kbps`;
+      const targetLabel = selection.audioBitrate === null ? '' : ` at target ${selection.audioBitrate / 1000} kbps`;
       const audioLabel = selection.audioChannels ? ` with ${selection.audioChannels === 1 ? 'mono' : 'stereo'} ${codec} audio${targetLabel}` : '';
       message = `Encoding ${selection.frameCount} frames at ${selection.width} × ${selection.height}${audioLabel}…`;
       await invoke('ffmpeg_encode', { id });
@@ -207,7 +211,7 @@
       </label>
     {/if}
     {#if format === 'webm'}
-      <p>VP8 video and 48 kHz Opus audio at a 128 kbps target when included. Transparent areas use white. FFmpeg must support libvpx and libopus.</p>
+      <p>VP8 video and 48 kHz Opus audio when included. Transparent areas use white. FFmpeg must support libvpx and libopus.</p>
     {:else if format === 'avc'}
       <p>H.264 video and 48 kHz AAC audio when included. Transparent areas use white. FFmpeg must support libx264 and AAC.</p>
     {:else if format === 'mpeg'}
@@ -228,6 +232,12 @@
                 {#each mp4AudioBitrates as bitrate (bitrate)}
                   <option value={bitrate}>{bitrate / 1000} kbps</option>
                 {/each}
+              </select>
+            </label>
+          {:else if format === 'webm'}
+            <label>Opus target bitrate
+              <select aria-label="Opus target bitrate" bind:value={opusBitrate} disabled={phase !== 'idle'}>
+                {#each opusBitratePresets as bitrate}<option value={bitrate}>{bitrate / 1000} kbps</option>{/each}
               </select>
             </label>
           {/if}

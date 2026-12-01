@@ -63,7 +63,7 @@ test('desktop FFmpeg panel cancels an encoding and publishes a fresh completed j
           const format = chooseCount >= 3 ? 'hevc' : 'matroska';
           if (args?.format !== format) throw Error('Wrong selected desktop format');
           return { id: String(chooseCount), frameCount: 2, width: 120, height: 80, audioChannels: chooseCount >= 2 ? 2 : null,
-            format: chooseCount === 3 ? 'matroska' : format };
+            audioBitrate: null, format: chooseCount === 3 ? 'matroska' : format };
         }
         if ((command === 'ffmpeg_encode' && args?.id === '1') ||
             (command === 'ffmpeg_publish' && args?.id === '2'))
@@ -116,7 +116,7 @@ test('desktop FFmpeg panel cancels an encoding and publishes a fresh completed j
   expect(await read()).toEqual(p);
 });
 
-test('desktop timeline stages exact selected PNG pixels and discards cancelled or stale captures', async ({ page }) => {
+test('desktop FFmpeg stages exact selected PNG pixels for silent WebM and discards cancelled or stale captures', async ({ page }) => {
   const token = process.env.SPLASH_TEST_LICENSE;
   test.skip(!token, 'Run with the isolated licensing test fixture.');
   await page.addInitScript((license) => {
@@ -132,9 +132,13 @@ test('desktop timeline stages exact selected PNG pixels and discards cancelled o
         if (!command.startsWith('ffmpeg_')) return null;
         calls.push(command);
         if (command === 'ffmpeg_choose_capture') {
-          const { video, format } = args as { video: { firstNumber: number; frameCount: number; width: number; height: number }; format: string };
+          const { video, format, audioBitrate } = args as {
+            video: { firstNumber: number; frameCount: number; width: number; height: number };
+            format: string; audioBitrate?: number;
+          };
           if (video.firstNumber !== 3 || video.frameCount !== 3) throw Error('Wrong capture range');
-          return { ...video, id: String(++runs), audioChannels: null, format };
+          if (format !== 'webm' || audioBitrate !== undefined) throw Error('Silent WebM should not request an audio bitrate.');
+          return { ...video, id: String(++runs), audioChannels: null, audioBitrate: null, format };
         }
         if (command === 'ffmpeg_push_frame') {
           if (!(args instanceof ArrayBuffer) || options?.headers['x-splash-job'] !== String(runs))
@@ -160,6 +164,8 @@ test('desktop timeline stages exact selected PNG pixels and discards cancelled o
   await exportDialog.getByLabel('PNG export scale').selectOption('0.5');
   await exportDialog.getByRole('button', { name: 'Encode selected desktop range…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Encode desktop timeline', exact: true });
+  await dialog.getByLabel('Desktop video format').selectOption('webm');
+  await expect(dialog.getByLabel('Opus target bitrate', { exact: true })).toHaveCount(0);
   const start = dialog.getByRole('button', { name: 'Choose files and encode…', exact: true });
   await start.click();
   const calls = () => page.evaluate(() => Reflect.get(window, 'desktopCapture').calls as string[]);
@@ -167,7 +173,7 @@ test('desktop timeline stages exact selected PNG pixels and discards cancelled o
   await dialog.getByRole('button', { name: 'Cancel encoding' }).click();
   await expect(dialog.getByRole('status')).toHaveText('FFmpeg export cancelled.');
   await start.click();
-  await expect(dialog.getByRole('status')).toHaveText('Saved 3 frames as lossless Matroska.');
+  await expect(dialog.getByRole('status')).toHaveText('Saved 3 frames as WebM.');
   expect(await calls()).toEqual([
     'ffmpeg_choose_capture', 'ffmpeg_push_frame', 'ffmpeg_cancel', 'ffmpeg_choose_capture',
     'ffmpeg_push_frame', 'ffmpeg_push_frame', 'ffmpeg_push_frame', 'ffmpeg_encode', 'ffmpeg_publish',
@@ -234,7 +240,7 @@ for (const mode of ['authored channels', 'mono', '96 kHz'] as const) test(`deskt
           if (video.firstNumber !== 3 || video.frameCount !== 3) throw Error('Wrong capture range');
           if ((args as { audio: { channels: number } }).audio.channels !== expectedChannels)
             throw Error('Wrong capture audio channels.');
-          return { ...video, id: 'clipping-job', audioChannels: expectedChannels, format };
+          return { ...video, id: 'clipping-job', audioChannels: expectedChannels, audioBitrate: null, format };
         }
         if (command === 'ffmpeg_cancel') return;
         throw Error('A rejected mix must not stage or publish media.');

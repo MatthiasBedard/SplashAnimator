@@ -15,8 +15,8 @@ for (const [format, saved] of [['MP4', true], ['MP4', false], ['WebM', true]] as
 test(`desktop ${format} ${saved ? 'offers project audio from Export' : 'requires a saved soundtrack'}`, async ({ page }) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Requires the signed export fixture.');
-  const { project } = graphicVideoAudioFixture('Desktop MP4 shortcut', 'movie');
-  const folder = saved ? 'C:/SplashTests/DesktopMP4.spl' : null;
+  const { project } = graphicVideoAudioFixture(`Desktop ${format} shortcut`, 'movie');
+  const folder = saved ? `C:/SplashTests/Desktop${format}.spl` : null;
   await page.addInitScript(({ project, folder, license }) => {
     if (window !== window.top) return;
     localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
@@ -43,14 +43,18 @@ test(`desktop ${format} ${saved ? 'offers project audio from Export' : 'requires
   const encode = dialog.getByRole('button', { name: 'Choose files and encode…', exact: true });
   if (format === 'WebM') {
     await expect(dialog.getByText(/VP8 video and 48 kHz Opus audio/)).toBeVisible();
+    const bitrate = dialog.getByRole('combobox', { name: 'Opus target bitrate', exact: true });
+    await expect(bitrate).toHaveValue('128000');
+    await bitrate.selectOption('256000');
     await dialog.getByRole('combobox', { name: 'Audio channels', exact: true }).selectOption('mono');
     await dialog.getByLabel('Stop export if the mix clips').check();
     await encode.click();
     await expect(dialog.getByRole('status')).toHaveText('FFmpeg export cancelled.');
     expect(await page.evaluate(() => Reflect.get(window, 'nativeMp4CaptureRequest'))).toMatchObject({
-      format: 'webm', video: { sourceStartFrame: 3, sourceEndFrameExclusive: 9, frameCount: 6 },
+      format: 'webm', audioBitrate: 256000, video: { sourceStartFrame: 3, sourceEndFrameExclusive: 9, frameCount: 6 },
       audio: { sampleRate: 48000, channels: 1, frames: 14400 },
     });
+    await expect(bitrate).toHaveValue('256000');
   } else if (saved) {
     await expect(dialog.getByLabel('Desktop video format')).toHaveValue('avc');
     await expect(dialog.getByText(/H.264 video and 48 kHz AAC audio/)).toBeVisible();
@@ -61,7 +65,7 @@ test(`desktop ${format} ${saved ? 'offers project audio from Export' : 'requires
     await encode.click();
     await expect(dialog.getByRole('status')).toHaveText('FFmpeg export cancelled.');
     expect(await page.evaluate(() => Reflect.get(window, 'nativeMp4CaptureRequest'))).toMatchObject({
-      format: 'avc', aacBitrate: 192000, video: { sourceStartFrame: 3, sourceEndFrameExclusive: 9, frameCount: 6 },
+      format: 'avc', audioBitrate: 192000, video: { sourceStartFrame: 3, sourceEndFrameExclusive: 9, frameCount: 6 },
       audio: { sampleRate: 48000, channels: 1, start: 7200, end: 21600, frames: 14400 },
     });
     await dialog.getByLabel('Desktop video format').selectOption('hevc');
@@ -69,7 +73,7 @@ test(`desktop ${format} ${saved ? 'offers project audio from Export' : 'requires
     await encode.click();
     await expect(dialog.getByRole('status')).toHaveText('FFmpeg export cancelled.');
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeMp4CaptureRequest')?.format)).toBe('hevc');
-    expect(await page.evaluate(() => Reflect.get(window, 'nativeMp4CaptureRequest')?.aacBitrate)).toBeUndefined();
+    expect(await page.evaluate(() => Reflect.get(window, 'nativeMp4CaptureRequest')?.audioBitrate)).toBeUndefined();
     await dialog.getByLabel('Desktop video format').selectOption('avc');
     await expect(bitrate).toHaveValue('192000');
   } else {

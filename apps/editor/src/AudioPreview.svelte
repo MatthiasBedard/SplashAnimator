@@ -8,7 +8,7 @@
   import {audioExportSampleRates,audioSampleRange} from '../../../packages/audio/src/pcm';
   import {automaticProjectAudioSampleRate,timelinePlaybackSampleRate} from '../../../packages/audio/src/clip-timing';
   import {sceneSoundtrackClips} from '../../../packages/audio/src/graphic-symbol-audio';
-  import {defaultOggOpusBitrate,oggOpusBitratePresets} from '../../../packages/export-video/src/ogg-opus-presets';
+  import {defaultOpusBitrate,opusBitratePresets} from '../../../packages/export-video/src/opus-presets';
   let {fps,duration,exportOpus=false,sceneSoundtrack=false,movieAudioClips,clipPreview,sourceName,presentationProject,savedProject,loadSaved,followFrame,releaseFrame,draft=false,reduceClipping}:{fps:number;duration:number;exportOpus?:boolean;sceneSoundtrack?:boolean;movieAudioClips?:AudioClip[];clipPreview?:AudioClipPreview;sourceName?:string;presentationProject?:Project;savedProject?:Project;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>;followFrame?:(frame:number)=>void;releaseFrame?:()=>void;draft?:boolean;reduceClipping?:(peak:number)=>void}=$props();
   const audioMetadata=$derived(savedProject&&sceneSoundtrack?{assets:savedProject.assets,audioClips:[...sceneSoundtrackClips(savedProject),...(movieAudioClips??[])]}:savedProject);
   let rangeFirst=$state(1),rangeLast=$state(1),preparedFirst=$state(1),preparedLast=$state(1),rangeInitialized=false;
@@ -105,7 +105,7 @@
   }
   const opusEncodingAvailable=typeof globalThis.AudioEncoder?.isConfigSupported==='function'&&typeof globalThis.AudioData==='function';
   const canEncodeOpus=$derived(opusEncodingAvailable&&result!==null&&result.sampleRate>=48000);
-  let opusBitrate=$state(defaultOggOpusBitrate);
+  let opusBitrate=$state(defaultOpusBitrate);
   let rejectClipping=$state(false);
   let exporting=$state(false),exportLabel=$state<'WAV'|'Opus'>('WAV');let exportJob:AbortController|undefined;
   function invalidate(){if(!committing){exportJob?.abort(new Error('Audio export cancelled.'));exportJob=undefined;exporting=false;}job?.abort(new Error('Audio preparation cancelled.'));job=undefined;busy=false;stop();result=null;conversionNote='';error='';}
@@ -168,7 +168,7 @@
       return;
     }
     const bitDepth=wavBitDepth,bitrate=opusBitrate;
-    if(format==='opus'&&!oggOpusBitratePresets.includes(bitrate)){error='Choose a supported Opus bitrate.';return;}
+    if(format==='opus'&&!opusBitratePresets.includes(bitrate)){error='Choose a supported Opus bitrate.';return;}
     const label=format==='opus'?'Opus':'WAV';
     const filename=`splash-audio.${format}`,mime=format==='opus'?'audio/ogg':'audio/wav';
     const description=format==='opus'?'Ogg Opus audio':`PCM${bitDepth} WAV audio`;
@@ -319,7 +319,7 @@
 <p>When enabled, playback and frame audition use the selected PCM precision. Preview volume and mute still apply. Turning this option on or off, or changing precision while enabled, stops listening. Prepared audio, original files and exported bytes are unchanged by this listening option.</p>
 {#if opusEncodingAvailable}
   <label>Opus target bitrate <select aria-label="Opus target bitrate" bind:value={opusBitrate} disabled={busy||exporting}>
-    {#each oggOpusBitratePresets as bitrate}<option value={bitrate}>{bitrate/1000} kbps</option>{/each}
+    {#each opusBitratePresets as bitrate}<option value={bitrate}>{bitrate/1000} kbps</option>{/each}
   </select></label>
 {/if}
 <label><input type="checkbox" bind:checked={rejectClipping} disabled={busy||exporting} /> Stop export if the mix clips</label>
