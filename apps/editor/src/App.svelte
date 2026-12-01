@@ -501,7 +501,8 @@
     }
   }
   function timelineAudioClipActions(at: number, layerId?: string): ContextAction[] {
-    if (scopedSymbol || at < 0 || at >= project.duration || !project.audioClips?.length) return [];
+    if ((scopedSymbol && (layerId === undefined || scopedLibraryPlacementBlocked())) ||
+        at < 0 || at >= project.duration || !project.audioClips?.length) return [];
     const sampleRate = timelineWaveformSampleRate(project);
     const range = audioSampleRange(at, at + 1, project.fps, sampleRate);
     const assets = new Map(project.assets.map(asset => [asset.id, asset]));
@@ -530,6 +531,11 @@
       canTrim: visible && canSplitAudioClip(clip, audio, project.fps, at, outputRates),
       canStop: visible && canStop,
     }));
+    const mixActions = shown.flatMap(({ id, owner, label, muted, solo }) => [
+      { label: `${muted ? 'Unmute' : 'Mute'} audio clip: ${label}`, run: () => toggleTimelineAudioMix(id, owner, 'muted') },
+      { label: `${solo ? 'Clear solo for' : 'Solo'} audio clip: ${label}`, run: () => toggleTimelineAudioMix(id, owner, 'solo') },
+    ]);
+    if (scopedSymbol) return mixActions;
     const groups = new Map(shown.filter(item => item.canStop && (stopCounts.get(item.assetId) ?? 0) > 1)
       .map(item => [item.assetId, item.name]));
     const actions: ContextAction[] = [
@@ -539,10 +545,7 @@
       })),
       ...shown.map(({ id, label }) => ({ label: `Edit audio clip: ${label}`, run: () => openAudioClipsAt(at, id) })),
       ...shown.map(({ id, owner, label }) => ({ label: `Preview audio clip: ${label}…`, run: () => auditionTimelineClip(id, owner, label) })),
-      ...shown.flatMap(({ id, owner, label, muted, solo }) => [
-        { label: `${muted ? 'Unmute' : 'Mute'} audio clip: ${label}`, run: () => toggleTimelineAudioMix(id, owner, 'muted') },
-        { label: `${solo ? 'Clear solo for' : 'Solo'} audio clip: ${label}`, run: () => toggleTimelineAudioMix(id, owner, 'solo') },
-      ]),
+      ...mixActions,
       ...shown.map(({ id, owner, label }) => ({ label: `Move audio clip: ${label}…`, run: () => openAudioPlacement('Move', id, owner, label) })),
       ...(project.audioClips.length < 10000 ? shown.map(({ id, owner, label }) => ({
         label: `Duplicate audio clip: ${label}…`, run: () => openAudioPlacement('Duplicate', id, owner, label),
@@ -566,7 +569,8 @@
     return actions;
   }
   function toggleTimelineAudioMix(id: string, owner: string | undefined, property: 'muted' | 'solo') {
-    if (busy || gesture || preview || playing || timelineDrag || penDraft || pendingDrawingJobs || modal || scopedSymbol) return;
+    if (busy || gesture || preview || playing || timelineDrag || penDraft || pendingDrawingJobs || modal ||
+        (scopedSymbol && (owner === undefined || scopedLibraryPlacementBlocked()))) return;
     try {
       const clips = project.audioClips ?? [];
       const clip = clips.find(clip => clip.id === id && clip.layerId === owner);
@@ -577,11 +581,9 @@
       const enabled = !updated[property];
       if (enabled) updated[property] = true;
       else delete updated[property];
-      const before = clone(project);
-      setAudioClips(project, clips.map(item => item.id === id ? updated : item));
-      stopTimelineAudio();
       const action = property === 'muted' ? enabled ? 'Mute' : 'Unmute' : enabled ? 'Solo' : 'Clear solo for';
-      recordChange(before, `${action} audio clip`);
+      if (editTimelineAudioClips(clips.map(item => item.id === id ? updated : item), `${action} audio clip`))
+        stopTimelineAudio();
     } catch (cause) {
       error = String(cause);
     }

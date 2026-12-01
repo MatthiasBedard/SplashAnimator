@@ -10,7 +10,7 @@ import { newProject, symbolLayers, type SymbolDefinition, type Project } from '.
 import { convertToSymbol, symbolInstance } from '../../packages/geometry/src/symbols';
 import { exportHTML } from '../../packages/export-web/src';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { symbolAudioCutFixture, expectSymbolAudioCut, cutSymbolAudio, symbolLibraryDropFixture, verifySymbolLibraryDrop, librarySoundTestFixture, openSymbolLibrarySoundTest, placeLibrarySoundFromSymbolStageAndFrameMenu, importAudioIntoSymbol, symbolKeyframeSoundFixture, editSoundInSymbolKeyframe, authorSymbolClipEffects, expectedSymbolClipEffectsSample, symbolClipEffectsFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, authorMovieTimelineStartStop, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, graphicVideoAudioFixture, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { symbolAudioMixFixture, soloSymbolAudioClip, expectSymbolAudioSolo, symbolAudioCutFixture, expectSymbolAudioCut, cutSymbolAudio, symbolLibraryDropFixture, verifySymbolLibraryDrop, librarySoundTestFixture, openSymbolLibrarySoundTest, placeLibrarySoundFromSymbolStageAndFrameMenu, importAudioIntoSymbol, symbolKeyframeSoundFixture, editSoundInSymbolKeyframe, authorSymbolClipEffects, expectedSymbolClipEffectsSample, symbolClipEffectsFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, authorMovieTimelineStartStop, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, graphicVideoAudioFixture, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
 
 test('shared symbol timeline accepts Library audio drops and shows the local waveform', async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
@@ -284,13 +284,14 @@ test('edits and auditions sound in symbol Keyframe Properties', async ({ page },
   }]);
 });
 
-for (const cut of ['split', 'start', 'end'] as const) test(cut === 'split'
-  ? 'splits audio on a symbol timeline and keeps the exported soundtrack intact'
-  : `trims the ${cut} of a symbol audio clip without changing its retained samples`, async ({ page }, testInfo) => {
+for (const edit of ['split', 'start', 'end', 'mix'] as const) test(edit === 'mix'
+  ? 'mutes and solos clips directly on a symbol timeline'
+  : edit === 'split' ? 'splits audio on a symbol timeline and keeps the exported soundtrack intact'
+  : `trims the ${edit} of a symbol audio clip without changing its retained samples`, async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Requires the signed audio export fixture.');
-  const { project, bytes } = symbolAudioCutFixture(undefined, cut);
-  const folder = 'C:/SplashTests/SymbolAudioSplit.spl';
+  const { project, bytes } = edit === 'mix' ? symbolAudioMixFixture() : symbolAudioCutFixture(undefined, edit);
+  const folder = 'C:/SplashTests/SymbolAudioEdit.spl';
   await page.addInitScript(({ project, license, folder, bytes }) => {
     if (window !== window.top) return;
     localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
@@ -299,7 +300,7 @@ for (const cut of ['split', 'start', 'end'] as const) test(cut === 'split'
         if (command === 'read_license') return license;
         if (command === 'project_operation') return (args as {request:{op:string}}).request.op === 'select' ? folder : false;
         if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
-        if (command === 'project_audio_write') throw Error('Splitting must reuse the existing WAV.');
+        if (command === 'project_audio_write') throw Error('Editing must reuse the existing WAV.');
         return null;
       },
     });
@@ -323,13 +324,28 @@ for (const cut of ['split', 'start', 'end'] as const) test(cut === 'split'
   expect(before.readUInt32LE(24)).toBe(48000);
   expect(before.readUInt32LE(40)).toBe(12 * 2400 * 2);
   expect(before.subarray(44).some(byte => byte !== 0)).toBe(true);
-  await cutSymbolAudio(page, cut);
+  if (edit === 'mix') await soloSymbolAudioClip(page);
+  else await cutSymbolAudio(page, edit);
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
-  expectSymbolAudioCut(saved, project, cut);
   const expected = Buffer.from(before);
-  const boundary = 44 + 3 * 2400 * 2;
-  if (cut === 'start') expected.fill(0, 44, boundary);
-  if (cut === 'end') expected.fill(0, boundary);
+  if (edit === 'mix') {
+    expectSymbolAudioSolo(saved, project);
+    const source = Buffer.from(bytes);
+    const original = Buffer.from(before);
+    original.fill(0, 44);
+    expected.fill(0, 44);
+    for (let sample = 2400; sample < 12000; sample++) {
+      const index = 44 + sample * 2;
+      original.writeInt16LE(source.readInt16LE(index) * .75, index);
+      expected.writeInt16LE(source.readInt16LE(index) * .5, index);
+    }
+    expect(before).toEqual(original);
+  } else {
+    expectSymbolAudioCut(saved, project, edit);
+    const boundary = 44 + 3 * 2400 * 2;
+    if (edit === 'start') expected.fill(0, 44, boundary);
+    if (edit === 'end') expected.fill(0, boundary);
+  }
   expect(expected.subarray(44).some(byte => byte !== 0)).toBe(true);
   expect(await savePreparedWav('after-symbol-cut.wav')).toEqual(expected);
 });

@@ -1374,6 +1374,79 @@ export async function cutSymbolAudio(page: Page, cut: SymbolAudioCut) {
   await expect(workspace).toHaveCount(0);
 }
 
+export function symbolAudioMixFixture(name?: string) {
+  const fixture = symbolAudioCutFixture(name, 'start');
+  const [cue, locked] = fixture.project.symbols![0].timeline!.audioClips!;
+  delete cue.fadeInSamples;
+  delete cue.fadeOutSamples;
+  delete locked.muted;
+  locked.gain = .25;
+  return fixture;
+}
+
+export async function soloSymbolAudioClip(page: Page) {
+  const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+  const before = await recovery();
+  await page.getByRole('option', { name: 'Library item Sound button', exact: true }).dblclick();
+  const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
+  const timeline = workspace.getByLabel('Timeline frames', { exact: true });
+  const editable = workspace.locator('[data-layer-audio="@base"]');
+  const locked = workspace.locator('[data-layer-audio="locked-sound"]');
+  const samples = (row: ReturnType<Page['locator']>) => row.locator('[data-layer-audio-samples]');
+  await expect(samples(editable)).toHaveAttribute('d', /^M/);
+  await expect(samples(locked)).toHaveAttribute('d', /^M/);
+  const menu = (y: number) => timeline.click({ button: 'right', position: { x: 62, y } });
+  const action = (name: string) => page.getByRole('menuitem', { name: name + ' audio clip: Beep', exact: true });
+  const choose = async (name: string) => {
+    await menu(65);
+    await expect(action(name)).toBeEnabled();
+    await action(name).press('Enter');
+  };
+
+  await menu(37);
+  await expect(page.getByRole('menu', { name: 'Editing actions', exact: true })).toBeVisible();
+  await expect(action('Mute')).toHaveCount(0);
+  await expect(action('Solo')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  await choose('Mute');
+  await expect(editable).toHaveAttribute('aria-label', /\[muted\]/);
+  await expect(samples(editable)).toHaveAttribute('d', '');
+  await expect(samples(locked)).toHaveAttribute('d', /^M/);
+  await timeline.press('Control+z');
+  await expect(samples(editable)).toHaveAttribute('d', /^M/);
+  await timeline.press('Control+Shift+z');
+  await expect(samples(editable)).toHaveAttribute('d', '');
+  await choose('Unmute');
+  await expect(samples(editable)).toHaveAttribute('d', /^M/);
+
+  await choose('Solo');
+  await expect(locked).toHaveAttribute('aria-label', /\[excluded by Solo\]/);
+  await expect(samples(locked)).toHaveAttribute('d', '');
+  await expect(samples(editable)).toHaveAttribute('d', /^M/);
+  await choose('Mute');
+  await expect(editable).toHaveAttribute('aria-label', /\[muted\]/);
+  await expect(samples(editable)).toHaveAttribute('d', '');
+  await expect(samples(locked)).toHaveAttribute('d', '');
+  await choose('Unmute');
+  await expect(samples(editable)).toHaveAttribute('d', /^M/);
+  await choose('Clear solo for');
+  await expect(samples(locked)).toHaveAttribute('d', /^M/);
+  await timeline.press('Control+z');
+  await expect(locked).toHaveAttribute('aria-label', /\[excluded by Solo\]/);
+  expect(await recovery()).toBe(before);
+  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+  await expect(workspace).toHaveCount(0);
+}
+
+export function expectSymbolAudioSolo(project: Project, original: Project) {
+  const [cue, locked] = original.symbols![0].timeline!.audioClips!;
+  expect(project.symbols![0].timeline!.audioClips).toEqual([{ ...cue, solo: true }, locked]);
+  expect(project.assets).toEqual(original.assets);
+  expect(project.layers).toEqual(original.layers);
+  expect(project.audioClips).toEqual(original.audioClips);
+}
+
 export async function authorSymbolClipEffects(page: Page, verifyPreview: (editor: ReturnType<Page['getByRole']>) => Promise<void>) {
   const timeline = await openButtonSoundTools(page);
   const launch = timeline.getByRole('button', { name: 'Edit symbol audio clips…', exact: true });
