@@ -212,6 +212,7 @@ it('routes remembered capture through detached original input and the same frame
 });
 for (const options of [
   { includeAudio: 1 },
+  { rejectClipping: 1 },
   { transparent: 'false' },
   { remembered: 1 },
   { scale: NaN },

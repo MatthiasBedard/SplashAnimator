@@ -23,11 +23,12 @@
     working: boolean;
     message: string;
     failure: string;
-    start: (files: Map<string, File>, audio: boolean, validate: () => void) => Promise<void>;
+    start: (files: Map<string, File>, audio: boolean, protectMix: boolean, validate: () => void) => Promise<void>;
     cancel: () => void;
     close: () => void;
   } = $props();
   let audio = $state(false),
+    rejectClipping = $state(false),
     files = $state<Record<string, File>>({});
   let revision = 0;
   let dialog = $state<HTMLDialogElement>(null!);
@@ -38,10 +39,11 @@
   );
   async function run() {
     const originalRevision = revision,
-      includeAudio = audio;
+      includeAudio = audio,
+      protectMix = includeAudio && rejectClipping;
     const selected = new Map(Object.entries(files));
-    const job = start(selected, includeAudio, () => {
-      if (revision !== originalRevision || audio !== includeAudio)
+    const job = start(selected, includeAudio, protectMix, () => {
+      if (revision !== originalRevision || audio !== includeAudio || (audio && rejectClipping !== protectMix))
         throw Error('FFmpeg bundle controls changed. Output was not published.');
     });
     void focusDialogFooter(dialog);
@@ -75,7 +77,9 @@
         }}
       />Include mixed 48 kHz PCM WAV</label
     >
-    {#if audio}<p>
+    {#if audio}
+      <label><input type="checkbox" bind:checked={rejectClipping} disabled={working} />Stop export if the mix clips</label>
+      <p>
         {automatic
           ? 'Saved WAVs will load; optional files override them for this bundle.'
           : 'Choose every referenced WAV. Files stay separate from project artwork and are validated against saved metadata.'}

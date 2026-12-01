@@ -12330,7 +12330,7 @@
       ffmpegOwner=owner;ffmpegFailure='';ffmpegConfig={id:owner.id,save,summary:`${selected?`Frames ${range!.start+1}-${range!.end+1}`:'Full timeline'} · ${snapshot.fps} fps · ${scale}× PNG · ${transparent?'transparent':'document background'}${remembered?' · remembered motion':''} · buttons Up`,assets,automatic:!!owner.load};modal='ffmpegExport';owner.active();status='Choose FFmpeg input bundle options.';
     }catch(e){error=String(e);}
   }
-  async function downloadFFmpeg(files:Map<string,File>,includeAudio:boolean,validateControls:()=>void){
+  async function downloadFFmpeg(files:Map<string,File>,includeAudio:boolean,rejectClipping:boolean,validateControls:()=>void){
     if (!canPublishOutput()) return;
     const owner=ffmpegOwner;if(!owner||busy||desktop)return;
     const selected=new Map(files),job=new AbortController();ffmpegJob=job;ffmpegFinalizing=false;busy=true;ffmpegFailure='';status='Preparing FFmpeg inputs…';
@@ -12350,7 +12350,7 @@
       if(owner.save){begun=performance.now();timer=setTimeout(()=>job.abort(Error('FFmpeg file save timed out.')),60000);}
       const api=await Promise.race([import('./export-ffmpeg'),stopped]);active();
       const load=async(path:string,signal:AbortSignal)=>{active();const file=selected.get(path);if(file)return file;if(!owner.load)throw Error(`Choose the WAV for ${path}.`);const result=await owner.load(path,signal);active();return result;};
-      const settings={range:owner.range,scale:owner.scale,transparent:owner.transparent,remembered:owner.remembered,includeAudio,timeoutMs:begun===undefined?60000:Math.max(1,Math.ceil(60000-(performance.now()-begun))),validate:active,progress:(done:number,total:number)=>{active();status=`Capturing FFmpeg inputs: ${done} / ${total}`;}};
+      const settings={range:owner.range,scale:owner.scale,transparent:owner.transparent,remembered:owner.remembered,includeAudio,rejectClipping,timeoutMs:begun===undefined?60000:Math.max(1,Math.ceil(60000-(performance.now()-begun))),validate:active,progress:(done:number,total:number)=>{active();status=`Capturing FFmpeg inputs: ${done} / ${total}`;}};
       let manifest:Awaited<ReturnType<typeof api.exportFFmpegBundle>>['manifest'];
       if(handle){
         let closed=false,reason:unknown;
@@ -12380,7 +12380,9 @@
         const url=URL.createObjectURL(result.blob),link=document.createElement('a');link.href=url;link.download=filename;
         try{active();link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){URL.revokeObjectURL(url);throw e;}
       }
-      status=`${owner.save?'Saved':'Exported'} ${manifest.video.frameCount} FFmpeg PNG inputs${includeAudio?' with 48 kHz WAV':''} · no video encoded · buttons Up`;
+      const clippedSamples = manifest.audio?.clippedSamples ?? 0;
+      const clipping = clippedSamples ? ` · ${clippedSamples} clipped audio channel samples` : '';
+      status=`${owner.save?'Saved':'Exported'} ${manifest.video.frameCount} FFmpeg PNG inputs${includeAudio?' with 48 kHz WAV':''}${clipping} · no video encoded · buttons Up`;
     }catch(e){if(ffmpegJob===job){if((job.signal.aborted&&job.signal.reason?.name==='AbortError')||(begun===undefined&&e instanceof DOMException&&e.name==='AbortError'))status='FFmpeg bundle cancelled';else if(ffmpegOwner===owner)ffmpegFailure=String(e);else error=String(e);}}
     finally{
       try{await destination?.abort(Error('FFmpeg output did not commit.'));}catch(e){if(ffmpegOwner===owner)ffmpegFailure=`FFmpeg destination cleanup failed: ${String(e)}`;else error=String(e);}

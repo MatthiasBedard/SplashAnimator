@@ -11,6 +11,7 @@ export interface FFmpegBundleOptions {
   scale?: number;
   transparent?: boolean;
   includeAudio?: boolean;
+  rejectClipping?: boolean;
   remembered?: boolean;
   timeoutMs?: number;
   maxBytes?: number;
@@ -79,6 +80,7 @@ async function prepareFFmpegBundle(
           'scale',
           'transparent',
           'includeAudio',
+          'rejectClipping',
           'remembered',
           'timeoutMs',
           'maxBytes',
@@ -94,6 +96,7 @@ async function prepareFFmpegBundle(
     scale = 1,
     transparent = false,
     includeAudio = false,
+    rejectClipping = false,
     remembered = false,
     timeoutMs = 60000,
     maxBytes = 512 * 1024 * 1024,
@@ -109,6 +112,7 @@ async function prepareFFmpegBundle(
         Array.isArray(range) ||
         Reflect.ownKeys(range).some((key) => key !== 'start' && key !== 'end'))) ||
     typeof includeAudio !== 'boolean' ||
+    typeof rejectClipping !== 'boolean' ||
     typeof transparent !== 'boolean' ||
     typeof remembered !== 'boolean' ||
     !Number.isSafeInteger(timeoutMs) ||
@@ -236,6 +240,8 @@ async function prepareFFmpegBundle(
         prepared.channels.some((c) => c.length !== plan.audio!.end - plan.audio!.start)
       )
         throw Error('Prepared WAV timing changed.');
+      if (rejectClipping && prepared.clippedSamples > 0)
+        throw Error(`${prepared.clippedSamples} channel samples would clip (peak ${prepared.peak.toFixed(3)}). Lower clip or scene master volume, or clear Stop export if the mix clips.`);
       const bytes = await wait(
         encodePcm16WavAsync(prepared.channels, 48000, {
           signal: controller.signal,
