@@ -553,13 +553,21 @@
         label: `Duplicate audio clip: ${label}…`, run: () => openAudioPlacement('Duplicate', id, owner, label),
       })) : []),
     ];
+    const editActions = shown.map(({ id, label }) => ({
+      label: `Edit audio clip: ${label}`, run: () => openAudioClipsAt(at, id),
+    }));
+    const editAll = { label: 'Edit audio clips…', run: () => openAudioClipsAt(at) };
     const previewActions = shown.map(({ id, owner, label }) => ({
       label: `Preview audio clip: ${label}…`, run: () => auditionTimelineClip(id, owner, label),
     }));
     const removalActions = shown.map(({ id, owner, label }) => ({
       label: `Remove audio clip: ${label}`, run: () => removeTimelineAudio(id, owner),
     }));
-    if (scopedSymbol) return [...previewActions, ...mixActions, ...placementActions, ...removalActions];
+    if (scopedSymbol) {
+      const actions = [...editActions, ...previewActions, ...mixActions, ...placementActions, ...removalActions];
+      if (candidates.length > shown.length) actions.push(editAll);
+      return actions;
+    }
     const groups = new Map(shown.filter(item => item.canStop && (stopCounts.get(item.assetId) ?? 0) > 1)
       .map(item => [item.assetId, item.name]));
     const actions: ContextAction[] = [
@@ -567,7 +575,7 @@
         label: `Clear audio stop: ${name}${stops.length > 1 ? ` (clip ${number})` : ''}`,
         disabled: locked, run: () => clearAudioStopAtFrame(clip.id, clip.layerId, at),
       })),
-      ...shown.map(({ id, label }) => ({ label: `Edit audio clip: ${label}`, run: () => openAudioClipsAt(at, id) })),
+      ...editActions,
       ...previewActions,
       ...mixActions,
       ...placementActions,
@@ -586,7 +594,7 @@
       ...removalActions,
     ];
     if (layerId !== undefined && (candidates.length > shown.length || stops.length > 8))
-      actions.push({ label: 'Edit audio clips…', run: () => openAudioClipsAt(at) });
+      actions.push(editAll);
     return actions;
   }
   function toggleTimelineAudioMix(id: string, owner: string | undefined, property: 'muted' | 'solo') {

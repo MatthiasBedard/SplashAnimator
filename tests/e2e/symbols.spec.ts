@@ -10,7 +10,7 @@ import { newProject, symbolLayers, type SymbolDefinition, type Project } from '.
 import { convertToSymbol, symbolInstance } from '../../packages/geometry/src/symbols';
 import { exportHTML } from '../../packages/export-web/src';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { symbolAudioPlacementFixture, moveAndDuplicateSymbolAudio, expectSymbolAudioPlacement, previewSymbolAudioClip, symbolAudioRemovalFixture, removeSymbolAudioClip, expectSymbolAudioRemoval, symbolAudioMixFixture, soloSymbolAudioClip, expectSymbolAudioSolo, symbolAudioCutFixture, expectSymbolAudioCut, cutSymbolAudio, symbolLibraryDropFixture, verifySymbolLibraryDrop, librarySoundTestFixture, openSymbolLibrarySoundTest, placeLibrarySoundFromSymbolStageAndFrameMenu, importAudioIntoSymbol, symbolKeyframeSoundFixture, editSoundInSymbolKeyframe, authorSymbolClipEffects, expectedSymbolClipEffectsSample, symbolClipEffectsFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, authorMovieTimelineStartStop, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, graphicVideoAudioFixture, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { symbolAudioPlacementFixture, moveAndDuplicateSymbolAudio, expectSymbolAudioPlacement, previewSymbolAudioClip, overlappingSymbolAudioFixture, removeSymbolAudioClip, expectSymbolAudioRemoval, editOverlappingSymbolAudioClip, expectEditedSymbolAudioClip, symbolAudioMixFixture, soloSymbolAudioClip, expectSymbolAudioSolo, symbolAudioCutFixture, expectSymbolAudioCut, cutSymbolAudio, symbolLibraryDropFixture, verifySymbolLibraryDrop, librarySoundTestFixture, openSymbolLibrarySoundTest, placeLibrarySoundFromSymbolStageAndFrameMenu, importAudioIntoSymbol, symbolKeyframeSoundFixture, editSoundInSymbolKeyframe, authorSymbolClipEffects, expectedSymbolClipEffectsSample, symbolClipEffectsFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, authorMovieTimelineStartStop, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, graphicVideoAudioFixture, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
 
 test('shared symbol timeline accepts Library audio drops and shows the local waveform', async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
@@ -284,7 +284,9 @@ test('edits and auditions sound in symbol Keyframe Properties', async ({ page },
   }]);
 });
 
-for (const edit of ['split', 'start', 'end', 'mix', 'placement', 'preview', 'remove'] as const) test(edit === 'remove'
+for (const edit of ['split', 'start', 'end', 'mix', 'placement', 'preview', 'remove', 'effects'] as const) test(edit === 'effects'
+  ? 'edits an overlapping audio clip directly from a symbol timeline'
+  : edit === 'remove'
   ? 'removes an overlapping audio clip from a symbol timeline'
   : edit === 'preview'
   ? 'previews a symbol timeline audio clip in isolation'
@@ -296,7 +298,7 @@ for (const edit of ['split', 'start', 'end', 'mix', 'placement', 'preview', 'rem
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Requires the signed audio export fixture.');
   const { project, bytes } = edit === 'placement' ? symbolAudioPlacementFixture()
-    : edit === 'remove' ? symbolAudioRemovalFixture()
+    : edit === 'remove' || edit === 'effects' ? overlappingSymbolAudioFixture()
     : edit === 'mix' || edit === 'preview' ? symbolAudioMixFixture() : symbolAudioCutFixture(undefined, edit);
   const folder = 'C:/SplashTests/SymbolAudioEdit.spl';
   await page.addInitScript(({ project, license, folder, bytes }) => {
@@ -337,6 +339,7 @@ for (const edit of ['split', 'start', 'end', 'mix', 'placement', 'preview', 'rem
   expect(before.subarray(44).some(byte => byte !== 0)).toBe(true);
   if (edit === 'placement') await moveAndDuplicateSymbolAudio(page);
   else if (edit === 'remove') await removeSymbolAudioClip(page);
+  else if (edit === 'effects') await editOverlappingSymbolAudioClip(page);
   else if (edit === 'mix') await soloSymbolAudioClip(page);
   else await cutSymbolAudio(page, edit);
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
@@ -351,6 +354,20 @@ for (const edit of ['split', 'start', 'end', 'mix', 'placement', 'preview', 'rem
       const index = 44 + sample * 2;
       expected.writeInt16LE(before.readInt16LE(index) - source.readInt16LE(index) * .5, index);
     }
+  } else if (edit === 'effects') {
+    expectEditedSymbolAudioClip(saved, project);
+    const source = Buffer.from(bytes);
+    const original = Buffer.from(before);
+    original.fill(0, 44);
+    expected.fill(0, 44);
+    for (let sample = 2400; sample < 14400; sample++) {
+      const index = 44 + sample * 2;
+      const main = sample < 12000 ? source.readInt16LE(index) * .75 : 0;
+      const overlap = sample >= 4800 ? source.readInt16LE(index - 2400 * 2) : 0;
+      original.writeInt16LE(main + overlap * .125, index);
+      expected.writeInt16LE(main + overlap * .25, index);
+    }
+    expect(before).toEqual(original);
   } else if (edit === 'mix') {
     expectSymbolAudioSolo(saved, project);
     const source = Buffer.from(bytes);

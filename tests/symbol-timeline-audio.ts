@@ -1384,11 +1384,64 @@ export function symbolAudioMixFixture(name?: string) {
   return fixture;
 }
 
-export function symbolAudioRemovalFixture(name?: string) {
+export function overlappingSymbolAudioFixture(name?: string) {
   const fixture = symbolAudioMixFixture(name);
   const clips = fixture.project.symbols![0].timeline!.audioClips!;
   clips.push({ ...clips[0], id: 'overlapping-cue', startFrame: 2, gain: .125 });
   return fixture;
+}
+
+export function expectEditedSymbolAudioClip(saved: Project, original: Project) {
+  const [first, locked, target] = original.symbols![0].timeline!.audioClips!;
+  expect(saved.symbols![0].timeline!.audioClips).toEqual([first, locked, { ...target, gain: .25 }]);
+  expect(saved.assets).toEqual(original.assets);
+  expect(saved.layers).toEqual(original.layers);
+  expect(saved.audioClips).toEqual(original.audioClips);
+}
+
+export async function editOverlappingSymbolAudioClip(page: Page) {
+  const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+  const before = await recovery();
+  await page.getByRole('option', { name: 'Library item Sound button', exact: true }).dblclick();
+  const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
+  const timeline = workspace.getByLabel('Timeline frames', { exact: true });
+  const menu = (y: number) => timeline.click({ button: 'right', position: { x: 62, y } });
+  const editor = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
+  const volume = editor.getByLabel('Clip 3 volume (%)', { exact: true });
+  const close = editor.getByRole('button', { name: 'Close dialog', exact: true });
+  const open = async (value: string) => {
+    await menu(65);
+    const action = page.getByRole('menuitem', { name: 'Edit audio clip: Beep (clip 3)', exact: true });
+    await expect(action).toBeEnabled();
+    await action.press('Enter');
+    await expect(editor.getByRole('combobox', { name: 'Clip 3 asset', exact: true })).toBeFocused();
+    await expect(editor.getByLabel('Clip 2 volume (%)', { exact: true })).toBeDisabled();
+    await expect(volume).toHaveValue(value);
+  };
+
+  await menu(37);
+  await expect(page.getByRole('menu', { name: 'Editing actions', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /^Edit audio clip:/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await open('12.5');
+  await volume.fill('25');
+  await close.click();
+  await expect(timeline).toBeFocused();
+  await open('12.5');
+  await volume.fill('25');
+  await editor.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
+  await expect(editor.getByText('Audio clips applied.', { exact: true })).toBeVisible();
+  await close.click();
+  await expect(timeline).toBeFocused();
+  await timeline.press('Control+z');
+  await open('12.5');
+  await close.click();
+  await timeline.press('Control+Shift+z');
+  await open('25');
+  await close.click();
+  expect(await recovery()).toBe(before);
+  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+  await expect(workspace).toHaveCount(0);
 }
 
 export function expectSymbolAudioRemoval(saved: Project, original: Project) {
