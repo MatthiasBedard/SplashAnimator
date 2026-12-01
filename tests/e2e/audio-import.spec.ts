@@ -21,8 +21,10 @@ import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-st
 import { libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
 import { testMovieAudioFixture, verifyTestMovieAudio } from '../test-movie-audio';
 
-test('Test Movie plays saved audio on the same clock as the animation', async ({ page }) => {
-  const { project, bytes } = testMovieAudioFixture();
+for (const highRate of [false, true]) test(highRate
+  ? 'Test Movie preserves adjacent high-rate envelope points on a 48 kHz device clock'
+  : 'Test Movie plays saved audio on the same clock as the animation', async ({ page }) => {
+  const { project, bytes } = testMovieAudioFixture(undefined, highRate);
   const folder = 'C:/SplashTests/TestMovieAudio.spl';
   await page.addInitScript(({ project, folder, bytes }) => {
     if (window !== window.top) return;
@@ -45,7 +47,7 @@ test('Test Movie plays saved audio on the same clock as the animation', async ({
   }, { project, folder, bytes: [...bytes] });
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-  await verifyTestMovieAudio(page);
+  await verifyTestMovieAudio(page, highRate);
   await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state', 'ready');
   await page.getByRole('button', { name: 'Control', exact: true }).click();
   await page.getByRole('button', { name: /^Test movie\b/i }).click();
@@ -59,6 +61,29 @@ test('Test Movie plays saved audio on the same clock as the animation', async ({
     const { records, closed } = Reflect.get(window, 'movieAudioClock');
     return { starts: records.length, closed };
   })).toEqual({ starts: 1, closed: 2 });
+  if (highRate) {
+    await page.getByRole('button', { name: 'Play animation', exact: true }).click();
+    const stop = page.getByRole('button', { name: 'Stop playback', exact: true });
+    await expect(stop).toBeVisible();
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'movieAudioClock').records.length)).toBe(2);
+    const rendered = await page.evaluate(async () => {
+      const { samples, rate } = Reflect.get(window, 'movieAudioClock').records[1];
+      const context = new OfflineAudioContext(1, 38400, 48000);
+      const buffer = context.createBuffer(1, samples.length, rate);
+      buffer.getChannelData(0).set(samples);
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(context.destination);
+      source.start();
+      const output = (await context.startRendering()).getChannelData(0);
+      return { rate, length: output.length, before: output[4000], middle: output[16000], after: output[34000] };
+    });
+    expect(rendered).toMatchObject({ rate: 96000, length: 38400 });
+    expect(Math.abs(rendered.before)).toBeLessThan(1e-7);
+    expect(Math.abs(rendered.middle - .25)).toBeLessThan(1e-5);
+    expect(Math.abs(rendered.after)).toBeLessThan(1e-7);
+    await stop.click();
+  }
   expect(await recovery(page)).toEqual(project);
 });
 

@@ -42,12 +42,14 @@ const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
 const license = process.env.SPLASH_NATIVE_PROJECT_TEST_LICENSE_FILE;
 const fixtureName = 'Native project acceptance';
 
-test('Windows Test Movie plays a saved WAV and releases the preview audio', async ({ playwright }) => {
+for (const highRate of [false, true]) test(highRate
+  ? 'Windows Test Movie mixes adjacent 96 kHz edits on a 48 kHz device clock'
+  : 'Windows Test Movie plays a saved WAV and releases the preview audio', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-test-movie-audio-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
-    const { project, bytes } = testMovieAudioFixture(fixtureName);
+    const { project, bytes } = testMovieAudioFixture(fixtureName, highRate);
     const folder = path.join(root, project.name + '.spl');
     await mkdir(folder);
     const store = new NodeDirectoryStore(folder);
@@ -56,7 +58,7 @@ test('Windows Test Movie plays a saved WAV and releases the preview audio', asyn
     app = await launchNative(playwright.chromium, root, 'test-movie-audio');
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await openNativeProject(app, folder);
-    await verifyTestMovieAudio(app.page);
+    await verifyTestMovieAudio(app.page, highRate);
     expect((await loadProject(store)).project).toEqual(project);
     expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
   } finally {

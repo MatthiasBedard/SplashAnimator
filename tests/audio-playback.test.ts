@@ -90,3 +90,17 @@ it('loops only a selected fractional-rate range on the absolute frame boundaries
    {...options,firstFrame:0})).toThrow(/position/);
  loop.stop();
 });
+
+it('tracks the timeline loop with the buffer rate when the device rate differs', () => {
+ const {context,nodes}=fixture();
+ context.createBuffer.mockClear();
+ const loop = startTimelineAudioLoop(context as unknown as AudioContext, [new Float32Array(12000)],
+   {fps:24,startFrame:2,endFrame:5,firstFrame:3,sampleRate:96000});
+ expect(context.createBuffer).toHaveBeenCalledWith(1, 12000, 96000);
+ expect(nodes[0].start).toHaveBeenCalledWith(0, 4000 / 96000);
+ context.currentTime = (8000 - .25) / 96000;
+ expect(loop.position()).toEqual({frame:4,absoluteFrame:4});
+ context.currentTime = (8000 + .25) / 96000;
+ expect(loop.position()).toEqual({frame:2,absoluteFrame:5});
+ loop.stop();
+});

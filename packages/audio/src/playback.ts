@@ -12,7 +12,6 @@ export function applyPlaybackPrecision(buffer:AudioBuffer,bitDepth:8|16|24){
 }
 function playbackBuffer(context:AudioContext,channels:readonly Float32Array[],frames:number,sampleRate:number,bitDepth?:8|16|24){
  if(bitDepth!==undefined&&bitDepth!==8&&bitDepth!==16&&bitDepth!==24)throw Error('Invalid playback PCM precision.');
- if(context.state==='closed'||context.sampleRate!==sampleRate)throw new Error('Audio context rate must match the prepared mix.');
  if(!Array.isArray(channels)||channels.length<1||channels.length>2||frames*channels.length*4>128*1024*1024)throw new Error('Invalid or oversized playback PCM.');
  const sources=[...channels],tag=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Float32Array.prototype),Symbol.toStringTag)!.get!,length=Object.getOwnPropertyDescriptor(ArrayBuffer.prototype,'byteLength')!.get!;
  for(const channel of sources){if(tag.call(channel)!=='Float32Array'||channel.length!==frames)throw new Error('Playback channels must match the prepared range.');length.call(channel.buffer);for(const sample of channel)if(!Number.isFinite(sample)||Math.abs(sample)>1)throw new Error('Invalid playback samples.');}
@@ -29,6 +28,7 @@ function playbackBuffer(context:AudioContext,channels:readonly Float32Array[],fr
  */
 export function createAudioPlayback(context:AudioContext,channels:readonly Float32Array[],config:AudioTransportConfig&{bitDepth?:8|16|24}){
  const settings={...config},transport=createAudioTransport(settings),range=audioSampleRange(settings.startFrame,settings.endFrame,settings.fps,settings.sampleRate);
+ if(context.state==='closed'||context.sampleRate!==settings.sampleRate)throw new Error('Audio context rate must match the prepared mix.');
  let buffer:AudioBuffer|undefined=playbackBuffer(context,channels,range.end-range.start,settings.sampleRate,settings.bitDepth);
  let source:AudioBufferSourceNode|undefined,version=0,disposed=false;
  let output:GainNode|undefined;
@@ -66,12 +66,14 @@ export function createAudioPlayback(context:AudioContext,channels:readonly Float
 /** A single hardware-clock loop keeps visual wrap and waveform wrap on the same sample. */
 export function startTimelineAudioLoop(
  context:AudioContext,channels:readonly Float32Array[],
- {fps,startFrame,endFrame,firstFrame}:Pick<AudioTransportConfig,'fps'|'startFrame'|'endFrame'>&{firstFrame:number},
+ {fps,startFrame,endFrame,firstFrame,sampleRate=context.sampleRate}:Pick<AudioTransportConfig,'fps'|'startFrame'|'endFrame'>&{firstFrame:number;sampleRate?:number},
 ){
- const rate=context.sampleRate,range=audioSampleRange(startFrame,endFrame,fps,rate),frames=range.end-range.start;
+ const rate=sampleRate,range=audioSampleRange(startFrame,endFrame,fps,rate),frames=range.end-range.start;
  if(context.state!=='running'||fps>rate||!Number.isSafeInteger(firstFrame)||firstFrame<startFrame||firstFrame>=endFrame)
   throw Error('Invalid timeline audio playback position or context.');
  const firstSample=Math.round(firstFrame*rate/fps)-range.start;
+ // Web Audio resamples the buffer for the device. The playhead uses the
+ // source buffer's sample grid on the same elapsed context clock.
  const buffer=playbackBuffer(context,channels,frames,rate);
  const node=context.createBufferSource();
  node.buffer=buffer;

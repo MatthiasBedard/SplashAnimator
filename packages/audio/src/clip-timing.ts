@@ -1,8 +1,35 @@
-import type { AudioClip, Project } from '../../document/src';
+import type { Asset, AudioClip, Project } from '../../document/src';
+
+type ProjectAudio = Pick<Project, 'assets' | 'audioClips'>;
+
+function rateForEdits(clips: readonly AudioClip[], assets: ReadonlyMap<string, Asset['audio']>, rate: number) {
+  let highest = rate;
+  let needsHigherRate = false;
+  for (const clip of clips) {
+    const audio = assets.get(clip.assetId);
+    if (!audio || audio.sampleRate <= rate) continue;
+    highest = Math.max(highest, audio.sampleRate);
+    if (needsHigherRate) continue;
+    // Match the mixer's rounding of absolute source positions.
+    const map = (sample: number) => Math.round(sample * rate / audio.sampleRate);
+    const end = map(clip.endSamples ?? audio.frames);
+    const collapsed = (points: readonly { sample: number }[] | undefined) =>
+      points?.some(({ sample }, index) => {
+        const current = map(clip.offsetSamples + sample);
+        return current >= end || index > 0 && current === map(clip.offsetSamples + points[index - 1].sample);
+      });
+    needsHigherRate = map(clip.offsetSamples) === end || !!collapsed(clip.volumeEnvelope) || !!collapsed(clip.balanceEnvelope);
+  }
+  return needsHigherRate ? highest : rate;
+}
+
+/** Keep the output device rate when it can represent the authored edits. */
+export function timelinePlaybackSampleRate(project: ProjectAudio, deviceRate: number) {
+  return rateForEdits(project.audioClips ?? [], new Map(project.assets.map(asset => [asset.id, asset.audio])), deviceRate);
+}
 
 /** Prefer the common source rate or a 48 kHz mix that retains distinct source edits. */
-export function automaticProjectAudioSampleRate(project: Pick<Project, 'assets' | 'audioClips'>, commonRateFloor = 0) {
-  const standard = 48000;
+export function automaticProjectAudioSampleRate(project: ProjectAudio, commonRateFloor = 0) {
   const clips = project.audioClips ?? [];
   const assets = new Map(project.assets.map(asset => [asset.id, asset.audio]));
   const rates = new Set(clips.flatMap(clip => {
@@ -10,23 +37,7 @@ export function automaticProjectAudioSampleRate(project: Pick<Project, 'assets' 
     return audio ? [audio.sampleRate] : [];
   }));
   const [first] = rates;
-  if (rates.size <= 1) return Math.max(commonRateFloor, first ?? standard);
-  const highest = Math.max(standard, ...rates);
-  if (highest === standard) return standard;
-  const needsHigherRate = clips.some(clip => {
-    const audio = assets.get(clip.assetId);
-    if (!audio || audio.sampleRate <= standard) return false;
-    // Match the mixer's rounding of absolute source positions.
-    const map = (sample: number) => Math.round(sample * standard / audio.sampleRate);
-    const end = map(clip.endSamples ?? audio.frames);
-    const collapsed = (points: readonly { sample: number }[] | undefined) =>
-      points?.some(({ sample }, index) => {
-        const current = map(clip.offsetSamples + sample);
-        return current >= end || index > 0 && current === map(clip.offsetSamples + points[index - 1].sample);
-      });
-    return map(clip.offsetSamples) === end || collapsed(clip.volumeEnvelope) || collapsed(clip.balanceEnvelope);
-  });
-  return needsHigherRate ? highest : standard;
+  return rates.size <= 1 ? Math.max(commonRateFloor, first ?? 48000) : rateForEdits(clips, assets, 48000);
 }
 
 export function audioClipStopFrame(clip: AudioClip) {
