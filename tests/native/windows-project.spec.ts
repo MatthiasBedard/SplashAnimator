@@ -40,7 +40,7 @@ import { addRememberedEventArtwork, testMovieAudioFixture, testMovieAuthoredStop
 import { webExportData } from '../e2e/web-export-files';
 import { gradientTransformFixture, verifyGradientRamp, verifyGradientTransform } from '../gradient-transform-workflow';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { authorMovieTimelineStartStop, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
 
 const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
@@ -69,12 +69,15 @@ test('Windows Gradient ramp and Gradient Transform edit paint independently', as
   }
 });
 
-test('Windows authors and plays independent Movie Clip Event sounds', async ({ playwright }) => {
+for (const startStop of [false, true]) test(
+  startStop ? 'Windows authors and plays Movie Clip Start and Stop sounds' : 'Windows authors and plays independent Movie Clip Event sounds',
+  async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-movie-local-events-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
-    const { project, path: audioPath, bytes } = movieTimelineEventFixture(fixtureName, false);
+    const { project, path: audioPath, bytes } = startStop
+      ? movieTimelineStartStopFixture(fixtureName) : movieTimelineEventFixture(fixtureName, false);
     const folder = path.join(root, `${project.name}.spl`);
     await mkdir(folder);
     const store = new NodeDirectoryStore(folder);
@@ -86,20 +89,32 @@ test('Windows authors and plays independent Movie Clip Event sounds', async ({ p
     await app.page.getByRole('button', { name: 'Help', exact: true }).click();
     await app.page.getByRole('button', { name: 'Register…', exact: true }).click();
     const registration = app.page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
-    await registration.getByLabel('Signed license code').fill(await readFile(license!, 'utf8'));
-    await registration.getByRole('button', { name: 'Register license', exact: true }).click();
-    await expect(registration.getByRole('status')).toContainText('License registered.');
+    const code = registration.getByLabel('Signed license code');
+    const replace = registration.getByRole('button', { name: 'Replace license', exact: true });
+    await expect(code.or(replace)).toBeVisible();
+    if (await code.isVisible()) {
+      await code.fill(await readFile(license!, 'utf8'));
+      await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+      await expect(registration.getByRole('status')).toContainText('License registered.');
+    }
     await app.page.keyboard.press('Escape');
     await openNativeProject(app, folder);
-    await authorMovieTimelineEvent(app.page);
+    await (startStop ? authorMovieTimelineStartStop : authorMovieTimelineEvent)(app.page);
     await expect(app.page.locator('[data-waveform-samples]')).toHaveAttribute('d', /^M/);
-    await verifyMovieTimelineEvents(app.page);
+    await (startStop ? verifyMovieTimelineStartStop : verifyMovieTimelineEvents)(app.page);
     await app.page.keyboard.press('Control+s');
-    await expect.poll(async () => (await loadProject(store)).project.symbols![0].timeline!.audioClips![0].startMode).toBe('event');
+    await expect.poll(async () => (await loadProject(store)).project.symbols![0].timeline!.audioClips!
+      .map(clip => [clip.startMode, clip.playbackFrames]))
+      .toEqual(startStop ? [['event', 2], ['if-idle', 1]] : [['event', undefined]]);
     await app.page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
     await openNativeProject(app, folder);
     const timeline = await openButtonSoundTools(app.page);
-    await expect(timeline.getByLabel('Beep sync mode', { exact: true })).toHaveValue('event');
+    if (startStop) {
+      const frame = timeline.getByLabel('Symbol frame', { exact: true });
+      await frame.fill('2');
+      await frame.press('Tab');
+    }
+    await expect(timeline.getByLabel('Beep sync mode', { exact: true })).toHaveValue(startStop ? 'if-idle' : 'event');
     expect(await store.readAudio(audioPath)).toEqual(bytes);
   } finally {
     await app?.close();

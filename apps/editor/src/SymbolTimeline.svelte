@@ -2,6 +2,7 @@
   import PopupWindow from './PopupWindow.svelte';
   import { symbolAudioProject } from './symbol-audio-project';
   import AudioPreview from './AudioPreview.svelte';
+  import { audioClipStopFrame, timelineClipSamples } from '../../../packages/audio/src/clip-timing';
   import { appendHistory, HistoryEntry, moveHistory } from '../../../packages/document/src/history-storage';
   import {captureFrameSymbolSimplifyContext} from './frame-symbol-simplify-context';
   import {validateLiveGraphicData} from '../../../packages/document/src/live-motion';
@@ -339,9 +340,21 @@
   const waveformProject = $derived(symbolAudioProject(draft, fps, assets, symbols));
   const soundsHere = $derived(draft.timeline?.audioClips?.filter(clip => clip.layerId === layerId && clip.startFrame === frame) ?? []);
   let soundAsset = $state('');
+  const canEditSounds = $derived(!playing && !editing && !buttonPreview && !sampledStage && writable);
+  const soundStopsHere = $derived(draft.timeline?.audioClips?.filter(clip => audioClipStopFrame(clip) === frame) ?? []);
+  const soundStopTargets = $derived.by(() => {
+    const audio = soundAssets.find(asset => asset.id === soundAsset)?.audio;
+    if (!audio || draft.buttonStates) return [];
+    const rate = Math.max(48000, audio.sampleRate);
+    const boundary = Math.round(frame * rate / fps);
+    return draft.timeline?.audioClips?.filter(clip => clip.assetId === soundAsset && clip.startFrame < frame &&
+      timelineClipSamples(clip, audio, { fps, duration }, rate).end > boundary) ?? [];
+  });
+  const unlockedSoundLayers = $derived(new Set(layers.filter(track => !track.locked).map(track => track.id)));
+  const canStopSymbolSound = $derived(canEditSounds && soundStopTargets.length > 0 &&
+    soundStopTargets.every(clip => unlockedSoundLayers.has(clip.layerId)));
   let soundPreview = $state.raw<Project>();
   let soundDialog = $state<HTMLDialogElement>(null!);
-  const canEditSounds = $derived(!playing && !editing && !buttonPreview && !sampledStage && writable);
 
   function editSounds(update: (clips: SymbolAudioClip[]) => SymbolAudioClip[]) {
     if (!canEditSounds) return;
@@ -357,6 +370,22 @@
   function placeSymbolSound() {
     if (!soundAssets.some(asset => asset.id === soundAsset)) return;
     editSounds(clips => [...clips, { id: id(), assetId: soundAsset, layerId, startFrame: frame, offsetSamples: 0, gain: 1 }]);
+  }
+
+  function stopSymbolSound() {
+    if (!canStopSymbolSound) return;
+    const targets = new Set(soundStopTargets.map(clip => clip.id));
+    editSounds(clips => clips.map(clip => targets.has(clip.id) ? { ...clip, playbackFrames: frame - clip.startFrame } : clip));
+  }
+
+  function clearSymbolSoundStop(clip: SymbolAudioClip) {
+    if (!unlockedSoundLayers.has(clip.layerId) || audioClipStopFrame(clip) !== frame) return;
+    editSounds(clips => clips.map(item => {
+      if (item.id !== clip.id) return item;
+      const next = { ...item };
+      delete next.playbackFrames;
+      return next;
+    }));
   }
 
   function openSymbolAudio() {
@@ -1633,6 +1662,14 @@
         {#each soundAssets as asset (asset.id)}<option value={asset.id}>{asset.audio!.name}</option>{/each}
       </select></label>
       <button disabled={!canEditSounds || !soundAsset} onclick={placeSymbolSound}>Place sound on symbol frame</button>
+      {#if !draft.buttonStates && draft.timeline?.audioClips?.some(clip => clip.startFrame < frame)}
+        <button disabled={!canStopSymbolSound} onclick={stopSymbolSound}>Stop selected sound at symbol frame</button>
+      {/if}
+      {#each soundStopsHere as clip (clip.id)}
+        {@const name = soundAssets.find(asset => asset.id === clip.assetId)?.audio?.name ?? clip.assetId}
+        <button disabled={!canEditSounds || !unlockedSoundLayers.has(clip.layerId)}
+          onclick={() => clearSymbolSoundStop(clip)}>Clear {name} stop from frame {clip.startFrame + 1}</button>
+      {/each}
       {#if waveformProject}<button disabled={playing || editing} onclick={openSymbolAudio}>Preview symbol audio…</button>{/if}
       <p>{layer.name} · Frame {frame + 1}. Symbol audio can be auditioned here. Scene playback and exports use the scene soundtrack.</p>
       {#each soundsHere as clip (clip.id)}
@@ -1643,16 +1680,17 @@
             onchange={event => editSounds(clips => clips.map(item => {
               if (item.id !== clip.id) return item;
               const next = { ...item };
-              if (event.currentTarget.value === 'event') next.startMode = 'event';
+              const mode = event.currentTarget.value;
+              if (mode === 'event' || mode === 'if-idle') next.startMode = mode;
               else delete next.startMode;
               return next;
             }))}>
             <option value="stream">Stream</option>
             <option value="event">Event</option>
-            {#if clip.startMode === 'if-idle'}<option value="if-idle" disabled>Start</option>{/if}
+            <option value="if-idle">Start only if idle</option>
           </select></label>
-          {#if clip.startMode === 'event'}
-            <small>Event plays independently in Test Movie with Play once with Movie Clip audio. Looping playback and exports use the synchronized mix.</small>
+          {#if clip.startMode}
+            <small>Play once with Movie Clip audio uses independent Event and Start playback. Looping playback and exports use the synchronized mix.</small>
           {/if}
         {/if}
         <label>{name} volume (%)<input type="number" min="0" max="1600" value={clip.gain * 100} disabled={!canEditSounds}

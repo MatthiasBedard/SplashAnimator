@@ -3,7 +3,7 @@ import {audioSampleRange,type TimelinePcmClip} from './pcm';
 import {decodePcm16WavAsync} from './wav-async';
 import {mixTimelinePcmAsync} from './pcm-async';
 import {audioClipStopFrame,hasIndependentSceneAudio,skippedTimelineAudioStarts,timelineClipSamples,timelinePlaybackSampleRate} from './clip-timing';
-import {planSceneGraphicAudio} from './graphic-symbol-audio';
+import {graphicClipSamples,planSceneGraphicAudio} from './graphic-symbol-audio';
 import {movieLoopSampleRate,movieSoundtrackCuesInRange,planLoopingMovieSoundtrack,planMovieSoundtrack,planMovieSoundtrackWithEvents} from './movie-soundtrack';
 
 /** Select the authored mix layout without changing the strict preparation defaults. */
@@ -44,7 +44,7 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   }:undefined;
   const includeMovie = scenePlayback && !soloing && job.includeMovieAudio;
   const movieEvents = includeMovie && job.separateEvents && !looping && !job.movieViewport
-    ? planMovieSoundtrackWithEvents(snapshot, signal) : undefined;
+    ? planMovieSoundtrackWithEvents(snapshot, signal, job.dynamicStarts) : undefined;
   const movieAudio=looping?.cues??movieEvents?.cues??(includeMovie?
     planMovieSoundtrack(snapshot,signal,job.movieViewport?.layerId):[]);
   const graphics=scenePlayback&&!soloing?planSceneGraphicAudio(snapshot,signal,viewport):[];
@@ -86,16 +86,24 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   const gainFor=(clip:AudioClip,index:number)=>clip.muted||(soloing&&!clip.solo)||
     (index<rootClips.length&&!liveStart(clip)&&skipped.has(clip.id))?0:clip.gain*(snapshot.audioMasterGain??1);
   const timelineBlocked=new Set<number>();
-  if(job.dynamicStarts&&rootClips.some(liveStart)){
+  if(timelineClips.some(liveStart)){
     const occupiedUntil=new Map<string,number>();
-    // The soundtrack remains synchronized to the playhead during Pause.
-    // Its already-playing instances block Start in document order.
-    for(const {clip,index} of rootClips.map((clip,index)=>({clip,index})).sort((a,b)=>a.clip.startFrame-b.clip.startFrame)){
-      if(gainFor(clip,index)===0)continue;
-      const {start,end}=timelineClipSamples(clip,assets.get(clip.assetId)!.audio!,snapshot,sampleRate);
+    // A synchronized voice follows the picture through Pause. Independent
+    // voices arbitrate in Web Audio, where they can finish during Pause.
+    const timings=timelineClips.flatMap((clip,index)=>gainFor(clip,index)===0?[]:[{
+      clip,index,synchronized:!independent(clip),
+      ...timelineClipSamples(clip,assets.get(clip.assetId)!.audio!,snapshot,sampleRate),
+    }]);
+    if(movieEvents?.events.some(liveStart)&&(snapshot.audioMasterGain??1)>0){
+      exposed.forEach((cue,index)=>timings.push({
+        clip:cue.clip,index:timelineClips.length+index,synchronized:true,
+        ...graphicClipSamples(cue,assets.get(cue.clip.assetId)!.audio!,snapshot.fps,sampleRate),
+      }));
+    }
+    for(const {clip,index,synchronized,start,end} of timings.sort((a,b)=>a.start-b.start)){
       const occupied=occupiedUntil.get(clip.assetId)??0;
-      if(liveStart(clip)&&occupied>start)timelineBlocked.add(index);
-      if(!independent(clip)&&end>start)occupiedUntil.set(clip.assetId,Math.max(occupied,end));
+      if(!synchronized&&liveStart(clip)&&occupied>start)timelineBlocked.add(index);
+      if(synchronized&&end>start)occupiedUntil.set(clip.assetId,Math.max(occupied,end));
     }
   }
   const events=new Map<number,{start:number;length:number;stopSample?:number;stopFrame?:number}>();

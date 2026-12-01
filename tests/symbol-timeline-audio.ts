@@ -324,6 +324,85 @@ export function movieTimelineEventFixture(name?: string, authored = true) {
   return fixture;
 }
 
+export function movieTimelineStartStopFixture(name?: string) {
+  const fixture = movieTimelineEventFixture(name);
+  const { project } = fixture;
+  const timeline = project.symbols![0].timeline!;
+  timeline.duration = 4;
+  const event = timeline.audioClips![0];
+  event.gain = .25;
+  timeline.audioClips!.push({ ...event, id: 'start', startFrame: 1, endSamples: 7200, startMode: undefined });
+  project.duration = 4;
+  project.layers[0].keys = [{ frame: 0, shapes: [project.layers[0].keys[0].shapes[0]] }];
+  return fixture;
+}
+
+export async function authorMovieTimelineStartStop(page: Page) {
+  const timeline = await openButtonSoundTools(page);
+  const frame = timeline.getByLabel('Symbol frame', { exact: true });
+  const seek = async (value: string) => { await frame.fill(value); await frame.press('Tab'); };
+  await seek('2');
+  const sync = timeline.getByLabel('Beep sync mode', { exact: true });
+  await sync.selectOption('if-idle');
+  await expect(sync).toHaveValue('if-idle');
+  await seek('3');
+  await timeline.getByLabel('Library sound for symbol frame', { exact: true }).selectOption('beep');
+  const stop = timeline.getByRole('button', { name: 'Stop selected sound at symbol frame', exact: true });
+  await stop.click();
+  const first = timeline.getByRole('button', { name: 'Clear Beep stop from frame 1', exact: true });
+  const second = timeline.getByRole('button', { name: 'Clear Beep stop from frame 2', exact: true });
+  await expect(first).toBeEnabled();
+  await expect(second).toBeEnabled();
+  await first.click();
+  await expect(first).toHaveCount(0);
+  await timeline.getByRole('button', { name: 'Undo symbol timeline change', exact: true }).click();
+  await expect(first).toBeEnabled();
+  await timeline.getByRole('button', { name: 'Apply symbol timeline', exact: true }).click();
+  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+}
+
+export async function verifyMovieTimelineStartStop(page: Page) {
+  const clock = await installMovieAudioClock(page, 48000);
+  const open = async () => {
+    await page.getByRole('button', { name: 'Control', exact: true }).click();
+    await page.getByRole('button', { name: /^Test movie\b/i }).click();
+  };
+  await open();
+  const movie = page.getByRole('dialog', { name: 'Test movie', exact: true });
+  const play = movie.getByRole('button', { name: 'Play once with Movie Clip audio', exact: true });
+  const pause = movie.getByRole('button', { name: 'Pause movie', exact: true });
+  const resume = movie.getByRole('button', { name: 'Resume movie', exact: true });
+  const close = movie.getByRole('button', { name: 'Close ×', exact: true });
+  const at = (seconds: number) => page.evaluate(time => { Reflect.get(window, 'movieAudioClock').time = time; }, seconds);
+
+  await play.click();
+  await expect(pause).toBeEnabled();
+  expect((await clock()).records[1]).toMatchObject({ when: 0, scheduledStop: .1 });
+  await at(.055);
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  expect((await clock()).records.filter(record => record.samples.length === 4800)).toHaveLength(0);
+  await close.click();
+
+  await open();
+  await play.click();
+  await expect(pause).toBeEnabled();
+  await at(.075);
+  await pause.click();
+  await expect(resume).toBeEnabled();
+  await at(.27);
+  await resume.click();
+  await expect(pause).toBeEnabled();
+  await at(.301);
+  await expect.poll(async () => (await clock()).records.filter(record => record.samples.length === 4800).length).toBe(1);
+  const idleStart = (await clock()).records.at(-1)!;
+  expect(idleStart.when).toBeCloseTo(.301, 8);
+  expect(idleStart.scheduledStop).toBeCloseTo(.35, 8);
+  const expected = [8192, -16384].flatMap(level => Array<number>(2400).fill(level / 131072));
+  expect(idleStart.samples.map(sample => sample * idleStart.gain)).toEqual(expected);
+  await close.click();
+  await expect.poll(async () => (await clock()).closed).toBe(2);
+}
+
 export async function authorMovieTimelineEvent(page: Page) {
   const timeline = await openButtonSoundTools(page);
   const sync = timeline.getByLabel('Beep sync mode', { exact: true });

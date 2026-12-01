@@ -63,8 +63,8 @@ export function planMovieSoundtrack(source: Project, signal?: AbortSignal, layer
 }
 
 /** Collect triggers on frames the Movie Clip clock actually visits, alongside its synchronized mix. */
-export function planMovieSoundtrackWithEvents(source: Project, signal?: AbortSignal) {
-  return planMovieAudio(source, signal, undefined, undefined, true);
+export function planMovieSoundtrackWithEvents(source: Project, signal?: AbortSignal, dynamicStarts = false) {
+  return planMovieAudio(source, signal, undefined, undefined, { dynamicStarts });
 }
 
 export function movieLoopSampleRate(project: Project, baseRate: number) {
@@ -80,7 +80,8 @@ export function planLoopingMovieSoundtrack(source: Project, sampleRate: number, 
   return { cues, startFrame: loopStart, endFrame };
 }
 
-function planMovieAudio(source: Project, signal?: AbortSignal, layerId?: string, loopRate?: number, separateEvents = false) {
+function planMovieAudio(source: Project, signal?: AbortSignal, layerId?: string, loopRate?: number,
+  independent?: { dynamicStarts: boolean }) {
   const result: MovieAudioCue[] = [];
   const events: AudioClip[] = [];
   signal?.throwIfAborted();
@@ -90,13 +91,14 @@ function planMovieAudio(source: Project, signal?: AbortSignal, layerId?: string,
 
   const plan = compileMovieClockPlan(movieLayerView(project), undefined, { excludeButtonStates: true });
   const eligible = new Map<string, MovieAudioTrack>();
+  const liveStart = (clip: AudioClip) => !!independent?.dynamicStarts && clip.startMode === 'if-idle' && !clip.loopToEnd;
   for (const symbol of project.symbols ?? []) {
     signal?.throwIfAborted();
     if (!plan.definitions[symbol.id] || !symbol.timeline) continue;
     const { duration, audioClips = [] } = symbol.timeline;
     const skipped = skippedTimelineAudioStarts({ fps: project.fps, duration, audioClips, assets: project.assets });
     const solo = audioClips.some(clip => clip.solo);
-    const clips = audioClips.filter(clip => clip.gain && !clip.muted && (!solo || clip.solo) && !skipped.has(clip.id));
+    const clips = audioClips.filter(clip => clip.gain && !clip.muted && (!solo || clip.solo) && (liveStart(clip) || !skipped.has(clip.id)));
     const hasGraphics = graphics.hasAudio(symbol);
     if (clips.length || hasGraphics) eligible.set(symbol.id, { symbol, clips, hasGraphics });
   }
@@ -122,7 +124,7 @@ function planMovieAudio(source: Project, signal?: AbortSignal, layerId?: string,
       count();
       if (clip.startFrame >= end) continue;
       if (result.length + events.length >= 10000) throw Error('Movie Clip audio exceeds the scene mix budget.');
-      if (separateEvents && fromMovie && clip.startMode === 'event' && !clip.loopToEnd) {
+      if (independent && fromMovie && !clip.loopToEnd && (clip.startMode === 'event' || liveStart(clip))) {
         if (clip.startFrame < exposure.localFrame) continue;
         const stop = audioClipStopFrame(clip);
         events.push({
