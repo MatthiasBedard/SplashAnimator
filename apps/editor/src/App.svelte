@@ -805,6 +805,7 @@
   import type { HTMLSoundtrack } from '../../../packages/export-web/src/html-soundtrack';
   import type { HTMLAudioChannels } from './export-html-audio';
   import { defaultOggOpusBitrate, oggOpusBitratePresets } from '../../../packages/export-video/src/ogg-opus-presets';
+  import { defaultMp4AudioBitrate, mp4AudioBitrates } from '../../../packages/export-video/src/aac-presets';
   import { bakeRememberedTimeline,prepareRememberedTimelineCapture } from "../../../packages/animation/src/motion-capture";
   import ScriptProgramCheck from "./ScriptProgramCheck.svelte";
   import {emptyWorkspace, frameScriptPath, frameScriptStarter, type ScriptWorkspace, type FileOperation, type FrameScriptFile} from './script-workspace';
@@ -12463,9 +12464,8 @@
   onDestroy(() => videoExport?.abort());
   let videoExportLabel = $state('IVF');
   type VideoAudioChannels='preserve'|'mono'|'stereo';
-  const mp4AudioBitrates=[96000,128000,160000,192000];
-  let videoAudioBitrate=$state(128000),videoAudioChannels=$state<VideoAudioChannels>('preserve');
-  let mp4AudioBitrate=$state(128000),mp4AudioChannels=$state<VideoAudioChannels>('preserve');
+   let videoAudioBitrate=$state(128000),videoAudioChannels=$state<VideoAudioChannels>('preserve');
+  let mp4AudioBitrate=$state(defaultMp4AudioBitrate),mp4AudioChannels=$state<VideoAudioChannels>('preserve');
   const videoAudioAvailable=videoEncodingAvailable&&typeof globalThis.AudioEncoder!=='undefined'&&typeof globalThis.AudioData!=='undefined';
   const mp4AudioAvailable=mp4EncodingAvailable&&videoAudioAvailable&&typeof globalThis.AudioEncoder.isConfigSupported==='function';
   type VideoAudioFormat='webm'|'mp4';

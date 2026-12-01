@@ -4338,6 +4338,7 @@ type DesktopAudioProfile = {
   clipping?: boolean;
   output?: 'mono' | 'stereo';
   directMp4?: boolean;
+  aacBitrate?: number;
 };
 
 for (const mode of ['high-rate', 'graphic', 'nested', 'movie'] as const) test(mode === 'high-rate'
@@ -4445,8 +4446,8 @@ const desktopAudioProfiles: DesktopAudioProfile[] = [
   {name:'QuickTime MOV selected range',format:'quickTime',extension:'mov',title:'Save QuickTime MOV video',label:'lossless QuickTime MOV',codec:'qtrle',start:2,end:5,full:false},
   {name:'AVI full timeline',format:'avi',extension:'avi',title:'Save lossless AVI video',label:'lossless AVI',codec:'ffv1',start:0,end:6,full:true},
   {name:'AVI selected range',format:'avi',extension:'avi',title:'Save lossless AVI video',label:'lossless AVI',codec:'ffv1',start:2,end:5,full:false},
-  {name:'direct H.264 MP4 full timeline',format:'avc',extension:'mp4',title:'Save H.264 MP4 video',label:'H.264 MP4',codec:'h264',start:0,end:6,full:true,directMp4:true,output:'stereo'},
-  {name:'direct H.264 MP4 selected range',format:'avc',extension:'mp4',title:'Save H.264 MP4 video',label:'H.264 MP4',codec:'h264',start:2,end:5,full:false,directMp4:true,output:'mono',clipping:true},
+  {name:'direct H.264 MP4 full timeline',format:'avc',extension:'mp4',title:'Save H.264 MP4 video',label:'H.264 MP4',codec:'h264',start:0,end:6,full:true,directMp4:true,aacBitrate:192000,output:'stereo'},
+  {name:'direct H.264 MP4 selected range',format:'avc',extension:'mp4',title:'Save H.264 MP4 video',label:'H.264 MP4',codec:'h264',start:2,end:5,full:false,directMp4:true,aacBitrate:96000,output:'mono',clipping:true},
   {name:'HEVC MP4 full timeline',format:'hevc',extension:'mp4',title:'Save HEVC MP4 video',label:'HEVC MP4',codec:'hevc',start:0,end:6,full:true},
   {name:'HEVC MP4 selected range',format:'hevc',extension:'mp4',title:'Save HEVC MP4 video',label:'HEVC MP4',codec:'hevc',start:2,end:5,full:false},
   {name:'MPEG-2 full timeline',format:'mpeg',extension:'mpg',title:'Save MPEG-2 video',label:'MPEG-2',codec:'mpeg2video',start:0,end:6,full:true},
@@ -4519,14 +4520,19 @@ for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='ma
       await dialog.getByLabel('Desktop video format').selectOption(profile.format);
       await includeAudio.check();
     }
+    const bitrate = dialog.getByLabel('AAC target bitrate', { exact: true });
+    if (aac) {
+      await expect(bitrate).toHaveValue('128000');
+      await bitrate.selectOption(String(profile.aacBitrate));
+    }
     const channels = dialog.getByLabel('Audio channels', { exact: true });
     await expect(channels).toHaveValue('authored');
     if (channelChoice !== 'authored') await channels.selectOption(channelChoice);
     const output=path.join(root,`authored-audio.${profile.extension}`),frameCount=profile.end-profile.start;
     const choose=async(title:string,file:string)=>exec('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',path.resolve('tests/native/select-windows-audio-file.ps1'),'-OwnerProcess',String(owner),'-Title',title,'-FilePath',file],{timeout:20000});
     const start = dialog.getByRole('button', { name: 'Choose files and encode…', exact: true });
-    const encode = () => Promise.all([
-      (async () => { await choose('Choose your FFmpeg executable', ffmpeg!); await choose(profile.title, output); })(),
+    const encode = (destination = output) => Promise.all([
+      (async () => { await choose('Choose your FFmpeg executable', ffmpeg!); await choose(profile.title, destination); })(),
       start.click(),
     ]);
     if (clipping) {
@@ -4540,7 +4546,8 @@ for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='ma
       await protect.uncheck();
     }
     await encode();
-    const success = `Saved ${frameCount} frames as ${profile.label} with ${outputChannels === 1 ? 'mono' : 'stereo'} ${aac ? 'AAC' : 'PCM'} audio.`;
+    const target = aac ? ` at target ${profile.aacBitrate! / 1000} kbps` : '';
+    const success = `Saved ${frameCount} frames as ${profile.label} with ${outputChannels === 1 ? 'mono' : 'stereo'} ${aac ? 'AAC' : 'PCM'} audio${target}.`;
     const result = dialog.getByRole('status');
     if (clipping) {
       await expect(result).toContainText(success, { timeout: 60000 });
@@ -4609,6 +4616,20 @@ for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='ma
       const actual=[...rgba.subarray((frame*16*height+6*16+8)*4,(frame*16*height+6*16+8)*4+4)],expected=profile.start+frame<3?[255,0,0,255]:[0,0,255,255];
       if(lossy)actual.forEach((value,channel)=>expect(Math.abs(value-expected[channel])).toBeLessThanOrEqual(3));
       else expect(actual).toEqual(expected);
+    }
+    if (aac && profile.full) {
+      const smaller = path.join(root, 'authored-audio-96kbps.mp4');
+      await bitrate.selectOption('96000');
+      await encode(smaller);
+      await expect(result).toContainText('AAC audio at target 96 kbps', { timeout: 60000 });
+      const { stdout: smallerMetadata } = await exec(ffprobe!, [
+        '-v', 'error', '-select_streams', 'a:0', '-show_streams', '-of', 'json', smaller,
+      ]);
+      const [smallerTrack] = JSON.parse(smallerMetadata).streams;
+      expect(smallerTrack).toMatchObject({ codec_name: 'aac', channels: outputChannels,
+        sample_rate: '48000', duration_ts: last - first, start_time: '0.000000' });
+      expect(Number(smallerTrack.bit_rate)).toBeGreaterThan(0);
+      expect(Number(smallerTrack.bit_rate)).toBeLessThan(Number(audioStream.bit_rate));
     }
   }finally{await app?.close();}
 });

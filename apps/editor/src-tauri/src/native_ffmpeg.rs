@@ -23,6 +23,7 @@ mod avi;
 const LIMIT: u64 = 512 * 1024 * 1024;
 const WAV_LIMIT: u64 = 64 * 1024 * 1024;
 const AUDIO_RATE: u32 = 48_000;
+const AAC_DEFAULT_BITRATE: u32 = 128_000;
 const AUDIO_FILE: &str = "audio.wav";
 const OUTPUT: &str = "result.mkv";
 const MPEG_PACK_BYTES: usize = 2048;
@@ -203,6 +204,7 @@ struct Job {
     format: OutputFormat,
     video: Video,
     audio: Option<Audio>,
+    aac_bitrate: Option<u32>,
     capture: Option<Capture>,
     stage: Option<TempDir>,
     cancel: Arc<AtomicBool>,
@@ -223,6 +225,7 @@ pub struct Selection {
     width: u32,
     height: u32,
     audio_channels: Option<u16>,
+    aac_bitrate: Option<u32>,
     format: OutputFormat,
 }
 
@@ -302,10 +305,25 @@ fn validate_video(v: &Video) -> Result<()> {
     Ok(())
 }
 
+fn aac_target(format: OutputFormat, has_audio: bool, request: Option<u32>) -> Result<Option<u32>> {
+    if matches!(format, OutputFormat::Avc) && has_audio {
+        let bitrate = request.unwrap_or(AAC_DEFAULT_BITRATE);
+        if !matches!(bitrate, 96_000 | 128_000 | 160_000 | 192_000) {
+            return Err("Choose a supported AAC target bitrate.".into());
+        }
+        return Ok(Some(bitrate));
+    }
+    if request.is_some() {
+        return Err("AAC target bitrate requires an H.264 MP4 soundtrack.".into());
+    }
+    Ok(None)
+}
+
 fn choose_job(
     window: &tauri::WebviewWindow,
     request: Option<(Video, Option<Audio>)>,
     format: OutputFormat,
+    requested_aac_bitrate: Option<u32>,
     cancel: Arc<AtomicBool>,
 ) -> Result<Option<Job>> {
     let (input, video, audio, capture) = if let Some((video, audio)) = request {
@@ -345,6 +363,7 @@ fn choose_job(
             None,
         )
     };
+    let aac_bitrate = aac_target(format, audio.is_some(), requested_aac_bitrate)?;
     let Some(program) = rfd::FileDialog::new()
         .set_parent(window)
         .set_title("Choose your FFmpeg executable")
@@ -407,6 +426,7 @@ fn choose_job(
         format,
         video,
         audio,
+        aac_bitrate,
         capture,
         stage: None,
         cancel,
@@ -718,8 +738,8 @@ fn encoder_command(job: &Job, directory: &Path) -> Command {
             _ => "pcm_s16le",
         };
         command.args(["-map", "1:a:0", "-c:a", codec]);
-        if matches!(job.format, OutputFormat::Avc) {
-            command.args(["-profile:a", "aac_low", "-b:a", "128k"]);
+        if let Some(target) = job.aac_bitrate {
+            command.args(["-profile:a", "aac_low", "-b:a"]).arg(target.to_string());
         }
     } else {
         command.arg("-frames:v").arg(video.frame_count.to_string());
@@ -1047,7 +1067,7 @@ pub async fn ffmpeg_choose(
     format: Option<OutputFormat>,
 ) -> Result<Option<Selection>> {
     main_only(&window)?;
-    choose(window, state, None, format.unwrap_or_default()).await
+    choose(window, state, None, format.unwrap_or_default(), None).await
 }
 
 #[tauri::command]
@@ -1057,6 +1077,7 @@ pub async fn ffmpeg_choose_capture(
     video: Video,
     audio: Option<Audio>,
     format: Option<OutputFormat>,
+    aac_bitrate: Option<u32>,
 ) -> Result<Option<Selection>> {
     main_only(&window)?;
     choose(
@@ -1064,6 +1085,7 @@ pub async fn ffmpeg_choose_capture(
         state,
         Some((video, audio)),
         format.unwrap_or_default(),
+        aac_bitrate,
     )
     .await
 }
@@ -1129,6 +1151,7 @@ async fn choose(
     state: State<'_, FFmpeg>,
     request: Option<(Video, Option<Audio>)>,
     format: OutputFormat,
+    aac_bitrate: Option<u32>,
 ) -> Result<Option<Selection>> {
     let cancel = Arc::new(AtomicBool::new(false));
     {
@@ -1140,7 +1163,7 @@ async fn choose(
     }
     let owner = Arc::clone(&cancel);
     let result =
-        tauri::async_runtime::spawn_blocking(move || choose_job(&window, request, format, owner))
+        tauri::async_runtime::spawn_blocking(move || choose_job(&window, request, format, aac_bitrate, owner))
             .await;
     let mut slot = state.0.lock().map_err(err)?;
     if !slot
@@ -1160,6 +1183,7 @@ async fn choose(
         width: job.video.width,
         height: job.video.height,
         audio_channels: job.audio.as_ref().map(|audio| audio.channels),
+        aac_bitrate: job.aac_bitrate,
         format: job.format,
     };
     slot.waiting = Some(job);
@@ -1299,6 +1323,7 @@ mod tests {
             format: OutputFormat::Matroska,
             video: read_manifest(&manifest).unwrap().video,
             audio: None,
+            aac_bitrate: None,
             capture: None,
             stage: None,
             cancel: Arc::default(),
@@ -1856,6 +1881,26 @@ mod tests {
             .unwrap();
         file.set_len(LIMIT - bytes.len() as u64 + 1).unwrap();
         assert!(reject().contains("size budget"));
+    }
+
+    #[test]
+    fn aac_bitrate_is_bounded_and_used_only_for_h264_soundtracks() {
+        let (root, mut job) = fixture();
+        job.format = OutputFormat::Avc;
+        mixed(&mut job, 2);
+        assert_eq!(aac_target(job.format, true, None).unwrap(), Some(128_000));
+        for (target, exact) in [(96_000, "96000"), (128_000, "128000"), (160_000, "160000"), (192_000, "192000")] {
+            job.aac_bitrate = aac_target(job.format, true, Some(target)).unwrap();
+            let command = encoder_command(&job, root.path());
+            let args: Vec<_> = command.get_args().map(|arg| arg.to_str().unwrap()).collect();
+            assert!(args.windows(2).any(|pair| pair == ["-b:a", exact]));
+        }
+        for bitrate in [0, 95_999, 150_000, 192_001, u32::MAX] {
+            assert!(aac_target(job.format, true, Some(bitrate)).is_err());
+        }
+        assert!(aac_target(job.format, false, Some(128_000)).is_err());
+        assert!(aac_target(OutputFormat::Hevc, true, Some(128_000)).is_err());
+        assert_eq!(aac_target(OutputFormat::Hevc, true, None).unwrap(), None);
     }
 
     #[test]

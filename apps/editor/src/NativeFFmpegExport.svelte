@@ -8,6 +8,7 @@
   import type { Project } from '@splash/document';
   import type { PNGFrameRange } from './export-png';
   import { focusDialogFooter, wrapDialogTab } from './dialog-focus';
+  import { defaultMp4AudioBitrate, mp4AudioBitrates } from '../../../packages/export-video/src/aac-presets';
 
   let { validate, close, capture }: { validate: () => void; close: () => void;
     capture?: { snapshot: Project; range: PNGFrameRange; scale: number; transparent: boolean; hasSoundtrack: boolean; audioError: string; audio?: CaptureAudio; mp4WithAudio: boolean };
@@ -19,6 +20,7 @@
   let error = $state('');
   let includeAudio = $state(false);
   let audioChannels = $state<'authored' | 'mono' | 'stereo'>('authored');
+  let aacBitrate = $state(defaultMp4AudioBitrate);
   let rejectClipping = $state(false);
   const formats = {
     matroska: { label: 'lossless Matroska', saving: 'Matroska', option: 'Lossless Matroska (.mkv)' },
@@ -44,12 +46,14 @@
     const withAudio = mp4WithAudio || includeAudio;
     const soundtrack = withAudio ? input?.audio : undefined;
     const requestedChannels = audioChannels;
+    const requestedAacBitrate = selectedFormat === 'avc' && soundtrack ? aacBitrate : undefined;
     const protectMix = rejectClipping;
     const active = () => {
       request.signal.throwIfAborted();
       validate();
       if (format !== selectedFormat) throw Error('The desktop output format changed. Retry export.');
-      if ((mp4WithAudio || includeAudio) !== withAudio || (withAudio && (audioChannels !== requestedChannels || rejectClipping !== protectMix)))
+      if ((mp4WithAudio || includeAudio) !== withAudio || (withAudio && (audioChannels !== requestedChannels || rejectClipping !== protectMix ||
+        (requestedAacBitrate !== undefined && aacBitrate !== requestedAacBitrate))))
         throw Error('The desktop audio settings changed. Retry export.');
     };
     job = request;
@@ -65,6 +69,8 @@
     try {
       validate();
       if (withAudio && !soundtrack) throw Error('The project audio source changed. Reopen export.');
+      if (requestedAacBitrate !== undefined && !mp4AudioBitrates.includes(requestedAacBitrate))
+        throw Error('Choose a supported AAC target bitrate.');
       const { invoke } = await import('@tauri-apps/api/core');
       request.signal.throwIfAborted();
       const plan = input ? (await import('./ffmpeg-bundle-plan')).ffmpegBundlePlan(
@@ -77,8 +83,11 @@
       active();
       const selection = await invoke<{
         id: string; frameCount: number; width: number; height: number; audioChannels: 1 | 2 | null;
-        format: typeof selectedFormat;
-      } | null>(video ? 'ffmpeg_choose_capture' : 'ffmpeg_choose', { format: selectedFormat, ...(video && { video, audio }) });
+        format: typeof selectedFormat; aacBitrate: number | null;
+      } | null>(video ? 'ffmpeg_choose_capture' : 'ffmpeg_choose', {
+        format: selectedFormat, ...(video && { video, audio }),
+        ...(requestedAacBitrate !== undefined && { aacBitrate: requestedAacBitrate }),
+      });
       if (!selection) {
         message = 'FFmpeg export cancelled.';
         return;
@@ -90,7 +99,8 @@
       if (selection.format !== selectedFormat) throw Error('The desktop output format changed. Retry export.');
       if (input && video) {
         if (selection.frameCount !== video.frameCount || selection.width !== video.width ||
-            selection.height !== video.height || selection.audioChannels !== (audio?.channels ?? null))
+            selection.height !== video.height || selection.audioChannels !== (audio?.channels ?? null) ||
+            selection.aacBitrate !== (requestedAacBitrate ?? null))
           throw Error('The desktop capture settings changed. Reopen export.');
         phase = 'capturing';
         message = 'Preparing desktop frame capture…';
@@ -150,7 +160,8 @@
       }
       phase = 'encoding';
       const codec = selectedFormat === 'avc' ? 'AAC' : 'PCM';
-      const audioLabel = selection.audioChannels ? ` with ${selection.audioChannels === 1 ? 'mono' : 'stereo'} ${codec} audio` : '';
+      const targetLabel = selection.aacBitrate === null ? '' : ` at target ${selection.aacBitrate / 1000} kbps`;
+      const audioLabel = selection.audioChannels ? ` with ${selection.audioChannels === 1 ? 'mono' : 'stereo'} ${codec} audio${targetLabel}` : '';
       message = `Encoding ${selection.frameCount} frames at ${selection.width} × ${selection.height}${audioLabel}…`;
       await invoke('ffmpeg_encode', { id });
       active();
@@ -203,6 +214,15 @@
           <label><input type="checkbox" bind:checked={includeAudio} disabled={phase !== 'idle'} />Include project audio (48 kHz {format === 'avc' ? 'AAC' : 'PCM'})</label>
         {/if}
         {#if mp4WithAudio || includeAudio}
+          {#if format === 'avc'}
+            <label>AAC target bitrate
+              <select aria-label="AAC target bitrate" bind:value={aacBitrate} disabled={phase !== 'idle'}>
+                {#each mp4AudioBitrates as bitrate (bitrate)}
+                  <option value={bitrate}>{bitrate / 1000} kbps</option>
+                {/each}
+              </select>
+            </label>
+          {/if}
           <label>Audio channels
             <select aria-label="Audio channels" bind:value={audioChannels} disabled={phase !== 'idle'}>
               <option value="authored">Authored channels</option>
