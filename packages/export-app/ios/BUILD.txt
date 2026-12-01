@@ -23,6 +23,7 @@ https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or
 Select Include app audio (WAV) to embed the soundtrack. Tap Play to start sound
 and animation. With Play Event sounds independently selected, triggered
 sounds can finish while the timeline is paused and overlap across loops.
+Use Stop Event sounds to silence the active cues.
 Backgrounding stops independent playback. Tap Play to restart. The ordinary
 timeline mix resumes from its paused position when you tap Play.
 No network audio access is needed.

@@ -34,7 +34,7 @@ export function htmlEventAudio(soundtrack: HTMLSoundtrack, frames: number, fps: 
   return { main, cues, channels, sampleRate, gain: events.gain };
 }
 
-function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, ready: Promise<unknown>,
+function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, stopEvents: HTMLButtonElement, ready: Promise<unknown>,
   draw: (timestamp: number, frame: number) => void, frames: number, fps: number,
   manifest: ReturnType<typeof htmlEventAudio>, local: Record<string, string> | undefined, embedded: boolean,
   start: typeof import('../../audio/src/playback').startMovieAudioWithEvents) {
@@ -45,8 +45,15 @@ function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, 
     transport.textContent = paused ? 'Play animation' : 'Pause animation';
     canvas.dataset.audio = paused ? 'paused' : 'playing';
   }
+  function setStopAvailable(available: boolean) {
+    if (stopEvents.disabled === !available) return;
+    const restoreFocus = !available && document.activeElement === stopEvents;
+    stopEvents.disabled = !available;
+    if (restoreFocus) transport.focus();
+  }
   function release() {
     cancelAnimationFrame(raf);
+    setStopAvailable(false);
     loading?.abort();
     loading = undefined;
     playback?.stop();
@@ -64,6 +71,7 @@ function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, 
     if (!playback) return;
     try {
       const position = playback.position();
+      setStopAvailable(position.eventsPlaying);
       draw(0, position.absoluteFrame);
       canvas.dataset.frame = String(position.frame);
       raf = requestAnimationFrame(paint);
@@ -123,6 +131,12 @@ function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, 
       paint();
     } catch { if (!request.signal.aborted) fail(); }
   };
+  stopEvents.onclick = () => {
+    try {
+      playback?.stopEvents();
+      setStopAvailable(false);
+    } catch { fail(); }
+  };
   const stop = () => {
     const active = loading !== undefined || playback !== undefined;
     release();
@@ -142,7 +156,7 @@ function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, 
 }
 
 export function htmlEventPlayback(manifest: ReturnType<typeof htmlEventAudio>, usesFolder: boolean) {
-  return `(${runEventAudio.toString()})(c,document.querySelector('button'),ready,draw,p.duration,p.fps,${JSON.stringify(manifest)},${usesFolder ? 'localMedia' : 'undefined'},${!usesFolder},${movieAudioPlaybackSource()});`;
+  return `(${runEventAudio.toString()})(c,document.querySelector('button'),document.getElementById('stop-event-sounds'),ready,draw,p.duration,p.fps,${JSON.stringify(manifest)},${usesFolder ? 'localMedia' : 'undefined'},${!usesFolder},${movieAudioPlaybackSource()});`;
 }
 
 export function htmlSoundtrackSource(soundtrack: HTMLSoundtrack, frames: number, fps: number) {

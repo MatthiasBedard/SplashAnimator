@@ -931,7 +931,12 @@ if(next<poses.length)requestAnimationFrame(play);}catch{c.dataset.capture='error
   const canvas = `<canvas width="${output.width}" height="${output.height}" aria-label="Animation"></canvas>`;
   const hasAudio = !!(eventAudio || embeddedAudio);
   const canvasStyle = web ? webCanvasLayout(web.sizing, output.width, output.height, hasAudio) : '';
-  const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${replayText?'Splash script replay':'Splash animation'}</title><style>body{margin:0;background:#20232a;display:grid;place-items:center;height:100vh}canvas{max-width:100%;max-height:100vh;object-fit:contain;touch-action:none}.asset-error{margin:24px;color:#f4f5f8;font:16px system-ui;text-align:center}${hasAudio?'body{grid-template-rows:minmax(0,1fr) auto}canvas{max-height:100%}button{margin:8px 0 16px;padding:7px 14px;font:inherit}':''}${canvasStyle}</style>${web ? `<main class="web-stage">${canvas}</main>` : canvas}${hasAudio?`<button type="button" disabled>${wave?'Play replay':'Play animation'}</button>`:''}${embeddedAudio?`<audio hidden preload="auto"${standaloneSound?' loop':''} src="${embeddedAudio}"></audio>`:''}`;
+  const playControl = hasAudio ? `<button type="button" disabled>${wave ? 'Play replay' : 'Play animation'}</button>` : '';
+  const audioControls = eventAudio
+    ? `<div class="event-transport" role="group" aria-label="Audio controls">${playControl}<button type="button" id="stop-event-sounds" disabled>Stop Event sounds</button></div>`
+    : playControl;
+  const eventStyle = eventAudio ? '.event-transport{display:flex;align-items:center;justify-content:center;gap:8px;max-width:100%}' : '';
+  const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${replayText?'Splash script replay':'Splash animation'}</title><style>body{margin:0;background:#20232a;display:grid;place-items:center;height:100vh}canvas{max-width:100%;max-height:100vh;object-fit:contain;touch-action:none}.asset-error{margin:24px;color:#f4f5f8;font:16px system-ui;text-align:center}${hasAudio?'body{grid-template-rows:minmax(0,1fr) auto}canvas{max-height:100%}button{margin:8px 0 16px;padding:7px 14px;font:inherit}':''}${canvasStyle}${eventStyle}</style>${web ? `<main class="web-stage">${canvas}</main>` : canvas}${audioControls}${embeddedAudio?`<audio hidden preload="auto"${standaloneSound?' loop':''} src="${embeddedAudio}"></audio>`:''}`;
   const player = `
 const {fontFamilyForRendering:fontFamilies}=(${createFontFamilyResolver.toString()})();
 const selectSoftwareBlend=${softwareBlend.toString()}, paintBoxBlur=${paintBoxBlur.toString()};

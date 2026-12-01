@@ -440,7 +440,9 @@ for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android']
     if (target === 'windows') await writeFile(testInfo.outputPath('event-windows.zip'), archive);
     expect(await recovery()).toBe(before);
 
-    const viewer = await browser.newPage();
+    const viewer = await browser.newPage(target === 'windows' ? {} : {
+      hasTouch: true, isMobile: true, viewport: { width: 320, height: 600 },
+    });
     const failures: string[] = [];
     viewer.on('pageerror', error => failures.push(error.message));
     const csp = target === 'windows' ? JSON.parse(files.get('tauri.conf.json')!.toString()).app.security.csp
@@ -473,11 +475,19 @@ for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android']
       });
       await viewer.goto(new URL('/event-app/index.html', page.url()).href);
       const canvas = viewer.locator('canvas'), play = viewer.getByRole('button', { name: 'Play animation', exact: true });
+      const stopEvents = viewer.getByRole('button', { name: 'Stop Event sounds', exact: true });
       const clock = () => viewer.evaluate(() => Reflect.get(window, 'appEventClock') as {
         time: number; starts: { when: number; stopped: boolean }[]; closed: number;
       });
       const time = (value: number) => viewer.evaluate(value => { Reflect.get(window, 'appEventClock').time = value; }, value);
       expect((await clock()).starts).toEqual([]);
+      await expect(stopEvents).toBeDisabled();
+      if (target !== 'windows') {
+        const button = (await stopEvents.boundingBox())!;
+        expect(button.height).toBeGreaterThanOrEqual(44);
+        expect(button.x + button.width).toBeLessThanOrEqual(320);
+        expect(button.y + button.height).toBeLessThanOrEqual(600);
+      }
       await play.click();
       await expect(canvas).toHaveAttribute('data-audio', 'playing');
       await time(.5);
@@ -489,6 +499,14 @@ for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android']
       await time(.75);
       await expect(canvas).toHaveAttribute('data-frame', '6');
       expect((await clock()).starts.map(source => source.stopped)).toEqual([true, false]);
+      await stopEvents.focus();
+      await viewer.keyboard.press('Enter');
+      await expect(stopEvents).toBeDisabled();
+      await expect(play).toBeFocused();
+      await expect(canvas).toHaveAttribute('data-audio', 'paused');
+      await expect(canvas).toHaveAttribute('data-frame', '6');
+      expect((await clock()).starts.every(source => source.stopped)).toBe(true);
+      expect((await clock()).closed).toBe(0);
       await play.click();
       await time(1.36);
       await expect.poll(async () => (await clock()).starts.length).toBe(4);

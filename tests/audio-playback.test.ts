@@ -152,6 +152,39 @@ it('pauses untriggered Events, lets active Events finish and resumes the same pi
  expect(nodes[4].stop).toHaveBeenCalledOnce();
 });
 
+it('stops current Events while preserving later cues and the timeline clock', () => {
+ const { context, nodes } = fixture();
+ context.createBuffer.mockImplementation((_channels?:number,length=0,rate=8000)=>({
+  length,duration:length/rate,copyToChannel:vi.fn(),
+ }));
+ const playback=startMovieAudioWithEvents(context as unknown as AudioContext,[new Float32Array(8000)],[
+  {startSample:1600,channels:[new Float32Array(9600)]},
+  {startSample:6400,channels:[new Float32Array(9600)]},
+ ],{fps:10,endFrame:10,sampleRate:8000,playbackGain:1,loop:true});
+ try {
+  context.currentTime=.55;
+  expect(playback.position()).toMatchObject({frame:5,eventsPlaying:true});
+  expect(nodes[2].start).toHaveBeenCalledWith(.8,0);
+  playback.stopEvents();
+  expect(nodes[1].stop).toHaveBeenCalledOnce();
+  expect(nodes[2].stop).not.toHaveBeenCalled();
+  expect(nodes[0].stop).not.toHaveBeenCalled();
+  expect(playback.position()).toMatchObject({frame:5,eventsPlaying:false});
+  context.currentTime=.85;
+  expect(playback.position()).toMatchObject({frame:8,eventsPlaying:true});
+  playback.stopEvents();
+  expect(nodes[2].stop).toHaveBeenCalledOnce();
+  context.currentTime=3.5;
+  playback.stopEvents();
+  expect(playback.position()).toMatchObject({absoluteFrame:35,eventsPlaying:false});
+  expect(nodes).toHaveLength(3);
+  context.currentTime=3.6;
+  expect(playback.position()).toMatchObject({absoluteFrame:36,eventsPlaying:false});
+  expect(nodes).toHaveLength(4);
+  expect(nodes[3].start.mock.calls[0][0]).toBeCloseTo(3.8,10);
+ } finally { playback.stop(); }
+});
+
 it('resumes a missed scheduler window from the still-audible Event offsets', () => {
  const { context, nodes } = fixture();
  context.createBuffer.mockImplementation((_channels?:number,length=0,rate=8000)=>({

@@ -116,7 +116,7 @@ function createMovieAudioPlayback(audioSampleRange:typeof import('./pcm').audioS
  audioFrameAtSample:typeof import('./transport').audioFrameAtSample,bufferFor:ReturnType<typeof makePlaybackBuffer>){
  return function startMovieAudioWithEvents(context:AudioContext,channels:readonly Float32Array[],events:readonly PreparedMovieEvent[],
  {fps,endFrame,sampleRate,playbackGain,loop=false,firstFrame=0}:Pick<AudioTransportConfig,'fps'|'endFrame'|'sampleRate'|'loop'>&{playbackGain:number;firstFrame?:number},
-):TimelineAudioPlayback{
+){
  const frames=audioSampleRange(0,endFrame,fps,sampleRate).end;
  if(context.state!=='running'||fps>sampleRate||!Number.isFinite(playbackGain)||playbackGain<1||
    !Number.isSafeInteger(firstFrame)||firstFrame<0||firstFrame>=endFrame)
@@ -161,6 +161,17 @@ function createMovieAudioPlayback(audioSampleRange:typeof import('./pcm').audioS
   scheduled.clear();
   gain?.disconnect();
  };
+ const stopEvents=()=>{
+  if(stopped)return;
+  const now=context.currentTime,at=cursor(now);
+  for(const cue of scheduled)if(cue.when<=now){
+   release(cue.node);
+   scheduled.delete(cue);
+  }
+  // A delayed scheduler must not revive a cue already crossed before Stop.
+  for(const voice of voices)if(voice.next<=at)
+   voice.next=loop?voice.next+(Math.floor((at-voice.next)/frames)+1)*frames:Infinity;
+ };
  const schedule=(now:number,at:number)=>{
   if(loop)for(const cue of scheduled)if(now>=cue.end){release(cue.node);scheduled.delete(cue);}
   const horizon=loop?at+lookAhead:Infinity;
@@ -204,8 +215,10 @@ function createMovieAudioPlayback(audioSampleRange:typeof import('./pcm').audioS
    const sample=loop?Math.floor(at)%frames:Math.min(frames-1,Math.floor(at));
    const frame=audioFrameAtSample(sample,0,endFrame,fps,sampleRate);
    const pictureEnded=!loop&&at>=frames;
-   const tailPlaying=pictureEnded&&[...scheduled].some(cue=>now<cue.end);
-   return {frame,absoluteFrame:(loop?Math.floor(at/frames)*endFrame:0)+frame,ended:pictureEnded&&!tailPlaying,tailPlaying};
+   let eventsPlaying=false;
+   for(const cue of scheduled)if(cue.when<=now&&now<cue.end){eventsPlaying=true;break;}
+   const tailPlaying=pictureEnded&&eventsPlaying;
+   return {frame,absoluteFrame:(loop?Math.floor(at/frames)*endFrame:0)+frame,ended:pictureEnded&&!tailPlaying,tailPlaying,eventsPlaying};
   },
   pause(){
    if(stopped||paused)return;
@@ -220,7 +233,7 @@ function createMovieAudioPlayback(audioSampleRange:typeof import('./pcm').audioS
     cue.voice.next=Math.min(cue.voice.next,cue.sample);
    }
   },
-  resume,stop,
+  resume,stop,stopEvents,
  };
  };
 }

@@ -149,6 +149,14 @@ for (const mode of ['standard-event', 'high-rate-event', 'high-rate-mix', 'remem
   await time(1.36);
   await expect.poll(async () => (await starts()).length).toBe(4);
   expect((await starts())[3].when).toBeCloseTo(1.5, 10);
+  const stopEvents = viewer.getByRole('button', { name: 'Stop Event sounds', exact: true });
+  await time(1.52);
+  await stopEvents.click();
+  expect((await starts()).map((source: {stopped:boolean}) => source.stopped)).toEqual([true, true, false, true]);
+  await expect(stopEvents).toBeDisabled();
+  await expect(canvas).toHaveAttribute('data-audio', 'playing');
+  await time(1.65);
+  await expect(canvas).toHaveAttribute('data-frame', '7');
   await viewer.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
   expect(await viewer.evaluate(() => Reflect.get(window, 'eventClock').closed)).toBe(1);
   await openWebExport(viewer, files, true);
