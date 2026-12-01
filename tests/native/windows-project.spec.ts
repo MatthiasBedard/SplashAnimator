@@ -1,6 +1,6 @@
 import {audioTailFixture,removeArtworkTail,removeFramesBeforeAudio,shiftedAudioTailFixture} from '../audio-tail-removal';
 import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from '../audio-reduce-clipping';
-import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
+import {dropAudioOnStage,dropFlacOnTimeline,importAudioIntoLibraryFolder} from '../audio-file-drop';
 import { prepareSelectedAudioExport } from '../e2e/export-settings';
 import {flacWithoutSampleTotal} from '../flac-fixture';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline} from '../audio-clip-position';
@@ -3136,6 +3136,8 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
     const project = newProject(fixtureName), folder = path.join(root, project.name + '.spl');
+    if (stereoFormat === 'wav')
+      project.libraryFolders = [{ id: 'sounds', name: 'Sounds' }, { id: 'percussion', name: 'Percussion', parentId: 'sounds' }];
     await mkdir(folder);
     await saveProject(new NodeDirectoryStore(folder), project, null);
     app = await launchNative(playwright.chromium, root, 'wav-keys');
@@ -3464,6 +3466,28 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
     await control.click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
     await expect(page.getByLabel('Clip 1 fade out samples',{exact:true})).toHaveValue('0');await expect(page.getByLabel('Clip 1 stereo balance',{exact:true})).toHaveValue('0');
     await expect(page.getByLabel('Clip 1 envelope point 1 sample',{exact:true})).toHaveCount(0);await expect(page.getByLabel('Clip 1 balance point 1 sample',{exact:true})).toHaveCount(0);
+    if (stereoFormat === 'wav') {
+      await page.keyboard.press('Escape');
+      const chooser = page.getByLabel('Library folder', { exact: true });
+      await chooser.selectOption('sounds');
+      const soundFile = pcm16WavFixture([[0, 16384, -32768]]);
+      await importAudioIntoLibraryFolder(page, soundFile);
+      const withSound = await projectSnapshot(page);
+      const asset = withSound.assets.at(-1)!;
+      expect(withSound.libraryItems).toContainEqual({ kind: 'audio', id: asset.id, folderId: 'percussion' });
+      expect(withSound.audioClips).toEqual(cleared.audioClips);
+      await timeline.press('Control+z');
+      await expect.poll(() => projectSnapshot(page)).toEqual(cleared);
+      await timeline.press('Control+Shift+z');
+      await expect.poll(() => projectSnapshot(page)).toEqual(withSound);
+      await timeline.press('Control+s');
+      await expect.poll(async () => (await loadProject(new NodeDirectoryStore(folder))).project).toEqual(withSound);
+      await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
+      await openNativeProject(app, folder);
+      await chooser.selectOption('percussion');
+      await expect(page.getByRole('option', { name: 'Library item folder.wav', exact: true })).toBeVisible();
+      expect(await readFile(path.join(folder, asset.path))).toEqual(Buffer.from(soundFile));
+    }
   } finally {
     await app?.close();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

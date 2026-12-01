@@ -1,6 +1,6 @@
 import {audioTailFixture,removeArtworkTail,removeFramesBeforeAudio,shiftedAudioTailFixture} from '../audio-tail-removal';
 import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from '../audio-reduce-clipping';
-import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
+import {dropAudioOnStage,dropFlacOnTimeline,importAudioIntoLibraryFolder} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline,moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
 import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,prepareRangeBeforeMissingAudio,prepareRangeWithManualWav,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
@@ -397,6 +397,7 @@ test('imports audio from an empty timeline cell onto its unlocked layer', async 
   const project = newProject();
   project.layers[0].name = 'Audio';
   project.layers.push({ ...newLayer('Locked'), locked: true });
+  project.libraryFolders = [{ id: 'sounds', name: 'Sounds' }, { id: 'percussion', name: 'Percussion', parentId: 'sounds' }];
   const folder = 'C:/SplashTests/TimelineImport.spl';
   await page.addInitScript(({ project, folder, license }) => {
     if (window !== window.top) return;
@@ -518,6 +519,27 @@ test('imports audio from an empty timeline cell onto its unlocked layer', async 
   await timeline.press('Control+Shift+z');
   await expect.poll(() => recovery(page)).toEqual(imported);
   await expect(wave).toHaveAttribute('d', /^M108\.5,/);
+  const libraryFolder = page.getByLabel('Library folder', { exact: true });
+  await libraryFolder.selectOption('sounds');
+  await importAudioIntoLibraryFolder(page, bytes);
+  const withFolderAudio = await recovery(page) as Project;
+  const asset = withFolderAudio.assets.at(-1)!;
+  expect(asset.audio?.name).toBe('folder.wav');
+  expect(withFolderAudio.audioClips).toEqual(imported.audioClips);
+  expect(withFolderAudio.libraryItems).toContainEqual({ kind: 'audio', id: asset.id, folderId: 'percussion' });
+  const folderBytes = await page.evaluate(path => {
+    const files = Reflect.get(window, 'timelineImportFiles') as Map<string, Uint8Array>;
+    return Array.from(files.get(path)!);
+  }, asset.path);
+  expect(folderBytes).toEqual([...bytes]);
+  await writeFile(testInfo.outputPath('library-folder.wav'), Uint8Array.from(folderBytes));
+  await expect(libraryFolder).toHaveValue('sounds');
+  await libraryFolder.selectOption('percussion');
+  await expect(page.getByRole('option', { name: 'Library item folder.wav', exact: true })).toBeVisible();
+  await timeline.press('Control+z');
+  await expect.poll(() => recovery(page)).toEqual(imported);
+  await timeline.press('Control+Shift+z');
+  await expect.poll(() => recovery(page)).toEqual(withFolderAudio);
 });
 
 for (const highRate of [false, true]) test(highRate

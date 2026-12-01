@@ -324,10 +324,13 @@
   let audioImportOrigin:HTMLElement|undefined;
   let audioImportOnTimeline=$state(false);
   let audioImportPlacement = $state<{ frame: number; layerId: string }>();
-  function openAudioImport(file?: File, origin?: HTMLElement, target?: { frame: number; layerId: string } | 'library') {
+  let audioImportFolderOverride = $state<string>();
+  function openAudioImport(file?: File, origin?: HTMLElement,
+      target?: { frame: number; layerId: string } | 'library', destination?: string) {
     error='';
     audioImportOnTimeline = typeof target === 'object';
     audioImportPlacement = target === 'library' ? undefined : target ?? { frame, layerId };
+    audioImportFolderOverride = destination;
     libraryAudioFile=file;audioImportOrigin=origin;playing=false;modal='audioImport';menu='';
   }
   function canImportAudioFromFile(destination: 'library' | 'timeline') {
@@ -357,13 +360,16 @@
       layer.id === placement.layerId && !layer.locked && (!scope || layer.visible))))
       throw Error('Choose an unlocked timeline layer before importing audio onto it.');
     const clip = placement ? { startFrame: placement.frame, offsetSamples: 0, gain: 1, layerId: placement.layerId } : undefined;
-    const original = project, owner = history, before = clone(project), destination = libraryFolder, revision = historyTick;
+    const original = project, owner = history, before = clone(project), revision = historyTick;
+    const libraryOrigin = libraryFolder, folderOverride = audioImportFolderOverride;
+    const destination = folderOverride ?? libraryOrigin;
     const drafts = scope ? symbolDraftStack(captureSymbolDraft(scope)) : [];
     const root = drafts.at(-1)?.scope;
     const current = () => {
       license.assertOutputAllowed();
       if (scopedSymbol !== scope || project !== original || history !== owner || historyTick !== revision ||
-          timelineAudioFolder !== folder || modal !== 'audioImport' || audioImportPlacement !== target || libraryFolder !== destination ||
+          timelineAudioFolder !== folder || modal !== 'audioImport' || audioImportPlacement !== target ||
+          libraryFolder !== libraryOrigin || audioImportFolderOverride !== folderOverride ||
           (root && (selectionTrajectoryStamp(root.source.project) !== root.session.sourceStamp ||
             drafts.some(draft => selectionTrajectoryStamp(draft.state.project) !== draft.stamp))))
         throw Error('Project or import dialog changed.');
@@ -1203,11 +1209,28 @@
     e.preventDefault();
     e.dataTransfer.dropEffect = scopedSymbol || !libraryDragOwner ? 'none' : 'move';
   }
-  function dropLibrary(e:DragEvent,folder:string){
-    if(!e.dataTransfer?.types.includes(libraryDragType))return;
-    e.preventDefault();e.stopPropagation();
-    const owner = takeLibraryDrag(e.dataTransfer);
-    if (owner && !scopedSymbol && moveLibrarySelection(owner.keys, folder)) restoreLibraryFocus();
+  function dropLibrary(e: DragEvent, folder: string) {
+    const data = e.dataTransfer;
+    if (!data) return;
+    if (data.types.includes(libraryDragType)) {
+      e.preventDefault();
+      e.stopPropagation();
+      const owner = takeLibraryDrag(data);
+      if (owner && !scopedSymbol && moveLibrarySelection(owner.keys, folder)) restoreLibraryFocus();
+      return;
+    }
+    const file = data.files.length === 1 ? data.files[0] : undefined;
+    if (!file || !audioImportFormat(file.name)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    libraryDragging = false;
+    if (scopedSymbol || !canImportAudioFromFile('library')) {
+      error = 'Save the project and finish pending edits before importing audio into this Library folder.';
+      return;
+    }
+    if (folder && !project.libraryFolders?.some(item => item.id === folder)) return;
+    const origin = e.currentTarget instanceof HTMLElement ? e.currentTarget : undefined;
+    openAudioImport(file, origin, 'library', folder);
   }
   function changeLibraryLink(kind:LibraryItemKind,itemId:string,name:string){edit('Set library link name',()=>setLibraryLink(project,kind,itemId,name.trim()),true);}
   function newLibrarySymbol(kind:'graphic'|'movie'|'button'='graphic') {
@@ -21982,6 +22005,9 @@
     oncancel={event=>{event.preventDefault();dismissAudioImport();}}>
     {@const targetLayer = project.layers.find(layer => layer.id === audioImportPlacement?.layerId)}
     {#if scopedSymbol}<p>Save the symbol to add the imported sound to the project Library.</p>{/if}
+    {#if audioImportFolderOverride!==undefined}
+      <p>Library folder: {libraryFolders.find(folder => folder.id === audioImportFolderOverride)?.path ?? 'Library root'}</p>
+    {/if}
     <AudioImport importFile={importAudioFile} initialFile={libraryAudioFile} timelineFrame={audioImportPlacement?.frame}
       timelineLayerName={targetLayer?.name} placementDisabled={!targetLayer || targetLayer.locked || (!!scopedSymbol && !targetLayer.visible)}
       initialPlaceOnTimeline={audioImportOnTimeline} />

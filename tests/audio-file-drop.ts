@@ -29,6 +29,24 @@ export async function dropAudioOnStage(page: Page, bytes: Uint8Array, name: stri
  await confirm();
 }
 
+export async function importAudioIntoLibraryFolder(page: Page, bytes: Uint8Array) {
+ const folder = page.getByRole('button', { name: 'Open library folder Percussion', exact: true });
+ await folder.evaluate((element, samples) => {
+  const dataTransfer = new DataTransfer();
+  dataTransfer.items.add(new File([Uint8Array.from(samples)], 'folder.wav', { type: 'audio/wav' }));
+  element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+ }, [...bytes]);
+ const dialog = page.getByRole('dialog', { name: 'Import audio', exact: true });
+ await expect(dialog.getByText('Library folder: Sounds / Percussion', { exact: true })).toBeVisible({ timeout: 3000 });
+ await expect(dialog.getByRole('checkbox', { name: /Place on timeline/ })).toHaveCount(0);
+ const importButton = dialog.getByRole('button', { name: 'Import audio asset', exact: true });
+ await expect(importButton).toBeFocused();
+ await importButton.press('Enter');
+ await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
+ await page.keyboard.press('Escape');
+ await expect(folder).toBeFocused();
+}
+
 /** Exercise file drops through the editor's DOM drop handlers, retaining the import confirmation. */
 export async function dropFlacOnTimeline(page:Page,bytes:Uint8Array,name:string,frame:number){
  const dialog=page.getByRole('dialog',{name:'Import audio',exact:true});
