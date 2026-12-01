@@ -12,6 +12,7 @@ import {newLayer,newProject,setAudioClips,type Project} from '../../packages/doc
 import {decodePcm16Wav} from '../../packages/audio/src/wav';
 import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture,g711WavFixture} from '../wav-fixture';
 import {auFixture} from '../au-fixture';
+import {flacWithoutSampleTotal} from '../flac-fixture';
 import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,taggedPcmAifcFixture,unsignedPcmAifcFixture} from '../aiff-fixture';
 import {applyChannelPreset,stereoChannelPresetFixture,timelinePanFixture,verifyTimelinePanPlayback} from '../timeline-pan-playback';
 import { openExportSettings } from './export-settings';
@@ -1615,7 +1616,7 @@ test('timeline playback preserves animated stereo balance on a mono source',asyn
  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
  await verifyTimelinePanPlayback(page);expect(await recovery(page)).toEqual(project);
 });
-for(const bits of [8,16,24,32,'raw','in24','in32','ima4','AIFC32','AIFCFloat','AIFCFloat64','AIFCMuLaw','AIFCALaw','WavALaw','WavMuLaw','FLAC','AIFC_LE','AIFC','PCM32','ExtensiblePCM32','ExtensibleFloat','Float32','Float64','ExtensibleFloat64','WAV8','WAV24','Extensible16','Extensible20','Extensible24','Vorbis','AU'] as const)test(`imports ${bits==='AU'?'Sun AU':bits==='WavALaw'?'A-law WAV':bits==='WavMuLaw'?'mu-law WAV':bits==='AIFCALaw'?'A-law AIFF-C':bits==='AIFCMuLaw'?'mu-law AIFF-C':bits==='AIFCFloat'?'float32 AIFF-C fl32':bits==='AIFCFloat64'?'float64 AIFF-C fl64':bits==='AIFC32'?'PCM32 AIFF-C NONE':bits==='raw'?'unsigned PCM8 AIFF-C raw':bits==='ima4'?'AIFF-C ima4':bits==='in24'||bits==='in32'?`AIFF-C ${bits}`:bits==='FLAC'?'FLAC':bits==='AIFC_LE'?'AIFF-C sowt':bits==='AIFC'?'AIFF-C NONE':bits==='PCM32'?'PCM32 WAV':bits==='ExtensiblePCM32'?'extensible PCM32 WAV':bits==='ExtensibleFloat'?'extensible float32 WAV':bits==='Float32'?'float32 WAV':bits==='Float64'?'float64 WAV':bits==='ExtensibleFloat64'?'extensible float64 WAV':bits==='WAV8'?'PCM8 WAV':bits==='Vorbis'?'Ogg Vorbis':bits==='WAV24'?'PCM24 WAV':bits==='Extensible16'?'extensible PCM16 WAV':bits==='Extensible20'?'extensible 20-bit-in-24-bit PCM WAV':bits==='Extensible24'?'extensible PCM24 WAV':`PCM${bits} AIFF`} onto the timeline as normalized WAV and rejects malformed AIFF-C without writes`,async({page})=>{
+for(const bits of [8,16,24,32,'raw','in24','in32','ima4','AIFC32','AIFCFloat','AIFCFloat64','AIFCMuLaw','AIFCALaw','WavALaw','WavMuLaw','FLAC','FLACUnknownLength','AIFC_LE','AIFC','PCM32','ExtensiblePCM32','ExtensibleFloat','Float32','Float64','ExtensibleFloat64','WAV8','WAV24','Extensible16','Extensible20','Extensible24','Vorbis','AU'] as const)test(`imports ${bits==='AU'?'Sun AU':bits==='WavALaw'?'A-law WAV':bits==='WavMuLaw'?'mu-law WAV':bits==='AIFCALaw'?'A-law AIFF-C':bits==='AIFCMuLaw'?'mu-law AIFF-C':bits==='AIFCFloat'?'float32 AIFF-C fl32':bits==='AIFCFloat64'?'float64 AIFF-C fl64':bits==='AIFC32'?'PCM32 AIFF-C NONE':bits==='raw'?'unsigned PCM8 AIFF-C raw':bits==='ima4'?'AIFF-C ima4':bits==='in24'||bits==='in32'?`AIFF-C ${bits}`:bits==='FLAC'?'FLAC':bits==='FLACUnknownLength'?'FLAC without a sample total':bits==='AIFC_LE'?'AIFF-C sowt':bits==='AIFC'?'AIFF-C NONE':bits==='PCM32'?'PCM32 WAV':bits==='ExtensiblePCM32'?'extensible PCM32 WAV':bits==='ExtensibleFloat'?'extensible float32 WAV':bits==='Float32'?'float32 WAV':bits==='Float64'?'float64 WAV':bits==='ExtensibleFloat64'?'extensible float64 WAV':bits==='WAV8'?'PCM8 WAV':bits==='Vorbis'?'Ogg Vorbis':bits==='WAV24'?'PCM24 WAV':bits==='Extensible16'?'extensible PCM16 WAV':bits==='Extensible20'?'extensible 20-bit-in-24-bit PCM WAV':bits==='Extensible24'?'extensible PCM24 WAV':`PCM${bits} AIFF`} onto the timeline as normalized WAV and rejects malformed AIFF-C without writes`,async({page})=>{
  const license=process.env.SPLASH_TEST_LICENSE;test.skip(!license,'Run with the isolated licensing fixture.');
  const project=newProject(),folder='C:/SplashTests/Aiff.spl';
  await page.addInitScript(({license,project,folder})=>{
@@ -1640,6 +1641,8 @@ for(const bits of [8,16,24,32,'raw','in24','in32','ima4','AIFC32','AIFCFloat','A
  const dialog=page.getByRole('dialog',{name:'Import audio',exact:true}),input=dialog.getByLabel('Audio file'),submit=dialog.getByRole('button',{name:'Import audio asset',exact:true});
  await dialog.getByLabel('Place on timeline at frame 1',{exact:true}).check();
  const au=bits==='AU';
+ const flac=bits==='FLAC'||bits==='FLACUnknownLength';
+ const flacFile=flac?await readFile(new URL('../fixtures/import-tone.flac',import.meta.url)):undefined;
  const g711Wav = bits === 'WavALaw' || bits === 'WavMuLaw';
  const g711=bits==='AIFCALaw'||bits==='WavALaw'?'alaw':bits==='AIFCMuLaw'||bits==='WavMuLaw'?'ulaw':undefined;
  const codes=g711==='alaw'?[0,15,85,127,128,143,213,255]:[0,15,126,127,128,143,254,255];
@@ -1656,7 +1659,7 @@ for(const bits of [8,16,24,32,'raw','in24','in32','ima4','AIFC32','AIFCFloat','A
  const unsignedAifc = bits === 'raw';
  const aifc=unsignedAifc||ima4||taggedPcm!==undefined||bits==='AIFC'||bits==='AIFC_LE'||bits==='AIFC32'||!!floatAifc||(g711!==undefined&&!g711Wav);
  const channels=g711?[Array.from({length:4410},(_,i)=>codes[i%8]),Array.from({length:4410},(_,i)=>codes[7-i%8])]:pcm32?[Array.from({length:4410},(_,i)=>[-2147483648,2147483647,1073774591,1073774592,1073774593,-1073774593,-1073774592,-1073774591][i%8]),Array.from({length:4410},(_,i)=>i%2?32768:-32769)]:floating?[Array.from({length:4410},(_,i)=>(doublePrecision?[-1,1,1/65536-2**-45,-1/65536-2**-45,0,.25]:[-1,1,0,1/65536,-1/65536,.25])[i%6]),Array.from({length:4410},(_,i)=>i%2?.125:-.125)]:partialPcm?[Array.from({length:4410},(_,i)=>[-524288,524287,-9,-8,-7,7,8,9][i%8]*16),Array.from({length:4410},(_,i)=>i%2?1920:-1920)]:bits===8?[Array.from({length:4410},(_,i)=>[-128,-1,0,1,127][i%5]),Array.from({length:4410},(_,i)=>i%2?72:-72)]:bits==='WAV8'||unsignedAifc?[Array.from({length:4410},(_,i)=>[0,127,128,129,255][i%5]),Array.from({length:4410},(_,i)=>i%2?200:56)]:bits===16||(bits==='AIFC'||bits==='AIFC_LE')||bits==='Extensible16'?[Array.from({length:4410},(_,i)=>i%2?32767:-32768),Array.from({length:4410},(_,i)=>i%3?1234:-2345)]:[Array.from({length:4410},(_,i)=>[-8388608,8388607,-129,128,1,0][i%6]),Array.from({length:4410},(_,i)=>i%3?345678:-456789)];
- const source=ima4?await readFile(new URL('../fixtures/import-tone-ima4.aifc',import.meta.url)):au?auFixture(channels):unsignedAifc?unsignedPcmAifcFixture(channels,3):taggedPcm?taggedPcmAifcFixture(channels,taggedPcm,3):g711?(g711Wav?g711WavFixture(channels,g711,44100):g711AifcFixture(channels,3,g711)):floatAifc?floatAifc(channels,3):bits==='FLAC'?await readFile(new URL('../fixtures/import-tone.flac',import.meta.url)):(bits==='AIFC'||bits==='AIFC_LE'||bits==='AIFC32')?pcmAifcFixture(channels,bits==='AIFC32'?32:16,3,bits==='AIFC_LE'):bits==='PCM32'?pcm32WavFixture(channels,44100,true,true):bits==='ExtensiblePCM32'?extensibleWavFixture(channels,44100,32,false):bits==='ExtensibleFloat'?extensibleWavFixture(channels,44100,32):bits==='Float32'?float32WavFixture(channels,44100,true,true):bits==='Float64'?float64WavFixture(channels,44100,true,true):bits==='ExtensibleFloat64'?extensibleWavFixture(channels,44100,64):bits==='WAV8'?pcm8WavFixture(channels,44100,true,true):bits==='Vorbis'?await readFile(new URL('../fixtures/import-tone.ogg',import.meta.url)):bits==='Extensible16'||extensiblePcm24?extensibleWavFixture(channels,44100,bits==='Extensible16'?16:24,false,partialPcm?20:undefined):bits==='WAV24'?pcm24WavFixture(channels,44100,true,true):(bits===8?pcm8AiffFixture:bits===16?pcm16AiffFixture:bits===32?pcm32AiffFixture:pcm24AiffFixture)(channels,3),before=Uint8Array.from(source),broken=pcm16AiffFixture([[0]]);broken[11]=67;
+ const source=ima4?await readFile(new URL('../fixtures/import-tone-ima4.aifc',import.meta.url)):au?auFixture(channels):unsignedAifc?unsignedPcmAifcFixture(channels,3):taggedPcm?taggedPcmAifcFixture(channels,taggedPcm,3):g711?(g711Wav?g711WavFixture(channels,g711,44100):g711AifcFixture(channels,3,g711)):floatAifc?floatAifc(channels,3):flacFile?(bits==='FLACUnknownLength'?flacWithoutSampleTotal(flacFile):flacFile):(bits==='AIFC'||bits==='AIFC_LE'||bits==='AIFC32')?pcmAifcFixture(channels,bits==='AIFC32'?32:16,3,bits==='AIFC_LE'):bits==='PCM32'?pcm32WavFixture(channels,44100,true,true):bits==='ExtensiblePCM32'?extensibleWavFixture(channels,44100,32,false):bits==='ExtensibleFloat'?extensibleWavFixture(channels,44100,32):bits==='Float32'?float32WavFixture(channels,44100,true,true):bits==='Float64'?float64WavFixture(channels,44100,true,true):bits==='ExtensibleFloat64'?extensibleWavFixture(channels,44100,64):bits==='WAV8'?pcm8WavFixture(channels,44100,true,true):bits==='Vorbis'?await readFile(new URL('../fixtures/import-tone.ogg',import.meta.url)):bits==='Extensible16'||extensiblePcm24?extensibleWavFixture(channels,44100,bits==='Extensible16'?16:24,false,partialPcm?20:undefined):bits==='WAV24'?pcm24WavFixture(channels,44100,true,true):(bits===8?pcm8AiffFixture:bits===16?pcm16AiffFixture:bits===32?pcm32AiffFixture:pcm24AiffFixture)(channels,3),before=Uint8Array.from(source),broken=pcm16AiffFixture([[0]]);broken[11]=67;
  await input.setInputFiles({name:'compressed.aiff',mimeType:'audio/aiff',buffer:Buffer.from(broken)});await submit.click();await expect(dialog.getByRole('alert')).toContainText('AIFF-C');
  expect(await page.evaluate(()=>Reflect.get(window,'importedAudio').size)).toBe(0);expect((await recovery(page)).assets).toEqual([]);
  if(au){
@@ -1667,10 +1670,12 @@ for(const bits of [8,16,24,32,'raw','in24','in32','ima4','AIFC32','AIFCFloat','A
   expect(await page.evaluate(()=>Reflect.get(window,'importedAudio').size)).toBe(0);
   expect((await recovery(page)).assets).toEqual([]);
  }
- if(bits==='FLAC'){
+ if(flac){
   await page.evaluate(()=>{const Base=window.OfflineAudioContext;Reflect.set(window,'flacDecodeContexts',0);window.OfflineAudioContext=new Proxy(Base,{construct(target,args){Reflect.set(window,'flacDecodeContexts',Reflect.get(window,'flacDecodeContexts')+1);return Reflect.construct(target,args);}});});
   const invalid=Uint8Array.from(source),view=new DataView(invalid.buffer);view.setBigUint64(18,(view.getBigUint64(18)&~0xfffffffffn)|1n);
-  await input.setInputFiles({name:'false-total.flac',mimeType:'audio/flac',buffer:Buffer.from(invalid)});await submit.click();await expect(dialog.getByRole('alert')).toContainText('FLAC');
+  const unknownLength = bits === 'FLACUnknownLength';
+  const brokenFlac = unknownLength ? source.subarray(0, source.length - 1) : invalid;
+  await input.setInputFiles({name:unknownLength?'truncated.flac':'false-total.flac',mimeType:'audio/flac',buffer:Buffer.from(brokenFlac)});await submit.click();await expect(dialog.getByRole('alert')).toContainText('FLAC');
   expect(await page.evaluate(()=>Reflect.get(window,'flacDecodeContexts'))).toBe(0);expect(await page.evaluate(()=>Reflect.get(window,'importedAudio').size)).toBe(0);
  }
  if(aifc){
@@ -1731,10 +1736,10 @@ for(const bits of [8,16,24,32,'raw','in24','in32','ima4','AIFC32','AIFCFloat','A
   expect(await page.evaluate(()=>Reflect.get(window,'importedAudio').size)).toBe(0);expect((await recovery(page)).assets).toEqual([]);
  }
  const wav = g711Wav||bits==='PCM32'||bits==='ExtensiblePCM32'||(floating&&!aifc)||bits==='WAV8'||bits==='WAV24'||bits==='Extensible16'||extensiblePcm24;
- const name = au?'stereo.SND':bits==='FLAC'?'stereo.flac':aifc?'stereo.aifc':bits==='Vorbis'?'stereo.ogg':wav?'stereo.wav':'stereo.AIF';
- const mimeType = au?'audio/basic':bits==='FLAC'?'audio/flac':bits==='Vorbis'?'audio/ogg':wav?'audio/wav':'audio/aiff';
+ const name = au?'stereo.SND':flac?'stereo.flac':aifc?'stereo.aifc':bits==='Vorbis'?'stereo.ogg':wav?'stereo.wav':'stereo.AIF';
+ const mimeType = au?'audio/basic':flac?'audio/flac':bits==='Vorbis'?'audio/ogg':wav?'audio/wav':'audio/aiff';
  await input.setInputFiles({name,mimeType,buffer:Buffer.from(source)});
- const expectSamePlayhead = bits === 'FLAC' ? await dropFlacOnTimeline(page, Uint8Array.from(source), name, 0) : undefined;
+ const expectSamePlayhead = flac ? await dropFlacOnTimeline(page, Uint8Array.from(source), name, 0) : undefined;
  if(au){
   await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
   await dropAudioOnStage(page,Uint8Array.from(source),name,1,project.layers[0].name);
@@ -1742,15 +1747,15 @@ for(const bits of [8,16,24,32,'raw','in24','in32','ima4','AIFC32','AIFCFloat','A
  await submit.click();await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
  await expectSamePlayhead?.();
  const loaded=await recovery(page) as Project,asset=loaded.assets[0];
- expect(asset.audio).toEqual({name,format:'pcm16-wav',sampleRate:ima4||bits==='Vorbis'||bits==='FLAC'?48000:44100,channels:2,frames:ima4||bits==='FLAC'?11520:bits==='Vorbis'?11392:4410});
+ expect(asset.audio).toEqual({name,format:'pcm16-wav',sampleRate:ima4||bits==='Vorbis'||flac?48000:44100,channels:2,frames:ima4||flac?11520:bits==='Vorbis'?11392:4410});
  expect(loaded.audioClips?.[0]).toMatchObject({assetId:asset.id,layerId:project.layers[0].id,startFrame:0});
  const stored=await page.evaluate(path=>Array.from((Reflect.get(window,'importedAudio') as Map<string,Uint8Array>).get(path)!),asset.path);
  const decoded=decodePcm16Wav(Uint8Array.from(stored));
  if (ima4) {
   const reference = await readFile(new URL('../fixtures/import-tone-ima4.pcm', import.meta.url));
   expect(Buffer.from(stored).subarray(44)).toEqual(reference);
- } else if(bits==='Vorbis'||bits==='FLAC'){
-  const reference=await readFile(new URL(bits==='FLAC'?'../fixtures/import-tone-flac.pcm':'../fixtures/import-tone-vorbis.pcm',import.meta.url));
+ } else if(bits==='Vorbis'||flac){
+  const reference=await readFile(new URL(flac?'../fixtures/import-tone-flac.pcm':'../fixtures/import-tone-vorbis.pcm',import.meta.url));
   for(let frame=0;frame<reference.length/4;frame++)for(let channel=0;channel<2;channel++)expect(Math.abs(decoded.channels[channel][frame]-reference.readInt16LE(frame*4+channel*2)/32768)).toBeLessThan(.0001);
  }else expect(decoded.channels.map(c=>Array.from(c))).toEqual(channels.map(c=>c.map(n=>{const q=g711?decodedG711[codes.indexOf(n)]:pcm32?Math.min(32767,Math.max(-32768,Math.floor(n/65536+.5))):floating?Math.min(32767,Math.max(-32768,Math.round(n*32768))):bits===8?n*256:bits==='WAV8'||unsignedAifc?(n-128)*256:Math.min(32767,Math.max(-32768,Math.floor(n/(au||bits===24||taggedPcm===24||bits==='WAV24'||extensiblePcm24?256:1)+.5)));return q===0?0:q/32768;})));
  expect(Uint8Array.from(source)).toEqual(before);
@@ -2826,6 +2831,9 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect(dialog.getByText(`Timeline layer: ${project.layers[0].name}. The clip will follow this layer during frame edits.`,{exact:true})).toBeVisible();
   await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
   expect(await recovery(page)).toEqual(beforeDrop);
+  // Timeline drops preserve the playhead. Stage drops use its current frame.
+  await timeline.press('Home');
+  for (let i = 0; i < 12; i++) await timeline.press('ArrowRight');
   await dropAudioOnStage(page, new Uint8Array(wav().buffer), 'dropped.wav', 13, project.layers[0].name);
   await submit.click();
   await expect(dialog.getByRole('status')).toContainText('Placed on the timeline at frame 13.');
@@ -2846,12 +2854,12 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByRole('button',{name:'Export…',exact:true}).click();
   const exporter=page.getByRole('dialog',{name:'Export',exact:true});
   const guidance=exporter.getByLabel('Export audio guidance',{exact:true});
-  for(const [format,notice] of [['gif','cannot contain audio'],['png','cannot contain audio'],['still','cannot contain audio'],['ivf','cannot carry an audio track'],['mp4','timeline mix as 48 kHz AAC'],['webm','commands labelled with project audio'],['ffmpeg','leaving it unchecked produces silent output'],['html','no audio selected']]){
+  for(const [format,notice] of [['gif','cannot contain audio'],['png','cannot contain audio'],['still','cannot contain audio'],['ivf','cannot carry an audio track'],['mp4','H.264 MP4 with 48 kHz AAC'],['webm','VP8 video and 48 kHz Opus'],['ffmpeg','leaving it unchecked produces silent output'],['html','Choose WAV or Opus to include the timeline soundtrack.']]){
    await exporter.getByLabel('Export format',{exact:true}).selectOption(format);
    await expect(guidance).toContainText(notice);
   }
   await exporter.getByLabel('HTML audio format',{exact:true}).selectOption('wav');
-  await expect(guidance).toContainText('Viewers must press Play');
+  await expect(guidance).toContainText('Viewers press Play');
   expect(await recovery(page)).toEqual(afterDrop);
   await exporter.getByLabel('Export format',{exact:true}).selectOption('wav');
   await expect(guidance).toContainText('8-, 16- or 24-bit PCM precision');

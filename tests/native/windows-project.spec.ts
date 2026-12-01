@@ -1,6 +1,7 @@
 import {audioTailFixture,removeArtworkTail,removeFramesBeforeAudio,shiftedAudioTailFixture} from '../audio-tail-removal';
 import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from '../audio-reduce-clipping';
 import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
+import {flacWithoutSampleTotal} from '../flac-fixture';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
 import { changeKeyframeClipVolume, keyframeAudioFixture, keyframeVolumeFixture, placeSoundAtSelectedKeyframe, removeSoundAtSelectedKeyframe } from '../keyframe-audio';
@@ -2931,7 +2932,7 @@ test('Windows exports 96 kHz edits in remembered Event WAV and converted HTML Op
   }
 });
 
-for(const stereoFormat of ['opus','flac','aiff','sowt.aifc','aifc','in24.aifc','in32.aifc','raw.aifc','ima4.aifc','ogg','wav','extensible.wav','partial-pcm.wav','pcm8.wav','pcm8.aiff','float.wav','extensible-float.wav','pcm32.wav','pcm32.aiff','float.aifc','float64.aifc','extensible-float64.wav','mulaw.aifc','alaw.aifc','mulaw.wav','alaw.wav','au'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
+for(const stereoFormat of ['opus','flac','recorded.flac','aiff','sowt.aifc','aifc','in24.aifc','in32.aifc','raw.aifc','ima4.aifc','ogg','wav','extensible.wav','partial-pcm.wav','pcm8.wav','pcm8.aiff','float.wav','extensible-float.wav','pcm32.wav','pcm32.aiff','float.aifc','float64.aifc','extensible-float64.wav','mulaw.aifc','alaw.aifc','mulaw.wav','alaw.wav','au'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-wav-keys-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -3017,6 +3018,7 @@ for(const stereoFormat of ['opus','flac','aiff','sowt.aifc','aifc','in24.aifc','
       await placeOnTimeline.check();
     }
     for (const [extension, channels] of [['mp3', 1], [stereoFormat, 2]] as const) {
+      const flac = extension === 'flac' || extension === 'recorded.flac';
       const partialPcm = extension === 'partial-pcm.wav';
       const pcm24=[Array.from({length:11520},(_,i)=>[-8388608,8388607,128,-129][i%4]),Array.from({length:11520},(_,i)=>i%2?456789:-345678)];
       if (partialPcm) for (const channel of pcm24) for (let i = 0; i < channel.length; i++) channel[i] &= ~15;
@@ -3032,20 +3034,24 @@ for(const stereoFormat of ['opus','flac','aiff','sowt.aifc','aifc','in24.aifc','
       const unsignedAifc = extension === 'raw.aifc';
       const unsignedCodes = unsignedAifc ? [Array.from({length:11520},(_,i)=>i%256),Array.from({length:11520},(_,i)=>255-i%256)] : undefined;
       const taggedPcm = extension === 'in24.aifc' ? 24 : extension === 'in32.aifc' ? 32 : undefined;
-      const source = ima4 ? await readFile(new URL('../fixtures/import-tone-ima4.aifc', import.meta.url)) : unsignedCodes ? Buffer.from(unsignedPcmAifcFixture(unsignedCodes, 3)) : taggedPcm ? Buffer.from(taggedPcmAifcFixture(taggedPcm === 24 ? pcm24 : pcm32, taggedPcm, 3)) : extension === 'au' ? Buffer.from(auFixture(pcm24, 4, 48000, true)) : g711 && g711Codes ? Buffer.from(g711Wav ? g711WavFixture(g711Codes,g711,48000) : g711AifcFixture(g711Codes,3,g711)) : float64Aifc?Buffer.from(float64AifcFixture(floats,3)):extension==='float.aifc'?Buffer.from(float32AifcFixture(floats,3)):extension==='pcm32.aiff'?Buffer.from(pcm32AiffFixture(pcm32,3)):(extension==='aifc'||extension==='sowt.aifc')?Buffer.from(pcmAifcFixture(extension==='sowt.aifc'?pcm24.map(c=>c.map(n=>Math.min(32767,Math.max(-32768,Math.floor(n/256+.5))))):pcm24,extension==='sowt.aifc'?16:24,3,extension==='sowt.aifc')):extension==='pcm32.wav'?Buffer.from(pcm32WavFixture(pcm32,48000,true,true)):extension==='extensible-float.wav'?Buffer.from(extensibleWavFixture(floats,48000,32)):float64Wav?Buffer.from(extensibleWavFixture(floats,48000,64)):extension==='float.wav'?Buffer.from(float32WavFixture(floats,48000,true,true)):extension==='pcm8.aiff'?Buffer.from(pcm8AiffFixture(pcm8.map(c=>c.map(v=>v-128)),3)):extension==='pcm8.wav'?Buffer.from(pcm8WavFixture(pcm8,48000,true,true)):extension==='extensible.wav'||partialPcm?Buffer.from(extensibleWavFixture(pcm24,48000,24,false,partialPcm?20:24)):extension==='wav'?Buffer.from(pcm24WavFixture(pcm24,48000,true,true)):extension==='aiff'?Buffer.from(pcm24AiffFixture(pcm24,3)):await readFile(new URL(`../fixtures/import-tone.${extension}`, import.meta.url));
+      const source = ima4 ? await readFile(new URL('../fixtures/import-tone-ima4.aifc', import.meta.url)) : unsignedCodes ? Buffer.from(unsignedPcmAifcFixture(unsignedCodes, 3)) : taggedPcm ? Buffer.from(taggedPcmAifcFixture(taggedPcm === 24 ? pcm24 : pcm32, taggedPcm, 3)) : extension === 'au' ? Buffer.from(auFixture(pcm24, 4, 48000, true)) : g711 && g711Codes ? Buffer.from(g711Wav ? g711WavFixture(g711Codes,g711,48000) : g711AifcFixture(g711Codes,3,g711)) : float64Aifc?Buffer.from(float64AifcFixture(floats,3)):extension==='float.aifc'?Buffer.from(float32AifcFixture(floats,3)):extension==='pcm32.aiff'?Buffer.from(pcm32AiffFixture(pcm32,3)):(extension==='aifc'||extension==='sowt.aifc')?Buffer.from(pcmAifcFixture(extension==='sowt.aifc'?pcm24.map(c=>c.map(n=>Math.min(32767,Math.max(-32768,Math.floor(n/256+.5))))):pcm24,extension==='sowt.aifc'?16:24,3,extension==='sowt.aifc')):extension==='pcm32.wav'?Buffer.from(pcm32WavFixture(pcm32,48000,true,true)):extension==='extensible-float.wav'?Buffer.from(extensibleWavFixture(floats,48000,32)):float64Wav?Buffer.from(extensibleWavFixture(floats,48000,64)):extension==='float.wav'?Buffer.from(float32WavFixture(floats,48000,true,true)):extension==='pcm8.aiff'?Buffer.from(pcm8AiffFixture(pcm8.map(c=>c.map(v=>v-128)),3)):extension==='pcm8.wav'?Buffer.from(pcm8WavFixture(pcm8,48000,true,true)):extension==='extensible.wav'||partialPcm?Buffer.from(extensibleWavFixture(pcm24,48000,24,false,partialPcm?20:24)):extension==='wav'?Buffer.from(pcm24WavFixture(pcm24,48000,true,true)):extension==='aiff'?Buffer.from(pcm24AiffFixture(pcm24,3)):await readFile(new URL(`../fixtures/import-tone.${flac?'flac':extension}`, import.meta.url));
       if(extension==='aiff'||(extension==='aifc'||extension==='sowt.aifc')||(extension==='pcm8.aiff'||extension==='pcm32.aiff'||extension==='float.aifc'||float64Aifc||(g711!==undefined&&!g711Wav)))source.set([0x40,0x0e,0xbb,0x80,0,0,0,0,0,0],28); // Exact 48000 Hz extended rate.
       if (taggedPcm || unsignedAifc) {
         source.set([0x40,0x0e,0xbb,0x80,0,0,0,0,0,0],40); // Exact 48000 Hz extended rate.
         await writeFile(test.info().outputPath(`source-${extension}`), source);
       }
       if((extension==='aifc'||extension==='sowt.aifc'))await writeFile(test.info().outputPath('source.aifc'),source);
+      if (extension === 'recorded.flac') {
+        source.set(flacWithoutSampleTotal(source));
+        await writeFile(test.info().outputPath('source-recorded.flac'), source);
+      }
       const original=Buffer.from(source);
       await input.setInputFiles({
         name: `keyboard.${extension}`,
-        mimeType: extension === 'au' ? 'audio/basic' : extension === 'flac'?'audio/flac':extension === 'mp3' ? 'audio/mpeg' : ima4 || unsignedAifc || taggedPcm || extension==='aiff'||(extension==='aifc'||extension==='sowt.aifc')||(extension==='pcm8.aiff'||extension==='pcm32.aiff'||extension==='float.aifc'||float64Aifc||(g711!==undefined&&!g711Wav))?'audio/aiff':g711Wav||extension==='wav'||extension==='extensible.wav'||partialPcm||extension==='pcm8.wav'||extension==='float.wav'||extension==='extensible-float.wav'||float64Wav||extension==='pcm32.wav'?'audio/wav':'audio/ogg',
+        mimeType: extension === 'au' ? 'audio/basic' : flac?'audio/flac':extension === 'mp3' ? 'audio/mpeg' : ima4 || unsignedAifc || taggedPcm || extension==='aiff'||(extension==='aifc'||extension==='sowt.aifc')||(extension==='pcm8.aiff'||extension==='pcm32.aiff'||extension==='float.aifc'||float64Aifc||(g711!==undefined&&!g711Wav))?'audio/aiff':g711Wav||extension==='wav'||extension==='extensible.wav'||partialPcm||extension==='pcm8.wav'||extension==='float.wav'||extension==='extensible-float.wav'||float64Wav||extension==='pcm32.wav'?'audio/wav':'audio/ogg',
         buffer: source,
       });
-      const expectSamePlayhead = extension === 'flac' ? await dropFlacOnTimeline(page, source, `keyboard.${extension}`, 6) : undefined;
+      const expectSamePlayhead = flac ? await dropFlacOnTimeline(page, source, `keyboard.${extension}`, 6) : undefined;
       if (extension === 'wav') {
         await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
         await dropAudioOnStage(page, source, 'keyboard.wav', 7, project.layers[0].name);
@@ -3060,9 +3066,9 @@ for(const stereoFormat of ['opus','flac','aiff','sowt.aifc','aifc','in24.aifc','
       const wave = await readFile(path.join(folder, imported.path));
       expect(wave.toString('ascii', 0, 12)).toMatch(/^RIFF....WAVE$/s);
       expect(wave.readUInt32LE(40)).toBe((extension==='ogg'?11392:11520) * channels * 2);
-      if(extension==='ogg'||extension==='flac'){
-        const reference=await readFile(new URL(extension==='flac'?'../fixtures/import-tone-flac.pcm':'../fixtures/import-tone-vorbis.pcm',import.meta.url));
-        await writeFile(test.info().outputPath('imported-vorbis.wav'),wave);
+      if(extension==='ogg'||flac){
+        const reference=await readFile(new URL(flac?'../fixtures/import-tone-flac.pcm':'../fixtures/import-tone-vorbis.pcm',import.meta.url));
+        await writeFile(test.info().outputPath(flac?'imported-flac.wav':'imported-vorbis.wav'),wave);
         expect(wave.length-44).toBe(reference.length);
         for(let at=0;at<reference.length;at+=2)expect(Math.abs(wave.readInt16LE(44+at)-reference.readInt16LE(at))).toBeLessThanOrEqual(3);
       }

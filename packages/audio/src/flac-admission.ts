@@ -1,5 +1,6 @@
 /** Strict native-FLAC envelope admission. Counts complete subframes rather than trusting
- * STREAMINFO's sample total. No PCM allocation or decoding; run in the import worker. */
+ * STREAMINFO's sample total, which can be zero when the length is unknown.
+ * No PCM allocation or decoding; run in the import worker. */
 export function inspectFlac(bytes:Uint8Array,maxPcmBytes:number){
  const fail=():never=>{throw Error('Invalid or unsupported FLAC stream.');};
  if(!(bytes instanceof Uint8Array)||bytes.length<42||bytes.length>64*1024*1024||!Number.isSafeInteger(maxPcmBytes)||maxPcmBytes<4||maxPcmBytes>128*1024*1024)fail();
@@ -13,12 +14,12 @@ export function inspectFlac(bytes:Uint8Array,maxPcmBytes:number){
   if(metadata===1){
    if(kind!==0||size!==34)fail();const minBlock=view.getUint16(at);maxBlock=view.getUint16(at+2);
    const packed=view.getBigUint64(at+10);rate=Number(packed>>44n);channels=Number((packed>>41n)&7n)+1;depth=Number((packed>>36n)&31n)+1;declared=Number(packed&0xfffffffffn);
-   if(minBlock<16||maxBlock<minBlock||rate<8000||rate>192000||channels>2||![8,16,24].includes(depth)||!declared)fail();
+   if(minBlock<16||maxBlock<minBlock||rate<8000||rate>192000||channels>2||![8,16,24].includes(depth))fail();
   }else if(kind===0)fail();
   at+=size;
  }
  const budget=(frames:number)=>{const output=Math.ceil(frames*48000/rate);if(frames*channels*4>maxPcmBytes||output*channels*4>maxPcmBytes||44+output*channels*2>64*1024*1024)throw Error('FLAC exceeds the project PCM or WAV byte budget.');};
- budget(declared);
+ if (declared !== 0) budget(declared);
  let bit=at*8,total=0,frameCount=0,strategy=-1,firstBlock=0,previousBlock=0;
  const read=(count:number)=>{if(count<0||count>32||bit+count>bytes.length*8)fail();let value=0;for(let i=0;i<count;i++,bit++)value=value*2+((bytes[bit>>3]>>(7-(bit&7)))&1);return value;};
  const skip=(count:number)=>{if(!Number.isSafeInteger(count)||count<0||bit+count>bytes.length*8)fail();bit+=count;};
@@ -37,7 +38,9 @@ export function inspectFlac(bytes:Uint8Array,maxPcmBytes:number){
   if(sampleRate!==rate||block>maxBlock||block>65535||(frameCount&&previousBlock<16)||(!mode&&frameCount&&(block>firstBlock||previousBlock!==firstBlock)))fail();
   if(!frameCount)firstBlock=block;previousBlock=block;
   const headerEnd=bit/8;if(read(8)!==crc(start,headerEnd,8))fail();
-  total+=block;budget(total);if(total>declared)fail();
+  total += block;
+  budget(total);
+  if (declared !== 0 && total > declared) fail();
   for(let channel=0;channel<channels;channel++){
    if(read(1)!==0)fail();const type=read(6),wasted=read(1)?unary()+1:0;
    const side=(assignment===8&&channel===1)||(assignment===9&&channel===0)||(assignment===10&&channel===1),width=depth+(side?1:0)-wasted;
@@ -56,6 +59,6 @@ export function inspectFlac(bytes:Uint8Array,maxPcmBytes:number){
   }
   if(bit%8&&read(8-bit%8)!==0)fail();const frameEnd=bit/8;if(read(16)!==crc(start,frameEnd,16))fail();frameCount++;
  }
- if(!frameCount||total!==declared)fail();
+ if (!frameCount || (declared !== 0 && total !== declared)) fail();
  return {channels:channels as 1|2,maxFrames:Math.ceil(total*48000/rate),minFrames:Math.max(1,Math.floor(total*48000/rate)),sourceFrames:total,sampleRate:rate};
 }
