@@ -39,7 +39,7 @@ import { libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudi
 import { addRememberedEventArtwork, testMovieAudioFixture, testMovieAuthoredStopFixture, testMovieEventFixture, testMovieStartFixture, verifyMovieAuthoredStop, verifyMovieDynamicStart, verifyMovieEventTail, verifyMovieLoopEvent, verifyTestMovieAudio } from '../test-movie-audio';
 import { webExportData } from '../e2e/web-export-files';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
 
 const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
@@ -337,6 +337,30 @@ test('Windows plays graphic symbol audio in the containing scene and Test Movie'
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await openNativeProject(app, folder);
     await verifySceneGraphicAudio(app.page);
+    expect((await loadProject(store)).project).toEqual(project);
+    expect(await store.readAudio(assetPath)).toEqual(bytes);
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test('Windows draws and auditions nested graphic sound in its containing symbol', async ({ playwright }) => {
+  test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-nested-symbol-audio-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const { project, path: assetPath, bytes } = nestedGraphicAudioFixture(fixtureName);
+    const folder = path.join(root, `${project.name}.spl`);
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    await store.writeNewAudio(assetPath, bytes);
+    await saveProject(store, project, null);
+    app = await launchNative(playwright.chromium, root, 'nested-symbol-audio');
+    await app.page.setViewportSize({ width: 1440, height: 1000 });
+    await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await openNativeProject(app, folder);
+    await verifyNestedSymbolAudio(app.page, project.fps);
     expect((await loadProject(store)).project).toEqual(project);
     expect(await store.readAudio(assetPath)).toEqual(bytes);
   } finally {

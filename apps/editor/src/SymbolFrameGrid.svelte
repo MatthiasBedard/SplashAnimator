@@ -434,7 +434,7 @@
         <TimelineLayerAudio project={audioProject} {loadAudio} width={waveformWidth}
           height={headerHeight + waveformRows.length * rowStep} {frame} frameStart={first + waveformColumn}
           {cellWidth} layerIds={waveformRows.map(row => row.layer.id)} refresh={waveformRefresh}
-          rowOrigin={headerHeight} {rowStep} label="Symbol frame grid audio waveforms" />
+          rowOrigin={headerHeight} {rowStep} label="Symbol frame grid audio waveforms" includeGraphicAudio={!!audioProject.symbols?.length} />
       </div>
     {/if}
   </div>

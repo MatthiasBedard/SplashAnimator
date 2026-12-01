@@ -668,7 +668,7 @@
     rowCount = $derived(Math.max(1, Math.floor((timelineContent - 25) / 28)));
   const orderedLayers = $derived([...layers].reverse()),
     visibleLayers = $derived(orderedLayers.slice(layerStart, layerStart + rowCount));
-  const waveformProject = $derived(symbolAudioProject(draft, fps, assets));
+  const waveformProject = $derived(symbolAudioProject(draft, fps, assets, symbols));
   let waveformRefresh = $state(0);
   type PointerOwner = {
     pointer: number;
@@ -1529,7 +1529,7 @@
         {#if waveformProject && width > 0}
           <TimelineLayerAudio project={waveformProject} loadAudio={loadButtonSound} refresh={waveformRefresh}
             {width} height={timelineContent} {frame} {frameStart} {cellWidth} layerIds={visibleLayers.map(layer => layer.id)}
-            label="Symbol timeline layer audio waveforms" />
+            label="Symbol timeline layer audio waveforms" includeGraphicAudio={!!waveformProject.symbols?.length} />
         {/if}
       {/snippet}
       {#snippet extras()}

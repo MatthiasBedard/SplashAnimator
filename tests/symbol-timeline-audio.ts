@@ -482,6 +482,38 @@ export function symbolTimelineAudioFixture(name?: string) {
   return fixture;
 }
 
+export async function verifyNestedSymbolAudio(page: Page, fps: number) {
+  await page.getByRole('option', { name: 'Library item Graphic wrapper', exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Edit timeline', exact: true }).click();
+  const panel = page.locator('#symbol-timeline-panel');
+  const rows = panel.getByRole('img', { name: 'Symbol timeline layer audio waveforms', exact: true });
+  const track = '[data-layer-audio="inner-track"] [data-layer-audio-samples]';
+  await expect.poll(async () => ({
+    state: await rows.getAttribute('data-layer-audio-state'),
+    errors: await rows.locator('g > title').allTextContents(),
+  })).toEqual({ state: 'ready', errors: [] });
+  await expect(rows.locator(track)).toHaveAttribute('d', graphicWavePath([.125, -.25, .375], 18, 1));
+  await expect(rows.locator('[data-layer-audio="@base"]')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Timeline tools…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Symbol timeline', exact: true });
+  const grid = dialog.getByRole('img', { name: 'Symbol frame grid audio waveforms', exact: true });
+  await expect(grid.locator(track)).toHaveAttribute('d', graphicWavePath([.125, -.25, .375], 28, 1));
+
+  const clock = await installMovieAudioClock(page, 48000);
+  await dialog.getByRole('button', { name: 'Preview symbol audio…', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Preview symbol audio', exact: true });
+  await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await preview.getByRole('button', { name: 'Play audio', exact: true }).click();
+  await expect.poll(async () => (await clock()).records.length).toBe(1);
+  const [{ samples, rate }] = (await clock()).records;
+  expect(rate).toBe(48000);
+  expect(samples).toEqual([0, .125, -.25, .375, 0].flatMap(level => Array<number>(rate / fps).fill(level)));
+  await preview.getByRole('button', { name: 'Close symbol audio preview', exact: true }).click();
+  expect(await clock()).toMatchObject({ stopped: 1, closed: 1 });
+  await dialog.getByRole('button', { name: 'Cancel symbol timeline', exact: true }).click();
+}
+
 export function symbolWaveformFixture(name?: string) {
   const { project, path } = symbolTimelineAudioFixture(name);
   project.schemaVersion = 77;

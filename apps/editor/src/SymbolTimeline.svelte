@@ -336,7 +336,7 @@
   const layer = $derived(layers.find((l) => l.id === layerId)!);
   const writable = $derived(layer.visible && !layer.locked);
   const soundAssets = $derived(assets.filter(asset => asset.audio));
-  const waveformProject = $derived(symbolAudioProject(draft, fps, assets));
+  const waveformProject = $derived(symbolAudioProject(draft, fps, assets, symbols));
   const soundsHere = $derived(draft.timeline?.audioClips?.filter(clip => clip.layerId === layerId && clip.startFrame === frame) ?? []);
   let soundAsset = $state('');
   let soundPreview = $state.raw<Project>();
@@ -1633,7 +1633,7 @@
         {#each soundAssets as asset (asset.id)}<option value={asset.id}>{asset.audio!.name}</option>{/each}
       </select></label>
       <button disabled={!canEditSounds || !soundAsset} onclick={placeSymbolSound}>Place sound on symbol frame</button>
-      {#if draft.timeline?.audioClips?.length}<button disabled={playing || editing} onclick={openSymbolAudio}>Preview symbol audio…</button>{/if}
+      {#if waveformProject}<button disabled={playing || editing} onclick={openSymbolAudio}>Preview symbol audio…</button>{/if}
       <p>{layer.name} · Frame {frame + 1}. Symbol audio can be auditioned here. Scene playback and exports use the scene soundtrack.</p>
       {#each soundsHere as clip (clip.id)}
         {@const name = soundAssets.find(asset => asset.id === clip.assetId)?.audio?.name ?? clip.assetId}
@@ -1649,7 +1649,7 @@
       close={closeSymbolAudio} closeLabel="Close symbol audio preview" focus=".dialog-close" onkeydown={wrapDialogTab}
       oncancel={event => { event.preventDefault(); closeSymbolAudio(); }}>
       <AudioPreview fps={soundPreview.fps} duration={soundPreview.duration} savedProject={soundPreview}
-        loadSaved={loadButtonSound ? loadSymbolAudio : undefined} draft />
+        loadSaved={loadButtonSound ? loadSymbolAudio : undefined} sceneSoundtrack={!!soundPreview.symbols?.length} draft />
     </PopupWindow>
   {/if}
   <button disabled={!draft.timeline||playing||editing||buttonPreview||!!sourceEditor||!!localInspector} onclick={()=>openLocalSource()}>Edit local frame source</button>
