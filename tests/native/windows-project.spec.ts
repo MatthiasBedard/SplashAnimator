@@ -40,7 +40,7 @@ import { addRememberedEventArtwork, testMovieAudioFixture, testMovieAuthoredStop
 import { webExportData } from '../e2e/web-export-files';
 import { gradientTransformFixture, verifyGradientRamp, verifyGradientTransform } from '../gradient-transform-workflow';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { authorMovieTimelineStartStop, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { verifyLoopMovieClipLocalEvents, authorMovieTimelineStartStop, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
 
 const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
@@ -115,6 +115,30 @@ for (const startStop of [false, true]) test(
       await frame.press('Tab');
     }
     await expect(timeline.getByLabel('Beep sync mode', { exact: true })).toHaveValue(startStop ? 'if-idle' : 'event');
+    expect(await store.readAudio(audioPath)).toEqual(bytes);
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test('Windows Test Movie loops Movie Clip-local Event cues', async ({ playwright }) => {
+  test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-movie-local-event-loop-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const { project, path: audioPath, bytes } = movieTimelineEventFixture(fixtureName);
+    const folder = path.join(root, `${project.name}.spl`);
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    await store.writeNewAudio(audioPath, bytes);
+    await saveProject(store, project, null);
+    app = await launchNative(playwright.chromium, root, 'movie-local-event-loop');
+    await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await openNativeProject(app, folder);
+    await expect(app.page.locator('[data-waveform-samples]')).toHaveAttribute('d', /^M/);
+    await verifyLoopMovieClipLocalEvents(app.page);
+    expect((await loadProject(store)).project).toEqual(project);
     expect(await store.readAudio(audioPath)).toEqual(bytes);
   } finally {
     await app?.close();

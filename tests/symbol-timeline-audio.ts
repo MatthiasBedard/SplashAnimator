@@ -498,6 +498,36 @@ async function openLoopMovieAudio(page: Page) {
   return { at, pixels, control, movie, loop, pause, resume, stop, clock };
 }
 
+export async function verifyLoopMovieClipLocalEvents(page: Page) {
+  const { at, pixels, movie, pause, resume, stop, clock } = await openLoopMovieAudio(page);
+  const [main, ...firstCues] = (await clock()).records;
+  expect(main).toMatchObject({ loop: true, loopStart: .15, loopEnd: .45 });
+  expect(main.samples.every(sample => sample === 0)).toBe(true);
+  const expected = [8192, -16384, 24576, 4096].flatMap(level => Array<number>(2400).fill(level / 65536));
+  expect(firstCues.map(cue => Math.round(cue.when * 48000)).sort((a,b) => a-b))
+    .toEqual([0, 4800, 7200, 9600]);
+  for (const cue of firstCues) expect(cue.samples.map(sample => sample * cue.gain)).toEqual(expected);
+  await at(.105);
+  await pause.click();
+  await expect(resume).toBeEnabled();
+  const paused = await clock();
+  expect(paused.records.find(cue => cue.when === 0 && !cue.loop)?.stopped).toBe(false);
+  expect(paused.records.find(cue => cue.when === .15 && !cue.loop)?.stopped).toBe(true);
+  await at(.2);
+  await resume.click();
+  await expect(pause).toBeEnabled();
+  await at(.548);
+  // The returning instance reaches local frame 1 at the repeat seam,
+  // while the first intro-only trigger never restarts.
+  await expect.poll(async () => (await clock()).records.some(cue =>
+    !cue.loop && Math.abs(cue.when - .548) < .001 && Math.abs(cue.offset - .003) < .001)).toBe(true);
+  await expect.poll(pixels).toEqual([[0, 255, 0], [255, 0, 0]]);
+  expect((await clock()).records.filter(cue => !cue.loop && cue.when === 0)).toHaveLength(1);
+  await stop.click();
+  await expect.poll(async () => (await clock()).closed).toBe(1);
+  await movie.getByRole('button', { name: 'Close ×', exact: true }).click();
+}
+
 export async function verifyLoopMovieClipAudio(page: Page, samples: number[]) {
   const { at, pixels, control, movie, loop, pause, resume, stop, clock } = await openLoopMovieAudio(page);
   const red = [255, 0, 0], green = [0, 255, 0];

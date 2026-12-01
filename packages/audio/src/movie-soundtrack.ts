@@ -73,11 +73,12 @@ export function movieLoopSampleRate(project: Project, baseRate: number) {
   ] }, baseRate);
 }
 
-export function planLoopingMovieSoundtrack(source: Project, sampleRate: number, signal?: AbortSignal) {
-  const { cues, loopStart, endFrame } = planMovieAudio(source, signal, undefined, sampleRate);
-  if (loopStart === undefined || !cues.length)
+export function planLoopingMovieSoundtrack(source: Project, sampleRate: number, signal?: AbortSignal,
+  independent?: { dynamicStarts: boolean }) {
+  const { cues, events, loopStart, endFrame } = planMovieAudio(source, signal, undefined, sampleRate, independent);
+  if (loopStart === undefined || (!cues.length && !events.length))
     throw Error('Could not prepare a repeating Movie Clip soundtrack. Use Play once with Movie Clip audio.');
-  return { cues, startFrame: loopStart, endFrame };
+  return { cues, events, startFrame: loopStart, endFrame };
 }
 
 function planMovieAudio(source: Project, signal?: AbortSignal, layerId?: string, loopRate?: number,
@@ -92,6 +93,7 @@ function planMovieAudio(source: Project, signal?: AbortSignal, layerId?: string,
   const plan = compileMovieClockPlan(movieLayerView(project), undefined, { excludeButtonStates: true });
   const eligible = new Map<string, MovieAudioTrack>();
   const liveStart = (clip: AudioClip) => !!independent?.dynamicStarts && clip.startMode === 'if-idle' && !clip.loopToEnd;
+  const separates = (clip: AudioClip) => !!independent && !clip.loopToEnd && (clip.startMode === 'event' || liveStart(clip));
   for (const symbol of project.symbols ?? []) {
     signal?.throwIfAborted();
     if (!plan.definitions[symbol.id] || !symbol.timeline) continue;
@@ -112,25 +114,26 @@ function planMovieAudio(source: Project, signal?: AbortSignal, layerId?: string,
   const runtime = createMovieTreeRuntime(plan, createMovieClock, sample);
   const playing = new Map<string, MovieAudioPass>();
   let frame = 0, visits = 0, loopStart: number | undefined;
+  let soundtrackEnd = Infinity;
   const boundaryStates = new Map<string, number>();
   let boundary: [string, number][] | undefined;
   const count = (work = 1) => {
     visits += work;
     if (visits > 2000000) throw Error('Movie Clip audio exceeds the scene mix budget.');
   };
-  function addClips(clips: AudioClip[], exposure: PcmExposure, symbolName: string, layerId: string, fromMovie = false) {
+  function addClips(clips: AudioClip[], exposure: PcmExposure, symbolName: string, layerId: string, visitedEnd?: number) {
     const end = exposure.localFrame + exposure.endFrame - exposure.startFrame;
     for (const clip of clips) {
       count();
       if (clip.startFrame >= end) continue;
       if (result.length + events.length >= 10000) throw Error('Movie Clip audio exceeds the scene mix budget.');
-      if (independent && fromMovie && !clip.loopToEnd && (clip.startMode === 'event' || liveStart(clip))) {
+      if (visitedEnd !== undefined && separates(clip)) {
         if (clip.startFrame < exposure.localFrame) continue;
         const stop = audioClipStopFrame(clip);
         events.push({
           ...clip,
           startFrame: exposure.startFrame + clip.startFrame - exposure.localFrame,
-          playbackFrames: stop !== undefined && stop < end ? clip.playbackFrames : undefined,
+          playbackFrames: stop !== undefined && stop < visitedEnd ? clip.playbackFrames : undefined,
         });
       } else {
         result.push({ clip, exposure, symbolName, layerId });
@@ -138,9 +141,14 @@ function planMovieAudio(source: Project, signal?: AbortSignal, layerId?: string,
     }
   }
   function finish({ clips, exposure, symbol, layerId, hasGraphics }: MovieAudioPass) {
-    addClips(clips, exposure, symbol.name, layerId, true);
+    const endFrame = Math.min(soundtrackEnd, exposure.endFrame);
+    if (exposure.startFrame >= endFrame) return;
+    const bounded = { ...exposure, endFrame };
+    const traversedEnd = loopStart === undefined ? endFrame : exposure.endFrame;
+    const visitedEnd = exposure.localFrame + traversedEnd - exposure.startFrame;
+    addClips(clips, bounded, symbol.name, layerId, visitedEnd);
     if (hasGraphics) {
-      for (const pass of graphics.passes(symbol, exposure, count))
+      for (const pass of graphics.passes(symbol, bounded, count))
         addClips(pass.track.clips, pass.exposure, pass.track.definition.name, layerId);
     }
   }
@@ -157,7 +165,9 @@ function planMovieAudio(source: Project, signal?: AbortSignal, layerId?: string,
         return;
       }
       finish(previous);
+      playing.delete(identity);
     }
+    if (frame >= soundtrackEnd) return;
     playing.set(identity, { ...track, origin, layerId, exposure: { startFrame: frame, endFrame: frame + 1, localFrame } });
   }
   // Match complete Movie Clip state at scene boundaries. Including every
@@ -182,17 +192,44 @@ function planMovieAudio(source: Project, signal?: AbortSignal, layerId?: string,
         }
       }
     }
+    finishMissingPasses();
+  }
+  function finishMissingPasses() {
     for (const [identity, pass] of playing) {
       if (pass.exposure.endFrame > frame) continue;
       finish(pass);
       playing.delete(identity);
     }
   }
-  for (const pass of playing.values()) {
-    if (pass.exposure.startFrame < frame) {
-      pass.exposure.endFrame = Math.min(frame, pass.exposure.endFrame);
-      finish(pass);
+  soundtrackEnd = frame;
+  if (loopStart !== undefined && independent) {
+    // Observe an authored Stop after the seam only while the original
+    // instance still traverses the same local frame sequence.
+    let lastStop = frame;
+    for (const [identity, pass] of playing) {
+      const { exposure, clips } = pass;
+      const shift = exposure.startFrame - exposure.localFrame;
+      const pending = clips.reduce((latest, clip) => {
+        count();
+        const stop = audioClipStopFrame(clip);
+        return separates(clip) && stop !== undefined && clip.startFrame >= exposure.localFrame &&
+          clip.startFrame + shift < soundtrackEnd ? Math.max(latest, stop + shift) : latest;
+      }, frame);
+      if (pending === frame || exposure.endFrame <= frame) {
+        finish(pass);
+        playing.delete(identity);
+      } else {
+        lastStop = Math.max(lastStop, pending);
+      }
+    }
+    boundary = undefined;
+    for (frame++; playing.size && frame <= lastStop; frame++) {
+      signal?.throwIfAborted();
+      count(rootWork);
+      runtime.sample(frame % project.duration, frame / project.fps, frame);
+      finishMissingPasses();
     }
   }
-  return { cues: result, events, endFrame: frame, loopStart };
+  for (const pass of playing.values()) finish(pass);
+  return { cues: result, events, endFrame: soundtrackEnd, loopStart };
 }

@@ -300,7 +300,8 @@
           return new Blob([new Uint8Array(bytes)],{type:'audio/wav'});
         },{signal,timeoutMs:60000,sceneAudioBaseRate:owner.context.sampleRate,
           separateEvents:owner.movieSession!==undefined,dynamicStarts:owner.movieSession!==undefined,
-          includeMovieAudio:owner.includeMovieAudio,loopMovieAudio:owner.includeMovieAudio&&owner.loop,...owner.range});
+          includeMovieAudio:owner.includeMovieAudio,loopMovieAudio:owner.includeMovieAudio&&owner.loop,
+          loopMovieEvents:owner.movieSession!==undefined&&owner.includeMovieAudio&&owner.loop,...owner.range});
       };
       const [mixed]=await Promise.all([prepare(),resumed]);
       active();

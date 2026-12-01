@@ -144,6 +144,24 @@ it('keeps scene Event starts and stops on absolute sample boundaries inside the 
  } finally { playback.stop(); }
 });
 
+it('schedules Movie Clip intro Events once and repeats the later cues with seam-crossing Stops', () => {
+ const { context, nodes } = fixture();
+ context.createBuffer.mockImplementation((_channels?:number,length=0,rate=8000)=>({
+  length,duration:length/rate,copyToChannel:vi.fn(),
+ }));
+ const playback=startMovieAudioWithEvents(context as unknown as AudioContext,[new Float32Array(960)],[
+  {startSample:0,startFrame:0,movieCue:true,channels:[new Float32Array(320)]},
+  {startSample:880,startFrame:11,stopSample:1040,stopFrame:13,movieCue:true,channels:[new Float32Array(320)]},
+ ],{fps:100,endFrame:12,sampleRate:8000,playbackGain:1,loop:true,movieLoop:{startFrame:3,sceneFrames:3}});
+ try {
+  expect(nodes.slice(1).map(node=>Math.round(node.start.mock.calls[0][0]*8000))).toEqual([0,880,1600]);
+  expect(nodes.slice(2).map(node=>Math.round(node.stop.mock.calls[0][0]*8000))).toEqual([1040,1760]);
+  context.currentTime=.25;
+  playback.position();
+  expect(nodes.slice(1).map(node=>Math.round(node.start.mock.calls[0][0]*8000))).toEqual([0,880,1600,2320,3040,3760]);
+ } finally { playback.stop(); }
+});
+
 it('pauses untriggered Events, lets active Events finish and resumes the same picture position', () => {
  const { context, nodes } = fixture();
  context.createBuffer.mockImplementation((_channels?:number,length=0,rate=8000)=>({

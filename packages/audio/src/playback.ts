@@ -149,37 +149,49 @@ function createMovieAudioPlayback(audioSampleRange:typeof import('./pcm').audioS
  const cuePeriod=movieLoop?movieLoop.sceneFrames*sampleRate/fps:frames;
  const sceneEnd=movieLoop?Math.round(cuePeriod):frames;
  // Round each absolute cue boundary so a scene with fractional samples never accumulates drift.
- const cueSample=(frame:number,cycle:number)=>Math.round((frame+cycle*movieLoop!.sceneFrames)*sampleRate/fps);
+ const cueSample=(frame:number,cycle:number,movieCue?:true)=>Math.round(
+  (frame+cycle*(movieCue?endFrame-movieLoop!.startFrame:movieLoop!.sceneFrames))*sampleRate/fps);
+ const repeats=(event:PreparedMovieEvent)=>loop&&(!event.movieCue||event.startFrame!>=movieLoop!.startFrame);
  const passesAt=(sample:number)=>loop&&sample>=frames?1+Math.floor((sample-frames)/repeatLength):0;
  const bufferSample=(sample:number)=>passesAt(sample)?repeatSample+(sample-frames)%repeatLength:Math.min(sample,frames);
- if(loop&&events.reduce((count,event)=>count+1+Math.ceil(((event.channels[0]?.length??0)+lookAhead)/Math.floor(cuePeriod)),0)>4096)
+ const simultaneous=loop?events.reduce((count,event)=>{
+  if((event.movieCue&&!movieLoop)||!repeats(event))return count+1;
+  const period=event.movieCue?repeatLength:cuePeriod;
+  return count+1+Math.ceil(((event.channels[0]?.length??0)+lookAhead)/Math.floor(period));
+ },0):0;
+ if(simultaneous>4096)
   throw Error('Too many Event sounds overlap during loop playback. Shorten the Events or turn off Loop movie with audio.');
  const main=bufferFor(context,channels,frames,sampleRate);
  const voices=events.map((event,order)=>{
-  if(!Number.isSafeInteger(event.startSample)||event.startSample<0||event.startSample>=sceneEnd||
+  const frameLimit=event.movieCue?endFrame:movieLoop?.sceneFrames;
+  const stopLimit=event.movieCue?endFrame+10000:frameLimit;
+  if((event.movieCue!==undefined&&(event.movieCue!==true||!movieLoop))||
+    !Number.isSafeInteger(event.startSample)||event.startSample<0||event.startSample>=(event.movieCue?frames:sceneEnd)||
     event.channels.length!==channels.length||!event.channels[0]?.length||
     (event.ifIdle&&(typeof event.assetId!=='string'||!event.assetId))||
-    (event.stopSample!==undefined&&(!Number.isSafeInteger(event.stopSample)||event.stopSample<=event.startSample||event.stopSample>sceneEnd))||
-    (movieLoop&&(!Number.isSafeInteger(event.startFrame)||event.startFrame!<0||event.startFrame!>=movieLoop.sceneFrames||
-      cueSample(event.startFrame!,0)!==event.startSample||
+    (event.stopSample!==undefined&&(!Number.isSafeInteger(event.stopSample)||event.stopSample<=event.startSample||
+      (!event.movieCue&&event.stopSample>sceneEnd)))||
+    (movieLoop&&(!Number.isSafeInteger(event.startFrame)||event.startFrame!<0||event.startFrame!>=frameLimit!||
+      cueSample(event.startFrame!,0,event.movieCue)!==event.startSample||
       ((event.stopSample===undefined)!==(event.stopFrame===undefined))||
       (event.stopFrame!==undefined&&(!Number.isSafeInteger(event.stopFrame)||event.stopFrame<=event.startFrame!||
-        event.stopFrame>movieLoop.sceneFrames||cueSample(event.stopFrame,0)!==event.stopSample)))))
+        event.stopFrame>stopLimit!||cueSample(event.stopFrame,0,event.movieCue)!==event.stopSample)))))
    throw Error('Invalid Event playback samples.');
   const cycle=loop&&event.startSample<firstSample?1:0;
   return {next:event.startSample+cycle*frames,cycle,startSample:event.startSample,startFrame:event.startFrame,stopFrame:event.stopFrame,
-    assetId:event.assetId,ifIdle:event.ifIdle,order,
+    assetId:event.assetId,ifIdle:event.ifIdle,order,movieCue:event.movieCue,repeat:repeats(event),
     stopOffset:event.stopSample===undefined?undefined:event.stopSample-event.startSample,
     buffer:bufferFor(context,event.channels,event.channels[0].length,sampleRate)};
  });
  function seekCue(voice:typeof voices[number],cycle:number){
   voice.cycle=cycle;
-  voice.next=!loop&&cycle>0?Infinity:movieLoop?cueSample(voice.startFrame!,cycle):voice.startSample+cycle*frames;
+  voice.next=!voice.repeat&&cycle>0?Infinity:movieLoop?cueSample(voice.startFrame!,cycle,voice.movieCue):voice.startSample+cycle*frames;
  }
  function skipCues(voice:typeof voices[number],through:number){
   if(voice.next>through)return;
-  if(!loop){seekCue(voice,1);return;}
-  seekCue(voice,voice.cycle+Math.floor((through-voice.next)/cuePeriod));
+  if(!voice.repeat){seekCue(voice,1);return;}
+  const period=voice.movieCue?repeatLength:cuePeriod;
+  seekCue(voice,voice.cycle+Math.floor((through-voice.next)/period));
   while(voice.next<=through)seekCue(voice,voice.cycle+1);
  }
  const hasStarts=voices.some(voice=>voice.ifIdle);
@@ -236,7 +248,7 @@ function createMovieAudioPlayback(audioSampleRange:typeof import('./pcm').audioS
   const horizon=loop?at+lookAhead:Infinity;
   const due:{voice:typeof voices[number];sample:number;cycle:number}[]=[];
   const playCue=(voice:typeof voices[number],sample:number,cycle:number)=>{
-   const stopSample=movieLoop&&voice.stopFrame!==undefined?cueSample(voice.stopFrame,cycle):
+   const stopSample=movieLoop&&voice.stopFrame!==undefined?cueSample(voice.stopFrame,cycle,voice.movieCue):
      voice.stopOffset===undefined?undefined:sample+voice.stopOffset;
    const from=Math.max(0,at-sample)/sampleRate;
    if(from>=voice.buffer.duration||(stopSample!==undefined&&stopSample<=at))return false;

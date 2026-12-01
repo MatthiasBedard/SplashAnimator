@@ -202,6 +202,25 @@ it('mixes a Graphic with its containing Movie Clip clock through wraps and reent
  expect(planMovieSoundtrack(p)).toEqual([]);
 });
 
+it('prepares a Movie Clip Stop beyond the repeat seam while the same instance visits it', async () => {
+ const p=fixture(), clip=p.audioClips![0];
+ p.schemaVersion=77;p.duration=3;p.assets[0].audio!.frames=320;
+ delete p.audioClips;
+ const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:16,height:16,
+   rotation:0,fill:'#22cc22',stroke:'#000000',strokeWidth:0,points:[]};
+ const sound={id:'sound',name:'Sound',width:16,height:16,shapes:[art],
+   timeline:{duration:4,keys:[],audioClips:[{...clip,layerId:'@base',startMode:'event' as const,playbackFrames:2}]}};
+ const movie=symbolInstance(sound,0,0);
+ movie.symbolPlayback={mode:'movie',firstFrame:1};
+ p.symbols=[sound];p.layers[0].keys=[{frame:0,shapes:[movie]}];
+ const wav=new Blob([pcm16WavFixture([Array<number>(320).fill(16384)])]);
+ const result=await prepareProjectAudio(p,async()=>wav,{sceneAudioBaseRate:8000,includeMovieAudio:true,
+   separateEvents:true,dynamicStarts:true,loopMovieAudio:true,loopMovieEvents:true});
+ expect(result.movieLoop).toEqual({startFrame:0,endFrame:12});
+ expect(result.channels[0]).toEqual(new Float32Array(960));
+ expect(result.eventSounds.map(cue=>[cue.startFrame,cue.startSample,cue.stopFrame,cue.stopSample,cue.movieCue]))
+   .toEqual([[3,240,5,400,true],[7,560,9,720,true],[11,880,13,1040,true]]);
+});
 it('prepares a looping Movie Clip mix through scene wraps and keeps synchronized scene clips in phase', async () => {
  const p=fixture(), clip=p.audioClips![0];
  p.schemaVersion=77;p.duration=3;
