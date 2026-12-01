@@ -25,8 +25,12 @@ function preflight(buffer: ArrayBuffer, format: CompressedAudioFormat, maxPcmByt
           signal.throwIfAborted();
           const response = event.data, result = response?.admission as CompressedAudioAdmission | undefined;
           if (typeof response?.error === 'string') throw Error(response.error);
-          if (!(response?.buffer instanceof ArrayBuffer) || response.buffer.byteLength !== size ||
-              !result || (result.channels !== 1 && result.channels !== 2) ||
+          if (!(response?.buffer instanceof ArrayBuffer)) throw Error('Invalid audio import preflight response.');
+          const validSize = response.unwrappedFlac === true
+            ? (format === 'flac' || format === 'ogg') && response.buffer.byteLength >= 42 && response.buffer.byteLength < size &&
+              new DataView(response.buffer).getUint32(0) === 0x664c6143
+            : response.buffer.byteLength === size;
+          if (!validSize || !result || (result.channels !== 1 && result.channels !== 2) ||
               !Number.isSafeInteger(result.maxFrames) || result.maxFrames < 1 ||
               result.maxFrames * result.channels * 4 > maxPcmBytes ||
               result.maxFrames * result.channels * 2 + 44 > 64 * 1024 * 1024 ||
