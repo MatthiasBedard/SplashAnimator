@@ -1,6 +1,6 @@
 import type {decodePcm16Wav,WavDecodeOptions} from './wav';
 export interface WavWorkerOptions extends WavDecodeOptions {signal?:AbortSignal;timeoutMs?:number}
-type WavResult=ReturnType<typeof decodePcm16Wav>&{bitsPerSample?:8|16|24|32|64;extensible?:boolean;aiffFloat32?:true};
+type WavResult=ReturnType<typeof decodePcm16Wav>&{bitsPerSample?:8|16|24|32|64;extensible?:boolean;bigEndian?:true;aiffFloat32?:true};
 /** Copies only the admitted view into an owned buffer, then transfers that snapshot to a
  * disposable trusted worker. Caller buffers never detach. Copy and output scans are synchronous.
  */
@@ -50,6 +50,8 @@ async function decodePcm16Async(bytes:Uint8Array,job:WavWorkerOptions,format:'wa
             throw new Error('Invalid WAV worker output.');
           if(format==='wav-import'&&result.bitsPerSample!==8&&result.bitsPerSample!==16&&result.bitsPerSample!==24&&result.bitsPerSample!==32&&result.bitsPerSample!==64)throw new Error('Invalid WAV worker bit depth.');
           if(format==='wav-import'&&typeof result.extensible!=='boolean')throw new Error('Invalid WAV worker format.');
+          if (result.bigEndian !== undefined && (format !== 'wav-import' || result.bigEndian !== true ||
+            result.extensible || result.bitsPerSample === 64)) throw Error('Invalid RIFX worker format.');
           const floatAiff=format==='aiff'&&result.aiffFloat32===true;
           if(result.aiffFloat32!==undefined&&!floatAiff)throw new Error('Invalid AIFF worker format.');
           const maximum=floatAiff||(format==='wav-import'&&result.bitsPerSample===32)?1:format==='wav-import'&&result.bitsPerSample===8?127/128:format==='aiff'||(format==='wav-import'&&result.bitsPerSample===24)?8388607/8388608:32767/32768;

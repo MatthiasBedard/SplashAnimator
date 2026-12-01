@@ -1,6 +1,35 @@
 import {expect,it} from 'vitest';
 import {decodePcm16Wav,decodePcmWav} from '../packages/audio/src/wav';
-import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture,g711WavFixture} from './wav-fixture';
+import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture,g711WavFixture,rifxWavFixture} from './wav-fixture';
+
+it('imports big-endian RIFX integer PCM with the original channel order and rate', () => {
+ for (const bits of [8,16,24,32] as const) for (const stereo of [false, true]) {
+  const peak = 2 ** (bits - 1);
+  const values = [-peak, -257, -1, 0, 1, 257, peak - 1].filter(sample => sample >= -peak && sample < peak);
+  const samples = stereo ? [values, [...values].reverse()] : [values];
+  const bytes = rifxWavFixture(bits === 8 ? samples.map(channel => channel.map(sample => sample + 128)) : samples,
+   44100, bits, true, true);
+  const original = bytes.slice();
+  const decoded = decodePcmWav(bytes);
+  expect(decoded).toMatchObject({ bigEndian: true, bitsPerSample: bits, sampleRate: 44100, frames: values.length });
+  expect(decoded.channels.map(channel => Array.from(channel, value => value || 0))).toEqual(samples.map(channel =>
+   channel.map(sample => bits === 32 ? Math.min(32767, Math.max(-32768, Math.round(sample / 65536))) / 32768 || 0 : sample / peak)));
+  expect(bytes).toEqual(original);
+  expect(() => decodePcm16Wav(bytes)).toThrow(/header/);
+  expect(() => decodePcmWav(bytes, { maxPcmBytes: values.length * samples.length * 4 - 1 })).toThrow(/budget/);
+ }
+});
+
+it('rejects malformed or unsupported RIFX files before allocating the PCM', () => {
+ const bytes = rifxWavFixture([[1]], 8000, 24);
+ for (let length = 0; length < bytes.length; length++) expect(() => decodePcmWav(bytes.slice(0, length))).toThrow();
+ const wrongTag = bytes.slice();
+ new DataView(wrongTag.buffer).setUint16(20, 3);
+ expect(() => decodePcmWav(wrongTag)).toThrow(/RIFX.*integer PCM/);
+ const badSize = bytes.slice();
+ new DataView(badSize.buffer).setUint32(40, 3, true);
+ expect(() => decodePcmWav(badSize)).toThrow(/Truncated WAV/);
+});
 
 for (const encoding of ['alaw', 'ulaw'] as const) {
  it(`decodes ${encoding} WAV in mono and stereo without accepting it as stored PCM16`, () => {

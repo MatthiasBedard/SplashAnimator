@@ -12,7 +12,7 @@ export function decodePcm16Wav(bytes:Uint8Array,options:WavDecodeOptions={}){
 }
 type WavBitDepth = 8|16|24|32|64;
 
-/** Import admission for PCM, normalized IEEE float and standard G.711 WAV. Stored assets remain PCM16. */
+/** Import admission for RIFF PCM, float and G.711, and RIFX integer PCM. Stored assets remain RIFF PCM16. */
 export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16Only=false){
   const {maxInputBytes=64*1024*1024,maxPcmBytes=128*1024*1024,maxChunks=10000}=options;
   for(const [value,limit] of [[maxInputBytes,64*1024*1024],[maxPcmBytes,128*1024*1024],[maxChunks,10000]])
@@ -21,18 +21,22 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
   try{Object.getOwnPropertyDescriptor(ArrayBuffer.prototype,'byteLength')!.get!.call(bytes.buffer);}catch{throw new Error('WAV input must use a nonshared buffer.');}
   const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
   const text=(at:number)=>String.fromCharCode(bytes[at],bytes[at+1],bytes[at+2],bytes[at+3]);
-  if(text(0)!=='RIFF'||text(8)!=='WAVE'||view.getUint32(4,true)!==bytes.length-8)throw new Error('Invalid WAV RIFF header or file length.');
+  const container = text(0), littleEndian = container === 'RIFF';
+  const rifx = !pcm16Only && container === 'RIFX';
+  if ((!littleEndian && !rifx) || text(8) !== 'WAVE' || view.getUint32(4, littleEndian) !== bytes.length - 8)
+    throw Error(pcm16Only ? 'Invalid WAV RIFF header or file length.' : 'Invalid WAV RIFF or RIFX header or file length.');
   let format:{channels:number;sampleRate:number;blockAlign:number;bits:WavBitDepth;paddingBits:number;floating:boolean;extensible:boolean;expandG711?:typeof decodeALaw}|undefined,data:{at:number;size:number}|undefined,chunks=0;
   let factFrames:number|undefined,invalidFact=false;
   for(let at=12;at<bytes.length;){
     if(++chunks>maxChunks)throw new Error('WAV exceeds the chunk budget.');
     if(bytes.length-at<8)throw new Error('Truncated WAV chunk header.');
-    const kind=text(at),size=view.getUint32(at+4,true),start=at+8,end=start+size,next=end+(size%2);
+    const kind=text(at),size=view.getUint32(at+4,littleEndian),start=at+8,end=start+size,next=end+(size%2);
     if(end>bytes.length||next>bytes.length)throw new Error('Truncated WAV chunk or padding.');
     if(kind==='fmt '){
       if(format)throw new Error('Duplicate WAV format chunk.');
       if(size!==16&&size!==18&&(pcm16Only||size!==40))throw new Error('Unsupported WAV format extension.');
-      const tag=view.getUint16(start,true),channels=view.getUint16(start+2,true),sampleRate=view.getUint32(start+4,true),rate=view.getUint32(start+8,true),blockAlign=view.getUint16(start+12,true),bits=view.getUint16(start+14,true);
+      const tag=view.getUint16(start,littleEndian),channels=view.getUint16(start+2,littleEndian),sampleRate=view.getUint32(start+4,littleEndian),rate=view.getUint32(start+8,littleEndian),blockAlign=view.getUint16(start+12,littleEndian),bits=view.getUint16(start+14,littleEndian);
+      if(rifx&&tag!==1)throw Error('Big-endian RIFX WAV supports integer PCM only.');
       const extensible=tag===0xfffe&&!pcm16Only;let encoding=tag,validBits=bits;
       if(extensible){
         if(size!==40||view.getUint16(start+16,true)!==22)throw new Error('Invalid extensible WAV format size.');
@@ -50,7 +54,7 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
       const validFloat=!pcm16Only&&encoding===3&&(bits===32||bits===64);
       const expandG711=pcm16Only?undefined:encoding===6?decodeALaw:encoding===7?decodeMuLaw:undefined;
       if(expandG711&&(size!==18||bits!==8))throw new Error('G.711 WAV requires an 8-bit WAVEFORMATEX header.');
-      if((!validPcm&&!validFloat&&!expandG711)||(size===40&&!extensible)||(size===18&&view.getUint16(start+16,true)!==0))throw new Error(pcm16Only?'Only PCM16 WAV encoding is supported.':'WAV encoding must be integer PCM (8-, 16-, 24- or 32-bit containers), IEEE float (32 or 64 bits), or G.711 A-law/μ-law.');
+      if((!validPcm&&!validFloat&&!expandG711)||(size===40&&!extensible)||(size===18&&view.getUint16(start+16,littleEndian)!==0))throw new Error(pcm16Only?'Only PCM16 WAV encoding is supported.':'WAV encoding must be integer PCM (8-, 16-, 24- or 32-bit containers), IEEE float (32 or 64 bits), or G.711 A-law/μ-law.');
       if((channels!==1&&channels!==2)||sampleRate<8000||sampleRate>192000||blockAlign!==channels*(bits/8)||rate!==sampleRate*blockAlign)throw new Error('Invalid WAV channels, sample rate or alignment.');
       format={channels,sampleRate,blockAlign,bits:bits as WavBitDepth,paddingBits:bits-validBits,floating:encoding===3,extensible,expandG711};
     }else if(kind==='data'){
@@ -58,7 +62,7 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
       data={at:start,size};
     }else if(kind==='fact'){
       if(size<4||factFrames!==undefined)invalidFact=true;
-      else factFrames=view.getUint32(start,true);
+      else factFrames=view.getUint32(start,littleEndian);
     }
     at=next;
   }
@@ -83,12 +87,12 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
       channels[c][i]=format.expandG711?format.expandG711(code)/32768:(code-128)/128;
       continue;
     }
-    const sample=format.bits===16?view.getInt16(at,true):format.bits===32?view.getInt32(at,true):
-      view.getInt8(at+2)*65536+view.getUint16(at,true);
+    const sample=format.bits===16?view.getInt16(at,littleEndian):format.bits===32?view.getInt32(at,littleEndian):
+      view.getInt8(littleEndian ? at+2 : at)*65536+view.getUint16(littleEndian ? at : at+1,littleEndian);
     if((sample&paddingMask)!==0)throw new Error('Extensible WAV PCM samples must have zero padding bits.');
     // Left-aligned samples use the container's scale. Round integer32 before Float32 storage.
     channels[c][i]=format.bits===32?Math.min(32767,Math.max(-32768,Math.floor(sample/65536+.5)))/32768:
       sample/(format.bits===16?32768:8388608);
   }
-  return {channels,sampleRate:format.sampleRate,frames,bitsPerSample:format.bits,extensible:format.extensible};
+  return {channels,sampleRate:format.sampleRate,frames,bitsPerSample:format.bits,extensible:format.extensible,...(rifx?{bigEndian:true as const}:{})};
 }

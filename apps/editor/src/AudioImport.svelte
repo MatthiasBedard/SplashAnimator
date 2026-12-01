@@ -41,6 +41,7 @@
  <summary>Supported audio formats</summary>
  <ul>
   <li><strong>WAV</strong> supports unsigned 8-bit PCM, signed 16-, 24- and 32-bit PCM, normalized 32- and 64-bit float, and G.711 A-law or μ-law.</li>
+  <li><strong>Big-endian WAV (RIFX)</strong> supports unsigned 8-bit PCM and signed 16-, 24- and 32-bit PCM at the source rate.</li>
   <li><strong>Extensible WAV</strong> supports 16-, 24- and 32-bit PCM and 32- and 64-bit float, with mono center, stereo left/right or unspecified layout. Integer PCM can use fewer valid bits when the samples are left-aligned with zero padding.</li>
   <li><strong>AIFF and AIFF-C</strong> support signed 8-, 16-, 24- and 32-bit PCM in AIFF and AIFF-C <code>NONE</code>. AIFF-C also supports unsigned 8-bit <code>raw</code>, little-endian PCM16 <code>sowt</code>, big-endian <code>in24</code> and <code>in32</code>, normalized floats <code>fl32</code> and <code>fl64</code>, Apple IMA4, and G.711 A-law or μ-law.</li>
   <li><strong>Sun AU</strong> (.au or .snd) supports signed 8-, 16-, 24- and 32-bit PCM, normalized 32- and 64-bit float, and G.711 A-law or μ-law.</li>
