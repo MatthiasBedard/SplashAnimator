@@ -43,6 +43,15 @@ export function testMovieStartFixture(name?: string) {
   return { project, bytes };
 }
 
+export function testMovieAuthoredStopFixture(name?: string, sampleRate = 8000) {
+  const { project } = testMovieAudioFixture(name);
+  const frames = sampleRate * .4, { assetId } = project.audioClips![0];
+  Object.assign(project.assets[0].audio!, { sampleRate, frames });
+  setAudioClips(project, [{ id: 'event', assetId, startFrame: 1, offsetSamples: 0,
+    gain: .5, startMode: 'event', playbackFrames: 2 }]);
+  return { project, bytes: pcm16WavFixture([Array(frames).fill(16384)], sampleRate) };
+}
+
 export function addRememberedEventArtwork(project: Project) {
   project.width = 72;
   project.height = 32;
@@ -55,7 +64,7 @@ export function addRememberedEventArtwork(project: Project) {
   project.frameScripts = [{ frame: 6, source: 'globalThis.unexpectedRememberedEventScript = true' }];
 }
 
-type MovieAudioRecord = { samples: number[]; offset: number; loop: boolean; rate: number; when: number; gain: number; stopped: boolean };
+type MovieAudioRecord = { samples: number[]; offset: number; loop: boolean; rate: number; when: number; gain: number; stopped: boolean; scheduledStop?: number };
 type MovieAudioClock = {
   records: MovieAudioRecord[];
   paused: number; resumed: number; stopped: number; closed: number;
@@ -84,7 +93,12 @@ async function installMovieAudioClock(page: Page, rate: number) {
         return {
           buffer: null as AudioBuffer | null, loop: false,
           connect(target: {gain?: {value: number}}) { gain = target.gain?.value ?? 1; },
-          disconnect() {}, stop() { if (record) record.stopped = true; clock.stopped++; },
+          disconnect() {},
+          stop(when?: number) {
+            if (record && when !== undefined && when > clock.time) { record.scheduledStop = when; return; }
+            if (record) record.stopped = true;
+            clock.stopped++;
+          },
           start(when: number, offset: number) {
             record = { samples: Array.from(this.buffer!.getChannelData(0)), offset, loop: this.loop,
               rate: this.buffer!.sampleRate, when, gain, stopped: false };
@@ -95,6 +109,42 @@ async function installMovieAudioClock(page: Page, rate: number) {
     } as unknown as typeof AudioContext;
   }, rate);
   return () => page.evaluate(() => Reflect.get(window, 'movieAudioClock') as MovieAudioClock);
+}
+
+export async function verifyMovieAuthoredStop(page: Page, published = false) {
+  const rate = published ? 48000 : 8000, clock = await installMovieAudioClock(page, rate);
+  const time = (time: number) => page.evaluate(value => { Reflect.get(window, 'movieAudioClock').time = value; }, time);
+  const scope = published ? page : page.getByRole('dialog', { name: 'Test movie', exact: true });
+  if (!published) {
+    await page.getByRole('button', { name: 'Control', exact: true }).click();
+    await page.getByRole('button', { name: /^Test movie\b/i }).click();
+  }
+  const play = scope.getByRole('button', { name: published ? 'Play animation' : 'Play with audio', exact: true });
+  const pause = scope.getByRole('button', { name: published ? 'Pause animation' : 'Pause movie', exact: true });
+  const resume = scope.getByRole('button', { name: published ? 'Play animation' : 'Resume movie', exact: true });
+  const position = published ? page.locator('canvas') : page.locator('[aria-label="Audio waveform timeline position"]');
+  const frameAttr = published ? 'data-frame' : 'aria-valuenow';
+  const voice = async () => (await clock()).records.find(record => !record.loop)!;
+  await play.click();
+  await expect(pause).toBeEnabled();
+  expect((await voice()).samples).toHaveLength(rate * .4);
+  expect((await voice()).scheduledStop).toBeCloseTo(.3, 8);
+  await time(.2);
+  await expect(position).toHaveAttribute(frameAttr, published ? '2' : '3');
+  await pause.click();
+  expect((await voice()).scheduledStop).toBeCloseTo(.5, 8);
+  await time(.36);
+  await expect(position).toHaveAttribute(frameAttr, published ? '2' : '3');
+  expect((await voice()).stopped).toBe(false);
+  await resume.click();
+  await expect(pause).toBeEnabled();
+  expect((await voice()).scheduledStop).toBeCloseTo(.46, 8);
+  await time(.47);
+  await expect(position).toHaveAttribute(frameAttr, published ? '3' : '4');
+  await expect.poll(async () => (await voice()).stopped).toBe(true);
+  const resumed = (await clock()).records.filter(record => record.loop).at(-1)!;
+  expect(resumed.stopped).toBe(false);
+  if (!published) await scope.getByRole('button', { name: 'Close ×', exact: true }).click();
 }
 
 export async function verifyPublishedDynamicStart(page: Page) {

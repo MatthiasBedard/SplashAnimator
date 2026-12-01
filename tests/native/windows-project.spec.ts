@@ -36,7 +36,7 @@ import { g711AifcFixture, float32AifcFixture, float64AifcFixture, pcm32AiffFixtu
 import { applyChannelPreset, stereoChannelPresetFixture, timelinePanFixture, verifyTimelinePanPlayback } from '../timeline-pan-playback';
 import { highRateClipAuditionFixture, playHighRateClipAudition, prepareHighRateClipAudition, timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
 import { libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
-import { addRememberedEventArtwork, testMovieAudioFixture, testMovieEventFixture, testMovieStartFixture, verifyMovieDynamicStart, verifyMovieEventTail, verifyMovieLoopEvent, verifyTestMovieAudio } from '../test-movie-audio';
+import { addRememberedEventArtwork, testMovieAudioFixture, testMovieAuthoredStopFixture, testMovieEventFixture, testMovieStartFixture, verifyMovieAuthoredStop, verifyMovieDynamicStart, verifyMovieEventTail, verifyMovieLoopEvent, verifyTestMovieAudio } from '../test-movie-audio';
 import { webExportData } from '../e2e/web-export-files';
 
 const exec = promisify(execFile);
@@ -44,7 +44,9 @@ const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
 const license = process.env.SPLASH_NATIVE_PROJECT_TEST_LICENSE_FILE;
 const fixtureName = 'Native project acceptance';
 
-for (const mode of ['standard', 'high-rate', 'one-pass', 'event-tail', 'event-loop', 'dynamic-start'] as const) test(mode === 'dynamic-start'
+for (const mode of ['standard', 'high-rate', 'one-pass', 'event-tail', 'event-loop', 'dynamic-start', 'authored-stop'] as const) test(mode === 'authored-stop'
+  ? 'Windows Test Movie applies authored Stop when the paused playhead reaches its frame'
+  : mode === 'dynamic-start'
   ? 'Windows Test Movie starts a quiet asset after an Event finishes during Pause'
   : mode === 'event-loop'
   ? 'Windows looping Test Movie retriggers a still-playing Event sound'
@@ -59,7 +61,8 @@ for (const mode of ['standard', 'high-rate', 'one-pass', 'event-tail', 'event-lo
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-test-movie-audio-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
-    const { project, bytes } = mode === 'dynamic-start' ? testMovieStartFixture(fixtureName) : mode === 'event-tail' || mode === 'event-loop' ? (() => {
+    const { project, bytes } = mode === 'authored-stop' ? testMovieAuthoredStopFixture(fixtureName)
+      : mode === 'dynamic-start' ? testMovieStartFixture(fixtureName) : mode === 'event-tail' || mode === 'event-loop' ? (() => {
       const fixture = testMovieEventFixture(fixtureName, mode === 'event-loop');
       setAudioClips(fixture.project, [...fixture.project.audioClips!, fixture.event]);
       return fixture;
@@ -72,7 +75,9 @@ for (const mode of ['standard', 'high-rate', 'one-pass', 'event-tail', 'event-lo
     app = await launchNative(playwright.chromium, root, 'test-movie-audio');
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await openNativeProject(app, folder);
-    if (mode === 'dynamic-start') await verifyMovieDynamicStart(app.page);
+    await expect(app.page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state', 'ready');
+    if (mode === 'authored-stop') await verifyMovieAuthoredStop(app.page);
+    else if (mode === 'dynamic-start') await verifyMovieDynamicStart(app.page);
     else if (mode === 'event-loop') await verifyMovieLoopEvent(app.page);
     else if (mode === 'event-tail') await verifyMovieEventTail(app.page);
     else await verifyTestMovieAudio(app.page, mode);

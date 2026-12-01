@@ -68,6 +68,7 @@ export async function prepareHTMLSoundtrack(
     }
     cues.push({ startSample: event.startSample, frames: event.channels[0].length,
       ...(assetGroup === undefined ? {} : { assetGroup }), ...(event.ifIdle ? { ifIdle: true as const } : {}),
+      ...(event.stopSample === undefined ? {} : { stopSample: event.stopSample }),
       bytes: await encodePcm16WavAsync(event.channels, mixed.sampleRate, remaining()) });
   }
   signal.throwIfAborted();

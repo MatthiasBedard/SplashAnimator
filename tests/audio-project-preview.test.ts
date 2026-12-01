@@ -8,6 +8,16 @@ import {resamplePcm} from '../packages/audio/src/resample';
 import {authoredProjectAudioChannels,prepareProjectAudio} from '../packages/audio/src/project-preview';
 const fixture=()=>{const p=newProject();p.fps=100;p.duration=2;p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:160}}];p.audioClips=[{id:'c',assetId:'a',startFrame:0,offsetSamples:0,gain:1}];return p;};
 const blob=()=>new Blob([pcm16WavFixture([Array(160).fill(16384)])]);
+it('retains the natural Event buffer and moves its authored Stop into live cue metadata', async () => {
+ const p=fixture();
+ p.schemaVersion=75;
+ Object.assign(p.audioClips![0],{startMode:'event',playbackFrames:1});
+ const load=async()=>blob();
+ const live=await prepareProjectAudio(p,load,{separateEvents:true,dynamicStarts:true});
+ expect(live.eventSounds).toEqual([{startSample:0,stopSample:80,assetId:'a',channels:[new Float32Array(160).fill(.5)]}]);
+ expect(live.channels[0]).toEqual(new Float32Array(160));
+ expect((await prepareProjectAudio(p,load)).channels[0]).toEqual(new Float32Array(160).fill(.5,0,80));
+});
 it('defers finite Start decisions for Test Movie and retains timeline and export exclusions', async () => {
  const p=fixture();
  p.schemaVersion=75;

@@ -152,6 +152,28 @@ it('pauses untriggered Events, lets active Events finish and resumes the same pi
  expect(nodes[4].stop).toHaveBeenCalledOnce();
 });
 
+it('retimes a scheduled authored Stop when the animation pauses and resumes', () => {
+ const { context, nodes } = fixture();
+ context.createBuffer.mockImplementation((_channels?:number,length=0,rate=8000)=>({
+  length,duration:length/rate,copyToChannel:vi.fn(),
+ }));
+ const playback=startMovieAudioWithEvents(context as unknown as AudioContext,[new Float32Array(8000)],[
+  {startSample:800,stopSample:2400,channels:[new Float32Array(3200)]},
+ ],{fps:10,endFrame:10,sampleRate:8000,playbackGain:1});
+ expect(nodes[1].stop).toHaveBeenNthCalledWith(1,.3);
+ context.currentTime=.2;
+ playback.pause();
+ expect(nodes[1].stop).toHaveBeenNthCalledWith(2,.5);
+ context.currentTime=.36;
+ expect(playback.position()).toMatchObject({frame:2,eventsPlaying:true});
+ playback.resume();
+ expect(nodes[1].stop.mock.calls[2][0]).toBeCloseTo(.46,10);
+ context.currentTime=.47;
+ expect(playback.position()).toMatchObject({frame:3,eventsPlaying:false});
+ expect(nodes[2].stop).not.toHaveBeenCalled();
+ playback.stop();
+});
+
 it('honors same-frame Start order and asset identity during one-pass playback', () => {
  const { context, nodes } = fixture();
  context.createBuffer.mockImplementation((_channels?:number,length=0,rate=8000)=>({

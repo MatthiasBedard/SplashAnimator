@@ -2,7 +2,7 @@ import {validateProject,type Project} from '../../document/src';
 import {audioSampleRange,type TimelinePcmClip} from './pcm';
 import {decodePcm16WavAsync} from './wav-async';
 import {mixTimelinePcmAsync} from './pcm-async';
-import {skippedTimelineAudioStarts,timelineClipSamples} from './clip-timing';
+import {audioClipStopFrame,skippedTimelineAudioStarts,timelineClipSamples} from './clip-timing';
 
 /** Select the authored mix layout without changing the strict preparation defaults. */
 export function authoredProjectAudioChannels(project: Pick<Project, 'audioClips' | 'assets'>): 1 | 2 {
@@ -13,7 +13,7 @@ export function authoredProjectAudioChannels(project: Pick<Project, 'audioClips'
 }
 
 export interface ProjectAudioJob {signal?:AbortSignal;timeoutMs?:number;startFrame?:number;endFrame?:number;channelCount?:1|2;sampleRate?:number;separateEvents?:boolean;dynamicStarts?:boolean}
-export type PreparedMovieEvent = {startSample:number;channels:Float32Array[];assetId?:string;ifIdle?:boolean};
+export type PreparedMovieEvent = {startSample:number;channels:Float32Array[];assetId?:string;ifIdle?:boolean;stopSample?:number};
 /** Loader must honor the signal where possible. Late results are ignored; no playback or writes.
  * Only referenced assets load, once each, serially. Blob admission precedes byte allocation.
  * The mix covers the half-open frame range [startFrame, endFrame).
@@ -53,12 +53,18 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
       if(!independent(clip)&&end>start)occupiedUntil.set(clip.assetId,Math.max(occupied,end));
     }
   }
-  const events=new Map<number,{start:number;length:number}>();
+  const events=new Map<number,{start:number;length:number;stopSample?:number}>();
   let outputSamples=range.end-range.start;
   if(job.separateEvents){
     for(const [index,clip] of clips.entries())if(independent(clip)&&!timelineBlocked.has(index)&&gainFor(clip)!==0){
-      const {start,end}=timelineClipSamples(clip,assets.get(clip.assetId)!.audio!,snapshot,sampleRate);
-      if(end>start){events.set(index,{start,length:end-start});outputSamples+=end-start;}
+      const audio=assets.get(clip.assetId)!.audio!,stopFrame=audioClipStopFrame(clip);
+      const timedStop=stopFrame!==undefined&&stopFrame<=snapshot.duration;
+      const {start,end}=timelineClipSamples(timedStop?{...clip,playbackFrames:undefined}:clip,audio,snapshot,sampleRate);
+      const stopSample=timedStop?Math.round(stopFrame*sampleRate/snapshot.fps):undefined;
+      if(end>start){
+        events.set(index,{start,length:end-start,...(stopSample!==undefined&&stopSample<end?{stopSample}:{})});
+        outputSamples+=end-start;
+      }
     }
   }
   if(outputSamples*channelCount*4>128*1024*1024)throw new Error('Project audio range exceeds limits.');
@@ -118,10 +124,11 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
       {signal:controller.signal,timeoutMs:remaining()}));
     const mixed=await mix(sources.filter((_,index)=>!events.has(index)&&!timelineBlocked.has(index)),startFrame,endFrame);
     const eventSounds:PreparedMovieEvent[]=[];
-    for(const [index,{start,length}] of events){
+    for(const [index,{start,length,stopSample}] of events){
       const event=await mix([{...sources[index],startFrame:0,playbackFrames:undefined}],0,Math.ceil(length*snapshot.fps/sampleRate));
       const clip=clips[index];
       eventSounds.push({startSample:start,channels:event.channels.map(channel=>channel.slice(0,length)),
+        ...(stopSample===undefined?{}:{stopSample}),
         ...(job.dynamicStarts?{assetId:clip.assetId,...(liveStart(clip)?{ifIdle:true}:{})}:{})});
     }
     return {...mixed,resampling,eventSounds,playbackGain};

@@ -128,9 +128,12 @@ function createMovieAudioPlayback(audioSampleRange:typeof import('./pcm').audioS
  const voices=events.map((event,order)=>{
   if(!Number.isSafeInteger(event.startSample)||event.startSample<0||event.startSample>=frames||
     event.channels.length!==channels.length||!event.channels[0]?.length||
-    (event.ifIdle&&(typeof event.assetId!=='string'||!event.assetId)))throw Error('Invalid Event playback samples.');
+    (event.ifIdle&&(typeof event.assetId!=='string'||!event.assetId))||
+    (event.stopSample!==undefined&&(!Number.isSafeInteger(event.stopSample)||event.stopSample<=event.startSample||event.stopSample>frames)))
+   throw Error('Invalid Event playback samples.');
   return {next:event.startSample+(loop&&event.startSample<firstSample?frames:0),
     assetId:event.assetId,ifIdle:event.ifIdle,order,
+    stopOffset:event.stopSample===undefined?undefined:event.stopSample-event.startSample,
     buffer:bufferFor(context,event.channels,event.channels[0].length,sampleRate)};
  });
  const hasStarts=voices.some(voice=>voice.ifIdle);
@@ -139,7 +142,7 @@ function createMovieAudioPlayback(audioSampleRange:typeof import('./pcm').audioS
  const output=gain??context.destination;
  let track:AudioBufferSourceNode|undefined,anchor=0,offset=firstSample,paused=true,stopped=false;
  let timer:ReturnType<typeof setInterval>|undefined,failure:unknown;
- type ScheduledEvent={voice:typeof voices[number];sample:number;when:number;end:number;node:AudioBufferSourceNode};
+ type ScheduledEvent={voice:typeof voices[number];sample:number;when:number;end:number;naturalEnd:number;node:AudioBufferSourceNode};
  const scheduled=new Set<ScheduledEvent>();
  const cursor=(now:number)=>Math.min(loop?Infinity:frames,offset+(paused?0:Math.max(0,now-anchor)*sampleRate));
  const release=(source:AudioBufferSourceNode)=>{
@@ -175,17 +178,26 @@ function createMovieAudioPlayback(audioSampleRange:typeof import('./pcm').audioS
   for(const voice of voices)if(voice.next<=at)
    voice.next=loop?voice.next+(Math.floor((at-voice.next)/frames)+1)*frames:Infinity;
  };
+ const armStop=(cue:ScheduledEvent,now:number,at:number)=>{
+  if(cue.voice.stopOffset===undefined||now>=cue.end)return;
+  const when=now+Math.max(0,cue.sample+cue.voice.stopOffset-at)/sampleRate;
+  if(when>=cue.end)return;
+  cue.node.stop(when);
+  cue.end=when;
+ };
  const schedule=(now:number,at:number)=>{
   if(loop)for(const cue of scheduled)if(now>=cue.end){release(cue.node);scheduled.delete(cue);}
   const horizon=loop?at+lookAhead:Infinity;
   const due:{voice:typeof voices[number];sample:number}[]=[];
   const playCue=(voice:typeof voices[number],sample:number)=>{
    const from=Math.max(0,at-sample)/sampleRate;
-   if(from>=voice.buffer.duration)return false;
+   if(from>=voice.buffer.duration||(voice.stopOffset!==undefined&&sample+voice.stopOffset<=at))return false;
    const when=now+Math.max(0,sample-at)/sampleRate;
-   const cue:ScheduledEvent={voice,sample,when,end:when+voice.buffer.duration-from,
+   const naturalEnd=when+voice.buffer.duration-from;
+   const cue:ScheduledEvent={voice,sample,when,end:naturalEnd,naturalEnd,
      node:start(voice.buffer,when,from,()=>scheduled.delete(cue))};
    scheduled.add(cue);
+   armStop(cue,now,at);
    return true;
   };
   for(const voice of voices){
@@ -220,6 +232,7 @@ function createMovieAudioPlayback(audioSampleRange:typeof import('./pcm').audioS
   try{
    const now=context.currentTime;
    track=start(main,now,offset%frames/sampleRate,()=>{track=undefined;},loop);
+   for(const cue of scheduled)armStop(cue,now,offset);
    schedule(now,offset);
    anchor=now;
    paused=false;
@@ -256,6 +269,11 @@ function createMovieAudioPlayback(audioSampleRange:typeof import('./pcm').audioS
     release(cue.node);
     scheduled.delete(cue);
     cue.voice.next=Math.min(cue.voice.next,cue.sample);
+   }else if(now<cue.end&&cue.end<cue.naturalEnd){
+    // Web Audio lets a pending stop be replaced before it takes effect.
+    // Pause removes the timeline deadline but keeps already-triggered audio.
+    cue.node.stop(cue.naturalEnd);
+    cue.end=cue.naturalEnd;
    }
   },
   resume,stop,stopEvents,

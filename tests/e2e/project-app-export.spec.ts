@@ -1,6 +1,6 @@
 import { pcm16WavFixture } from '../wav-fixture';
 import { selectedHighRateOpusFixture } from '../timeline-audio-repeats';
-import { testMovieEventFixture, testMovieStartFixture, verifyPublishedDynamicStart } from '../test-movie-audio';
+import { testMovieAuthoredStopFixture, testMovieEventFixture, testMovieStartFixture, verifyMovieAuthoredStop, verifyPublishedDynamicStart } from '../test-movie-audio';
 import { readFile, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { expect, test } from '@playwright/test';
@@ -391,6 +391,64 @@ for(const target of ['windows','android','ios'] as const)test(`${target} app kit
     await expect(player.locator('canvas')).toHaveAttribute('data-audio','error');
   }finally{await playback.close();}
 });
+
+for (const target of ['html', 'windows'] as const)
+  test(`${target} independent playback applies authored Stop at the resumed playhead`, async ({ page, browser }, testInfo) => {
+    const license = process.env.SPLASH_TEST_LICENSE;
+    test.skip(!license, 'Run with the isolated licensing fixture.');
+    const { project, bytes } = testMovieAuthoredStopFixture(undefined, 48000);
+    await page.addInitScript(({ project, license }) => {
+      if (window !== window.top) return;
+      localStorage.setItem('splash-license-v1', license!);
+      localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+    }, { project, license });
+    await page.goto('/');
+    const launch = page.getByRole('button', { name: 'Open editor', exact: true });
+    const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+    await expect(launch.or(recover).first()).toBeVisible();
+    if (await launch.isVisible()) await launch.click();
+    await recover.click();
+    const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+    const before = await recovery();
+    const settings = await openExportSettings(page);
+    await settings.getByLabel('Export format').selectOption(target === 'html' ? 'html' : 'windows-app');
+    if (target === 'html') await settings.getByLabel('HTML audio format').selectOption('wav-events');
+    else {
+      await settings.getByLabel('Include app audio (WAV)').check();
+      await settings.getByLabel('Play Event and Start sounds independently').check();
+    }
+    const input = (target === 'html' ? '' : 'App ') + 'WAV for assets/audio/tone.wav';
+    await settings.getByLabel(input, { exact: true }).setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes) });
+    const pending = page.waitForEvent('download');
+    await settings.getByRole('button', { name: target === 'html' ? 'Export HTML animation…' : 'Export Windows app build kit…', exact: true }).click();
+    const download = await pending, viewer = await browser.newPage();
+    try {
+      let cue: Buffer;
+      if (target === 'html') {
+        const files = await readWebDownload(download);
+        cue = files.get('assets/audio/event-1.wav')!;
+        await openWebExport(viewer, files, true);
+      } else {
+        const zip = await readFile((await download.path())!), files = entries(zip);
+        const script = files.get('player.js')!.toString();
+        cue = Buffer.from([...script.matchAll(/data:audio\/wav;base64,([A-Za-z0-9+/=]+)/g)][1][1], 'base64');
+        await writeFile(testInfo.outputPath('stop-windows.zip'), zip);
+        const csp = JSON.parse(files.get('tauri.conf.json')!.toString()).app.security.csp;
+        await viewer.route('**/stop-app/**', route => {
+          const name = new URL(route.request().url()).pathname.split('/').at(-1)!;
+          const body = files.get(name);
+          return body ? route.fulfill({ body, contentType: name === 'index.html' ? 'text/html' : 'text/javascript',
+            headers: { 'content-security-policy': csp } }) : route.abort();
+        });
+        await viewer.goto(new URL('/stop-app/index.html', page.url()).href);
+      }
+      await verifyMovieAuthoredStop(viewer, true);
+      expect(cue.length).toBe(44 + 19200 * 2);
+      expect(cue.readInt16LE(44)).toBe(8192);
+      await writeFile(testInfo.outputPath('authored-stop-cue.wav'), cue);
+      expect(await recovery()).toBe(before);
+    } finally { await viewer.close(); }
+  });
 
 for (const [target, label] of [['html', 'HTML web folder'], ['remembered', 'Remembered HTML web folder'],
   ['windows', 'Windows app kit'], ['android', 'Android app kit'], ['ios', 'iOS app kit']] as const)
