@@ -4,14 +4,16 @@
 </script>
 
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import type { Project } from '@splash/document';
   import type { PNGFrameRange } from './export-png';
   import { focusDialogFooter, wrapDialogTab } from './dialog-focus';
 
   let { validate, close, capture }: { validate: () => void; close: () => void;
-    capture?: { snapshot: Project; range: PNGFrameRange; scale: number; transparent: boolean; hasSoundtrack: boolean; audioError: string; audio?: CaptureAudio };
+    capture?: { snapshot: Project; range: PNGFrameRange; scale: number; transparent: boolean; hasSoundtrack: boolean; audioError: string; audio?: CaptureAudio; mp4WithAudio: boolean };
   } = $props();
+  const mp4WithAudio = $derived(capture?.mp4WithAudio === true);
+  const title = $derived(mp4WithAudio ? 'Save MP4 with project audio' : capture ? 'Encode desktop timeline' : 'Encode FFmpeg input bundle');
   let phase = $state<'idle' | 'choosing' | 'capturing' | 'encoding' | 'saving'>('idle');
   let message = $state('');
   let error = $state('');
@@ -25,7 +27,7 @@
     mpeg: { label: 'MPEG-2', saving: 'MPEG-2', option: 'MPEG-2 (.mpg)' },
     hevc: { label: 'HEVC MP4', saving: 'HEVC MP4', option: 'HEVC / H.265 (.mp4)' },
   } as const;
-  let format = $state<keyof typeof formats>('matroska');
+  let format = $state<keyof typeof formats>(untrack(() => mp4WithAudio ? 'hevc' : 'matroska'));
   let dialog = $state<HTMLDialogElement>();
   let job: AbortController | undefined;
 
@@ -38,7 +40,7 @@
     const input = capture;
     const selectedFormat = format;
     const selectedProfile = formats[selectedFormat];
-    const withAudio = includeAudio;
+    const withAudio = mp4WithAudio || includeAudio;
     const soundtrack = withAudio ? input?.audio : undefined;
     const requestedChannels = audioChannels;
     const protectMix = rejectClipping;
@@ -46,7 +48,7 @@
       request.signal.throwIfAborted();
       validate();
       if (format !== selectedFormat) throw Error('The desktop output format changed. Retry export.');
-      if (includeAudio !== withAudio || (withAudio && (audioChannels !== requestedChannels || rejectClipping !== protectMix)))
+      if ((mp4WithAudio || includeAudio) !== withAudio || (withAudio && (audioChannels !== requestedChannels || rejectClipping !== protectMix)))
         throw Error('The desktop audio settings changed. Retry export.');
     };
     job = request;
@@ -174,9 +176,12 @@
   }
 </script>
 
-  <PopupWindow title={capture ? 'Encode desktop timeline' : 'Encode FFmpeg input bundle'} close={close} closeDisabled={phase !== 'idle'} closeLabel="Close" class="panel popup-native-ffmpeg-export" bind:dialog focus='select'
-    aria-label={capture ? 'Encode desktop timeline' : 'Encode FFmpeg input bundle'}
-    onkeydown={wrapDialogTab} oncancel={event => { event.preventDefault(); if (phase === 'idle') close(); }}>
+  <PopupWindow {title} close={close} closeDisabled={phase !== 'idle'} closeLabel="Close" class="panel popup-native-ffmpeg-export"
+    bind:dialog focus='select:not(:disabled)' aria-label={title} onkeydown={wrapDialogTab}
+    oncancel={event => { event.preventDefault(); if (phase === 'idle') close(); }}>
+    {#if mp4WithAudio}
+      <p>HEVC video and 48 kHz PCM audio. Choose a compatible FFmpeg build and media player.</p>
+    {:else}
     <label>Desktop video format
       <select bind:value={format} disabled={phase !== 'idle'}>
         {#each Object.entries(formats) as [id, profile] (id)}
@@ -184,6 +189,7 @@
         {/each}
       </select>
     </label>
+    {/if}
     {#if format === 'mpeg'}
       <p>MPEG-2 fills transparent areas with white. Use even output dimensions and a standard MPEG-2 frame rate.</p>
     {:else if format === 'hevc'}
@@ -192,8 +198,10 @@
     {#if capture}
       <p>Frames {capture.range.start + 1}–{capture.range.end + 1} · {capture.scale}×</p>
       {#if capture.audio}
-        <label><input type="checkbox" bind:checked={includeAudio} disabled={phase !== 'idle'} />Include project audio (48 kHz PCM)</label>
-        {#if includeAudio}
+        {#if !mp4WithAudio}
+          <label><input type="checkbox" bind:checked={includeAudio} disabled={phase !== 'idle'} />Include project audio (48 kHz PCM)</label>
+        {/if}
+        {#if mp4WithAudio || includeAudio}
           <label>Audio channels
             <select aria-label="Audio channels" bind:value={audioChannels} disabled={phase !== 'idle'}>
               <option value="authored">Authored channels</option>
@@ -216,7 +224,7 @@
     <p role="status">{message}</p>
     <footer>
       {#if phase === 'idle'}
-        <button type="button" onclick={run}>Choose files and encode…</button>
+        <button type="button" disabled={mp4WithAudio && !capture?.audio} onclick={run}>Choose files and encode…</button>
       {:else if phase === 'encoding' || phase === 'capturing' || phase === 'saving'}
         <button type="button" onclick={() => job?.abort()}>{phase === 'saving' ? 'Cancel save' : 'Cancel encoding'}</button>
       {/if}

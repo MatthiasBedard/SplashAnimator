@@ -4337,6 +4337,7 @@ type DesktopAudioProfile = {
   mono?: boolean;
   clipping?: boolean;
   output?: 'mono' | 'stereo';
+  directMp4?: boolean;
 };
 
 for (const mode of ['high-rate', 'graphic', 'nested', 'movie'] as const) test(mode === 'high-rate'
@@ -4444,6 +4445,8 @@ const desktopAudioProfiles: DesktopAudioProfile[] = [
   {name:'QuickTime MOV selected range',format:'quickTime',extension:'mov',title:'Save QuickTime MOV video',label:'lossless QuickTime MOV',codec:'qtrle',start:2,end:5,full:false},
   {name:'AVI full timeline',format:'avi',extension:'avi',title:'Save lossless AVI video',label:'lossless AVI',codec:'ffv1',start:0,end:6,full:true},
   {name:'AVI selected range',format:'avi',extension:'avi',title:'Save lossless AVI video',label:'lossless AVI',codec:'ffv1',start:2,end:5,full:false},
+  {name:'direct MP4 full timeline',format:'hevc',extension:'mp4',title:'Save HEVC MP4 video',label:'HEVC MP4',codec:'hevc',start:0,end:6,full:true,directMp4:true,output:'stereo'},
+  {name:'direct MP4 selected range',format:'hevc',extension:'mp4',title:'Save HEVC MP4 video',label:'HEVC MP4',codec:'hevc',start:2,end:5,full:false,directMp4:true,output:'mono',clipping:true},
   {name:'HEVC MP4 full timeline',format:'hevc',extension:'mp4',title:'Save HEVC MP4 video',label:'HEVC MP4',codec:'hevc',start:0,end:6,full:true},
   {name:'HEVC MP4 selected range',format:'hevc',extension:'mp4',title:'Save HEVC MP4 video',label:'HEVC MP4',codec:'hevc',start:2,end:5,full:false},
   {name:'MPEG-2 full timeline',format:'mpeg',extension:'mpg',title:'Save MPEG-2 video',label:'MPEG-2',codec:'mpeg2video',start:0,end:6,full:true},
@@ -4497,12 +4500,21 @@ for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='ma
     const recovery=()=>page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));const before=await recovery();
     await page.getByRole('button',{name:'File',exact:true}).click();await page.getByRole('button',{name:'Export…',exact:true}).click();
     const exporter=page.getByRole('dialog',{name:'Export',exact:true});
-    await exporter.getByLabel('Export format').selectOption('ffmpeg');
+    await exporter.getByLabel('Export format').selectOption(profile.directMp4 ? 'mp4' : 'ffmpeg');
     await exporter.getByLabel('Export start frame').fill(String(profile.start+1));await exporter.getByLabel('Export end frame').fill(String(profile.end));
-    await exporter.getByRole('button',{name:profile.full?'Encode desktop timeline…':'Encode selected desktop range…',exact:true}).click();
-    const dialog=page.getByRole('dialog',{name:'Encode desktop timeline',exact:true});
-    await dialog.getByLabel('Desktop video format').selectOption(profile.format);
-    await dialog.getByLabel('Include project audio (48 kHz PCM)',{exact:true}).check();
+    const action = profile.directMp4
+      ? `Save${profile.full ? '' : ' selected'} MP4 with project audio…`
+      : profile.full ? 'Encode desktop timeline…' : 'Encode selected desktop range…';
+    await exporter.getByRole('button', { name: action, exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: profile.directMp4 ? 'Save MP4 with project audio' : 'Encode desktop timeline', exact: true });
+    const includeAudio = dialog.getByLabel('Include project audio (48 kHz PCM)', { exact: true });
+    if (profile.directMp4) {
+      await expect(dialog.getByText(/HEVC video and 48 kHz PCM audio/)).toBeVisible();
+      await expect(includeAudio).toHaveCount(0);
+    } else {
+      await dialog.getByLabel('Desktop video format').selectOption(profile.format);
+      await includeAudio.check();
+    }
     const channels = dialog.getByLabel('Audio channels', { exact: true });
     await expect(channels).toHaveValue('authored');
     if (channelChoice !== 'authored') await channels.selectOption(channelChoice);

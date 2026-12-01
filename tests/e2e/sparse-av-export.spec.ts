@@ -11,6 +11,54 @@ const path = 'assets/audio/tone.wav';
 const stereoPath = 'assets/audio/stereo.wav';
 const frequency = 443;
 
+for (const saved of [true, false]) test(`desktop MP4 ${saved ? 'offers project audio from Export' : 'requires a saved soundtrack'}`, async ({ page }) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Requires the signed export fixture.');
+  const { project } = graphicVideoAudioFixture('Desktop MP4 shortcut', 'movie');
+  const folder = saved ? 'C:/SplashTests/DesktopMP4.spl' : null;
+  await page.addInitScript(({ project, folder, license }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'read_license') return license;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        if (command === 'ffmpeg_choose_capture') Reflect.set(window, 'nativeMp4CaptureRequest', args);
+        return null;
+      },
+    });
+  }, { project, folder, license });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const settings = await openExportSettings(page);
+  await settings.getByLabel('Export format', { exact: true }).selectOption('mp4');
+  await settings.getByLabel('Export start frame', { exact: true }).fill('4');
+  await settings.getByLabel('Export end frame', { exact: true }).fill('9');
+  const launch = settings.getByRole('button', { name: 'Save selected MP4 with project audio…', exact: true });
+  await expect(launch).toBeEnabled({ timeout: 4500 });
+  await launch.click();
+  const dialog = page.getByRole('dialog', { name: 'Save MP4 with project audio', exact: true });
+  await expect(dialog.getByText(/Frames 4–9/)).toBeVisible();
+  await expect(dialog.getByText(/HEVC video and 48 kHz PCM audio/)).toBeVisible();
+  const encode = dialog.getByRole('button', { name: 'Choose files and encode…', exact: true });
+  if (saved) {
+    await dialog.getByRole('combobox', { name: 'Audio channels', exact: true }).selectOption('mono');
+    await encode.click();
+    await expect(dialog.getByRole('status')).toHaveText('FFmpeg export cancelled.');
+    expect(await page.evaluate(() => Reflect.get(window, 'nativeMp4CaptureRequest'))).toMatchObject({
+      format: 'hevc', video: { sourceStartFrame: 3, sourceEndFrameExclusive: 9, frameCount: 6 },
+      audio: { sampleRate: 48000, channels: 1, start: 7200, end: 21600, frames: 14400 },
+    });
+  } else {
+    await expect(dialog.getByText('Save the project before including its audio.', { exact: true })).toBeVisible();
+    await expect(encode).toBeDisabled();
+    expect(await page.evaluate(() => Reflect.get(window, 'nativeMp4CaptureRequest'))).toBeUndefined();
+  }
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(settings.getByLabel('Export format', { exact: true })).toHaveValue('mp4');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
+});
+
 for (const source of ['placed', 'nested', 'movie'] as const)
 for (const [format, label, selected] of [['webm', 'WebM', false], ['mp4', 'MP4', true]] as const) {
   test(`browser ${label} video includes the ${source === 'movie' ? 'Movie Clip' : `${source} graphic`} soundtrack`, async ({ page }, testInfo) => {

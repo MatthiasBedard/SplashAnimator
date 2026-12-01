@@ -12187,8 +12187,8 @@
     return {...settings,live,snapshot,capturedFrame,range,active,suffix:remembered?'-remembered':''};
   }
   let exportFormat=$state('png'),exportWindowOpen=$state(false),exportRangeStart=$state(1),exportRangeEnd=$state(1);
-  let nativeCapture=$state.raw<{snapshot:Project;range:{start:number;end:number};scale:number;transparent:boolean;hasSoundtrack:boolean;audioError:string;audio?:import('./NativeFFmpegExport.svelte').CaptureAudio;validate:()=>void}|undefined>();
-  function openNativeFFmpeg(mode:'bundle'|'timeline'|'range'){
+  let nativeCapture=$state.raw<{snapshot:Project;range:{start:number;end:number};scale:number;transparent:boolean;hasSoundtrack:boolean;audioError:string;audio?:import('./NativeFFmpegExport.svelte').CaptureAudio;mp4WithAudio:boolean;validate:()=>void}|undefined>();
+  function openNativeFFmpeg(mode:'bundle'|'timeline'|'range',mp4WithAudio=false){
     if(!desktop||!canPublishOutput()||busy||preview||gesture||timelineDrag||penDraft||pendingDrawingJobs)return;
     if(mode==='bundle')nativeCapture=undefined;
     else{
@@ -12206,7 +12206,7 @@
         channels:(clips.some(clip=>(clip.balance??0)!==0||clip.balanceEnvelope!==undefined)||snapshot.assets.some(asset=>asset.audio?.channels===2&&referenced.has(asset.id)))?2 as const:1 as const,
         load:async(path:string,signal:AbortSignal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}),
       }:undefined;
-      nativeCapture={snapshot,range:{start,end},scale,transparent,hasSoundtrack:clips.length>0,audioError,audio,validate:()=>{
+      nativeCapture={snapshot,range:{start,end},scale,transparent,hasSoundtrack:clips.length>0,audioError,audio,mp4WithAudio,validate:()=>{
         if(modal!=='nativeFFmpeg'||project!==source||historyTick!==revision||projectFolder!==folder||frame!==playhead||
           (mode==='range'&&(exportRangeStart!==start+1||exportRangeEnd!==end+1))||
           projectRenderSignature!==signature||ffmpegOptionsRevision!==options)throw Error('Desktop export source changed. Reopen export.');
@@ -21448,7 +21448,7 @@
             IVF contains video only and cannot carry an audio track. Choose WebM with project audio to keep the soundtrack.
           {:else if exportFormat==='mp4'}
             {#if desktop}
-              Use a desktop FFmpeg format with Include project audio enabled.
+              Save the full timeline or selected range as HEVC MP4 with 48 kHz PCM audio. Choose FFmpeg with libx265 and PCM-in-MP4 support.
             {:else if !mp4AudioAvailable}
               This browser does not provide the encoding APIs for MP4 with audio. Choose WebM with project audio or use desktop FFmpeg.
             {:else}
@@ -21666,6 +21666,11 @@
 
 </fieldset>{/if}
 {#if license.savingAllowed && (exportFormat==='all'||exportFormat==='mp4')}<fieldset><legend>MP4 video</legend>
+              {#if desktop}
+                <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openNativeFFmpeg('timeline',true)}>Save MP4 with project audio…</button>
+                <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openNativeFFmpeg('range',true)}>Save selected MP4 with project audio…</button>
+                {#if !offlineHasSoundtrack}<p>Place a sound on the timeline to export it with the video.</p>{/if}
+              {:else}
               <label>MP4 audio target bitrate <select aria-label="MP4 audio target bitrate" disabled={busy||desktop||!mp4AudioAvailable||!offlineHasSoundtrack} bind:value={mp4AudioBitrate}>
                 {#each mp4AudioBitrates as bitrate}<option value={bitrate}>{bitrate/1000} kbps</option>{/each}
               </select></label>
@@ -21680,7 +21685,7 @@
               <button disabled={busy||desktop||!mp4EncodingAvailable} title="Selected frames as silent Baseline H.264 MP4" onclick={()=>runConfiguredExport(()=>downloadMp4(true))}>Export selected silent MP4 range…</button>
               <button disabled={busy||desktop||!mp4EncodingAvailable||!gifSavePicker} title="Save complete silent MP4 through a transactional browser file destination" onclick={()=>runConfiguredExport(()=>downloadMp4(false,true))}>Save silent MP4 video to file…</button>
               <button disabled={busy||desktop||!mp4EncodingAvailable||!gifSavePicker} title="Save selected frames as silent MP4" onclick={()=>runConfiguredExport(()=>downloadMp4(true,true))}>Save selected silent MP4 range to file…</button>
-
+              {/if}
 </fieldset>{/if}
 {#if license.savingAllowed && (exportFormat==='all'||exportFormat==='ivf')}<fieldset><legend>IVF video</legend>
 <button disabled={busy || desktop || !videoEncodingAvailable} title="Lossy VP8 video in an IVF container; no audio; requires browser video encoding" onclick={()=>runConfiguredExport(()=>downloadVideo())}>Export IVF video…</button>
