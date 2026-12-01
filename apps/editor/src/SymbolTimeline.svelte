@@ -1694,7 +1694,7 @@
             </select>
           </label>
         {/each}
-        <p>Play button sounds in Test button states, Test Movie and exported HTML animation folders.</p>
+        <p>Play button sounds in Test button states, Test Movie, HTML animation folders and app build kits.</p>
       </fieldset>
     {/if}
   {/if}

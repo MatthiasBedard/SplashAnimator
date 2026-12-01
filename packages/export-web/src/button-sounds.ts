@@ -36,7 +36,7 @@ export function htmlButtonAudio(project: Project, buttons: { symbolId: string }[
   return { bindings, files };
 }
 
-function createHTMLButtonPlayer(control: HTMLButtonElement, manifest: ReturnType<typeof htmlButtonAudio>, local?: Record<string, string>) {
+function createHTMLButtonPlayer(control: HTMLButtonElement, manifest: ReturnType<typeof htmlButtonAudio>, local: Record<string, string> | undefined, embedded: boolean) {
   let context: AudioContext | undefined, request: AbortController | undefined;
   let buffers: AudioBuffer[] = [];
   const sources = new Set<AudioBufferSourceNode>();
@@ -114,6 +114,10 @@ function createHTMLButtonPlayer(control: HTMLButtonElement, manifest: ReturnType
     }
   };
   window.addEventListener('pagehide', release);
+  if (embedded) {
+    window.addEventListener('splash-app-pause', release);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
+  }
   return (index: number, state: ButtonSoundState) => {
     const id = manifest.bindings[index]?.[state];
     const buffer = id === undefined ? undefined : buffers[id];
@@ -126,6 +130,7 @@ function createHTMLButtonPlayer(control: HTMLButtonElement, manifest: ReturnType
   };
 }
 
-export function htmlButtonPlayback(manifest: ReturnType<typeof htmlButtonAudio>) {
-  return `(${createHTMLButtonPlayer.toString()})(document.getElementById('button-sounds'),${JSON.stringify(manifest)},localMedia)`;
+export function htmlButtonPlayback(manifest: ReturnType<typeof htmlButtonAudio>, embeddedMedia?: Record<string, string>) {
+  const media = embeddedMedia ? JSON.stringify(embeddedMedia).replace(/</g, '\\u003c') : 'localMedia';
+  return `(${createHTMLButtonPlayer.toString()})(document.getElementById('button-sounds'),${JSON.stringify(manifest)},${media},${!!embeddedMedia})`;
 }

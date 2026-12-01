@@ -9,6 +9,7 @@ import { newLayer, setAudioClips, type SymbolDefinition } from '../../packages/d
 import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { openExportSettings } from './export-settings';
 import { openWebExport, readWebDownload } from './web-export-files';
+import { movieButtonSoundFixture, verifyPublishedButtonSounds } from '../button-sound';
 
 function entries(bytes: Buffer) {
   const files = new Map<string, Buffer>();
@@ -26,6 +27,56 @@ function entries(bytes: Buffer) {
   expect(bytes.readUInt32LE(offset)).toBe(0x02014b50);
   return files;
 }
+
+for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android'], ['ios', 'iOS']] as const)
+  test(`${platform} build kit embeds and plays independent button sounds`, async ({ page, browser }, testInfo) => {
+    const license = process.env.SPLASH_TEST_LICENSE;
+    const { project, path } = movieButtonSoundFixture();
+    const frames = 16000;
+    const left = [0, 4096, -8192, 8192, 0, ...new Array<number>(frames - 5).fill(2400)];
+    const right = [0, -2048, 8192, -4096, 0, ...new Array<number>(frames - 5).fill(-1200)];
+    Object.assign(project.assets[0].audio!, { frames, channels: 2 });
+    const source = Buffer.from(pcm16WavFixture([left, right]));
+    await page.addInitScript(({ project, license }) => {
+      if (window !== window.top) return;
+      if (license) localStorage.setItem('splash-license-v1', license);
+      localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+    }, { project, license });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+    const settings = await openExportSettings(page);
+    await settings.getByLabel('Export format').selectOption(`${target}-app`);
+    await expect(settings.getByLabel('Include app button sounds', { exact: true })).toBeChecked({ timeout: 4500 });
+    test.skip(!license, 'Requires a signed export fixture.');
+    const publish = settings.getByRole('button', { name: `Export ${platform} app build kit…`, exact: true });
+    await expect(publish).toBeDisabled();
+    await settings.getByLabel(`App WAV for ${path}`, { exact: true }).setInputFiles({ name: 'beep.wav', mimeType: 'audio/wav', buffer: source });
+    const pending = page.waitForEvent('download');
+    await publish.click();
+    const archive = await readFile((await (await pending).path())!);
+    const files = entries(archive), root = target === 'android' ? 'src/main/assets/' : '';
+    const html = files.get(root + 'index.html')!.toString();
+    const script = target === 'ios' ? html : files.get(root + 'player.js')!.toString();
+    const wave = [...script.matchAll(/data:audio\/wav;base64,([A-Za-z0-9+/=]+)/g)].map(match => Buffer.from(match[1], 'base64'));
+    expect(wave).toEqual([source]);
+    await writeFile(testInfo.outputPath('app-button.wav'), wave[0]);
+    if (target === 'windows') await writeFile(testInfo.outputPath('button-windows.zip'), archive);
+    const csp = target === 'windows' ? JSON.parse(files.get('tauri.conf.json')!.toString()).app.security.csp
+      : html.match(/http-equiv="Content-Security-Policy" content="([^"]+)/)![1];
+    expect(csp).toContain("connect-src 'none'");
+    const player = await browser.newPage(target !== 'windows' ? { viewport: { width: 320, height: 600 }, isMobile: true, hasTouch: true } : {});
+    try {
+      await player.route('**/button-app/**', route => {
+        const name = new URL(route.request().url()).pathname.split('/').at(-1)!;
+        const body = files.get(root + name);
+        return body ? route.fulfill({ body, contentType: name === 'index.html' ? 'text/html' : 'text/javascript',
+          headers: { 'content-security-policy': csp } }) : route.abort();
+      });
+      await player.goto(new URL('/button-app/index.html', page.url()).href);
+      await verifyPublishedButtonSounds(player, project, { frames, shutdownEvent: 'splash-app-pause' });
+    } finally { await player.close(); }
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
+  });
 
 test('exports a standalone Windows kit with script-free sparse and nested playback', async ({ page, context }) => {
   const license = process.env.SPLASH_TEST_LICENSE;

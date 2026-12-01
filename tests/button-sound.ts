@@ -71,7 +71,8 @@ export async function verifyMovieButtonSounds(page: Page) {
   expect(await clock()).toMatchObject({ closed: 2, stopped: 8 });
 }
 
-export async function verifyPublishedButtonSounds(page: Page, project: ReturnType<typeof newProject>) {
+export async function verifyPublishedButtonSounds(page: Page, project: ReturnType<typeof newProject>,
+  { frames = 5, shutdownEvent = 'pagehide' }: { frames?: number; shutdownEvent?: string } = {}) {
   const clock = await installMovieAudioClock(page, 48000);
   const stage = page.locator('canvas');
   await expect(stage).toHaveAttribute('role', 'button');
@@ -86,8 +87,12 @@ export async function verifyPublishedButtonSounds(page: Page, project: ReturnTyp
   await page.mouse.move(bounds.x + 240 * bounds.width / project.width, y);
   await stage.press('Enter');
   await expect.poll(async () => (await clock()).records.length).toBe(6);
-  for (const entry of (await clock()).records) expect(entry).toMatchObject({ samples: [0, .125, -.25, .25, 0], rate: 8000 });
-  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  for (const entry of (await clock()).records) {
+    expect(entry.rate).toBe(8000);
+    expect(entry.samples).toHaveLength(frames);
+    expect(entry.samples.slice(0, 5)).toEqual([0, .125, -.25, .25, 0]);
+  }
+  await page.evaluate(event => window.dispatchEvent(new Event(event)), shutdownEvent);
   expect(await clock()).toMatchObject({ stopped: 6, closed: 1 });
   await expect(play).toBeEnabled();
 }

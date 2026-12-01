@@ -97,9 +97,9 @@ export function exportHTML(project: Project, captureFrame?: number | 'sequence',
   return compileHTML(project,captureFrame,transparentCapture,captureScale,presentation);
 }
 /** Add an explicitly prepared root-timeline mix to ordinary script-free playback. */
-export function exportHTMLWithAudio(project: Project, soundtrack: HTMLSoundtrack): string {
+export function exportHTMLWithAudio(project: Project, soundtrack?: HTMLSoundtrack, buttonSounds?: HTMLButtonSounds): string {
   const html = compileHTML(project, undefined, false, 1, undefined, undefined, undefined,
-    undefined, false, false, soundtrack);
+    undefined, false, false, soundtrack, undefined, buttonSounds);
   if (new Blob([html]).size > 64 * 1024 * 1024) throw Error('HTML with audio exceeds the 64 MiB output limit.');
   return html;
 }
@@ -116,7 +116,7 @@ export function exportWebFolder(project: Project, soundtrack?: HTMLSoundtrack, s
 function compileHTML(project: Project, captureFrame: number | 'sequence' | undefined, transparentCapture: boolean,
   captureScale: number, presentation?: readonly PresentationPose[], textValues?: Record<string, string>,
   replayText?: readonly ReplayTextChange[], replayWave?:Uint8Array, replayCapture = false, interactiveArtwork = false,
-  soundtrack?: HTMLSoundtrack, web?: { files: WebFolderFiles; sizing: WebCanvasSizing; buttonSounds?: HTMLButtonSounds }): string {
+  soundtrack?: HTMLSoundtrack, web?: { files: WebFolderFiles; sizing: WebCanvasSizing; buttonSounds?: HTMLButtonSounds }, embeddedButtonSounds?: HTMLButtonSounds): string {
   const webFiles = web?.files;
   validateLiveMotionData(project);
   const authored = validateProject(project);
@@ -911,7 +911,11 @@ if(next<poses.length)requestAnimationFrame(play);}catch{c.dataset.capture='error
   const eventAudio = soundtrack?.events
     ? htmlEventAudio(soundtrack, p.duration, p.fps, webFiles ? folderMedia : (_path, data) => data)
     : undefined;
-  const buttonAudio = web?.buttonSounds ? htmlButtonAudio(valid, buttons, web.buttonSounds, folderMedia) : undefined;
+  const buttonAudio = web?.buttonSounds ? htmlButtonAudio(valid, buttons, web.buttonSounds, folderMedia)
+    : embeddedButtonSounds ? htmlButtonAudio(valid, buttons, embeddedButtonSounds, (path, data) => {
+      localMedia[path] = data;
+      return path;
+    }) : undefined;
   const hasButtonAudio = !!buttonAudio?.files.length;
   const soundData = soundtrack && !eventAudio ? htmlSoundtrackSource(soundtrack, p.duration, p.fps) : undefined;
   const standaloneSound = webFiles && soundData
@@ -933,13 +937,14 @@ if(next<poses.length)requestAnimationFrame(play);}catch{c.dataset.capture='error
   const embeddedAudio = wave ? `data:audio/wav;base64,${wave}` : standaloneSound;
   const canvas = `<canvas width="${output.width}" height="${output.height}" aria-label="Animation"></canvas>`;
   const hasSoundtrack = !!(eventAudio || embeddedAudio), hasAudio = hasSoundtrack || hasButtonAudio;
-  const canvasStyle = web ? webCanvasLayout(web.sizing, output.width, output.height, hasAudio) : '';
+  const useStageLayout = !!web || !!embeddedButtonSounds?.size;
+  const canvasStyle = useStageLayout ? webCanvasLayout(web?.sizing ?? 'fit', output.width, output.height, hasAudio) : '';
   const playControl = hasSoundtrack ? `<button type="button" disabled>${wave ? 'Play replay' : 'Play animation'}</button>` : '';
   const audioControls = eventAudio || hasButtonAudio
     ? `<div class="event-transport" role="group" aria-label="Audio controls">${playControl}${eventAudio ? '<button type="button" id="stop-event-sounds" disabled>Stop Event sounds</button>' : ''}${hasButtonAudio ? '<button type="button" id="button-sounds">Enable button sounds</button>' : ''}</div>`
     : playControl;
   const eventStyle = eventAudio || hasButtonAudio ? '.event-transport{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;max-width:100%}' : '';
-  const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${replayText?'Splash script replay':'Splash animation'}</title><style>body{margin:0;background:#20232a;display:grid;place-items:center;height:100vh}canvas{max-width:100%;max-height:100vh;object-fit:contain;touch-action:none}.asset-error{margin:24px;color:#f4f5f8;font:16px system-ui;text-align:center}${hasAudio?'body{grid-template-rows:minmax(0,1fr) auto}canvas{max-height:100%}button{margin:8px 0 16px;padding:7px 14px;font:inherit}':''}${canvasStyle}${eventStyle}</style>${web ? `<main class="web-stage">${canvas}</main>` : canvas}${audioControls}${embeddedAudio?`<audio hidden preload="auto"${standaloneSound?' loop':''} src="${embeddedAudio}"></audio>`:''}`;
+  const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${replayText?'Splash script replay':'Splash animation'}</title><style>body{margin:0;background:#20232a;display:grid;place-items:center;height:100vh}canvas{max-width:100%;max-height:100vh;object-fit:contain;touch-action:none}.asset-error{margin:24px;color:#f4f5f8;font:16px system-ui;text-align:center}${hasAudio?'body{grid-template-rows:minmax(0,1fr) auto}canvas{max-height:100%}button{margin:8px 0 16px;padding:7px 14px;font:inherit}':''}${canvasStyle}${eventStyle}</style>${useStageLayout ? `<main class="web-stage">${canvas}</main>` : canvas}${audioControls}${embeddedAudio?`<audio hidden preload="auto"${standaloneSound?' loop':''} src="${embeddedAudio}"></audio>`:''}`;
   const player = `
 const {fontFamilyForRendering:fontFamilies}=(${createFontFamilyResolver.toString()})();
 const selectSoftwareBlend=${softwareBlend.toString()}, paintBoxBlur=${paintBoxBlur.toString()};
@@ -971,7 +976,7 @@ const movieEntry=(${movieButtonEntrySeconds.toString()});
 ${p.layerMasks?.length || hasSymbolMasks?`const compositeMasks=(${createLayerMaskCompositor.toString()})(${MASK_WORKING_PIXELS},(${maskPaintChains.toString()}));`:''}
 ${hasSymbolMasks || rootChain ? `const ancestors=(${maskAncestors.toString()});` : ''}
 ${(hasSymbolMasks || rootChain) && buttons.length ? `const maskCoverage=(${createMaskCoverage.toString()})((ctx,shape)=>paintCommands(ctx,shape,layout,shape.bitmap?images[shape.bitmap.assetId]:undefined,richPaint,undefined,fontFamilies,blurDrawing,reservedMaskPixels),compositeMasks,p.assets.reduce((n,a)=>n+(a.bitmap?a.bitmap.width*a.bitmap.height:0),0));` : ''}
-const buttonRuntime=(${createExportButtonRuntime.toString()})(c,p.buttons,p.width,p.height,${!trajectory}${(hasSymbolMasks || rootChain) && buttons.length ? ',maskCoverage,ancestors' : hasButtonAudio ? ',undefined,undefined' : ''}${hasButtonAudio ? ',' + htmlButtonPlayback(buttonAudio!) : ''});
+const buttonRuntime=(${createExportButtonRuntime.toString()})(c,p.buttons,p.width,p.height,${!trajectory}${(hasSymbolMasks || rootChain) && buttons.length ? ',maskCoverage,ancestors' : hasButtonAudio ? ',undefined,undefined' : ''}${hasButtonAudio ? ',' + htmlButtonPlayback(buttonAudio!, webFiles ? undefined : localMedia) : ''});
 const makeMovieTree=${createMovieTreeRuntime.toString()},makeMovieClock=${createMovieClock.toString()};
 const movieClock=makeMovieTree(p.clockPlan,makeMovieClock);
 const buttonMovies=(${createExportButtonMovieRuntime.toString()})(p.buttons,makeMovieTree,makeMovieClock,p.buttonPlans);
