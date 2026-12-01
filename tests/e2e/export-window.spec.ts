@@ -68,15 +68,6 @@ for (const mode of ['standard-event', 'high-rate-event', 'high-rate-mix', 'remem
     await page.evaluate(() => Reflect.get(window, 'releaseRememberedEventRead')());
     expect(rememberedDownloads).toHaveLength(0);
   }
-  if (!hasEvents) {
-    const audioFormat = dialog.getByLabel('HTML audio format');
-    if (await audioFormat.locator('option[value="opus"]').isEnabled()) {
-      await audioFormat.selectOption('opus');
-      await exportAction.click();
-      await expect(dialog.getByRole('alert')).toContainText('Choose WAV to preserve short trims and closely spaced envelope points');
-      await audioFormat.selectOption('wav');
-    }
-  }
   const pending = page.waitForEvent('download', { timeout: 10000 });
   await exportAction.click();
   const download = await pending, files = await readWebDownload(download);
@@ -172,6 +163,95 @@ for (const mode of ['standard-event', 'high-rate-event', 'high-rate-mix', 'remem
     expect(rememberedDownloads).toEqual([download]);
     page.off('download', collectRemembered);
   }
+});
+
+test('HTML Opus mixes close 96 kHz edits before converting the exact scene range', async ({ page }, testInfo) => {
+  const token = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!token, 'Run with the isolated licensing test fixture.');
+  const project = newProject(), path = 'assets/audio/tone.wav', rate = 96000, frames = 16000;
+  project.fps = 29.97;
+  project.duration = 9;
+  project.assets = [{ id: 'tone', path, audio: { name: 'Tone', format: 'pcm16-wav', sampleRate: rate, channels: 1, frames } }];
+  setAudioClips(project, [{ id: 'cue', assetId: 'tone', startFrame: 2, offsetSamples: 1, gain: 2,
+    volumeEnvelope: [{ sample: 0, gain: .25 }, { sample: 1, gain: 1 }] }]);
+  await page.addInitScript(({ project, token }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-license-v1', token!);
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+  }, { project, token });
+  await page.goto('/');
+  const splash = page.getByRole('button', { name: 'Open editor', exact: true });
+  if (await splash.isVisible()) await splash.click();
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('button', { name: 'Export…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
+  await dialog.getByLabel('Export format').selectOption('html');
+  const codec = dialog.getByLabel('HTML audio format');
+  test.skip(await codec.locator('option[value="opus"]').isDisabled(), 'Requires native Opus encoding.');
+  await codec.selectOption('opus');
+  const guard = dialog.getByRole('checkbox', { name: 'Stop export if the mix clips', exact: true });
+  await guard.check();
+  const file = dialog.getByLabel(`WAV for ${path}`), publish = dialog.getByRole('button', { name: 'Export HTML animation…', exact: true });
+  const select = async (samples: Float32Array) => file.setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav',
+    buffer: Buffer.from(encodePcm16Wav([samples], rate)) });
+  await select(new Float32Array(frames).fill(.75));
+  const downloads: Download[] = [];
+  const collect = (download: Download) => downloads.push(download);
+  page.on('download', collect);
+  await publish.click();
+  await expect(dialog.getByRole('alert')).toContainText('channel samples would clip (peak 1.500)');
+  expect(downloads).toHaveLength(0);
+
+  const tone = Float32Array.from({ length: frames }, (_, i) => Math.round(.125 * 32768 * Math.cos(2 * Math.PI * 523 * i / rate)) / 32768);
+  await select(tone);
+  await page.evaluate(() => {
+    const NativeEncoder = window.AudioEncoder;
+    window.AudioEncoder = class extends NativeEncoder {
+      override encode(data: AudioData) {
+        const samples = new Float32Array(data.numberOfFrames);
+        data.copyTo(samples, { planeIndex: 0, format: 'f32-planar' });
+        Reflect.set(window, 'htmlOpus96kInput', Array.from(samples));
+        super.encode(data);
+      }
+    };
+  });
+  const pending = page.waitForEvent('download', { timeout: 10000 });
+  await publish.click();
+  const download = await pending;
+  expect(downloads).toEqual([download]);
+  page.off('download', collect);
+  const files = await readWebDownload(download), encoded = files.get('assets/audio/soundtrack.ogg')!;
+  const comparison = await page.evaluate(async ({ encoded, tone }) => {
+    const context = new OfflineAudioContext(1, 14414, 48000);
+    const buffer = context.createBuffer(1, 28829, 96000), samples = buffer.getChannelData(0);
+    samples.set(tone.slice(1).map(value => value * 2), 6406);
+    samples[6406] *= .25;
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(context.destination);
+    source.start();
+    const reference = (await context.startRendering()).getChannelData(0);
+    const input = Reflect.get(window, 'htmlOpus96kInput') as number[];
+    const decoded = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(Uint8Array.from(encoded).buffer);
+    const samplesOut = decoded.getChannelData(0);
+    let error = 0, energy = 0;
+    for (let i=0; i<samplesOut.length; i++) {
+      error += (samplesOut[i] - reference[i]) ** 2;
+      energy += reference[i] ** 2;
+    }
+    return { frames: decoded.length, rate: decoded.sampleRate, exactInput: input.length === reference.length && input.every((sample, i) => sample === reference[i]),
+      relative: Math.sqrt(error / energy) };
+  }, { encoded: [...encoded], tone: [...tone] });
+  expect(comparison).toMatchObject({ frames: 14414, rate: 48000, exactInput: true });
+  expect(comparison.relative).toBeLessThan(.12);
+  await writeFile(testInfo.outputPath('high-rate-html.ogg'), encoded);
+  const viewer = await page.context().newPage();
+  await openWebExport(viewer, files);
+  await viewer.getByRole('button', { name: 'Play animation', exact: true }).click();
+  await expect(viewer.locator('canvas')).toHaveAttribute('data-audio', 'playing');
+  await viewer.close();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
 });
 
 test('single-frame export publishes all seven file formats and keeps supported backgrounds transparent', async ({ page }) => {

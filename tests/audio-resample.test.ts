@@ -10,6 +10,16 @@ class Context {
  complete(samples:number[]){this.resolve({numberOfChannels:this.numberOfChannels,length:this.length,sampleRate:this.sampleRate,getChannelData:()=>new Float32Array(samples)});}
 }
 afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();Context.instances=[];});
+it('accepts a video-aligned endpoint within one sample of the ordinary conversion length', async () => {
+ vi.stubGlobal('OfflineAudioContext', Context);
+ const input = [new Float32Array(5)];
+ await expect(resamplePcm(input,96000,48000,{outputFrames:1})).rejects.toThrow(/duration/);
+ expect(Context.instances).toHaveLength(0);
+ const pending = resamplePcm(input,96000,48000,{outputFrames:2});
+ expect(Context.instances[0].length).toBe(2);
+ Context.instances[0].complete([0,.25]);
+ expect((await pending).channels[0]).toEqual(new Float32Array([0,.25]));
+});
 it('waits without allocating a second renderer and respects waiting cancellation and deadlines',async()=>{
  vi.stubGlobal('OfflineAudioContext',Context);vi.useFakeTimers();
  const first=resamplePcm([new Float32Array(2)],8000,8000);

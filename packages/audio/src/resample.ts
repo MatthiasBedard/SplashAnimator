@@ -1,4 +1,4 @@
-export interface ResampleOptions {signal?:AbortSignal;timeoutMs?:number;maxBytes?:number;waitForRenderer?:boolean}
+export interface ResampleOptions {signal?:AbortSignal;timeoutMs?:number;maxBytes?:number;waitForRenderer?:boolean;outputFrames?:number}
 let rendering=false;
 /** Explicit platform resampling, with nearest-integer duration and no channel conversion.
  * Cancellation discards output; it cannot stop the native offline renderer. Admission stays
@@ -21,7 +21,10 @@ export async function resamplePcm(channels:readonly Float32Array[],sourceRate:nu
  const sources=[...channels],tag=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Float32Array.prototype),Symbol.toStringTag)!.get!,byteLength=Object.getOwnPropertyDescriptor(ArrayBuffer.prototype,'byteLength')!.get!;
  let frames=0;
  for(const channel of sources){if(tag.call(channel)!=='Float32Array'||!channel.length||(frames&&frames!==channel.length))throw new Error('Invalid resampling channels.');byteLength.call(channel.buffer);frames=channel.length;}
- const outputFrames=Math.round(frames*targetRate/sourceRate);
+ const nearest=Math.round(frames*targetRate/sourceRate),outputFrames=options.outputFrames===undefined?nearest:options.outputFrames;
+ // A caller mapping the original video endpoint can avoid a second rounding of the PCM length.
+ if(options.outputFrames!==undefined&&(!Number.isSafeInteger(outputFrames)||Math.abs(outputFrames-nearest)>1))
+  throw Error('Resampling output length differs from the source duration by more than one sample.');
  if(!Number.isSafeInteger(outputFrames)||outputFrames<1||frames*sources.length*4>maxBytes||outputFrames*sources.length*4>maxBytes)throw new Error('Resampling exceeds input/output PCM budgets.');
  for(const channel of sources)for(const sample of channel)if(!Number.isFinite(sample)||Math.abs(sample)>1)throw new Error('Invalid resampling source samples.');
  check();

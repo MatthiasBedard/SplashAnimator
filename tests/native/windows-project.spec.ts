@@ -1941,7 +1941,7 @@ test('Windows Web folder export restores keyboard focus and retries through the 
   }
 });
 
-test('Windows remembered web folder preserves motion and adjacent 96 kHz Event samples', async ({ playwright }, testInfo) => {
+test('Windows exports 96 kHz edits in remembered Event WAV and converted HTML Opus', async ({ playwright }, testInfo) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-hi-rate-web-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -1953,7 +1953,8 @@ test('Windows remembered web folder preserves motion and adjacent 96 kHz Event s
       volumeEnvelope: [{ sample: 0, gain: .25 }, { sample: 1, gain: 1 }] }]);
     const folder = path.join(root, `${project.name}.spl`), exportName = `${project.name.replace(/ /g, '-')}-remembered-web`;
     await mkdir(folder);
-    const store = new NodeDirectoryStore(folder), source = pcm16WavFixture([Array<number>(92000).fill(16384)], 96000);
+    const tone = Array.from({ length: 92000 }, (_, i) => i < 3 ? 16384 : Math.round(16384 * Math.cos(2 * Math.PI * 523 * (i - 3) / 96000)));
+    const store = new NodeDirectoryStore(folder), source = pcm16WavFixture([tone], 96000);
     await store.writeNewAudio(project.assets[0].path, source);
     await saveProject(store, project, null);
     app = await launchNative(playwright.chromium, root, 'high-rate-html');
@@ -1987,6 +1988,29 @@ test('Windows remembered web folder preserves motion and adjacent 96 kHz Event s
     expect(cue.length).toBe(44 + 91999 * 4);
     expect([44, 46, 48, 50].map(at => cue.readInt16LE(at))).toEqual([2048, 2048, 8192, 8192]);
     await writeFile(testInfo.outputPath('native-event-96k.wav'), cue);
+
+    await page.getByRole('button', { name: 'File', exact: true }).click();
+    await page.getByRole('button', { name: 'Export…', exact: true }).click();
+    await dialog.getByLabel('Export format', { exact: true }).selectOption('html');
+    await dialog.getByLabel('HTML audio format', { exact: true }).selectOption('opus');
+    await dialog.getByRole('checkbox', { name: 'Stop export if the mix clips', exact: true }).check();
+    const opusFolder = `${project.name.replace(/ /g, '-')}-web`;
+    await Promise.all([selectFolder(owner, `Choose where to create ${opusFolder}`, root),
+      dialog.getByRole('button', { name: 'Export HTML animation…', exact: true }).click()]);
+    await expect(dialog).toHaveCount(0);
+    const opus = await readFile(path.join(root, opusFolder, 'assets', 'audio', 'soundtrack.ogg'));
+    await writeFile(testInfo.outputPath('native-high-rate-html.ogg'), opus);
+    const decoded = await page.evaluate(async encoded => {
+      const audio = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(Uint8Array.from(encoded).buffer);
+      const samples = audio.getChannelData(0);
+      const rms = (start: number, end: number) => Math.sqrt(samples.slice(start, end).reduce((sum, value) => sum + value ** 2, 0) / (end - start));
+      return { frames: audio.length, rate: audio.sampleRate, channels: audio.numberOfChannels,
+        lead: rms(0, 20000), active: rms(30000, 35000) };
+    }, [...opus]);
+    expect(decoded).toMatchObject({ frames: 38400, rate: 48000, channels: 1 });
+    expect(decoded.lead).toBeLessThan(.001);
+    expect(decoded.active).toBeGreaterThan(.33);
+    expect(decoded.active).toBeLessThan(.37);
     expect(await store.readAudio(project.assets[0].path)).toEqual(source);
     expect((await loadProject(store)).project).toEqual(project);
   } finally {
