@@ -35,6 +35,23 @@ export function sceneGraphicAudioFixture(name?: string, sampleRate = 8000) {
   return { project, path, bytes: pcm16WavFixture([samples], sampleRate), mix: graphicMix(step, wave) };
 }
 
+export function sceneMovieSoundtrackFixture(name?: string) {
+  const fixture = sceneGraphicAudioFixture(name, 48000);
+  const { project } = fixture;
+  const source = project.symbols![0];
+  const instance = symbolInstance(source, 100, 100);
+  instance.symbolPlayback = { mode: 'movie', firstFrame: 2 };
+  project.layers = [project.layers[0]];
+  project.layers[0].keys = [
+    { frame: 0, shapes: [] }, { frame: 2, shapes: [instance] },
+    { frame: 4, shapes: [{ ...instance, x: 120 }] }, { frame: 7, shapes: [] },
+    { frame: 9, shapes: [{ ...instance, symbolPlayback: { mode: 'movie', firstFrame: 1 } }] },
+  ];
+  const levels = [0, 0, -.25, .375, 0, .125, -.25, 0, 0, .125, -.25, .375];
+  const wave = (i: number) => Math.round(Math.sin(2 * Math.PI * (i % 48) / 48) * 64) / 64;
+  return { ...fixture, mix: levels.flatMap(level => Array.from({ length: 2400 }, (_, i) => level * wave(i))) };
+}
+
 export function nestedGraphicAudioFixture(name?: string, sampleRate = 48000, tone = false) {
   const fixture = sceneGraphicAudioFixture(name, sampleRate);
   const { project } = fixture;

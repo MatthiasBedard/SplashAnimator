@@ -39,7 +39,7 @@ import { libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudi
 import { addRememberedEventArtwork, testMovieAudioFixture, testMovieAuthoredStopFixture, testMovieEventFixture, testMovieStartFixture, verifyMovieAuthoredStop, verifyMovieDynamicStart, verifyMovieEventTail, verifyMovieLoopEvent, verifyTestMovieAudio } from '../test-movie-audio';
 import { webExportData } from '../e2e/web-export-files';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
 
 const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
@@ -119,12 +119,13 @@ test('Windows shows the placed graphic audio waveform in its scene', async ({ pl
   }
 });
 
-test('Windows saves audio-only WAV and Opus with placed graphic symbol sounds', async ({ playwright }, testInfo) => {
+for (const movie of [false, true])
+test(`Windows saves audio-only WAV and Opus with ${movie ? 'Movie Clip' : 'placed graphic symbol'} sounds`, async ({ playwright }, testInfo) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-graphic-soundtrack-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
-    const { project, path: assetPath, bytes, mix } = sceneGraphicAudioFixture(fixtureName, 48000);
+    const { project, path: assetPath, bytes, mix } = movie ? sceneMovieSoundtrackFixture(fixtureName) : sceneGraphicAudioFixture(fixtureName, 48000);
     const folder = path.join(root, `${project.name}.spl`);
     await mkdir(folder);
     const store = new NodeDirectoryStore(folder);
@@ -176,7 +177,7 @@ test('Windows saves audio-only WAV and Opus with placed graphic symbol sounds', 
       }, `splash-audio.${mode}`);
       const output = Buffer.from(data);
       if (mode === 'wav') verifyGraphicSoundtrackWav(output, mix.slice(3 * 2400, 9 * 2400));
-      await writeFile(testInfo.outputPath(`native-graphic-audio-only.${mode}`), output);
+      await writeFile(testInfo.outputPath(`native-${movie ? 'movie' : 'graphic'}-audio-only.${mode}`), output);
       await preview.getByRole('button', { name: 'Close dialog', exact: true }).click();
     }
     expect((await loadProject(store)).project).toEqual(project);

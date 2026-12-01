@@ -2,15 +2,15 @@
   import {onDestroy,tick,untrack} from 'svelte';
   import { license } from './license.svelte';
   import {createAudioPlayback,applyPlaybackPrecision} from '../../../packages/audio/src/playback';
-  import type {Project} from '../../../packages/document/src';
+  import type {AudioClip,Project} from '../../../packages/document/src';
   import type {AudioClipPreview} from './editor-state-types';
   import type {mixTimelinePcm} from '../../../packages/audio/src/pcm';
   import {audioExportSampleRates,audioSampleRange} from '../../../packages/audio/src/pcm';
   import {automaticProjectAudioSampleRate,timelinePlaybackSampleRate} from '../../../packages/audio/src/clip-timing';
   import {sceneSoundtrackClips} from '../../../packages/audio/src/graphic-symbol-audio';
   import {defaultOggOpusBitrate,oggOpusBitratePresets} from '../../../packages/export-video/src/ogg-opus-presets';
-  let {fps,duration,exportOpus=false,sceneSoundtrack=false,clipPreview,sourceName,presentationProject,savedProject,loadSaved,followFrame,releaseFrame,draft=false,reduceClipping}:{fps:number;duration:number;exportOpus?:boolean;sceneSoundtrack?:boolean;clipPreview?:AudioClipPreview;sourceName?:string;presentationProject?:Project;savedProject?:Project;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>;followFrame?:(frame:number)=>void;releaseFrame?:()=>void;draft?:boolean;reduceClipping?:(peak:number)=>void}=$props();
-  const audioMetadata=$derived(savedProject&&sceneSoundtrack?{assets:savedProject.assets,audioClips:sceneSoundtrackClips(savedProject)}:savedProject);
+  let {fps,duration,exportOpus=false,sceneSoundtrack=false,movieAudioClips,clipPreview,sourceName,presentationProject,savedProject,loadSaved,followFrame,releaseFrame,draft=false,reduceClipping}:{fps:number;duration:number;exportOpus?:boolean;sceneSoundtrack?:boolean;movieAudioClips?:AudioClip[];clipPreview?:AudioClipPreview;sourceName?:string;presentationProject?:Project;savedProject?:Project;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>;followFrame?:(frame:number)=>void;releaseFrame?:()=>void;draft?:boolean;reduceClipping?:(peak:number)=>void}=$props();
+  const audioMetadata=$derived(savedProject&&sceneSoundtrack?{assets:savedProject.assets,audioClips:[...sceneSoundtrackClips(savedProject),...(movieAudioClips??[])]}:savedProject);
   let rangeFirst=$state(1),rangeLast=$state(1),preparedFirst=$state(1),preparedLast=$state(1),rangeInitialized=false;
   $effect(()=>{if(!rangeInitialized){rangeFirst=preparedFirst=seekFrame=currentFrame=clipPreview?.firstFrame??1;rangeLast=preparedLast=clipPreview?.lastFrame??duration;useFolder=(!!sourceName||!!clipPreview||draft)&&!!loadSaved;rangeInitialized=true;}});
   let targetRate=$state(untrack(()=>{
@@ -134,7 +134,7 @@
     const work=async()=>{
       if(savedProject){const snapshot=$state.snapshot(savedProject);const {authoredProjectAudioChannels,prepareProjectAudio}=await import('../../../packages/audio/src/project-preview');active();
         const channels=sceneSoundtrack?channelCount:channelCount??authoredProjectAudioChannels(snapshot);
-        const prepared=await prepareProjectAudio(snapshot,async(path,signal)=>{if(folderLoader){const blob=await folderLoader(path,signal);active();return blob;}const asset=selectedFiles[path];if(!asset)throw new Error(`Select WAV for ${path}`);return asset;},{signal:controller.signal,timeoutMs:Math.max(1,deadline-Date.now()),startFrame:from,endFrame:to,channelCount:channels,sampleRate:rate,sceneAudioBaseRate:sceneSoundtrack?(rate??48000):undefined});active();
+        const prepared=await prepareProjectAudio(snapshot,async(path,signal)=>{if(folderLoader){const blob=await folderLoader(path,signal);active();return blob;}const asset=selectedFiles[path];if(!asset)throw new Error(`Select WAV for ${path}`);return asset;},{signal:controller.signal,timeoutMs:Math.max(1,deadline-Date.now()),startFrame:from,endFrame:to,channelCount:channels,sampleRate:rate,sceneAudioBaseRate:sceneSoundtrack?(rate??48000):undefined,includeMovieAudio:movieAudioClips!==undefined});active();
         const { assets, peak, clippedSamples } = prepared.resampling;
         if (assets) conversion = `Resampled ${assets} saved ${assets === 1 ? 'asset' : 'assets'} to ${prepared.sampleRate} Hz. Filter peak ${peak.toFixed(3)}. ${clippedSamples} clipped samples before mixing.`;
         return prepared;
@@ -288,7 +288,7 @@
 {#if savedProject}
 {#if clipPreview}<p>Preview this clip on its own with its saved effects and scene master volume. Prepare audio, then press Play.{clipPreview.muted?' This clip is muted.':''}</p>
 {:else if sourceName}<p>Preview this library asset at its original volume, without placing it on the timeline. Prepare audio, then press Play. Closing stops playback. The range ends at the next whole frame after the source ends.</p>
-{:else if sceneSoundtrack}<p>Preview the {draft?'draft':'scene'} soundtrack over {duration} frames at {fps} fps. The mix includes directly placed graphic symbols. Select the WAV for each reference or use the saved project files.</p>
+{:else if sceneSoundtrack}<p>Preview the {draft?'draft':'scene'} soundtrack over {duration} frames at {fps} fps. The mix includes graphic symbols{movieAudioClips?.length ? ' and sounds from exposed Movie Clip timelines' : ''}. Select the WAV for each reference or use the saved project files.</p>
 {:else}<p>Preview {savedProject.audioClips?.length} {draft?'draft':'saved'} clips over {duration} frames at {fps} fps. Select the WAV for each reference. Timing, sample offsets and gains come from the {draft?'draft':'project'}; metadata must match. Preparation is silent and playback is independent of the stage. File selections are temporary.</p>{/if}
 <p>Automatic keeps a common source rate. Mixed rates use 48000 Hz unless closely spaced trims or envelope points need a higher rate. This choice applies to preview and WAV export.</p>
 {#if loadSaved}<label><input type="checkbox" bind:checked={useFolder} onchange={()=>{invalidate();status='Prepare audio to load the chosen source.';}}/>Use project folder WAV files</label>{/if}

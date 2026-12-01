@@ -10,7 +10,39 @@ import { newProject, symbolLayers, type SymbolDefinition, type Project } from '.
 import { convertToSymbol, symbolInstance } from '../../packages/geometry/src/symbols';
 import { exportHTML } from '../../packages/export-web/src';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+
+test('WAV soundtrack follows Movie Clip clocks through key changes and reentry', async ({ page }, testInfo) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Requires a signed export fixture.');
+  const { project, path, bytes, mix } = sceneMovieSoundtrackFixture('Movie soundtrack');
+  await page.addInitScript(({ project, license }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-license-v1', license!);
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+  }, { project, license });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const settings = await openExportSettings(page);
+  await settings.getByLabel('Export format', { exact: true }).selectOption('wav');
+  const launch = settings.getByRole('button', { name: 'Prepare WAV audio…', exact: true });
+  await expect(launch).toBeEnabled({ timeout: 4500 });
+  await launch.click();
+  const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+  await preview.getByLabel(`WAV for ${path}`, { exact: true }).setInputFiles({
+    name: 'beep.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),
+  });
+  await preview.getByLabel('Audio range first frame').fill('4');
+  await preview.getByLabel('Audio range last frame').fill('11');
+  await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+  const pending = page.waitForEvent('download');
+  await preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click();
+  const file = testInfo.outputPath('movie-soundtrack-selected.wav');
+  await (await pending).saveAs(file);
+  verifyGraphicSoundtrackWav(await readFile(file), mix.slice(3 * 2400, 11 * 2400));
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
+});
 
 test('nested graphic audio follows the containing timeline in waveforms and WAV', async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;

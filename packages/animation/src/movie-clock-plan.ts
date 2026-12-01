@@ -14,7 +14,11 @@ export type MovieClockPlan = ClockTimeline &
   };
 
 /** Immutable playback topology. Graphic exposures are flattened only down to movie boundaries. */
-export function compileMovieClockPlan(project: Project, budget?: { remaining: number }): MovieClockPlan {
+export function compileMovieClockPlan(
+  project: Project,
+  budget?: { remaining: number },
+  options?: { excludeButtonStates?: boolean },
+): MovieClockPlan {
   const definitions = new Map((project.symbols ?? []).map((d) => [d.id, d]));
   const needed = new Set<string>();
   const contains = new Map<string, boolean>();
@@ -70,7 +74,9 @@ export function compileMovieClockPlan(project: Project, budget?: { remaining: nu
     for (const shape of shapes) {
       count();
       if (shape.kind !== 'symbol') continue;
-      if (!definitions.has(shape.symbolId!)) throw new Error('Missing movie definition.');
+      const definition = definitions.get(shape.symbolId!);
+      if (!definition) throw new Error('Missing movie definition.');
+      if (options?.excludeButtonStates && definition.buttonStates) continue;
       const instancePath = prefix + shape.id;
       if (shape.symbolPlayback?.mode === 'movie') {
         needed.add(shape.symbolId!);
@@ -84,8 +90,7 @@ export function compileMovieClockPlan(project: Project, budget?: { remaining: nu
         continue;
       }
       if (!hasMovies(shape.symbolId!)) continue;
-      const d = definitions.get(shape.symbolId!)!;
-      const duration = d.timeline?.duration ?? 1;
+      const duration = definition.timeline?.duration ?? 1;
       const first = Math.min(shape.symbolPlayback?.firstFrame ?? 0, duration - 1);
       const frame =
         shape.symbolPlayback?.mode === 'single'
@@ -98,14 +103,14 @@ export function compileMovieClockPlan(project: Project, budget?: { remaining: nu
       // A wrap resets graphic exposure ages even if the held artwork is unchanged.
       // Once playback stops, all graphic descendants freeze at that sampled pose.
       let change = shape.symbolPlayback?.mode === 'once' ? duration - 1 - frame : duration - frame;
-      for (const layer of symbolLayers(d)) {
+      for (const layer of symbolLayers(definition)) {
         if (!layer.visible) continue;
         const { key, end } = held(layer, frame);
         const child = flatten(
           key.shapes,
           frame - key.frame,
           instancePath + (layer.id === '@base' ? '' : '/' + layer.id) + '/',
-          [...ancestry, shape.id, d.id, layer.id],
+          [...ancestry, shape.id, definition.id, layer.id],
         );
         result.push(...child.shapes);
         change = Math.min(change, end - frame, child.next);

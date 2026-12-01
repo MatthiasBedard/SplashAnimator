@@ -7,6 +7,7 @@ vi.mock('../packages/audio/src/pcm-async',async()=>{const {mixTimelinePcm}=await
 vi.mock('../packages/audio/src/resample',()=>({resamplePcm:vi.fn(async(channels:Float32Array[],sourceRate:number,targetRate:number)=>({channels:channels.map(c=>Float32Array.from({length:Math.round(c.length*targetRate/sourceRate)},(_,i)=>c[Math.min(c.length-1,Math.floor(i*sourceRate/targetRate))])),sampleRate:targetRate,frames:Math.round(channels[0].length*targetRate/sourceRate),peak:0.5,clippedSamples:0}))}));
 import {resamplePcm} from '../packages/audio/src/resample';
 import {hasSceneGraphicAudio,sceneSoundtrackClips} from '../packages/audio/src/graphic-symbol-audio';
+import {planMovieSoundtrack} from '../packages/audio/src/movie-soundtrack';
 import {authoredProjectAudioChannels,prepareProjectAudio} from '../packages/audio/src/project-preview';
 const fixture=()=>{const p=newProject();p.fps=100;p.duration=2;p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:160}}];p.audioClips=[{id:'c',assetId:'a',startFrame:0,offsetSamples:0,gain:1}];return p;};
 const blob=()=>new Blob([pcm16WavFixture([Array(160).fill(16384)])]);
@@ -68,6 +69,37 @@ it('projects nested graphic windows and loads only sources exposed by advancing 
  const selection=await prepareProjectAudio(p,load,{sceneAudioBaseRate:8000,sampleRate:8000,graphicViewport:{},startFrame:20,endFrame:24});
  expect(selection.channels[0]).toEqual(full.channels[0].slice(1600,1920));
  expect(load).toHaveBeenCalledExactlyOnceWith('assets/audio/a.wav',expect.any(AbortSignal));
+});
+it('uses an independent nested Movie Clip clock across parent wraps in an exported soundtrack', async () => {
+ const p=fixture(), clip=p.audioClips![0];
+ p.schemaVersion=77;p.duration=8;
+ delete p.audioClips;
+ const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:16,height:16,
+   rotation:0,fill:'#22cc22',stroke:'#000000',strokeWidth:0,points:[]};
+ const sound={id:'sound',name:'Sound',width:16,height:16,shapes:[art],
+   timeline:{duration:2,keys:[],audioClips:[{...clip,layerId:'@base'}]}};
+ const child=symbolInstance(sound,0,0);
+ child.symbolPlayback={mode:'movie',firstFrame:1};
+ const wrapper={id:'wrapper',name:'Wrapper',width:16,height:16,shapes:[child],timeline:{duration:3,keys:[]}};
+ const placed=symbolInstance(wrapper,0,0);
+ placed.symbolPlayback={mode:'movie',firstFrame:0};
+ p.symbols=[sound,wrapper];
+ p.layers[0].keys=[{frame:0,shapes:[placed]},{frame:6,shapes:[]}];
+ const levels=[-.25,.5], source=new Blob([pcm16WavFixture([levels.flatMap(level=>Array<number>(80).fill(level*32768))])]);
+ const load=vi.fn(async()=>source);
+ const expected=Float32Array.from([.5,-.25,.5,-.25,.5,-.25,0,0].flatMap(level=>Array<number>(80).fill(level)));
+ expect((await prepareProjectAudio(p,load,{sceneAudioBaseRate:8000,includeMovieAudio:true})).channels[0]).toEqual(expected);
+ expect(load).toHaveBeenCalledExactlyOnceWith('assets/audio/a.wav',expect.any(AbortSignal));
+ load.mockClear();
+ const selection=await prepareProjectAudio(p,load,{sceneAudioBaseRate:8000,includeMovieAudio:true,startFrame:4,endFrame:8});
+ expect(selection.channels[0]).toEqual(expected.slice(320));
+ const ordinary=await prepareProjectAudio(p,load,{sceneAudioBaseRate:8000});
+ expect(ordinary.channels[0]).toEqual(new Float32Array(640));
+ p.audioClips=[{...clip,solo:true}];
+ expect(planMovieSoundtrack(p)).toEqual([]);
+ const stop=new AbortController();
+ stop.abort(Error('Cancelled'));
+ expect(()=>planMovieSoundtrack(p,stop.signal)).toThrow('Cancelled');
 });
 it('retains the natural Event buffer and moves its authored Stop into live cue metadata', async () => {
  const p=fixture();

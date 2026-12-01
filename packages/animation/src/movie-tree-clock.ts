@@ -3,7 +3,11 @@ import { createMovieClock } from './movie-clock';
 import { compileMovieClockPlan, type MovieClockPlan, type ClockTimeline } from './movie-clock-plan';
 
 /** Self-contained runtime; factory injection also permits use in standalone HTML exports. */
-export function createMovieTreeRuntime(plan: MovieClockPlan, makeClock: typeof createMovieClock) {
+export function createMovieTreeRuntime(
+  plan: MovieClockPlan,
+  makeClock: typeof createMovieClock,
+  visit: ((identity: string, symbolId: string, localFrame: number, origin: number) => void) | undefined = undefined,
+) {
   const root = makeClock();
   type Scope = { born: number; clock: ReturnType<typeof createMovieClock> };
   // A nested clock belongs to one parent lifetime. Reentering an exposure
@@ -88,6 +92,7 @@ export function createMovieTreeRuntime(plan: MovieClockPlan, makeClock: typeof c
             active.add(scopeId);
             const childPosition = first + elapsed,
               childFrame = childPosition % definition.duration;
+            visit?.(scopeId, shape.symbolId!, childFrame, born);
             const children = scope.clock.sample(
               child,
               childFrame,

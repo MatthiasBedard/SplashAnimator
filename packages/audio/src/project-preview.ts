@@ -4,6 +4,7 @@ import {decodePcm16WavAsync} from './wav-async';
 import {mixTimelinePcmAsync} from './pcm-async';
 import {audioClipStopFrame,skippedTimelineAudioStarts,timelineClipSamples,timelinePlaybackSampleRate} from './clip-timing';
 import {planSceneGraphicAudio} from './graphic-symbol-audio';
+import {planMovieSoundtrack} from './movie-soundtrack';
 
 /** Select the authored mix layout without changing the strict preparation defaults. */
 export function authoredProjectAudioChannels(project: Pick<Project, 'audioClips' | 'assets'>): 1 | 2 {
@@ -13,7 +14,7 @@ export function authoredProjectAudioChannels(project: Pick<Project, 'audioClips'
   return project.assets.some(asset => referenced.has(asset.id) && asset.audio?.channels === 2) ? 2 : 1;
 }
 
-export interface ProjectAudioJob {signal?:AbortSignal;timeoutMs?:number;startFrame?:number;endFrame?:number;channelCount?:1|2;sampleRate?:number;separateEvents?:boolean;dynamicStarts?:boolean;sceneAudioBaseRate?:number;graphicViewport?:{layerId?:string}}
+export interface ProjectAudioJob {signal?:AbortSignal;timeoutMs?:number;startFrame?:number;endFrame?:number;channelCount?:1|2;sampleRate?:number;separateEvents?:boolean;dynamicStarts?:boolean;sceneAudioBaseRate?:number;includeMovieAudio?:boolean;graphicViewport?:{layerId?:string}}
 export type PreparedMovieEvent = {startSample:number;channels:Float32Array[];assetId?:string;ifIdle?:boolean;stopSample?:number};
 /** Loader must honor the signal where possible. Late results are ignored; no playback or writes.
  * Only referenced assets load, once each, serially. Blob admission precedes byte allocation.
@@ -31,9 +32,12 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   const viewport=job.graphicViewport&&job.sampleRate!==undefined?{
     first:startFrame,end:endFrame,sampleRate:job.sampleRate,layerIds:graphicLayer===undefined?undefined:new Set([graphicLayer]),
   }:undefined;
-  const graphic=scenePlayback&&!soloing?planSceneGraphicAudio(snapshot,signal,viewport):[];
-  const clips=[...rootClips,...graphic.map(entry=>entry.clip)];
-  if (clips.length>10000) throw Error('Graphic symbol audio exceeds the scene mix budget.');
+  const exposed=scenePlayback&&!soloing?[
+    ...planSceneGraphicAudio(snapshot,signal,viewport),
+    ...(job.includeMovieAudio?planMovieSoundtrack(snapshot,signal):[]),
+  ]:[];
+  const clips=[...rootClips,...exposed.map(entry=>entry.clip)];
+  if (clips.length>10000) throw Error('Symbol audio exceeds the scene mix budget.');
   if(!clips.length&&!scenePlayback)throw new Error('Project has no audio clips.');
   const skipped = skippedTimelineAudioStarts(snapshot);
   const assets=new Map(snapshot.assets.map(a=>[a.id,a]));
@@ -83,7 +87,7 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   if(outputSamples*channelCount*4>128*1024*1024)throw new Error('Project audio range exceeds limits.');
   // Keep headroom in the separate buffers and restore it after Web Audio sums the sources.
   const sum=events.size?rootClips.reduce((total,clip)=>total+Math.abs(gainFor(clip)),0)+
-    graphic.reduce((total,{clip})=>total+clip.gain*(snapshot.audioMasterGain??1),0):1;
+    exposed.reduce((total,{clip})=>total+Math.abs(clip.gain)*(snapshot.audioMasterGain??1),0):1;
   const playbackGain=2**Math.ceil(Math.log2(Math.max(1,sum)));
   const admitted=new Set<string>();let convertedBytes=0;
   for(const clip of clips){const a=assets.get(clip.assetId)!.audio!;
@@ -123,7 +127,7 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
     }
     const sources:TimelinePcmClip[]=clips.map((clip,index)=>{
       const metadata=assets.get(clip.assetId)!.audio!,map=(sample:number)=>Math.round(sample*sampleRate/metadata.sampleRate),offsetSamples=map(clip.offsetSamples),end=clip.endSamples??metadata.frames;
-      const exposure=graphic[index-rootClips.length]?.exposure;
+      const exposure=exposed[index-rootClips.length]?.exposure;
       const gain=exposure?clip.gain*(snapshot.audioMasterGain??1):gainFor(clip);
       const volumeEnvelope=clip.volumeEnvelope?.map(point=>({sample:map(clip.offsetSamples+point.sample)-offsetSamples,gain:point.gain}));
       if(volumeEnvelope?.some((point,i)=>point.sample>=map(end)-offsetSamples||(i>0&&point.sample<=volumeEnvelope[i-1].sample)))throw Error('Volume envelope points are too close for the output sample rate. Space them farther apart or choose a higher sample rate.');

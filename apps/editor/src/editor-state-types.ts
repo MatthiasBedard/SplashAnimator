@@ -1,7 +1,7 @@
 import type {SymbolStagePath} from './symbol-stage-ownership';
 import type {PaintRegion} from '../../../packages/geometry/src/paint-region';
 import type {TransformFrame,TransformHit} from './selection-transform';
-import type {Point,Project,Vector} from '../../../packages/document/src';
+import type {AudioClip,Point,Project,Vector} from '../../../packages/document/src';
 import type {SampledMotionOwner} from '../../../packages/animation/src/motion-owner';
 import type {SymbolEditContext} from '../../../packages/geometry/src/symbol-context';
 import type {Bounds} from '../../../packages/geometry/src';
@@ -12,7 +12,7 @@ import type {ScriptTimelineConfig} from '../../../packages/scripting/src/timelin
 
 // Exact component state contracts only; no state or runtime behavior lives here.
 export type AudioClipPreview = {name:string;firstFrame:number;lastFrame:number;sampleRate:number;muted:boolean};
-export type EditorAudioPreviewConfig = {fps:number;duration:number;exportOpus?:boolean;sceneSoundtrack?:boolean;clipPreview?:AudioClipPreview;sourceName?:string;presentationProject?:Project;savedProject?:Project;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>;followFrame?:(frame:number)=>void;releaseFrame?:()=>void};
+export type EditorAudioPreviewConfig = {fps:number;duration:number;exportOpus?:boolean;sceneSoundtrack?:boolean;movieAudioClips?:AudioClip[];clipPreview?:AudioClipPreview;sourceName?:string;presentationProject?:Project;savedProject?:Project;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>;followFrame?:(frame:number)=>void;releaseFrame?:()=>void};
 
 export type EditorPenSource = {
     project: string;
