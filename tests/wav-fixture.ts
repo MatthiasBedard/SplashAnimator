@@ -71,6 +71,21 @@ export function rf64WavFixture(riff: Uint8Array, frames: number, extendedChunk =
   throw Error('The WAV fixture needs a data chunk.');
 }
 
+export function bw64WavFixture(riff: Uint8Array, includeAdm = false) {
+  let source = riff;
+  if (includeAdm) {
+    const metadata = new TextEncoder().encode('<audioFormatExtended/>');
+    source = new Uint8Array(riff.length + 8 + metadata.length + (metadata.length % 2));
+    source.set(riff);
+    source.set([97, 120, 109, 108], riff.length); // axml
+    new DataView(source.buffer).setUint32(riff.length + 4, metadata.length, true);
+    source.set(metadata, riff.length + 8);
+  }
+  const bytes = rf64WavFixture(source, 0);
+  bytes.set([66, 87, 54, 52]); // BW64
+  return bytes;
+}
+
 export function rifxWavFixture(samples: number[][], rate = 8000, bits: 8 | 16 | 24 | 32 = 16, oddChunk = false, dataFirst = false) {
   return pcmWavFixture(samples, rate, oddChunk, dataFirst, bits, false, false);
 }

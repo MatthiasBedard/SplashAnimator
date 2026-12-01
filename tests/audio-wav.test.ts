@@ -1,6 +1,34 @@
 import {expect,it} from 'vitest';
 import {decodePcm16Wav,decodePcmWav} from '../packages/audio/src/wav';
-import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture,g711WavFixture,rifxWavFixture,rf64WavFixture} from './wav-fixture';
+import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture,g711WavFixture,rifxWavFixture,rf64WavFixture,bw64WavFixture} from './wav-fixture';
+
+it('imports BW64 PCM with ADM chunks and ignores its reserved ds64 word', () => {
+ const left = [-8388608, -257, 0, 0x123400, 8388607];
+ const right = [...left].reverse();
+ const riff = extensibleWavFixture([left, right], 48000, 24, false);
+ const source = bw64WavFixture(riff, true);
+ new DataView(source.buffer).setBigUint64(36, 0xffffffffffffffffn, true);
+ const before = source.slice();
+ const result = decodePcmWav(source);
+ expect(result).toMatchObject({ container: 'BW64', bitsPerSample: 24, sampleRate: 48000, frames: 5 });
+ expect(result.channels).toEqual(decodePcmWav(riff).channels);
+ expect(source).toEqual(before);
+ expect(() => decodePcm16Wav(source)).toThrow(/header/);
+ expect(() => decodePcmWav(source, { maxPcmBytes: 39 })).toThrow(/budget/);
+});
+
+it('rejects malformed BW64 sizes and unsupported encodings and layouts', () => {
+ const pcm = bw64WavFixture(pcm16WavFixture([[0, 100, -100]]));
+ const badHeader = pcm.slice();
+ new DataView(badHeader.buffer).setUint32(4, badHeader.length - 8, true);
+ expect(() => decodePcmWav(badHeader)).toThrow(/BW64.*size/);
+ const oversized = pcm.slice();
+ new DataView(oversized.buffer).setBigUint64(28, 1n << 50n, true);
+ expect(() => decodePcmWav(oversized)).toThrow(/BW64.*length/);
+ for (let n = 0; n < pcm.length; n++) expect(() => decodePcmWav(pcm.subarray(0, n))).toThrow();
+ expect(() => decodePcmWav(bw64WavFixture(float32WavFixture([[.25]])))).toThrow(/BW64.*integer PCM/);
+ expect(() => decodePcmWav(bw64WavFixture(pcm16WavFixture([[0], [0], [0]])))).toThrow(/channels/);
+});
 
 it('imports bounded RF64 PCM using its 64-bit sizes and optional chunk table', () => {
  const values = [-32768, -257, 0, 0x1234, 32767];

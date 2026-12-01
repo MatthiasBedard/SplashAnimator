@@ -13,18 +13,18 @@ export function decodePcm16Wav(bytes:Uint8Array,options:WavDecodeOptions={}){
 type WavBitDepth = 8|16|24|32|64;
 const extendedSize = 0xffffffff;
 
-function readRf64Sizes(view: DataView, text: (at: number) => string, maxChunks: number) {
-  if (view.byteLength < 48 || text(12) !== 'ds64') throw Error('RF64 WAV requires its ds64 chunk first.');
+function readExtendedWavSizes(view: DataView, text: (at: number) => string, maxChunks: number, container: 'RF64' | 'BW64') {
+  if (view.byteLength < 48 || text(12) !== 'ds64') throw Error(`${container} WAV requires its ds64 chunk first.`);
   const size = view.getUint32(16, true);
   const end = 20 + size + (size % 2);
-  if (size < 28 || end > view.byteLength) throw Error('Invalid RF64 ds64 size or padding.');
+  if (size < 28 || end > view.byteLength) throw Error(`Invalid ${container} ds64 size or padding.`);
   const entries = view.getUint32(44, true);
-  if (entries >= maxChunks) throw Error('RF64 WAV exceeds the chunk budget.');
-  if (28 + entries * 12 > size) throw Error('Truncated RF64 ds64 chunk table.');
+  if (entries >= maxChunks) throw Error(`${container} WAV exceeds the chunk budget.`);
+  if (28 + entries * 12 > size) throw Error(`Truncated ${container} ds64 chunk table.`);
 
   const length = (at: number) => {
     const value = view.getBigUint64(at, true);
-    if (value > BigInt(view.byteLength)) throw Error('RF64 size or sample count exceeds the file length.');
+    if (value > BigInt(view.byteLength)) throw Error(`${container} ${container === 'RF64' ? 'size or sample count' : 'size'} exceeds the file length.`);
     return Number(value);
   };
   const chunks = new Map<string, number[]>();
@@ -32,15 +32,17 @@ function readRf64Sizes(view: DataView, text: (at: number) => string, maxChunks: 
   for (let i = entries - 1; i >= 0; i--) {
     const at = 48 + i * 12;
     const kind = text(at);
-    if (kind === 'data' || kind === 'ds64') throw Error('Invalid RF64 ds64 table entry.');
+    if (kind === 'data' || kind === 'ds64') throw Error(`Invalid ${container} ds64 table entry.`);
     const sizes = chunks.get(kind) ?? [];
     sizes.push(length(at + 4));
     chunks.set(kind, sizes);
   }
-  return { end, riffSize: length(20), dataSize: length(28), frames: length(36), chunks };
+  // BW64 reserves the word RF64 uses for the sample count.
+  const frames = container === 'RF64' ? length(36) : undefined;
+  return { end, riffSize: length(20), dataSize: length(28), frames, chunks };
 }
 
-/** Import RIFF or RF64 PCM, float and G.711, and RIFX integer PCM. Stored assets remain RIFF PCM16. */
+/** Import RIFF or RF64 PCM, float and G.711, and RIFX or BW64 integer PCM. Stored assets remain RIFF PCM16. */
 export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16Only=false){
   const {maxInputBytes=64*1024*1024,maxPcmBytes=128*1024*1024,maxChunks=10000}=options;
   for(const [value,limit] of [[maxInputBytes,64*1024*1024],[maxPcmBytes,128*1024*1024],[maxChunks,10000]])
@@ -52,13 +54,16 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
   const container = text(0), littleEndian = container !== 'RIFX';
   const rifx = !pcm16Only && container === 'RIFX';
   const rf64 = !pcm16Only && container === 'RF64';
-  if ((container !== 'RIFF' && !rifx && !rf64) || text(8) !== 'WAVE')
-    throw Error(pcm16Only ? 'Invalid WAV RIFF header or file length.' : 'Invalid WAV RIFF, RIFX or RF64 header.');
-  const ds64 = rf64 ? readRf64Sizes(view, text, maxChunks) : undefined;
+  const bw64 = !pcm16Only && container === 'BW64';
+  const extendedContainer = rf64 || bw64 ? container : undefined;
+  if ((container !== 'RIFF' && !rifx && !extendedContainer) || text(8) !== 'WAVE')
+    throw Error(pcm16Only ? 'Invalid WAV RIFF header or file length.' : 'Invalid WAV RIFF, RIFX, RF64 or BW64 header.');
+  const ds64 = extendedContainer ? readExtendedWavSizes(view, text, maxChunks, extendedContainer) : undefined;
   const size32 = view.getUint32(4, littleEndian);
+  if (bw64 && size32 !== extendedSize) throw Error('BW64 requires the extended file size.');
   const riffSize = ds64 && size32 === extendedSize ? ds64.riffSize : size32;
   if (riffSize !== bytes.length - 8)
-    throw Error(rf64 ? 'RF64 declared size does not match the file length.' :
+    throw Error(extendedContainer ? `${extendedContainer} declared size does not match the file length.` :
       pcm16Only ? 'Invalid WAV RIFF header or file length.' : 'Invalid WAV RIFF or RIFX header or file length.');
   let format:{channels:number;sampleRate:number;blockAlign:number;bits:WavBitDepth;paddingBits:number;floating:boolean;extensible:boolean;expandG711?:typeof decodeALaw}|undefined,data:{at:number;size:number}|undefined,chunks=ds64?1:0;
   let factFrames:number|undefined,invalidFact=false;
@@ -70,8 +75,8 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
     const size = ds64 && size32 === extendedSize
       ? kind === 'data' ? ds64.dataSize : ds64.chunks.get(kind)?.pop()
       : size32;
-    if (size === undefined) throw Error('RF64 chunk is missing its extended size.');
-    if (ds64 && kind === 'ds64') throw Error('Duplicate RF64 ds64 chunk.');
+    if (size === undefined) throw Error(`${extendedContainer} chunk is missing its extended size.`);
+    if (ds64 && kind === 'ds64') throw Error(`Duplicate ${extendedContainer} ds64 chunk.`);
     const start=at+8,end=start+size,next=end+(size%2);
     if(end>bytes.length||next>bytes.length)throw new Error('Truncated WAV chunk or padding.');
     if(kind==='fmt '){
@@ -92,6 +97,7 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
         const mask=view.getUint32(start+20,true);
         if(mask!==0&&mask!==(channels===1?4:3))throw new Error('Extensible WAV requires mono center or stereo left/right channels.');
       }
+      if (bw64 && encoding !== 1) throw Error('BW64 WAV supports integer PCM only.');
       const validPcm=encoding===1&&(bits===16||(!pcm16Only&&(bits===24||bits===32||(bits===8&&!extensible))));
       const validFloat=!pcm16Only&&encoding===3&&(bits===32||bits===64);
       const expandG711=pcm16Only?undefined:encoding===6?decodeALaw:encoding===7?decodeMuLaw:undefined;
@@ -114,7 +120,7 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
   if(!format||!data||!data.size||data.size%format.blockAlign)throw new Error('Missing, empty or unaligned WAV audio data.');
   const frames=data.size/format.blockAlign;
   const declaredFrames = factFrames ?? ds64?.frames;
-  if (ds64 && (invalidFact || (declaredFrames && declaredFrames !== frames)))
+  if (rf64 && (invalidFact || (declaredFrames && declaredFrames !== frames)))
     throw Error('RF64 sample count does not match the audio data.');
   if(format.expandG711&&(invalidFact||declaredFrames!==frames))throw new Error('G.711 WAV fact chunk must declare the matching per-channel sample count.');
   if(frames*format.channels*4>maxPcmBytes)throw new Error('WAV decoded PCM exceeds the byte budget.');
@@ -142,5 +148,5 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
     channels[c][i]=format.bits===32?Math.min(32767,Math.max(-32768,Math.floor(sample/65536+.5)))/32768:
       sample/(format.bits===16?32768:8388608);
   }
-  return {channels,sampleRate:format.sampleRate,frames,bitsPerSample:format.bits,extensible:format.extensible,...(rifx || rf64 ? { container } : {})};
+  return {channels,sampleRate:format.sampleRate,frames,bitsPerSample:format.bits,extensible:format.extensible,...(rifx || rf64 || bw64 ? { container } : {})};
 }
