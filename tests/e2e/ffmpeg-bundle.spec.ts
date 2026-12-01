@@ -168,7 +168,7 @@ test('desktop timeline stages exact selected PNG pixels and discards cancelled o
   expect(errors).toEqual([]);
 });
 
-test('desktop FFmpeg rejects a clipped selected mix before staging media', async ({ page }) => {
+for (const mono of [false, true]) test(`desktop FFmpeg rejects a clipped selected mix before staging media in ${mono ? 'mono' : 'authored channels'}`, async ({ page }) => {
   const token = process.env.SPLASH_TEST_LICENSE;
   test.skip(!token, 'Run with the isolated licensing test fixture.');
   const project = fixture(true);
@@ -176,7 +176,8 @@ test('desktop FFmpeg rejects a clipped selected mix before staging media', async
   const plane = Array<number>(16000).fill(16384);
   const bytes = pcm16WavFixture([plane, plane], 48000);
   const folder = 'C:/SplashTests/FFmpegClipping.spl';
-  await page.addInitScript(({ project, license, bytes, folder }) => {
+  const expectedChannels = mono ? 1 : 2;
+  await page.addInitScript(({ project, license, bytes, folder, expectedChannels }) => {
     if (window !== window.top) return;
     const calls: string[] = [];
     localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
@@ -194,13 +195,15 @@ test('desktop FFmpeg rejects a clipped selected mix before staging media', async
         if (command === 'ffmpeg_choose_capture') {
           const { video, format } = args as { video: { firstNumber: number; frameCount: number; width: number; height: number }; format: string };
           if (video.firstNumber !== 3 || video.frameCount !== 3) throw Error('Wrong capture range');
-          return { ...video, id: 'clipping-job', audioChannels: 2, format };
+          if ((args as { audio: { channels: number } }).audio.channels !== expectedChannels)
+            throw Error('Wrong capture audio channels.');
+          return { ...video, id: 'clipping-job', audioChannels: expectedChannels, format };
         }
         if (command === 'ffmpeg_cancel') return;
         throw Error('A rejected mix must not stage or publish media.');
       },
     });
-  }, { project, bytes: [...bytes], license: token, folder });
+  }, { project, bytes: [...bytes], license: token, folder, expectedChannels });
   await recoverFixture(page);
   const exporter = await openExportSettings(page);
   await exporter.getByLabel('Export format').selectOption('ffmpeg');
@@ -213,9 +216,12 @@ test('desktop FFmpeg rejects a clipped selected mix before staging media', async
   await dialog.getByLabel('Include project audio (48 kHz PCM)', { exact: true }).check();
   await expect(protect).toBeVisible({ timeout: 4000 });
   await expect(protect).not.toBeChecked();
+  const channels = dialog.getByLabel('Audio channels', { exact: true });
+  await expect(channels).toHaveValue('authored', { timeout: 4000 });
+  if (mono) await channels.selectOption('mono');
   await protect.check();
   await dialog.getByRole('button', { name: 'Choose files and encode…', exact: true }).click();
-  const clipped = 2 * (Math.round(5 * 48000 / project.fps) - Math.round(2 * 48000 / project.fps));
+  const clipped = expectedChannels * (Math.round(5 * 48000 / project.fps) - Math.round(2 * 48000 / project.fps));
   await expect(dialog.getByRole('alert')).toContainText(`${clipped} channel samples would clip (peak 1.500)`);
   await expect(protect).toBeEnabled();
   expect(await page.evaluate(() => Reflect.get(window, 'ffmpegClippingCalls'))).toEqual(['ffmpeg_choose_capture', 'ffmpeg_cancel']);

@@ -16,6 +16,7 @@
   let message = $state('');
   let error = $state('');
   let includeAudio = $state(false);
+  let audioChannels = $state<'authored' | 'mono' | 'stereo'>('authored');
   let rejectClipping = $state(false);
   const formats = {
     matroska: { label: 'lossless Matroska', saving: 'Matroska', option: 'Lossless Matroska (.mkv)' },
@@ -37,12 +38,16 @@
     const input = capture;
     const selectedFormat = format;
     const selectedProfile = formats[selectedFormat];
-    const soundtrack = includeAudio ? input?.audio : undefined;
+    const withAudio = includeAudio;
+    const soundtrack = withAudio ? input?.audio : undefined;
+    const requestedChannels = audioChannels;
     const protectMix = rejectClipping;
     const active = () => {
       request.signal.throwIfAborted();
       validate();
       if (format !== selectedFormat) throw Error('The desktop output format changed. Retry export.');
+      if (includeAudio !== withAudio || (withAudio && (audioChannels !== requestedChannels || rejectClipping !== protectMix)))
+        throw Error('The desktop audio settings changed. Retry export.');
     };
     job = request;
     phase = 'choosing';
@@ -56,14 +61,15 @@
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       validate();
-      if (includeAudio && !soundtrack) throw Error('The project audio source changed. Reopen export.');
+      if (withAudio && !soundtrack) throw Error('The project audio source changed. Reopen export.');
       const { invoke } = await import('@tauri-apps/api/core');
       request.signal.throwIfAborted();
       const plan = input ? (await import('./ffmpeg-bundle-plan')).ffmpegBundlePlan(
         input.snapshot, input.range, input.scale, input.transparent, !!soundtrack) : undefined;
       const video = plan?.video;
       const audio = plan?.audio && soundtrack ? {
-        ...plan.audio, frames: plan.audio.end - plan.audio.start, channels: soundtrack.channels,
+        ...plan.audio, frames: plan.audio.end - plan.audio.start,
+        channels: requestedChannels === 'mono' ? 1 : requestedChannels === 'stereo' ? 2 : soundtrack.channels,
       } : undefined;
       active();
       const selection = await invoke<{
@@ -186,6 +192,14 @@
       {#if capture.audio}
         <label><input type="checkbox" bind:checked={includeAudio} disabled={phase !== 'idle'} />Include project audio (48 kHz PCM)</label>
         {#if includeAudio}
+          <label>Audio channels
+            <select aria-label="Audio channels" bind:value={audioChannels} disabled={phase !== 'idle'}>
+              <option value="authored">Authored channels</option>
+              <option value="mono">Mono</option>
+              <option value="stereo">Stereo</option>
+            </select>
+          </label>
+          {#if audioChannels === 'mono'}<p>Mono averages the left and right channels after balance.</p>{/if}
           <label><input type="checkbox" bind:checked={rejectClipping} disabled={phase !== 'idle'} />Stop export if the mix clips</label>
         {/if}
       {:else if capture.snapshot.audioClips?.length}

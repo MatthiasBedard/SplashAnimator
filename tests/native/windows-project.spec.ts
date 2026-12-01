@@ -3091,11 +3091,29 @@ test('Windows project folders save, reopen and recover edited nested artwork', a
   }
 });
 
-for(const profile of [
+type DesktopAudioProfile = {
+  name: string;
+  format: 'matroska' | 'quickTime' | 'avi' | 'hevc' | 'mpeg';
+  extension: string;
+  title: string;
+  label: string;
+  codec: string;
+  start: number;
+  end: number;
+  full: boolean;
+  mono?: boolean;
+  clipping?: boolean;
+  output?: 'mono' | 'stereo';
+};
+
+const desktopAudioProfiles: DesktopAudioProfile[] = [
   {name:'mono animated balance full timeline',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:0,end:6,full:true,mono:true},
   {name:'mono animated balance selected range',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:2,end:5,full:false,mono:true},
   {name:'Matroska full timeline',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:0,end:6,full:true},
   {name:'clipping-protected Matroska selection',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:2,end:5,full:false,clipping:true},
+  {name:'mono output Matroska',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:2,end:5,full:false,output:'mono'},
+  {name:'stereo output Matroska from mono',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:0,end:6,full:true,mono:true,output:'stereo'},
+  {name:'mono output MPEG-2',format:'mpeg',extension:'mpg',title:'Save MPEG-2 video',label:'MPEG-2',codec:'mpeg2video',start:2,end:5,full:false,output:'mono'},
   {name:'Matroska',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:2,end:5,full:false},
   {name:'QuickTime MOV full timeline',format:'quickTime',extension:'mov',title:'Save QuickTime MOV video',label:'lossless QuickTime MOV',codec:'qtrle',start:0,end:6,full:true},
   {name:'QuickTime MOV selected range',format:'quickTime',extension:'mov',title:'Save QuickTime MOV video',label:'lossless QuickTime MOV',codec:'qtrle',start:2,end:5,full:false},
@@ -3105,7 +3123,9 @@ for(const profile of [
   {name:'HEVC MP4 selected range',format:'hevc',extension:'mp4',title:'Save HEVC MP4 video',label:'HEVC MP4',codec:'hevc',start:2,end:5,full:false},
   {name:'MPEG-2 full timeline',format:'mpeg',extension:'mpg',title:'Save MPEG-2 video',label:'MPEG-2',codec:'mpeg2video',start:0,end:6,full:true},
   {name:'MPEG-2 selected range',format:'mpeg',extension:'mpg',title:'Save MPEG-2 video',label:'MPEG-2',codec:'mpeg2video',start:2,end:5,full:false},
-].flatMap(profile=>profile.format==='matroska'?[profile]:[profile,{...profile,name:`mono animated balance ${profile.name}`,mono:true}]))test(`Windows desktop timeline exports authored audio into a decoded ${profile.name} file`, async ({playwright},testInfo)=>{
+];
+
+for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='matroska'||profile.output?[profile]:[profile,{...profile,name:`mono animated balance ${profile.name}`,mono:true}]))test(`Windows desktop timeline exports authored audio into a decoded ${profile.name} file`, async ({playwright},testInfo)=>{
   const ffmpeg=process.env.SPLASH_QA_FFMPEG,ffprobe=process.env.SPLASH_QA_FFPROBE;
   test.skip(process.platform!=='win32'||!binary||!license||!ffmpeg||!ffprobe,'Requires packaged Windows editor and explicit FFmpeg/ffprobe paths.');
   test.setTimeout(120000);
@@ -3116,7 +3136,9 @@ for(const profile of [
     const project=newProject(fixtureName);Object.assign(project,{width:16,height,fps,duration:6,schemaVersion:71,audioMasterGain:.5});
     const art:Vector={id:'picture',kind:'rectangle',x:0,y:0,width:16,height,rotation:0,fill:'#ff0000',stroke:'#ff0000',strokeWidth:0,points:[]};
     project.layers[0].keys=[{frame:0,shapes:[art]},{frame:3,shapes:[{...art,fill:'#0000ff',stroke:'#0000ff'}]}];
-    const mono='mono' in profile&&profile.mono;
+    const mono = profile.mono === true;
+    const channelChoice = profile.output ?? 'authored';
+    const outputChannels = channelChoice === 'mono' ? 1 : 2;
     const source=(mono?[443]:[443,733]).map(frequency=>Array.from({length:4000},(_,i)=>Math.round(12000*Math.sin(i*2*Math.PI*frequency/48000))));
     const wav=pcm16WavFixture(source,48000),audioPath='assets/audio/native-tone.wav';
     project.assets=[{id:'tone',path:audioPath,audio:{name:'Tone',format:'pcm16-wav',sampleRate:48000,channels:mono?1:2,frames:4000}}];
@@ -3126,8 +3148,11 @@ for(const profile of [
       {id:'muted',assetId:'tone',startFrame:0,offsetSamples:0,gain:16,muted:true},
       {id:'excluded',assetId:'tone',startFrame:0,offsetSamples:0,gain:16},
     ];
-    if(mono)for(const clip of project.audioClips)delete clip.balance;
-    const clipping = 'clipping' in profile && profile.clipping;
+    if (mono) for (const clip of project.audioClips) {
+      delete clip.balance;
+      if (channelChoice === 'stereo') delete clip.balanceEnvelope;
+    }
+    const clipping = profile.clipping === true;
     if (clipping) project.audioClips.push({
       id: 'clipping-cue', assetId: 'tone', startFrame: profile.start, offsetSamples: 0,
       endSamples: 4000, gain: 16, solo: true,
@@ -3153,6 +3178,9 @@ for(const profile of [
     const dialog=page.getByRole('dialog',{name:'Encode desktop timeline',exact:true});
     await dialog.getByLabel('Desktop video format').selectOption(profile.format);
     await dialog.getByLabel('Include project audio (48 kHz PCM)',{exact:true}).check();
+    const channels = dialog.getByLabel('Audio channels', { exact: true });
+    await expect(channels).toHaveValue('authored');
+    if (channelChoice !== 'authored') await channels.selectOption(channelChoice);
     const output=path.join(root,`authored-audio.${profile.extension}`),frameCount=profile.end-profile.start;
     const choose=async(title:string,file:string)=>exec('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',path.resolve('tests/native/select-windows-audio-file.ps1'),'-OwnerProcess',String(owner),'-Title',title,'-FilePath',file],{timeout:20000});
     const start = dialog.getByRole('button', { name: 'Choose files and encode…', exact: true });
@@ -3171,7 +3199,7 @@ for(const profile of [
       await protect.uncheck();
     }
     await encode();
-    const success = `Saved ${frameCount} frames as ${profile.label} with stereo PCM audio.`;
+    const success = `Saved ${frameCount} frames as ${profile.label} with ${outputChannels === 1 ? 'mono' : 'stereo'} PCM audio.`;
     const result = dialog.getByRole('status');
     if (clipping) {
       await expect(result).toContainText(success, { timeout: 60000 });
@@ -3180,7 +3208,7 @@ for(const profile of [
     expect(await recovery()).toBe(before);expect((await loadProject(store)).project).toEqual(project);expect(await store.readAudio(audioPath)).toEqual(wav);
     const {stdout:metadata}=await exec(ffprobe!,['-v','error','-show_streams','-show_packets','-of','json',output]);
     const probe=JSON.parse(metadata);expect(probe.streams).toHaveLength(2);
-    expect(probe.streams.find((s:{codec_type:string})=>s.codec_type==='audio')).toMatchObject({codec_name:profile.format==='mpeg'?'pcm_dvd':'pcm_s16le',sample_rate:'48000',channels:2});
+    expect(probe.streams.find((s:{codec_type:string})=>s.codec_type==='audio')).toMatchObject({codec_name:profile.format==='mpeg'?'pcm_dvd':'pcm_s16le',sample_rate:'48000',channels:outputChannels});
     expect(probe.streams.find((s:{codec_type:string})=>s.codec_type==='video')).toMatchObject({codec_name:profile.codec,width:16,height});
     const audioStart=Number(probe.packets.find((p:{codec_type:string})=>p.codec_type==='audio').pts_time);
     const videoPackets=probe.packets.filter((p:{codec_type:string})=>p.codec_type==='video');
@@ -3192,9 +3220,9 @@ for(const profile of [
     if(profile.format==='mpeg')expect(Math.abs(audioStart-Number(videoPackets[0].pts_time))).toBeLessThanOrEqual(tolerance);else expect(audioStart).toBe(0);
     expect(times).toHaveLength(frameCount);times.forEach((time:number,i:number)=>expect(Math.abs(time-base-i/fps)).toBeLessThanOrEqual(tolerance));
     const {stdout:pcm}=await exec(ffmpeg!,['-v','error','-i',output,'-map','0:a:0','-f','s16le','pipe:1'],{encoding:'buffer',maxBuffer:4*1024*1024});
-    const first=Math.round(profile.start*48000/fps),last=Math.round(profile.end*48000/fps);expect(pcm.length).toBe((last-first)*4);
+    const first=Math.round(profile.start*48000/fps),last=Math.round(profile.end*48000/fps);expect(pcm.length).toBe((last-first)*outputChannels*2);
     let peak=0;
-    for(let i=0;i<last-first;i++)for(let channel=0;channel<2;channel++){
+    for(let i=0;i<last-first;i++)for(let channel=0;channel<outputChannels;channel++){
       let sum=0;
       for(const clip of project.audioClips){
         if(clip.muted||(project.audioClips.some(c=>c.solo)&&!clip.solo))continue;
@@ -3204,13 +3232,17 @@ for(const profile of [
         // Fixture-specific independent formula: the cue sweeps left to right
         // over its first 800 trimmed samples, then holds right until it loops.
         const balance=clip.balanceEnvelope?Math.min(1,-1+age/400):(clip.balance??0);
-        const level=channel===0?1-Math.max(0,balance):1+Math.min(0,balance);
-        sum+=source[mono?0:channel][clip.offsetSamples+age]/32768*(clip.gain*project.audioMasterGain!)*level*fadeIn*fadeOut*(clip.volumeEnvelope?Math.min(1,.25+.75*age/800):1);
+        const sourceSample = clip.offsetSamples + age;
+        const left = source[0][sourceSample] / 32768 * (1 - Math.max(0, balance));
+        const right = source[mono ? 0 : 1][sourceSample] / 32768 * (1 + Math.min(0, balance));
+        const value = outputChannels === 1 ? (left + right) / 2 : channel === 0 ? left : right;
+        sum += value * (clip.gain * project.audioMasterGain!) * fadeIn * fadeOut *
+          (clip.volumeEnvelope ? Math.min(1, .25 + .75 * age / 800) : 1);
       }
       const quantized=Math.min(32767,Math.max(-32768,Math.round(Math.fround(Math.max(-1,Math.min(1,sum)))*32768)));
       // Signed integer PCM has one zero; JavaScript rounding can return -0.
       const expected=quantized===0?0:quantized;
-      expect(pcm.readInt16LE((i*2+channel)*2)).toBe(expected);peak=Math.max(peak,Math.abs(expected));
+      expect(pcm.readInt16LE((i*outputChannels+channel)*2)).toBe(expected);peak=Math.max(peak,Math.abs(expected));
     }
     expect(peak).toBeGreaterThan(1000);
     const {stdout:rgba}=await exec(ffmpeg!,['-v','error','-i',output,'-map','0:v:0','-pix_fmt','rgba','-f','rawvideo','pipe:1'],{encoding:'buffer',maxBuffer:4*1024*1024});
