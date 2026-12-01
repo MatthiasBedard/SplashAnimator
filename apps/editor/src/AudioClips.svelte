@@ -7,7 +7,8 @@
  import AudioPreview from './AudioPreview.svelte';
  import AudioEnvelope from './AudioEnvelope.svelte';
  import AudioSourceTrim from './AudioSourceTrim.svelte';
- let {snapshot,currentFrame,apply,loadSaved}:{snapshot:Project;currentFrame?:number;apply:(clips:AudioClip[],masterGain:number)=>void;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>}=$props();
+ let {snapshot,currentFrame,symbolLayerId,apply,loadSaved}:{snapshot:Project;currentFrame?:number;symbolLayerId?:string;apply:(clips:AudioClip[],masterGain:number)=>void;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>}=$props();
+ const timelineKind=$derived(symbolLayerId ? 'symbol' : 'scene');
  const placementFrame=$derived(typeof currentFrame==='number'&&Number.isSafeInteger(currentFrame)&&currentFrame>=0&&currentFrame<snapshot.duration?currentFrame:undefined);
  let preview=$state.raw<Project|undefined>();
  let soloId=$state<string|undefined>(),soloNumber=$state(0);
@@ -58,7 +59,8 @@
  async function add(){
    if(!assets.length||clips.length>=10000)return;
    const id=crypto.randomUUID();
-   clips.push({id,assetId:assets[0].id,startFrame:placementFrame??0,offsetSamples:0,gain:1});
+   clips.push({id,assetId:assets[0].id,startFrame:placementFrame??0,offsetSamples:0,gain:1,
+     ...(symbolLayerId ? {layerId:symbolLayerId} : {})});
    status='Unapplied changes.';
    await tick();
    clipList?.querySelector<HTMLSelectElement>(`[data-audio-clip="${CSS.escape(id)}"] select`)?.focus();
@@ -199,22 +201,25 @@
  {#if soloId}<p role="status">Solo preview of clip {soloNumber}. Other clips are excluded. Timing, volume, mute, trims, fades and repeats stay as drafted. Any prepared WAV contains only this clip; your document is unchanged.</p>{/if}
  {#if groupPreview}<p role="status">Group preview of clips {groupNumbers}. Other clips are excluded. Draft timing, volume, mute, trims, fades and repeats are preserved. Any prepared WAV contains only the selected clips; your document is unchanged.</p>{/if}
  <AudioPreview fps={preview.fps} duration={preview.duration} savedProject={preview} {loadSaved} draft={true}
-   sceneSoundtrack={!soloId&&!groupPreview} reduceClipping={!soloId&&!groupPreview?reduceClipping:undefined}/>
+   sceneSoundtrack={!soloId&&!groupPreview} reduceClipping={!symbolLayerId&&!soloId&&!groupPreview?reduceClipping:undefined}/>
 </div>
 {:else}
-<p>Root timeline clips use existing WAV asset references. Start frames are one-based; offsets are source samples. Gain ranges from -16 to 16. Overlaps mix in list order. Closing discards unapplied changes.</p>
-{#if placementFrame!==undefined}<p>New clips start at frame {placementFrame+1}. Move to frame {placementFrame+1} uses the root playhead position when this dialog opened. Only the clip's start frame changes; Apply commits the move.</p>{/if}
+<p>{symbolLayerId ? 'Symbol' : 'Scene'} timeline clips use existing Library sounds. Start frames are one-based and offsets use source samples. Closing discards unapplied changes.</p>
+{#if placementFrame!==undefined}<p>New clips start at frame {placementFrame+1}. Move to frame {placementFrame+1} uses the playhead position when this dialog opened.</p>{/if}
 <p>Volume is linear: 100% is the original level and 0% is silent. Boosting above 100% may clip. Volume changes preserve the polarity of a negative gain.</p>
+{#if !symbolLayerId}
 <label>Scene master volume (%) <input type="number" min="0" max="100" step="any" bind:value={masterVolume} oninput={()=>status='Unapplied changes.'}/></label>
 <label>Scene master volume slider <input type="range" min="0" max="100" step="1" bind:value={masterVolume} aria-valuetext={`${masterVolume}%`} oninput={()=>status='Unapplied changes.'}/></label>
 <p>The scene master scales the timeline mix before clipping: 100% keeps its level and 0% silences it. It affects draft auditions, timeline waveforms and project-audio exports without changing clip volumes. Library audition and scripted sound controls have their own levels.</p>
+{/if}
 <p>Mute silences a clip in timeline previews, waveforms and project-audio exports while keeping its volume, timing and original file. Uncheck Mute to restore its sound. Library audition still plays the original asset.</p>
-<p>Saved Solo plays only soloed clips in this scene's timeline mix and project-audio exports. Multiple solos play together; Mute still wins. Clear every Solo to restore the full mix. Individual and selected-group auditions ignore Solo; library audition plays the original file.</p>
-<p>Total plays repeats the trimmed source from 1 to 10000 times; 1 plays it once. Fades restart on each play. Repeats join at sample boundaries and stop at the document end. Loop to scene end overrides Total plays while keeping its value for when looping is cleared. It repeats the trimmed source until the scene ends, including a partial final play; fades and envelopes restart each cycle. Selected exports retain the original loop phase. These saved settings affect previews and project-audio exports; they are separate from looping a preview range or event sounds that continue after the timeline stops.</p>
+<p>Saved Solo plays only soloed clips in this {timelineKind}'s timeline mix and project-audio exports. Multiple solos play together; Mute still wins. Clear every Solo to restore the full mix. Individual and selected-group auditions ignore Solo; library audition plays the original file.</p>
+<p>Total plays repeats the trimmed source from 1 to 10000 times; 1 plays it once. Fades restart on each play. Repeats join at sample boundaries and stop at the document end. Loop to {timelineKind} end overrides Total plays while keeping its value for when looping is cleared. It repeats the trimmed source until the {timelineKind} ends, including a partial final play; fades and envelopes restart each cycle. Selected exports retain the original loop phase. These saved settings affect previews and project-audio exports; they are separate from looping a preview range or event sounds that continue after the timeline stops.</p>
 <p>Stereo balance: -100 keeps the left channel, 0 keeps both unchanged, and 100 keeps the right. Intermediate values lower the opposite channel linearly. Mono sources are duplicated first. Automatic output uses stereo for nonzero balance; choosing mono averages the balanced channels and may lower the level.</p>
 <p>Animated balance uses up to eight trim-relative sample points with values from -100% (left) to 100% (right). It replaces static balance, moves linearly between points and holds the outer values. Loops restart the movement; selected exports keep its phase. Remove every balance point to restore static balance. Automatic output uses stereo; a mono export folds the channels down.</p>
 <p>Volume envelopes use up to eight points, measured in source samples after the in point. Volume moves linearly between points and holds the first/last level outside them. Points must be in increasing order inside the trimmed source. Their 0–100% levels multiply clip volume and fades and restart each repeat. Remove all points to restore a constant level. Trimming keeps your points and may require adjusting them before Apply.</p>
-<p>Choose a timeline layer to keep a clip with that layer during frame edits, copying, and layer deletion. Scene audio stays at its own frame. Layer visibility does not mute audio. Reversing or retiming frames moves clip starts without reversing or stretching the sound. Locked layers keep their clips read-only.</p>
+{#if symbolLayerId}<p>Every symbol sound belongs to a timeline layer. Clips on locked layers are read-only.</p>
+{:else}<p>Choose a timeline layer to keep a clip with that layer during frame edits, copying, and layer deletion. Scene audio stays at its own frame. Layer visibility does not mute audio. Reversing or retiming frames moves clip starts without reversing or stretching the sound. Locked layers keep their clips read-only.</p>{/if}
 <p>Set linear fades in seconds or source samples after the in point. Seconds round to the nearest source sample. Zero disables a fade; one sample silences the endpoint. Overlapping fades multiply. Each fade must fit the remaining source. Changing assets or offsets keeps your draft fade values and may require adjusting them before Apply.</p>
 <p>Clear effects removes fades, volume envelope, stereo balance and balance envelope from that clip. Placement, trim, volume, mute, Solo and loops stay unchanged. Apply saves the change; closing discards it.</p>
 {#if !assets.length}<p>No audio assets are available. Import a WAV asset in a supported local project first.</p>{/if}
@@ -226,7 +231,7 @@
  {@const balance=clip.balance??0}
  <fieldset data-audio-clip={clip.id} disabled={locked}><legend>Clip {i+1}{locked?' — locked layer':''}</legend>
  <label>Clip {i+1} asset <select bind:value={clip.assetId}>{#each assets as asset}<option value={asset.id}>{asset.audio!.name} — {asset.path}</option>{/each}</select></label>
- <label>Clip {i+1} timeline layer <select value={clip.layerId??''} onchange={event=>owner(clip,event.currentTarget.value)}><option value="">Scene audio (fixed frame)</option>{#each snapshot.layers as layer}<option value={layer.id} disabled={layer.locked}>{layer.name}{layer.locked?' (locked)':''}</option>{/each}</select></label>
+ <label>Clip {i+1} timeline layer <select value={clip.layerId??''} onchange={event=>owner(clip,event.currentTarget.value)}>{#if !symbolLayerId}<option value="">Scene audio (fixed frame)</option>{/if}{#each snapshot.layers as layer}<option value={layer.id} disabled={layer.locked}>{layer.name}{layer.locked?' (locked)':''}</option>{/each}</select></label>
  <label>Clip {i+1} start frame <input type="number" min="1" max={snapshot.duration} value={clip.startFrame+1} oninput={e=>clip.startFrame=e.currentTarget.valueAsNumber-1}/></label>
  <label><input type="checkbox" checked={clip.startMode === 'if-idle'} onchange={event=>{
    if (event.currentTarget.checked) clip.startMode = 'if-idle';
@@ -289,7 +294,7 @@
  <label>Clip {i+1} gain <input type="number" min="-16" max="16" step="0.1" bind:value={clip.gain} oninput={()=>delete invalidVolumes[clip.id]}/></label>
  <label><input type="checkbox" checked={clip.muted??false} onchange={event=>{if(event.currentTarget.checked)clip.muted=true;else delete clip.muted;status='Unapplied changes.';}}/>Mute clip {i+1}</label>
  <label><input type="checkbox" checked={clip.solo??false} onchange={event=>{if(event.currentTarget.checked)clip.solo=true;else delete clip.solo;status='Unapplied changes.';}}/>Solo clip {i+1} in project mix</label>
- <label><input type="checkbox" checked={clip.loopToEnd??false} onchange={event=>{if(event.currentTarget.checked)clip.loopToEnd=true;else delete clip.loopToEnd;status='Unapplied changes.';}}/>Loop clip {i+1} to scene end</label>
+ <label><input type="checkbox" checked={clip.loopToEnd??false} onchange={event=>{if(event.currentTarget.checked)clip.loopToEnd=true;else delete clip.loopToEnd;status='Unapplied changes.';}}/>Loop clip {i+1} to {timelineKind} end</label>
  <label>Clip {i+1} total plays <input disabled={clip.loopToEnd===true} type="number" min="1" max="10000" step="1" value={clip.repeatCount??1} oninput={event=>{const value=event.currentTarget.valueAsNumber;if(value===1)delete clip.repeatCount;else clip.repeatCount=value;status='Unapplied changes.';}}/></label>
  <label>Clip {i+1} channel preset
    <select value={clip.balanceEnvelope?.length || ![-1, 0, 1].includes(balance) ? '' : String(balance)}

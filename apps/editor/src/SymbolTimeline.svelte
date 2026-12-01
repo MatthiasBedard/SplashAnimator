@@ -2,6 +2,7 @@
   import PopupWindow from './PopupWindow.svelte';
   import { symbolAudioProject } from './symbol-audio-project';
   import AudioPreview from './AudioPreview.svelte';
+  import AudioClips from './AudioClips.svelte';
   import { audioClipStopFrame, timelineClipSamples } from '../../../packages/audio/src/clip-timing';
   import { appendHistory, HistoryEntry, moveHistory } from '../../../packages/document/src/history-storage';
   import {captureFrameSymbolSimplifyContext} from './frame-symbol-simplify-context';
@@ -68,6 +69,7 @@
     clone,
     id,
     keyAt,
+    type AudioClip,
     type SymbolAudioClip,
     symbolLayers,
     type Project,
@@ -340,6 +342,7 @@
   const waveformProject = $derived(symbolAudioProject(draft, fps, assets, symbols));
   const soundsHere = $derived(draft.timeline?.audioClips?.filter(clip => clip.layerId === layerId && clip.startFrame === frame) ?? []);
   let soundAsset = $state('');
+  let soundPicker = $state<HTMLSelectElement>();
   const canEditSounds = $derived(!playing && !editing && !buttonPreview && !sampledStage && writable);
   const soundStopsHere = $derived(draft.timeline?.audioClips?.filter(clip => audioClipStopFrame(clip) === frame) ?? []);
   const soundStopTargets = $derived.by(() => {
@@ -355,6 +358,9 @@
     soundStopTargets.every(clip => unlockedSoundLayers.has(clip.layerId)));
   let soundPreview = $state.raw<Project>();
   let soundDialog = $state<HTMLDialogElement>(null!);
+  let soundClipDialog = $state<HTMLDialogElement>(null!);
+  let soundClipEditor = $state.raw<{ project: Project; source: SymbolDefinition; signature: string; origin: HTMLButtonElement }>();
+  const soundClipSignature = () => JSON.stringify([draft, assets, symbols, fps, layerId, frame, hierarchyOwner]);
 
   function editSounds(update: (clips: SymbolAudioClip[]) => SymbolAudioClip[]) {
     if (!canEditSounds) return;
@@ -386,6 +392,50 @@
       delete next.playbackFrames;
       return next;
     }));
+  }
+
+  function openSymbolClipEditor(origin: HTMLButtonElement) {
+    if (!canEditSounds || !waveformProject || !draft.timeline?.audioClips?.length) return;
+    soundClipEditor = {
+      project: clone({ ...waveformProject, assets: soundAssets }),
+      source: draft,
+      signature: soundClipSignature(),
+      origin,
+    };
+  }
+
+  async function closeSymbolClipEditor() {
+    const origin = soundClipEditor?.origin;
+    soundClipDialog.close();
+    soundClipEditor = undefined;
+    await tick();
+    (origin?.isConnected ? origin : soundPicker)?.focus({ preventScroll: true });
+  }
+
+  function applySymbolClipEdits(clips: AudioClip[]) {
+    const editor = soundClipEditor;
+    if (!editor || !canEditSounds || !draft.timeline || editor.source !== draft ||
+        editor.signature !== soundClipSignature())
+      throw Error('The symbol timeline changed. Reopen its audio clip editor.');
+    const layerIds = new Set(layers.map(layer => layer.id));
+    const owned = clips.map(clip => {
+      if (!clip.layerId || !layerIds.has(clip.layerId)) throw Error('Choose a symbol layer for every audio clip.');
+      return { ...clip, layerId: clip.layerId };
+    });
+    const locked = (clips: SymbolAudioClip[]) => clips.filter(clip => !unlockedSoundLayers.has(clip.layerId));
+    if (JSON.stringify(locked(owned)) !== JSON.stringify(locked(draft.timeline.audioClips ?? [])))
+      throw Error('Unlock the affected symbol layers before editing their audio clips.');
+    const candidate = clone(draft);
+    if (owned.length) candidate.timeline!.audioClips = owned;
+    else delete candidate.timeline!.audioClips;
+    validate(candidate);
+    if (!mutate(() => { draft = candidate; }, false)) throw Error(error);
+    soundClipEditor = {
+      ...editor,
+      project: { ...editor.project, audioClips: owned },
+      source: draft,
+      signature: soundClipSignature(),
+    };
   }
 
   function openSymbolAudio() {
@@ -1657,7 +1707,7 @@
   {#if soundAssets.length}
     <fieldset>
       <legend>Symbol timeline audio</legend>
-      <label>Library sound<select aria-label="Library sound for symbol frame" bind:value={soundAsset} disabled={!canEditSounds}>
+      <label>Library sound<select aria-label="Library sound for symbol frame" bind:this={soundPicker} bind:value={soundAsset} disabled={!canEditSounds}>
         <option value="">Choose a sound</option>
         {#each soundAssets as asset (asset.id)}<option value={asset.id}>{asset.audio!.name}</option>{/each}
       </select></label>
@@ -1670,6 +1720,9 @@
         <button disabled={!canEditSounds || !unlockedSoundLayers.has(clip.layerId)}
           onclick={() => clearSymbolSoundStop(clip)}>Clear {name} stop from frame {clip.startFrame + 1}</button>
       {/each}
+      {#if draft.timeline?.audioClips?.length}
+        <button disabled={!canEditSounds} onclick={event => openSymbolClipEditor(event.currentTarget)}>Edit symbol audio clips…</button>
+      {/if}
       {#if waveformProject}<button disabled={playing || editing} onclick={openSymbolAudio}>Preview symbol audio…</button>{/if}
       <p>{layer.name} · Frame {frame + 1}. Symbol audio can be auditioned here. Scene playback and exports use the scene soundtrack.</p>
       {#each soundsHere as clip (clip.id)}
@@ -1699,6 +1752,13 @@
           onclick={() => editSounds(clips => clips.filter(item => item.id !== clip.id))}>Remove</button>
       {/each}
     </fieldset>
+  {/if}
+  {#if soundClipEditor}
+    <PopupWindow bind:dialog={soundClipDialog} title="Edit symbol audio clips" class="audio-clips-dialog"
+      aria-label="Edit symbol audio clips" close={closeSymbolClipEditor} closeLabel="Close symbol audio clip editor" focus=".dialog-close">
+      <AudioClips snapshot={soundClipEditor.project} currentFrame={frame} symbolLayerId={layerId}
+        apply={applySymbolClipEdits} loadSaved={loadButtonSound ? loadSymbolAudio : undefined} />
+    </PopupWindow>
   {/if}
   {#if soundPreview}
     <PopupWindow bind:dialog={soundDialog} title="Preview symbol audio" class="audio-preview-dialog" aria-label="Preview symbol audio"

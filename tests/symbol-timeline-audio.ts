@@ -1061,6 +1061,63 @@ export async function verifySymbolWaveforms(page: Page) {
   await dialog.getByRole('button', { name: 'Cancel symbol timeline', exact: true }).click();
 }
 
+export function symbolClipEffectsFixture(name?: string) {
+  const fixture = sceneGraphicAudioFixture(name, 48000);
+  const timeline = fixture.project.symbols![0].timeline!;
+  timeline.layers = [{ id: 'locked-sound', name: 'Locked sound', locked: true, visible: true,
+    keys: [{ frame: 0, shapes: [] }] }];
+  timeline.audioClips!.push({ ...timeline.audioClips![0], id: 'locked-cue', layerId: 'locked-sound', muted: true });
+  return fixture;
+}
+
+export async function authorSymbolClipEffects(page: Page, verifyPreview: (editor: ReturnType<Page['getByRole']>) => Promise<void>) {
+  const timeline = await openButtonSoundTools(page);
+  const launch = timeline.getByRole('button', { name: 'Edit symbol audio clips…', exact: true });
+  await expect(launch).toBeEnabled({ timeout: 3500 });
+  const editor = page.getByRole('dialog', { name: 'Edit symbol audio clips', exact: true });
+  const close = editor.getByRole('button', { name: 'Close symbol audio clip editor', exact: true });
+  const trim = editor.getByLabel('Clip 1 offset samples', { exact: true });
+  await launch.click();
+  await expect(editor.getByLabel('Clip 2 offset samples', { exact: true })).toBeDisabled();
+  await expect(editor.getByLabel('Clip 1 timeline layer', { exact: true }).locator('option[value=""]')).toHaveCount(0);
+  await expect(editor.getByLabel('Scene master volume (%)', { exact: true })).toHaveCount(0);
+  await trim.fill('3000');
+  await close.click();
+  await expect(launch).toBeFocused();
+  await launch.click();
+  await expect(trim).toHaveValue('2400');
+  await trim.fill('4800');
+  await editor.getByLabel('Clip 1 out point samples', { exact: true }).fill('9600');
+  await editor.getByLabel('Clip 1 total plays', { exact: true }).fill('2');
+  await editor.getByLabel('Clip 1 fade in samples', { exact: true }).fill('3');
+  await editor.getByLabel('Clip 1 stereo balance', { exact: true }).fill('50');
+  await editor.getByRole('button', { name: 'Preview draft audio', exact: true }).click();
+  await verifyPreview(editor);
+  await editor.getByRole('button', { name: 'Return to audio edits', exact: true }).click();
+  await editor.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
+  await expect(editor.getByText('Audio clips applied.', { exact: true })).toBeVisible();
+  await close.click();
+  await timeline.getByRole('button', { name: 'Undo symbol timeline change', exact: true }).click();
+  await launch.click();
+  await expect(trim).toHaveValue('2400');
+  await close.click();
+  await timeline.getByRole('button', { name: 'Redo symbol timeline change', exact: true }).click();
+  await launch.click();
+  await expect(trim).toHaveValue('4800');
+  await close.click();
+  await timeline.getByRole('button', { name: 'Apply symbol timeline', exact: true }).click();
+  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+}
+
+export function expectedSymbolClipEffectsSample(frame: number) {
+  if (frame < 2400) return [0, 0];
+  const age = (frame - 2400) % 4800;
+  const pcm = age < 2400 ? -16384 : 24576;
+  const tone = Math.round(Math.sin(2 * Math.PI * (age % 48) / 48) * 64) / 64;
+  const right = pcm * tone * Math.min(1, age / 2) / 2;
+  return right === 0 ? [0, 0] : [right / 2, right];
+}
+
 export async function verifySymbolTimelineAudio(page: Page) {
   const timeline = await openButtonSoundTools(page);
   const frame = timeline.getByLabel('Symbol frame', { exact: true });
