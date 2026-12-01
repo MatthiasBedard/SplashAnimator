@@ -10,7 +10,7 @@ import { newProject, symbolLayers, type SymbolDefinition, type Project } from '.
 import { convertToSymbol, symbolInstance } from '../../packages/geometry/src/symbols';
 import { exportHTML } from '../../packages/export-web/src';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, graphicVideoAudioFixture, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, graphicVideoAudioFixture, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
 
 test('scene layer waveforms put Movie Clip sounds on their owning rows and isolate loss', async ({ page }) => {
   const { project, bytes, levels, distantPath, ownerId } = sceneMovieLayerWaveformFixture();
@@ -331,6 +331,42 @@ test(`HTML publishes a synchronized soundtrack from ${movie ? 'Movie Clips' : 'p
     else await verifyPublishedGraphicSoundtrack(player, mode === 'opus' ? .007 : .001);
   } finally { await player.close(); }
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
+});
+
+test('published HTML can loop Movie Clip audio with independent scene sounds', async ({ page, browser }, testInfo) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Requires the signed export fixture.');
+  const { project, path, bytes, samples } = loopMovieClipFixture('Published Movie Clip loop', true);
+  await page.addInitScript(({ project, license }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-license-v1', license!);
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+  }, { project, license });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const settings = await openExportSettings(page);
+  await settings.getByLabel('Export format').selectOption('html');
+  const audio = settings.getByLabel('HTML audio format', { exact: true });
+  await expect(audio.locator('option[value="wav-loop"]')).toHaveCount(1, { timeout: 3000 });
+  await audio.selectOption('wav-loop');
+  const publish = settings.getByRole('button', { name: 'Export HTML animation…', exact: true });
+  await expect(publish).toBeDisabled();
+  await settings.getByLabel(`WAV for ${path}`, { exact: true }).setInputFiles({
+    name: 'beep.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),
+  });
+  const pending = page.waitForEvent('download');
+  await publish.click();
+  const files = await readWebDownload(await pending);
+  const soundtrack = files.get('assets/audio/soundtrack.wav')!;
+  expect(soundtrack).toHaveLength(44 + samples.length * 2);
+  await writeFile(testInfo.outputPath('movie-clip-loop.wav'), soundtrack);
+  for (const name of ['event-1.wav', 'event-2.wav'])
+    await writeFile(testInfo.outputPath(name), files.get(`assets/audio/${name}`)!);
+  const player = await browser.newPage();
+  try {
+    await openWebExport(player, files);
+    await verifyPublishedMovieLoop(player, samples);
+  } finally { await player.close(); }
 });
 
 test('mixed HTML can retain looping scene sound with Movie Clip audio turned off', async ({ page }) => {

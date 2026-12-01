@@ -6,20 +6,33 @@ export interface HTMLSoundtrack {
   format: 'wav' | 'opus';
   bytes: Uint8Array;
   onePass?: true;
-  events?: { gain: number; cues: { startSample: number; frames: number; bytes: Uint8Array; assetGroup?: number; ifIdle?: true; stopSample?: number }[] };
+  movieLoop?: { startFrame: number; endFrame: number };
+  events?: { gain: number; cues: { startSample: number; frames: number; bytes: Uint8Array;
+    assetGroup?: number; ifIdle?: true; stopSample?: number; startFrame?: number; stopFrame?: number }[] };
 }
 
 export function htmlEventAudio(soundtrack: HTMLSoundtrack, frames: number, fps: number,
   add: (path: string, data: string) => string) {
-  const { events, bytes } = soundtrack;
-  if (!events || soundtrack.format !== 'wav' || !events.cues.length || events.cues.length > 10000 ||
-      !Number.isFinite(events.gain) || events.gain < 1 || events.gain > 262144) throw Error('Invalid HTML Event soundtrack.');
+  const { events, bytes, movieLoop } = soundtrack;
+  if (soundtrack.format !== 'wav' || (!events && !movieLoop) || (events && (!events.cues.length || events.cues.length > 10000 ||
+      !Number.isFinite(events.gain) || events.gain < 1 || events.gain > 262144))) throw Error('Invalid HTML Event soundtrack.');
+  if (movieLoop && (!Number.isSafeInteger(movieLoop.startFrame) || !Number.isSafeInteger(movieLoop.endFrame) ||
+      movieLoop.startFrame < 0 || movieLoop.startFrame >= movieLoop.endFrame ||
+      movieLoop.endFrame > 20000 || movieLoop.startFrame % frames || movieLoop.endFrame % frames))
+    throw Error('Invalid HTML Movie Clip loop.');
   if (!(bytes instanceof Uint8Array) || bytes.length < 46) throw Error('Invalid HTML Event soundtrack WAV.');
   const rateOf = (pcm: Uint8Array) => new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength).getUint32(24, true);
-  const sampleRate = rateOf(bytes), samples = audioSampleRange(0, frames, fps, sampleRate).end;
+  const sampleRate = rateOf(bytes), sceneSamples = audioSampleRange(0, frames, fps, sampleRate).end;
+  const samples = movieLoop ? audioSampleRange(0, movieLoop.endFrame, fps, sampleRate).end : sceneSamples;
+  if (movieLoop) {
+    const repeatSamples = (movieLoop.endFrame - movieLoop.startFrame) * sampleRate / fps;
+    if (Math.abs(repeatSamples - Math.round(repeatSamples)) >= 1e-7)
+      throw Error('HTML Movie Clip loop does not align to the WAV sample grid.');
+  }
   const channels = (bytes.length - 44) / (samples * 2);
   if (channels !== 1 && channels !== 2) throw Error('Invalid HTML Event soundtrack channels.');
-  if (events.cues.reduce((size, cue) => size + cue.bytes.length, bytes.length) > replayWaveByteLimit)
+  const eventCues = events?.cues ?? [];
+  if (eventCues.reduce((size, cue) => size + cue.bytes.length, bytes.length) > replayWaveByteLimit)
     throw Error('HTML Event audio exceeds the WAV export size limit.');
   const addWav = (path: string, pcm: Uint8Array, length: number) => {
     if (pcm.length !== 44 + length * channels * 2 || rateOf(pcm) !== sampleRate)
@@ -27,23 +40,31 @@ export function htmlEventAudio(soundtrack: HTMLSoundtrack, frames: number, fps: 
     return add(path, 'data:audio/wav;base64,' + encodeReplayWave(pcm, length - 1, sampleRate));
   };
   const main = { path: addWav('assets/audio/soundtrack.wav', bytes, samples), frames: samples };
-  const cues = events.cues.map((cue, index) => {
-    if (!Number.isSafeInteger(cue.startSample) || cue.startSample < 0 || cue.startSample >= samples ||
+  const cues = eventCues.map((cue, index) => {
+    if (!Number.isSafeInteger(cue.startSample) || cue.startSample < 0 || cue.startSample >= sceneSamples ||
         !Number.isSafeInteger(cue.frames) || cue.frames < 1) throw Error('Invalid HTML Event cue range.');
-    const { assetGroup, ifIdle, stopSample } = cue;
-    if ((assetGroup !== undefined && (!Number.isSafeInteger(assetGroup) || assetGroup < 0 || assetGroup >= events.cues.length)) ||
+    const { assetGroup, ifIdle, stopSample, startFrame, stopFrame } = cue;
+    if ((assetGroup !== undefined && (!Number.isSafeInteger(assetGroup) || assetGroup < 0 || assetGroup >= eventCues.length)) ||
         (ifIdle !== undefined && (ifIdle !== true || assetGroup === undefined))) throw Error('Invalid HTML Start cue identity.');
-    if (stopSample !== undefined && (!Number.isSafeInteger(stopSample) || stopSample <= cue.startSample || stopSample > samples))
+    if (stopSample !== undefined && (!Number.isSafeInteger(stopSample) || stopSample <= cue.startSample || stopSample > sceneSamples))
       throw Error('Invalid HTML Stop cue range.');
+    if (movieLoop && (!Number.isSafeInteger(startFrame) || startFrame! < 0 || startFrame! >= frames ||
+        Math.round(startFrame! * sampleRate / fps) !== cue.startSample ||
+        ((stopSample === undefined) !== (stopFrame === undefined)) ||
+        (stopFrame !== undefined && (!Number.isSafeInteger(stopFrame) || stopFrame <= startFrame! ||
+          stopFrame > frames || Math.round(stopFrame * sampleRate / fps) !== stopSample))))
+      throw Error('Invalid HTML Movie Clip event timing.');
     return { startSample: cue.startSample, frames: cue.frames,
+      ...(movieLoop ? { startFrame, stopFrame } : {}),
       ...(assetGroup === undefined ? {} : { assetGroup }), ...(ifIdle ? { ifIdle } : {}),
       ...(stopSample === undefined ? {} : { stopSample }),
       path: addWav(`assets/audio/event-${index + 1}.wav`, cue.bytes, cue.frames) };
   });
-  return { main, cues, channels, sampleRate, gain: events.gain };
+  return { main, cues, channels, sampleRate, gain: events?.gain ?? 1, movieLoop };
 }
 
-function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, stopEvents: HTMLButtonElement, ready: Promise<unknown>,
+function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, stopEvents: HTMLButtonElement | null,
+  stopAnimation: HTMLButtonElement | null, ready: Promise<unknown>,
   draw: (timestamp: number, frame: number) => void, frames: number, fps: number,
   manifest: ReturnType<typeof htmlEventAudio>, local: Record<string, string> | undefined, embedded: boolean,
   start: typeof import('../../audio/src/playback').startMovieAudioWithEvents) {
@@ -55,7 +76,7 @@ function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, 
     canvas.dataset.audio = paused ? 'paused' : 'playing';
   }
   function setStopAvailable(available: boolean) {
-    if (stopEvents.disabled === !available) return;
+    if (!stopEvents || stopEvents.disabled === !available) return;
     const restoreFocus = !available && document.activeElement === stopEvents;
     stopEvents.disabled = !available;
     if (restoreFocus) transport.focus();
@@ -63,6 +84,7 @@ function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, 
   function release() {
     cancelAnimationFrame(raf);
     setStopAvailable(false);
+    if (stopAnimation) stopAnimation.disabled = true;
     loading?.abort();
     loading = undefined;
     playback?.stop();
@@ -132,16 +154,20 @@ function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, 
       await running;
       const main = await decode(manifest.main), events = [];
       for (const cue of manifest.cues) events.push({ startSample: cue.startSample, channels: await decode(cue),
-        assetId: cue.assetGroup === undefined ? undefined : String(cue.assetGroup), ifIdle: cue.ifIdle, stopSample: cue.stopSample });
+        assetId: cue.assetGroup === undefined ? undefined : String(cue.assetGroup), ifIdle: cue.ifIdle,
+        stopSample: cue.stopSample, startFrame: cue.startFrame, stopFrame: cue.stopFrame });
       request.signal.throwIfAborted();
-      playback = start(audio, main, events, { fps, endFrame: frames, sampleRate: manifest.sampleRate, playbackGain: manifest.gain, loop: true });
+      const loop = manifest.movieLoop;
+      playback = start(audio, main, events, { fps, endFrame: loop?.endFrame ?? frames, sampleRate: manifest.sampleRate,
+        playbackGain: manifest.gain, loop: true, movieLoop: loop ? { startFrame: loop.startFrame, sceneFrames: frames } : undefined });
       loading = undefined;
       show(false);
       transport.disabled = false;
+      if (stopAnimation) stopAnimation.disabled = false;
       paint();
     } catch { if (!request.signal.aborted) fail(); }
   };
-  stopEvents.onclick = () => {
+  if (stopEvents) stopEvents.onclick = () => {
     try {
       playback?.stopEvents();
       setStopAvailable(false);
@@ -151,6 +177,11 @@ function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, 
     const active = loading !== undefined || playback !== undefined;
     release();
     if (active && canvas.dataset.audio !== 'error') { show(true); transport.disabled = false; }
+  };
+  if (stopAnimation) stopAnimation.onclick = () => {
+    stop();
+    try { draw(0, 0); canvas.dataset.frame = '0'; transport.focus(); }
+    catch { fail(); }
   };
   window.addEventListener('pagehide', stop);
   if (embedded) {
@@ -166,7 +197,7 @@ function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, 
 }
 
 export function htmlEventPlayback(manifest: ReturnType<typeof htmlEventAudio>, usesFolder: boolean) {
-  return `(${runEventAudio.toString()})(c,document.querySelector('button'),document.getElementById('stop-event-sounds'),ready,draw,p.duration,p.fps,${JSON.stringify(manifest)},${usesFolder ? 'localMedia' : 'undefined'},${!usesFolder},${movieAudioPlaybackSource()});`;
+  return `(${runEventAudio.toString()})(c,document.querySelector('button'),document.getElementById('stop-event-sounds'),document.getElementById('stop-audio-animation'),ready,draw,p.duration,p.fps,${JSON.stringify(manifest)},${usesFolder ? 'localMedia' : 'undefined'},${!usesFolder},${movieAudioPlaybackSource()});`;
 }
 
 export function htmlSoundtrackSource(soundtrack: HTMLSoundtrack, frames: number, fps: number) {

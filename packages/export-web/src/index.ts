@@ -909,9 +909,9 @@ if(next<poses.length)requestAnimationFrame(play);}catch{c.dataset.capture='error
 }).catch(()=>{c.dataset.capture='error';${wave?"transport.textContent='Replay unavailable';":''}});`
     : undefined;
   const onePassSoundtrack = soundtrack?.onePass === true;
-  if (soundtrack?.onePass !== undefined && (!onePassSoundtrack || soundtrack.events))
+  if (soundtrack?.onePass !== undefined && (!onePassSoundtrack || soundtrack.events || soundtrack.movieLoop))
     throw Error('Invalid single-pass HTML soundtrack.');
-  const eventAudio = soundtrack?.events
+  const eventAudio = soundtrack && (soundtrack.events || soundtrack.movieLoop)
     ? htmlEventAudio(soundtrack, p.duration, p.fps, webFiles ? folderMedia : (_path, data) => data)
     : undefined;
   const buttonAudio = web?.buttonSounds ? htmlButtonAudio(valid, buttons, web.buttonSounds, folderMedia)
@@ -944,7 +944,7 @@ if(next<poses.length)requestAnimationFrame(play);}catch{c.dataset.capture='error
   const canvasStyle = useStageLayout ? webCanvasLayout(web?.sizing ?? 'fit', output.width, output.height, hasAudio) : '';
   const playControl = hasSoundtrack ? `<button type="button" disabled>${wave ? 'Play replay' : 'Play animation'}</button>` : '';
   const audioControls = eventAudio || hasButtonAudio
-    ? `<div class="event-transport" role="group" aria-label="Audio controls">${playControl}${eventAudio ? '<button type="button" id="stop-event-sounds" disabled>Stop Event sounds</button>' : ''}${hasButtonAudio ? '<button type="button" id="button-sounds">Enable button sounds</button>' : ''}</div>`
+    ? `<div class="event-transport" role="group" aria-label="Audio controls">${playControl}${eventAudio?.cues.length ? '<button type="button" id="stop-event-sounds" disabled>Stop Event sounds</button>' : ''}${eventAudio?.movieLoop ? '<button type="button" id="stop-audio-animation" disabled>Stop animation</button>' : ''}${hasButtonAudio ? '<button type="button" id="button-sounds">Enable button sounds</button>' : ''}</div>`
     : playControl;
   const eventStyle = eventAudio || hasButtonAudio ? '.event-transport{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;max-width:100%}' : '';
   const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${replayText?'Splash script replay':'Splash animation'}</title><style>body{margin:0;background:#20232a;display:grid;place-items:center;height:100vh}canvas{max-width:100%;max-height:100vh;object-fit:contain;touch-action:none}.asset-error{margin:24px;color:#f4f5f8;font:16px system-ui;text-align:center}${hasAudio?'body{grid-template-rows:minmax(0,1fr) auto}canvas{max-height:100%}button{margin:8px 0 16px;padding:7px 14px;font:inherit}':''}${canvasStyle}${eventStyle}</style>${useStageLayout ? `<main class="web-stage">${canvas}</main>` : canvas}${audioControls}${embeddedAudio?`<audio hidden preload="auto"${standaloneSound&&!onePassSoundtrack?' loop':''} src="${embeddedAudio}"></audio>`:''}`;

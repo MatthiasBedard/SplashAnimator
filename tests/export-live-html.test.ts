@@ -31,6 +31,22 @@ it('retains event source groups and requires a valid group for Start cues', () =
   expect(() => htmlEventAudio(soundtrack, 1, 10, path => path)).toThrow('Invalid HTML Start cue identity.');
 });
 
+it('validates separate scene cue timing and multi-pass WAV boundaries for published Movie Clip loops', () => {
+  const bytes = pcm16WavFixture([Array(1600).fill(0)], 8000);
+  const soundtrack: HTMLSoundtrack = { format: 'wav', bytes, movieLoop: { startFrame: 3, endFrame: 6 } };
+  const manifest = () => htmlEventAudio(soundtrack, 1, 30, path => path);
+  expect(manifest()).toMatchObject({ main: { frames: 1600 }, cues: [], movieLoop: soundtrack.movieLoop });
+  soundtrack.movieLoop!.startFrame = 4;
+  expect(manifest).toThrow(/sample grid/);
+  soundtrack.movieLoop!.startFrame = 3;
+  soundtrack.events = { gain: 1, cues: [{
+    startFrame: 0, stopFrame: 1, startSample: 0, stopSample: 267, bytes, frames: 1600,
+  }] };
+  expect(manifest().cues[0]).toMatchObject({ startFrame: 0, stopFrame: 1 });
+  soundtrack.events.cues[0].stopSample = 266;
+  expect(manifest).toThrow(/event timing/);
+});
+
 it('exports one graphic definition and separate affine placements for a live tween', () => {
   const project = newProject();
   project.duration = 5;

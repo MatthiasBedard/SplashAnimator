@@ -430,6 +430,79 @@ export async function verifyLoopMovieClipEvents(page: Page, samples: number[]) {
   await movie.getByRole('button', { name: 'Close ×', exact: true }).click();
 }
 
+export async function verifyPublishedMovieLoop(page: Page, samples: number[], independent = true) {
+  const clock = await installMovieAudioClock(page, 48000);
+  const canvas = page.locator('canvas');
+  const play = page.getByRole('button', { name: 'Play animation', exact: true });
+  const pause = page.getByRole('button', { name: 'Pause animation', exact: true });
+  const stop = page.getByRole('button', { name: 'Stop animation', exact: true });
+  const at = (seconds: number) => page.evaluate(time => { Reflect.get(window, 'movieAudioClock').time = time; }, seconds);
+  const pixels = () => canvas.evaluate(element => {
+    const context = (element as HTMLCanvasElement).getContext('2d')!;
+    return [4, 20].map(x => Array.from(context.getImageData(x, 4, 1, 1).data).slice(0, 3));
+  });
+  await expect(play).toBeEnabled();
+  await expect(stop).toBeDisabled();
+  const red = [255, 0, 0], green = [0, 255, 0];
+  await expect.poll(pixels).toEqual([red, green]);
+  await play.click();
+  await expect(pause).toBeEnabled();
+  const initial = (await clock()).records[0];
+  expect(initial).toMatchObject({ loop: true, loopStart: .15, loopEnd: .45, offset: 0, rate: 48000 });
+  const expectWave = (actual: number[], expected: number[]) => {
+    expect(actual).toHaveLength(expected.length);
+    const peakError = actual.reduce((peak, sample, index) => Math.max(peak, Math.abs(sample - expected[index])), 0);
+    expect(peakError).toBeLessThanOrEqual(initial.gain / 32768 + 1e-7);
+  };
+  expectWave(initial.samples.map(sample => sample * initial.gain), samples);
+  const rendered = await page.evaluate(async () => {
+    const track = Reflect.get(window, 'movieAudioClock').records[0];
+    const context = new OfflineAudioContext(1, 36000, track.rate);
+    const source = context.createBufferSource();
+    source.buffer = context.createBuffer(1, track.samples.length, track.rate);
+    source.buffer.copyToChannel(Float32Array.from(track.samples), 0);
+    source.loop = true;
+    source.loopStart = track.loopStart;
+    source.loopEnd = track.loopEnd;
+    const gain = context.createGain();
+    gain.gain.value = track.gain;
+    source.connect(gain).connect(context.destination);
+    source.start(0);
+    return Array.from((await context.startRendering()).getChannelData(0));
+  });
+  expectWave(rendered, [...samples, ...samples.slice(7200)]);
+
+  await at(.053);
+  if (independent) await expect.poll(async () => (await clock()).records.filter(record => record.samples.length === 4800).length).toBe(1);
+  await at(.153);
+  await expect.poll(pixels).toEqual([green, red]);
+  await at(.203);
+  await expect(canvas).toHaveAttribute('data-frame', '1');
+  if (independent) {
+    const { records } = await clock();
+    expect(records.filter(record => record.samples.length === 4800)).toHaveLength(1);
+    expect(records.filter(record => record.samples.length === 9600).slice(0, 2).map(record => record.when)).toEqual([.1, .25]);
+  }
+  await at(.453);
+  await expect.poll(pixels).toEqual([green, red]);
+  await pause.click();
+  await expect(play).toBeEnabled();
+  await at(.8);
+  await expect.poll(pixels).toEqual([green, red]);
+  await play.click();
+  await expect(pause).toBeEnabled();
+  await at(.9);
+  await expect.poll(pixels).toEqual([green, green]);
+  await stop.click();
+  await expect(play).toBeFocused();
+  await expect.poll(pixels).toEqual([red, green]);
+  await expect(stop).toBeDisabled();
+  expect(await clock()).toMatchObject({ closed: 1 });
+  await play.click();
+  await expect(pause).toBeEnabled();
+  expect((await clock()).records.filter(record => record.loop).at(-1)).toMatchObject({ when: .9, offset: 0 });
+}
+
 export function sceneGraphicWaveformFixture(name?: string) {
   const fixture = sceneGraphicAudioFixture(name, 48000);
   const { project } = fixture;

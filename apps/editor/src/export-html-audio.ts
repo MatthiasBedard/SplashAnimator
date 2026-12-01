@@ -46,21 +46,24 @@ export async function prepareHTMLSoundtrack(
   project: Project,
   format: HTMLSoundtrack['format'],
   load: (path: string, signal: AbortSignal) => Promise<Blob>,
-  { signal, opusBitrate = defaultOggOpusBitrate, rejectClipping = false, channels = 'preserve', independentEvents = false, includeMovieAudio = false }: {
+  { signal, opusBitrate = defaultOggOpusBitrate, rejectClipping = false, channels = 'preserve', independentEvents = false, includeMovieAudio = false, loopMovieAudio = false }: {
     signal: AbortSignal; opusBitrate?: number; rejectClipping?: boolean; channels?: HTMLAudioChannels;
-    independentEvents?: boolean; includeMovieAudio?: boolean;
+    independentEvents?: boolean; includeMovieAudio?: boolean; loopMovieAudio?: boolean;
   },
 ): Promise<HTMLSoundtrack> {
   if (format !== 'wav' && format !== 'opus') throw Error('Invalid HTML audio format.');
   if (format === 'opus' && !oggOpusBitratePresets.includes(opusBitrate)) throw Error('Choose a supported Opus bitrate.');
   if (channels !== 'preserve' && channels !== 'mono' && channels !== 'stereo') throw Error('Choose a supported HTML audio channel layout.');
   if (independentEvents && (format !== 'wav' || rejectClipping)) throw Error('Independent Event playback requires the WAV Event export.');
-  if (includeMovieAudio && independentEvents) throw Error('Choose mixed WAV or Opus to include Movie Clip audio.');
+  if (loopMovieAudio && (!includeMovieAudio || !independentEvents || format !== 'wav'))
+    throw Error('Published Movie Clip looping requires the looping WAV export.');
+  if (includeMovieAudio && independentEvents && !loopMovieAudio)
+    throw Error('Choose mixed WAV or Opus to include Movie Clip audio.');
   const deadline = Date.now() + 60_000;
   const mixed = await prepareProjectAudio(project, load, {
     signal, timeoutMs: 60_000, sceneAudioBaseRate: 48_000,
     channelCount: channels === 'mono' ? 1 : channels === 'stereo' ? 2 : undefined,
-    separateEvents: independentEvents, dynamicStarts: independentEvents, includeMovieAudio,
+    separateEvents: independentEvents, dynamicStarts: independentEvents, includeMovieAudio, loopMovieAudio,
   });
   const channelCount = mixed.channels.length;
   signal.throwIfAborted();
@@ -102,8 +105,12 @@ export async function prepareHTMLSoundtrack(
     cues.push({ startSample: event.startSample, frames: event.channels[0].length,
       ...(assetGroup === undefined ? {} : { assetGroup }), ...(event.ifIdle ? { ifIdle: true as const } : {}),
       ...(event.stopSample === undefined ? {} : { stopSample: event.stopSample }),
+      ...(event.startFrame === undefined ? {} : { startFrame: event.startFrame }),
+      ...(event.stopFrame === undefined ? {} : { stopFrame: event.stopFrame }),
       bytes: await encodePcm16WavAsync(event.channels, mixed.sampleRate, remaining()) });
   }
   signal.throwIfAborted();
-  return { format, bytes, ...(includeMovieAudio ? { onePass: true as const } : {}), ...(cues.length ? { events: { gain: mixed.playbackGain, cues } } : {}) };
+  return { format, bytes,
+    ...(mixed.movieLoop ? { movieLoop: mixed.movieLoop } : includeMovieAudio ? { onePass: true as const } : {}),
+    ...(cues.length ? { events: { gain: mixed.playbackGain, cues } } : {}) };
 }

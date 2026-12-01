@@ -4,7 +4,7 @@ import {decodePcm16WavAsync} from './wav-async';
 import {mixTimelinePcmAsync} from './pcm-async';
 import {audioClipStopFrame,hasIndependentSceneAudio,skippedTimelineAudioStarts,timelineClipSamples,timelinePlaybackSampleRate} from './clip-timing';
 import {planSceneGraphicAudio} from './graphic-symbol-audio';
-import {movieSoundtrackCuesInRange,planLoopingMovieSoundtrack,planMovieSoundtrack} from './movie-soundtrack';
+import {movieLoopSampleRate,movieSoundtrackCuesInRange,planLoopingMovieSoundtrack,planMovieSoundtrack} from './movie-soundtrack';
 
 /** Select the authored mix layout without changing the strict preparation defaults. */
 export function authoredProjectAudioChannels(project: Pick<Project, 'audioClips' | 'assets'>): 1 | 2 {
@@ -30,9 +30,8 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   if(job.loopMovieAudio&&(!scenePlayback||!job.includeMovieAudio||job.startFrame!==undefined||
     job.endFrame!==undefined||job.graphicViewport||job.movieViewport||(!job.separateEvents&&hasIndependentSceneAudio(snapshot))))
     throw Error('Looping Movie Clip audio requires a full scene and independent scheduling for Event or Start sounds.');
-  const loopRate=job.loopMovieAudio?(job.sampleRate!==undefined?job.sampleRate:timelinePlaybackSampleRate({
-    assets:snapshot.assets,audioClips:[...authoredRoot,...(snapshot.symbols??[]).flatMap(symbol=>symbol.timeline?.audioClips??[])],
-  },job.sceneAudioBaseRate!)):undefined;
+  const loopRate=job.loopMovieAudio?(job.sampleRate!==undefined?job.sampleRate:
+    movieLoopSampleRate(snapshot,job.sceneAudioBaseRate!)):undefined;
   if(loopRate!==undefined)audioSampleRange(0,snapshot.duration,snapshot.fps,loopRate);
   const looping=loopRate===undefined?undefined:planLoopingMovieSoundtrack(snapshot,loopRate,signal);
   const liveStart=(clip:AudioClip)=>job.dynamicStarts&&clip.startMode==='if-idle'&&!clip.loopToEnd;

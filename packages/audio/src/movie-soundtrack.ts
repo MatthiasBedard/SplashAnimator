@@ -2,7 +2,7 @@ import { compileMovieClockPlan, type ClockTimeline } from '../../animation/src/m
 import { createMovieTreeRuntime } from '../../animation/src/movie-tree-clock';
 import { createMovieClock } from '../../animation/src/movie-clock';
 import { movieLayerView, symbolLayers, type AudioClip, type Project, type SymbolDefinition, type Vector } from '../../document/src';
-import { skippedTimelineAudioStarts } from './clip-timing';
+import { skippedTimelineAudioStarts, timelinePlaybackSampleRate } from './clip-timing';
 import { createMovieGraphicAudio, graphicClipSamples, sceneSoundtrackClips, type LayerSymbolAudioCue } from './graphic-symbol-audio';
 import { audioSampleRange, type PcmExposure } from './pcm';
 
@@ -60,6 +60,12 @@ export function movieSoundtrackCuesInRange(project: Pick<Project, 'assets' | 'fp
 /** Follow the same independent clocks as rendered movies over one complete scene pass. */
 export function planMovieSoundtrack(source: Project, signal?: AbortSignal, layerId?: string) {
   return planMovieAudio(source, signal, layerId).cues;
+}
+
+export function movieLoopSampleRate(project: Project, baseRate: number) {
+  return timelinePlaybackSampleRate({ assets: project.assets, audioClips: [
+    ...(project.audioClips ?? []), ...(project.symbols ?? []).flatMap(symbol => symbol.timeline?.audioClips ?? []),
+  ] }, baseRate);
 }
 
 export function planLoopingMovieSoundtrack(source: Project, sampleRate: number, signal?: AbortSignal) {
