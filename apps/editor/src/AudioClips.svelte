@@ -3,6 +3,7 @@
  import {SvelteSet} from 'svelte/reactivity';
  import {clone,setAudioMix,type Project,type AudioClip} from '../../../packages/document/src';
  import {audioClipCutRates,splitAudioClip} from '../../../packages/audio/src/split-clip';
+ import {sceneSoundtrackClips} from '../../../packages/audio/src/graphic-symbol-audio';
  import AudioPreview from './AudioPreview.svelte';
  import AudioEnvelope from './AudioEnvelope.svelte';
  import AudioSourceTrim from './AudioSourceTrim.svelte';
@@ -40,6 +41,7 @@
    const button=group?groupButton:selected?clipList?.querySelector<HTMLButtonElement>(`[data-audio-solo="${CSS.escape(selected)}"]`):previewButton;
    (button??previewButton)?.focus();}
  let clips=$state<AudioClip[]>(untrack(()=>clone(snapshot.audioClips??[]))),error=$state(''),status=$state('Changes stay in this draft until Apply.');
+ const draftCanPreview=$derived(clips.length>0||sceneSoundtrackClips({...snapshot,audioClips:undefined}).length>0);
  let masterVolume=$state(untrack(()=>(snapshot.audioMasterGain??1)*100));
  function reduceClipping(peak:number){
    if(!preview||soloId||groupPreview||!Number.isFinite(peak)||peak<=1)return;
@@ -196,7 +198,8 @@
  <button onclick={returnToDraft}>Return to audio edits</button>
  {#if soloId}<p role="status">Solo preview of clip {soloNumber}. Other clips are excluded. Timing, volume, mute, trims, fades and repeats stay as drafted. Any prepared WAV contains only this clip; your document is unchanged.</p>{/if}
  {#if groupPreview}<p role="status">Group preview of clips {groupNumbers}. Other clips are excluded. Draft timing, volume, mute, trims, fades and repeats are preserved. Any prepared WAV contains only the selected clips; your document is unchanged.</p>{/if}
- <AudioPreview fps={preview.fps} duration={preview.duration} savedProject={preview} {loadSaved} draft={true} reduceClipping={!soloId&&!groupPreview?reduceClipping:undefined}/>
+ <AudioPreview fps={preview.fps} duration={preview.duration} savedProject={preview} {loadSaved} draft={true}
+   sceneSoundtrack={!soloId&&!groupPreview} reduceClipping={!soloId&&!groupPreview?reduceClipping:undefined}/>
 </div>
 {:else}
 <p>Root timeline clips use existing WAV asset references. Start frames are one-based; offsets are source samples. Gain ranges from -16 to 16. Overlaps mix in list order. Closing discards unapplied changes.</p>
@@ -341,7 +344,7 @@
  <label><input type="checkbox" checked={soloSelection.has(clip.id)} onchange={event=>selectForPreview(clip.id,event.currentTarget.checked)}/>Select clip {i+1} for group preview</label>
 {/each}
 </div>
-<div class="actions"><button data-audio-clip-add bind:this={addButton} disabled={!assets.length||clips.length>=10000} onclick={add}>Add audio clip</button><button bind:this={previewButton} disabled={!clips.length} onclick={()=>previewDraft()}>Preview draft audio</button><button bind:this={groupButton} disabled={!soloSelection.size} onclick={()=>previewDraft(undefined,true)}>Preview selected clips</button><button disabled={!soloSelection.size} onclick={()=>soloSelection.clear()}>Clear group selection</button><button onclick={commit}>Apply audio clips</button></div>
+<div class="actions"><button data-audio-clip-add bind:this={addButton} disabled={!assets.length||clips.length>=10000} onclick={add}>Add audio clip</button><button bind:this={previewButton} disabled={!draftCanPreview} onclick={()=>previewDraft()}>Preview draft audio</button><button bind:this={groupButton} disabled={!soloSelection.size} onclick={()=>previewDraft(undefined,true)}>Preview selected clips</button><button disabled={!soloSelection.size} onclick={()=>soloSelection.clear()}>Clear group selection</button><button onclick={commit}>Apply audio clips</button></div>
 <p role="status">{status}</p>{#if error}<p role="alert">{error}</p>{/if}
 {/if}
 <style>label{display:block;margin:8px 0}input,select{margin-left:8px}fieldset{margin:12px 0}.actions{display:flex;flex-wrap:wrap;gap:8px}p{max-width:580px}</style>

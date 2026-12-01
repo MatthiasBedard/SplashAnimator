@@ -53,9 +53,9 @@ export function hasSceneGraphicAudio(project: Project): boolean {
   return !graphicPlacements(project).next().done;
 }
 
-/** Sources needed by a soundtrack, without enumerating repeated placements. */
-export function sceneSoundtrackAssets(project: Project) {
-  const ids = new Set(project.audioClips?.map(clip => clip.assetId));
+/** Authored clips needed by a soundtrack, without enumerating repeated placements. */
+export function sceneSoundtrackClips(project: Project) {
+  const referenced = new Set(project.audioClips);
   if (!project.audioClips?.some(clip => clip.solo)) {
     const furthest = new Map<string, number>();
     for (const { definition, clips, duration, firstFrame, startFrame, endFrame } of graphicSoundSources(project)) {
@@ -63,9 +63,14 @@ export function sceneSoundtrackAssets(project: Project) {
       const previous = furthest.get(definition.id) ?? 0;
       if (end <= previous) continue;
       furthest.set(definition.id, end);
-      for (const clip of clips) if (clip.startFrame < end) ids.add(clip.assetId);
+      for (const clip of clips) if (clip.startFrame < end) referenced.add(clip);
     }
   }
+  return [...referenced];
+}
+
+export function sceneSoundtrackAssets(project: Project) {
+  const ids = new Set(sceneSoundtrackClips(project).map(clip => clip.assetId));
   return project.assets.filter(asset => ids.has(asset.id));
 }
 

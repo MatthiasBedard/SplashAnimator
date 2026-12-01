@@ -649,7 +649,7 @@
     if(busy||gesture)return;
     const original=project,revision=historyTick,originalFrame=frame;let owned=false;
     const valid=()=>project===original&&historyTick===revision&&modal==='audioPreview';
-    audioPreviewConfig={fps:project.fps,duration:project.duration,exportOpus:format==='opus',presentationProject:desktop?undefined:clone($state.snapshot(project)),savedProject:saved?clone($state.snapshot(project)):undefined,
+    audioPreviewConfig={fps:project.fps,duration:project.duration,exportOpus:format==='opus',sceneSoundtrack:saved,presentationProject:desktop?undefined:clone($state.snapshot(project)),savedProject:saved?clone($state.snapshot(project)):undefined,
       loadSaved:saved&&audioImportAvailable&&projectFolder?((store)=>async(path:string,signal:AbortSignal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}))(audioDirectory(projectFolder)):undefined,
       followFrame:next=>{if(!valid()||playing)throw new Error('Stage changed; reopen audio preview.');if(!Number.isSafeInteger(next)||next<0||next>=project.duration)throw new Error('Invalid audio stage frame.');owned=true;frame=next;},
       releaseFrame:()=>{if(owned&&project===original&&historyTick===revision&&!playing)frame=originalFrame;owned=false;},
@@ -11970,24 +11970,24 @@
   onDestroy(()=>appAudioExport?.abort());
   let htmlAudioExport = $state.raw<AbortController | null>(null);
   const htmlOpusAvailable = typeof globalThis.AudioEncoder?.isConfigSupported === 'function' && typeof globalThis.AudioData === 'function';
-  const htmlAudioAssets = $derived(sceneSoundtrackAssets(project));
+  const sceneAudioAssets = $derived(sceneSoundtrackAssets(project));
   const htmlButtonAssets = $derived.by(() => {
     if (!project.symbols?.some(symbol => symbol.buttonSounds)) return [];
     const ids = new Set([...movieButtonSoundDefinitions(project).values()].flatMap(sounds => Object.values(sounds)));
     return project.assets.filter(asset => ids.has(asset.id));
   });
   const htmlRequiredAssets = $derived([...new Set([
-    ...(htmlAudioFormat === 'none' ? [] : htmlAudioAssets), ...(htmlIncludeButtonSounds ? htmlButtonAssets : []),
+    ...(htmlAudioFormat === 'none' ? [] : sceneAudioAssets), ...(htmlIncludeButtonSounds ? htmlButtonAssets : []),
   ])]);
   const appRequiredAssets = $derived([...new Set([
-    ...(appIncludeAudio ? htmlAudioAssets : []), ...(appIncludeButtonSounds ? htmlButtonAssets : []),
+    ...(appIncludeAudio ? sceneAudioAssets : []), ...(appIncludeButtonSounds ? htmlButtonAssets : []),
   ])]);
   const htmlAudioAutomatic = $derived(audioImportAvailable && !!projectFolder);
   const independentAudioAvailable = $derived(!!project.audioClips?.some(clip =>
     (clip.startMode === 'event' || clip.startMode === 'if-idle') && !clip.loopToEnd));
-  const htmlAudioReady = $derived((htmlAudioFormat === 'none' || htmlAudioAssets.length > 0) &&
+  const htmlAudioReady = $derived((htmlAudioFormat === 'none' || sceneAudioAssets.length > 0) &&
     (htmlAudioAutomatic || htmlRequiredAssets.every(asset => htmlAudioFiles[asset.path])));
-  const appAudioReady = $derived((!appIncludeAudio || htmlAudioAssets.length > 0) &&
+  const appAudioReady = $derived((!appIncludeAudio || sceneAudioAssets.length > 0) &&
     (htmlAudioAutomatic || appRequiredAssets.every(asset => htmlAudioFiles[asset.path])));
   onDestroy(() => htmlAudioExport?.abort());
   $effect(()=>{
@@ -17402,7 +17402,7 @@
               <button disabled={busy} onclick={()=>openAudioPreview(false)}>Preview audio...</button>
               <button disabled={busy||!audioImportAvailable||!projectFolder||!license.savingAllowed} title="Audio import requires a saved project in the desktop editor or local development browser." onclick={()=>openAudioImport(undefined,applicationMenuTrigger('Control')??undefined)}>Import audio...</button>
               <button disabled={busy} onclick={openAudioClips}>Edit audio clips...</button>
-              <button disabled={busy||!project.audioClips?.length} onclick={()=>openAudioPreview(true)}>Preview saved audio...</button>
+              <button disabled={busy||!sceneAudioAssets.length} onclick={()=>openAudioPreview(true)}>Preview saved audio...</button>
             {:else}
               <button onclick={() => { menu = ''; helpDialog = 'about'; }}>About</button>
               <button onclick={() => { menu = ''; helpDialog = 'register'; }}>Register…</button>
@@ -21037,10 +21037,10 @@
         {/if}
         <div class="export-options">
         {#if !['still','png','gif','ivf'].includes(exportFormat) && project.symbols?.some(symbol => symbol.timeline?.audioClips?.length)}
-          {#if exportFormat === 'html' || exportFormat === 'windows-app' || exportFormat === 'android-app' || exportFormat === 'ios-app'}
+          {#if ['html','wav','opus','windows-app','android-app','ios-app'].includes(exportFormat)}
             <p>The timeline soundtrack includes directly placed graphic symbols. Nested symbols and movie clip timelines are omitted.</p>
           {:else if exportFormat === 'all'}
-            <p>HTML and app soundtracks include directly placed graphic symbols. The other formats omit symbol timeline audio.</p>
+            <p>HTML, app, WAV and Opus soundtracks include directly placed graphic symbols. Video and FFmpeg exports omit symbol timeline audio.</p>
           {:else}
             <p>This format omits symbol timeline audio.</p>
           {/if}
@@ -21076,11 +21076,11 @@
         </p>
 {#if exportFormat==='all'||exportFormat==='wav'}<fieldset><legend>WAV audio</legend>
               <p>Prepare the full timeline or an audio frame range in the next dialog. Existing clip timing, offsets, volume and fades are included. Project scripts do not run.</p>
-              {#if !project.audioClips?.length}<p>Place an audio asset on the timeline before exporting its soundtrack.</p>{/if}
-              <button disabled={busy||!project.audioClips?.length} onclick={()=>openAudioPreview(true)}>Prepare WAV audio…</button>
+              {#if !sceneAudioAssets.length}<p>Place an audio asset on the timeline before exporting its soundtrack.</p>{/if}
+              <button disabled={busy||!sceneAudioAssets.length} onclick={()=>openAudioPreview(true)}>Prepare WAV audio…</button>
 </fieldset>{/if}
 {#if exportFormat==='all'||exportFormat==='opus'}<fieldset><legend>Opus audio</legend>
-              <button disabled={busy||!project.audioClips?.length} onclick={()=>openAudioPreview(true,'opus')}>Prepare Opus audio…</button>
+              <button disabled={busy||!sceneAudioAssets.length} onclick={()=>openAudioPreview(true,'opus')}>Prepare Opus audio…</button>
 </fieldset>{/if}
 {#if exportFormat==='all'||exportFormat==='still'}<fieldset><legend>Single frame</legend>
               <label>Frame <input aria-label="Single frame number" type="number" min="1" max={project.duration} disabled={busy} bind:value={stillFrame}/></label>
@@ -21104,7 +21104,7 @@
                 <option value="actual">Actual size</option>
               </select></label>
               <p>{htmlCanvasSizing==='fit' ? 'Scale up or down to fit the window.' : htmlCanvasSizing==='shrink' ? 'Scale down on smaller windows only.' : 'Use the project dimensions and scroll if needed.'}</p>
-              <label>{htmlButtonAssets.length ? 'Timeline audio' : 'Audio'}<select aria-label="HTML audio format" disabled={busy||!htmlAudioAssets.length} bind:value={htmlAudioFormat}>
+              <label>{htmlButtonAssets.length ? 'Timeline audio' : 'Audio'}<select aria-label="HTML audio format" disabled={busy||!sceneAudioAssets.length} bind:value={htmlAudioFormat}>
                 <option value="none">{htmlButtonAssets.length ? 'No timeline audio' : 'No audio'}</option>
                 <option value="opus" disabled={!htmlOpusAvailable}>Opus (smaller file)</option>
                 <option value="wav">WAV (uncompressed)</option>
@@ -21150,7 +21150,7 @@
 </fieldset>{/if}
 {#if !desktop&&['all','windows-app','android-app','ios-app'].includes(exportFormat)}<fieldset><legend>App audio</legend>
               {#if htmlButtonAssets.length}<label><input type="checkbox" bind:checked={appIncludeButtonSounds} disabled={busy}/>Include app button sounds</label>{/if}
-              <label><input type="checkbox" disabled={busy||!htmlAudioAssets.length} bind:checked={appIncludeAudio}/>Include app audio (WAV)</label>
+              <label><input type="checkbox" disabled={busy||!sceneAudioAssets.length} bind:checked={appIncludeAudio}/>Include app audio (WAV)</label>
               <p>The timeline soundtrack starts with Play in the app. Button sounds have their own Enable button sounds control. Project scripts do not run.</p>
               {#if appIncludeAudio&&independentAudioAvailable}
                 <label><input type="checkbox" bind:checked={appIndependentAudio} disabled={busy} />Play Event and Start sounds independently</label>
@@ -21412,7 +21412,7 @@
   <PopupWindow class="dialog audio-preview-dialog" aria-label="Preview audio" title={audioPreviewConfig.clipPreview ? `Preview audio clip: ${audioPreviewConfig.clipPreview.name}` : audioPreviewConfig.sourceName ? `Preview ${audioPreviewConfig.sourceName}` : audioPreviewConfig.savedProject ? 'Preview saved audio' : 'Preview audio'} close={dismissAudioPreview}
     focus='input[type="file"]' onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissAudioPreview();}}>
-    <AudioPreview sourceName={audioPreviewConfig.sourceName} presentationProject={audioPreviewConfig.presentationProject} fps={audioPreviewConfig.fps} duration={audioPreviewConfig.duration} exportOpus={audioPreviewConfig.exportOpus} clipPreview={audioPreviewConfig.clipPreview} savedProject={audioPreviewConfig.savedProject} loadSaved={audioPreviewConfig.loadSaved} followFrame={audioPreviewConfig.followFrame} releaseFrame={audioPreviewConfig.releaseFrame} />
+    <AudioPreview sourceName={audioPreviewConfig.sourceName} presentationProject={audioPreviewConfig.presentationProject} fps={audioPreviewConfig.fps} duration={audioPreviewConfig.duration} exportOpus={audioPreviewConfig.exportOpus} sceneSoundtrack={audioPreviewConfig.sceneSoundtrack} clipPreview={audioPreviewConfig.clipPreview} savedProject={audioPreviewConfig.savedProject} loadSaved={audioPreviewConfig.loadSaved} followFrame={audioPreviewConfig.followFrame} releaseFrame={audioPreviewConfig.releaseFrame} />
   </PopupWindow>
 {:else if modal==='audioImport'}
   <PopupWindow class="dialog audio-import-dialog" aria-label="Import audio" title="Import audio" close={dismissAudioImport}

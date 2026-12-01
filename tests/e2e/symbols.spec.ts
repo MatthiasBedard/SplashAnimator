@@ -1,5 +1,5 @@
 import { exportHtmlFromShortcut, openExportSettings } from './export-settings';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { openWebExport, readWebDownload } from './web-export-files';
 import { editSymbolBasicMotionSpan } from '../../packages/animation/src/motion-spans';
 import { generateMotionFrames } from '../../packages/animation/src/motion-frames';
@@ -11,6 +11,65 @@ import { convertToSymbol, symbolInstance } from '../../packages/geometry/src/sym
 import { exportHTML } from '../../packages/export-web/src';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
 import { sceneGraphicAudioFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+
+test('audio-only exports include graphic symbol timing in WAV and selected Opus', async ({ page }, testInfo) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Requires a signed export fixture.');
+  const { project, path, bytes, mix } = sceneGraphicAudioFixture('Graphic soundtrack', 48000);
+  await page.addInitScript(({ project, license }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-license-v1', license!);
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+  }, { project, license });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  for (const [mode, label] of [['wav', 'WAV'], ['opus', 'Opus']] as const) {
+    const settings = await openExportSettings(page);
+    await settings.getByLabel('Export format', { exact: true }).selectOption(mode);
+    const action = settings.getByRole('button', { name: `Prepare ${label} audio…`, exact: true });
+    await expect(action).toBeEnabled({ timeout: 4500 });
+    await action.click();
+    const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+    await expect(preview.getByRole('button', { name: 'Prepare audio', exact: true })).toBeDisabled();
+    await preview.getByLabel(`WAV for ${path}`, { exact: true }).setInputFiles({
+      name: 'beep.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),
+    });
+    if (mode === 'opus') {
+      await preview.getByLabel('Audio range first frame').fill('4');
+      await preview.getByLabel('Audio range last frame').fill('9');
+    }
+    await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+    await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+    await expect(preview.getByLabel('Audio playback position')).toHaveText(`Audio frame ${mode === 'opus' ? 4 : 1} of 12`);
+    await preview.getByRole('button', { name: 'Play audio', exact: true }).click();
+    await expect(preview.getByRole('status')).toHaveText('Playback ended.');
+    const pending = page.waitForEvent('download');
+    await preview.getByRole('button', { name: `Download prepared ${label}`, exact: true }).click();
+    const download = await pending;
+    expect(download.suggestedFilename()).toBe(`splash-audio.${mode}`);
+    const destination = testInfo.outputPath(`graphic-audio-only.${mode}`);
+    await download.saveAs(destination);
+    if (mode === 'wav') verifyGraphicSoundtrackWav(await readFile(destination), mix);
+    await preview.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  }
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
+  const draft = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
+  await draft.getByLabel('Scene master volume (%)', { exact: true }).fill('50');
+  await draft.getByRole('button', { name: 'Preview draft audio', exact: true }).click();
+  await draft.getByLabel(`WAV for ${path}`, { exact: true }).setInputFiles({
+    name: 'beep.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),
+  });
+  await draft.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await expect(draft.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+  const draftDownload = page.waitForEvent('download');
+  await draft.getByRole('button', { name: 'Download prepared WAV', exact: true }).click();
+  const draftFile = testInfo.outputPath('graphic-draft.wav');
+  await (await draftDownload).saveAs(draftFile);
+  verifyGraphicSoundtrackWav(await readFile(draftFile), mix.map(sample => sample * .5));
+  await draft.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
+});
 
 for (const mode of ['wav', 'opus'] as const)
 test(`HTML publishes a synchronized soundtrack from placed graphic symbols as ${mode}`, async ({ page, browser }, testInfo) => {

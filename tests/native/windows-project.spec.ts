@@ -46,6 +46,74 @@ const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
 const license = process.env.SPLASH_NATIVE_PROJECT_TEST_LICENSE_FILE;
 const fixtureName = 'Native project acceptance';
 
+test('Windows saves audio-only WAV and Opus with placed graphic symbol sounds', async ({ playwright }, testInfo) => {
+  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-graphic-soundtrack-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const { project, path: assetPath, bytes, mix } = sceneGraphicAudioFixture(fixtureName, 48000);
+    const folder = path.join(root, `${project.name}.spl`);
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    await store.writeNewAudio(assetPath, bytes);
+    await saveProject(store, project, null);
+    app = await launchNative(playwright.chromium, root, 'graphic-soundtrack');
+    const { page } = app;
+    await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('button', { name: 'Register…', exact: true }).click();
+    const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+    await registration.getByLabel('Signed license code').fill(await readFile(license!, 'utf8'));
+    await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+    await expect(registration.getByRole('status')).toContainText('License registered.');
+    await page.keyboard.press('Escape');
+    await openNativeProject(app, folder);
+    await page.evaluate(() => {
+      const saved = new Map<string, Blob>();
+      Reflect.set(window, 'graphicSoundtrackSaves', saved);
+      Reflect.set(window, 'showSaveFilePicker', async ({ suggestedName }: { suggestedName: string }) => ({
+        async createWritable() {
+          const chunks: Uint8Array<ArrayBuffer>[] = [];
+          return new WritableStream<Uint8Array>({
+            write(chunk) { chunks.push(Uint8Array.from(chunk)); },
+            close() { saved.set(suggestedName, new Blob(chunks)); },
+          });
+        },
+      }));
+    });
+    for (const [mode, label] of [['wav', 'WAV'], ['opus', 'Opus']] as const) {
+      await page.getByRole('button', { name: 'File', exact: true }).click();
+      await page.getByRole('button', { name: 'Export…', exact: true }).click();
+      const exportDialog = page.getByRole('dialog', { name: 'Export', exact: true });
+      await exportDialog.getByLabel('Export format', { exact: true }).selectOption(mode);
+      await exportDialog.getByRole('button', { name: `Prepare ${label} audio…`, exact: true }).click();
+      const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+      await preview.getByLabel('Use project folder WAV files').check();
+      if (mode === 'wav') {
+        await preview.getByLabel('Audio range first frame').fill('4');
+        await preview.getByLabel('Audio range last frame').fill('9');
+      }
+      await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+      await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+      await preview.getByRole('button', { name: `Save prepared ${label} to file...`, exact: true }).click();
+      await expect(preview.getByRole('status')).toContainText(`${label} file saved`);
+      const data = await page.evaluate(async name => {
+        const blob = Reflect.get(window, 'graphicSoundtrackSaves').get(name) as Blob;
+        return Array.from(new Uint8Array(await blob.arrayBuffer()));
+      }, `splash-audio.${mode}`);
+      const output = Buffer.from(data);
+      if (mode === 'wav') verifyGraphicSoundtrackWav(output, mix.slice(3 * 2400, 9 * 2400));
+      await writeFile(testInfo.outputPath(`native-graphic-audio-only.${mode}`), output);
+      await preview.getByRole('button', { name: 'Close dialog', exact: true }).click();
+    }
+    expect((await loadProject(store)).project).toEqual(project);
+    expect(await store.readAudio(assetPath)).toEqual(bytes);
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
 test('Windows saves and locally plays remembered HTML with a graphic symbol soundtrack', async ({ playwright }, testInfo) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-web-graphic-audio-'));

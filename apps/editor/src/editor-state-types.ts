@@ -12,7 +12,7 @@ import type {ScriptTimelineConfig} from '../../../packages/scripting/src/timelin
 
 // Exact component state contracts only; no state or runtime behavior lives here.
 export type AudioClipPreview = {name:string;firstFrame:number;lastFrame:number;sampleRate:number;muted:boolean};
-export type EditorAudioPreviewConfig = {fps:number;duration:number;exportOpus?:boolean;clipPreview?:AudioClipPreview;sourceName?:string;presentationProject?:Project;savedProject?:Project;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>;followFrame?:(frame:number)=>void;releaseFrame?:()=>void};
+export type EditorAudioPreviewConfig = {fps:number;duration:number;exportOpus?:boolean;sceneSoundtrack?:boolean;clipPreview?:AudioClipPreview;sourceName?:string;presentationProject?:Project;savedProject?:Project;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>;followFrame?:(frame:number)=>void;releaseFrame?:()=>void};
 
 export type EditorPenSource = {
     project: string;
