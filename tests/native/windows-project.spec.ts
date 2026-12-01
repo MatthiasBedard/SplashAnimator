@@ -7,7 +7,7 @@ import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-
 import { changeKeyframeClipVolume, keyframeAudioFixture, keyframeVolumeFixture, placeSoundAtSelectedKeyframe, removeSoundAtSelectedKeyframe } from '../keyframe-audio';
 import { audioAssetStopFixture, audioClipStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
 import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
-import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,prepareRangeBeforeMissingAudio,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
+import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,prepareRangeBeforeMissingAudio,prepareRangeWithManualWav,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
 import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWaveformFixture,selectedHighRateOpusFixture,verifyDenseEnvelopeWaveforms,verifyDenseEnvelopeWav,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import { expect, test, type Page } from '@playwright/test';
@@ -1811,7 +1811,8 @@ test('Windows keeps healthy layer waveforms when an audio file is missing', asyn
   await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
   await openNativeProject(app, folder);
   const clock = await installMovieAudioClock(app.page, 8000);
-  const selected = await prepareRangeBeforeMissingAudio(app.page);
+  await prepareRangeBeforeMissingAudio(app.page);
+  const selected = await prepareRangeWithManualWav(app.page, healthy.bytes);
   await selected.getByRole('button', { name: 'Play audio', exact: true }).click();
   await expect.poll(async () => (await clock()).records.map(({ rate, samples }) => ({ rate, samples })))
     .toEqual([{ rate: 8000, samples: Array(2000).fill(.25) }]);

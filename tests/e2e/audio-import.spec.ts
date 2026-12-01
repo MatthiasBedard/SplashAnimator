@@ -3,7 +3,7 @@ import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from 
 import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline,moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
-import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,prepareRangeBeforeMissingAudio,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
+import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,prepareRangeBeforeMissingAudio,prepareRangeWithManualWav,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
 import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWaveformFixture,selectedHighRateOpusFixture,verifyDenseEnvelopeWaveforms,verifyDenseEnvelopeWav,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import {test,expect,type Page} from '@playwright/test';
@@ -1519,7 +1519,8 @@ test('a missing audio source leaves healthy layer waveforms visible and can be r
  }, { project, sources: sources.map(({ bytes, ...source }) => ({ ...source, bytes: [...bytes] })), folder, license });
  await page.goto('/');
  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
- const selected = await prepareRangeBeforeMissingAudio(page);
+ await prepareRangeBeforeMissingAudio(page);
+ const selected = await prepareRangeWithManualWav(page, sources[1].bytes);
  const selectedDownload = page.waitForEvent('download');
  await selected.getByRole('button', { name: 'Download prepared WAV', exact: true }).click();
  const output = testInfo.outputPath('before-missing-audio.wav');

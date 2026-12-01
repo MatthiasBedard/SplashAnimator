@@ -35,6 +35,30 @@ export async function prepareRangeBeforeMissingAudio(page: Page) {
  return dialog;
 }
 
+export async function prepareRangeWithManualWav(page: Page, bytes: Uint8Array) {
+ const dialog = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+ const first = dialog.getByLabel('Audio range first frame');
+ const last = dialog.getByLabel('Audio range last frame');
+ const prepare = dialog.getByRole('button', { name: 'Prepare audio', exact: true });
+ await dialog.getByLabel('Use project folder WAV files').uncheck();
+ await last.fill('24');
+ await expect(prepare).toBeDisabled();
+ await first.fill('19');
+ await expect(prepare).toBeEnabled();
+ await prepare.click();
+ await expect(dialog.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+ await first.fill('1');
+ await last.fill('6');
+ await prepare.click();
+ await expect(dialog.getByRole('alert')).toContainText('Select WAV for assets/audio/healthy.wav');
+ await dialog.getByLabel('WAV for assets/audio/healthy.wav', { exact: true }).setInputFiles({
+  name: 'healthy.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),
+ });
+ await prepare.click();
+ await expect(dialog.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+ return dialog;
+}
+
 export async function verifyPartialLayerWaveforms(page: Page, project: Project, restore: () => Promise<void>) {
  const waves = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
  const [missing, healthy] = project.layers.map(layer => waves.locator(`[data-layer-audio="${layer.id}"]`));

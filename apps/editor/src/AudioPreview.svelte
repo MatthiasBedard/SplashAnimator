@@ -82,7 +82,10 @@
   const automaticSavedRate=$derived(audioMetadata?automaticProjectAudioSampleRate(audioMetadata):undefined);
   let files=$state.raw<Record<string,File>>({});
   let file=$state<File|null>(null),start=$state(1),gain=$state(1),busy=$state(false),playing=$state(false),status=$state('Choose a PCM16 WAV file.'),error=$state('');
-  const ready=$derived(savedProject?referenced.length>0&&((useFolder&&!!loadSaved)||referenced.every(a=>files[a.path])):!!file);
+  const selectedRange = $derived(Number.isSafeInteger(rangeFirst) && Number.isSafeInteger(rangeLast) &&
+    rangeFirst >= 1 && rangeLast >= rangeFirst && rangeLast <= duration && (rangeFirst > 1 || rangeLast < duration));
+  const ready = $derived(savedProject ? referenced.length > 0 &&
+    ((useFolder && !!loadSaved) || selectedRange || referenced.every(asset => files[asset.path])) : !!file);
   let result=$state.raw<ReturnType<typeof mixTimelinePcm>|null>(null);
   let job:AbortController|undefined,context:AudioContext|undefined,playback:ReturnType<typeof createAudioPlayback>|undefined,version=0,alive=true,animation:number|undefined;
   let seekFrame=$state(1),currentFrame=$state(1),hasPlayback=$state(false);
@@ -288,8 +291,8 @@
 {#if savedProject}
 {#if clipPreview}<p>Preview this clip on its own with its saved effects and scene master volume. Prepare audio, then press Play.{clipPreview.muted?' This clip is muted.':''}</p>
 {:else if sourceName}<p>Preview this library asset at its original volume, without placing it on the timeline. Prepare audio, then press Play. Closing stops playback. The range ends at the next whole frame after the source ends.</p>
-{:else if sceneSoundtrack}<p>Preview the {draft?'draft':'scene'} soundtrack over {duration} frames at {fps} fps. The mix includes graphic symbols{movieAudioClips?.length ? ' and sounds from exposed Movie Clip timelines' : ''}. Select the WAV for each reference or use the saved project files.</p>
-{:else}<p>Preview {savedProject.audioClips?.length} {draft?'draft':'saved'} clips over {duration} frames at {fps} fps. Select the WAV for each reference. Timing, sample offsets and gains come from the {draft?'draft':'project'}; metadata must match. Preparation is silent and playback is independent of the stage. File selections are temporary.</p>{/if}
+{:else if sceneSoundtrack}<p>Preview the {draft?'draft':'scene'} soundtrack over {duration} frames at {fps} fps. The mix includes graphic symbols{movieAudioClips?.length ? ' and sounds from exposed Movie Clip timelines' : ''}. Provide the WAVs used in the chosen frame range or use the saved project files.</p>
+{:else}<p>Preview {savedProject.audioClips?.length} {draft?'draft':'saved'} clips over {duration} frames at {fps} fps. Provide the WAVs used in the chosen frame range. Timing, sample offsets and gains come from the {draft?'draft':'project'}; metadata must match. Preparation is silent and playback is independent of the stage. File selections are temporary.</p>{/if}
 <p>Automatic keeps a common source rate. Mixed rates use 48000 Hz unless closely spaced trims or envelope points need a higher rate. This choice applies to preview and WAV export.</p>
 {#if loadSaved}<label><input type="checkbox" bind:checked={useFolder} onchange={()=>{invalidate();status='Prepare audio to load the chosen source.';}}/>Use project folder WAV files</label>{/if}
 {#if !useFolder}{#each referenced as asset (asset.id)}<label>WAV for {asset.path}<input type="file" accept=".wav,audio/wav" onchange={(event)=>selectAsset(asset.path,event)}/></label>{/each}{/if}
