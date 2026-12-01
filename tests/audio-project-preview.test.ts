@@ -178,9 +178,17 @@ it('prepares a looping Movie Clip mix through scene wraps and keeps synchronized
  expect(load).toHaveBeenCalledExactlyOnceWith('assets/audio/a.wav',expect.any(AbortSignal));
  load.mockClear();
  p.audioClips![0].startMode='event';
- await expect(prepareProjectAudio(p,load,{sceneAudioBaseRate:8000,includeMovieAudio:true,loopMovieAudio:true}))
-   .rejects.toThrow(/Use Play once/);
- expect(load).not.toHaveBeenCalled();
+ p.audioClips.push({...clip,id:'start',startMode:'if-idle',startFrame:0,gain:.25});
+ const separate=await prepareProjectAudio(p,load,{sceneAudioBaseRate:8000,includeMovieAudio:true,loopMovieAudio:true,
+   separateEvents:true,dynamicStarts:true});
+ expect(separate.movieLoop).toEqual(result.movieLoop);
+ expect(separate.eventSounds.map(({channels,...metadata})=>({...metadata,length:channels[0].length}))).toEqual([
+   {startSample:160,stopSample:240,startFrame:2,stopFrame:3,assetId:'a',length:160},
+   {startSample:0,startFrame:0,assetId:'a',ifIdle:true,length:160},
+ ]);
+ expect(separate.channels[0][160]*separate.playbackGain).toBe(.25);
+ expect(separate.channels[0][400]*separate.playbackGain).toBe(1);
+ expect(load).toHaveBeenCalledExactlyOnceWith('assets/audio/a.wav',expect.any(AbortSignal));
 });
 
 it('retains the natural Event buffer and moves its authored Stop into live cue metadata', async () => {

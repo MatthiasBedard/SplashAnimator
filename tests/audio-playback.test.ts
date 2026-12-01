@@ -121,6 +121,29 @@ it('finishes a non-looping timeline at its exclusive sample end and holds the la
  expect(nodes[0].disconnect).toHaveBeenCalledOnce();
 });
 
+it('keeps scene Event starts and stops on absolute sample boundaries inside the longer Movie Clip loop', () => {
+ const { context, nodes } = fixture();
+ context.createBuffer.mockImplementation((_channels?:number,length=0,rate=8000)=>({
+  length,duration:length/rate,copyToChannel:vi.fn(),
+ }));
+ const playback=startMovieAudioWithEvents(context as unknown as AudioContext,[new Float32Array(1600)],[
+  {startSample:0,stopSample:267,startFrame:0,stopFrame:1,channels:[new Float32Array(800)]},
+ ],{fps:30,endFrame:6,sampleRate:8000,playbackGain:1,loop:true,movieLoop:{startFrame:3,sceneFrames:1}});
+ try {
+  expect(nodes[0]).toMatchObject({loop:true,loopStart:.1,loopEnd:.2});
+  const boundary=[0,267,533,800,1067,1333,1600,1867];
+  expect(nodes.slice(1).map(node=>Math.round(node.start.mock.calls[0][0]*8000))).toEqual(boundary);
+  expect(nodes.slice(1).map(node=>Math.round(node.stop.mock.calls[0][0]*8000))).toEqual([...boundary.slice(1),2133]);
+  context.currentTime=.202;
+  expect(playback.position()).toMatchObject({frame:0,absoluteFrame:6,eventsPlaying:true});
+  playback.pause();
+  context.currentTime=.3;
+  playback.resume();
+  const resumed=nodes.find(node=>node.start.mock.calls[0][0]===.3&&node.start.mock.calls[0][1]>0)!;
+  expect(resumed.start.mock.calls[0][1]).toBeCloseTo(.102,9);
+ } finally { playback.stop(); }
+});
+
 it('pauses untriggered Events, lets active Events finish and resumes the same picture position', () => {
  const { context, nodes } = fixture();
  context.createBuffer.mockImplementation((_channels?:number,length=0,rate=8000)=>({
