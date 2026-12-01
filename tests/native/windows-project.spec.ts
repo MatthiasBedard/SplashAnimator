@@ -368,7 +368,9 @@ for (const idle of [false, true]) test(idle
     await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
     await openNativeProject(app, folder);
     await page.getByLabel('Timeline frames', { exact: true }).click({ position: { x: 62, y: 68 } });
-    await expect(page.locator('[data-keyframe-properties]').getByRole('button', { name: 'Edit audio clip: Tone', exact: true })).toBeVisible();
+    const panel = page.locator('[data-keyframe-properties]');
+    await expect(panel.getByRole('button', { name: 'Edit audio clip: Tone', exact: true })).toBeVisible();
+    await expect(panel.getByRole('combobox', { name: 'Sound sync for Tone', exact: true })).toHaveValue(idle ? 'if-idle' : 'overlap');
     await expect(samples).toHaveAttribute('d', waveform!);
 
     const removed = await removeSoundAtSelectedKeyframe(page, expected, expected.audioClips!.at(-1)!.id, 'Tone');
@@ -378,7 +380,6 @@ for (const idle of [false, true]) test(idle
     await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
     await openNativeProject(app, folder);
     await page.getByLabel('Timeline frames', { exact: true }).click({ position: { x: 62, y: 68 } });
-    const panel = page.locator('[data-keyframe-properties]');
     await expect(panel.getByRole('button', { name: 'Remove audio clip: Tone', exact: true })).toHaveCount(0);
     await expect(panel.getByRole('combobox', { name: 'Library sound', exact: true }).getByRole('option', { name: 'Tone', exact: true })).toHaveCount(1);
     await expect(samples).toHaveCount(0);

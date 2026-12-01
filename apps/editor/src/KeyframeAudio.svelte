@@ -4,7 +4,7 @@
 
   type LibrarySound = { id: string; name: string };
   type KeyframeClip = { id: string; name: string; number: number; gain: number; startMode?: AudioClip['startMode'] };
-  let { sounds, stoppableSounds, clips, disabled, previewDisabled, addDisabled, add, stop, setVolume, preview, edit, remove }: {
+  let { sounds, stoppableSounds, clips, disabled, previewDisabled, addDisabled, add, stop, setVolume, setSync, preview, edit, remove }: {
     sounds: LibrarySound[];
     stoppableSounds: LibrarySound[];
     clips: KeyframeClip[];
@@ -14,6 +14,7 @@
     add: (id: string, startMode: AudioClip['startMode']) => boolean;
     stop: (id: string) => boolean;
     setVolume: (id: string, percent: number) => boolean;
+    setSync: (id: string, startMode: AudioClip['startMode']) => boolean;
     preview: (id: string, label: string, origin: HTMLButtonElement) => void;
     edit: (id?: string) => void;
     remove: (id: string) => boolean;
@@ -73,7 +74,18 @@
   {#each clips.slice(0, 8) as clip (clip.id)}
     {@const label = clips.length > 1 ? `${clip.name} (clip ${clip.number})` : clip.name}
     <div class="clip">
-      <span>{label}{#if clip.startMode === 'if-idle'}<small>Start only if idle</small>{/if}</span>
+      <span>{label}</span>
+      <label>Sync
+        <select aria-label={`Sound sync for ${label}`} value={clip.startMode ?? 'overlap'} {disabled}
+          onchange={event => {
+            const select = event.currentTarget;
+            const mode = select.value === 'if-idle' ? 'if-idle' : undefined;
+            if (!setSync(clip.id, mode)) select.value = clip.startMode ?? 'overlap';
+          }}>
+          <option value="overlap">Allow overlap</option>
+          <option value="if-idle">Start only if idle</option>
+        </select>
+      </label>
       <label class="clip-volume">Volume %
         <input type="number" min="0" max="1600" step="any" value={Math.abs(clip.gain) * 100} {disabled}
           aria-label={`Volume (%) for ${label}`} onchange={event => applyVolume(event.currentTarget, clip)}

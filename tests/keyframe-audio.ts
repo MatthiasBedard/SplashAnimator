@@ -62,7 +62,6 @@ export async function placeSoundAtSelectedKeyframe(page: Page, source: Project, 
   await timeline.press('Control+Shift+z');
   expect(await read()).toEqual(expected);
   if (idle) {
-    await expect(panel.locator('small').filter({ hasText: 'Start only if idle' })).toBeVisible();
     await expect(page.getByLabel('Visible audio clips at current frame')).toHaveAttribute('title', /sound already playing/);
   }
   await edit.press('Enter');
@@ -74,6 +73,31 @@ export async function placeSoundAtSelectedKeyframe(page: Page, source: Project, 
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await expect(edit).toBeFocused();
   expect(await read()).toEqual(expected);
+  if (idle) {
+    const clipSync = panel.getByRole('combobox', { name: 'Sound sync for Tone', exact: true });
+    await expect(clipSync).toHaveValue('if-idle');
+    await clipSync.focus();
+    await clipSync.selectOption('overlap');
+    await expect(clipSync).toBeFocused();
+    const overlapping = { ...expected, audioClips: expected.audioClips!.map(clip => {
+      if (clip.id !== expected.audioClips!.at(-1)!.id) return clip;
+      const updated = { ...clip };
+      delete updated.startMode;
+      return updated;
+    }) };
+    await expect.poll(read).toEqual(overlapping);
+    const currentAudio = page.getByLabel('Visible audio clips at current frame');
+    await expect(currentAudio).not.toHaveAttribute('title', /sound already playing/);
+    await clipSync.selectOption('if-idle');
+    await expect.poll(read).toEqual(expected);
+    await expect(currentAudio).toHaveAttribute('title', /sound already playing/);
+    await timeline.press('Control+z');
+    await expect(clipSync).toHaveValue('overlap');
+    await expect.poll(read).toEqual(overlapping);
+    await timeline.press('Control+Shift+z');
+    await expect(clipSync).toHaveValue('if-idle');
+    await expect.poll(read).toEqual(expected);
+  }
   return expected;
 }
 
@@ -122,6 +146,7 @@ export async function changeKeyframeClipVolume(page: Page, source: Project) {
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1') ?? 'null')?.project as Project | undefined);
   await timeline.click({ position: { x: 8, y: 40 } });
   await expect(input('Tone')).toBeDisabled();
+  await expect(panel.getByRole('combobox', { name: 'Sound sync for Tone', exact: true })).toBeDisabled();
   await timeline.click({ position: { x: 62, y: 68 } });
   const target = input('Tone (clip 2)');
   await expect(target).toHaveValue('25', { timeout: 4000 });

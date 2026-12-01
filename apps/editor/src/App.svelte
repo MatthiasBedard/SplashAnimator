@@ -10845,10 +10845,24 @@
     if (!clip) return false;
     const gain = percent === 0 ? 0 : (percent / 100) * (clip.gain < 0 ? -1 : 1);
     if (gain === clip.gain) return true;
+    return saveKeyframeAudioClips(clips.map(item => item === clip ? { ...item, gain } : item), 'Change keyframe audio volume');
+  }
+  function setKeyframeClipSync(at: number, owner: string, id: string, startMode: AudioClip['startMode']) {
+    if (!canEditKeyframeSound(at, owner)) return false;
+    const clips = project.audioClips ?? [];
+    const clip = clips.find(item => item.id === id && item.layerId === owner && item.startFrame === at);
+    if (!clip) return false;
+    if (clip.startMode === startMode) return true;
+    const updated = { ...clip };
+    if (startMode === undefined) delete updated.startMode;
+    else updated.startMode = startMode;
+    return saveKeyframeAudioClips(clips.map(item => item === clip ? updated : item), 'Change keyframe audio sync');
+  }
+  function saveKeyframeAudioClips(clips: AudioClip[], action: string) {
     try {
       const before = clone(project);
-      setAudioClips(project, clips.map(item => item.id === id ? { ...item, gain } : item));
-      recordChange(before, 'Change keyframe audio volume');
+      setAudioClips(project, clips);
+      recordChange(before, action);
       return true;
     } catch (cause) {
       error = String(cause);
@@ -17930,6 +17944,7 @@
                   add={(asset, startMode) => addKeyframeSound(at, owner, asset, startMode)}
                   stop={asset => stopKeyframeSound(at, owner, asset)}
                   setVolume={(clip, percent) => setKeyframeClipVolume(at, owner, clip, percent)}
+                  setSync={(clip, mode) => setKeyframeClipSync(at, owner, clip, mode)}
                   preview={(clip, label, origin) => previewKeyframeSound(at, owner, clip, label, origin)}
                   edit={clip => editKeyframeSound(at, owner, clip)} remove={clip => removeKeyframeSound(at, owner, clip)} />
               {/key}
