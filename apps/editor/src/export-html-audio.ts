@@ -27,7 +27,8 @@ export async function prepareHTMLSoundtrack(
   const mixSampleRate = timelinePlaybackSampleRate(project, 48_000);
   const deadline = Date.now() + 60_000;
   const mixed = await prepareProjectAudio(project, load, {
-    signal, timeoutMs: 60_000, sampleRate: mixSampleRate, channelCount, separateEvents: independentEvents,
+    signal, timeoutMs: 60_000, sampleRate: mixSampleRate, channelCount,
+    separateEvents: independentEvents, dynamicStarts: independentEvents,
   });
   signal.throwIfAborted();
   const checkClipping = ({ clippedSamples, peak }: { clippedSamples: number; peak: number }, stage = '') => {
@@ -58,8 +59,15 @@ export async function prepareHTMLSoundtrack(
     ? await encodePcm16WavAsync(mixed.channels, mixed.sampleRate, remaining())
     : await encodeOggOpus(encoderChannels, { ...remaining(), bitrate: opusBitrate });
   const cues = [];
+  const assetGroups = new Map<string, number>();
   for (const event of mixed.eventSounds) {
+    let assetGroup: number | undefined;
+    if (event.assetId !== undefined) {
+      assetGroup = assetGroups.get(event.assetId) ?? assetGroups.size;
+      assetGroups.set(event.assetId, assetGroup);
+    }
     cues.push({ startSample: event.startSample, frames: event.channels[0].length,
+      ...(assetGroup === undefined ? {} : { assetGroup }), ...(event.ifIdle ? { ifIdle: true as const } : {}),
       bytes: await encodePcm16WavAsync(event.channels, mixed.sampleRate, remaining()) });
   }
   signal.throwIfAborted();

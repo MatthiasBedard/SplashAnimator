@@ -11970,11 +11970,11 @@
     return project.assets.filter(asset => referenced.has(asset.id));
   });
   const htmlAudioAutomatic = $derived(audioImportAvailable && !!projectFolder);
-  const htmlEventAudioAvailable = $derived(!!project.audioClips?.some(clip => clip.startMode === 'event' && !clip.loopToEnd));
+  const independentAudioAvailable = $derived(!!project.audioClips?.some(clip =>
+    (clip.startMode === 'event' || clip.startMode === 'if-idle') && !clip.loopToEnd));
   const htmlAudioReady = $derived(htmlAudioFormat === 'none' ||
     (htmlAudioAssets.length > 0 && (htmlAudioAutomatic || htmlAudioAssets.every(asset => htmlAudioFiles[asset.path]))));
   const appAudioReady = $derived(!appIncludeAudio || (htmlAudioAssets.length > 0 && (htmlAudioAutomatic || htmlAudioAssets.every(asset=>htmlAudioFiles[asset.path]))));
-  const appHasEvents = $derived(!!project.audioClips?.some(clip => clip.startMode === 'event'));
   onDestroy(() => htmlAudioExport?.abort());
   $effect(()=>{
     if(modal||!exportWindowOpen)return;
@@ -12581,7 +12581,7 @@
   }
   async function downloadProjectApp(target:import('./export-project-app').ProjectAppTarget) {
     if (desktop || busy || scopedSymbol || !canPublishOutput() || !appAudioReady) return;
-    const withAudio=appIncludeAudio, independentEvents=withAudio&&appHasEvents&&appIndependentAudio;
+    const withAudio=appIncludeAudio, independentEvents=withAudio&&independentAudioAvailable&&appIndependentAudio;
     const rejectClipping=withAudio&&!independentEvents&&appRejectClipping,folder=projectFolder,savedManifest=manifest,files=htmlAudioFiles;
     const job=new AbortController();appAudioExport=job;
     const platform = { android: 'Android', ios: 'iOS', windows: 'Windows' }[target];
@@ -12589,7 +12589,7 @@
     const checkSource = () => {
       job.signal.throwIfAborted();license.assertOutputAllowed();
       if(modal!=='export'||appAudioExport!==job||projectFolder!==folder||manifest!==savedManifest||htmlAudioFiles!==files||(appIncludeAudio!==withAudio)||
-          (withAudio&&((appHasEvents&&appIndependentAudio)!==independentEvents||(!independentEvents&&appRejectClipping!==rejectClipping))))throw Error('App export source or settings changed.');
+          (withAudio&&((independentAudioAvailable&&appIndependentAudio)!==independentEvents||(!independentEvents&&appRejectClipping!==rejectClipping))))throw Error('App export source or settings changed.');
       if (project !== source || historyTick !== revision || projectRenderSignature !== signature)
         throw new Error(`The project changed during export. Export the ${platform} app again.`);
     };
@@ -20975,7 +20975,7 @@
                 <option value="none">No audio</option>
                 <option value="opus" disabled={!htmlOpusAvailable}>Opus (smaller file)</option>
                 <option value="wav">WAV (uncompressed)</option>
-                {#if htmlEventAudioAvailable}<option value="wav-events">WAV with independent Event sounds</option>{/if}
+                {#if independentAudioAvailable}<option value="wav-events">WAV with independent Event and Start sounds</option>{/if}
               </select></label>
               {#if htmlAudioFormat === 'opus'}
                 <label>Opus target bitrate<select aria-label="HTML Opus target bitrate" disabled={busy} bind:value={htmlOpusBitrate}>
@@ -20991,7 +20991,7 @@
                   <option value="stereo">Convert to stereo</option>
                 </select></label>
                 {#if htmlAudioFormat === 'wav-events'}
-                  <p>Event sounds can continue while the animation is paused and overlap on repeat. For a clipping check, choose mixed WAV or Opus.</p>
+                  <p>Event sounds can continue during Pause and overlap on repeat. Start plays only if the same sound is idle. For a clipping check, choose mixed WAV or Opus.</p>
                 {:else}
                   <label><input type="checkbox" bind:checked={htmlRejectClipping} disabled={busy} /> Stop export if the mix clips</label>
                 {/if}
@@ -21015,11 +21015,11 @@
 {#if !desktop&&['all','windows-app','android-app','ios-app'].includes(exportFormat)}<fieldset><legend>App audio</legend>
               <label><input type="checkbox" disabled={busy||!htmlAudioAssets.length} bind:checked={appIncludeAudio}/>Include app audio (WAV)</label>
               <p>Audio includes the full timeline mix, trims, repeats, volume, balance and envelopes. Press Play in the exported player to start sound. Project scripts do not run. Leaving audio unchecked produces a silent app.</p>
-              {#if appIncludeAudio&&appHasEvents}
-                <label><input type="checkbox" bind:checked={appIndependentAudio} disabled={busy} />Play Event sounds independently</label>
+              {#if appIncludeAudio&&independentAudioAvailable}
+                <label><input type="checkbox" bind:checked={appIndependentAudio} disabled={busy} />Play Event and Start sounds independently</label>
               {/if}
-              {#if appIncludeAudio&&appHasEvents&&appIndependentAudio}
-                <p>Triggered Event sounds can finish while the timeline is paused and overlap across loops. Backgrounding stops playback. Press Play to restart. Clipping protection is available with the timeline mix.</p>
+              {#if appIncludeAudio&&independentAudioAvailable&&appIndependentAudio}
+                <p>Event sounds can continue during Pause and overlap across loops. Start plays only if the same sound is idle. Backgrounding stops playback. Press Play to restart. Clipping protection is available with the timeline mix.</p>
               {:else if appIncludeAudio}
                 <label><input type="checkbox" bind:checked={appRejectClipping} disabled={busy} />Stop export if the mix clips</label>
               {/if}

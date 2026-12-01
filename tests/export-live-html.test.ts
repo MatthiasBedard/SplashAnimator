@@ -1,15 +1,35 @@
 import { expect, it } from 'vitest';
 import { exportHTML } from '../packages/export-web/src';
+import { htmlEventAudio, type HTMLSoundtrack } from '../packages/export-web/src/html-soundtrack';
 import { compileMovieClockPlan } from '../packages/animation/src/movie-clock-plan';
 import { prepareCreateLiveMotionSpans } from '../packages/animation/src/live-motion';
 import { newProject } from '../packages/document/src';
 import { symbolInstance } from '../packages/geometry/src/symbols';
 import { livePresentationFixture } from './live-motion-presentation-fixture';
 import { liveMovieTreesFixture } from './live-movie-trees-fixture';
+import { pcm16WavFixture } from './wav-fixture';
 
 function compiled(html: string) {
   return JSON.parse(html.slice(html.indexOf('const p=') + 8, html.indexOf(',c=document.querySelector')));
 }
+
+it('retains event source groups and requires a valid group for Start cues', () => {
+  const bytes = pcm16WavFixture([Array(800).fill(0)], 8000);
+  const waveform = { startSample: 100, frames: 800, bytes };
+  const soundtrack: HTMLSoundtrack = { format: 'wav', bytes, events: { gain: 1, cues: [
+    { ...waveform, assetGroup: 0 }, { ...waveform, assetGroup: 0, ifIdle: true },
+  ] } };
+  const event = htmlEventAudio(soundtrack, 1, 10, path => path);
+  expect(event.cues).toMatchObject([
+    { assetGroup: 0, path: 'assets/audio/event-1.wav' },
+    { assetGroup: 0, ifIdle: true, path: 'assets/audio/event-2.wav' },
+  ]);
+  const cue = soundtrack.events!.cues[1];
+  delete cue.assetGroup;
+  expect(() => htmlEventAudio(soundtrack, 1, 10, path => path)).toThrow('Invalid HTML Start cue identity.');
+  cue.assetGroup = 2;
+  expect(() => htmlEventAudio(soundtrack, 1, 10, path => path)).toThrow('Invalid HTML Start cue identity.');
+});
 
 it('exports one graphic definition and separate affine placements for a live tween', () => {
   const project = newProject();

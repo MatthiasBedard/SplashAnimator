@@ -20,9 +20,9 @@ Replace icon.ico and icon.png with matching artwork before building if desired.
 The player uses the same artwork and playback as ordinary Splash HTML export.
 
 Include app audio (WAV) embeds the soundtrack in the kit. Press Play to start
-sound and animation. With Play Event sounds independently selected, triggered
+sound and animation. With Play Event and Start sounds independently selected, triggered
 sounds can finish while the timeline is paused and overlap across loops.
-Use Stop Event sounds to silence the active cues.
+Start plays only when the same sound is idle. Use Stop Event sounds to silence the active cues.
 Backgrounding stops independent playback. Press Play to restart.
 No network audio access is needed.
 Without that option the player is silent. Project scripts are never executed.

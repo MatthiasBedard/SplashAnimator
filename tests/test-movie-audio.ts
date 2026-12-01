@@ -74,6 +74,7 @@ async function installMovieAudioClock(page: Page, rate: number) {
       async suspend() { this.state = 'suspended'; clock.paused++; }
       async resume() { if (this.state === 'suspended') clock.resumed++; this.state = 'running'; }
       async close() { this.state = 'closed'; clock.closed++; }
+      decodeAudioData(bytes: ArrayBuffer) { return new OfflineAudioContext(1, 1, this.sampleRate).decodeAudioData(bytes); }
       createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} }; }
       createBuffer(channels: number, length: number, sampleRate: number) {
         return new AudioBuffer({ numberOfChannels: channels, length, sampleRate });
@@ -94,6 +95,40 @@ async function installMovieAudioClock(page: Page, rate: number) {
     } as unknown as typeof AudioContext;
   }, rate);
   return () => page.evaluate(() => Reflect.get(window, 'movieAudioClock') as MovieAudioClock);
+}
+
+export async function verifyPublishedDynamicStart(page: Page) {
+  const clock = await installMovieAudioClock(page, 48000);
+  const time = (time: number) => page.evaluate(value => { Reflect.get(window, 'movieAudioClock').time = value; }, time);
+  const canvas = page.locator('canvas');
+  const play = page.getByRole('button', { name: 'Play animation', exact: true });
+  const pause = page.getByRole('button', { name: 'Pause animation', exact: true });
+  const starts = async () => (await clock()).records.filter(record =>
+    !record.loop && Math.abs(record.samples[0] * record.gain - .5) < .00004);
+  await expect(play).toBeEnabled();
+  expect((await clock()).records).toEqual([]);
+  await play.click();
+  await expect(canvas).toHaveAttribute('data-audio', 'playing');
+  await time(.31);
+  await expect(canvas).toHaveAttribute('data-frame', '3');
+  expect(await starts()).toEqual([]);
+  await time(1.01);
+  await expect(canvas).toHaveAttribute('data-frame', '2');
+  await pause.click();
+  await time(1.8);
+  await expect(canvas).toHaveAttribute('data-frame', '2');
+  expect(await starts()).toEqual([]);
+  await play.click();
+  await expect(canvas).toHaveAttribute('data-audio', 'playing');
+  await time(1.9);
+  await expect(canvas).toHaveAttribute('data-frame', '3');
+  await expect.poll(async () => (await starts()).length, { timeout: 4000 }).toBe(1);
+  const [started] = await starts();
+  expect(started).toMatchObject({ when: 1.9, rate: 48000 });
+  expect(started.offset).toBeCloseTo(.01, 8);
+  await page.getByRole('button', { name: 'Stop Event sounds', exact: true }).click();
+  expect((await starts())[0].stopped).toBe(true);
+  await expect(canvas).toHaveAttribute('data-audio', 'playing');
 }
 
 export async function verifyMovieDynamicStart(page: Page) {

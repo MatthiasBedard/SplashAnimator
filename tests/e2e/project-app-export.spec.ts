@@ -1,6 +1,6 @@
 import { pcm16WavFixture } from '../wav-fixture';
 import { selectedHighRateOpusFixture } from '../timeline-audio-repeats';
-import { testMovieEventFixture } from '../test-movie-audio';
+import { testMovieEventFixture, testMovieStartFixture, verifyPublishedDynamicStart } from '../test-movie-audio';
 import { readFile, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { expect, test } from '@playwright/test';
@@ -8,6 +8,7 @@ import { livePresentationFixture } from '../live-motion-presentation-fixture';
 import { newLayer, setAudioClips, type SymbolDefinition } from '../../packages/document/src';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { openExportSettings } from './export-settings';
+import { openWebExport, readWebDownload } from './web-export-files';
 
 function entries(bytes: Buffer) {
   const files = new Map<string, Buffer>();
@@ -391,6 +392,80 @@ for(const target of ['windows','android','ios'] as const)test(`${target} app kit
   }finally{await playback.close();}
 });
 
+for (const [target, label] of [['html', 'HTML web folder'], ['remembered', 'Remembered HTML web folder'],
+  ['windows', 'Windows app kit'], ['android', 'Android app kit'], ['ios', 'iOS app kit']] as const)
+  test(`${label} evaluates independent Start sounds during playback`, async ({ page, browser }, testInfo) => {
+    const license = process.env.SPLASH_TEST_LICENSE;
+    test.skip(!license, 'Run with the isolated licensing fixture.');
+    const { project } = testMovieStartFixture();
+    Object.assign(project.assets[0].audio!, { sampleRate: 48000, frames: 19200 });
+    const bytes = pcm16WavFixture([Array(19200).fill(16384)], 48000);
+    await page.addInitScript(({ project, license }) => {
+      if (window !== window.top) return;
+      localStorage.setItem('splash-license-v1', license!);
+      localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+    }, { project, license });
+    await page.goto('/');
+    const splash = page.getByRole('button', { name: 'Open editor', exact: true });
+    const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+    await expect(splash.or(recover).first()).toBeVisible();
+    if (await splash.isVisible()) await splash.click();
+    await recover.click();
+    const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+    const before = await recovery();
+    const settings = await openExportSettings(page);
+    const web = target === 'html' || target === 'remembered';
+    await settings.getByLabel('Export format').selectOption(web ? 'html' : target + '-app');
+    if (web) await settings.getByLabel('HTML audio format').selectOption('wav-events');
+    else {
+      await settings.getByLabel('Include app audio (WAV)').check();
+      await settings.getByLabel(/Play Event.* independently/).check();
+    }
+    await settings.getByLabel(`${web ? '' : 'App '}WAV for assets/audio/tone.wav`).setInputFiles({
+      name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),
+    });
+    const button = web ? (target === 'html' ? 'Export HTML animation…' : 'Export remembered HTML animation…')
+      : `Export ${label.replace(' app kit', '')} app build kit…`;
+    const pending = page.waitForEvent('download');
+    await settings.getByRole('button', { name: button, exact: true }).click();
+    const download = await pending;
+    const viewer = await browser.newPage();
+    try {
+      let waves: Buffer[];
+      if (web) {
+        const files = await readWebDownload(download);
+        waves = ['soundtrack', 'event-1', 'event-2'].map(name => files.get(`assets/audio/${name}.wav`)!);
+        await openWebExport(viewer, files, true);
+      } else {
+        const zip = await readFile((await download.path())!);
+        const files = entries(zip), root = target === 'android' ? 'src/main/assets/' : '';
+        const html = files.get(root + 'index.html')!.toString();
+        const script = target === 'ios' ? html : files.get(root + 'player.js')!.toString();
+        const csp = target === 'windows' ? JSON.parse(files.get('tauri.conf.json')!.toString()).app.security.csp
+          : html.match(/http-equiv="Content-Security-Policy" content="([^"]+)/)![1];
+        waves = [...script.matchAll(/data:audio\/wav;base64,([A-Za-z0-9+/=]+)/g)].map(match => Buffer.from(match[1], 'base64'));
+        if (target === 'windows') await writeFile(testInfo.outputPath('start-windows.zip'), zip);
+        await viewer.route('**/start-app/**', route => {
+          const name = new URL(route.request().url()).pathname.split('/').at(-1)!;
+          const body = files.get(root + name);
+          return body ? route.fulfill({ body, contentType: name === 'index.html' ? 'text/html' : 'text/javascript',
+            headers: { 'content-security-policy': csp } }) : route.abort();
+        });
+        await viewer.goto(new URL('/start-app/index.html', page.url()).href);
+      }
+      await verifyPublishedDynamicStart(viewer);
+      expect(waves).toHaveLength(3);
+      for (const [i, wav] of waves.entries()) {
+        expect(wav.readUInt32LE(24)).toBe(48000);
+        expect(wav.readUInt16LE(22)).toBe(1);
+        expect(wav.length).toBe(44 + (i === 0 ? 38400 : 19200) * 2);
+        expect(wav.readInt16LE(44)).toBe([0, 4096, 8192][i]);
+        await writeFile(testInfo.outputPath(`independent-${i}.wav`), wav);
+      }
+      expect(await recovery()).toBe(before);
+    } finally { await viewer.close(); }
+  });
+
 for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android'], ['ios', 'iOS']] as const)
   test(`${platform} build kit plays independent Event sounds and releases them on background`, async ({ page, browser }, testInfo) => {
     const license = process.env.SPLASH_TEST_LICENSE;
@@ -415,7 +490,7 @@ for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android']
     const settings = await openExportSettings(page);
     await settings.getByLabel('Export format').selectOption(target + '-app');
     await settings.getByLabel('Include app audio (WAV)').check();
-    const eventOption = settings.getByLabel('Play Event sounds independently', { exact: true });
+    const eventOption = settings.getByLabel('Play Event and Start sounds independently', { exact: true });
     await expect(eventOption).toBeVisible({ timeout: 4000 });
     await eventOption.check();
     await expect(settings.getByLabel('Stop export if the mix clips')).toHaveCount(0);

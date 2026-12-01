@@ -5,7 +5,7 @@ import { movieAudioPlaybackSource } from '../../audio/src/playback';
 export interface HTMLSoundtrack {
   format: 'wav' | 'opus';
   bytes: Uint8Array;
-  events?: { gain: number; cues: { startSample: number; frames: number; bytes: Uint8Array }[] };
+  events?: { gain: number; cues: { startSample: number; frames: number; bytes: Uint8Array; assetGroup?: number; ifIdle?: true }[] };
 }
 
 export function htmlEventAudio(soundtrack: HTMLSoundtrack, frames: number, fps: number,
@@ -29,7 +29,12 @@ export function htmlEventAudio(soundtrack: HTMLSoundtrack, frames: number, fps: 
   const cues = events.cues.map((cue, index) => {
     if (!Number.isSafeInteger(cue.startSample) || cue.startSample < 0 || cue.startSample >= samples ||
         !Number.isSafeInteger(cue.frames) || cue.frames < 1) throw Error('Invalid HTML Event cue range.');
-    return { startSample: cue.startSample, frames: cue.frames, path: addWav(`assets/audio/event-${index + 1}.wav`, cue.bytes, cue.frames) };
+    const { assetGroup, ifIdle } = cue;
+    if ((assetGroup !== undefined && (!Number.isSafeInteger(assetGroup) || assetGroup < 0 || assetGroup >= events.cues.length)) ||
+        (ifIdle !== undefined && (ifIdle !== true || assetGroup === undefined))) throw Error('Invalid HTML Start cue identity.');
+    return { startSample: cue.startSample, frames: cue.frames,
+      ...(assetGroup === undefined ? {} : { assetGroup }), ...(ifIdle ? { ifIdle } : {}),
+      path: addWav(`assets/audio/event-${index + 1}.wav`, cue.bytes, cue.frames) };
   });
   return { main, cues, channels, sampleRate, gain: events.gain };
 }
@@ -122,7 +127,8 @@ function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, 
       };
       await running;
       const main = await decode(manifest.main), events = [];
-      for (const cue of manifest.cues) events.push({ startSample: cue.startSample, channels: await decode(cue) });
+      for (const cue of manifest.cues) events.push({ startSample: cue.startSample, channels: await decode(cue),
+        assetId: cue.assetGroup === undefined ? undefined : String(cue.assetGroup), ifIdle: cue.ifIdle });
       request.signal.throwIfAborted();
       playback = start(audio, main, events, { fps, endFrame: frames, sampleRate: manifest.sampleRate, playbackGain: manifest.gain, loop: true });
       loading = undefined;
