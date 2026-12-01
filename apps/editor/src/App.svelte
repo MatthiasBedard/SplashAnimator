@@ -2605,7 +2605,7 @@
     frameStart = $state(0),
     layerStart = $state(0);
   let menu = $state(''),
-    modal = $state<'closeDocument' | 'save' | 'open' | 'help' | 'scenes' | 'preferences' | 'frameAnnotation' | 'programCheck' | 'rememberedPreview' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'scriptPreview' | 'audioPreview' | 'audioClips' | 'audioPlacement' | 'audioImport' | 'fontImport' | 'videoAudioExport' | 'ffmpegExport' | 'nativeFFmpeg' | 'layerProperties' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
+    modal = $state<'closeDocument' | 'save' | 'open' | 'help' | 'scenes' | 'preferences' | 'frameAnnotation' | 'programCheck' | 'rememberedPreview' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'scriptPreview' | 'audioPreview' | 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | 'audioImport' | 'fontImport' | 'videoAudioExport' | 'ffmpegExport' | 'nativeFFmpeg' | 'layerProperties' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
     saveName = $state('Untitled'),
     folders = $state<string[]>([]);
   type ApplicationMenu = (typeof applicationMenuNames)[number];
@@ -6292,6 +6292,11 @@
           disabled: activeLayer.locked || libraryImportBlocked() || !audioImportAvailable ||
             !projectFolder || !license.savingAllowed,
           run: () => openAudioImport(undefined, importOrigin, importTarget),
+        }, {
+          label: 'Place Library sound here…',
+          disabled: activeLayer.locked || libraryImportBlocked() || !librarySoundOptions.length ||
+            (project.audioClips?.length ?? 0) >= 10000,
+          run: () => openLibrarySoundPlacement(importTarget.frame, importTarget.layerId, importOrigin),
         }] : []),
         ...timelineAudioClipActions(timelineAt, layerId),
         ...timelineAudioSplitActions(layerId, timelineAt),
@@ -10825,20 +10830,50 @@
       comment: project.frameComments?.find(comment => comment.frame === frame && comment.layerId === layerId)?.text,
       scripted: project.frameScripts?.some(script => script.frame === frame) ?? false };
   });
-  const keyframeSoundAssets = $derived.by(() => project.assets.flatMap(asset => {
+  const librarySoundOptions = $derived.by(() => project.assets.flatMap(asset => {
     if (!asset.audio) return [];
     const folderId = libraryItemFolder(project, 'audio', asset.id);
     const folder = libraryFolders.find(entry => entry.id === folderId);
     return [{ id: asset.id, name: folder ? `${folder.path} / ${asset.audio.name}` : asset.audio.name }];
   }).sort((a, b) => a.name.localeCompare(b.name)));
+  let librarySoundPlacement = $state.raw<{
+    source: Project; revision: number; frame: number; layerId: string; layerName: string; origin: HTMLElement;
+  }>();
+  let librarySoundChoice = $state('');
+  function openLibrarySoundPlacement(at: number, owner: string, origin: HTMLElement) {
+    const layer = project.layers.find(layer => layer.id === owner);
+    if (!layer || layer.locked || at < 0 || at >= project.duration || libraryImportBlocked() ||
+      !librarySoundOptions.length || (project.audioClips?.length ?? 0) >= 10000) return;
+    librarySoundPlacement = { source: project, revision: historyTick, frame: at, layerId: owner, layerName: layer.name, origin };
+    librarySoundChoice = '';
+    stopTimelineAudio();
+    modal = 'librarySoundPlacement';
+  }
+  function dismissLibrarySoundPlacement() {
+    const origin = librarySoundPlacement?.origin;
+    librarySoundPlacement = undefined;
+    modal = null;
+    void restoreFileCommandFocus(origin);
+  }
+  function commitLibrarySoundPlacement(event: SubmitEvent) {
+    event.preventDefault();
+    const target = librarySoundPlacement;
+    if (!target || modal !== 'librarySoundPlacement' || !librarySoundOptions.some(asset => asset.id === librarySoundChoice)) return;
+    if (target.source !== project || target.revision !== historyTick) {
+      dismissLibrarySoundPlacement();
+      error = 'The timeline changed. Reopen Place Library sound here.';
+      return;
+    }
+    if (placeLibraryAudio([librarySoundChoice], target.frame, target.layerId)) dismissLibrarySoundPlacement();
+  }
   const keyframeStoppableSounds = $derived.by(() => {
     if (!selectedKeyframe || scopedSymbol) return [];
     const targets = new Set(audioStopTargets(frame).map(clip => clip.assetId));
-    return keyframeSoundAssets.filter(asset => targets.has(asset.id));
+    return librarySoundOptions.filter(asset => targets.has(asset.id));
   });
   const keyframeSoundClips = $derived.by(() => {
     if (!selectedKeyframe || scopedSymbol) return [];
-    const assets = new Map(keyframeSoundAssets.map(asset => [asset.id, asset.name]));
+    const assets = new Map(librarySoundOptions.map(asset => [asset.id, asset.name]));
     return (project.audioClips ?? []).flatMap((clip, index) =>
       clip.layerId === layerId && clip.startFrame === frame && assets.has(clip.assetId)
         ? [{ id: clip.id, number: index + 1, name: assets.get(clip.assetId)!, gain: clip.gain, startMode: clip.startMode }] : []);
@@ -10856,7 +10891,7 @@
   }
   function addKeyframeSound(at: number, owner: string, asset: string, startMode: AudioClip['startMode']) {
     return canEditKeyframeSound(at, owner) && (project.audioClips?.length ?? 0) < 10000 &&
-      keyframeSoundAssets.some(item => item.id === asset) && placeLibraryAudio([asset], at, owner, startMode);
+      librarySoundOptions.some(item => item.id === asset) && placeLibraryAudio([asset], at, owner, startMode);
   }
   function stopKeyframeSound(at: number, owner: string, asset: string) {
     return canEditKeyframeSound(at, owner) && stopAudioAtFrame(asset, at);
@@ -17981,9 +18016,9 @@
                 <button type="button" disabled={tweenBlocked} onclick={() => insertTimelineCell(kind === 'motion' ? 'remove-motion' : 'remove-shape', at, true)}>Remove {kind} tween</button>
               {/if}
             </div>
-            {#if !scopedSymbol && !settings.key.endOfLayer && keyframeSoundAssets.length}
+            {#if !scopedSymbol && !settings.key.endOfLayer && librarySoundOptions.length}
               {#key keyframeAnnotationContext}
-                <KeyframeAudio sounds={keyframeSoundAssets} stoppableSounds={keyframeStoppableSounds}
+                <KeyframeAudio sounds={librarySoundOptions} stoppableSounds={keyframeStoppableSounds}
                   clips={keyframeSoundClips} disabled={keyframeSoundBlocked} previewDisabled={keyframeSoundPreviewBlocked}
                   addDisabled={(project.audioClips?.length ?? 0) >= 10000}
                   add={(asset, startMode) => addKeyframeSound(at, owner, asset, startMode)}
@@ -21160,6 +21195,19 @@
       : '[data-audio-clip-add]:not(:disabled)'} onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissAudioClips();}}>
     <AudioClips snapshot={audioClipSnapshot!} currentFrame={audioClipFrame} apply={applyAudioClips} loadSaved={audioClipLoader} />
+  </PopupWindow>
+{:else if modal==='librarySoundPlacement' && librarySoundPlacement}
+  <PopupWindow class="dialog" aria-label="Place Library sound" title="Place Library sound" close={dismissLibrarySoundPlacement}
+    focus='select' onkeydown={wrapDialogTab} oncancel={event=>{event.preventDefault();dismissLibrarySoundPlacement();}}>
+    <form onsubmit={commitLibrarySoundPlacement}>
+      <p>{librarySoundPlacement.layerName} · Frame {librarySoundPlacement.frame + 1}</p>
+      <label>Library sound <select bind:value={librarySoundChoice}>
+        <option value="" disabled>Choose a sound</option>
+        {#each librarySoundOptions as sound (sound.id)}<option value={sound.id}>{sound.name}</option>{/each}
+      </select></label>
+      <div class="button-row"><button type="submit" class="primary-button" disabled={!librarySoundChoice}>Place sound</button>
+        <button type="button" onclick={dismissLibrarySoundPlacement}>Cancel</button></div>
+    </form>
   </PopupWindow>
 {:else if modal==='audioPlacement' && audioPlacement}
   <PopupWindow class="dialog" aria-label={`${audioPlacement.action} audio clip`} title={`${audioPlacement.action} audio clip`} close={dismissAudioPlacement}

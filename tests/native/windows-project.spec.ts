@@ -34,7 +34,7 @@ import { pcm32WavFixture, float32WavFixture, pcm8WavFixture, pcm16WavFixture, pc
 import { g711AifcFixture, float32AifcFixture, float64AifcFixture, pcm32AiffFixture, pcmAifcFixture, pcm8AiffFixture, pcm24AiffFixture, taggedPcmAifcFixture, unsignedPcmAifcFixture } from '../aiff-fixture';
 import { timelinePanFixture, verifyTimelinePanPlayback } from '../timeline-pan-playback';
 import { timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
-import { libraryAudioPlacementFixture, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
+import { libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
 import { testMovieAudioFixture, verifyTestMovieAudio } from '../test-movie-audio';
 
 const exec = promisify(execFile);
@@ -65,7 +65,9 @@ test('Windows Test Movie plays a saved WAV and releases the preview audio', asyn
   }
 });
 
-test('Windows saves and reopens a group of sounds placed from the Library', async ({ playwright }) => {
+for (const atCell of [false, true]) test(atCell
+  ? 'Windows saves and reopens a Library sound placed from a timeline cell'
+  : 'Windows saves and reopens a group of sounds placed from the Library', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-library-audio-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -90,13 +92,18 @@ test('Windows saves and reopens a group of sounds placed from the Library', asyn
     }
     await page.keyboard.press('Escape');
     await openNativeProject(app, folder);
-    const expected = await placeLibraryAudioSelection(page, project);
+    const expected = atCell ? await placeLibraryAudioAtCell(page, project) : await placeLibraryAudioSelection(page, project);
     await page.keyboard.press('Control+s');
     await expect.poll(async () => (await loadProject(store)).project).toEqual(expected);
     await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
     await openNativeProject(app, folder);
     const waves = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
     await expect(waves.locator(`[data-layer-audio="${project.layers[0].id}"] [data-layer-audio-samples]`)).toHaveAttribute('d', /^M108\.5,/);
+    if (atCell) {
+      expect((await loadProject(store)).project).toEqual(expected);
+      for (const [index, asset] of project.assets.entries()) expect(await store.readAudio(asset.path)).toEqual(files[index]);
+      return;
+    }
     await page.evaluate(() => {
       Reflect.set(window, 'showSaveFilePicker', async () => ({
         createWritable: async () => {

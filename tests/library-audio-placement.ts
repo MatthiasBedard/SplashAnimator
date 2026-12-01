@@ -41,6 +41,50 @@ export function verifyLibraryAudioMix(bytes: Uint8Array, sampleRate: number, sel
   return mix;
 }
 
+export async function placeLibraryAudioAtCell(page: Page, original: Project) {
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  const menuItem = page.getByRole('menuitem', { name: 'Place Library sound here…', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Place Library sound', exact: true });
+  const sound = dialog.getByRole('combobox', { name: 'Library sound', exact: true });
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1') ?? 'null')?.project as Project | undefined);
+  const rightClick = (y: number) => timeline.click({ button: 'right', position: { x: 6 * 18 + 8, y } });
+  const before = await read();
+
+  await rightClick(40);
+  await expect(menuItem).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await rightClick(68);
+  await menuItem.click();
+  await expect(sound).toBeFocused();
+  await expect(dialog.getByText('Sound placement · Frame 7', { exact: true })).toBeVisible();
+  const submit = dialog.getByRole('button', { name: 'Place sound', exact: true });
+  await expect(submit).toBeDisabled();
+  await sound.selectOption('drum');
+  await page.keyboard.press('Escape');
+  await expect(timeline).toBeFocused();
+  await expect.poll(read).toEqual(before);
+
+  await timeline.press('Shift+F10');
+  await menuItem.press('Enter');
+  await sound.selectOption('bell');
+  await submit.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(timeline).toBeFocused();
+  await expect.poll(read).toEqual({ ...original, schemaVersion: Math.max(63, original.schemaVersion), audioClips: [{
+    id: expect.any(String), assetId: 'bell', startFrame: 6, layerId: original.layers[0].id,
+    offsetSamples: 0, gain: 1,
+  }] });
+  const placed = (await read())!;
+  const wave = page.locator(`[data-layer-audio="${original.layers[0].id}"] [data-layer-audio-samples]`);
+  await expect(wave).toHaveAttribute('d', /^M108\.5,/);
+  await timeline.press('Control+z');
+  await expect.poll(read).toEqual(original);
+  await timeline.press('Control+Shift+z');
+  await expect.poll(read).toEqual(placed);
+  await expect(wave).toHaveAttribute('d', /^M108\.5,/);
+  return placed;
+}
+
 export async function placeLibraryAudioSelection(page: Page, original: Project) {
   const timeline = page.getByLabel('Timeline frames', { exact: true });
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1') ?? 'null')?.project as Project | undefined);

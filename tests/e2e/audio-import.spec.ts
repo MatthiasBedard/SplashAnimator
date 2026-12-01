@@ -18,7 +18,7 @@ import { openExportSettings } from './export-settings';
 import { timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
 import { audioAssetStopFixture, audioClipStopFixture, savedAudioStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
 import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
-import { libraryAudioPlacementFixture, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
+import { libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
 import { testMovieAudioFixture, verifyTestMovieAudio } from '../test-movie-audio';
 
 test('Test Movie plays saved audio on the same clock as the animation', async ({ page }) => {
@@ -60,6 +60,30 @@ test('Test Movie plays saved audio on the same clock as the animation', async ({
     return { starts: records.length, closed };
   })).toEqual({ starts: 1, closed: 2 });
   expect(await recovery(page)).toEqual(project);
+});
+
+test('places a Library sound from an empty timeline cell', async ({ page }) => {
+  const { project, files } = libraryAudioPlacementFixture();
+  const folder = 'C:/SplashTests/LibrarySoundAtCell.spl';
+  await page.addInitScript(({ project, files, folder }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        if (command === 'project_audio_read') {
+          const path = (args as { owner: { path: string } }).owner.path;
+          return Uint8Array.from(files[project.assets.findIndex(asset => asset.path === path)]).buffer;
+        }
+        if (command === 'project_audio_write') Reflect.set(window, 'unexpectedAudioWrite', true);
+        return null;
+      },
+    });
+  }, { project, files: files.map(file => [...file]), folder });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await placeLibraryAudioAtCell(page, project);
+  expect(await page.evaluate(() => Reflect.get(window, 'unexpectedAudioWrite'))).toBeUndefined();
 });
 
 for (const mixedRates of [false, true]) test(`places selected Library sounds on the timeline in one edit${mixedRates ? ' with mixed sample rates' : ''}`, async ({ page }, testInfo) => {
