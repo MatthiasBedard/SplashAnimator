@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { newProject, type Project } from '../packages/document/src';
 import { pcm16WavFixture } from './wav-fixture';
+import { decodePcm16Wav } from '../packages/audio/src/wav';
 
 export function repeatWaveformFixture() {
   const project = newProject();
@@ -34,6 +35,14 @@ export function mixedRateEnvelopeWaveformFixture() {
   project.audioClips!.push({ id: 'second', assetId: 'second', layerId: project.layers[0].id,
     startFrame: 6, offsetSamples: 0, gain: 1 });
   return { project, bytes, second: pcm16WavFixture([Array(4000).fill(0)], 48000) };
+}
+
+export function verifyDenseEnvelopeWav(bytes: Uint8Array, selected = false) {
+  const output = decodePcm16Wav(bytes);
+  const start = selected ? 0 : 24000;
+  expect(output).toMatchObject({ frames: selected ? 8000 : 192000, sampleRate: 96000 });
+  expect(output.channels).toHaveLength(1);
+  expect(output.channels[0].every((sample, i) => sample === (i === start ? .0625 : i > start && i < start + 8000 ? .25 : 0))).toBe(true);
 }
 
 export async function verifyDenseEnvelopeWaveforms(page: Page, project: Project) {

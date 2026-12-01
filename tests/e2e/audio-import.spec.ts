@@ -4,7 +4,7 @@ import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline,moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
 import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
-import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWaveformFixture,verifyDenseEnvelopeWaveforms,verifyRepeatWaveform} from '../timeline-audio-repeats';
+import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWaveformFixture,verifyDenseEnvelopeWaveforms,verifyDenseEnvelopeWav,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import {test,expect,type Page} from '@playwright/test';
 import {readFile,writeFile} from 'node:fs/promises';
@@ -947,7 +947,7 @@ test('trims a source waveform with pointer and keyboard and exports the exact dr
 });
 
 for (const mixed of [false, true]) test(mixed
- ? 'mixed-rate projects draw both waveforms for adjacent 96 kHz envelope points'
+ ? 'Automatic WAV preserves adjacent 96 kHz points in a mixed-rate project'
  : '96 kHz clips with adjacent envelope points draw both timeline waveforms', async ({ page }, testInfo) => {
  const { project, bytes, second } = mixed ? mixedRateEnvelopeWaveformFixture() : { ...denseEnvelopeWaveformFixture(), second: undefined };
  const folder = 'C:/SplashTests/HighRateWaveform.spl', license = process.env.SPLASH_TEST_LICENSE;
@@ -973,17 +973,32 @@ for (const mixed of [false, true]) test(mixed
  await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
  const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
  await preview.getByLabel('Use project folder WAV files', { exact: true }).check();
- if (mixed) await preview.getByRole('combobox', { name: 'Audio output sample rate', exact: true }).selectOption('96000');
+ await expect(preview.getByRole('combobox', { name: 'Audio output sample rate', exact: true })).toHaveValue('source');
  await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
  await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
  const download = page.waitForEvent('download');
  await preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click();
  const bytesOut = await readFile((await (await download).path())!);
- const output = decodePcm16Wav(bytesOut);
- expect(output).toMatchObject({ frames: 192000, sampleRate: 96000 });
- expect(output.channels).toHaveLength(1);
- expect(output.channels[0].every((sample, i) => sample === (i === 24000 ? .0625 : i > 24000 && i < 32000 ? .25 : 0))).toBe(true);
+ verifyDenseEnvelopeWav(bytesOut);
  await writeFile(testInfo.outputPath('high-rate.wav'), bytesOut);
+ if (mixed) {
+  const rate = preview.getByRole('combobox', { name: 'Audio output sample rate', exact: true });
+  await expect(rate.locator('option:checked')).toHaveText('Automatic (96000 Hz)');
+  await rate.selectOption('48000');
+  await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await expect(preview.getByRole('alert')).toContainText('Volume envelope points are too close');
+  await expect(preview.getByRole('button', { name: 'Download prepared WAV', exact: true })).toBeDisabled();
+  await rate.selectOption('source');
+  await preview.getByLabel('Audio range first frame').fill('7');
+  await preview.getByLabel('Audio range last frame').fill('8');
+  await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+  const selected = page.waitForEvent('download');
+  await preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click();
+  const selectedWav = await readFile((await (await selected).path())!);
+  verifyDenseEnvelopeWav(selectedWav, true);
+  await writeFile(testInfo.outputPath('high-rate-selected.wav'), selectedWav);
+ }
  expect(await recovery(page)).toEqual(project);
 });
 

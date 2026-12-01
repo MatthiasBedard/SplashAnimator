@@ -7,7 +7,7 @@ import { changeKeyframeClipVolume, keyframeAudioFixture, keyframeVolumeFixture, 
 import { audioAssetStopFixture, audioClipStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
 import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
 import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
-import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWaveformFixture,verifyDenseEnvelopeWaveforms,verifyRepeatWaveform} from '../timeline-audio-repeats';
+import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWaveformFixture,verifyDenseEnvelopeWaveforms,verifyDenseEnvelopeWav,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import { expect, test, type Page } from '@playwright/test';
 import { execFile, spawn } from 'node:child_process';
@@ -660,8 +660,9 @@ test('Windows full-clip fades survive project save and reopen',async({playwright
 
 for (const mode of ['repeats', 'common', 'mixed'] as const) test(mode === 'repeats'
  ? 'Windows timeline waveforms mark trimmed audio repeats'
- : `Windows timeline shows a saved 96 kHz clip with adjacent envelope points at ${mode} rates`, async ({ playwright }) => {
- test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
+ : mode === 'mixed' ? 'Windows saves Automatic WAV with adjacent 96 kHz envelope points at mixed rates'
+ : 'Windows timeline shows a saved 96 kHz clip with adjacent envelope points', async ({ playwright }, testInfo) => {
+ test.skip(process.platform !== 'win32' || !binary || (mode === 'mixed' && !license), 'Requires the packaged Windows editor and a fixture license for export.');
  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-audio-repeat-marks-'));
  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
  try {
@@ -681,6 +682,44 @@ for (const mode of ['repeats', 'common', 'mixed'] as const) test(mode === 'repea
   await openNativeProject(app, folder);
   if (mode !== 'repeats') await verifyDenseEnvelopeWaveforms(app.page, project);
   else await verifyRepeatWaveform(app.page, project);
+  if (mode === 'mixed') {
+   const { page } = app;
+   await page.getByRole('button', { name: 'Help', exact: true }).click();
+   await page.getByRole('button', { name: 'Register…', exact: true }).click();
+   const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+   const code = registration.getByLabel('Signed license code');
+   if (await code.isVisible()) {
+    await code.fill(await readFile(license!, 'utf8'));
+    await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+    await expect(registration.getByRole('status')).toContainText('License registered.');
+   }
+   await page.keyboard.press('Escape');
+   await page.evaluate(() => {
+    Reflect.set(window, 'showSaveFilePicker', async () => ({
+     createWritable: async () => {
+      const bytes: number[] = [];
+      return new WritableStream<Uint8Array>({
+       write(chunk) { bytes.push(...chunk); },
+       close() { Reflect.set(window, 'autoHighRateWav', bytes); },
+      });
+     },
+    }));
+   });
+   await page.getByRole('button', { name: 'Control', exact: true }).click();
+   await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+   const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+   await preview.getByLabel('Use project folder WAV files', { exact: true }).check();
+   await expect(preview.getByRole('combobox', { name: 'Audio output sample rate', exact: true })).toHaveValue('source');
+   await preview.getByLabel('Audio range first frame').fill('7');
+   await preview.getByLabel('Audio range last frame').fill('8');
+   await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+   await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+   await preview.getByRole('button', { name: 'Save prepared WAV to file...', exact: true }).click();
+   await expect(preview.getByRole('status')).toHaveText('WAV file saved. PCM16 quantization; no dithering.');
+   const saved = Uint8Array.from(await page.evaluate(() => Reflect.get(window, 'autoHighRateWav') as number[]));
+   verifyDenseEnvelopeWav(saved, true);
+   await writeFile(testInfo.outputPath('high-rate-selected-native.wav'), saved);
+  }
   expect((await loadProject(store)).project).toEqual(project);
   expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
   if (second) expect(await store.readAudio(project.assets[1].path)).toEqual(second);

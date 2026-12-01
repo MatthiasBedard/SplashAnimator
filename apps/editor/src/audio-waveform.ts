@@ -1,33 +1,10 @@
 import {validateProject,type AudioClip,type Project} from '../../../packages/document/src';
 import {audioSampleRange} from '../../../packages/audio/src/pcm';
-import {audioClipStopFrame,skippedTimelineAudioStarts,timelineClipSamples} from '../../../packages/audio/src/clip-timing';
+import {audioClipStopFrame,automaticProjectAudioSampleRate,skippedTimelineAudioStarts,timelineClipSamples} from '../../../packages/audio/src/clip-timing';
 export {audioClipStopFrame,skippedTimelineAudioStarts,timelineClipSamples as waveformClipSamples};
 
-/** Keep a shared high rate or raise a mixed-rate view when its edits would collapse. */
 export function timelineWaveformSampleRate(project: Pick<Project, 'assets' | 'audioClips'>) {
-  const standard = 48000;
-  const clips = project.audioClips ?? [];
-  const assets = new Map(project.assets.map(asset => [asset.id, asset.audio]));
-  const rates = new Set(clips.flatMap(clip => {
-    const audio = assets.get(clip.assetId);
-    return audio ? [audio.sampleRate] : [];
-  }));
-  const highest = Math.max(standard, ...rates);
-  if (rates.size <= 1 || highest === standard) return highest;
-  const needsHigherRate = clips.some(clip => {
-    const audio = assets.get(clip.assetId);
-    if (!audio || audio.sampleRate <= standard) return false;
-    // Match the mixer's rounding of absolute source positions.
-    const map = (sample: number) => Math.round(sample * standard / audio.sampleRate);
-    const end = map(clip.endSamples ?? audio.frames);
-    const collapsed = (points: readonly { sample: number }[] | undefined) =>
-      points?.some(({ sample }, index) => {
-        const current = map(clip.offsetSamples + sample);
-        return current >= end || index > 0 && current === map(clip.offsetSamples + points[index - 1].sample);
-      });
-    return map(clip.offsetSamples) === end || collapsed(clip.volumeEnvelope) || collapsed(clip.balanceEnvelope);
-  });
-  return needsHigherRate ? highest : standard;
+  return automaticProjectAudioSampleRate(project, 48000);
 }
 
 export function waveformSilenceReason(clip: AudioClip, masterGain: number | undefined, soloing: boolean, skipped: boolean) {
