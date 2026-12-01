@@ -166,7 +166,7 @@
   import { audioSampleRange } from '../../../packages/audio/src/pcm';
   import { hasSceneGraphicAudio, sceneSoundtrackAssets } from '../../../packages/audio/src/graphic-symbol-audio';
   import { hasPlacedMovieAudio, offlineSceneSoundtrack, planMovieSoundtrack } from '../../../packages/audio/src/movie-soundtrack';
-  import { audioClipStopFrame, skippedTimelineAudioStarts, timelineWaveformSampleRate, waveformClipSamples } from './audio-waveform';
+  import { audioClipStopFrame, skippedTimelineAudioStarts, timelineWaveformSampleRate, waveformClipSamples, waveformMovieCues } from './audio-waveform';
   import OpacityChannel from './OpacityChannel.svelte';
   import type { RootOpacityBinding } from '../../../packages/document/src/opacity-bindings';
   import AudioPreview from './AudioPreview.svelte';
@@ -3912,6 +3912,7 @@
   const sceneHasGraphicAudio = $derived(hasSceneGraphicAudio(project));
   const sceneTimelineHasAudio = $derived(!!project.audioClips?.length || sceneHasGraphicAudio);
   const sceneHasMovieAudio=$derived(hasPlacedMovieAudio(project));
+  const sceneMovieWaveform=$derived(waveformMovieCues(project,sceneHasMovieAudio));
   const timelineAudioLaneHeight=$derived(!scopedSymbol&&(sceneTimelineHasAudio||sceneHasMovieAudio)&&workspace.timelineContent>=105?48:0);
   const timelineArtworkHeight=$derived(workspace.timelineContent-timelineAudioLaneHeight);
   const timelineArtworkRows=$derived(Math.max(1,Math.floor((timelineArtworkHeight-25)/28)));
@@ -18224,10 +18225,10 @@
         listOver={e=>{if(hierarchyDrag)hierarchyPointerY=e.clientY;}} listLeave={e=>{if(!(e.relatedTarget instanceof Node)||!(e.currentTarget as HTMLDivElement).contains(e.relatedTarget)){hierarchyPointerY=null;hierarchyDrop=null;}}}
         rootOver={e=>{if(hierarchyDrag)e.preventDefault();}} rootDrop={e=>dropHierarchy(e)}>
         {#snippet audioLane(width)}
-          {#if timelineAudioLaneHeight}<TimelineAudioWaveform bind:this={timelineWaveform} {project} folder={projectFolder} {width} {frame} {frameStart} {cellWidth} includeGraphicAudio={sceneHasGraphicAudio} includeMovieAudio={sceneHasMovieAudio} edit={openAudioClips} openMenu={event=>openContext(event,'sceneAudio')} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>{/if}
+          {#if timelineAudioLaneHeight}<TimelineAudioWaveform bind:this={timelineWaveform} {project} folder={projectFolder} {width} {frame} {frameStart} {cellWidth} includeGraphicAudio={sceneHasGraphicAudio} includeMovieAudio={sceneHasMovieAudio} moviePlan={sceneMovieWaveform} edit={openAudioClips} openMenu={event=>openContext(event,'sceneAudio')} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>{/if}
         {/snippet}
         {#snippet frameOverlay(width)}
-          {#if !scopedSymbol&&(sceneHasGraphicAudio||project.audioClips?.some(clip=>clip.layerId!==undefined))}<TimelineLayerAudio refresh={layerAudioRefresh} {project} folder={projectFolder} {width} height={timelineArtworkHeight} {frame} {frameStart} {cellWidth} includeGraphicAudio={sceneHasGraphicAudio} layerIds={visibleLayers.map(layer=>layer.folderRowId?null:layer.id)}/>{/if}
+          {#if !scopedSymbol&&(sceneHasGraphicAudio||sceneHasMovieAudio||project.audioClips?.some(clip=>clip.layerId!==undefined))}<TimelineLayerAudio refresh={layerAudioRefresh} {project} folder={projectFolder} {width} height={timelineArtworkHeight} {frame} {frameStart} {cellWidth} includeGraphicAudio={sceneHasGraphicAudio} moviePlan={sceneMovieWaveform} layerIds={visibleLayers.map(layer=>layer.folderRowId?null:layer.id)}/>{/if}
         {/snippet}
         {#snippet rows()}
             {#each visibleLayers as layer}<div

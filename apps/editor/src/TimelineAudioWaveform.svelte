@@ -2,11 +2,11 @@
   import {untrack} from 'svelte';
   import {clone,type Project} from '../../../packages/document/src';
   import {audioDirectory} from './storage';
-  import {audioWaveformPath,graphicWaveformSpan,skippedTimelineAudioStarts,timelineWaveformSampleRate,waveformClipSamples,waveformGraphicCues,waveformMovieCues,waveformProjectRange,waveformRepeatMarks,waveformSilenceReason,waveformStopMarkers} from './audio-waveform';
+  import {audioWaveformPath,graphicWaveformSpan,skippedTimelineAudioStarts,timelineWaveformSampleRate,waveformClipSamples,waveformGraphicCues,waveformProjectRange,waveformRepeatMarks,waveformSilenceReason,waveformStopMarkers,type MovieWaveformPlan} from './audio-waveform';
   import {DEFAULT_FRAME_WIDTH} from './timeline-zoom';
   import {movieSoundtrackCuesInRange} from '../../../packages/audio/src/movie-soundtrack';
   import {audioSampleRange} from '../../../packages/audio/src/pcm';
-  let {project,folder,width,frame,frameStart,cellWidth,edit,seek,refresh,openMenu,auditionAllowed=true,includeGraphicAudio=false,includeMovieAudio=false}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void;seek:(frame:number)=>boolean;refresh?:()=>void;openMenu:(event:MouseEvent)=>void;auditionAllowed?:boolean;includeGraphicAudio?:boolean;includeMovieAudio?:boolean}=$props();
+  let {project,folder,width,frame,frameStart,cellWidth,edit,seek,refresh,openMenu,auditionAllowed=true,includeGraphicAudio=false,includeMovieAudio=false,moviePlan}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void;seek:(frame:number)=>boolean;refresh?:()=>void;openMenu:(event:MouseEvent)=>void;auditionAllowed?:boolean;includeGraphicAudio?:boolean;includeMovieAudio?:boolean;moviePlan:MovieWaveformPlan}=$props();
   let audibleSeek=$state(false);
   let auditionCache=$state.raw<{channels:Float32Array[];sampleRate:number;first:number;end:number;fps:number}|undefined>();
   let auditionContext:AudioContext|undefined,auditionSource:AudioBufferSourceNode|undefined,auditionFrame=-1;
@@ -69,7 +69,6 @@
   const descriptionId=`audio-clips-${crypto.randomUUID()}`;
   const pixels=$derived(Math.max(1,Math.min(8192,Math.ceil(width))));
   const last=$derived(Math.min(project.duration,frameStart+Math.ceil(pixels/cellWidth)));
-  const moviePlan=$derived(waveformMovieCues(project,includeMovieAudio));
   const sampleRate=$derived(timelineWaveformSampleRate(project,includeGraphicAudio,moviePlan.cues));
   const viewport=$derived({frameStart,width,cellWidth,fps:project.fps,duration:project.duration,sampleRate});
   const graphicAudio=$derived(waveformGraphicCues(project,includeGraphicAudio,frameStart,last,sampleRate));
@@ -126,7 +125,7 @@
         const mixed=await prepareProjectAudio(visible,async(path,signal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}),
           {signal,startFrame:first,endFrame:end,sampleRate:rate,channelCount:2,
             ...(graphic.cues.length||movie.length?{sceneAudioBaseRate:rate,graphicViewport:{},
-              includeMovieAudio:movie.length>0,movieViewport:true}:{})});
+              includeMovieAudio:movie.length>0,movieViewport:{}}:{})});
         const next=await audioWaveformPath(mixed.channels,mixed.sampleRate,snapshot.fps,first,cell,count,signal);
         signal.throwIfAborted();path=next;waveState='ready';message='Combined scene audio. Outlines show clip spans. Bottom ticks show where a clip repeats when zoom allows.';
         if(includeMovieAudio)message+=' Movie Clip audio follows the first scene pass.';

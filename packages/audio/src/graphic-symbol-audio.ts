@@ -141,7 +141,8 @@ export function sceneSoundtrackAssets(project: Project) {
 
 /** The placement belongs to a scene layer and the clip retains its symbol layer. */
 export type SymbolAudioCue = { clip: AudioClip; exposure: PcmExposure; symbolName: string };
-export type GraphicCue = SymbolAudioCue & { layerId: string };
+export type LayerSymbolAudioCue = SymbolAudioCue & { layerId: string };
+export type GraphicCue = LayerSymbolAudioCue;
 
 export function graphicClipSamples({ clip, exposure }: Pick<SymbolAudioCue, 'clip' | 'exposure'>, audio: { frames: number; sampleRate: number },
   fps: number, sampleRate: number) {

@@ -14,7 +14,7 @@ export function authoredProjectAudioChannels(project: Pick<Project, 'audioClips'
   return project.assets.some(asset => referenced.has(asset.id) && asset.audio?.channels === 2) ? 2 : 1;
 }
 
-export interface ProjectAudioJob {signal?:AbortSignal;timeoutMs?:number;startFrame?:number;endFrame?:number;channelCount?:1|2;sampleRate?:number;separateEvents?:boolean;dynamicStarts?:boolean;sceneAudioBaseRate?:number;includeMovieAudio?:boolean;movieViewport?:boolean;graphicViewport?:{layerId?:string}}
+export interface ProjectAudioJob {signal?:AbortSignal;timeoutMs?:number;startFrame?:number;endFrame?:number;channelCount?:1|2;sampleRate?:number;separateEvents?:boolean;dynamicStarts?:boolean;sceneAudioBaseRate?:number;includeMovieAudio?:boolean;movieViewport?:{layerId?:string};graphicViewport?:{layerId?:string}}
 export type PreparedMovieEvent = {startSample:number;channels:Float32Array[];assetId?:string;ifIdle?:boolean;stopSample?:number};
 /** Loader must honor the signal where possible. Late results are ignored; no playback or writes.
  * Only referenced assets load, once each, serially. Blob admission precedes byte allocation.
@@ -32,7 +32,7 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   const viewport=job.graphicViewport&&job.sampleRate!==undefined?{
     first:startFrame,end:endFrame,sampleRate:job.sampleRate,layerIds:graphicLayer===undefined?undefined:new Set([graphicLayer]),
   }:undefined;
-  const movieAudio=scenePlayback&&!soloing&&job.includeMovieAudio?planMovieSoundtrack(snapshot,signal):[];
+  const movieAudio=scenePlayback&&!soloing&&job.includeMovieAudio?planMovieSoundtrack(snapshot,signal,job.movieViewport?.layerId):[];
   const exposed=scenePlayback&&!soloing?[
     ...planSceneGraphicAudio(snapshot,signal,viewport),
     ...(job.movieViewport&&job.sampleRate!==undefined?

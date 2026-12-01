@@ -3,7 +3,7 @@ import { createMovieTreeRuntime } from '../../animation/src/movie-tree-clock';
 import { createMovieClock } from '../../animation/src/movie-clock';
 import { movieLayerView, symbolLayers, type AudioClip, type Project, type Vector } from '../../document/src';
 import { skippedTimelineAudioStarts } from './clip-timing';
-import { graphicClipSamples, sceneSoundtrackClips, type SymbolAudioCue } from './graphic-symbol-audio';
+import { graphicClipSamples, sceneSoundtrackClips, type LayerSymbolAudioCue } from './graphic-symbol-audio';
 import { audioSampleRange, type PcmExposure } from './pcm';
 
 export function hasPlacedMovieAudio(project: Project) {
@@ -34,9 +34,10 @@ export function offlineSceneSoundtrack(project: Project, signal?: AbortSignal) {
 }
 
 type MovieAudioTrack = { clips: AudioClip[]; symbolName: string };
-type MovieAudioPass = MovieAudioTrack & { origin: number; exposure: PcmExposure };
+type MovieAudioPass = MovieAudioTrack & { origin: number; exposure: PcmExposure; layerId: string };
+export type MovieAudioCue = LayerSymbolAudioCue;
 
-export function movieSoundtrackCuesInRange(project: Pick<Project, 'assets' | 'fps'>, cues: SymbolAudioCue[],
+export function movieSoundtrackCuesInRange(project: Pick<Project, 'assets' | 'fps'>, cues: MovieAudioCue[],
   first: number, end: number, sampleRate: number) {
   if (!cues.length || end <= first) return [];
   const assets = new Map(project.assets.map(asset => [asset.id, asset.audio]));
@@ -51,9 +52,10 @@ export function movieSoundtrackCuesInRange(project: Pick<Project, 'assets' | 'fp
 }
 
 /** Follow the same independent clocks as rendered movies over one complete scene pass. */
-export function planMovieSoundtrack(project: Project, signal?: AbortSignal) {
-  const result: SymbolAudioCue[] = [];
+export function planMovieSoundtrack(source: Project, signal?: AbortSignal, layerId?: string) {
+  const result: MovieAudioCue[] = [];
   signal?.throwIfAborted();
+  const project = layerId === undefined ? source : { ...source, layers: source.layers.filter(layer => layer.id === layerId) };
   if (!hasPlacedMovieAudio(project)) return result;
 
   const eligible = new Map<string, MovieAudioTrack>();
@@ -81,16 +83,16 @@ export function planMovieSoundtrack(project: Project, signal?: AbortSignal) {
     visits += work;
     if (visits > 2000000) throw Error('Movie Clip audio exceeds the scene mix budget.');
   };
-  function finish({ clips, exposure, symbolName }: MovieAudioPass) {
+  function finish({ clips, exposure, symbolName, layerId }: MovieAudioPass) {
     const end = exposure.localFrame + exposure.endFrame - exposure.startFrame;
     for (const clip of clips) {
       count();
       if (clip.startFrame >= end) continue;
       if (result.length >= 10000) throw Error('Movie Clip audio exceeds the scene mix budget.');
-      result.push({ clip, exposure, symbolName });
+      result.push({ clip, exposure, symbolName, layerId });
     }
   }
-  function sample(identity: string, symbolId: string, localFrame: number, origin: number) {
+  function sample(identity: string, symbolId: string, localFrame: number, origin: number, layerId: string) {
     count(childWork.get(symbolId));
     const track = eligible.get(symbolId);
     if (!track?.clips.length) return;
@@ -103,7 +105,7 @@ export function planMovieSoundtrack(project: Project, signal?: AbortSignal) {
       }
       finish(previous);
     }
-    playing.set(identity, { ...track, origin, exposure: { startFrame: frame, endFrame: frame + 1, localFrame } });
+    playing.set(identity, { ...track, origin, layerId, exposure: { startFrame: frame, endFrame: frame + 1, localFrame } });
   }
   for (; frame < project.duration; frame++) {
     signal?.throwIfAborted();

@@ -100,11 +100,18 @@ it('uses an independent nested Movie Clip clock across parent wraps in an export
    timeline:{...sound.timeline,audioClips:[{...sound.timeline.audioClips[0],assetId:'distant'}]}};
  p.symbols.push(distant);
  p.assets.push({...p.assets[0],id:'distant',path:'assets/audio/distant.wav'});
- p.layers[0].keys.push({frame:7,shapes:[{...symbolInstance(distant,0,0),symbolPlayback:{mode:'movie',firstFrame:0}}]});
+ p.layers.push({id:'distant-row',name:'Distant',visible:true,locked:false,keys:[{frame:0,shapes:[]},
+   {frame:7,shapes:[{...symbolInstance(distant,0,0),symbolPlayback:{mode:'movie',firstFrame:0}}]}]});
  load.mockClear();
  const viewport=await prepareProjectAudio(p,load,{sceneAudioBaseRate:8000,includeMovieAudio:true,
-   movieViewport:true,sampleRate:8000,startFrame:3,endFrame:6});
+   movieViewport:{},sampleRate:8000,startFrame:3,endFrame:6});
  expect(viewport.channels[0]).toEqual(expected.slice(240,480));
+ expect(load).toHaveBeenCalledExactlyOnceWith('assets/audio/a.wav',expect.any(AbortSignal));
+ const layerId=p.layers[0].id;
+ expect(new Set(planMovieSoundtrack(p).filter(cue=>cue.clip.assetId==='a').map(cue=>cue.layerId))).toEqual(new Set([layerId]));
+ load.mockClear();
+ const row=await prepareProjectAudio(p,load,{sceneAudioBaseRate:8000,includeMovieAudio:true,movieViewport:{layerId},sampleRate:8000});
+ expect(row.channels[0]).toEqual(expected);
  expect(load).toHaveBeenCalledExactlyOnceWith('assets/audio/a.wav',expect.any(AbortSignal));
  p.audioClips=[{...clip,solo:true}];
  expect(planMovieSoundtrack(p)).toEqual([]);

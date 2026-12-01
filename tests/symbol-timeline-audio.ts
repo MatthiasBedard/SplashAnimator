@@ -69,6 +69,56 @@ export function sceneMovieWaveformFixture(name?: string) {
   return { ...fixture, distantPath };
 }
 
+export function sceneMovieLayerWaveformFixture(name?: string) {
+  const fixture = sceneMovieWaveformFixture(name), project = fixture.project;
+  const owner = project.layers[0], distant = project.symbols![1];
+  owner.keys = owner.keys.filter(key => key.frame <= 12);
+  const nested = symbolInstance(distant, 0, 0);
+  nested.symbolPlayback = { mode: 'movie', firstFrame: 2 };
+  const wrapper = { id: 'movie-wrapper', name: 'Movie wrapper', width: 80, height: 80,
+    shapes: [nested], timeline: { duration: 3, keys: [] } };
+  project.symbols!.push(wrapper);
+  const placement = symbolInstance(wrapper, 120, 120);
+  placement.symbolPlayback = { mode: 'movie', firstFrame: 0 };
+  project.layers.push({ id: 'movie-row', name: 'Nested movie placement', visible: true, locked: false, keys: [
+    { frame: 0, shapes: [] }, { frame: 6, shapes: [placement] }, { frame: 9, shapes: [] },
+    { frame: 118, shapes: [{ ...placement, id: 'distant-wrapper' }] }, { frame: 122, shapes: [] },
+  ] });
+  return { ...fixture, ownerId: owner.id };
+}
+
+export async function verifyMovieClipLayerWaveforms(page: Page, ownerId: string, levels: number[], initiallyMissing = false) {
+  const timeline = page.getByRole('region', { name: 'Timeline', exact: true });
+  const overlay = timeline.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+  const direct = overlay.locator(`[data-layer-audio="${ownerId}"]`), nested = overlay.locator('[data-layer-audio="movie-row"]');
+  const directSamples = direct.locator('[data-layer-audio-samples]'), nestedSamples = nested.locator('[data-layer-audio-samples]');
+  const refresh = timeline.getByRole('button', { name: 'Refresh audio waveform', exact: true });
+  if (initiallyMissing) {
+    await expect(overlay).toHaveAttribute('data-layer-audio-state', 'partial', { timeout: 4500 });
+    await expect(directSamples).toHaveAttribute('d', graphicWavePath(levels, 18));
+    await expect(nestedSamples).toHaveAttribute('d', '');
+    await expect(nested).toHaveAttribute('aria-label', /Audio unavailable/);
+    await page.evaluate(() => Reflect.set(window, 'distantMovieAudioMissing', false));
+    await refresh.click();
+  }
+  await expect(overlay).toHaveAttribute('data-layer-audio-state', 'ready', { timeout: 4500 });
+  await expect(directSamples).toHaveAttribute('d', graphicWavePath(levels, 18));
+  await expect(nestedSamples).toHaveAttribute('d', graphicWavePath([-.25, .375, 0], 18, 6));
+  await expect(nested).toHaveAttribute('aria-label', /Beep \(Distant movie · Movie Clip\)/);
+
+  const grid = (await timeline.getByLabel('Timeline frames', { exact: true }).boundingBox())!;
+  await page.mouse.click(grid.x + 6 * 18 + 1, grid.y + 10);
+  await expect(direct.locator('[data-layer-audio-active]')).toHaveAttribute('d', 'M90,2H126V26H90Z');
+  await expect(nested.locator('[data-layer-audio-active]')).toHaveAttribute('d', 'M108,2H144V26H108Z');
+  await page.mouse.move(grid.x + 1, grid.y + 10);
+  await page.mouse.wheel(0, -100);
+  await expect(nestedSamples).toHaveAttribute('d', graphicWavePath([-.25, .375, 0], 24, 6));
+  await timeline.getByRole('scrollbar', { name: 'Timeline scroll', exact: true }).evaluate(element => { element.scrollLeft = 110 * 24; });
+  await expect(overlay).toHaveAttribute('data-start-frame', '110');
+  await expect(direct).toHaveCount(0);
+  await expect(nestedSamples).toHaveAttribute('d', graphicWavePath([-.25, .375, 0, .125], 24, 8));
+}
+
 export async function verifyMovieClipWaveform(page: Page, levels: number[], initiallyMissing = false) {
   const timeline = page.getByRole('region', { name: 'Timeline', exact: true });
   const lane = timeline.locator('[data-waveform-state]');

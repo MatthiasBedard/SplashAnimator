@@ -6,7 +6,7 @@ import { compileMovieClockPlan, type MovieClockPlan, type ClockTimeline } from '
 export function createMovieTreeRuntime(
   plan: MovieClockPlan,
   makeClock: typeof createMovieClock,
-  visit: ((identity: string, symbolId: string, localFrame: number, origin: number) => void) | undefined = undefined,
+  visit: ((identity: string, symbolId: string, localFrame: number, origin: number, rootLayerId: string) => void) | undefined = undefined,
 ) {
   const root = makeClock();
   type Scope = { born: number; clock: ReturnType<typeof createMovieClock> };
@@ -92,7 +92,7 @@ export function createMovieTreeRuntime(
             active.add(scopeId);
             const childPosition = first + elapsed,
               childFrame = childPosition % definition.duration;
-            visit?.(scopeId, shape.symbolId!, childFrame, born);
+            visit?.(scopeId, shape.symbolId!, childFrame, born, namespace[0] ?? layer.id);
             const children = scope.clock.sample(
               child,
               childFrame,

@@ -2,7 +2,7 @@ import {validateProject,type AudioAsset,type AudioClip,type Project} from '../..
 import {audioSampleRange} from '../../../packages/audio/src/pcm';
 import {audioClipStopFrame,automaticProjectAudioSampleRate,skippedTimelineAudioStarts,timelineClipSamples} from '../../../packages/audio/src/clip-timing';
 import {graphicClipSamples,planSceneGraphicAudio,sceneSoundtrackClips,type SymbolAudioCue} from '../../../packages/audio/src/graphic-symbol-audio';
-import {planMovieSoundtrack} from '../../../packages/audio/src/movie-soundtrack';
+import {planMovieSoundtrack,type MovieAudioCue} from '../../../packages/audio/src/movie-soundtrack';
 export {audioClipStopFrame,skippedTimelineAudioStarts,timelineClipSamples as waveformClipSamples};
 
 export function timelineWaveformSampleRate(project: Project, includeGraphicAudio = false, movieCues: SymbolAudioCue[] = []) {
@@ -10,7 +10,8 @@ export function timelineWaveformSampleRate(project: Project, includeGraphicAudio
   return automaticProjectAudioSampleRate({ assets: project.assets, audioClips: [...clips, ...movieCues.map(cue => cue.clip)] }, 48000);
 }
 
-export function waveformMovieCues(project: Project, include: boolean) {
+export type MovieWaveformPlan = { cues: MovieAudioCue[]; error: string };
+export function waveformMovieCues(project: Project, include: boolean): MovieWaveformPlan {
   try {
     return { cues: include ? planMovieSoundtrack(project) : [], error: '' };
   } catch (cause) { return { cues: [], error: String(cause) }; }
