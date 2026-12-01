@@ -3,6 +3,15 @@ import {audioSampleRange} from '../../../packages/audio/src/pcm';
 import {audioClipStopFrame,skippedTimelineAudioStarts,timelineClipSamples} from '../../../packages/audio/src/clip-timing';
 export {audioClipStopFrame,skippedTimelineAudioStarts,timelineClipSamples as waveformClipSamples};
 
+export function waveformSilenceReason(clip: AudioClip, masterGain: number | undefined, soloing: boolean, skipped: boolean) {
+  if (clip.muted) return 'muted';
+  if (soloing && !clip.solo) return 'excluded by Solo';
+  if (skipped) return 'sound already playing';
+  if (masterGain === 0) return 'scene volume 0';
+  if (clip.gain === 0) return 'clip volume 0';
+  return '';
+}
+
 export function waveformStopMarkers(clips: readonly AudioClip[], frameStart: number, cellWidth: number,
   width: number, duration: number) {
   const frames = new Set<number>();

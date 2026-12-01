@@ -36,5 +36,8 @@ export async function enableTimelineStarts(page: Page, project: Project) {
   expect(await read()).toEqual(expected);
   await timeline.click({ position: { x: 6 * 18 + 8, y: 40 } });
   await expect(page.getByLabel('Visible audio clips at current frame')).toHaveAttribute('title', /sound already playing/);
+  const responseAudio = page.locator(`[data-layer-audio="${project.layers[1].id}"]`);
+  await expect(responseAudio).toHaveAttribute('aria-label', /Tone \[sound already playing\]/);
+  await expect(responseAudio.locator('[data-layer-audio-silent]')).toHaveAttribute('d', /^M90,2H/);
   return expected;
 }

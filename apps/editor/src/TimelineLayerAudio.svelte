@@ -3,7 +3,7 @@
  import {SvelteMap,SvelteSet} from 'svelte/reactivity';
  import {clone,type Project} from '../../../packages/document/src';
  import {audioDirectory} from './storage';
- import {audioWaveformPath,skippedTimelineAudioStarts,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformStopMarkers} from './audio-waveform';
+ import {audioWaveformPath,skippedTimelineAudioStarts,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformSilenceReason,waveformStopMarkers} from './audio-waveform';
  let {project,folder,width,height,frame,frameStart,cellWidth,layerIds,refresh=0}:{project:Project;folder:string|null;width:number;height:number;frame:number;frameStart:number;cellWidth:number;layerIds:(string|null)[];refresh?:number}=$props();
  let paths=$state.raw(new SvelteMap<string,string>()),failures=$state.raw(new SvelteMap<string,string>());
  let waveState=$state('loading'),message=$state('Preparing layer audio'),globalFailure=$state('');
@@ -13,7 +13,7 @@
    masterGain:project.audioMasterGain,assets:project.assets.filter(asset=>asset.audio),layerIds,frameStart,last,pixels,cellWidth}));
  const rows=$derived.by(()=>{
    const assets=new Map(project.assets.map(asset=>[asset.id,asset.audio]));
-   const soloing=project.audioClips?.some(clip=>clip.solo===true);
+   const soloing=project.audioClips?.some(clip=>clip.solo===true)??false;
    const skipped = skippedTimelineAudioStarts(project);
    return layerIds.flatMap((id,index)=>{
      if(!id)return [];
@@ -24,9 +24,8 @@
        const timing=waveformClipSamples(clip,audio,project,48000);
        const left=Math.max(0,(clip.startFrame-frameStart)*cellWidth),right=Math.min(width,(Math.min(project.duration,timing.end/48000*project.fps)-frameStart)*cellWidth);
        if(timing.end<=timing.start||right<=left)return [];
-       const blocked = skipped.has(clip.id);
-       const enabled=project.audioMasterGain!==0&&clip.gain!==0&&!clip.muted&&(!soloing||clip.solo===true)&&!blocked;
-       return [{name:blocked?`${audio.name} [sound already playing]`:audio.name,path:`M${left},2H${right}V26H${left}Z`,timing,enabled}];
+       const silence=waveformSilenceReason(clip,project.audioMasterGain,soloing,skipped.has(clip.id));
+       return [{name:silence?`${audio.name} [${silence}]`:audio.name,path:`M${left},2H${right}V26H${left}Z`,timing,silence}];
      });
      if (!clips.length && !stopMarkers.length) return [];
      const repeatMarks=waveformRepeatMarks(clips.map(clip=>clip.timing),
@@ -49,7 +48,7 @@
        message = 'Some layer audio is unavailable. Refresh audio waveform to retry.';
      } else {
        waveState = 'ready';
-       message = 'Layer audio waveforms. Outlines show clip spans, and bright outlines show enabled clips at the current frame. Bottom ticks show where a clip repeats when zoom allows.';
+       message = 'Layer audio waveforms. Solid outlines show enabled clips. Dashed outlines show muted, Solo-excluded, skipped or zero-volume clips. Bright outlines show enabled clips at the current frame. Bottom ticks show clip repeats when zoom allows.';
      }
    }
    const timeout=setTimeout(()=>{
@@ -101,8 +100,9 @@
  {@const failure = failures.get(row.id) ?? globalFailure}
  <g transform={`translate(0,${25+row.index*28})`} data-layer-audio={row.id} aria-label={`${row.name}${row.clips.length ? ': ' + row.clips.map(clip=>clip.name).join(', ') : ''}${failure ? '. Audio unavailable. ' + failure : ''}`}>
   {#if failure}<title>{failure}</title>{/if}
-  <path d={row.clips.map(clip=>clip.path).join('')} class="bounds"/>
-  <path d={row.clips.filter(({enabled,timing})=>enabled&&timing.start<currentEnd&&timing.end>currentStart).map(clip=>clip.path).join('')} class="active" data-layer-audio-active/>
+  <path d={row.clips.filter(clip=>!clip.silence).map(clip=>clip.path).join('')} class="bounds"/>
+  <path d={row.clips.filter(clip=>clip.silence).map(clip=>clip.path).join('')} class="silent-bounds" data-layer-audio-silent/>
+  <path d={row.clips.filter(({silence,timing})=>!silence&&timing.start<currentEnd&&timing.end>currentStart).map(clip=>clip.path).join('')} class="active" data-layer-audio-active/>
   <path d={paths.get(row.id)??''} transform="translate(0,10) scale(1,.35)" class="samples" data-layer-audio-samples/>
   <path d={row.repeatMarks} transform="translate(0,21) scale(1,5)" class="repeat-marks" data-layer-audio-repeat-marks/>
   {#each row.stopMarkers as marker (marker.frame)}
@@ -116,7 +116,8 @@
 </svg>
 <style>
  .layer-audio{position:absolute;left:0;top:0;pointer-events:none;overflow:hidden;color:var(--accent-text,#8ac7ff)}
- path{fill:none;stroke:currentColor;stroke-width:1}.bounds{opacity:.45}.active{stroke-width:2}.samples{vector-effect:non-scaling-stroke}text{fill:currentColor;font-size:10px}
+ path{fill:none;stroke:currentColor;stroke-width:1}.bounds,.silent-bounds{opacity:.45}.active{stroke-width:2}.samples{vector-effect:non-scaling-stroke}text{fill:currentColor;font-size:10px}
+ .silent-bounds{stroke-dasharray:4 3}
  .repeat-marks{vector-effect:non-scaling-stroke;stroke-width:1.5;stroke-linecap:round}
  .stop-marker{fill:currentColor}
 </style>

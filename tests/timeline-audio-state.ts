@@ -52,6 +52,7 @@ export async function toggleTimelineClipMix(page: Page, project: Project,
  const timeline = page.getByLabel('Timeline frames', { exact: true });
  const waveform = page.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
  const description = page.getByLabel('Visible audio clips at current frame');
+ const layerAudio = page.locator(`[data-layer-audio="${project.layers[0].id}"]`);
  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1') ?? 'null')?.project as Project | undefined);
  const rowMenu = async (name: string) => {
   await timeline.click({ button: 'right', position: { x: 6 * 18 + 8, y: 40 } });
@@ -68,6 +69,8 @@ export async function toggleTimelineClipMix(page: Page, project: Project,
  await rowMenu('Mute audio clip');
  await expect.poll(read).toEqual(withFirst({ muted: true }));
  await expect(description).toHaveAttribute('title', /Layer 1\) \[muted\]/);
+ await expect(layerAudio).toHaveAttribute('aria-label', /Tone \[muted\]/);
+ await expect(layerAudio.locator('[data-layer-audio-silent]')).not.toHaveAttribute('d', '');
  await verifyMix?.(false, true);
  await mixMenu('Solo audio clip');
  await expect.poll(read).toEqual(withFirst({ muted: true, solo: true }));
@@ -78,6 +81,7 @@ export async function toggleTimelineClipMix(page: Page, project: Project,
  const isolated = withFirst({ solo: true });
  await expect.poll(read).toEqual(isolated);
  await expect(description).not.toHaveAttribute('title', /\[muted\]/);
+ await expect(layerAudio.locator('[data-layer-audio-silent]')).toHaveAttribute('d', '');
  await expect(page.locator('[data-current-enabled-audio-spans]')).not.toHaveAttribute('d', '');
  await verifyMix?.(true, false);
  await mixMenu('Clear solo for audio clip');
@@ -105,11 +109,18 @@ export function timelineAudioStateFixture(){
 
 export async function verifyTimelineAudioState(page:Page,original:Project){
  const lane=page.locator('[data-waveform-state]'),description=lane.getByLabel('Visible audio clips at current frame');
+ const layerWaves=page.getByRole('img',{name:'Timeline layer audio waveforms',exact:true});
+ const layerAudio=layerWaves.locator(`[data-layer-audio="${original.layers[0].id}"]`);
+ const activeLayerAudio=layerAudio.locator('[data-layer-audio-active]');
+ const silentLayerAudio=layerAudio.locator('[data-layer-audio-silent]');
  await expect(lane).toHaveAttribute('data-waveform-state','ready');
  await expect(description).toHaveAttribute('title',/excluded by Solo/);
  await expect(description).toHaveAttribute('title',/muted/);
  await expect(lane.locator('[data-current-enabled-audio-spans]')).toHaveAttribute('d','');
  await expect(lane.locator('[data-current-silent-audio-spans]')).not.toHaveAttribute('d','');
+ await expect(layerAudio).toHaveAttribute('aria-label',/Tone \[excluded by Solo\]/);
+ await expect(silentLayerAudio).not.toHaveAttribute('d','');
+ await expect(silentLayerAudio).toHaveCSS('stroke-dasharray', /4px.*3px/);
  const waveform = lane.getByRole('slider', { name: 'Audio waveform timeline position' });
  await waveform.press('Shift+F10');
  const menu = page.getByRole('menu', { name: 'Editing actions' });
@@ -141,12 +152,13 @@ export async function verifyTimelineAudioState(page:Page,original:Project){
  await expect(lane.locator('[data-current-enabled-audio-spans]')).not.toHaveAttribute('d','');
  await expect(lane.locator('[data-current-silent-audio-spans]')).not.toHaveAttribute('d','');
  const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
- const layerWaves=page.getByRole('img',{name:'Timeline layer audio waveforms',exact:true}),activeLayerAudio=layerWaves.locator('[data-layer-audio-active]');
  await expect(layerWaves).toHaveAttribute('data-layer-audio-state','ready');await expect(activeLayerAudio).not.toHaveAttribute('d','');
+ await expect(silentLayerAudio).toHaveAttribute('d','');
  await edit();await page.getByLabel('Clip 1 volume (%)',{exact:true}).fill('0');await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();await page.keyboard.press('Escape');
  await expect(layerWaves).toHaveAttribute('data-layer-audio-state','ready');await expect(activeLayerAudio).toHaveAttribute('d','');
  await expect(layerWaves.locator('[data-layer-audio-samples]')).toHaveAttribute('d','');
- await expect(layerWaves.locator('.bounds')).not.toHaveAttribute('d','');
+ await expect(layerAudio).toHaveAttribute('aria-label',/Tone \[clip volume 0\]/);
+ await expect(silentLayerAudio).not.toHaveAttribute('d','');
  await page.getByLabel('Drawing stage',{exact:true}).press('Control+z');await expect(activeLayerAudio).not.toHaveAttribute('d','');
  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
  const clipping=lane.getByRole('button',{name:'Edit clipped timeline audio',exact:true});
@@ -162,9 +174,12 @@ export async function verifyTimelineAudioState(page:Page,original:Project){
  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
  await edit();await page.getByLabel('Scene master volume (%)',{exact:true}).fill('0');await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();await page.keyboard.press('Escape');
  await expect(description).toHaveAttribute('title',/scene volume 0/);
+ await expect(layerAudio).toHaveAttribute('aria-label',/Tone \[scene volume 0\]/);
+ await expect(silentLayerAudio).not.toHaveAttribute('d','');
  await expect(lane.locator('[data-current-enabled-audio-spans]')).toHaveAttribute('d','');
  await page.getByLabel('Drawing stage',{exact:true}).focus();await page.keyboard.press('Control+z');
  await expect(lane.locator('[data-current-enabled-audio-spans]')).not.toHaveAttribute('d','');
+ await expect(silentLayerAudio).toHaveAttribute('d','');
  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
  await verifyAudioFolderCollapse(page);
  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
