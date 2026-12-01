@@ -10817,7 +10817,7 @@
     const assets = new Map(keyframeSoundAssets.map(asset => [asset.id, asset.name]));
     return (project.audioClips ?? []).flatMap((clip, index) =>
       clip.layerId === layerId && clip.startFrame === frame && assets.has(clip.assetId)
-        ? [{ id: clip.id, number: index + 1, name: assets.get(clip.assetId)!, startMode: clip.startMode }] : []);
+        ? [{ id: clip.id, number: index + 1, name: assets.get(clip.assetId)!, gain: clip.gain, startMode: clip.startMode }] : []);
   });
   const keyframeSoundPreviewBlocked = $derived(libraryActionBlocked() || !!modal || !!preview || !!stageText ||
     playing || !!timelineAudio || !!timelineDrag || timelineScrub.active);
@@ -10836,6 +10836,23 @@
   }
   function stopKeyframeSound(at: number, owner: string, asset: string) {
     return canEditKeyframeSound(at, owner) && stopAudioAtFrame(asset, at);
+  }
+  function setKeyframeClipVolume(at: number, owner: string, id: string, percent: number) {
+    if (!canEditKeyframeSound(at, owner) || !Number.isFinite(percent) || percent < 0 || percent > 1600) return false;
+    const clips = project.audioClips ?? [];
+    const clip = clips.find(item => item.id === id && item.layerId === owner && item.startFrame === at);
+    if (!clip) return false;
+    const gain = percent === 0 ? 0 : (percent / 100) * (clip.gain < 0 ? -1 : 1);
+    if (gain === clip.gain) return true;
+    try {
+      const before = clone(project);
+      setAudioClips(project, clips.map(item => item.id === id ? { ...item, gain } : item));
+      recordChange(before, 'Change keyframe audio volume');
+      return true;
+    } catch (cause) {
+      error = String(cause);
+      return false;
+    }
   }
   function previewKeyframeSound(at: number, owner: string, clip: string, label: string, origin: HTMLElement) {
     if (!keyframeSoundPreviewBlocked && isKeyframeSoundContext(at, owner) && keyframeSoundClips.some(item => item.id === clip))
@@ -17907,6 +17924,7 @@
                   addDisabled={(project.audioClips?.length ?? 0) >= 10000}
                   add={(asset, startMode) => addKeyframeSound(at, owner, asset, startMode)}
                   stop={asset => stopKeyframeSound(at, owner, asset)}
+                  setVolume={(clip, percent) => setKeyframeClipVolume(at, owner, clip, percent)}
                   preview={(clip, label, origin) => previewKeyframeSound(at, owner, clip, label, origin)}
                   edit={clip => editKeyframeSound(at, owner, clip)} remove={clip => removeKeyframeSound(at, owner, clip)} />
               {/key}

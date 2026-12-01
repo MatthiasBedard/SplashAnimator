@@ -103,3 +103,60 @@ export async function removeSoundAtSelectedKeyframe(page: Page, source: Project,
   await expect(remove).toHaveCount(0);
   return expected;
 }
+export function keyframeVolumeFixture() {
+  const { project, bytes } = keyframeAudioFixture(true);
+  const cue = { assetId: 'tone', startFrame: 3, offsetSamples: 0, gain: .5 };
+  const layerId = project.layers[0].id;
+  project.audioClips = [
+    { ...cue, id: 'keep', layerId },
+    { ...cue, id: 'chosen', layerId, gain: -.25, offsetSamples: 400, endSamples: 2400, repeatCount: 2 },
+    { ...cue, id: 'locked', layerId: project.layers[1].id, startFrame: 0, gain: 0 },
+  ];
+  return { project, bytes };
+}
+
+export async function changeKeyframeClipVolume(page: Page, source: Project) {
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  const panel = page.locator('[data-keyframe-properties]');
+  const input = (name: string) => panel.getByRole('spinbutton', { name: `Volume (%) for ${name}`, exact: true });
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1') ?? 'null')?.project as Project | undefined);
+  await timeline.click({ position: { x: 8, y: 40 } });
+  await expect(input('Tone')).toBeDisabled();
+  await timeline.click({ position: { x: 62, y: 68 } });
+  const target = input('Tone (clip 2)');
+  await expect(target).toHaveValue('25', { timeout: 4000 });
+
+  const recoveryBefore = await read();
+  await target.fill('1601');
+  await target.press('Enter');
+  await expect(panel.getByRole('alert')).toHaveText('Enter a volume from 0% to 1600%.');
+  await expect(target).toHaveValue('25');
+  expect(await read()).toEqual(recoveryBefore);
+  await target.fill('85');
+  await target.press('Escape');
+  await expect(target).toHaveValue('25');
+  expect(await read()).toEqual(recoveryBefore);
+
+  await target.fill('75');
+  await target.press('Enter');
+  await expect(target).toBeFocused();
+  const expected = { ...source, audioClips: source.audioClips!.map(clip => clip.id === 'chosen' ? { ...clip, gain: -.75 } : clip) };
+  await expect.poll(read).toEqual(expected);
+  await expect(input('Tone (clip 1)')).toHaveValue('50');
+  await target.press('Tab');
+  await timeline.press('Control+z');
+  await expect.poll(read).toEqual(source);
+  await expect(target).toHaveValue('25');
+  await timeline.press('Control+Shift+z');
+  await expect.poll(read).toEqual(expected);
+  await expect(target).toHaveValue('75');
+  await target.fill('68.75');
+  await target.press('Tab');
+  await expect.poll(read).toEqual({
+    ...expected, audioClips: expected.audioClips.map(clip => clip.id === 'chosen' ? { ...clip, gain: -.6875 } : clip),
+  });
+  await timeline.press('Control+z');
+  await expect.poll(read).toEqual(expected);
+  await expect(target).toHaveValue('75');
+  return expected;
+}
