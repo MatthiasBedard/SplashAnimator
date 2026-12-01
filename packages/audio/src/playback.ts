@@ -66,10 +66,12 @@ export function createAudioPlayback(context:AudioContext,channels:readonly Float
 /** A shared audio clock keeps visual wrap or completion aligned with the soundtrack. */
 export function startTimelineAudioPlayback(
  context:AudioContext,channels:readonly Float32Array[],
- {fps,startFrame,endFrame,firstFrame,sampleRate=context.sampleRate,loop=true}:Pick<AudioTransportConfig,'fps'|'startFrame'|'endFrame'|'loop'>&{firstFrame:number;sampleRate?:number},
+ {fps,startFrame,endFrame,firstFrame,sampleRate=context.sampleRate,loop=true,allowTail=false}:Pick<AudioTransportConfig,'fps'|'startFrame'|'endFrame'|'loop'>&{firstFrame:number;sampleRate?:number;allowTail?:boolean},
 ){
- const rate=sampleRate,range=audioSampleRange(startFrame,endFrame,fps,rate),frames=range.end-range.start;
- if(context.state!=='running'||fps>rate||!Number.isSafeInteger(firstFrame)||firstFrame<startFrame||firstFrame>=endFrame)
+ const rate=sampleRate,range=audioSampleRange(startFrame,endFrame,fps,rate),pictureSamples=range.end-range.start;
+ const frames=allowTail?(channels[0]?.length??0):pictureSamples;
+ if(context.state!=='running'||fps>rate||!Number.isSafeInteger(firstFrame)||firstFrame<startFrame||firstFrame>=endFrame||
+   (allowTail&&(loop||frames<pictureSamples)))
   throw Error('Invalid timeline audio playback position or context.');
  const firstSample=Math.round(firstFrame*rate/fps)-range.start;
  // Web Audio resamples the buffer for the device. The playhead uses the
@@ -87,9 +89,10 @@ export function startTimelineAudioPlayback(
    if(stopped||context.state==='closed')throw Error('Timeline audio playback has ended.');
    const absolute=firstSample+Math.floor(Math.max(0,context.currentTime-initialTime)*rate);
    const ended=!loop&&absolute>=frames;
-   const sample=loop?absolute%frames:Math.min(absolute,frames-1);
+   const sample=loop?absolute%frames:Math.min(absolute,pictureSamples-1);
    const frame=audioFrameAtSample(range.start+sample,startFrame,endFrame,fps,rate);
-   return {frame,absoluteFrame:(loop?Math.floor(absolute/frames)*(endFrame-startFrame):0)+frame,ended};
+   const tailPlaying=!loop&&!ended&&absolute>=pictureSamples;
+   return {frame,absoluteFrame:(loop?Math.floor(absolute/frames)*(endFrame-startFrame):0)+frame,ended,...(tailPlaying?{tailPlaying:true}:{})};
   },
   stop(){
    if(stopped)return;

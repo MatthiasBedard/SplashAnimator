@@ -19,7 +19,54 @@ import { highRateClipAuditionFixture, playHighRateClipAudition, prepareHighRateC
 import { audioAssetStopFixture, audioClipStopFixture, savedAudioStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
 import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
 import { libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
-import { testMovieAudioFixture, verifyTestMovieAudio } from '../test-movie-audio';
+import { testMovieAudioFixture, testMovieEventFixture, verifyMovieEventTail, verifyTestMovieAudio } from '../test-movie-audio';
+
+test('keyframe Event sound finishes after one-pass Test Movie', async ({ page }, testInfo) => {
+  const { project, event, bytes } = testMovieEventFixture();
+  const folder = 'C:/SplashTests/EventTail.spl', license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing fixture.');
+  await page.addInitScript(({ project, folder, bytes, license }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'read_license') return license;
+        if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        return null;
+      } });
+  }, { project, folder, bytes: [...bytes], license });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect.poll(() => recovery(page)).toEqual(project);
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  await timeline.click({ position: { x: 6 * 18 + 8, y: 40 } });
+  const sound = page.locator('[data-keyframe-properties]').getByRole('region', { name: 'Keyframe sound', exact: true });
+  await sound.getByLabel('Library sound', { exact: true }).selectOption('tone');
+  await sound.getByLabel('Sound sync mode', { exact: true }).selectOption('event', { timeout: 4000 });
+  await sound.getByRole('button', { name: 'Add sound', exact: true }).click();
+  const expected = { ...project, schemaVersion: 75, audioClips: [...project.audioClips!, { ...event, id: expect.any(String) }] };
+  await expect.poll(() => recovery(page)).toEqual(expected);
+  await timeline.press('Control+z');
+  await expect.poll(() => recovery(page)).toEqual(project);
+  await timeline.press('Control+Shift+z');
+  await expect.poll(() => recovery(page)).toEqual(expected);
+  await verifyMovieEventTail(page);
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+  await preview.getByLabel('Use project folder WAV files').check();
+  await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+  const pending = page.waitForEvent('download');
+  await preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click();
+  const wav = await readFile((await (await pending).path())!);
+  const pcm = decodePcm16Wav(wav);
+  expect(pcm.sampleRate).toBe(8000);
+  expect(pcm.channels).toEqual([new Float32Array(6400).fill(.75, 4800)]);
+  await writeFile(testInfo.outputPath('event-in-scene.wav'), wav);
+  expect(await recovery(page)).toEqual(expected);
+});
 
 for (const mode of ['standard', 'high-rate', 'one-pass'] as const) test(mode === 'one-pass'
   ? 'Test Movie plays once with audio and holds the final frame'

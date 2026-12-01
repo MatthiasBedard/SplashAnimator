@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { newProject } from '../packages/document/src';
+import { newProject, type Project } from '../packages/document/src';
 import { pcm16WavFixture } from './wav-fixture';
 
 export function testMovieAudioFixture(name?: string, highRate = false) {
@@ -21,8 +21,22 @@ export function testMovieAudioFixture(name?: string, highRate = false) {
   return { project, bytes };
 }
 
-export async function verifyTestMovieAudio(page: Page, mode: 'standard' | 'high-rate' | 'one-pass') {
-  const highRate = mode === 'high-rate', onePass = mode === 'one-pass';
+export function testMovieEventFixture(name?: string) {
+  const { project } = testMovieAudioFixture(name);
+  project.layers[0].keys.push({ frame: 6, shapes: [] });
+  project.audioClips![0].startFrame = 6;
+  project.assets[0].audio!.frames = 3217;
+  const event = { id: 'event', assetId: 'tone', layerId: project.layers[0].id, startFrame: 6,
+    offsetSamples: 0, gain: 1, startMode: 'event' } as const satisfies NonNullable<Project['audioClips']>[number];
+  return { project, event, bytes: pcm16WavFixture([Array<number>(3217).fill(16384)], 8000) };
+}
+
+type MovieAudioClock = {
+  records: { samples: number[]; offset: number; loop: boolean; rate: number }[];
+  paused: number; resumed: number; stopped: number; closed: number;
+};
+
+async function installMovieAudioClock(page: Page, rate: number) {
   await page.evaluate(deviceRate => {
     const clock = { time: 0, records: [] as { samples: number[]; offset: number; loop: boolean; rate: number }[],
       paused: 0, resumed: 0, stopped: 0, closed: 0 };
@@ -49,7 +63,45 @@ export async function verifyTestMovieAudio(page: Page, mode: 'standard' | 'high-
         };
       }
     } as unknown as typeof AudioContext;
-  }, highRate ? 48000 : 8000);
+  }, rate);
+  return () => page.evaluate(() => Reflect.get(window, 'movieAudioClock') as MovieAudioClock);
+}
+
+export async function verifyMovieEventTail(page: Page) {
+  const clock = await installMovieAudioClock(page, 8000);
+  const control = page.getByRole('button', { name: 'Control', exact: true });
+  await control.click();
+  await page.getByRole('button', { name: /^Test movie\b/i }).click();
+  const movie = page.getByRole('dialog', { name: 'Test movie', exact: true });
+  const play = movie.getByRole('button', { name: 'Play with audio', exact: true });
+  const pause = movie.getByRole('button', { name: 'Pause movie', exact: true });
+  const stop = movie.getByRole('button', { name: 'Stop audio tail', exact: true });
+  const position = page.locator('[aria-label="Audio waveform timeline position"]');
+  await movie.getByRole('checkbox', { name: 'Loop movie with audio', exact: true }).uncheck();
+  for (const finish of ['natural', 'stop', 'close'] as const) {
+    await play.click();
+    await expect(pause).toBeEnabled();
+    const record = (await clock()).records.at(-1)!;
+    expect(record).toMatchObject({ loop: false, offset: 0, rate: 8000 });
+    expect(record.samples).toHaveLength(8017);
+    expect(record.samples.every((sample, index) => sample === (index < 4800 ? 0 : index < 6400 ? .75 : .5))).toBe(true);
+    const before = (await clock()).closed;
+    await page.evaluate(() => { Reflect.get(window, 'movieAudioClock').time += .82; });
+    await expect(stop).toBeEnabled();
+    await expect(position).toHaveAttribute('aria-valuenow', '8');
+    expect((await clock()).closed).toBe(before);
+    if (finish === 'natural') await page.evaluate(() => { Reflect.get(window, 'movieAudioClock').time += .19; });
+    else if (finish === 'stop') await stop.click();
+    else await movie.getByRole('button', { name: 'Close ×', exact: true }).click();
+    if (finish !== 'close') await expect(play).toBeEnabled();
+    expect(await clock()).toMatchObject({ stopped: before + 1, closed: before + 1 });
+  }
+  await expect(control).toBeFocused();
+}
+
+export async function verifyTestMovieAudio(page: Page, mode: 'standard' | 'high-rate' | 'one-pass') {
+  const highRate = mode === 'high-rate', onePass = mode === 'one-pass';
+  const clock = await installMovieAudioClock(page, highRate ? 48000 : 8000);
   const control = page.getByRole('button', { name: 'Control', exact: true });
   await control.click();
   await page.getByRole('button', { name: /^Test movie\b/i }).click();
@@ -58,9 +110,6 @@ export async function verifyTestMovieAudio(page: Page, mode: 'standard' | 'high-
   const play = movie.getByRole('button', { name: 'Play with audio', exact: true });
   const pause = movie.getByRole('button', { name: 'Pause movie', exact: true });
   const resume = movie.getByRole('button', { name: 'Resume movie', exact: true });
-  const clock = () => page.evaluate(() => Reflect.get(window, 'movieAudioClock') as {
-    records: { samples: number[]; offset: number; loop: boolean; rate: number }[]; paused: number; resumed: number; stopped: number; closed: number;
-  });
   const position = page.locator('[aria-label="Audio waveform timeline position"]');
   await expect(play).toBeEnabled();
   expect((await clock()).records).toEqual([]);

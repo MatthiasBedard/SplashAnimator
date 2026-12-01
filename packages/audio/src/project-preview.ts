@@ -2,7 +2,7 @@ import {validateProject,type Project} from '../../document/src';
 import {audioSampleRange,type TimelinePcmClip} from './pcm';
 import {decodePcm16WavAsync} from './wav-async';
 import {mixTimelinePcmAsync} from './pcm-async';
-import {skippedTimelineAudioStarts} from './clip-timing';
+import {skippedTimelineAudioStarts,timelineClipSamples} from './clip-timing';
 
 /** Select the authored mix layout without changing the strict preparation defaults. */
 export function authoredProjectAudioChannels(project: Pick<Project, 'audioClips' | 'assets'>): 1 | 2 {
@@ -12,7 +12,7 @@ export function authoredProjectAudioChannels(project: Pick<Project, 'audioClips'
   return project.assets.some(asset => referenced.has(asset.id) && asset.audio?.channels === 2) ? 2 : 1;
 }
 
-export interface ProjectAudioJob {signal?:AbortSignal;timeoutMs?:number;startFrame?:number;endFrame?:number;channelCount?:1|2;sampleRate?:number}
+export interface ProjectAudioJob {signal?:AbortSignal;timeoutMs?:number;startFrame?:number;endFrame?:number;channelCount?:1|2;sampleRate?:number;includeEventTail?:boolean}
 /** Loader must honor the signal where possible. Late results are ignored; no playback or writes.
  * Only referenced assets load, once each, serially. Blob admission precedes byte allocation.
  * The mix covers the half-open frame range [startFrame, endFrame).
@@ -31,9 +31,21 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   const channelCount=job.channelCount===undefined?(balanced?2:first.channels):job.channelCount,convertChannels=job.channelCount!==undefined||balanced;
   if(channelCount!==1&&channelCount!==2)throw new Error('Invalid project audio output channels.');
   const sampleRate=job.sampleRate===undefined?first.sampleRate:job.sampleRate;
-  const startFrame=job.startFrame??0,endFrame=job.endFrame??snapshot.duration;
-  const range=audioSampleRange(startFrame,endFrame,snapshot.fps,sampleRate);
-  if(endFrame>snapshot.duration||(range.end-range.start)*channelCount*4>128*1024*1024)throw new Error('Project audio range exceeds limits.');
+  const startFrame=job.startFrame??0,sceneEndFrame=job.endFrame??snapshot.duration;
+  const range=audioSampleRange(startFrame,sceneEndFrame,snapshot.fps,sampleRate);
+  if(sceneEndFrame>snapshot.duration)throw new Error('Project audio range exceeds limits.');
+  if(job.includeEventTail&&(startFrame!==0||sceneEndFrame!==snapshot.duration))throw Error('Event tails require the full scene.');
+  const gainFor=(clip:typeof clips[number])=>clip.muted||(soloing&&!clip.solo)||skipped.has(clip.id)?0:clip.gain*(snapshot.audioMasterGain??1);
+  const isEvent=(clip:typeof clips[number])=>clip.startMode==='event'&&!clip.loopToEnd;
+  let endSample=range.end;
+  if(job.includeEventTail){
+    for(const clip of clips)if(isEvent(clip)&&gainFor(clip)!==0){
+      endSample=Math.max(endSample,timelineClipSamples(clip,assets.get(clip.assetId)!.audio!,snapshot,sampleRate).end);
+    }
+  }
+  const endFrame=endSample===range.end?sceneEndFrame:Math.ceil(endSample*snapshot.fps/sampleRate);
+  const output=audioSampleRange(startFrame,endFrame,snapshot.fps,sampleRate);
+  if((output.end-output.start)*channelCount*4>128*1024*1024)throw new Error('Project audio range exceeds limits.');
   const admitted=new Set<string>();let convertedBytes=0;
   for(const clip of clips){const a=assets.get(clip.assetId)!.audio!;
     if((job.sampleRate===undefined&&a.sampleRate!==first.sampleRate)||(!convertChannels&&a.channels!==first.channels))throw new Error('Project audio requires matching sample rates and channels.');
@@ -77,12 +89,15 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
       const balanceEnvelope=clip.balanceEnvelope?.map(point=>({sample:map(clip.offsetSamples+point.sample)-offsetSamples,balance:point.balance}));
       if(balanceEnvelope?.some((point,i)=>point.sample>=map(end)-offsetSamples||(i>0&&point.sample<=balanceEnvelope[i-1].sample)))throw Error('Balance envelope points are too close for the output sample rate. Space them farther apart or choose a higher sample rate.');
       // Map only versioned document fields; extra metadata must not enable PCM-only features.
-      return {startFrame:clip.startFrame,gain:clip.muted||(soloing&&!clip.solo)||skipped.has(clip.id)?0:clip.gain*(snapshot.audioMasterGain??1),offsetSamples,endSamples:map(end),repeatCount:clip.repeatCount,loopToEnd:clip.loopToEnd,playbackFrames:clip.playbackFrames,balance:clip.balance,balanceEnvelope,volumeEnvelope,
+      const playbackFrames=endSample>range.end&&!isEvent(clip)
+        ?Math.min(clip.playbackFrames??Infinity,sceneEndFrame-clip.startFrame):clip.playbackFrames;
+      return {startFrame:clip.startFrame,gain:gainFor(clip),offsetSamples,endSamples:map(end),repeatCount:clip.repeatCount,loopToEnd:clip.loopToEnd,playbackFrames,balance:clip.balance,balanceEnvelope,volumeEnvelope,
         fadeInSamples:clip.fadeInSamples===undefined?undefined:map(clip.offsetSamples+clip.fadeInSamples)-offsetSamples,
         fadeOutSamples:clip.fadeOutSamples===undefined?undefined:map(end)-map(end-clip.fadeOutSamples),
         channels:decoded.get(clip.assetId)!.channels,sampleRate};
     });
     const mixed=await wait(mixTimelinePcmAsync(sources,{startFrame,endFrame,fps:snapshot.fps,sampleRate,channelCount,convertChannels},{signal:controller.signal,timeoutMs:remaining()}));
-    return {...mixed,resampling};
+    const channels=endSample===output.end?mixed.channels:mixed.channels.map(channel=>channel.subarray(0,endSample-output.start));
+    return {...mixed,channels,endSample,resampling};
   }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);controller.abort();}
 }

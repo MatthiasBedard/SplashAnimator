@@ -190,6 +190,7 @@
     range?: TimelineAudioRange;
     movieSession?: number;
     loop: boolean;
+    finishingTail?: boolean;
     playback?: ReturnType<typeof startTimelineAudioPlayback>;
   };
   let timelineAudio=$state.raw<TimelineAudioJob|undefined>();
@@ -210,7 +211,7 @@
       : owner.movieSession === undefined;
     return timelineAudio===owner&&project===owner.source&&projectFolder===owner.folder&&historyTick===owner.revision&&
       ownedView&&!busy&&!gesture&&!timelineDrag&&!timelineScrub.active&&!timelineEdit.active&&!penDraft&&!modal&&!scopedSymbol&&!sampledStageMode&&
-      (owner.playback?playing:frame===owner.cursor);
+      (owner.playback?playing||owner.finishingTail:frame===owner.cursor);
   }
   function reportTimelineAudioFailure(cause: unknown, movieSession?: number) {
     if (movieSession === undefined) error = String(cause);
@@ -291,12 +292,12 @@
           const bytes=await store.readAudio(path,loadSignal);
           active();
           return new Blob([new Uint8Array(bytes)],{type:'audio/wav'});
-        },{signal,timeoutMs:60000,sampleRate,channelCount,...owner.range});
+        },{signal,timeoutMs:60000,sampleRate,channelCount,includeEventTail:!owner.loop,...owner.range});
       };
       const [mixed]=await Promise.all([prepare(),resumed]);
       active();
       owner.playback=startTimelineAudioPlayback(owner.context,mixed.channels,{
-        fps:snapshot.fps,firstFrame:owner.first,sampleRate:mixed.sampleRate,loop:owner.loop,
+        fps:snapshot.fps,firstFrame:owner.first,sampleRate:mixed.sampleRate,loop:owner.loop,allowTail:!owner.loop,
         ...(owner.range??{startFrame:0,endFrame:snapshot.duration}),
       });
       playing=true;status='Playing timeline audio.';
@@ -12879,7 +12880,8 @@
   }
   function toggleMovieAudio() {
     if (timelineAudio?.movieSession === previewSession) {
-      void toggleTimelineAudioPause();
+      if (timelineAudio.finishingTail) stopTimelineAudio();
+      else void toggleTimelineAudioPause();
       return;
     }
     if (!preview || !previewAudioAvailable || !previewAudioReady || !projectFolder || timelineAudio) return;
@@ -12888,7 +12890,7 @@
     startTimelineAudio(projectFolder, undefined, previewSession, loopMovieAudio);
   }
   function toggleMoviePlayback() {
-    if (timelineAudio?.movieSession === previewSession) void toggleTimelineAudioPause();
+    if (timelineAudio?.movieSession === previewSession) toggleMovieAudio();
     else playing = !playing;
   }
   function movieDialogKeys(event:KeyboardEvent){
@@ -16493,10 +16495,14 @@
           runtime.duration;
         playbackPosition = audioPosition?.absoluteFrame ??
           playPosition + Math.floor(Math.max(0, (time - started) / 1000) * runtime.fps);
-        if (audioPosition?.ended) {
+        if (audioPosition?.tailPlaying && audioOwner) {
+          audioOwner.finishingTail = true;
           playing = false;
-          stopTimelineAudio();
         }
+      }
+      if (audioPosition?.ended) {
+        playing = false;
+        stopTimelineAudio();
       }
       wasPlaying = playing;
       if (playing && !previewRenderer && project.symbols?.length) {
@@ -21383,8 +21389,8 @@
         {#if previewRemembered}<button disabled={previewPreparing||!!previewFailure} onclick={()=>{playing=!playing;}}>{playing?'Pause remembered movie':'Play remembered movie'}</button>{/if}
         {#if previewAudioAvailable}
           <label><input type="checkbox" bind:checked={loopMovieAudio} disabled={!previewAudioReady || !!timelineAudio} /> Loop movie with audio</label>
-          <button disabled={!previewAudioReady || (!!timelineAudio && !playing) || timelineAudioPause==='pausing' || timelineAudioPause==='resuming'} onclick={toggleMovieAudio}>
-            {!timelineAudio ? 'Play with audio' : !playing ? 'Preparing audio…' : timelineAudioPause==='paused' || timelineAudioPause==='resuming' ? 'Resume movie' : 'Pause movie'}
+          <button disabled={!previewAudioReady || (!!timelineAudio && !playing && !timelineAudio.finishingTail) || timelineAudioPause==='pausing' || timelineAudioPause==='resuming'} onclick={toggleMovieAudio}>
+            {!timelineAudio ? 'Play with audio' : timelineAudio.finishingTail ? 'Stop audio tail' : !playing ? 'Preparing audio…' : timelineAudioPause==='paused' || timelineAudioPause==='resuming' ? 'Resume movie' : 'Pause movie'}
           </button>
         {/if}
       {/snippet}

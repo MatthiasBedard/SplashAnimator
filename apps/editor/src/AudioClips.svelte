@@ -227,9 +227,14 @@
  <label>Clip {i+1} start frame <input type="number" min="1" max={snapshot.duration} value={clip.startFrame+1} oninput={e=>clip.startFrame=e.currentTarget.valueAsNumber-1}/></label>
  <label><input type="checkbox" checked={clip.startMode === 'if-idle'} onchange={event=>{
    if (event.currentTarget.checked) clip.startMode = 'if-idle';
-   else delete clip.startMode;
+   else if (clip.startMode === 'if-idle') delete clip.startMode;
    status = 'Unapplied changes.';
  }} /> Start clip {i+1} only if this sound is idle</label>
+ <label><input type="checkbox" checked={clip.startMode === 'event'} onchange={event=>{
+   if (event.currentTarget.checked) clip.startMode = 'event';
+   else if (clip.startMode === 'event') delete clip.startMode;
+   status = 'Unapplied changes.';
+ }} /> Let clip {i+1} finish after one-pass Test Movie</label>
  {#if clip.playbackFrames !== undefined}
    <p>Playback stops before frame {clip.startFrame + clip.playbackFrames + 1}.</p>
    <button onclick={()=>{delete clip.playbackFrames;status='Playback limit cleared in this draft.';}}>Clear clip {i+1} playback limit</button>

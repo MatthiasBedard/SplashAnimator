@@ -21,7 +21,7 @@
   } = $props();
 
   let chosenSound = $state('');
-  let sync = $state<'overlap' | 'if-idle' | 'stop'>('overlap');
+  let sync = $state<'overlap' | 'if-idle' | 'event' | 'stop'>('overlap');
   let picker: HTMLSelectElement;
   let volumeError = $state<string>();
   const stopping = $derived(sync === 'stop');
@@ -32,7 +32,7 @@
   function applySound(event: SubmitEvent) {
     event.preventDefault();
     if (actionDisabled) return;
-    const applied = stopping ? stop(chosenSound) : add(chosenSound, sync === 'if-idle' ? sync : undefined);
+    const applied = stopping ? stop(chosenSound) : add(chosenSound, sync === 'if-idle' || sync === 'event' ? sync : undefined);
     if (!applied) return;
     chosenSound = '';
     sync = 'overlap';
@@ -79,11 +79,12 @@
         <select aria-label={`Sound sync for ${label}`} value={clip.startMode ?? 'overlap'} {disabled}
           onchange={event => {
             const select = event.currentTarget;
-            const mode = select.value === 'if-idle' ? 'if-idle' : undefined;
+            const mode = select.value === 'if-idle' || select.value === 'event' ? select.value : undefined;
             if (!setSync(clip.id, mode)) select.value = clip.startMode ?? 'overlap';
           }}>
           <option value="overlap">Allow overlap</option>
           <option value="if-idle">Start only if idle</option>
+          <option value="event">Event (tail in one-pass Test Movie)</option>
         </select>
       </label>
       <label class="clip-volume">Volume %
@@ -113,6 +114,7 @@
     <label>Sync<select aria-label="Sound sync mode" bind:value={sync} {disabled}>
       <option value="overlap">Allow overlap</option>
       <option value="if-idle">Start only if idle</option>
+      <option value="event">Event (tail in one-pass Test Movie)</option>
       <option value="stop">Stop earlier instances</option>
     </select></label>
     <button type="submit" disabled={actionDisabled}>{stopping ? 'Stop sound' : 'Add sound'}</button>
