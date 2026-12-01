@@ -1292,6 +1292,56 @@ test('Windows saves prepared WAV and Opus through the native audio picker', asyn
   }
 });
 
+test('Windows saves an individual Library sound as Opus', async ({ playwright }, testInfo) => {
+  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-library-opus-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const project = newProject(fixtureName);
+    const assetPath = 'assets/audio/low-tone.wav';
+    const source = pcm16WavFixture([Array.from({ length: 1600 }, (_, i) =>
+      Math.round(8192 * Math.sin(2 * Math.PI * 500 * i / 8000)))]);
+    project.assets = [{ id: 'low-tone', path: assetPath, audio: {
+      name: 'Low-rate tone', format: 'pcm16-wav', channels: 1, sampleRate: 8000, frames: 1600,
+    } }];
+    const folder = path.join(root, fixtureName + '.spl');
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    await store.writeNewAudio(assetPath, source);
+    await saveProject(store, project, null);
+    app = await launchNative(playwright.chromium, root, 'native-library-opus');
+    const { page, owner } = app;
+    await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('button', { name: 'Register…', exact: true }).click();
+    const register = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+    await register.getByLabel('Signed license code').fill(await readFile(license!, 'utf8'));
+    await register.getByRole('button', { name: 'Register license', exact: true }).click();
+    await expect(register.getByRole('status')).toContainText('License registered.');
+    await page.keyboard.press('Escape');
+    await openNativeProject(app, folder);
+
+    const row = page.getByRole('option', { name: 'Library item Low-rate tone', exact: true });
+    const libraryOpus = page.getByRole('menuitem', { name: 'Save Library Opus…', exact: true });
+    const output = path.join(root, 'splash-audio.opus');
+    await row.press('Shift+F10');
+    await Promise.all([selectFolder(owner, 'Save Opus audio'), libraryOpus.press('Enter')]);
+    await expect(page.getByText('Library Opus save cancelled.', { exact: true })).toBeVisible();
+    await expect(row).toBeFocused();
+    await expect(readFile(output)).rejects.toMatchObject({ code: 'ENOENT' });
+    await row.press('Shift+F10');
+    await Promise.all([selectFolder(owner, 'Save Opus audio', root), libraryOpus.press('Enter')]);
+    await expect(page.getByText('Library Opus file saved.', { exact: true })).toBeVisible();
+    await expect(row).toBeFocused();
+    await writeFile(testInfo.outputPath('library-source.opus'), await readFile(output));
+    expect(await store.readAudio(assetPath)).toEqual(source);
+    expect((await loadProject(store)).project).toEqual(project);
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
 for (const highRate of [false, true]) test(highRate
   ? 'Windows exports audio-only Opus with 96 kHz edits in a selected range'
   : 'Windows exports audio-only Opus from the project mix', async ({ playwright }, testInfo) => {

@@ -1173,48 +1173,81 @@
         timelineCanvas?.focus({ preventScroll: true });
     });
   }
-  async function saveLibraryWav(asset: Asset, origin = contextReturn ?? undefined) {
+  async function saveLibraryAudio(asset: Asset, format: 'wav' | 'opus', origin = contextReturn ?? undefined) {
     const folder = timelineAudioFolder;
     if (!asset.audio || !audioImportAvailable || !folder || playing ||
         libraryImportBlocked(true, true) || !canPublishOutput()) return;
-    const owner = project, revision = historyTick;
-    const controller = new AbortController();
+    const owner = project, revision = historyTick, label = format === 'opus' ? 'Opus' : 'WAV';
+    const controller = new AbortController(), signal = controller.signal;
+    const finishBy = Date.now() + 10000;
     let deadline: ReturnType<typeof setTimeout> | undefined;
     const timedOut = new Promise<never>((_, reject) => {
       deadline = setTimeout(() => {
-        const cause = Error('Reading the Library WAV timed out.');
+        const cause = Error(`Library ${label} export timed out.`);
         controller.abort(cause);
         reject(cause);
       }, 10000);
     });
+    const active = () => {
+      signal.throwIfAborted();
+      if (project !== owner || historyTick !== revision || timelineAudioFolder !== folder)
+        throw Error('The Library project changed before export.');
+      license.assertOutputAllowed();
+      const left = finishBy - Date.now();
+      if (left < 1) throw Error(`Library ${label} export timed out.`);
+      return left;
+    };
     busy = true;
     error = '';
     status = 'Reading Library WAV…';
     try {
-      const read = readValidatedLibraryWav(asset, audioDirectory(folder).readAudio, controller.signal);
-      const { bytes } = await Promise.race([read, timedOut]);
+      const prepare = async () => {
+        if (format === 'opus' && !htmlOpusAvailable)
+          throw Error('Opus export requires a browser with WebCodecs audio encoding.');
+        const { bytes, pcm } = await readValidatedLibraryWav(asset, audioDirectory(folder).readAudio, signal);
+        if (format === 'wav') return bytes;
+        active();
+        let channels = pcm.channels;
+        if (pcm.sampleRate !== 48000) {
+          const { resamplePcm } = await import('../../../packages/audio/src/resample');
+          const timeoutMs = active();
+          status = 'Converting Library audio to 48 kHz…';
+          const converted = await resamplePcm(channels, pcm.sampleRate, 48000, {
+            signal, timeoutMs, waitForRenderer: true,
+          });
+          active();
+          if (converted.clippedSamples)
+            throw Error('48 kHz conversion would clip this sound. Lower the source level or export its WAV.');
+          channels = converted.channels;
+        }
+        const { encodeOggOpus } = await import('../../../packages/export-video/src/ogg-opus');
+        const timeoutMs = active();
+        status = 'Encoding Library Opus…';
+        return encodeOggOpus(channels, { signal, timeoutMs, maxBytes: 64 * 1024 * 1024 });
+      };
+      const bytes = await Promise.race([prepare(), timedOut]);
+      active();
       clearTimeout(deadline);
-      if (project !== owner || historyTick !== revision || timelineAudioFolder !== folder)
-        throw Error('The Library project changed before export.');
-      license.assertOutputAllowed();
       if (desktop) {
-        const chosen = await saveNativeAudioFile('wav', bytes);
-        status = chosen ? 'Library WAV file saved.' : 'Library WAV save cancelled.';
+        status = `Choose where to save the Library ${label} file…`;
+        const chosen = await saveNativeAudioFile(format, bytes);
+        status = chosen ? `Library ${label} file saved.` : `Library ${label} save cancelled.`;
       } else {
-        const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'audio/wav' }));
+        const type = format === 'opus' ? 'audio/ogg' : 'audio/wav';
+        const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type }));
         try {
           const link = document.createElement('a');
           link.href = url;
-          link.download = asset.audio.name.replace(/\.[^.]+$/, '') + '.wav';
+          link.download = asset.audio.name.replace(/\.[^.]+$/, '') + '.' + format;
           link.click();
-          status = 'Library WAV download started.';
+          status = `Library ${label} download started.`;
         } finally {
           setTimeout(() => URL.revokeObjectURL(url), 1000);
         }
       }
     } catch (cause) {
       error = String(cause);
-      status = 'Library WAV export did not complete.';
+      status = `Library ${label} export did not complete.`;
     } finally {
       clearTimeout(deadline);
       busy = false;
@@ -1265,7 +1298,11 @@
     }, {
       label: desktop ? 'Save Library WAV…' : 'Download Library WAV',
       disabled: !audioImportAvailable || !timelineAudioFolder || !license.savingAllowed,
-      run: run(() => void saveLibraryWav(item.asset)),
+      run: run(() => void saveLibraryAudio(item.asset, 'wav')),
+    }, {
+      label: desktop ? 'Save Library Opus…' : 'Download Library Opus',
+      disabled: !audioImportAvailable || !timelineAudioFolder || !license.savingAllowed,
+      run: run(() => void saveLibraryAudio(item.asset, 'opus')),
     });
     if (!scope && item?.kind === 'audio') actions.unshift({
       label: 'Replace Library sound…',
