@@ -19,6 +19,48 @@ import { timelineClipAuditionFixture, verifyTimelineClipAudition } from '../time
 import { audioAssetStopFixture, audioClipStopFixture, savedAudioStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
 import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
 import { libraryAudioPlacementFixture, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
+import { testMovieAudioFixture, verifyTestMovieAudio } from '../test-movie-audio';
+
+test('Test Movie plays saved audio on the same clock as the animation', async ({ page }) => {
+  const { project, bytes } = testMovieAudioFixture();
+  const folder = 'C:/SplashTests/TestMovieAudio.spl';
+  await page.addInitScript(({ project, folder, bytes }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    const source = { holdNext: false, release: undefined as (() => void) | undefined };
+    Reflect.set(window, 'testMovieWav', source);
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        if (command === 'project_audio_read') {
+          if (source.holdNext) {
+            source.holdNext = false;
+            await new Promise<void>(resolve => { source.release = resolve; });
+          }
+          return Uint8Array.from(bytes).buffer;
+        }
+        return null;
+      },
+    });
+  }, { project, folder, bytes: [...bytes] });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await verifyTestMovieAudio(page);
+  await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state', 'ready');
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: /^Test movie\b/i }).click();
+  const movie = page.getByRole('dialog', { name: 'Test movie', exact: true });
+  await page.evaluate(() => { Reflect.get(window, 'testMovieWav').holdNext = true; });
+  await movie.getByRole('button', { name: 'Play with audio', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, 'testMovieWav').release)).toBe('function');
+  await movie.getByRole('button', { name: 'Close ×', exact: true }).click();
+  await page.evaluate(() => Reflect.get(window, 'testMovieWav').release());
+  expect(await page.evaluate(() => {
+    const { records, closed } = Reflect.get(window, 'movieAudioClock');
+    return { starts: records.length, closed };
+  })).toEqual({ starts: 1, closed: 2 });
+  expect(await recovery(page)).toEqual(project);
+});
 
 for (const mixedRates of [false, true]) test(`places selected Library sounds on the timeline in one edit${mixedRates ? ' with mixed sample rates' : ''}`, async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;

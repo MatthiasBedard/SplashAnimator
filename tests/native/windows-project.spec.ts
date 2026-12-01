@@ -35,11 +35,35 @@ import { g711AifcFixture, float32AifcFixture, float64AifcFixture, pcm32AiffFixtu
 import { timelinePanFixture, verifyTimelinePanPlayback } from '../timeline-pan-playback';
 import { timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
 import { libraryAudioPlacementFixture, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
+import { testMovieAudioFixture, verifyTestMovieAudio } from '../test-movie-audio';
 
 const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
 const license = process.env.SPLASH_NATIVE_PROJECT_TEST_LICENSE_FILE;
 const fixtureName = 'Native project acceptance';
+
+test('Windows Test Movie plays a saved WAV and releases the preview audio', async ({ playwright }) => {
+  test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-test-movie-audio-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const { project, bytes } = testMovieAudioFixture(fixtureName);
+    const folder = path.join(root, project.name + '.spl');
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    await store.writeNewAudio(project.assets[0].path, bytes);
+    await saveProject(store, project, null);
+    app = await launchNative(playwright.chromium, root, 'test-movie-audio');
+    await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await openNativeProject(app, folder);
+    await verifyTestMovieAudio(app.page);
+    expect((await loadProject(store)).project).toEqual(project);
+    expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
 
 test('Windows saves and reopens a group of sounds placed from the Library', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');

@@ -187,6 +187,7 @@
     first: number;
     cursor: number;
     range?: TimelineAudioRange;
+    movieSession?: number;
     loop?: ReturnType<typeof startTimelineAudioLoop>;
   };
   let timelineAudio=$state.raw<TimelineAudioJob|undefined>();
@@ -202,9 +203,16 @@
     void owner.context.close().catch(()=>{});
   }
   function ownsTimelineAudio(owner:TimelineAudioJob){
+    const ownedView = preview
+      ? owner.movieSession === previewSession && !!previewRenderer
+      : owner.movieSession === undefined;
     return timelineAudio===owner&&project===owner.source&&projectFolder===owner.folder&&historyTick===owner.revision&&
-      !busy&&!gesture&&!timelineDrag&&!timelineScrub.active&&!timelineEdit.active&&!penDraft&&!modal&&!preview&&!scopedSymbol&&!sampledStageMode&&
+      ownedView&&!busy&&!gesture&&!timelineDrag&&!timelineScrub.active&&!timelineEdit.active&&!penDraft&&!modal&&!scopedSymbol&&!sampledStageMode&&
       (owner.loop?playing:frame===owner.cursor);
+  }
+  function reportTimelineAudioFailure(cause: unknown, movieSession?: number) {
+    if (movieSession === undefined) error = String(cause);
+    else if (preview && movieSession === previewSession) previewAudioFailure = String(cause);
   }
   async function toggleTimelineAudioPause() {
     const owner = timelineAudio;
@@ -226,7 +234,7 @@
       if (!ownsTimelineAudio(owner)) return;
       playing = false;
       stopTimelineAudio();
-      error = String(cause);
+      reportTimelineAudioFailure(cause, owner.movieSession);
     }
   }
   function toggleTimelinePlayback(){
@@ -250,24 +258,24 @@
     startTimelineAudio(projectFolder,{startFrame:rangeStart,endFrame:rangeEnd+1});
     menu='';
   }
-  function startTimelineAudio(folder: string, range?: TimelineAudioRange){
+  function startTimelineAudio(folder: string, range?: TimelineAudioRange, movieSession?: number){
     if(busy||gesture||timelineDrag||penDraft||modal)return;
     try{
       const snapshot=clone($state.snapshot(project));
       const context=new AudioContext();
       const owner:TimelineAudioJob={context,controller:new AbortController(),source:project,folder,revision:historyTick,
-        first:range?.startFrame??frame,cursor:frame,range};
+        first:range?.startFrame??frame,cursor:frame,range,movieSession};
       timelineAudio=owner;
       error='';
       status='Preparing timeline audio…';
       const resumed=context.resume();
       void prepareTimelineAudio(owner,resumed,snapshot);
-    }catch(cause){stopTimelineAudio();error=String(cause);}
+    }catch(cause){stopTimelineAudio();reportTimelineAudioFailure(cause,movieSession);}
   }
   async function prepareTimelineAudio(owner:TimelineAudioJob,resumed:Promise<void>,snapshot:Project){
     const signal=owner.controller.signal;
     const active=()=>{signal.throwIfAborted();if(!ownsTimelineAudio(owner))throw Error('Timeline audio source changed.');};
-    const timeout=setTimeout(()=>{if(timelineAudio===owner){stopTimelineAudio();error='Timeline audio preparation timed out.';}},60000);
+    const timeout=setTimeout(()=>{if(timelineAudio===owner){stopTimelineAudio();reportTimelineAudioFailure('Timeline audio preparation timed out.',owner.movieSession);}},60000);
     try{
       const store=audioDirectory(owner.folder);
       const referenced=new Set(snapshot.audioClips?.map(clip=>clip.assetId));
@@ -289,7 +297,7 @@
       });
       playing=true;status='Playing timeline audio.';
     }catch(cause){
-      if(timelineAudio===owner){stopTimelineAudio();error=String(cause);}
+      if(timelineAudio===owner){stopTimelineAudio();reportTimelineAudioFailure(cause,owner.movieSession);}
     }finally{clearTimeout(timeout);}
   }
   let audioImportOrigin:HTMLElement|undefined;
@@ -12704,6 +12712,7 @@
   }
   let previewSession = 0;
   let previewRemembered=$state(false),previewPreparing=$state(false),previewFailure=$state('');
+  let previewAudioReady = $state(false), previewAudioFailure = $state('');
   let previewCapture:Project|undefined,previewOpacity:ReturnType<typeof createStageOpacityView>|undefined;
   let previewJob:AbortController|undefined,previewValidate:(()=>void)|undefined;
   onDestroy(() => previewJob?.abort());
@@ -12727,11 +12736,13 @@
     const fontSignature = embeddedFontSignature, hasFonts = fontSignature !== '[]';
     if(live&&!hasFonts){playing=false;openLiveMovie(origin);return;}
     if(remembered&&(busy||gesture||timelineDrag||penDraft||pendingDrawingJobs))return;
+    if (timelineAudio) { stopTimelineAudio(); playing = false; }
     const session=++previewSession, original=project, revision=historyTick, initialFrame=frame;
     const job = new AbortController();
     previewJob = job;
     menu='';testActivations=0;testFocused=null;testButtons=[];resetTestButtonPress();
     previewRemembered=remembered;previewFailure='';previewPreparing=remembered||hasFonts;previewCapture=undefined;previewOpacity=undefined;
+    previewAudioReady=false;previewAudioFailure='';
     moviePreviewOrigin=origin;
     preview=true;previewEngine=remembered?'Preparing remembered motion':hasFonts?'Waiting for project fonts':'Loading';
     if(hasFonts)playing=false;
@@ -12798,7 +12809,7 @@
       const movieView=movieLayerView(source);
       previewCapture=remembered||movieView!==source?movieView:undefined;
       previewOpacity=movieView!==source && movieView.opacityBindings?.length ? createStageOpacityView(movieView) : opacity;
-      previewRenderer=renderer;previewEngine=engine;renderer=undefined;previewPreparing=false;playing=true;
+      previewRenderer=renderer;previewEngine=engine;renderer=undefined;previewPreparing=false;previewAudioReady=true;playing=true;
     }catch(cause){
       renderer?.destroy();
       if(session!==previewSession||(remembered&&previewFailure))return;
@@ -12813,6 +12824,9 @@
     resetTestButtonPress();
     testButtons = [];
     testFocused = null;
+    if (timelineAudio?.movieSession === previewSession) stopTimelineAudio();
+    previewAudioReady = false;
+    previewAudioFailure = '';
     previewSession++;
     previewJob?.abort();previewJob=undefined;previewValidate=undefined;previewCapture=undefined;previewOpacity=undefined;previewPreparing=false;previewFailure='';
     preview = false;
@@ -12821,10 +12835,24 @@
     previewRenderer = undefined;
     if(wasOpen&&restoreFocus)void restoreFileCommandFocus(invoker);
   }
+  function toggleMovieAudio() {
+    if (timelineAudio?.movieSession === previewSession) {
+      void toggleTimelineAudioPause();
+      return;
+    }
+    if (!preview || !previewAudioAvailable || !previewAudioReady || !projectFolder || timelineAudio) return;
+    previewAudioFailure = '';
+    playing = false;
+    startTimelineAudio(projectFolder, undefined, previewSession);
+  }
+  function toggleMoviePlayback() {
+    if (timelineAudio?.movieSession === previewSession) void toggleTimelineAudioPause();
+    else playing = !playing;
+  }
   function movieDialogKeys(event:KeyboardEvent){
     if(!previewRemembered&&event.target===previewCanvas&&event.key==='Enter'&&!event.defaultPrevented){
       event.preventDefault();
-      playing=!playing;
+      toggleMoviePlayback();
     }
     wrapDialogTab(event);
   }
@@ -12932,7 +12960,7 @@
       if (e.key === 'Escape') closePreview();
       else if (e.key === 'Enter') {
         e.preventDefault();
-        playing = !playing;
+        toggleMoviePlayback();
       }
       return;
     }
@@ -13822,6 +13850,8 @@
   });
 
   let sampledStageMode = $state(false);
+  const previewAudioAvailable = $derived(!!(audioImportAvailable && projectFolder && project.audioClips?.length &&
+    !previewRemembered && !scopedSymbol && !sampledStageMode));
   let sampledSelectionMode=$state(false),sampledSelectionRevision=$state(0);
   let sampledSelectionPreview=$state.raw<SampledSelectionPreview|null>(null);
   let sampledSelectionOwner=$state.raw<SampledSelectionPreview['owner']|null>(null);
@@ -16409,7 +16439,7 @@
       }
       let audioPosition:ReturnType<NonNullable<TimelineAudioJob['loop']>['position']>|undefined;
       try{audioPosition=timelineAudio?.loop?.position();}
-      catch(cause){stopTimelineAudio();playing=false;error=String(cause);}
+      catch(cause){stopTimelineAudio();playing=false;reportTimelineAudioFailure(cause,audioOwner?.movieSession);}
       if (playing) {
         if (!wasPlaying) {
           started = time;
@@ -21292,9 +21322,15 @@
       {#snippet actions()}
         <span>{previewEngine}</span>
         {#if previewRemembered}<button disabled={previewPreparing||!!previewFailure} onclick={()=>{playing=!playing;}}>{playing?'Pause remembered movie':'Play remembered movie'}</button>{/if}
+        {#if previewAudioAvailable}
+          <button disabled={!previewAudioReady || (!!timelineAudio && !playing) || timelineAudioPause==='pausing' || timelineAudioPause==='resuming'} onclick={toggleMovieAudio}>
+            {!timelineAudio ? 'Play with audio' : !playing ? 'Preparing audio…' : timelineAudioPause==='paused' || timelineAudioPause==='resuming' ? 'Resume movie' : 'Pause movie'}
+          </button>
+        {/if}
       {/snippet}
       {#if previewPreparing}<p role="status">{previewEngine === 'Waiting for project fonts' ? 'Close cancels the preview.' : 'Preparing remembered movie. Close cancels preparation.'}</p>{/if}
       {#if previewFailure}<p role="alert">{previewFailure}</p>{/if}
+      {#if previewAudioFailure}<p role="alert">{previewAudioFailure}</p>{/if}
       {#if previewRemembered&&!testButtons.length}<p>Button activations: {testActivations}</p>{/if}
       {#if testButtons.length}<p>
           Button test: {testButtons.find((b) => b.token === testFocused)?.name ?? 'None'} · Activations:
