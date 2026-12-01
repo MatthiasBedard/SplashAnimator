@@ -1023,11 +1023,12 @@ export async function openSymbolLibrarySoundTest(page: Page) {
   const volume = workspace.getByRole('slider', { name: 'Sound test volume', exact: true });
   const pause = workspace.getByRole('button', { name: 'Pause sound test', exact: true });
   const resume = workspace.getByRole('button', { name: 'Resume sound test', exact: true });
+  const position = workspace.getByRole('slider', { name: 'Sound test position', exact: true });
   await expect(start).toBeEnabled({ timeout: 4500 });
   const playback = await page.evaluateHandle(() => {
     const Base = window.AudioContext;
     const contexts: AudioContext[] = [], sources: AudioBufferSourceNode[] = [];
-    const gains: GainNode[] = [], targets: number[] = [];
+    const gains: GainNode[] = [], targets: number[] = [], offsets: number[] = [];
     const routes: { from: AudioNode; to: AudioNode | AudioParam }[] = [];
     const connect = AudioNode.prototype.connect;
     AudioNode.prototype.connect = (function (this: AudioNode, ...args: [AudioNode | AudioParam, ...number[]]) {
@@ -1039,6 +1040,11 @@ export async function openSymbolLibrarySoundTest(page: Page) {
       override createBufferSource() {
         const source = super.createBufferSource();
         sources.push(source);
+        const start = source.start.bind(source);
+        source.start = (...args) => {
+          offsets.push(args[1] ?? 0);
+          start(...args);
+        };
         return source;
       }
       override createGain() {
@@ -1052,9 +1058,9 @@ export async function openSymbolLibrarySoundTest(page: Page) {
         return gain;
       }
     };
-    return { contexts, sources, gains, targets, routes };
+    return { contexts, sources, gains, targets, routes, offsets };
   });
-  return { workspace, start, stop, volume, pause, resume, playback };
+  return { workspace, start, stop, volume, pause, resume, position, playback };
 }
 
 export async function placeLibrarySoundFromSymbolStageAndFrameMenu(page: Page) {

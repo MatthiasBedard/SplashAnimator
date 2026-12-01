@@ -94,7 +94,7 @@ test('tests Library audio from a symbol without placing a clip', async ({ page }
   await expect(sceneVolume).toBeInViewport({ ratio: 1 });
   await sceneVolume.fill('30');
   await expect(sceneVolume).toHaveAttribute('aria-valuetext', '30%');
-  const { workspace, start, stop, volume, pause, resume, playback } = await openSymbolLibrarySoundTest(page);
+  const { workspace, start, stop, volume, pause, resume, position, playback } = await openSymbolLibrarySoundTest(page);
   await expect(volume).toHaveValue('100');
   await volume.fill('40');
   expect(await playback.evaluate(({ contexts }) => contexts.length)).toBe(0);
@@ -143,10 +143,19 @@ test('tests Library audio from a symbol without placing a clip', async ({ page }
   expect(await playback.evaluate(({ sources, targets }) => ({ sources: sources.length, targets })))
     .toEqual({ sources: 1, targets: [0, 1] });
   expect(await clock()).toEqual(paused);
+  await position.fill('0.5', { timeout: 3000 });
+  await expect(position).toHaveAttribute('aria-valuetext', '0.500 seconds');
+  expect(await clock()).toEqual(paused);
+  expect(await playback.evaluate(({ sources, offsets }) => ({
+    sameBuffer: sources[0].buffer === sources[1].buffer, offsets,
+  }))).toEqual({ sameBuffer: true, offsets: [0, 0.5] });
   await resume.press('Enter');
   await expect(pause).toBeFocused();
   await expect.poll(async () => (await clock()).time).toBeGreaterThan(paused.time);
-  expect(await playingBuffers()).toHaveLength(1);
+  await expect.poll(async () => Number(await position.inputValue())).toBeGreaterThan(0.5);
+  expect(await playingBuffers()).toHaveLength(2);
+  await position.fill('0.25');
+  expect(await playback.evaluate(({ offsets }) => offsets)).toEqual([0, 0.5, 0.25]);
   await pause.press('Enter');
   await expect(resume).toBeEnabled();
   const releaseResume = await playback.evaluateHandle(({ contexts }) => {
@@ -164,7 +173,7 @@ test('tests Library audio from a symbol without placing a clip', async ({ page }
   await expect.poll(() => playback.evaluate(({ contexts }) => contexts.map(context => context.state)))
     .toEqual(['closed', 'closed', 'closed']);
   await releaseResume.evaluate(release => release());
-  expect(await playingBuffers()).toHaveLength(1);
+  expect(await playingBuffers()).toHaveLength(3);
   await expect(workspace.getByRole('img', { name: 'Symbol timeline layer audio waveforms', exact: true })).toHaveCount(0);
   await workspace.getByRole('option', { name: 'Library item Beep', exact: true }).click();
   const advanced = workspace.getByRole('button', { name: 'Preview library audio…', exact: true });
