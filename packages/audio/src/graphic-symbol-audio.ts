@@ -140,9 +140,10 @@ export function sceneSoundtrackAssets(project: Project) {
 }
 
 /** The placement belongs to a scene layer and the clip retains its symbol layer. */
-export type GraphicCue = { clip: AudioClip; exposure: PcmExposure; symbolName: string; layerId: string };
+export type SymbolAudioCue = { clip: AudioClip; exposure: PcmExposure; symbolName: string };
+export type GraphicCue = SymbolAudioCue & { layerId: string };
 
-export function graphicClipSamples({ clip, exposure }: GraphicCue, audio: { frames: number; sampleRate: number },
+export function graphicClipSamples({ clip, exposure }: Pick<SymbolAudioCue, 'clip' | 'exposure'>, audio: { frames: number; sampleRate: number },
   fps: number, sampleRate: number) {
   const shifted = clip.startFrame + exposure.startFrame - exposure.localFrame;
   const timing = timelineClipSamples({ ...clip, startFrame: shifted }, audio,

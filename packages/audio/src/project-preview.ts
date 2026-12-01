@@ -4,7 +4,7 @@ import {decodePcm16WavAsync} from './wav-async';
 import {mixTimelinePcmAsync} from './pcm-async';
 import {audioClipStopFrame,skippedTimelineAudioStarts,timelineClipSamples,timelinePlaybackSampleRate} from './clip-timing';
 import {planSceneGraphicAudio} from './graphic-symbol-audio';
-import {planMovieSoundtrack} from './movie-soundtrack';
+import {movieSoundtrackCuesInRange,planMovieSoundtrack} from './movie-soundtrack';
 
 /** Select the authored mix layout without changing the strict preparation defaults. */
 export function authoredProjectAudioChannels(project: Pick<Project, 'audioClips' | 'assets'>): 1 | 2 {
@@ -14,7 +14,7 @@ export function authoredProjectAudioChannels(project: Pick<Project, 'audioClips'
   return project.assets.some(asset => referenced.has(asset.id) && asset.audio?.channels === 2) ? 2 : 1;
 }
 
-export interface ProjectAudioJob {signal?:AbortSignal;timeoutMs?:number;startFrame?:number;endFrame?:number;channelCount?:1|2;sampleRate?:number;separateEvents?:boolean;dynamicStarts?:boolean;sceneAudioBaseRate?:number;includeMovieAudio?:boolean;graphicViewport?:{layerId?:string}}
+export interface ProjectAudioJob {signal?:AbortSignal;timeoutMs?:number;startFrame?:number;endFrame?:number;channelCount?:1|2;sampleRate?:number;separateEvents?:boolean;dynamicStarts?:boolean;sceneAudioBaseRate?:number;includeMovieAudio?:boolean;movieViewport?:boolean;graphicViewport?:{layerId?:string}}
 export type PreparedMovieEvent = {startSample:number;channels:Float32Array[];assetId?:string;ifIdle?:boolean;stopSample?:number};
 /** Loader must honor the signal where possible. Late results are ignored; no playback or writes.
  * Only referenced assets load, once each, serially. Blob admission precedes byte allocation.
@@ -32,9 +32,11 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   const viewport=job.graphicViewport&&job.sampleRate!==undefined?{
     first:startFrame,end:endFrame,sampleRate:job.sampleRate,layerIds:graphicLayer===undefined?undefined:new Set([graphicLayer]),
   }:undefined;
+  const movieAudio=scenePlayback&&!soloing&&job.includeMovieAudio?planMovieSoundtrack(snapshot,signal):[];
   const exposed=scenePlayback&&!soloing?[
     ...planSceneGraphicAudio(snapshot,signal,viewport),
-    ...(job.includeMovieAudio?planMovieSoundtrack(snapshot,signal):[]),
+    ...(job.movieViewport&&job.sampleRate!==undefined?
+      movieSoundtrackCuesInRange(snapshot,movieAudio,startFrame,endFrame,job.sampleRate):movieAudio),
   ]:[];
   const clips=[...rootClips,...exposed.map(entry=>entry.clip)];
   if (clips.length>10000) throw Error('Symbol audio exceeds the scene mix budget.');

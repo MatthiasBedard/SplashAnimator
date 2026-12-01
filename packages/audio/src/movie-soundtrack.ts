@@ -3,8 +3,8 @@ import { createMovieTreeRuntime } from '../../animation/src/movie-tree-clock';
 import { createMovieClock } from '../../animation/src/movie-clock';
 import { movieLayerView, symbolLayers, type AudioClip, type Project, type Vector } from '../../document/src';
 import { skippedTimelineAudioStarts } from './clip-timing';
-import { sceneSoundtrackClips } from './graphic-symbol-audio';
-import type { PcmExposure } from './pcm';
+import { graphicClipSamples, sceneSoundtrackClips, type SymbolAudioCue } from './graphic-symbol-audio';
+import { audioSampleRange, type PcmExposure } from './pcm';
 
 export function hasPlacedMovieAudio(project: Project) {
   if (project.audioClips?.some(clip => clip.solo)) return false;
@@ -33,23 +33,38 @@ export function offlineSceneSoundtrack(project: Project, signal?: AbortSignal) {
   return { assets: project.assets, audioClips };
 }
 
-type MovieAudioCue = { clip: AudioClip; exposure: PcmExposure };
-type MovieAudioPass = { clips: AudioClip[]; origin: number; exposure: PcmExposure };
+type MovieAudioTrack = { clips: AudioClip[]; symbolName: string };
+type MovieAudioPass = MovieAudioTrack & { origin: number; exposure: PcmExposure };
+
+export function movieSoundtrackCuesInRange(project: Pick<Project, 'assets' | 'fps'>, cues: SymbolAudioCue[],
+  first: number, end: number, sampleRate: number) {
+  if (!cues.length || end <= first) return [];
+  const assets = new Map(project.assets.map(asset => [asset.id, asset.audio]));
+  const range = audioSampleRange(first, end, project.fps, sampleRate);
+  return cues.filter(cue => {
+    if (cue.exposure.startFrame >= end || cue.exposure.endFrame <= first) return false;
+    const audio = assets.get(cue.clip.assetId);
+    if (!audio) return false;
+    const timing = graphicClipSamples(cue, audio, project.fps, sampleRate);
+    return timing.end > timing.start && timing.start < range.end && timing.end > range.start;
+  });
+}
 
 /** Follow the same independent clocks as rendered movies over one complete scene pass. */
 export function planMovieSoundtrack(project: Project, signal?: AbortSignal) {
-  const result: MovieAudioCue[] = [];
+  const result: SymbolAudioCue[] = [];
   signal?.throwIfAborted();
   if (!hasPlacedMovieAudio(project)) return result;
 
-  const eligible = new Map<string, AudioClip[]>();
+  const eligible = new Map<string, MovieAudioTrack>();
   for (const symbol of project.symbols ?? []) {
     signal?.throwIfAborted();
     if (symbol.buttonStates || !symbol.timeline?.audioClips?.length) continue;
     const { duration, audioClips } = symbol.timeline;
     const skipped = skippedTimelineAudioStarts({ fps: project.fps, duration, audioClips, assets: project.assets });
     const solo = audioClips.some(clip => clip.solo);
-    eligible.set(symbol.id, audioClips.filter(clip => clip.gain && !clip.muted && (!solo || clip.solo) && !skipped.has(clip.id)));
+    eligible.set(symbol.id, { symbolName: symbol.name,
+      clips: audioClips.filter(clip => clip.gain && !clip.muted && (!solo || clip.solo) && !skipped.has(clip.id)) });
   }
 
   const plan = compileMovieClockPlan(movieLayerView(project), undefined, { excludeButtonStates: true });
@@ -66,19 +81,19 @@ export function planMovieSoundtrack(project: Project, signal?: AbortSignal) {
     visits += work;
     if (visits > 2000000) throw Error('Movie Clip audio exceeds the scene mix budget.');
   };
-  function finish({ clips, exposure }: MovieAudioPass) {
+  function finish({ clips, exposure, symbolName }: MovieAudioPass) {
     const end = exposure.localFrame + exposure.endFrame - exposure.startFrame;
     for (const clip of clips) {
       count();
       if (clip.startFrame >= end) continue;
       if (result.length >= 10000) throw Error('Movie Clip audio exceeds the scene mix budget.');
-      result.push({ clip, exposure });
+      result.push({ clip, exposure, symbolName });
     }
   }
   function sample(identity: string, symbolId: string, localFrame: number, origin: number) {
     count(childWork.get(symbolId));
-    const clips = eligible.get(symbolId);
-    if (!clips?.length) return;
+    const track = eligible.get(symbolId);
+    if (!track?.clips.length) return;
     const previous = playing.get(identity);
     if (previous) {
       const age = frame - previous.exposure.startFrame;
@@ -88,7 +103,7 @@ export function planMovieSoundtrack(project: Project, signal?: AbortSignal) {
       }
       finish(previous);
     }
-    playing.set(identity, { clips, origin, exposure: { startFrame: frame, endFrame: frame + 1, localFrame } });
+    playing.set(identity, { ...track, origin, exposure: { startFrame: frame, endFrame: frame + 1, localFrame } });
   }
   for (; frame < project.duration; frame++) {
     signal?.throwIfAborted();

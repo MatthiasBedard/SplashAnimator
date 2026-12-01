@@ -95,6 +95,17 @@ it('uses an independent nested Movie Clip clock across parent wraps in an export
  expect(selection.channels[0]).toEqual(expected.slice(320));
  const ordinary=await prepareProjectAudio(p,load,{sceneAudioBaseRate:8000});
  expect(ordinary.channels[0]).toEqual(new Float32Array(640));
+
+ const distant={...sound,id:'distant',name:'Distant',shapes:[{...art,id:'distant-art'}],
+   timeline:{...sound.timeline,audioClips:[{...sound.timeline.audioClips[0],assetId:'distant'}]}};
+ p.symbols.push(distant);
+ p.assets.push({...p.assets[0],id:'distant',path:'assets/audio/distant.wav'});
+ p.layers[0].keys.push({frame:7,shapes:[{...symbolInstance(distant,0,0),symbolPlayback:{mode:'movie',firstFrame:0}}]});
+ load.mockClear();
+ const viewport=await prepareProjectAudio(p,load,{sceneAudioBaseRate:8000,includeMovieAudio:true,
+   movieViewport:true,sampleRate:8000,startFrame:3,endFrame:6});
+ expect(viewport.channels[0]).toEqual(expected.slice(240,480));
+ expect(load).toHaveBeenCalledExactlyOnceWith('assets/audio/a.wav',expect.any(AbortSignal));
  p.audioClips=[{...clip,solo:true}];
  expect(planMovieSoundtrack(p)).toEqual([]);
  const stop=new AbortController();

@@ -1,12 +1,19 @@
 import {validateProject,type AudioAsset,type AudioClip,type Project} from '../../../packages/document/src';
 import {audioSampleRange} from '../../../packages/audio/src/pcm';
 import {audioClipStopFrame,automaticProjectAudioSampleRate,skippedTimelineAudioStarts,timelineClipSamples} from '../../../packages/audio/src/clip-timing';
-import {graphicClipSamples,planSceneGraphicAudio,sceneSoundtrackClips,type GraphicCue} from '../../../packages/audio/src/graphic-symbol-audio';
+import {graphicClipSamples,planSceneGraphicAudio,sceneSoundtrackClips,type SymbolAudioCue} from '../../../packages/audio/src/graphic-symbol-audio';
+import {planMovieSoundtrack} from '../../../packages/audio/src/movie-soundtrack';
 export {audioClipStopFrame,skippedTimelineAudioStarts,timelineClipSamples as waveformClipSamples};
 
-export function timelineWaveformSampleRate(project: Project, includeGraphicAudio = false) {
-  return automaticProjectAudioSampleRate(includeGraphicAudio
-    ? { assets: project.assets, audioClips: sceneSoundtrackClips(project) } : project, 48000);
+export function timelineWaveformSampleRate(project: Project, includeGraphicAudio = false, movieCues: SymbolAudioCue[] = []) {
+  const clips = includeGraphicAudio ? sceneSoundtrackClips(project) : project.audioClips ?? [];
+  return automaticProjectAudioSampleRate({ assets: project.assets, audioClips: [...clips, ...movieCues.map(cue => cue.clip)] }, 48000);
+}
+
+export function waveformMovieCues(project: Project, include: boolean) {
+  try {
+    return { cues: include ? planMovieSoundtrack(project) : [], error: '' };
+  } catch (cause) { return { cues: [], error: String(cause) }; }
 }
 
 export function waveformGraphicCues(project: Project, include: boolean, first: number, end: number, sampleRate: number, layerIds?: ReadonlySet<string>) {
@@ -19,7 +26,7 @@ export function waveformGraphicCues(project: Project, include: boolean, first: n
 
 type WaveformViewport = { frameStart: number; width: number; cellWidth: number; fps: number; duration: number; sampleRate: number };
 
-export function graphicWaveformSpan(cue: GraphicCue, audio: AudioAsset, viewport: WaveformViewport, bottom: number, masterGain?: number) {
+export function graphicWaveformSpan(cue: SymbolAudioCue, audio: AudioAsset, viewport: WaveformViewport, bottom: number, masterGain?: number) {
   const { fps, sampleRate, frameStart, cellWidth, width } = viewport;
   const timing = graphicClipSamples(cue, audio, fps, sampleRate);
   const position = (sample: number) => Number(((sample / sampleRate * fps - frameStart) * cellWidth).toFixed(3));

@@ -2,10 +2,11 @@
   import {untrack} from 'svelte';
   import {clone,type Project} from '../../../packages/document/src';
   import {audioDirectory} from './storage';
-  import {audioWaveformPath,graphicWaveformSpan,skippedTimelineAudioStarts,timelineWaveformSampleRate,waveformClipSamples,waveformGraphicCues,waveformProjectRange,waveformRepeatMarks,waveformSilenceReason,waveformStopMarkers} from './audio-waveform';
+  import {audioWaveformPath,graphicWaveformSpan,skippedTimelineAudioStarts,timelineWaveformSampleRate,waveformClipSamples,waveformGraphicCues,waveformMovieCues,waveformProjectRange,waveformRepeatMarks,waveformSilenceReason,waveformStopMarkers} from './audio-waveform';
   import {DEFAULT_FRAME_WIDTH} from './timeline-zoom';
+  import {movieSoundtrackCuesInRange} from '../../../packages/audio/src/movie-soundtrack';
   import {audioSampleRange} from '../../../packages/audio/src/pcm';
-  let {project,folder,width,frame,frameStart,cellWidth,edit,seek,refresh,openMenu,auditionAllowed=true,includeGraphicAudio=false}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void;seek:(frame:number)=>boolean;refresh?:()=>void;openMenu:(event:MouseEvent)=>void;auditionAllowed?:boolean;includeGraphicAudio?:boolean}=$props();
+  let {project,folder,width,frame,frameStart,cellWidth,edit,seek,refresh,openMenu,auditionAllowed=true,includeGraphicAudio=false,includeMovieAudio=false}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void;seek:(frame:number)=>boolean;refresh?:()=>void;openMenu:(event:MouseEvent)=>void;auditionAllowed?:boolean;includeGraphicAudio?:boolean;includeMovieAudio?:boolean}=$props();
   let audibleSeek=$state(false);
   let auditionCache=$state.raw<{channels:Float32Array[];sampleRate:number;first:number;end:number;fps:number}|undefined>();
   let auditionContext:AudioContext|undefined,auditionSource:AudioBufferSourceNode|undefined,auditionFrame=-1;
@@ -68,12 +69,14 @@
   const descriptionId=`audio-clips-${crypto.randomUUID()}`;
   const pixels=$derived(Math.max(1,Math.min(8192,Math.ceil(width))));
   const last=$derived(Math.min(project.duration,frameStart+Math.ceil(pixels/cellWidth)));
-  const sampleRate=$derived(timelineWaveformSampleRate(project,includeGraphicAudio));
+  const moviePlan=$derived(waveformMovieCues(project,includeMovieAudio));
+  const sampleRate=$derived(timelineWaveformSampleRate(project,includeGraphicAudio,moviePlan.cues));
   const viewport=$derived({frameStart,width,cellWidth,fps:project.fps,duration:project.duration,sampleRate});
   const graphicAudio=$derived(waveformGraphicCues(project,includeGraphicAudio,frameStart,last,sampleRate));
-  // Playhead movement and artwork edits must not restart audio reads.
+  const movieAudio=$derived(movieSoundtrackCuesInRange(project,moviePlan.cues,frameStart,last,sampleRate));
+  // Seeking within a prepared view leaves the source reads alone.
   const source=$derived(JSON.stringify({id:project.id,folder,fps:project.fps,duration:project.duration,
-    clips:project.audioClips,graphicAudio,masterGain:project.audioMasterGain,assets:project.assets.filter(a=>a.audio),frameStart,last,pixels,cellWidth}));
+    clips:project.audioClips,graphicAudio,movieAudio,movieError:moviePlan.error,masterGain:project.audioMasterGain,assets:project.assets.filter(a=>a.audio),frameStart,last,pixels,cellWidth}));
   const spans=$derived.by(()=>{
     const assets=new Map(project.assets.map(a=>[a.id,a.audio]));
     const soloing=project.audioClips?.some(clip=>clip.solo===true)??false;
@@ -90,7 +93,8 @@
       const silence=waveformSilenceReason(clip,project.audioMasterGain,soloing,skipped.has(clip.id));
       return [{name:`${audio.name} (${owner})${silence?` [${silence}]`:''}`,silence,path:`M${Math.max(0,left)},2H${Math.min(width,end)}V44H${Math.max(0,left)}Z`,timing}];
     });
-    return [...root,...graphicAudio.cues.flatMap(cue=>{
+    const placed=[...graphicAudio.cues,...movieAudio.map(cue=>({...cue,symbolName:`${cue.symbolName} · Movie Clip`}))];
+    return [...root,...placed.flatMap(cue=>{
       const audio=assets.get(cue.clip.assetId);
       return audio?graphicWaveformSpan(cue,audio,viewport,44,project.audioMasterGain):[];
     })];
@@ -101,29 +105,31 @@
   const currentSpans=$derived(spans.filter(({timing})=>timing.end>timing.start&&timing.start<Math.round((frame+1)*sampleRate/project.fps)&&timing.end>Math.round(frame*sampleRate/project.fps)));
   const currentDescription=$derived((currentSpans.length
     ?`At this frame: ${currentSpans.slice(0,8).map(span=>span.name).join(', ')}${currentSpans.length>8?` and ${currentSpans.length-8} more clips`:''}. Silent clips are included.`
-    :'No visible audio clips overlap this frame.') + (stopMarkers.some(marker => marker.frame === frame + 1) ? ' This frame has an audio stop.' : ''));
+    :'No visible audio clips overlap this frame.') + (includeMovieAudio ? ' Movie Clip audio follows the first scene pass.' : '') + (stopMarkers.some(marker => marker.frame === frame + 1) ? ' This frame has an audio stop.' : ''));
   $effect(()=>{
     void source;void retry;const retain=audibleSeek;
     const snapshot=untrack(()=>clone(project)),owner=folder,first=frameStart,end=last,count=pixels,cell=cellWidth,rate=sampleRate;
-    const graphic=untrack(()=>graphicAudio);
+    const graphic=untrack(()=>graphicAudio),movie=untrack(()=>movieAudio),movieError=untrack(()=>moviePlan.error);
     const controller=new AbortController(),signal=controller.signal;
     stopAudition();auditionCache=undefined;path='';clippingWarning='';waveState='loading';message='Preparing waveform…';
     const timeout=setTimeout(()=>{path='';waveState='error';message='Waveform preparation timed out. Refresh to retry.';controller.abort();},15000);
     const timer=setTimeout(()=>{void (async()=>{
       try{
-        if(graphic.error)throw Error(graphic.error);
+        if(graphic.error||movieError)throw Error(graphic.error||movieError);
         if(!owner)throw Error('Save the project to load its audio waveform.');
         if(end<=first){waveState='ready';message='No audio in this range.';return;}
         const visible=waveformProjectRange(snapshot,first,end,rate);
-        if(!visible.audioClips?.length&&!graphic.cues.length){waveState='ready';message='No audio in this range.';return;}
+        if(!visible.audioClips?.length&&!graphic.cues.length&&!movie.length){waveState='ready';message='No audio in this range.';return;}
         const {prepareProjectAudio}=await import('../../../packages/audio/src/project-preview');
         signal.throwIfAborted();
         const store=audioDirectory(owner);
         const mixed=await prepareProjectAudio(visible,async(path,signal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}),
           {signal,startFrame:first,endFrame:end,sampleRate:rate,channelCount:2,
-            ...(graphic.cues.length?{sceneAudioBaseRate:rate,graphicViewport:{}}:{})});
+            ...(graphic.cues.length||movie.length?{sceneAudioBaseRate:rate,graphicViewport:{},
+              includeMovieAudio:movie.length>0,movieViewport:true}:{})});
         const next=await audioWaveformPath(mixed.channels,mixed.sampleRate,snapshot.fps,first,cell,count,signal);
         signal.throwIfAborted();path=next;waveState='ready';message='Combined scene audio. Outlines show clip spans. Bottom ticks show where a clip repeats when zoom allows.';
+        if(includeMovieAudio)message+=' Movie Clip audio follows the first scene pass.';
         if(mixed.clippedSamples){
           clippingWarning=`Visible frames ${first+1}–${end}: ${mixed.clippedSamples} clipped channel samples at ${mixed.sampleRate} Hz (peak ${mixed.peak.toFixed(3)}). Lower clip or scene master volume. Other ranges and output rates may differ.`;
           message+=' '+clippingWarning;
@@ -140,7 +146,7 @@
 <svelte:window onblur={interruptSeek}/>
 <svelte:document onvisibilitychange={()=>{if(document.hidden)interruptSeek();}}/>
 <div class="audio-lane" data-waveform-state={waveState} data-start-frame={frameStart} title={message}>
-  <div class="audio-label"><div class="audio-edit"><button aria-label="Edit timeline audio clips" title="Edit audio placement, volume, source in points and fades" onclick={edit}>Scene audio</button>{#if waveState==='ready'&&clippingWarning}<button class="clipping-warning" aria-label="Edit clipped timeline audio" title={clippingWarning} onclick={edit}>Clipping</button>{/if}</div><span aria-label="Visible audio clips at current frame" aria-describedby={descriptionId} title={currentDescription}>{currentSpans.length} clips</span><button aria-label="Audition timeline seeking" aria-pressed={audibleSeek} data-audition-ready={!!auditionCache} title="Audition each frame when dragging the ruler or seeking this waveform. Uses the scene mix; moving again replaces the sound. Does not change exports." onclick={()=>{stopAudition();audibleSeek=!audibleSeek;}}>♪</button><button aria-label="Refresh audio waveform" onclick={()=>{retry++;refresh?.();}}>↻</button></div>
+  <div class="audio-label"><div class="audio-edit"><button aria-label="Edit timeline audio clips" title="Edit audio placement, volume, source in points and fades" onclick={edit}>{includeMovieAudio?'Scene audio · first pass':'Scene audio'}</button>{#if waveState==='ready'&&clippingWarning}<button class="clipping-warning" aria-label="Edit clipped timeline audio" title={clippingWarning} onclick={edit}>Clipping</button>{/if}</div><span aria-label="Visible audio clips at current frame" aria-describedby={descriptionId} title={currentDescription}>{currentSpans.length} clips</span><button aria-label="Audition timeline seeking" aria-pressed={audibleSeek} data-audition-ready={!!auditionCache} title="Audition each frame when dragging the ruler or seeking this waveform. Uses the scene mix; moving again replaces the sound. Does not change exports." onclick={()=>{stopAudition();audibleSeek=!audibleSeek;}}>♪</button><button aria-label="Refresh audio waveform" onclick={()=>{retry++;refresh?.();}}>↻</button></div>
   <span id={descriptionId} class="audio-description">{currentDescription}</span>
   <div class="waveform" role="slider" tabindex="0" aria-label="Audio waveform timeline position" aria-valuemin="1" aria-valuemax={project.duration} aria-valuenow={frame+1} aria-valuetext={`Frame ${frame+1} of ${project.duration}`} title={audibleSeek?'Click or drag to seek, pause and audition one prepared frame. Frames outside the prepared view stay silent.':'Click or drag to seek and pause the timeline. Enable the musical-note button for audible seeking.'} onkeydown={seekKey} data-context="sceneAudio" oncontextmenu={openMenu}
     onpointerdown={beginSeek} onpointermove={event=>{if(seekPointer===event.pointerId)seekAtPointer(event);}}

@@ -35,7 +35,7 @@ export function sceneGraphicAudioFixture(name?: string, sampleRate = 8000) {
   return { project, path, bytes: pcm16WavFixture([samples], sampleRate), mix: graphicMix(step, wave) };
 }
 
-export function sceneMovieSoundtrackFixture(name?: string) {
+export function sceneMovieSoundtrackFixture(name?: string, tone = true) {
   const fixture = sceneGraphicAudioFixture(name, 48000);
   const { project } = fixture;
   const source = project.symbols![0];
@@ -48,8 +48,62 @@ export function sceneMovieSoundtrackFixture(name?: string) {
     { frame: 9, shapes: [{ ...instance, symbolPlayback: { mode: 'movie', firstFrame: 1 } }] },
   ];
   const levels = [0, 0, -.25, .375, 0, .125, -.25, 0, 0, .125, -.25, .375];
-  const wave = (i: number) => Math.round(Math.sin(2 * Math.PI * (i % 48) / 48) * 64) / 64;
-  return { ...fixture, mix: levels.flatMap(level => Array.from({ length: 2400 }, (_, i) => level * wave(i))) };
+  const wave = (i: number) => tone ? Math.round(Math.sin(2 * Math.PI * (i % 48) / 48) * 64) / 64 : 1;
+  const samples = [28672, 8192, -16384, 24576, 4096, 28672].flatMap(level => Array<number>(2400).fill(level));
+  return { ...fixture, bytes: tone ? fixture.bytes : pcm16WavFixture([samples], 48000), levels,
+    mix: levels.flatMap(level => Array.from({ length: 2400 }, (_, i) => level * wave(i))) };
+}
+
+export function sceneMovieWaveformFixture(name?: string) {
+  const fixture = sceneMovieSoundtrackFixture(name, false), project = fixture.project;
+  const distant = clone(project.symbols![0]), distantPath = 'assets/audio/movie-distant.wav';
+  distant.id = 'distant-movie';
+  distant.name = 'Distant movie';
+  distant.timeline!.audioClips![0].assetId = 'distant-audio';
+  project.symbols!.push(distant);
+  project.assets.push({ ...clone(project.assets[0]), id: 'distant-audio', path: distantPath });
+  project.duration = 140;
+  project.layers[0].keys.push({ frame: 12, shapes: [] }, { frame: 118, shapes: [
+    { ...symbolInstance(distant, 100, 100), symbolPlayback: { mode: 'movie', firstFrame: 2 } },
+  ] }, { frame: 122, shapes: [] });
+  return { ...fixture, distantPath };
+}
+
+export async function verifyMovieClipWaveform(page: Page, levels: number[], initiallyMissing = false) {
+  const timeline = page.getByRole('region', { name: 'Timeline', exact: true });
+  const lane = timeline.locator('[data-waveform-state]');
+  const samples = lane.locator('[data-waveform-samples]');
+  const slider = lane.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
+  await expect(lane).toHaveAttribute('data-waveform-state', 'ready', { timeout: 4500 });
+  await expect(samples).toHaveAttribute('d', graphicWavePath(levels, 18));
+  await slider.press('Home');
+  const clock = await installMovieAudioClock(page, 48000);
+  const audition = lane.getByRole('button', { name: 'Audition timeline seeking', exact: true });
+  await audition.click();
+  await expect(audition).toHaveAttribute('data-audition-ready', 'true');
+  const area = (await slider.boundingBox())!;
+  await page.mouse.click(area.x + 3 * 18 + 1, area.y + 10);
+  await expect(slider).toHaveAttribute('aria-valuenow', '4');
+  await expect(lane.locator('[data-current-enabled-audio-spans]')).toHaveAttribute('d', 'M36,2H72V44H36Z');
+  await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveAttribute('title', /Beep \(Sound button · Movie Clip\).*first scene pass/);
+  await expect.poll(async () => (await clock()).records.length).toBe(1);
+  expect((await clock()).records[0].samples).toEqual(Array<number>(2400).fill(.375));
+  await audition.click();
+
+  const track = (await timeline.getByLabel('Timeline frames', { exact: true }).boundingBox())!;
+  await page.mouse.move(track.x + 1, track.y + 10);
+  await page.mouse.wheel(0, -100);
+  await expect(samples).toHaveAttribute('d', graphicWavePath(levels, 24));
+  const rail = timeline.getByRole('scrollbar', { name: 'Timeline scroll', exact: true });
+  await rail.evaluate(element => { element.scrollLeft = 110 * 24; });
+  await expect(lane).toHaveAttribute('data-start-frame', '110');
+  if (initiallyMissing) {
+    await expect(lane).toHaveAttribute('data-waveform-state', 'error');
+    await expect(lane).toHaveAttribute('title', /Distant Movie Clip audio unavailable/);
+    await page.evaluate(() => Reflect.set(window, 'distantMovieAudioMissing', false));
+    await lane.getByRole('button', { name: 'Refresh audio waveform', exact: true }).click();
+  }
+  await expect(samples).toHaveAttribute('d', graphicWavePath([-.25, .375, 0, .125], 24, 8));
 }
 
 export function nestedGraphicAudioFixture(name?: string, sampleRate = 48000, tone = false) {
