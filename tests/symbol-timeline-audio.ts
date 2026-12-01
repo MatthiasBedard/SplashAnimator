@@ -1005,6 +1005,46 @@ export async function verifySymbolLibraryDrop(page: Page) {
   await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
 }
 
+export async function placeLibrarySoundFromSymbolStageAndFrameMenu(page: Page) {
+  await page.getByRole('option', { name: 'Library item Sound button', exact: true }).dblclick();
+  const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
+  const timeline = workspace.getByLabel('Timeline frames', { exact: true });
+  const stage = workspace.getByLabel('Drawing stage', { exact: true });
+  const sound = workspace.getByRole('option', { name: 'Library item Beep', exact: true });
+  const overlay = workspace.getByRole('img', { name: 'Symbol timeline layer audio waveforms', exact: true });
+  const waveform = overlay.locator('[data-layer-audio="@base"] [data-layer-audio-samples]');
+  const before = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+  await timeline.click({ position: { x: 9, y: 65 } });
+  await sound.dragTo(stage);
+  await expect(overlay).toHaveAttribute('data-layer-audio-state', 'ready', { timeout: 4500 });
+  await expect(waveform).toHaveAttribute('d', /^M0\.5,/);
+  await timeline.press('Control+z');
+  await expect(overlay).toHaveCount(0);
+  await timeline.press('Control+Shift+z');
+  await expect(waveform).toHaveAttribute('d', /^M0\.5,/);
+
+  const menuItem = page.getByRole('menuitem', { name: 'Place Library sound here…', exact: true });
+  await timeline.click({ position: { x: 45, y: 37 }, button: 'right' });
+  await expect(menuItem).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await timeline.click({ position: { x: 45, y: 65 }, button: 'right' });
+  await menuItem.click();
+  const picker = page.getByRole('dialog', { name: 'Place Library sound', exact: true });
+  await expect(picker.getByText('Artwork · Frame 3', { exact: true })).toBeVisible();
+  await picker.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await expect(timeline).toBeFocused();
+  await timeline.click({ position: { x: 45, y: 65 }, button: 'right' });
+  await menuItem.click();
+  await picker.getByRole('combobox', { name: 'Library sound', exact: true }).selectOption('beep');
+  await picker.getByRole('button', { name: 'Place sound', exact: true }).click();
+  await expect(picker).toHaveCount(0);
+  await expect(timeline).toBeFocused();
+  await expect(waveform).toHaveAttribute('d', /M36\.5,/);
+  await expect(overlay.locator('[data-layer-audio="locked-sound"]')).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(before);
+  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+}
+
 export async function importAudioIntoSymbol(page: Page, bytes: Uint8Array, mode: 'drop' | 'picker') {
   await page.getByRole('option', { name: 'Library item Sound button', exact: true }).dblclick();
   const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });

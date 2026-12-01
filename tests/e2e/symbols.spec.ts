@@ -10,7 +10,7 @@ import { newProject, symbolLayers, type SymbolDefinition, type Project } from '.
 import { convertToSymbol, symbolInstance } from '../../packages/geometry/src/symbols';
 import { exportHTML } from '../../packages/export-web/src';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { symbolLibraryDropFixture, verifySymbolLibraryDrop, importAudioIntoSymbol, symbolKeyframeSoundFixture, editSoundInSymbolKeyframe, authorSymbolClipEffects, expectedSymbolClipEffectsSample, symbolClipEffectsFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, authorMovieTimelineStartStop, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, graphicVideoAudioFixture, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { symbolLibraryDropFixture, verifySymbolLibraryDrop, placeLibrarySoundFromSymbolStageAndFrameMenu, importAudioIntoSymbol, symbolKeyframeSoundFixture, editSoundInSymbolKeyframe, authorSymbolClipEffects, expectedSymbolClipEffectsSample, symbolClipEffectsFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, authorMovieTimelineStartStop, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, graphicVideoAudioFixture, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
 
 test('shared symbol timeline accepts Library audio drops and shows the local waveform', async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
@@ -55,6 +55,53 @@ test('shared symbol timeline accepts Library audio drops and shows the local wav
   const expected = Buffer.alloc(19200 * 2);
   for (let frame = 400; frame < 1400; frame++)
     expected.writeInt16LE((Number(frame < 1000) + Number(frame >= 800)) * 4096, frame * 2);
+  expect(wav.subarray(44)).toEqual(expected);
+});
+
+test('places Library sounds from the symbol stage and frame menu', async ({ page }, testInfo) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Requires the signed audio export fixture.');
+  const { project, bytes } = symbolLibraryDropFixture();
+  const folder = 'C:/SplashTests/SymbolStageLibraryAudio.spl';
+  await page.addInitScript(({ project, folder, bytes, license }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'read_license') return license;
+        if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        return null;
+      },
+    });
+  }, { project, folder, bytes: [...bytes], license });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await placeLibrarySoundFromSymbolStageAndFrameMenu(page);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+  expect(saved.assets).toEqual(project.assets);
+  expect(saved.audioClips).toBeUndefined();
+  expect(saved.symbols![0].shapes).toEqual(project.symbols![0].shapes);
+  expect(saved.symbols![0].timeline!.keys).toEqual(project.symbols![0].timeline!.keys);
+  expect(saved.symbols![0].timeline!.audioClips).toEqual([0, 2].map(startFrame => ({
+    id: expect.any(String), assetId: 'beep', layerId: '@base', startFrame, offsetSamples: 0, gain: 1,
+  })));
+  const settings = await openExportSettings(page);
+  await settings.getByLabel('Export format', { exact: true }).selectOption('wav');
+  await settings.getByRole('button', { name: 'Prepare WAV audio…', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+  await preview.getByLabel('Use project folder WAV files', { exact: true }).check();
+  await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent('download'),
+    preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click()]);
+  const output = testInfo.outputPath('symbol-library-stage.wav');
+  await download.saveAs(output);
+  const wav = await readFile(output);
+  expect([wav.readUInt32LE(24), wav.readUInt16LE(22), wav.length]).toEqual([8000, 1, 44 + 19200 * 2]);
+  const expected = Buffer.alloc(19200 * 2);
+  for (const start of [0, 800])
+    for (let sample = start; sample < start + 600; sample++) expected.writeInt16LE(4096, sample * 2);
   expect(wav.subarray(44)).toEqual(expected);
 });
 

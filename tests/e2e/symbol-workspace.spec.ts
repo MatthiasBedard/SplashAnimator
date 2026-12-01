@@ -2040,8 +2040,9 @@ test('dragging a Library bitmap onto the shared canvas stays local until Save', 
   expect(saved.assets).toEqual(f.p.assets);
   const artwork = saved.symbols![0].timeline?.layers?.[0].keys[0].shapes;
   expect(artwork).toMatchObject([{ bitmap: { assetId: 'tiles' } }]);
-  expect(artwork![0].x).toBeCloseTo(70, 0);
-  expect(artwork![0].y).toBeCloseTo(40, 0);
+  // Native drag coordinates can quantize the transformed center to the nearest half pixel.
+  expect(Math.abs(artwork![0].x - 70)).toBeLessThanOrEqual(.5);
+  expect(Math.abs(artwork![0].y - 40)).toBeLessThanOrEqual(.5);
   await f.stage.press('Control+z');
   await expect.poll(f.read).toEqual(f.p);
 });
