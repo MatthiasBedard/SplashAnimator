@@ -27,6 +27,15 @@ export function denseEnvelopeWaveformFixture() {
   return { project, bytes };
 }
 
+export function mixedRateEnvelopeWaveformFixture() {
+  const { project, bytes } = denseEnvelopeWaveformFixture();
+  project.assets.push({ id: 'second', path: 'assets/audio/second.wav',
+    audio: { name: '48 kHz silence', format: 'pcm16-wav', frames: 4000, channels: 1, sampleRate: 48000 } });
+  project.audioClips!.push({ id: 'second', assetId: 'second', layerId: project.layers[0].id,
+    startFrame: 6, offsetSamples: 0, gain: 1 });
+  return { project, bytes, second: pcm16WavFixture([Array(4000).fill(0)], 48000) };
+}
+
 export async function verifyDenseEnvelopeWaveforms(page: Page, project: Project) {
   const lane = page.locator('[data-waveform-state]');
   const rows = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });

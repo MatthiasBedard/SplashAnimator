@@ -7,7 +7,7 @@ import { changeKeyframeClipVolume, keyframeAudioFixture, keyframeVolumeFixture, 
 import { audioAssetStopFixture, audioClipStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
 import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
 import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
-import {denseEnvelopeWaveformFixture,repeatWaveformFixture,verifyDenseEnvelopeWaveforms,verifyRepeatWaveform} from '../timeline-audio-repeats';
+import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWaveformFixture,verifyDenseEnvelopeWaveforms,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import { expect, test, type Page } from '@playwright/test';
 import { execFile, spawn } from 'node:child_process';
@@ -658,28 +658,32 @@ test('Windows full-clip fades survive project save and reopen',async({playwright
  }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 });
 
-for (const denseEnvelope of [false, true]) test(denseEnvelope
- ? 'Windows timeline shows both waveforms for a saved 96 kHz clip with adjacent envelope points'
- : 'Windows timeline waveforms mark trimmed audio repeats', async ({ playwright }) => {
+for (const mode of ['repeats', 'common', 'mixed'] as const) test(mode === 'repeats'
+ ? 'Windows timeline waveforms mark trimmed audio repeats'
+ : `Windows timeline shows a saved 96 kHz clip with adjacent envelope points at ${mode} rates`, async ({ playwright }) => {
  test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-audio-repeat-marks-'));
  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
  try {
-  const { project, bytes } = denseEnvelope ? denseEnvelopeWaveformFixture() : repeatWaveformFixture();
+  const { project, bytes, second } = mode === 'mixed' ? mixedRateEnvelopeWaveformFixture() : {
+   ...(mode === 'common' ? denseEnvelopeWaveformFixture() : repeatWaveformFixture()), second: undefined,
+  };
   project.name = fixtureName;
   const folder = path.join(root, project.name + '.spl');
   await mkdir(folder);
   const store = new NodeDirectoryStore(folder);
   await store.writeNewAudio(project.assets[0].path, bytes);
+  if (second) await store.writeNewAudio(project.assets[1].path, second);
   await saveProject(store, project, null);
   app = await launchNative(playwright.chromium, root, 'repeat-marks');
   await app.page.setViewportSize({ width: 1280, height: 900 });
   await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
   await openNativeProject(app, folder);
-  if (denseEnvelope) await verifyDenseEnvelopeWaveforms(app.page, project);
+  if (mode !== 'repeats') await verifyDenseEnvelopeWaveforms(app.page, project);
   else await verifyRepeatWaveform(app.page, project);
   expect((await loadProject(store)).project).toEqual(project);
   expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
+  if (second) expect(await store.readAudio(project.assets[1].path)).toEqual(second);
  } finally {
   await app?.close();
   await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
