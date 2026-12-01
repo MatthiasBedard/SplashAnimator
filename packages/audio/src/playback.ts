@@ -77,18 +77,30 @@ export function createAudioPlayback(context:AudioContext,channels:readonly Float
 /** A shared audio clock keeps visual wrap or completion aligned with the soundtrack. */
 export function startTimelineAudioPlayback(
  context:AudioContext,channels:readonly Float32Array[],
- {fps,startFrame,endFrame,firstFrame,sampleRate=context.sampleRate,loop=true}:Pick<AudioTransportConfig,'fps'|'startFrame'|'endFrame'|'loop'>&{firstFrame:number;sampleRate?:number},
+ {fps,startFrame,endFrame,firstFrame,sampleRate=context.sampleRate,loop=true,movieLoop}:Pick<AudioTransportConfig,'fps'|'startFrame'|'endFrame'|'loop'>&{
+  firstFrame:number;sampleRate?:number;movieLoop?:{startFrame:number;sceneFrames:number};
+ },
 ):TimelineAudioPlayback{
  const rate=sampleRate,range=audioSampleRange(startFrame,endFrame,fps,rate),frames=range.end-range.start;
  if(context.state!=='running'||fps>rate||!Number.isSafeInteger(firstFrame)||firstFrame<startFrame||firstFrame>=endFrame)
   throw Error('Invalid timeline audio playback position or context.');
  const firstSample=Math.round(firstFrame*rate/fps)-range.start;
+ if(movieLoop&&(!loop||startFrame!==0||firstFrame!==0||!Number.isSafeInteger(movieLoop.sceneFrames)||movieLoop.sceneFrames<1||
+   !Number.isSafeInteger(movieLoop.startFrame)||movieLoop.startFrame<0||movieLoop.startFrame>=endFrame||
+   movieLoop.startFrame%movieLoop.sceneFrames||endFrame%movieLoop.sceneFrames))
+  throw Error('Invalid Movie Clip audio loop.');
+ const repeatSample=movieLoop?Math.round(movieLoop.startFrame*rate/fps):0;
+ const repeatLength=frames-repeatSample;
  // Web Audio resamples the buffer for the device. The playhead uses the
  // source buffer's sample grid on the same elapsed context clock.
  const buffer=playbackBuffer(context,channels,frames,rate);
  const node=context.createBufferSource();
  node.buffer=buffer;
  node.loop=loop;
+ if(movieLoop){
+  node.loopStart=repeatSample/rate;
+  node.loopEnd=frames/rate;
+ }
  node.connect(context.destination);
  const initialTime=context.currentTime;
  try{node.start(initialTime,firstSample/rate);}catch(error){node.disconnect();throw error;}
@@ -98,9 +110,11 @@ export function startTimelineAudioPlayback(
    if(stopped||context.state==='closed')throw Error('Timeline audio playback has ended.');
    const absolute=firstSample+Math.floor(Math.max(0,context.currentTime-initialTime)*rate);
    const ended=!loop&&absolute>=frames;
-   const sample=loop?absolute%frames:Math.min(absolute,frames-1);
+   const passes=loop&&absolute>=frames?1+Math.floor((absolute-frames)/repeatLength):0;
+   const sample=passes?repeatSample+(absolute-frames)%repeatLength:Math.min(absolute,frames-1);
    const frame=audioFrameAtSample(range.start+sample,startFrame,endFrame,fps,rate);
-   return {frame,absoluteFrame:(loop?Math.floor(absolute/frames)*(endFrame-startFrame):0)+frame,ended};
+   const absoluteFrame=passes*(endFrame-(movieLoop?.startFrame??startFrame))+frame;
+   return {frame:movieLoop?frame%movieLoop.sceneFrames:frame,absoluteFrame,ended};
   },
   stop(){
    if(stopped)return;

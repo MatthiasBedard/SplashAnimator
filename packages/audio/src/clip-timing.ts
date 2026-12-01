@@ -42,6 +42,11 @@ export function automaticProjectAudioSampleRate(project: ProjectAudio, commonRat
   return rates.size <= 1 ? Math.max(commonRateFloor, first ?? 48000) : rateForEdits(clips, assets, 48000);
 }
 
+export function hasIndependentSceneAudio(project: ProjectAudio) {
+  return project.audioClips?.some(clip => !clip.muted && clip.gain > 0 && !clip.loopToEnd &&
+    (clip.startMode === 'event' || clip.startMode === 'if-idle')) ?? false;
+}
+
 export function audioClipStopFrame(clip: AudioClip) {
   return clip.playbackFrames === undefined ? undefined : clip.startFrame + clip.playbackFrames;
 }

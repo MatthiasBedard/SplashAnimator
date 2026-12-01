@@ -59,11 +59,22 @@ export function movieSoundtrackCuesInRange(project: Pick<Project, 'assets' | 'fp
 
 /** Follow the same independent clocks as rendered movies over one complete scene pass. */
 export function planMovieSoundtrack(source: Project, signal?: AbortSignal, layerId?: string) {
+  return planMovieAudio(source, signal, layerId).cues;
+}
+
+export function planLoopingMovieSoundtrack(source: Project, sampleRate: number, signal?: AbortSignal) {
+  const { cues, loopStart, endFrame } = planMovieAudio(source, signal, undefined, sampleRate);
+  if (loopStart === undefined || !cues.length)
+    throw Error('Could not prepare a repeating Movie Clip soundtrack. Use Play once with Movie Clip audio.');
+  return { cues, startFrame: loopStart, endFrame };
+}
+
+function planMovieAudio(source: Project, signal?: AbortSignal, layerId?: string, loopRate?: number) {
   const result: MovieAudioCue[] = [];
   signal?.throwIfAborted();
   const project = layerId === undefined ? source : { ...source, layers: source.layers.filter(layer => layer.id === layerId) };
   const graphics = createMovieGraphicAudio(project, signal);
-  if (!findPlacedMovieAudio(project, graphics)) return result;
+  if (!findPlacedMovieAudio(project, graphics)) return { cues: result, endFrame: project.duration, loopStart: undefined };
 
   const plan = compileMovieClockPlan(movieLayerView(project), undefined, { excludeButtonStates: true });
   const eligible = new Map<string, MovieAudioTrack>();
@@ -86,7 +97,9 @@ export function planMovieSoundtrack(source: Project, signal?: AbortSignal, layer
   const childWork = new Map(Object.entries(plan.definitions).map(([id, timeline]) => [id, clockWork(timeline)]));
   const runtime = createMovieTreeRuntime(plan, createMovieClock, sample);
   const playing = new Map<string, MovieAudioPass>();
-  let frame = 0, visits = 0;
+  let frame = 0, visits = 0, loopStart: number | undefined;
+  const boundaryStates = new Map<string, number>();
+  let boundary: [string, number][] | undefined;
   const count = (work = 1) => {
     visits += work;
     if (visits > 2000000) throw Error('Movie Clip audio exceeds the scene mix budget.');
@@ -109,6 +122,7 @@ export function planMovieSoundtrack(source: Project, signal?: AbortSignal, layer
   }
   function sample(identity: string, symbolId: string, localFrame: number, origin: number, layerId: string) {
     count(childWork.get(symbolId));
+    boundary?.push([identity, localFrame]);
     const track = eligible.get(symbolId);
     if (!track) return;
     const previous = playing.get(identity);
@@ -122,16 +136,39 @@ export function planMovieSoundtrack(source: Project, signal?: AbortSignal, layer
     }
     playing.set(identity, { ...track, origin, layerId, exposure: { startFrame: frame, endFrame: frame + 1, localFrame } });
   }
-  for (; frame < project.duration; frame++) {
+  // Match complete Movie Clip state at scene boundaries. Including every
+  // visible clock preserves the phase and lifetime of audible descendants.
+  const limit = loopRate === undefined ? project.duration : Math.min(20000, Math.ceil(120 * project.fps));
+  for (; frame < limit || (loopRate !== undefined && frame === limit); frame++) {
     signal?.throwIfAborted();
     count(rootWork);
-    runtime.sample(frame, frame / project.fps, frame);
+    const sceneFrame = frame % project.duration;
+    boundary = loopRate !== undefined && sceneFrame === 0 ? [] : undefined;
+    runtime.sample(sceneFrame, frame / project.fps, frame);
+    if (boundary && loopRate !== undefined) {
+      const key = JSON.stringify(boundary);
+      const first = boundaryStates.get(key);
+      if (first === undefined) boundaryStates.set(key, frame);
+      else {
+        const samples = (frame - first) * loopRate / project.fps;
+        // Repeat only on the same sample grid, so rounding cannot drift at seams.
+        if (Math.abs(Math.round(samples) - samples) < 1e-7) {
+          loopStart = first;
+          break;
+        }
+      }
+    }
     for (const [identity, pass] of playing) {
       if (pass.exposure.endFrame > frame) continue;
       finish(pass);
       playing.delete(identity);
     }
   }
-  for (const pass of playing.values()) finish(pass);
-  return result;
+  for (const pass of playing.values()) {
+    if (pass.exposure.startFrame < frame) {
+      pass.exposure.endFrame = Math.min(frame, pass.exposure.endFrame);
+      finish(pass);
+    }
+  }
+  return { cues: result, endFrame: frame, loopStart };
 }

@@ -177,6 +177,7 @@
   import TimelineAudioWaveform from './TimelineAudioWaveform.svelte';
   import TimelineLayerAudio from './TimelineLayerAudio.svelte';
   import { audioImportFormat } from '../../../packages/audio/src/import-formats';
+  import {hasIndependentSceneAudio} from '../../../packages/audio/src/clip-timing';
   import {startMovieAudioWithEvents,startTimelineAudioPlayback,type TimelineAudioPlayback} from '../../../packages/audio/src/playback';
   let libraryAudioFile=$state.raw<File|undefined>();
   const audioImportAvailable=desktop||(import.meta.env.DEV&&location.origin==='http://127.0.0.1:1420');
@@ -275,7 +276,7 @@
       const snapshot=clone($state.snapshot(project));
       const context=new AudioContext();
       const owner:TimelineAudioJob={context,controller:new AbortController(),source:project,folder,revision:historyTick,
-        first:range?.startFrame??(loop?frame:0),cursor:frame,range,movieSession,loop,includeMovieAudio};
+        first:range?.startFrame??(loop&&!includeMovieAudio?frame:0),cursor:frame,range,movieSession,loop,includeMovieAudio};
       timelineAudio=owner;
       error='';
       status='Preparing timeline audio…';
@@ -297,8 +298,10 @@
           const bytes=await store.readAudio(path,loadSignal);
           active();
           return new Blob([new Uint8Array(bytes)],{type:'audio/wav'});
-        },{signal,timeoutMs:60000,sceneAudioBaseRate:owner.context.sampleRate,separateEvents:owner.movieSession!==undefined,
-          dynamicStarts:owner.movieSession!==undefined,includeMovieAudio:owner.includeMovieAudio,...owner.range});
+        },{signal,timeoutMs:60000,sceneAudioBaseRate:owner.context.sampleRate,
+          separateEvents:owner.movieSession!==undefined&&!(owner.includeMovieAudio&&owner.loop),
+          dynamicStarts:owner.movieSession!==undefined&&!(owner.includeMovieAudio&&owner.loop),
+          includeMovieAudio:owner.includeMovieAudio,loopMovieAudio:owner.includeMovieAudio&&owner.loop,...owner.range});
       };
       const [mixed]=await Promise.all([prepare(),resumed]);
       active();
@@ -309,7 +312,8 @@
         })
         :startTimelineAudioPlayback(owner.context,mixed.channels,{
           fps:snapshot.fps,firstFrame:owner.first,sampleRate:mixed.sampleRate,loop:owner.loop,
-          ...(owner.range??{startFrame:0,endFrame:snapshot.duration}),
+          ...(owner.range??{startFrame:0,endFrame:mixed.movieLoop?.endFrame??snapshot.duration}),
+          movieLoop:mixed.movieLoop?{startFrame:mixed.movieLoop.startFrame,sceneFrames:snapshot.duration}:undefined,
         });
       playing=true;status='Playing timeline audio.';
     }catch(cause){
@@ -13198,17 +13202,18 @@
     previewRenderer = undefined;
     if(wasOpen&&restoreFocus)void restoreFileCommandFocus(invoker);
   }
-  function toggleMovieAudio(includeMovieAudio=false) {
+  function toggleMovieAudio(includeMovieAudio=false, repeatMovieClips=false) {
     if (timelineAudio?.movieSession === previewSession) {
       if (timelineAudio.finishingTail) stopTimelineAudio();
       else void toggleTimelineAudioPause();
       return;
     }
     if (!preview || !previewAudioReady || !projectFolder || timelineAudio ||
-        (includeMovieAudio ? !previewMovieClipAudio : !previewAudioAvailable)) return;
+        (includeMovieAudio ? !previewMovieClipAudio : !previewAudioAvailable) ||
+        (repeatMovieClips && hasIndependentSceneAudio(project))) return;
     previewAudioFailure = '';
     playing = false;
-    startTimelineAudio(projectFolder, undefined, previewSession, !includeMovieAudio&&loopMovieAudio, includeMovieAudio);
+    startTimelineAudio(projectFolder, undefined, previewSession, includeMovieAudio ? repeatMovieClips : loopMovieAudio, includeMovieAudio);
   }
   function toggleMoviePlayback() {
     if (timelineAudio?.movieSession === previewSession) toggleMovieAudio();
@@ -16891,7 +16896,7 @@
         previousButtonPosition=undefined;
         buttonContext='';
       }
-      // The one-pass sound and picture share the prepared frame clock. When
+      // Movie Clip sound and picture share the prepared frame clock. When
       // sound stops, the silent preview can continue from the last clock sample.
       const movieSeconds=synced?movieClockEpoch+playbackPosition/runtime.fps:Math.max(0,wallSeconds+movieClockOffset);
       if(synced)movieClockOffset=movieSeconds-wallSeconds;
@@ -21820,18 +21825,24 @@
         {#if previewAudioAvailable}
           <label><input type="checkbox" bind:checked={loopMovieAudio} disabled={!previewAudioReady || !!timelineAudio} /> Loop movie with audio</label>
         {/if}
-        {#snippet audioTransport(movieClips:boolean)}
-          <button disabled={!previewAudioReady || (!!timelineAudio && !playing && !timelineAudio.finishingTail) || timelineAudioPause==='pausing' || timelineAudioPause==='resuming'} onclick={()=>toggleMovieAudio(movieClips)}>
-            {!timelineAudio ? (movieClips?'Play once with Movie Clip audio':'Play with audio') : timelineAudio.finishingTail ? 'Stop audio tail' : !playing ? 'Preparing audio…' : timelineAudioPause==='paused' || timelineAudioPause==='resuming' ? 'Resume movie' : 'Pause movie'}
+        {#snippet audioTransport(movieClips:boolean, repeat=false)}
+          <button disabled={!previewAudioReady || (!!timelineAudio && !playing && !timelineAudio.finishingTail) || timelineAudioPause==='pausing' || timelineAudioPause==='resuming'} onclick={()=>toggleMovieAudio(movieClips, repeat)}>
+            {!timelineAudio ? (movieClips ? repeat ? 'Loop with Movie Clip audio' : 'Play once with Movie Clip audio' : 'Play with audio') : timelineAudio.finishingTail ? 'Stop audio tail' : !playing ? 'Preparing audio…' : timelineAudioPause==='paused' || timelineAudioPause==='resuming' ? 'Resume movie' : 'Pause movie'}
           </button>
         {/snippet}
         {#if previewAudioAvailable && !timelineAudio?.includeMovieAudio}
           {@render audioTransport(false)}
         {/if}
         {#if previewMovieClipAudio && (!timelineAudio || timelineAudio.includeMovieAudio)}
-          {@render audioTransport(true)}
+          {@render audioTransport(true, timelineAudio?.loop)}
+          {#if !timelineAudio && !hasIndependentSceneAudio(project)}{@render audioTransport(true, true)}{/if}
         {/if}
       {/snippet}
+      {#if timelineAudio?.includeMovieAudio && timelineAudio.loop}
+        <button onclick={()=>{playing=false;stopTimelineAudio();}}>Stop movie audio</button>
+      {:else if previewMovieClipAudio && hasIndependentSceneAudio(project)}
+        <p>Use Play once with Movie Clip audio when the scene contains independent Event or Start sounds.</p>
+      {/if}
       {#if previewPreparing}<p role="status">{previewEngine === 'Waiting for project fonts' ? 'Close cancels the preview.' : 'Preparing remembered movie. Close cancels preparation.'}</p>{/if}
       {#if previewFailure}<p role="alert">{previewFailure}</p>{/if}
       {#if previewAudioFailure}<p role="alert">{previewAudioFailure}</p>{/if}

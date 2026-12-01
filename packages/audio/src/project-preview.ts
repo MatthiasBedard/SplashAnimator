@@ -2,9 +2,9 @@ import {validateProject,type Project} from '../../document/src';
 import {audioSampleRange,type TimelinePcmClip} from './pcm';
 import {decodePcm16WavAsync} from './wav-async';
 import {mixTimelinePcmAsync} from './pcm-async';
-import {audioClipStopFrame,skippedTimelineAudioStarts,timelineClipSamples,timelinePlaybackSampleRate} from './clip-timing';
+import {audioClipStopFrame,hasIndependentSceneAudio,skippedTimelineAudioStarts,timelineClipSamples,timelinePlaybackSampleRate} from './clip-timing';
 import {planSceneGraphicAudio} from './graphic-symbol-audio';
-import {movieSoundtrackCuesInRange,planMovieSoundtrack} from './movie-soundtrack';
+import {movieSoundtrackCuesInRange,planLoopingMovieSoundtrack,planMovieSoundtrack} from './movie-soundtrack';
 
 /** Select the authored mix layout without changing the strict preparation defaults. */
 export function authoredProjectAudioChannels(project: Pick<Project, 'audioClips' | 'assets'>): 1 | 2 {
@@ -14,7 +14,7 @@ export function authoredProjectAudioChannels(project: Pick<Project, 'audioClips'
   return project.assets.some(asset => referenced.has(asset.id) && asset.audio?.channels === 2) ? 2 : 1;
 }
 
-export interface ProjectAudioJob {signal?:AbortSignal;timeoutMs?:number;startFrame?:number;endFrame?:number;channelCount?:1|2;sampleRate?:number;separateEvents?:boolean;dynamicStarts?:boolean;sceneAudioBaseRate?:number;includeMovieAudio?:boolean;movieViewport?:{layerId?:string};graphicViewport?:{layerId?:string}}
+export interface ProjectAudioJob {signal?:AbortSignal;timeoutMs?:number;startFrame?:number;endFrame?:number;channelCount?:1|2;sampleRate?:number;separateEvents?:boolean;dynamicStarts?:boolean;sceneAudioBaseRate?:number;includeMovieAudio?:boolean;loopMovieAudio?:boolean;movieViewport?:{layerId?:string};graphicViewport?:{layerId?:string}}
 export type PreparedMovieEvent = {startSample:number;channels:Float32Array[];assetId?:string;ifIdle?:boolean;stopSample?:number};
 /** Loader must honor the signal where possible. Late results are ignored; no playback or writes.
  * Only referenced assets load, once each, serially. Blob admission precedes byte allocation.
@@ -24,24 +24,46 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   const {signal,timeoutMs=10000}=job;
   signal?.throwIfAborted();
   if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000)throw new Error('Invalid project audio deadline.');
-  const snapshot=validateProject(project),rootClips=snapshot.audioClips??[];
+  const snapshot=validateProject(project),authoredRoot=snapshot.audioClips??[];
   const scenePlayback=job.sceneAudioBaseRate!==undefined;
-  const soloing=rootClips.some(clip=>clip.solo===true);
-  const startFrame=job.startFrame??0,endFrame=job.endFrame??snapshot.duration;
+  const soloing=authoredRoot.some(clip=>clip.solo===true);
+  if(job.loopMovieAudio&&(!scenePlayback||!job.includeMovieAudio||job.startFrame!==undefined||
+    job.endFrame!==undefined||job.separateEvents||job.graphicViewport||job.movieViewport||hasIndependentSceneAudio(snapshot)))
+    throw Error('Looping Movie Clip audio requires a full scene without independent Event or Start sounds. Use Play once with Movie Clip audio.');
+  const loopRate=job.loopMovieAudio?(job.sampleRate!==undefined?job.sampleRate:timelinePlaybackSampleRate({
+    assets:snapshot.assets,audioClips:[...authoredRoot,...(snapshot.symbols??[]).flatMap(symbol=>symbol.timeline?.audioClips??[])],
+  },job.sceneAudioBaseRate!)):undefined;
+  if(loopRate!==undefined)audioSampleRange(0,snapshot.duration,snapshot.fps,loopRate);
+  const looping=loopRate===undefined?undefined:planLoopingMovieSoundtrack(snapshot,loopRate,signal);
+  const rootClips=looping?[]:authoredRoot;
+  const startFrame=job.startFrame??0,endFrame=looping?.endFrame??job.endFrame??snapshot.duration;
   const graphicLayer=job.graphicViewport?.layerId;
   const viewport=job.graphicViewport&&job.sampleRate!==undefined?{
     first:startFrame,end:endFrame,sampleRate:job.sampleRate,layerIds:graphicLayer===undefined?undefined:new Set([graphicLayer]),
   }:undefined;
-  const movieAudio=scenePlayback&&!soloing&&job.includeMovieAudio?planMovieSoundtrack(snapshot,signal,job.movieViewport?.layerId):[];
-  const exposed=scenePlayback&&!soloing?[
-    ...planSceneGraphicAudio(snapshot,signal,viewport),
+  const movieAudio=looping?.cues??(scenePlayback&&!soloing&&job.includeMovieAudio?
+    planMovieSoundtrack(snapshot,signal,job.movieViewport?.layerId):[]);
+  const graphics=scenePlayback&&!soloing?planSceneGraphicAudio(snapshot,signal,viewport):[];
+  const exposed=looping?[]:[...graphics,
     ...(job.movieViewport&&job.sampleRate!==undefined?
-      movieSoundtrackCuesInRange(snapshot,movieAudio,startFrame,endFrame,job.sampleRate):movieAudio),
-  ]:[];
+      movieSoundtrackCuesInRange(snapshot,movieAudio,startFrame,endFrame,job.sampleRate):movieAudio)];
+  const skipped = skippedTimelineAudioStarts(snapshot);
+  if(looping){
+    const scene=[...authoredRoot.filter(clip=>clip.gain&&!clip.muted&&!skipped.has(clip.id)).map(clip=>({
+      clip,exposure:{startFrame:0,endFrame:snapshot.duration,localFrame:0},symbolName:'',layerId:clip.layerId??'',
+    })),...graphics];
+    if(scene.length*(endFrame/snapshot.duration)+movieAudio.length>10000)
+      throw Error('Looping Movie Clip audio exceeds the scene mix budget. Use Play once with Movie Clip audio.');
+    for(let shift=0;shift<endFrame;shift+=snapshot.duration){
+      signal?.throwIfAborted();
+      for(const cue of scene) exposed.push({...cue,exposure:{...cue.exposure,
+        startFrame:cue.exposure.startFrame+shift,endFrame:cue.exposure.endFrame+shift}});
+    }
+    exposed.push(...movieAudio);
+  }
   const clips=[...rootClips,...exposed.map(entry=>entry.clip)];
   if (clips.length>10000) throw Error('Symbol audio exceeds the scene mix budget.');
   if(!clips.length&&!scenePlayback)throw new Error('Project has no audio clips.');
-  const skipped = skippedTimelineAudioStarts(snapshot);
   const assets=new Map(snapshot.assets.map(a=>[a.id,a]));
   const first=clips.length?assets.get(clips[0].assetId)!.audio!:undefined;
   const balanced=clips.some(clip=>(clip.balance??0)!==0||clip.balanceEnvelope!==undefined);
@@ -50,10 +72,10 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
     scenePlayback?authoredProjectAudioChannels(audio):balanced?2:first!.channels;
   const convertChannels=job.channelCount!==undefined||balanced||scenePlayback;
   if(channelCount!==1&&channelCount!==2)throw new Error('Invalid project audio output channels.');
-  const sampleRate=job.sampleRate!==undefined?job.sampleRate:
-    scenePlayback?timelinePlaybackSampleRate(audio,job.sceneAudioBaseRate!):first!.sampleRate;
+  const sampleRate=loopRate??(job.sampleRate!==undefined?job.sampleRate:
+    scenePlayback?timelinePlaybackSampleRate(audio,job.sceneAudioBaseRate!):first!.sampleRate);
   const range=audioSampleRange(startFrame,endFrame,snapshot.fps,sampleRate);
-  if(endFrame>snapshot.duration)throw new Error('Project audio range exceeds limits.');
+  if(!looping&&endFrame>snapshot.duration)throw new Error('Project audio range exceeds limits.');
   if(job.separateEvents&&(startFrame!==0||endFrame!==snapshot.duration))throw Error('Independent Event playback requires the full scene.');
   if(job.dynamicStarts&&!job.separateEvents)throw Error('Live Start cues require independent playback.');
   const liveStart=(clip:typeof clips[number])=>job.dynamicStarts&&clip.startMode==='if-idle'&&!clip.loopToEnd;
@@ -153,6 +175,7 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
         ...(stopSample===undefined?{}:{stopSample}),
         ...(job.dynamicStarts?{assetId:clip.assetId,...(liveStart(clip)?{ifIdle:true}:{})}:{})});
     }
-    return {...mixed,resampling,eventSounds,playbackGain};
+    return {...mixed,resampling,eventSounds,playbackGain,
+      ...(looping?{movieLoop:{startFrame:looping.startFrame,endFrame:looping.endFrame}}:{})};
   }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);controller.abort();}
 }

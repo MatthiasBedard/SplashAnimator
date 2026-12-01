@@ -153,6 +153,36 @@ it('mixes a Graphic with its containing Movie Clip clock through wraps and reent
  expect(planMovieSoundtrack(p)).toEqual([]);
 });
 
+it('prepares a looping Movie Clip mix through scene wraps and keeps synchronized scene clips in phase', async () => {
+ const p=fixture(), clip=p.audioClips![0];
+ p.schemaVersion=77;p.duration=3;
+ p.audioClips=[{...clip,id:'scene',startFrame:2,gain:.25,playbackFrames:1}];
+ const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:16,height:16,
+   rotation:0,fill:'#22cc22',stroke:'#000000',strokeWidth:0,points:[]};
+ const sound={id:'sound',name:'Sound',width:16,height:16,shapes:[art],
+   timeline:{duration:2,keys:[],audioClips:[{...clip,layerId:'@base'}]}};
+ const survivor=symbolInstance(sound,0,0);
+ survivor.symbolPlayback={mode:'movie',firstFrame:0};
+ const returning={...symbolInstance(sound,25,0),symbolPlayback:{mode:'movie' as const,firstFrame:1}};
+ p.symbols=[sound];
+ p.layers[0].keys=[{frame:0,shapes:[survivor,returning]},{frame:1,shapes:[survivor]},
+   {frame:2,shapes:[survivor,returning]}];
+ const raw=new Blob([pcm16WavFixture([[-8192,16384].flatMap(sample=>Array<number>(80).fill(sample))])]);
+ const load=vi.fn(async()=>raw);
+ const result=await prepareProjectAudio(p,load,{sceneAudioBaseRate:8000,includeMovieAudio:true,loopMovieAudio:true});
+ // The returning instance at frame 0 initially starts at local 1. After each wrap
+ // it continues its prior exposure from frame 2 at local 0, so the first scene is an intro.
+ expect(result.movieLoop).toEqual({startFrame:3, endFrame:9});
+ expect(result.channels[0]).toEqual(Float32Array.from([.25,.5,.1875,.25,-.25,.9375,-.5,.5,.1875]
+   .flatMap(level=>Array<number>(80).fill(level))));
+ expect(load).toHaveBeenCalledExactlyOnceWith('assets/audio/a.wav',expect.any(AbortSignal));
+ load.mockClear();
+ p.audioClips![0].startMode='event';
+ await expect(prepareProjectAudio(p,load,{sceneAudioBaseRate:8000,includeMovieAudio:true,loopMovieAudio:true}))
+   .rejects.toThrow(/Use Play once/);
+ expect(load).not.toHaveBeenCalled();
+});
+
 it('retains the natural Event buffer and moves its authored Stop into live cue metadata', async () => {
  const p=fixture();
  p.schemaVersion=75;

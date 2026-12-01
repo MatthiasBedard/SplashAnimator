@@ -64,7 +64,7 @@ export function addRememberedEventArtwork(project: Project) {
   project.frameScripts = [{ frame: 6, source: 'globalThis.unexpectedRememberedEventScript = true' }];
 }
 
-type MovieAudioRecord = { samples: number[]; offset: number; loop: boolean; rate: number; when: number; gain: number; stopped: boolean; scheduledStop?: number };
+type MovieAudioRecord = { samples: number[]; offset: number; loop: boolean; loopStart?: number; loopEnd?: number; rate: number; when: number; gain: number; stopped: boolean; scheduledStop?: number };
 type MovieAudioClock = {
   records: MovieAudioRecord[];
   paused: number; resumed: number; stopped: number; closed: number;
@@ -91,7 +91,7 @@ export async function installMovieAudioClock(page: Page, rate: number) {
       createBufferSource() {
         let gain = 1, record: MovieAudioRecord | undefined;
         return {
-          buffer: null as AudioBuffer | null, loop: false,
+          buffer: null as AudioBuffer | null, loop: false, loopStart: 0, loopEnd: 0,
           connect(target: {gain?: {value: number}}) { gain = target.gain?.value ?? 1; },
           disconnect() {},
           stop(when?: number) {
@@ -101,6 +101,7 @@ export async function installMovieAudioClock(page: Page, rate: number) {
           },
           start(when: number, offset: number) {
             record = { samples: Array.from(this.buffer!.getChannelData(0)), offset, loop: this.loop,
+              ...(this.loopEnd ? { loopStart: this.loopStart, loopEnd: this.loopEnd } : {}),
               rate: this.buffer!.sampleRate, when, gain, stopped: false };
             clock.records.push(record);
           },
