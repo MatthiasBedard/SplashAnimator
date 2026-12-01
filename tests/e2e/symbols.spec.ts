@@ -10,7 +10,7 @@ import { newProject, symbolLayers, type SymbolDefinition, type Project } from '.
 import { convertToSymbol, symbolInstance } from '../../packages/geometry/src/symbols';
 import { exportHTML } from '../../packages/export-web/src';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { symbolLibraryDropFixture, verifySymbolLibraryDrop, placeLibrarySoundFromSymbolStageAndFrameMenu, importAudioIntoSymbol, symbolKeyframeSoundFixture, editSoundInSymbolKeyframe, authorSymbolClipEffects, expectedSymbolClipEffectsSample, symbolClipEffectsFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, authorMovieTimelineStartStop, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, graphicVideoAudioFixture, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { symbolLibraryDropFixture, verifySymbolLibraryDrop, librarySoundTestFixture, openSymbolLibrarySoundTest, placeLibrarySoundFromSymbolStageAndFrameMenu, importAudioIntoSymbol, symbolKeyframeSoundFixture, editSoundInSymbolKeyframe, authorSymbolClipEffects, expectedSymbolClipEffectsSample, symbolClipEffectsFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, authorMovieTimelineStartStop, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, graphicVideoAudioFixture, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
 
 test('shared symbol timeline accepts Library audio drops and shows the local waveform', async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
@@ -56,6 +56,79 @@ test('shared symbol timeline accepts Library audio drops and shows the local wav
   for (let frame = 400; frame < 1400; frame++)
     expected.writeInt16LE((Number(frame < 1000) + Number(frame >= 800)) * 4096, frame * 2);
   expect(wav.subarray(44)).toEqual(expected);
+});
+
+test('tests Library audio from a symbol without placing a clip', async ({ page }) => {
+  const { project, bytes, path, samples } = librarySoundTestFixture();
+  const folder = 'C:/SplashTests/SymbolLibrarySoundTest.spl';
+  await page.addInitScript(({ project, folder, bytes, path }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    const read = { mode: 'hold', requests: 0, release: undefined as (() => void) | undefined };
+    Reflect.set(window, 'libraryAuditionRead', read);
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        if (command === 'project_audio_read') {
+          const owner = (args as { owner: { project: string; path: string } }).owner;
+          if (owner.project !== folder || owner.path !== path) throw Error('Wrong WAV owner');
+          read.requests++;
+          if (read.mode === 'hold') await new Promise<void>(resolve => { read.release = resolve; });
+          if (read.mode === 'mismatch') {
+            const partial = Uint8Array.from(bytes.slice(0, -2));
+            const header = new DataView(partial.buffer);
+            header.setUint32(4, partial.length - 8, true);
+            header.setUint32(40, partial.length - 44, true);
+            return partial.buffer;
+          }
+          return Uint8Array.from(bytes).buffer;
+        }
+        return null;
+      },
+    });
+  }, { project, folder, bytes: [...bytes], path });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const { workspace, start, stop, playback } = await openSymbolLibrarySoundTest(page);
+  const playingBuffers = () => playback.evaluate(({ sources }) => sources.map(source => {
+    const buffer = source.buffer!;
+    return { rate: buffer.sampleRate, samples: Array.from(buffer.getChannelData(0)) };
+  }));
+  await start.click();
+  await expect(stop).toBeEnabled();
+  await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, 'libraryAuditionRead').release)).toBe('function');
+  await stop.click();
+  await page.evaluate(() => {
+    const read = Reflect.get(window, 'libraryAuditionRead');
+    read.mode = 'mismatch';
+    read.release();
+  });
+  await expect.poll(() => playback.evaluate(({ contexts }) => contexts.map(context => context.state))).toEqual(['closed']);
+  expect(await playingBuffers()).toEqual([]);
+
+  await start.click();
+  await expect(workspace.getByRole('alert')).toContainText('WAV metadata does not match Beep');
+  await expect(start).toBeEnabled();
+  expect(await playingBuffers()).toEqual([]);
+  await page.evaluate(() => { Reflect.get(window, 'libraryAuditionRead').mode = 'ok'; });
+  await start.click();
+  await expect.poll(async () => (await playingBuffers()).length).toBe(1);
+  expect(await playingBuffers()).toEqual([{ rate: 8000, samples: samples.map(sample => sample / 32768) }]);
+  await workspace.getByRole('option', { name: 'Library item Sound button', exact: true }).click();
+  await expect.poll(() => playback.evaluate(({ contexts }) => contexts.map(context => context.state)))
+    .toEqual(['closed', 'closed', 'closed']);
+  await expect(workspace.getByRole('img', { name: 'Symbol timeline layer audio waveforms', exact: true })).toHaveCount(0);
+  await workspace.getByRole('option', { name: 'Library item Beep', exact: true }).click();
+  const advanced = workspace.getByRole('button', { name: 'Preview library audio…', exact: true });
+  await advanced.click();
+  const dialog = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+  await expect(dialog.getByLabel('Use project folder WAV files', { exact: true })).toBeChecked();
+  await dialog.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await expect(dialog.getByText(/1 channels · 8000 Hz · 8800 samples/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await expect(advanced).toBeFocused();
+  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
 });
 
 test('places Library sounds from the symbol stage and frame menu', async ({ page }, testInfo) => {

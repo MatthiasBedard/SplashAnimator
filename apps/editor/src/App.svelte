@@ -764,7 +764,7 @@
       audition.audioClips=[{id:crypto.randomUUID(),assetId,startFrame:0,offsetSamples:0,gain:1}];
       validateProject(audition);
       audioPreviewConfig={fps:audition.fps,duration:audition.duration,savedProject:audition,sourceName:asset.audio.name,
-        loadSaved:audioImportAvailable&&projectFolder?((store)=>async(path:string,signal:AbortSignal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}))(audioDirectory(projectFolder)):undefined};
+        loadSaved:timelineAudioPreviewLoader()};
       modal='audioPreview';menu='';
     }catch(cause){error=String(cause);}
   }
@@ -889,6 +889,7 @@
   let symbolName = $state('Symbol 1');
   import LibraryRow from './LibraryRow.svelte';
   import LibraryPreview from './LibraryPreview.svelte';
+  import LibrarySoundTest from './LibrarySoundTest.svelte';
   import { pickLibraryItem, type LibrarySelection } from './library-selection';
   import { libraryFolderPaths, libraryItemFolder, setLibraryFolder, removeLibraryFolder, moveLibraryItem, libraryLinkName, setLibraryLink, suggestLibraryLink, type LibraryItemKind } from '../../../packages/document/src/library';
   let libraryFolder = $state(''), librarySearch = $state(''), libraryKind = $state('all'), librarySort = $state('name'), libraryDescending = $state(false), newLibraryFolderName = $state('New folder');
@@ -21169,7 +21170,17 @@
             {#if picked.kind==='audio'}
               {@const audio=picked.asset.audio!}
               <span aria-label="Library audio properties">{(audio.frames/audio.sampleRate).toFixed(3)} seconds · {audio.channels===1?'Mono':'Stereo'} · {audio.sampleRate} Hz · PCM16 WAV</span>
-              <button data-library-audition disabled={busy||playing} onclick={()=>auditionLibraryAudio(picked.id)}>Preview library audio…</button>
+              <div class="button-row">
+                {#if audioImportAvailable && timelineAudioFolder}
+                  {#key project}
+                    {#key picked.asset.id + ':' + timelineAudioFolder}
+                      <LibrarySoundTest asset={picked.asset} folder={timelineAudioFolder}
+                        disabled={busy || playing || !!timelineAudio || !!modal || !!preview || !!scopedTimeline} />
+                    {/key}
+                  {/key}
+                {/if}
+                <button data-library-audition disabled={busy||playing} onclick={()=>auditionLibraryAudio(picked.id)}>Preview library audio…</button>
+              </div>
             {/if}
           {:else}<span>{librarySelection.selected.length?librarySelection.selected.length+' items selected':'Select an item to preview'}</span>{/if}
         </div>

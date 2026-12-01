@@ -1,5 +1,5 @@
 import { symbolLayers, type Asset, type ButtonSounds, type Project } from '../../../packages/document/src';
-import { decodePcm16WavAsync } from '../../../packages/audio/src/wav-async';
+import { loadAudioAssetBuffer } from './audio-asset-buffer';
 
 export function movieButtonSoundDefinitions(project: Project) {
   const definitions = new Map(project.symbols?.map(symbol => [symbol.id, symbol]));
@@ -34,15 +34,8 @@ export async function prepareButtonSoundPreview(
   for (const assetId of new Set(assetIds)) {
     signal.throwIfAborted();
     const asset = assetsById.get(assetId);
-    const audio = asset?.audio;
-    if (!audio) throw Error('A button sound is missing from the Library.');
-    const bytes = await load(asset.path, signal);
-    const pcm = await decodePcm16WavAsync(bytes, { signal, maxPcmBytes: audio.frames * audio.channels * 4 });
-    if (pcm.sampleRate !== audio.sampleRate || pcm.channels.length !== audio.channels || pcm.frames !== audio.frames)
-      throw Error(`Button sound metadata does not match ${audio.name}.`);
-    const buffer = context.createBuffer(audio.channels, audio.frames, audio.sampleRate);
-    pcm.channels.forEach((channel, index) => buffer.copyToChannel(channel as Float32Array<ArrayBuffer>, index));
-    buffers.set(assetId, buffer);
+    if (!asset?.audio) throw Error('A button sound is missing from the Library.');
+    buffers.set(assetId, await loadAudioAssetBuffer(context, asset, load, signal));
   }
 
   const voices = new Set<AudioBufferSourceNode>();

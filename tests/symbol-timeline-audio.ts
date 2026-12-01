@@ -1005,6 +1005,38 @@ export async function verifySymbolLibraryDrop(page: Page) {
   await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
 }
 
+export function librarySoundTestFixture(name?: string) {
+  const fixture = symbolLibraryDropFixture(name);
+  const samples = Array.from({ length: 8800 }, (_, sample) => sample < 4000 ? 4096 : -8192);
+  fixture.project.assets[0].audio!.frames = samples.length;
+  return { ...fixture, bytes: pcm16WavFixture([samples]), samples };
+}
+
+export async function openSymbolLibrarySoundTest(page: Page) {
+  await page.getByRole('option', { name: 'Library item Sound button', exact: true }).dblclick();
+  const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
+  await workspace.getByLabel('Timeline frames', { exact: true }).click({ position: { x: 9, y: 37 } });
+  const item = workspace.getByRole('option', { name: 'Library item Beep', exact: true });
+  await item.click();
+  const start = workspace.getByRole('button', { name: 'Test sound', exact: true });
+  const stop = workspace.getByRole('button', { name: 'Stop sound test', exact: true });
+  await expect(start).toBeEnabled({ timeout: 4500 });
+  const playback = await page.evaluateHandle(() => {
+    const Base = window.AudioContext;
+    const contexts: AudioContext[] = [], sources: AudioBufferSourceNode[] = [];
+    window.AudioContext = class extends Base {
+      constructor(options?: AudioContextOptions) { super(options); contexts.push(this); }
+      override createBufferSource() {
+        const source = super.createBufferSource();
+        sources.push(source);
+        return source;
+      }
+    };
+    return { contexts, sources };
+  });
+  return { workspace, start, stop, playback };
+}
+
 export async function placeLibrarySoundFromSymbolStageAndFrameMenu(page: Page) {
   await page.getByRole('option', { name: 'Library item Sound button', exact: true }).dblclick();
   const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
