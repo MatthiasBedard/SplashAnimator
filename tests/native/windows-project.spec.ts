@@ -1316,18 +1316,19 @@ for (const highRate of [false, true]) test(highRate
   }
 });
 
-for (const operation of ['split', 'repeat split', 'trim', 'remove', 'waveform trim'] as const) test(operation === 'remove'
+for (const operation of ['split', 'repeat split', 'trim', 'remove', 'waveform trim', 'stereo waveform trim'] as const) test(operation === 'remove'
  ? 'Windows remove audio preserves source bytes and layers after save and reopen'
- : operation === 'waveform trim' ? 'Windows waveform trim preserves exact samples and source bytes after save and reopen'
+ : operation.endsWith('waveform trim') ? `Windows ${operation} preserves exact samples and source bytes after save and reopen`
  : `Windows ${operation} audio preserves clip effects and source bytes after save and reopen`, async ({ playwright }) => {
  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged editor and fixture license.');
  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-audio-cut-'));
  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
  try {
-  const { project, bytes } = audioFadeFixture();
+  const waveformTrim = operation === 'waveform trim' || operation === 'stereo waveform trim';
+  const { project, bytes } = audioFadeFixture(operation === 'stereo waveform trim');
   project.name = fixtureName;
   const clip = project.audioClips![0];
-  if (operation !== 'waveform trim') {
+  if (!waveformTrim) {
     delete clip.repeatCount;
     clip.layerId = project.layers[0].id;
     clip.fadeInSamples = 80;
@@ -1360,7 +1361,7 @@ for (const operation of ['split', 'repeat split', 'trim', 'remove', 'waveform tr
   }
   await page.keyboard.press('Escape');
   await openNativeProject(app, folder);
-  if (operation === 'waveform trim') {
+  if (waveformTrim) {
     const expected = await trimAudioWaveform(page, project);
     await page.keyboard.press('Control+s');
     await expect.poll(async () => (await loadProject(store)).project).toEqual(expected);

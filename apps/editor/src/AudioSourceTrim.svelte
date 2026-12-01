@@ -24,7 +24,9 @@
   const sampleRate = $derived(audio.sampleRate);
   const channelCount = $derived(audio.channels);
   let samples = $state.raw<Float32Array[]>();
-  let waveform = $state<string>();
+  let waveforms = $state<string[]>([]);
+  const stereo = $derived(channelCount === 2);
+  const plotHeight = $derived(46 * channelCount);
   let issue = $state('');
   let plot = $state<HTMLDivElement>();
   let zoom = $state(0), viewStart = $state(0);
@@ -158,13 +160,14 @@
 
   $effect(() => {
     const pcm = samples, left = viewStart, right = viewEnd, rate = sampleRate;
-    waveform = undefined;
+    waveforms = [];
     if (!pcm) return;
     const controller = new AbortController(), signal = controller.signal;
-    const range = pcm.map(channel => channel.subarray(left, right));
-    // One plot-wide cell maps the raster's columns to this source sample range.
-    void audioWaveformPath(range, rate, rate / (right - left), 0, columns, columns, signal)
-      .then(result => { if (!signal.aborted) waveform = result; })
+    // The channel plots share the same sample range and horizontal coordinates.
+    void Promise.all(pcm.map(channel => audioWaveformPath(
+      [channel.subarray(left, right)], rate, rate / (right - left), 0, columns, columns, signal,
+    )))
+      .then(result => { if (!signal.aborted) waveforms = result; })
       .catch(cause => { if (!signal.aborted) issue = String(cause); });
     return () => controller.abort();
   });
@@ -273,33 +276,43 @@
       </label>
     </div>
     {#if auditionIssue}<p role="status">{auditionIssue}</p>{/if}
-    <div class="plot" bind:this={plot} data-source-trim-plot data-source-trim-range={`${viewStart}:${viewEnd}`}>
-      <svg viewBox={`0 0 ${columns} 46`} preserveAspectRatio="none" aria-hidden="true">
-        <path class="axis" d={`M0 23H${columns}`} />
-        <path class="wave" d={waveform ?? ''} data-source-trim-samples />
-        {#if valid}
-          <rect x="0" y="0" width={plotFraction(first) * columns} height="46" />
-          <rect x={plotFraction(end) * columns} y="0" width={(1 - plotFraction(end)) * columns} height="46" />
-        {/if}
-      </svg>
-      {#if valid}
-        {#each edges as edge (edge)}
-          {@const sample = edge === 'in' ? first : end}
-          {@const { low, high } = bounds(edge)}
-          {#if sample >= viewStart && sample <= viewEnd}
-          <div role="slider" tabindex="0" class="handle" class:out={edge === 'out'}
-            style:left={`${plotFraction(sample) * 100}%`}
-            aria-label={`Clip ${clipNumber} waveform ${edge} point`}
-            aria-valuemin={low} aria-valuemax={high} aria-valuenow={sample}
-            aria-valuetext={`Sample ${sample}, ${viewTime(sample)}`}
-            onpointerdown={event => start(event, edge, sample)} onpointermove={move}
-            onpointerup={stop} onpointercancel={stop} onlostpointercapture={stop}
-            onkeydown={event => key(event, edge, sample)}>{edge === 'in' ? 'In' : 'Out'}</div>
-          {/if}
-        {/each}
+    <div class="plot-row" class:stereo>
+      {#if stereo}
+        <div class="channel-labels" aria-hidden="true"><span>L</span><span>R</span></div>
       {/if}
+      <div class="plot" bind:this={plot} data-source-trim-plot data-source-trim-range={`${viewStart}:${viewEnd}`}>
+        <svg viewBox={`0 0 ${columns} ${plotHeight}`} preserveAspectRatio="none" role="img"
+          aria-label={stereo ? 'Stereo source waveform, left above right' : 'Mono source waveform'}>
+          {#each samples as channel, index (channel)}
+            <g transform={`translate(0,${index * 46})`}>
+              <path class="axis" d={`M0 23H${columns}`} />
+              <path class="wave" d={waveforms[index] ?? ''} data-source-trim-samples />
+            </g>
+          {/each}
+          {#if valid}
+            <rect x="0" y="0" width={plotFraction(first) * columns} height={plotHeight} />
+            <rect x={plotFraction(end) * columns} y="0" width={(1 - plotFraction(end)) * columns} height={plotHeight} />
+          {/if}
+        </svg>
+        {#if valid}
+          {#each edges as edge (edge)}
+            {@const sample = edge === 'in' ? first : end}
+            {@const { low, high } = bounds(edge)}
+            {#if sample >= viewStart && sample <= viewEnd}
+            <div role="slider" tabindex="0" class="handle" class:out={edge === 'out'}
+              style:left={`${plotFraction(sample) * 100}%`}
+              aria-label={`Clip ${clipNumber} waveform ${edge} point`}
+              aria-valuemin={low} aria-valuemax={high} aria-valuenow={sample}
+              aria-valuetext={`Sample ${sample}, ${viewTime(sample)}`}
+              onpointerdown={event => start(event, edge, sample)} onpointermove={move}
+              onpointerup={stop} onpointercancel={stop} onlostpointercapture={stop}
+              onkeydown={event => key(event, edge, sample)}>{edge === 'in' ? 'In' : 'Out'}</div>
+            {/if}
+          {/each}
+        {/if}
+      </div>
     </div>
-    <div class="time"><span>{viewTime(viewStart)}</span><span>{viewTime(viewEnd)}</span></div>
+    <div class="time" class:stereo><span>{viewTime(viewStart)}</span><span>{viewTime(viewEnd)}</span></div>
     {#if valid}
       <div class="trim-times" role="group" aria-label="Source trim positions">
         <span>In {viewTime(first)}</span>
@@ -321,7 +334,11 @@
   .view-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; }
   .time-unit { display: flex; align-items: center; gap: 4px; }
   .scroll { width: 100%; margin: 3px 0 0; }
-  .plot { position: relative; height: 104px; background: var(--surface-dark, #20242b); }
+  .plot-row { display: flex; }
+  .plot { flex: 1; min-width: 0; position: relative; height: 104px; background: var(--surface-dark, #20242b); }
+  .stereo .plot { height: 128px; }
+  .channel-labels { display: grid; flex: 0 0 18px; grid-template-rows: repeat(2, 1fr); align-items: center; font-size: .75rem; }
+  .time.stereo { padding-inline-start: 18px; }
   svg { width: 100%; height: 100%; display: block; }
   path { fill: none; vector-effect: non-scaling-stroke; }
   .axis { stroke: var(--accent-divider, #60636d); }

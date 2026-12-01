@@ -1,11 +1,13 @@
-import {expect,type Page} from '@playwright/test';
+import {expect,test,type Page} from '@playwright/test';
 import {newProject,type Project} from '../packages/document/src';
 import {pcm16WavFixture} from './wav-fixture';
 
-export function audioFadeFixture(){
+export function audioFadeFixture(stereo = false){
  const project=newProject();project.duration=24;project.fps=24;project.schemaVersion=71;project.audioMasterGain=.5;
- const bytes=pcm16WavFixture([Array(4000).fill(16384)]);
- project.assets=[{id:'tone',path:'assets/audio/tone.wav',audio:{name:'Tone',format:'pcm16-wav',sampleRate:8000,channels:1,frames:4000}}];
+ const channels = [Array(4000).fill(16384)];
+ if (stereo) channels.push(Array(4000).fill(-8192));
+ const bytes = pcm16WavFixture(channels);
+ project.assets=[{id:'tone',path:'assets/audio/tone.wav',audio:{name:'Tone',format:'pcm16-wav',sampleRate:8000,channels:stereo ? 2 : 1,frames:4000}}];
  project.audioClips=[{id:'tone-clip',assetId:'tone',startFrame:3,offsetSamples:400,endSamples:2400,gain:.5,repeatCount:2}];
  return {project,bytes};
 }
@@ -28,7 +30,16 @@ export async function trimAudioWaveform(page: Page, project: Project) {
  await show.click();
  await expect(inPoint).toHaveAttribute('aria-valuenow', '400');
  await expect(outPoint).toHaveAttribute('aria-valuenow', '2400');
- await expect(waveform.locator('[data-source-trim-samples]')).not.toHaveAttribute('d', '');
+ const stereo = project.assets[0].audio?.channels === 2;
+ const wave = waveform.locator('[data-source-trim-samples]');
+ const leftWave = wave.first(), rightWave = wave.nth(1);
+ await expect(wave).toHaveCount(stereo ? 2 : 1, { timeout: 3000 });
+ await expect(leftWave).toHaveAttribute('d', /^M0\.5,13\.00V23\.00/);
+ if (stereo) {
+  await expect(waveform.getByRole('img', { name: 'Stereo source waveform, left above right', exact: true })).toBeVisible();
+  await expect(rightWave).toHaveAttribute('d', /^M0\.5,23\.00V28\.00/);
+  await waveform.screenshot({ path: test.info().outputPath('stereo-source-waveform.png') });
+ }
  const playTrim = waveform.getByRole('button', { name: 'Play trim', exact: true });
  await expect(playTrim).toBeVisible();
  const units = waveform.getByRole('combobox', { name: 'Time units', exact: true });
@@ -61,8 +72,9 @@ export async function trimAudioWaveform(page: Page, project: Project) {
  await expect(plotView).toHaveAttribute('data-source-trim-range', '1900:2900');
  await zoomIn.click();
  await expect(plotView).toHaveAttribute('data-source-trim-range', '2150:2650');
- await expect.poll(async () => (await waveform.locator('[data-source-trim-samples]').getAttribute('d'))?.match(/M/g)?.length)
-  .toBe(500);
+ for (const channel of stereo ? [leftWave, rightWave] : [leftWave]) {
+  await expect.poll(async () => (await channel.getAttribute('d'))?.match(/M/g)?.length).toBe(500);
+ }
  await waveform.getByRole('button', { name: 'Zoom out', exact: true }).click();
  await expect(plotView).toHaveAttribute('data-source-trim-range', '1900:2900');
  expect(await read()).toEqual(before);
@@ -130,7 +142,7 @@ export async function trimAudioWaveform(page: Page, project: Project) {
     }),
    })),
   }))).toEqual({ states: ['closed'], buffers: [{ sampleRate: 8000, length: 700, loop: false,
-   endpoints: [[.0625, 0], [.125, 0]] }] });
+   endpoints: [[.0625, 0], [stereo ? -.0625 : .125, 0]] }] });
   await recording.evaluate(test => test.hold());
   await playTrim.click();
   const stopTrim = waveform.getByRole('button', { name: 'Stop trim', exact: true });

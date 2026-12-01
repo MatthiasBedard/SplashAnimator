@@ -1236,11 +1236,15 @@ test('full-clip fade presets preserve trims repeats and decoded export levels',a
  expect(await recovery(page)).toEqual(expected);
 });
 
-test('trims a source waveform with pointer and keyboard and exports the exact draft cut', async ({ page }) => {
- const { project } = audioFadeFixture(), folder = 'C:/SplashTests/GraphTrim.spl';
+for (const stereo of [false, true]) test(stereo
+ ? 'trims separate stereo source waveforms and exports both exact channels'
+ : 'trims a source waveform with pointer and keyboard and exports the exact draft cut', async ({ page }, testInfo) => {
+ const { project } = audioFadeFixture(stereo), folder = 'C:/SplashTests/GraphTrim.spl';
  project.fps = 29.97;
  const sourceEnd = Array.from({ length: 11 }, (_, index) => (index - 5) * 2048);
- const bytes = pcm16WavFixture([Array(3989).fill(16384).concat(sourceEnd)]);
+ const source = [Array(3989).fill(16384).concat(sourceEnd)];
+ if (stereo) source.push(Array(3989).fill(-8192).concat(sourceEnd.map(sample => sample === 0 ? 0 : -2 * sample)));
+ const bytes = pcm16WavFixture(source);
  const license = process.env.SPLASH_TEST_LICENSE;
  test.skip(!license, 'Run with the isolated licensing fixture.');
  await page.addInitScript(({ project, bytes, folder, license }) => {
@@ -1261,20 +1265,28 @@ test('trims a source waveform with pointer and keyboard and exports the exact dr
  await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();
  const pending = page.waitForEvent('download');
  await page.getByRole('button', { name: 'Download prepared WAV', exact: true }).click();
- const output = await readFile((await (await pending).path())!);
- const expectedSamples = [...sourceEnd, ...sourceEnd].map(value => value / 131072);
+ const download = await pending;
+ const outputPath = testInfo.outputPath('trimmed-source.wav');
+ await download.saveAs(outputPath);
+ const output = await readFile(outputPath);
+ const expectedSamples = source.map(channel => {
+  const end = channel.slice(-11);
+  return [...end, ...end].map(value => value / 131072);
+ });
  const pcm = decodePcm16Wav(output);
- expect([...pcm.channels[0].slice(801, 823)]).toEqual(expectedSamples);
+ expect(pcm.channels.map(channel => [...channel.slice(801, 823)])).toEqual(expectedSamples);
  const decoded = await page.evaluate(async ({ bytes, samples }) => {
-  const context = new OfflineAudioContext(1, 1, 8000);
+  const context = new OfflineAudioContext(samples.length, 1, 8000);
   const wav = await context.decodeAudioData(Uint8Array.from(bytes).buffer);
-  const channel = wav.getChannelData(0);
   return { frames: wav.length, rate: wav.sampleRate,
-   lead: channel.slice(0, 801).every(sample => sample === 0),
-   repeats: channel.slice(801, 823).every((sample, index) => Math.abs(sample - samples[index]) <= 1 / 32768),
-   tail: channel.slice(823).every(sample => sample === 0) };
+   channels: Array.from({ length: wav.numberOfChannels }, (_, index) => {
+    const channel = wav.getChannelData(index);
+    return channel.slice(0, 801).every(sample => sample === 0) &&
+      channel.slice(801, 823).every((sample, i) => Math.abs(sample - samples[index][i]) <= 1 / 32768) &&
+      channel.slice(823).every(sample => sample === 0);
+   }) };
  }, { bytes: [...output], samples: expectedSamples });
- expect(decoded).toEqual({ frames: 6406, rate: 8000, lead: true, repeats: true, tail: true });
+ expect(decoded).toEqual({ frames: 6406, rate: 8000, channels: expectedSamples.map(() => true) });
  expect(await recovery(page)).toEqual(expected);
 });
 
