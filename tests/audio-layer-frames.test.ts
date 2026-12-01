@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { editRootExposure, insertRootKey, removeLayerKeyframes, routeLayerFrameClipboard } from '../packages/animation/src/timeline';
 import { captureAnimatedFrameClipboard, prepareAnimatedFramePaste } from '../packages/animation/src/animated-frame-clipboard';
-import { clone, newLayer, newProject, setAudioClips, setAudioMix, setLayerFrameCount, validateProject } from '../packages/document/src';
+import { clone, layerFrameCount, newLayer, newProject, setAudioClips, setAudioMix, setLayerFrameCount, validateProject } from '../packages/document/src';
 import { copyLayerFrames, cutLayerFrames, editLayerFrameRanges, moveLayerFrames, pasteFrames, pasteLayerFrames, retimeLayerFrameRanges, relocateFrameKeys, transferFrameTracks, transferFrameBlock } from '../packages/animation/src/timeline';
 
 function fixture() {
@@ -166,7 +166,26 @@ it('clears selected sound anchors and removes frames without moving other tracks
   expect(removed.assets).toEqual(before.assets);expect(validateProject(removed)).toEqual(removed);
   const tail=fixture();setAudioClips(tail,[{...tail.audioClips![0],startFrame:23}]);
   editLayerFrameRanges(tail,[tail.layers[0].id],20,23,'remove');
-  expect(tail.duration).toBe(20);expect(tail.audioClips).toBeUndefined();
+  expect(tail.duration).toBe(24);
+  expect(tail.layers.map(layer => layerFrameCount(layer, tail.duration))).toEqual([20, 24]);
+  expect(tail.audioClips).toBeUndefined();
+});
+
+it('uses shifted audio ends to calculate scene duration after deleting layer frames', () => {
+  const project = fixture();
+  const target = project.layers[0];
+  project.schemaVersion = 72;
+  setLayerFrameCount(target, 20, project.duration);
+  setLayerFrameCount(project.layers[1], 18, project.duration);
+  project.assets[0].audio!.frames = 4000;
+  const clip = { ...project.audioClips![0], startFrame: 12, offsetSamples: 400, endSamples: 2400, repeatCount: 2 };
+  const sceneClip = { ...project.audioClips!.at(-1)!, startFrame: 19 };
+  setAudioClips(project, [clip, sceneClip]);
+  editLayerFrameRanges(project, [target.id], 4, 6, 'remove');
+  expect(project.duration).toBe(21);
+  expect(project.layers.map(layer => layerFrameCount(layer, project.duration))).toEqual([17, 18]);
+  expect(project.audioClips).toEqual([{ ...clip, startFrame: 9 }, sceneClip]);
+  expect(validateProject(project)).toEqual(project);
 });
 
 it('copies trimmed audio with fresh identities and shifts existing selected anchors on paste',()=>{

@@ -219,6 +219,7 @@ function durationAfterFrameRemoval(
   selected: ReadonlySet<string>,
   start: number,
   end: number,
+  clips: readonly AudioClip[] | undefined,
   buttonStates?: ButtonStates,
 ) {
   // The last authored timing on an unaffected track or absolute channel can keep
@@ -235,11 +236,9 @@ function durationAfterFrameRemoval(
   for (const binding of project.opacityBindings ?? []) duration = Math.max(duration, binding.end + 1);
   for (const frame of Object.values(buttonStates ?? {})) duration = Math.max(duration, frame + 1);
 
-  const clips = project.audioClips;
   if (clips?.length) {
     const audio = new Map(project.assets.map(asset => [asset.id, asset.audio]));
     for (const clip of clips) {
-      if(clip.layerId!==undefined&&selected.has(clip.layerId)&&clip.startFrame>=start&&clip.startFrame<=end)continue;
       const asset = audio.get(clip.assetId);
       if (!asset) return project.duration;
       const span=(clip.endSamples??asset.frames)-clip.offsetSamples;
@@ -262,12 +261,19 @@ function removeLayerFrameRanges(
   if (symbolId !== undefined && !symbol)
     throw Error('The original symbol is missing.');
   const selected = new Set(ids);
+  const hasOwnedAudio = project.audioClips?.some(clip => clip.layerId !== undefined);
   const guarded =
-    !!project.audioClips?.some(clip=>clip.layerId!==undefined) || project.opacityBindings !== undefined ||
+    hasOwnedAudio || project.opacityBindings !== undefined ||
     project.layers.some((layer) => selected.has(layer.id) &&
       (layer.motionSpans?.length || layer.liveMotionSpans?.length));
   const captured = guarded || end === project.duration - 1 ? validateProject(project) : project;
-  const duration = durationAfterFrameRemoval(captured, selected, start, end, buttonStates ?? symbol?.buttonStates);
+  // Removal only moves cues earlier. Plan within the original bounds, then fit
+  // the shared duration to the resulting artwork and sound spans.
+  const plannedAudio = hasOwnedAudio
+    ? planAudioFrameAnchors(captured.audioClips!, ids, project.duration, project.duration, { kind: 'remove', start, end })
+    : undefined;
+  const duration = durationAfterFrameRemoval(captured, selected, start, end, plannedAudio ?? captured.audioClips,
+    buttonStates ?? symbol?.buttonStates);
 
   const layers = project.layers.map((layer, index) => {
     if (!selected.has(layer.id)) return layer.keys.at(-1)?.endOfLayer && layer.keys.at(-1)!.frame === duration
@@ -386,8 +392,7 @@ function removeLayerFrameRanges(
     if (entry.frame <= end) return null;
     return { ...entry, frame: entry.frame - (end - start + 1) };
   });
-  if(project.audioClips?.some(clip=>clip.layerId!==undefined))
-    publishAudioClips(candidate,planAudioFrameAnchors(captured.audioClips!,ids,project.duration,duration,{kind:'remove',start,end}));
+  if (plannedAudio) publishAudioClips(candidate, plannedAudio);
   if (guarded || duration !== project.duration) validateProject(candidate);
   if (guarded)
     for (const layer of layers) if (selected.has(layer.id)) checkFrameBlockLiveRecipes(candidate, layer);

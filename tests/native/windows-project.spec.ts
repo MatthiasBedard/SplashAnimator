@@ -1,4 +1,4 @@
-import {audioTailFixture,removeArtworkTail} from '../audio-tail-removal';
+import {audioTailFixture,removeArtworkTail,removeFramesBeforeAudio,shiftedAudioTailFixture} from '../audio-tail-removal';
 import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from '../audio-reduce-clipping';
 import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline} from '../audio-clip-position';
@@ -610,21 +610,33 @@ test('Windows clipping reduction survives project save and reopen',async({playwr
  }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 });
 
-test('Windows artwork tail removal retains repeated audio after reopening',async({playwright})=>{
+for (const shifted of [false, true]) test(shifted
+ ? 'Windows frame removal saves the shifted owned audio and shortened scene'
+ : 'Windows artwork tail removal retains repeated audio after reopening',async({playwright})=>{
  test.skip(process.platform!=='win32'||!binary||!license,'Requires the packaged editor and fixture license.');
  const root=await mkdtemp(path.join(tmpdir(),'splash-native-audio-tail-'));let app:Awaited<ReturnType<typeof launchNative>>|undefined;
  try{
-  const {project,bytes}=audioTailFixture();project.name=fixtureName;const folder=path.join(root,project.name+'.spl');await mkdir(folder);const store=new NodeDirectoryStore(folder);
+  const {project,bytes}=shifted ? shiftedAudioTailFixture() : audioTailFixture();
+  project.name=fixtureName;const folder=path.join(root,project.name+'.spl');await mkdir(folder);const store=new NodeDirectoryStore(folder);
   await store.writeNewAudio(project.assets[0].path,bytes);await saveProject(store,project,null);
   app=await launchNative(playwright.chromium,root,'audio-tail');const {page}=app;await page.setViewportSize({width:1280,height:900});await page.getByRole('button',{name:'Open editor',exact:true}).click();
   await page.getByRole('button',{name:'Help',exact:true}).click();await page.getByRole('button',{name:'Register…',exact:true}).click();
   const registration=page.getByRole('dialog',{name:'Register Splash Animator',exact:true});
-  await registration.getByLabel('Signed license code').fill(await readFile(license!,'utf8'));await registration.getByRole('button',{name:'Register license',exact:true}).click();await expect(registration.getByRole('status')).toContainText('License registered.');await page.keyboard.press('Escape');
-  await openNativeProject(app,folder);const expected=await removeArtworkTail(page);
+  const licenseCode = registration.getByLabel('Signed license code');
+  if (await licenseCode.isVisible()) {
+    await licenseCode.fill(await readFile(license!, 'utf8'));
+    await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+    await expect(registration.getByRole('status')).toContainText('License registered.');
+  }
+  await page.keyboard.press('Escape');
+  await openNativeProject(app,folder);
+  const expected=shifted ? await removeFramesBeforeAudio(page,project) : await removeArtworkTail(page);
   await page.keyboard.press('Control+s');await expect.poll(async()=>(await loadProject(store)).project).toEqual(expected);
   await page.getByRole('button',{name:'Close '+fixtureName,exact:true}).click();await openNativeProject(app,folder);
   await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
-  await expect(page.getByLabel('Clip 1 total plays',{exact:true})).toHaveValue('3');expect((await loadProject(store)).project.duration).toBe(21);expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
+  await expect(page.getByLabel('Clip 1 total plays',{exact:true})).toHaveValue(shifted ? '2' : '3');
+  expect((await loadProject(store)).project).toEqual(expected);
+  expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
  }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 });
 
