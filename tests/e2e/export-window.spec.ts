@@ -1,6 +1,6 @@
 import { test, expect, type Download, type Page } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
-import { newProject, validateProject } from '../../packages/document/src';
+import { readFile, writeFile } from 'node:fs/promises';
+import { newProject, setAudioClips, validateProject } from '../../packages/document/src';
 import { prepareCreateLiveMotionSpans } from '../../packages/animation/src/live-motion';
 import { encodePcm16Wav } from '../../packages/audio/src/wav-encode';
 import { exportHTML } from '../../packages/export-web/src';
@@ -10,6 +10,90 @@ import { pathToFileURL } from 'node:url';
 import { extractWebDownload, openWebExport, readWebDownload, readWebExport } from './web-export-files';
 import { exportHtmlFromShortcut, openHtmlShortcut } from './export-settings';
 import { audioClippingFixture } from '../audio-reduce-clipping';
+import { testMovieEventFixture } from '../test-movie-audio';
+
+test('HTML WAV Event option publishes independent cues for an offline viewer', async ({ page }, testInfo) => {
+  const token = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!token, 'Run with the isolated licensing test fixture.');
+  const { project, event } = testMovieEventFixture(undefined, true);
+  Object.assign(project.assets[0].audio!, { sampleRate: 48000, frames: 46000 });
+  setAudioClips(project, [...project.audioClips!, event]);
+  await page.addInitScript(({ project, token }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-license-v1', token!);
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+  }, { project, token });
+  await page.goto('/');
+  const splash = page.getByRole('button', { name: 'Open editor', exact: true });
+  if (await splash.isVisible()) await splash.click();
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('button', { name: 'Export…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
+  await dialog.getByLabel('Export format', { exact: true }).selectOption('html');
+  await dialog.getByLabel('HTML audio format').selectOption('wav-events', { timeout: 4000 });
+  await dialog.getByLabel('WAV for assets/audio/tone.wav').setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav',
+    buffer: Buffer.from(encodePcm16Wav([new Float32Array(46000).fill(.5)], 48000)) });
+  const pending = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Export HTML animation…', exact: true }).click();
+  const download = await pending, files = await readWebDownload(download);
+  const main = files.get('assets/audio/soundtrack.wav')!, cue = files.get('assets/audio/event-1.wav')!;
+  expect(main.length).toBe(44 + 38400 * 2);
+  expect(cue.length).toBe(44 + 46000 * 2);
+  await writeFile(testInfo.outputPath('published-main.wav'), main);
+  await writeFile(testInfo.outputPath('published-event.wav'), cue);
+  const local = await extractWebDownload(download, testInfo.outputPath('event folder'));
+  const viewer = await page.context().newPage();
+  await viewer.addInitScript(() => {
+    const clock = { time: 0, started: [] as { when: number; offset: number; loop: boolean; stopped: boolean }[], closed: 0 };
+    Reflect.set(window, 'eventClock', clock);
+    window.AudioContext = class {
+      state = 'running'; destination = {}; sampleRate = 48000;
+      get currentTime() { return clock.time; }
+      async resume() {}
+      async close() { this.state = 'closed'; clock.closed++; }
+      decodeAudioData(bytes: ArrayBuffer) { return new OfflineAudioContext(1, 1, 48000).decodeAudioData(bytes); }
+      createBuffer(channels: number, length: number, sampleRate: number) { return new AudioBuffer({ numberOfChannels: channels, length, sampleRate }); }
+      createBufferSource() {
+        let record: (typeof clock.started)[number];
+        return { loop: false, connect() {}, disconnect() {},
+          start(when: number, offset: number) { record = { when, offset, loop: this.loop, stopped: false }; clock.started.push(record); },
+          stop() { if (record) record.stopped = true; } };
+      }
+    } as unknown as typeof AudioContext;
+  });
+  await viewer.goto(pathToFileURL(local).href);
+  const canvas = viewer.locator('canvas'), play = viewer.getByRole('button', { name: 'Play animation', exact: true });
+  const starts = () => viewer.evaluate(() => Reflect.get(window, 'eventClock').started);
+  const time = (value: number) => viewer.evaluate(value => { Reflect.get(window, 'eventClock').time = value; }, value);
+  await expect(play).toBeEnabled();
+  expect(await starts()).toEqual([]);
+  await play.click();
+  await expect(viewer.getByRole('button', { name: 'Pause animation', exact: true })).toBeEnabled();
+  await time(.5);
+  await expect.poll(async () => (await starts()).length).toBe(2);
+  expect((await starts())[1]).toMatchObject({ when: .6, offset: 0, loop: false });
+  await time(.65);
+  await expect(canvas).toHaveAttribute('data-frame', '6');
+  await viewer.getByRole('button', { name: 'Pause animation', exact: true }).click();
+  await time(.75);
+  await expect(canvas).toHaveAttribute('data-frame', '6');
+  expect((await starts()).map((source: {stopped:boolean}) => source.stopped)).toEqual([true, false]);
+  await play.click();
+  await time(1.36);
+  await expect.poll(async () => (await starts()).length).toBe(4);
+  expect((await starts())[3].when).toBeCloseTo(1.5, 10);
+  await viewer.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+  expect(await viewer.evaluate(() => Reflect.get(window, 'eventClock').closed)).toBe(1);
+  await openWebExport(viewer, files, true);
+  await expect(play).toBeEnabled();
+  await play.click();
+  await expect(viewer.getByRole('button', { name: 'Pause animation', exact: true })).toBeEnabled();
+  await time(.5);
+  await expect.poll(async () => (await starts()).length).toBe(2);
+  await viewer.close();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
+});
 
 test('single-frame export publishes all seven file formats and keeps supported backgrounds transparent', async ({ page }) => {
   const f = await setup(page, true);

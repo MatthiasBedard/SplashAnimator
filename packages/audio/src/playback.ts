@@ -18,16 +18,19 @@ export function applyPlaybackPrecision(buffer:AudioBuffer,bitDepth:8|16|24){
   for(let i=0;i<samples.length;i++)samples[i]=Math.min(scale-1,Math.max(-scale,Math.round(samples[i]*scale)))/scale||0;
  }
 }
-function playbackBuffer(context:AudioContext,channels:readonly Float32Array[],frames:number,sampleRate:number,bitDepth?:8|16|24){
+function makePlaybackBuffer(quantize:typeof applyPlaybackPrecision){
+ return function(context:AudioContext,channels:readonly Float32Array[],frames:number,sampleRate:number,bitDepth?:8|16|24){
  if(bitDepth!==undefined&&bitDepth!==8&&bitDepth!==16&&bitDepth!==24)throw Error('Invalid playback PCM precision.');
  if(!Array.isArray(channels)||channels.length<1||channels.length>2||frames*channels.length*4>128*1024*1024)throw new Error('Invalid or oversized playback PCM.');
  const sources=[...channels],tag=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Float32Array.prototype),Symbol.toStringTag)!.get!,length=Object.getOwnPropertyDescriptor(ArrayBuffer.prototype,'byteLength')!.get!;
  for(const channel of sources){if(tag.call(channel)!=='Float32Array'||channel.length!==frames)throw new Error('Playback channels must match the prepared range.');length.call(channel.buffer);for(const sample of channel)if(!Number.isFinite(sample)||Math.abs(sample)>1)throw new Error('Invalid playback samples.');}
  const buffer=context.createBuffer(sources.length,frames,sampleRate);
  sources.forEach((channel,i)=>buffer.copyToChannel(channel as Float32Array<ArrayBuffer>,i));
- if(bitDepth!==undefined)applyPlaybackPrecision(buffer,bitDepth);
+ if(bitDepth!==undefined)quantize(buffer,bitDepth);
  return buffer;
+ };
 }
+const playbackBuffer=makePlaybackBuffer(applyPlaybackPrecision);
 
 /** Explicit playback on a caller-owned context. Creation is silent; dispose stops sources
  * but never closes the shared context. Seek pauses. Resume is guarded against intervening
@@ -109,7 +112,9 @@ export function startTimelineAudioPlayback(
 
 /** Movie playback on a shared clock. Pausing releases the main source and scheduled future
  * Events. Already-triggered Events keep their own time on the shared context. */
-export function startMovieAudioWithEvents(context:AudioContext,channels:readonly Float32Array[],events:readonly PreparedMovieEvent[],
+function createMovieAudioPlayback(audioSampleRange:typeof import('./pcm').audioSampleRange,
+ audioFrameAtSample:typeof import('./transport').audioFrameAtSample,bufferFor:ReturnType<typeof makePlaybackBuffer>){
+ return function startMovieAudioWithEvents(context:AudioContext,channels:readonly Float32Array[],events:readonly PreparedMovieEvent[],
  {fps,endFrame,sampleRate,playbackGain,loop=false,firstFrame=0}:Pick<AudioTransportConfig,'fps'|'endFrame'|'sampleRate'|'loop'>&{playbackGain:number;firstFrame?:number},
 ):TimelineAudioPlayback{
  const frames=audioSampleRange(0,endFrame,fps,sampleRate).end;
@@ -119,12 +124,12 @@ export function startMovieAudioWithEvents(context:AudioContext,channels:readonly
  const firstSample=Math.round(firstFrame*sampleRate/fps),lookAhead=sampleRate/4;
  if(loop&&events.reduce((count,event)=>count+1+Math.ceil(((event.channels[0]?.length??0)+lookAhead)/frames),0)>4096)
   throw Error('Too many Event sounds overlap during loop playback. Shorten the Events or turn off Loop movie with audio.');
- const main=playbackBuffer(context,channels,frames,sampleRate);
+ const main=bufferFor(context,channels,frames,sampleRate);
  const voices=events.map(event=>{
   if(!Number.isSafeInteger(event.startSample)||event.startSample<0||event.startSample>=frames||
     event.channels.length!==channels.length||!event.channels[0]?.length)throw Error('Invalid Event playback samples.');
   return {next:event.startSample+(loop&&event.startSample<firstSample?frames:0),
-    buffer:playbackBuffer(context,event.channels,event.channels[0].length,sampleRate)};
+    buffer:bufferFor(context,event.channels,event.channels[0].length,sampleRate)};
  });
  const gain=playbackGain===1?undefined:context.createGain();
  if(gain){gain.gain.value=playbackGain;gain.connect(context.destination);}
@@ -217,4 +222,11 @@ export function startMovieAudioWithEvents(context:AudioContext,channels:readonly
   },
   resume,stop,
  };
+ };
+}
+
+// Bind the same transport in the editor and in the generated file://-capable player.
+export const startMovieAudioWithEvents=createMovieAudioPlayback(audioSampleRange,audioFrameAtSample,playbackBuffer);
+export function movieAudioPlaybackSource(){
+ return `(${createMovieAudioPlayback.toString()})(${audioSampleRange.toString()},${audioFrameAtSample.toString()},(${makePlaybackBuffer.toString()})(${applyPlaybackPrecision.toString()}))`;
 }

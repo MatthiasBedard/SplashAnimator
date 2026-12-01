@@ -11944,7 +11944,7 @@
     modal='nativeFFmpeg';
   }
   let exportDialogOrigin: HTMLElement | undefined, exportActionFocus: HTMLElement | undefined;
-  let htmlAudioFormat = $state<'none' | HTMLSoundtrack['format']>('none');
+  let htmlAudioFormat = $state<'none' | 'wav-events' | HTMLSoundtrack['format']>('none');
   let htmlAudioChannels = $state<HTMLAudioChannels>('preserve');
   let htmlOpusBitrate = $state(defaultOggOpusBitrate);
   let htmlRejectClipping = $state(false);
@@ -11968,6 +11968,7 @@
     return project.assets.filter(asset => referenced.has(asset.id));
   });
   const htmlAudioAutomatic = $derived(audioImportAvailable && !!projectFolder);
+  const htmlEventAudioAvailable = $derived(!!project.audioClips?.some(clip => clip.startMode === 'event' && !clip.loopToEnd));
   const htmlAudioReady = $derived(htmlAudioFormat === 'none' ||
     (htmlAudioAssets.length > 0 && (htmlAudioAutomatic || htmlAudioAssets.every(asset => htmlAudioFiles[asset.path]))));
   const appAudioReady = $derived(!appIncludeAudio || (htmlAudioAssets.length > 0 && (htmlAudioAutomatic || htmlAudioAssets.every(asset=>htmlAudioFiles[asset.path]))));
@@ -12623,8 +12624,9 @@
   // remembered-motion evaluation, and the final publication check.
   async function downloadConfiguredHTML(remembered: boolean) {
     const format = htmlAudioFormat, sizing = htmlCanvasSizing;
+    const independentEvents = format === 'wav-events';
     const opusBitrate = htmlOpusBitrate, rejectClipping = htmlRejectClipping, channels = htmlAudioChannels;
-    if (!canPublishOutput() || busy || scopedSymbol || modal !== 'export' || !htmlAudioReady) return false;
+    if (!canPublishOutput() || busy || scopedSymbol || modal !== 'export' || !htmlAudioReady || (independentEvents && remembered)) return false;
     const original = project, folder = projectFolder, savedManifest = manifest;
     const revision = historyTick, signature = projectRenderSignature, files = htmlAudioFiles;
     const job = new AbortController();
@@ -12650,7 +12652,7 @@
       if (format !== 'none') {
         const { prepareHTMLSoundtrack } = await import('./export-html-audio');
         active();
-        soundtrack = await prepareHTMLSoundtrack(snapshot, format, async (path, signal) => {
+        soundtrack = await prepareHTMLSoundtrack(snapshot, format === 'wav-events' ? 'wav' : format, async (path, signal) => {
           active();
           const file = files[path];
           if (file) return file;
@@ -12658,7 +12660,7 @@
           const bytes = await store.readAudio(path, signal);
           active();
           return new Blob([new Uint8Array(bytes)], { type: 'audio/wav' });
-        }, { signal: job.signal, opusBitrate, rejectClipping, channels });
+        }, { signal: job.signal, opusBitrate, rejectClipping: !independentEvents && rejectClipping, channels, independentEvents });
       }
       active();
       const { publishWebFolder } = await import('./export-web-folder');
@@ -20969,6 +20971,7 @@
                 <option value="none">No audio</option>
                 <option value="opus" disabled={!htmlOpusAvailable}>Opus (smaller file)</option>
                 <option value="wav">WAV (uncompressed)</option>
+                {#if htmlEventAudioAvailable}<option value="wav-events">WAV with independent Event sounds</option>{/if}
               </select></label>
               {#if htmlAudioFormat === 'opus'}
                 <label>Opus target bitrate<select aria-label="HTML Opus target bitrate" disabled={busy} bind:value={htmlOpusBitrate}>
@@ -20983,7 +20986,11 @@
                   <option value="mono">Convert to mono</option>
                   <option value="stereo">Convert to stereo</option>
                 </select></label>
-                <label><input type="checkbox" bind:checked={htmlRejectClipping} disabled={busy} /> Stop export if the mix clips</label>
+                {#if htmlAudioFormat === 'wav-events'}
+                  <p>Event sounds can continue while the animation is paused and overlap on repeat. Mixed WAV and Opus support clipping checks and remembered export.</p>
+                {:else}
+                  <label><input type="checkbox" bind:checked={htmlRejectClipping} disabled={busy} /> Stop export if the mix clips</label>
+                {/if}
               {/if}
               {#if htmlAudioAssets.length&&!htmlAudioAutomatic}
                 <div hidden={htmlAudioFormat==='none'}>
@@ -20996,7 +21003,7 @@
               {/if}
               {#if license.savingAllowed}
                 <button disabled={busy||!htmlAudioReady} onclick={()=>runConfiguredExport(()=>downloadConfiguredHTML(false))}>Export HTML animation…</button>
-                <button disabled={busy||preview||!htmlAudioReady} onclick={()=>runConfiguredExport(()=>downloadConfiguredHTML(true))}>Export remembered HTML animation…</button>
+                <button disabled={busy||preview||!htmlAudioReady||htmlAudioFormat==='wav-events'} onclick={()=>runConfiguredExport(()=>downloadConfiguredHTML(true))}>Export remembered HTML animation…</button>
               {/if}
               {#if htmlAudioExport}<button onclick={()=>htmlAudioExport?.abort()}>Cancel web folder export</button>{/if}
 

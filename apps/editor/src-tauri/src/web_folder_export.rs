@@ -45,6 +45,7 @@ fn validate(entries: &[Entry]) -> Result<()> {
             (None, Some(encoded))
                 if numbered_asset(path, "assets/images/image-", ".png")
                     || numbered_asset(path, "assets/fonts/font-", ".ttf")
+                    || numbered_asset(path, "assets/audio/event-", ".wav")
                     || matches!(
                         path,
                         "assets/audio/soundtrack.wav" | "assets/audio/soundtrack.ogg"

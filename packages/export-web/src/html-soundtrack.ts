@@ -1,8 +1,127 @@
 import { encodeReplayWave, replayWaveByteLimit } from './replay-wave';
+import { audioSampleRange } from '../../audio/src/pcm';
+import { movieAudioPlaybackSource } from '../../audio/src/playback';
 
 export interface HTMLSoundtrack {
   format: 'wav' | 'opus';
   bytes: Uint8Array;
+  events?: { gain: number; cues: { startSample: number; frames: number; bytes: Uint8Array }[] };
+}
+
+export function htmlEventAudio(soundtrack: HTMLSoundtrack, frames: number, fps: number,
+  add: (path: string, data: string) => string) {
+  const { events, bytes } = soundtrack;
+  if (!events || soundtrack.format !== 'wav' || !events.cues.length || events.cues.length > 10000 ||
+      !Number.isFinite(events.gain) || events.gain < 1 || events.gain > 262144) throw Error('Invalid HTML Event soundtrack.');
+  const sampleRate = 48000, samples = audioSampleRange(0, frames, fps, sampleRate).end;
+  const channels = (bytes.length - 44) / (samples * 2);
+  if (channels !== 1 && channels !== 2) throw Error('Invalid HTML Event soundtrack channels.');
+  if (events.cues.reduce((size, cue) => size + cue.bytes.length, bytes.length) > replayWaveByteLimit)
+    throw Error('HTML Event audio exceeds the WAV export size limit.');
+  const addWav = (path: string, pcm: Uint8Array, length: number) => {
+    if (pcm.length !== 44 + length * channels * 2 || new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength).getUint32(24, true) !== sampleRate)
+      throw Error('Invalid HTML Event WAV layout.');
+    return add(path, 'data:audio/wav;base64,' + encodeReplayWave(pcm, length - 1, sampleRate));
+  };
+  const main = { path: addWav('assets/audio/soundtrack.wav', bytes, samples), frames: samples };
+  const cues = events.cues.map((cue, index) => {
+    if (!Number.isSafeInteger(cue.startSample) || cue.startSample < 0 || cue.startSample >= samples ||
+        !Number.isSafeInteger(cue.frames) || cue.frames < 1) throw Error('Invalid HTML Event cue range.');
+    return { startSample: cue.startSample, frames: cue.frames, path: addWav(`assets/audio/event-${index + 1}.wav`, cue.bytes, cue.frames) };
+  });
+  return { main, cues, channels, sampleRate, gain: events.gain };
+}
+
+function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, ready: Promise<unknown>,
+  draw: (timestamp: number, frame: number) => void, frames: number, fps: number,
+  manifest: ReturnType<typeof htmlEventAudio>, local: Record<string, string> | undefined,
+  start: typeof import('../../audio/src/playback').startMovieAudioWithEvents) {
+  let context: AudioContext | undefined, playback: ReturnType<typeof start> | undefined;
+  let loading: AbortController | undefined, paused = true, raf = 0;
+  function show(isPaused: boolean) {
+    paused = isPaused;
+    transport.textContent = paused ? 'Play animation' : 'Pause animation';
+    canvas.dataset.audio = paused ? 'paused' : 'playing';
+  }
+  function release() {
+    cancelAnimationFrame(raf);
+    loading?.abort();
+    loading = undefined;
+    playback?.stop();
+    playback = undefined;
+    void context?.close().catch(() => {});
+    context = undefined;
+  }
+  function fail() {
+    release();
+    transport.disabled = true;
+    transport.textContent = 'Audio unavailable';
+    canvas.dataset.audio = 'error';
+  }
+  function paint() {
+    if (!playback) return;
+    try {
+      const position = playback.position();
+      draw(0, position.absoluteFrame);
+      canvas.dataset.frame = String(position.frame);
+      raf = requestAnimationFrame(paint);
+    } catch { fail(); }
+  }
+  transport.onclick = async () => {
+    if (loading) return;
+    if (playback) {
+      try {
+        if (paused) playback.resume?.();
+        else playback.pause?.();
+        show(!paused);
+      } catch { fail(); }
+      return;
+    }
+    const request = new AbortController();
+    loading = request;
+    transport.disabled = true;
+    transport.textContent = 'Loading audio…';
+    try {
+      const audio = new AudioContext({ sampleRate: manifest.sampleRate });
+      context = audio;
+      const running = audio.resume();
+      const decode = async ({ path, frames: length }: { path: string; frames: number }) => {
+        const response = await fetch(local?.[path] ?? path, { signal: request.signal });
+        if (!response.ok) throw Error('Audio file could not be loaded.');
+        const bytes = await response.arrayBuffer();
+        request.signal.throwIfAborted();
+        if (bytes.byteLength !== 44 + length * manifest.channels * 2) throw Error('Audio file size changed.');
+        const wave = await audio.decodeAudioData(bytes);
+        request.signal.throwIfAborted();
+        if (wave.length !== length || wave.sampleRate !== manifest.sampleRate || wave.numberOfChannels !== manifest.channels)
+          throw Error('Audio file layout changed.');
+        return Array.from({ length: manifest.channels }, (_, channel) => wave.getChannelData(channel));
+      };
+      await running;
+      const main = await decode(manifest.main), events = [];
+      for (const cue of manifest.cues) events.push({ startSample: cue.startSample, channels: await decode(cue) });
+      request.signal.throwIfAborted();
+      playback = start(audio, main, events, { fps, endFrame: frames, sampleRate: manifest.sampleRate, playbackGain: manifest.gain, loop: true });
+      loading = undefined;
+      show(false);
+      transport.disabled = false;
+      paint();
+    } catch { if (!request.signal.aborted) fail(); }
+  };
+  window.addEventListener('pagehide', () => {
+    release();
+    if (canvas.dataset.audio !== 'error') { show(true); transport.disabled = false; }
+  });
+  Promise.all([ready, document.fonts.ready]).then(() => {
+    draw(0, 0);
+    canvas.dataset.frame = '0';
+    show(true);
+    transport.disabled = false;
+  }).catch(fail);
+}
+
+export function htmlEventPlayback(manifest: ReturnType<typeof htmlEventAudio>) {
+  return `(${runEventAudio.toString()})(c,document.querySelector('button'),ready,draw,p.duration,p.fps,${JSON.stringify(manifest)},localMedia,${movieAudioPlaybackSource()});`;
 }
 
 export function htmlSoundtrackSource(soundtrack: HTMLSoundtrack, frames: number, fps: number) {

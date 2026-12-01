@@ -1755,13 +1755,13 @@ test('Windows Web folder export restores keyboard focus and retries through the 
       rotation: 0, points: [], fill: '#ff0000', stroke: '#000000', strokeWidth: 0,
     }];
     project.frameScripts = [{ frame: 0, source: 'globalThis.unexpectedNativeExportScript = true;' }];
-    project.schemaVersion = 71;
+    project.schemaVersion = 75;
     const audioPath = 'assets/audio/pan.wav';
     const tone = Array.from({ length: 4800 }, (_, index) => Math.round(16384 * Math.cos(2 * Math.PI * index / 80)));
     const sourceAudio = pcm16WavFixture([tone], 48000);
     project.assets = [{ id: 'pan', path: audioPath,
       audio: { name: 'Pan', format: 'pcm16-wav', sampleRate: 48000, channels: 1, frames: 4800 } }];
-    project.audioClips = [{ id: 'pan-clip', assetId: 'pan', startFrame: 1, offsetSamples: 0, gain: .5,
+    project.audioClips = [{ id: 'pan-clip', assetId: 'pan', startFrame: 1, offsetSamples: 0, gain: .5, startMode: 'event',
       balanceEnvelope: [{ sample: 0, balance: -1 }, { sample: 4000, balance: 1 }] }];
     await mkdir(folder);
     const store = new NodeDirectoryStore(folder);
@@ -1919,6 +1919,18 @@ test('Windows Web folder export restores keyboard focus and retries through the 
     }, { bytes: [...opus], tone, at });
     expect(decoded).toMatchObject({ frames: Math.round(project.duration * 48000 / project.fps), channels: 1, rate: 48000 });
     expect(decoded.error).toBeLessThan(.12);
+    await rename(output, path.join(secondParent, `opus-${exportName}`));
+    await openQuickExport();
+    await settings.getByLabel('HTML audio format', { exact: true }).selectOption('wav-events');
+    await exportAction.focus();
+    await chooseDestination(root);
+    await expect(settings).toHaveCount(0);
+    await expect(file).toBeFocused();
+    const event = await readFile(path.join(output, 'assets', 'audio', 'event-1.wav'));
+    const ordinary = await readFile(path.join(output, 'assets', 'audio', 'soundtrack.wav'));
+    expect(event.length).toBe(44 + 4800 * 4);
+    expect(event.readInt16LE(44)).toBe(8192);
+    expect(ordinary.subarray(44).every(sample => sample === 0)).toBe(true);
     expect(await store.readAudio(audioPath)).toEqual(sourceAudio);
     expect(await projectSnapshot(page)).toEqual(draft);
     expect(await loadProject(store)).toEqual(before);

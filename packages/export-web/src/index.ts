@@ -46,7 +46,7 @@ import { graphicVisibilityOwner } from '../../animation/src/placement-visibility
 import { graphicTransformOwner, captureReplayTransforms, replayTransformByteLimit, replayTransformSize, type TransformEntry } from '../../animation/src/placement-transform';
 import { captureSpawnArtwork, replaySpawnByteLimit, replaySpawnField, replaySpawnSize, scriptGraphicsLayer, type SpawnedGraphic } from '../../animation/src/spawn-artwork';
 import { encodeReplayWave } from './replay-wave';
-import { htmlSoundtrackSource, soundtrackPlayback, type HTMLSoundtrack } from './html-soundtrack';
+import { htmlEventAudio, htmlEventPlayback, htmlSoundtrackSource, soundtrackPlayback, type HTMLSoundtrack } from './html-soundtrack';
 /** Bound raster allocation independently of editable document geometry. */
 export function captureDimensions(width:number,height:number,scale:number){
   if(!Number.isFinite(scale)||scale<=0)throw new Error('PNG scale must be positive and finite.');
@@ -907,11 +907,13 @@ paintReplay(0);transport.disabled=false;`:`let first;function play(now){try{firs
 if(next<poses.length)requestAnimationFrame(play);}catch{c.dataset.capture='error';}}requestAnimationFrame(play);`}
 }).catch(()=>{c.dataset.capture='error';${wave?"transport.textContent='Replay unavailable';":''}});`
     : undefined;
-  const soundData = soundtrack ? htmlSoundtrackSource(soundtrack, p.duration, p.fps) : undefined;
+  if (soundtrack?.events && !webFiles) throw Error('Independent Event audio requires a web folder.');
+  const eventAudio = soundtrack?.events ? htmlEventAudio(soundtrack, p.duration, p.fps, folderMedia) : undefined;
+  const soundData = soundtrack && !eventAudio ? htmlSoundtrackSource(soundtrack, p.duration, p.fps) : undefined;
   const standaloneSound = webFiles && soundData
     ? addWebMedia(webFiles, `assets/audio/soundtrack.${soundtrack?.format === 'opus' ? 'ogg' : 'wav'}`, soundData)
     : soundData;
-  const standalonePlayback = standaloneSound ? soundtrackPlayback : interactiveArtwork ? `Promise.all([ready,document.fonts.ready]).then(()=>{
+  const standalonePlayback = eventAudio ? htmlEventPlayback(eventAudio) : standaloneSound ? soundtrackPlayback : interactiveArtwork ? `Promise.all([ready,document.fonts.ready]).then(()=>{
     draw(0,0,0);
     c.splashPresentScriptFrame=(frame,tick)=>{draw(0,frame,tick);c.dataset.frame=String(frame);c.dataset.tick=String(tick);};
     c.dataset.frame='0';c.dataset.tick='0';c.dataset.scriptArtwork='ready';
@@ -926,8 +928,9 @@ if(next<poses.length)requestAnimationFrame(play);}catch{c.dataset.capture='error
 });`;
   const embeddedAudio = wave ? `data:audio/wav;base64,${wave}` : standaloneSound;
   const canvas = `<canvas width="${output.width}" height="${output.height}" aria-label="Animation"></canvas>`;
-  const canvasStyle = web ? webCanvasLayout(web.sizing, output.width, output.height, !!embeddedAudio) : '';
-  const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${replayText?'Splash script replay':'Splash animation'}</title><style>body{margin:0;background:#20232a;display:grid;place-items:center;height:100vh}canvas{max-width:100%;max-height:100vh;object-fit:contain;touch-action:none}.asset-error{margin:24px;color:#f4f5f8;font:16px system-ui;text-align:center}${embeddedAudio?'body{grid-template-rows:minmax(0,1fr) auto}canvas{max-height:100%}button{margin:8px 0 16px;padding:7px 14px;font:inherit}':''}${canvasStyle}</style>${web ? `<main class="web-stage">${canvas}</main>` : canvas}${embeddedAudio?`<button type="button" disabled>${wave?'Play replay':'Play animation'}</button><audio hidden preload="auto"${standaloneSound?' loop':''} src="${embeddedAudio}"></audio>`:''}`;
+  const hasAudio = !!(eventAudio || embeddedAudio);
+  const canvasStyle = web ? webCanvasLayout(web.sizing, output.width, output.height, hasAudio) : '';
+  const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${replayText?'Splash script replay':'Splash animation'}</title><style>body{margin:0;background:#20232a;display:grid;place-items:center;height:100vh}canvas{max-width:100%;max-height:100vh;object-fit:contain;touch-action:none}.asset-error{margin:24px;color:#f4f5f8;font:16px system-ui;text-align:center}${hasAudio?'body{grid-template-rows:minmax(0,1fr) auto}canvas{max-height:100%}button{margin:8px 0 16px;padding:7px 14px;font:inherit}':''}${canvasStyle}</style>${web ? `<main class="web-stage">${canvas}</main>` : canvas}${hasAudio?`<button type="button" disabled>${wave?'Play replay':'Play animation'}</button>`:''}${embeddedAudio?`<audio hidden preload="auto"${standaloneSound?' loop':''} src="${embeddedAudio}"></audio>`:''}`;
   const player = `
 const {fontFamilyForRendering:fontFamilies}=(${createFontFamilyResolver.toString()})();
 const selectSoftwareBlend=${softwareBlend.toString()}, paintBoxBlur=${paintBoxBlur.toString()};
