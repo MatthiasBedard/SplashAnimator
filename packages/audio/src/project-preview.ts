@@ -13,7 +13,7 @@ export function authoredProjectAudioChannels(project: Pick<Project, 'audioClips'
   return project.assets.some(asset => referenced.has(asset.id) && asset.audio?.channels === 2) ? 2 : 1;
 }
 
-export interface ProjectAudioJob {signal?:AbortSignal;timeoutMs?:number;startFrame?:number;endFrame?:number;channelCount?:1|2;sampleRate?:number;separateEvents?:boolean;dynamicStarts?:boolean;sceneAudioBaseRate?:number}
+export interface ProjectAudioJob {signal?:AbortSignal;timeoutMs?:number;startFrame?:number;endFrame?:number;channelCount?:1|2;sampleRate?:number;separateEvents?:boolean;dynamicStarts?:boolean;sceneAudioBaseRate?:number;graphicViewport?:boolean}
 export type PreparedMovieEvent = {startSample:number;channels:Float32Array[];assetId?:string;ifIdle?:boolean;stopSample?:number};
 /** Loader must honor the signal where possible. Late results are ignored; no playback or writes.
  * Only referenced assets load, once each, serially. Blob admission precedes byte allocation.
@@ -26,7 +26,9 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   const snapshot=validateProject(project),rootClips=snapshot.audioClips??[];
   const scenePlayback=job.sceneAudioBaseRate!==undefined;
   const soloing=rootClips.some(clip=>clip.solo===true);
-  const graphic=scenePlayback&&!soloing?planSceneGraphicAudio(snapshot,signal):[];
+  const startFrame=job.startFrame??0,endFrame=job.endFrame??snapshot.duration;
+  const viewport=job.graphicViewport&&job.sampleRate!==undefined?{first:startFrame,end:endFrame,sampleRate:job.sampleRate}:undefined;
+  const graphic=scenePlayback&&!soloing?planSceneGraphicAudio(snapshot,signal,viewport):[];
   const clips=[...rootClips,...graphic.map(entry=>entry.clip)];
   if (clips.length>10000) throw Error('Graphic symbol audio exceeds the scene mix budget.');
   if(!clips.length&&!scenePlayback)throw new Error('Project has no audio clips.');
@@ -41,7 +43,6 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   if(channelCount!==1&&channelCount!==2)throw new Error('Invalid project audio output channels.');
   const sampleRate=job.sampleRate!==undefined?job.sampleRate:
     scenePlayback?timelinePlaybackSampleRate(audio,job.sceneAudioBaseRate!):first!.sampleRate;
-  const startFrame=job.startFrame??0,endFrame=job.endFrame??snapshot.duration;
   const range=audioSampleRange(startFrame,endFrame,snapshot.fps,sampleRate);
   if(endFrame>snapshot.duration)throw new Error('Project audio range exceeds limits.');
   if(job.separateEvents&&(startFrame!==0||endFrame!==snapshot.duration))throw Error('Independent Event playback requires the full scene.');

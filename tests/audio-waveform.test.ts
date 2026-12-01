@@ -125,6 +125,7 @@ describe('waveform repeat markers', () => {
     expect(waveformRepeatMarks([finite], { ...viewport, width: 48 })).toBe('M24,0v1');
     expect(waveformRepeatMarks([finite], { ...viewport, duration: 2 })).toBe('M24,0v1');
     expect(waveformRepeatMarks([{ ...finite, end: 480 }], viewport)).toBe('');
+    expect(waveformRepeatMarks([{ ...finite, start: 600, phaseStart: -240 }], viewport)).toBe('M36,0v1M60,0v1');
   });
   it('skips dense loops and uses separately rounded source in and out points', () => {
     const clip = { id: 'c', assetId: 'a', startFrame: 1, offsetSamples: 5, endSamples: 6, gain: 1, loopToEnd: true };

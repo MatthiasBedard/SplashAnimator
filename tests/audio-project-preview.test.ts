@@ -1,5 +1,6 @@
 import {expect,it,vi} from 'vitest';
-import {newProject,clone} from '../packages/document/src';
+import {newProject,clone,type Vector} from '../packages/document/src';
+import {symbolInstance} from '../packages/geometry/src/symbols';
 import {pcm16WavFixture} from './wav-fixture';
 vi.mock('../packages/audio/src/wav-async',async()=>{const {decodePcm16Wav}=await import('../packages/audio/src/wav');return {decodePcm16WavAsync:vi.fn(async(bytes,options)=>decodePcm16Wav(bytes,options))};});
 vi.mock('../packages/audio/src/pcm-async',async()=>{const {mixTimelinePcm}=await import('../packages/audio/src/pcm');return {mixTimelinePcmAsync:vi.fn(async(clips,options)=>mixTimelinePcm(clips,options))};});
@@ -8,6 +9,30 @@ import {resamplePcm} from '../packages/audio/src/resample';
 import {authoredProjectAudioChannels,prepareProjectAudio} from '../packages/audio/src/project-preview';
 const fixture=()=>{const p=newProject();p.fps=100;p.duration=2;p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:160}}];p.audioClips=[{id:'c',assetId:'a',startFrame:0,offsetSamples:0,gain:1}];return p;};
 const blob=()=>new Blob([pcm16WavFixture([Array(160).fill(16384)])]);
+it('prepares only visible placed graphic sources and preserves late repeat phase at fractional fps', async () => {
+ const p=fixture(), clip=p.audioClips![0];
+ p.schemaVersion=77;p.fps=29.97;p.duration=120;
+ delete p.audioClips;
+ p.assets.push({...p.assets[0],id:'offscreen',path:'assets/audio/offscreen.wav'});
+ const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:16,height:16,
+   rotation:0,fill:'#22cc22',stroke:'#000000',strokeWidth:0,points:[]};
+ const current={id:'current',name:'Current',width:16,height:16,shapes:[art],
+   timeline:{duration:2,keys:[],audioClips:[{...clip,layerId:'@base',loopToEnd:true}]}};
+ const offscreen={...current,id:'offscreen-symbol',name:'Offscreen',shapes:[{...art,id:'offscreen-art'}],
+   timeline:{...current.timeline,audioClips:[{...current.timeline.audioClips[0],assetId:'offscreen'}]}};
+ p.symbols=[current,offscreen];
+ p.layers[0].keys=[{frame:0,shapes:[symbolInstance(offscreen,0,0)]},{frame:3,shapes:[symbolInstance(current,0,0)]}];
+ const raw=new Blob([pcm16WavFixture([Array.from({length:160},(_,i)=>i%2===0?4096:-8192)])]);
+ const load=vi.fn(async()=>raw);
+ const range={startFrame:118,endFrame:120,sampleRate:8000,sceneAudioBaseRate:8000};
+ const full=await prepareProjectAudio(p,load,range);
+ expect(load.mock.calls).toHaveLength(2);
+ load.mockClear();
+ const viewport=await prepareProjectAudio(p,load,{...range,graphicViewport:true});
+ expect(load).toHaveBeenCalledExactlyOnceWith('assets/audio/a.wav',expect.any(AbortSignal));
+ expect(viewport.channels).toEqual(full.channels);
+ expect(viewport.channels[0].some(sample=>sample<0)).toBe(true);
+});
 it('retains the natural Event buffer and moves its authored Stop into live cue metadata', async () => {
  const p=fixture();
  p.schemaVersion=75;

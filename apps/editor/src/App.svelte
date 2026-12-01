@@ -3852,7 +3852,9 @@
     return history.redoLabel;
   });
   const expandedLayers = $derived(folderRows(project, collapsedFolders));
-  const timelineAudioLaneHeight=$derived(!scopedSymbol&&project.audioClips?.length&&workspace.timelineContent>=105?48:0);
+  const sceneHasGraphicAudio = $derived(hasSceneGraphicAudio(project));
+  const sceneTimelineHasAudio = $derived(!!project.audioClips?.length || sceneHasGraphicAudio);
+  const timelineAudioLaneHeight=$derived(!scopedSymbol&&sceneTimelineHasAudio&&workspace.timelineContent>=105?48:0);
   const timelineArtworkHeight=$derived(workspace.timelineContent-timelineAudioLaneHeight);
   const timelineArtworkRows=$derived(Math.max(1,Math.floor((timelineArtworkHeight-25)/28)));
   const visibleLayers = $derived(expandedLayers.slice(layerStart, layerStart + timelineArtworkRows));
@@ -14031,7 +14033,6 @@
   });
 
   let sampledStageMode = $state(false);
-  const sceneTimelineHasAudio = $derived(!!project.audioClips?.length || hasSceneGraphicAudio(project));
   const previewAudioAvailable = $derived(!!(audioImportAvailable && projectFolder && sceneTimelineHasAudio &&
     !previewRemembered && !scopedSymbol && !sampledStageMode));
   let sampledSelectionMode=$state(false),sampledSelectionRevision=$state(0);
@@ -18004,7 +18005,7 @@
         listOver={e=>{if(hierarchyDrag)hierarchyPointerY=e.clientY;}} listLeave={e=>{if(!(e.relatedTarget instanceof Node)||!(e.currentTarget as HTMLDivElement).contains(e.relatedTarget)){hierarchyPointerY=null;hierarchyDrop=null;}}}
         rootOver={e=>{if(hierarchyDrag)e.preventDefault();}} rootDrop={e=>dropHierarchy(e)}>
         {#snippet audioLane(width)}
-          {#if timelineAudioLaneHeight}<TimelineAudioWaveform bind:this={timelineWaveform} {project} folder={projectFolder} {width} {frame} {frameStart} {cellWidth} edit={openAudioClips} openMenu={event=>openContext(event,'sceneAudio')} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>{/if}
+          {#if timelineAudioLaneHeight}<TimelineAudioWaveform bind:this={timelineWaveform} {project} folder={projectFolder} {width} {frame} {frameStart} {cellWidth} includeGraphicAudio={sceneHasGraphicAudio} edit={openAudioClips} openMenu={event=>openContext(event,'sceneAudio')} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>{/if}
         {/snippet}
         {#snippet frameOverlay(width)}
           {#if !scopedSymbol&&project.audioClips?.some(clip=>clip.layerId!==undefined)}<TimelineLayerAudio refresh={layerAudioRefresh} {project} folder={projectFolder} {width} height={timelineArtworkHeight} {frame} {frameStart} {cellWidth} layerIds={visibleLayers.map(layer=>layer.folderRowId?null:layer.id)}/>{/if}

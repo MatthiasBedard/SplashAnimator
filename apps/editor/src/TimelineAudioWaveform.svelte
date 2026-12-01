@@ -5,7 +5,8 @@
   import {audioWaveformPath,skippedTimelineAudioStarts,timelineWaveformSampleRate,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformSilenceReason,waveformStopMarkers} from './audio-waveform';
   import {DEFAULT_FRAME_WIDTH} from './timeline-zoom';
   import {audioSampleRange} from '../../../packages/audio/src/pcm';
-  let {project,folder,width,frame,frameStart,cellWidth,edit,seek,refresh,openMenu,auditionAllowed=true}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void;seek:(frame:number)=>boolean;refresh?:()=>void;openMenu:(event:MouseEvent)=>void;auditionAllowed?:boolean}=$props();
+  import {graphicClipSamples,planSceneGraphicAudio,sceneSoundtrackClips} from '../../../packages/audio/src/graphic-symbol-audio';
+  let {project,folder,width,frame,frameStart,cellWidth,edit,seek,refresh,openMenu,auditionAllowed=true,includeGraphicAudio=false}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void;seek:(frame:number)=>boolean;refresh?:()=>void;openMenu:(event:MouseEvent)=>void;auditionAllowed?:boolean;includeGraphicAudio?:boolean}=$props();
   let audibleSeek=$state(false);
   let auditionCache=$state.raw<{channels:Float32Array[];sampleRate:number;first:number;end:number;fps:number}|undefined>();
   let auditionContext:AudioContext|undefined,auditionSource:AudioBufferSourceNode|undefined,auditionFrame=-1;
@@ -68,15 +69,23 @@
   const descriptionId=`audio-clips-${crypto.randomUUID()}`;
   const pixels=$derived(Math.max(1,Math.min(8192,Math.ceil(width))));
   const last=$derived(Math.min(project.duration,frameStart+Math.ceil(pixels/cellWidth)));
-  const sampleRate=$derived(timelineWaveformSampleRate(project));
+  const sampleRate=$derived(timelineWaveformSampleRate(includeGraphicAudio
+    ? {assets:project.assets,audioClips:sceneSoundtrackClips(project)}:project));
+  const graphicAudio=$derived.by(()=>{
+    try {
+      const cues=includeGraphicAudio&&last>frameStart&&!project.audioClips?.some(clip=>clip.solo)
+        ? planSceneGraphicAudio(project,undefined,{first:frameStart,end:last,sampleRate}):[];
+      return {cues,error:''};
+    } catch (cause) { return {cues:[],error:String(cause)}; }
+  });
   // Playhead movement and artwork edits must not restart audio reads.
   const source=$derived(JSON.stringify({id:project.id,folder,fps:project.fps,duration:project.duration,
-    clips:project.audioClips,masterGain:project.audioMasterGain,assets:project.assets.filter(a=>a.audio),frameStart,last,pixels,cellWidth}));
+    clips:project.audioClips,graphicAudio,masterGain:project.audioMasterGain,assets:project.assets.filter(a=>a.audio),frameStart,last,pixels,cellWidth}));
   const spans=$derived.by(()=>{
     const assets=new Map(project.assets.map(a=>[a.id,a.audio]));
     const soloing=project.audioClips?.some(clip=>clip.solo===true)??false;
     const skipped = skippedTimelineAudioStarts(project);
-    return (project.audioClips??[]).flatMap(clip=>{
+    const root = (project.audioClips??[]).flatMap(clip=>{
       const audio=assets.get(clip.assetId);
       if(!audio)return [];
       const left=(clip.startFrame-frameStart)*cellWidth;
@@ -88,6 +97,17 @@
       const silence=waveformSilenceReason(clip,project.audioMasterGain,soloing,skipped.has(clip.id));
       return [{name:`${audio.name} (${owner})${silence?` [${silence}]`:''}`,silence,path:`M${Math.max(0,left)},2H${Math.min(width,end)}V44H${Math.max(0,left)}Z`,timing}];
     });
+    return [...root,...graphicAudio.cues.flatMap(cue=>{
+      const audio=assets.get(cue.clip.assetId);
+      if(!audio)return [];
+      const timing=graphicClipSamples(cue,audio,project.fps,sampleRate);
+      const position=(sample:number)=>(sample/sampleRate*project.fps-frameStart)*cellWidth;
+      const left=Math.max(0,Number(position(timing.start).toFixed(3))),right=Math.min(width,Number(position(timing.end).toFixed(3)));
+      if(right<=left)return [];
+      const silence=waveformSilenceReason(cue.clip,project.audioMasterGain,false,false);
+      return [{name:`${audio.name} (${cue.symbolName})${silence?` [${silence}]`:''}`,silence,
+        path:`M${left},2H${right}V44H${left}Z`,timing}];
+    })];
   });
   const boundaries=$derived(spans.map(span=>span.path).join(''));
   const repeatMarks=$derived(waveformRepeatMarks(spans.map(span=>span.timing),
@@ -100,20 +120,23 @@
   $effect(()=>{
     void source;void retry;const retain=audibleSeek;
     const snapshot=untrack(()=>clone(project)),owner=folder,first=frameStart,end=last,count=pixels,cell=cellWidth,rate=sampleRate;
+    const graphic=untrack(()=>graphicAudio);
     const controller=new AbortController(),signal=controller.signal;
     stopAudition();auditionCache=undefined;path='';clippingWarning='';waveState='loading';message='Preparing waveform…';
     const timeout=setTimeout(()=>{path='';waveState='error';message='Waveform preparation timed out. Refresh to retry.';controller.abort();},15000);
     const timer=setTimeout(()=>{void (async()=>{
       try{
+        if(graphic.error)throw Error(graphic.error);
         if(!owner)throw Error('Save the project to load its audio waveform.');
         if(end<=first){waveState='ready';message='No audio in this range.';return;}
         const visible=waveformProjectRange(snapshot,first,end,rate);
-        if(!visible.audioClips?.length){waveState='ready';message='No audio in this range.';return;}
+        if(!visible.audioClips?.length&&!graphic.cues.length){waveState='ready';message='No audio in this range.';return;}
         const {prepareProjectAudio}=await import('../../../packages/audio/src/project-preview');
         signal.throwIfAborted();
         const store=audioDirectory(owner);
         const mixed=await prepareProjectAudio(visible,async(path,signal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}),
-          {signal,startFrame:first,endFrame:end,sampleRate:rate,channelCount:2});
+          {signal,startFrame:first,endFrame:end,sampleRate:rate,channelCount:2,
+            sceneAudioBaseRate:graphic.cues.length?rate:undefined,graphicViewport:true});
         const next=await audioWaveformPath(mixed.channels,mixed.sampleRate,snapshot.fps,first,cell,count,signal);
         signal.throwIfAborted();path=next;waveState='ready';message='Combined scene audio. Outlines show clip spans. Bottom ticks show where a clip repeats when zoom allows.';
         if(mixed.clippedSamples){

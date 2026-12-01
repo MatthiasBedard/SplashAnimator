@@ -28,7 +28,7 @@ export function waveformStopMarkers(clips: readonly AudioClip[], frameStart: num
 }
 
 /** Draw one tick per visible restart. Suppress subpixel-dense copies and merge nearby marks from overlapping clips. */
-export function waveformRepeatMarks(spans: readonly { start: number; end: number; passSamples: number }[],
+export function waveformRepeatMarks(spans: readonly { start: number; end: number; passSamples: number; phaseStart?: number }[],
   { frameStart, width, cellWidth, fps, duration, sampleRate }: {
     frameStart: number; width: number; cellWidth: number; fps: number; duration: number; sampleRate: number;
   }) {
@@ -37,12 +37,12 @@ export function waveformRepeatMarks(spans: readonly { start: number; end: number
   const right = Math.min(width, 8192);
   const sceneEnd = Math.round(duration * sampleRate / fps);
   const marks = new Map<number, number>();
-  for (const { start, end, passSamples } of spans) {
+  for (const { start, end, passSamples, phaseStart = start } of spans) {
     // Closely spaced cycles are better read at a closer zoom.
     if (passSamples * pixelsPerSample < 6) continue;
-    const first = Math.max(1, Math.ceil((left / pixelsPerSample - start) / passSamples));
+    const first = Math.max(1, Math.ceil((Math.max(start, left / pixelsPerSample) - phaseStart) / passSamples));
     const limit = Math.min(end, sceneEnd);
-    for (let sample = start + passSamples * first; sample < limit; sample += passSamples) {
+    for (let sample = phaseStart + passSamples * first; sample < limit; sample += passSamples) {
       const x = sample * pixelsPerSample - left;
       if (x >= right) break;
       if (x <= 0) continue;

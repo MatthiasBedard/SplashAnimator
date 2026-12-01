@@ -48,6 +48,59 @@ export function graphicVideoAudioFixture(name?: string) {
   return fixture;
 }
 
+export function sceneGraphicWaveformFixture(name?: string) {
+  const fixture = sceneGraphicAudioFixture(name, 48000);
+  const { project } = fixture;
+  project.duration = 140;
+  const layer = project.layers[0], original = layer.keys[1].shapes[0];
+  layer.keys.push({ frame: 118, shapes: [{ ...original, id: 'distant-graphic' }] }, { frame: 122, shapes: [] });
+  const mono = [28672, 8192, -16384, 24576, 4096, 28672].flatMap(level => Array<number>(2400).fill(level));
+  return { ...fixture, bytes: pcm16WavFixture([mono], 48000) };
+}
+
+export async function verifySceneGraphicWaveform(page: Page) {
+  const timeline = page.getByRole('region', { name: 'Timeline', exact: true });
+  const lane = timeline.locator('[data-waveform-state]');
+  const samples = lane.locator('[data-waveform-samples]');
+  const active = lane.locator('[data-current-enabled-audio-spans]');
+  const slider = lane.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
+  const wave = (values: number[], cell: number, start = 0) => values.flatMap((value, frame) =>
+    value === 0 ? [] : Array.from({ length: cell }, (_, x) =>
+      `M${(start + frame) * cell + x + .5},${(23 - Math.max(0, value) * 20).toFixed(2)}V${(23 - Math.min(0, value) * 20).toFixed(2)}`)).join('');
+  const initial = [0, 0, -.25, .375, 0, .125, -.125, .125, .375];
+  await expect(lane).toHaveAttribute('data-waveform-state', 'ready', { timeout: 4500 });
+  await expect(samples).toHaveAttribute('d', wave(initial, 18));
+  await expect(active).toHaveAttribute('d', '');
+
+  const box = (await slider.boundingBox())!;
+  await page.mouse.click(box.x + 2 * 18 + 1, box.y + 10);
+  await expect(slider).toHaveAttribute('aria-valuenow', '3');
+  await expect(active).toHaveAttribute('d', 'M36,2H72V44H36Z');
+  await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveAttribute('title', /Beep \(Sound button\)/);
+
+  const clock = await installMovieAudioClock(page, 48000);
+  const audition = lane.getByRole('button', { name: 'Audition timeline seeking', exact: true });
+  await audition.click();
+  await expect(audition).toHaveAttribute('data-audition-ready', 'true');
+  await slider.press('ArrowRight');
+  await expect.poll(async () => (await clock()).records.length).toBe(1);
+  expect((await clock()).records[0].samples).toEqual(Array<number>(2400).fill(.375));
+  await audition.click();
+
+  const track = timeline.getByLabel('Timeline frames', { exact: true });
+  const trackBox = (await track.boundingBox())!;
+  await page.mouse.move(trackBox.x + 1, trackBox.y + 10);
+  await page.mouse.wheel(0, -100);
+  await expect(samples).toHaveAttribute('d', wave(initial, 24));
+  const rail = timeline.getByRole('scrollbar', { name: 'Timeline scroll', exact: true });
+  await rail.evaluate((element) => { element.scrollLeft = 110 * 24; });
+  await expect(lane).toHaveAttribute('data-start-frame', '110');
+  await expect(samples).toHaveAttribute('d', wave([-.25, .375, 0, .125], 24, 8));
+  await expect(active).toHaveAttribute('d', '');
+  await lane.getByRole('button', { name: 'Refresh audio waveform', exact: true }).click();
+  await expect(samples).toHaveAttribute('d', wave([-.25, .375, 0, .125], 24, 8));
+}
+
 export function verifyGraphicSoundtrackWav(wav: Buffer, mix: number[], channels = 1) {
   expect([wav.toString('ascii', 0, 4), wav.readUInt16LE(22), wav.readUInt32LE(24), wav.readUInt16LE(34)])
     .toEqual(['RIFF', channels, 48000, 16]);

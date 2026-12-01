@@ -1,6 +1,6 @@
 import type { AudioClip, Project, SymbolDefinition } from '../../document/src';
-import { skippedTimelineAudioStarts } from './clip-timing';
-import type { PcmExposure } from './pcm';
+import { skippedTimelineAudioStarts, timelineClipSamples } from './clip-timing';
+import { audioSampleRange, type PcmExposure } from './pcm';
 
 type GraphicPlacement = {
   definition: SymbolDefinition;
@@ -74,19 +74,47 @@ export function sceneSoundtrackAssets(project: Project) {
   return project.assets.filter(asset => ids.has(asset.id));
 }
 
+type GraphicAudioViewport = { first: number; end: number; sampleRate: number };
+type GraphicCue = { clip: AudioClip; exposure: PcmExposure; symbolName: string };
+
+export function graphicClipSamples({ clip, exposure }: GraphicCue, audio: { frames: number; sampleRate: number },
+  fps: number, sampleRate: number) {
+  const shifted = clip.startFrame + exposure.startFrame - exposure.localFrame;
+  const timing = timelineClipSamples({ ...clip, startFrame: shifted }, audio,
+    { fps, duration: exposure.endFrame }, sampleRate);
+  return { phaseStart: timing.start, start: Math.max(timing.start, Math.round(exposure.startFrame * sampleRate / fps)),
+    end: Math.min(timing.end, Math.round(exposure.endFrame * sampleRate / fps)), passSamples: timing.passSamples };
+}
+
 /** Synchronized sound from graphic instances on the containing scene's authored layers. */
-export function planSceneGraphicAudio(project: Project, signal?: AbortSignal) {
-  const result: { clip: AudioClip; exposure: PcmExposure }[] = [];
+export function planSceneGraphicAudio(project: Project, signal?: AbortSignal, viewport?: GraphicAudioViewport) {
+  const result: GraphicCue[] = [];
+  const assets = viewport && new Map(project.assets.map(asset => [asset.id, asset.audio]));
+  const range = viewport && audioSampleRange(viewport.first, viewport.end, project.fps, viewport.sampleRate);
   let visits = 0;
-  for (const { startFrame, endFrame, firstFrame, loop, duration, clips } of graphicSoundSources(project, signal)) {
+  for (const { definition, startFrame, endFrame, firstFrame, loop, duration, clips } of graphicSoundSources(project, signal)) {
+    if (viewport && (startFrame >= viewport.end || endFrame <= viewport.first)) continue;
     let localFrame = firstFrame;
-    for (let start = startFrame; start < endFrame;) {
+    let start = startFrame;
+    const firstPassEnd = startFrame + duration - firstFrame;
+    if (viewport && loop && viewport.first >= firstPassEnd) {
+      start = firstPassEnd + Math.floor((viewport.first - firstPassEnd) / duration) * duration;
+      localFrame = 0;
+    }
+    for (; start < endFrame && (!viewport || start < viewport.end);) {
       const end = Math.min(endFrame, start + duration - localFrame);
       for (const clip of clips) {
         if (++visits > 2000000) throw Error('Graphic symbol audio exceeds the scene mix budget.');
         if (clip.startFrame >= localFrame + end - start) continue;
+        const cue = { clip, exposure: { startFrame: start, endFrame: end, localFrame }, symbolName: definition.name };
+        if (viewport && range && assets) {
+          const audio = assets.get(clip.assetId);
+          if (!audio) continue;
+          const timing = graphicClipSamples(cue, audio, project.fps, viewport.sampleRate);
+          if (timing.end <= timing.start || timing.start >= range.end || timing.end <= range.start) continue;
+        }
         if (result.length >= 10000) throw Error('Graphic symbol audio exceeds the scene mix budget.');
-        result.push({ clip, exposure: { startFrame: start, endFrame: end, localFrame } });
+        result.push(cue);
       }
       if (!loop) break;
       localFrame = 0;
