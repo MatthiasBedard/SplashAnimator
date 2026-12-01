@@ -79,7 +79,7 @@ public final class PlayerActivity extends Activity {
     @Override
     protected void onPause() {
         // Keep background playback paused until the viewer presses Play again.
-        player.evaluateJavascript("document.querySelectorAll('audio').forEach(a => a.pause())", null);
+        player.evaluateJavascript("document.querySelectorAll('audio').forEach(a => a.pause()); window.dispatchEvent(new Event('splash-app-pause'));", null);
         player.onPause();
         super.onPause();
     }

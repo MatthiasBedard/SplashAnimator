@@ -36,7 +36,7 @@ export function htmlEventAudio(soundtrack: HTMLSoundtrack, frames: number, fps: 
 
 function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, ready: Promise<unknown>,
   draw: (timestamp: number, frame: number) => void, frames: number, fps: number,
-  manifest: ReturnType<typeof htmlEventAudio>, local: Record<string, string> | undefined,
+  manifest: ReturnType<typeof htmlEventAudio>, local: Record<string, string> | undefined, embedded: boolean,
   start: typeof import('../../audio/src/playback').startMovieAudioWithEvents) {
   let context: AudioContext | undefined, playback: ReturnType<typeof start> | undefined;
   let loading: AbortController | undefined, paused = true, raf = 0;
@@ -88,11 +88,24 @@ function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, 
       context = audio;
       const running = audio.resume();
       const decode = async ({ path, frames: length }: { path: string; frames: number }) => {
-        const response = await fetch(local?.[path] ?? path, { signal: request.signal });
-        if (!response.ok) throw Error('Audio file could not be loaded.');
-        const bytes = await response.arrayBuffer();
+        const source = local?.[path] ?? path, prefix = 'data:audio/wav;base64,';
+        const expected = 44 + length * manifest.channels * 2;
+        let bytes: ArrayBuffer;
+        if (source.startsWith(prefix)) {
+          // Embedded app audio is available even with a connect-src 'none' policy.
+          if (source.length - prefix.length !== Math.ceil(expected / 3) * 4) throw Error('Audio file size changed.');
+          const wave = atob(source.slice(prefix.length));
+          if (wave.length !== expected) throw Error('Audio file size changed.');
+          const decoded = new Uint8Array(expected);
+          for (let i = 0; i < expected; i++) decoded[i] = wave.charCodeAt(i);
+          bytes = decoded.buffer;
+        } else {
+          const response = await fetch(source, { signal: request.signal });
+          if (!response.ok) throw Error('Audio file could not be loaded.');
+          bytes = await response.arrayBuffer();
+        }
         request.signal.throwIfAborted();
-        if (bytes.byteLength !== 44 + length * manifest.channels * 2) throw Error('Audio file size changed.');
+        if (bytes.byteLength !== expected) throw Error('Audio file size changed.');
         const wave = await audio.decodeAudioData(bytes);
         request.signal.throwIfAborted();
         if (wave.length !== length || wave.sampleRate !== manifest.sampleRate || wave.numberOfChannels !== manifest.channels)
@@ -110,10 +123,16 @@ function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, 
       paint();
     } catch { if (!request.signal.aborted) fail(); }
   };
-  window.addEventListener('pagehide', () => {
+  const stop = () => {
+    const active = loading !== undefined || playback !== undefined;
     release();
-    if (canvas.dataset.audio !== 'error') { show(true); transport.disabled = false; }
-  });
+    if (active && canvas.dataset.audio !== 'error') { show(true); transport.disabled = false; }
+  };
+  window.addEventListener('pagehide', stop);
+  if (embedded) {
+    window.addEventListener('splash-app-pause', stop);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
+  }
   Promise.all([ready, document.fonts.ready]).then(() => {
     draw(0, 0);
     canvas.dataset.frame = '0';
@@ -122,8 +141,8 @@ function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, 
   }).catch(fail);
 }
 
-export function htmlEventPlayback(manifest: ReturnType<typeof htmlEventAudio>) {
-  return `(${runEventAudio.toString()})(c,document.querySelector('button'),ready,draw,p.duration,p.fps,${JSON.stringify(manifest)},localMedia,${movieAudioPlaybackSource()});`;
+export function htmlEventPlayback(manifest: ReturnType<typeof htmlEventAudio>, usesFolder: boolean) {
+  return `(${runEventAudio.toString()})(c,document.querySelector('button'),ready,draw,p.duration,p.fps,${JSON.stringify(manifest)},${usesFolder ? 'localMedia' : 'undefined'},${!usesFolder},${movieAudioPlaybackSource()});`;
 }
 
 export function htmlSoundtrackSource(soundtrack: HTMLSoundtrack, frames: number, fps: number) {

@@ -1,10 +1,11 @@
 import { pcm16WavFixture } from '../wav-fixture';
 import { selectedHighRateOpusFixture } from '../timeline-audio-repeats';
+import { testMovieEventFixture } from '../test-movie-audio';
 import { readFile, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { livePresentationFixture } from '../live-motion-presentation-fixture';
-import { newLayer, type SymbolDefinition } from '../../packages/document/src';
+import { newLayer, setAudioClips, type SymbolDefinition } from '../../packages/document/src';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { openExportSettings } from './export-settings';
 
@@ -389,6 +390,121 @@ for(const target of ['windows','android','ios'] as const)test(`${target} app kit
     await expect(player.locator('canvas')).toHaveAttribute('data-audio','error');
   }finally{await playback.close();}
 });
+
+for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android'], ['ios', 'iOS']] as const)
+  test(`${platform} build kit plays independent Event sounds and releases them on background`, async ({ page, browser }, testInfo) => {
+    const license = process.env.SPLASH_TEST_LICENSE;
+    test.skip(!license, 'Run with the isolated licensing fixture.');
+    const { project, event } = testMovieEventFixture(undefined, true);
+    Object.assign(project.assets[0].audio!, { sampleRate: 96000, frames: 92000 });
+    setAudioClips(project, [...project.audioClips!, { ...event, offsetSamples: 1,
+      volumeEnvelope: [{ sample: 0, gain: .25 }, { sample: 1, gain: 1 }] }]);
+    await page.addInitScript(({ project, license }) => {
+      if (window !== window.top) return;
+      localStorage.setItem('splash-license-v1', license!);
+      localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+    }, { project, license });
+    await page.goto('/');
+    const splash = page.getByRole('button', { name: 'Open editor', exact: true });
+    const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+    await expect(splash.or(recover).first()).toBeVisible();
+    if (await splash.isVisible()) await splash.click();
+    await recover.click();
+    const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+    const before = await recovery();
+    const settings = await openExportSettings(page);
+    await settings.getByLabel('Export format').selectOption(target + '-app');
+    await settings.getByLabel('Include app audio (WAV)').check();
+    const eventOption = settings.getByLabel('Play Event sounds independently', { exact: true });
+    await expect(eventOption).toBeVisible({ timeout: 4000 });
+    await eventOption.check();
+    await expect(settings.getByLabel('Stop export if the mix clips')).toHaveCount(0);
+    const bytes = pcm16WavFixture([Array(92000).fill(16384)], 96000);
+    await settings.getByLabel('App WAV for assets/audio/tone.wav').setInputFiles({
+      name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),
+    });
+    const pending = page.waitForEvent('download');
+    await settings.getByRole('button', { name: `Export ${platform} app build kit…`, exact: true }).click();
+    const archive = await readFile((await (await pending).path())!);
+    const files = entries(archive), root = target === 'android' ? 'src/main/assets/' : '';
+    const html = files.get(root + 'index.html')!.toString(), script = target === 'ios' ? html : files.get(root + 'player.js')!.toString();
+    if (target !== 'windows') {
+      const host = target === 'ios' ? 'SplashPlayer.swift' : 'src/main/java/com/splashanimator/player/PlayerActivity.java';
+      expect(files.get(host)!.toString()).toContain("window.dispatchEvent(new Event('splash-app-pause'))");
+    }
+    const waves = [...script.matchAll(/data:audio\/wav;base64,([A-Za-z0-9+/=]+)/g)].map(match => Buffer.from(match[1], 'base64'));
+    expect(waves.map(wav => [wav.readUInt32LE(24), wav.length])).toEqual([[96000, 44 + 76800 * 2], [96000, 44 + 91999 * 2]]);
+    expect([waves[1].readInt16LE(44), waves[1].readInt16LE(46)]).toEqual([2048, 8192]);
+    await writeFile(testInfo.outputPath('app-timeline.wav'), waves[0]);
+    await writeFile(testInfo.outputPath('app-event.wav'), waves[1]);
+    if (target === 'windows') await writeFile(testInfo.outputPath('event-windows.zip'), archive);
+    expect(await recovery()).toBe(before);
+
+    const viewer = await browser.newPage();
+    const failures: string[] = [];
+    viewer.on('pageerror', error => failures.push(error.message));
+    const csp = target === 'windows' ? JSON.parse(files.get('tauri.conf.json')!.toString()).app.security.csp
+      : html.match(/http-equiv="Content-Security-Policy" content="([^"]+)/)![1];
+    expect(csp).toContain("connect-src 'none'");
+    try {
+      await viewer.addInitScript(() => {
+        const clock = { time: 0, starts: [] as { when: number; stopped: boolean }[], closed: 0 };
+        Reflect.set(window, 'appEventClock', clock);
+        window.AudioContext = class {
+          state = 'running'; sampleRate = 96000; destination = {};
+          get currentTime() { return clock.time; }
+          async resume() {}
+          async close() { this.state = 'closed'; clock.closed++; }
+          decodeAudioData(bytes: ArrayBuffer) { return new OfflineAudioContext(1, 1, this.sampleRate).decodeAudioData(bytes); }
+          createBuffer(channels: number, length: number, sampleRate: number) { return new AudioBuffer({ numberOfChannels: channels, length, sampleRate }); }
+          createBufferSource() {
+            let record: (typeof clock.starts)[number];
+            return { loop: false, connect() {}, disconnect() {},
+              start(when: number) { record = { when, stopped: false }; clock.starts.push(record); },
+              stop() { if (record) record.stopped = true; } };
+          }
+        } as unknown as typeof AudioContext;
+      });
+      await viewer.route('**/event-app/**', route => {
+        const name = new URL(route.request().url()).pathname.split('/').at(-1)!;
+        const body = files.get(root + name);
+        return body ? route.fulfill({ body, contentType: name === 'index.html' ? 'text/html' : 'text/javascript',
+          headers: { 'content-security-policy': csp } }) : route.abort();
+      });
+      await viewer.goto(new URL('/event-app/index.html', page.url()).href);
+      const canvas = viewer.locator('canvas'), play = viewer.getByRole('button', { name: 'Play animation', exact: true });
+      const clock = () => viewer.evaluate(() => Reflect.get(window, 'appEventClock') as {
+        time: number; starts: { when: number; stopped: boolean }[]; closed: number;
+      });
+      const time = (value: number) => viewer.evaluate(value => { Reflect.get(window, 'appEventClock').time = value; }, value);
+      expect((await clock()).starts).toEqual([]);
+      await play.click();
+      await expect(canvas).toHaveAttribute('data-audio', 'playing');
+      await time(.5);
+      await expect.poll(async () => (await clock()).starts.length).toBe(2);
+      expect((await clock()).starts[1].when).toBeCloseTo(.6, 8);
+      await time(.65);
+      await expect(canvas).toHaveAttribute('data-frame', '6');
+      await viewer.getByRole('button', { name: 'Pause animation', exact: true }).click();
+      await time(.75);
+      await expect(canvas).toHaveAttribute('data-frame', '6');
+      expect((await clock()).starts.map(source => source.stopped)).toEqual([true, false]);
+      await play.click();
+      await time(1.36);
+      await expect.poll(async () => (await clock()).starts.length).toBe(4);
+      expect((await clock()).starts[3].when).toBeCloseTo(1.5, 8);
+      await viewer.evaluate(() => window.dispatchEvent(new Event('splash-app-pause')));
+      await expect(canvas).toHaveAttribute('data-audio', 'paused');
+      expect(await clock()).toMatchObject({ closed: 1 });
+      expect((await clock()).starts.every(source => source.stopped)).toBe(true);
+      await time(2);
+      expect((await clock()).starts).toHaveLength(4);
+      await play.click();
+      await expect(canvas).toHaveAttribute('data-audio', 'playing');
+      expect((await clock()).starts[4].when).toBeCloseTo(2, 8);
+      expect(failures).toEqual([]);
+    } finally { await viewer.close(); }
+  });
 
 for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android'], ['ios', 'iOS']] as const)
   test(`${platform} build kit preserves 96 kHz timeline edits in its soundtrack`, async ({ page, browser }, testInfo) => {

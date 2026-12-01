@@ -11957,6 +11957,7 @@
   onDestroy(() => stillExport?.abort());
   let htmlAudioFiles = $state.raw<Record<string, File>>({});
   let appIncludeAudio = $state(false);
+  let appIndependentAudio = $state(false);
   let appRejectClipping = $state(false);
   let appAudioExport = $state.raw<AbortController | null>(null);
 
@@ -11972,6 +11973,7 @@
   const htmlAudioReady = $derived(htmlAudioFormat === 'none' ||
     (htmlAudioAssets.length > 0 && (htmlAudioAutomatic || htmlAudioAssets.every(asset => htmlAudioFiles[asset.path]))));
   const appAudioReady = $derived(!appIncludeAudio || (htmlAudioAssets.length > 0 && (htmlAudioAutomatic || htmlAudioAssets.every(asset=>htmlAudioFiles[asset.path]))));
+  const appHasEvents = $derived(!!project.audioClips?.some(clip => clip.startMode === 'event'));
   onDestroy(() => htmlAudioExport?.abort());
   $effect(()=>{
     if(modal||!exportWindowOpen)return;
@@ -11996,7 +11998,7 @@
     htmlAudioChannels = 'preserve';
     htmlOpusBitrate = defaultOggOpusBitrate;
     htmlRejectClipping = false;
-    htmlAudioFiles = {};appIncludeAudio=false;appRejectClipping=false;
+    htmlAudioFiles = {};appIncludeAudio=false;appIndependentAudio=false;appRejectClipping=false;
     exportWindowOpen = true;
     modal = 'export';
   }
@@ -12578,14 +12580,15 @@
   }
   async function downloadProjectApp(target:import('./export-project-app').ProjectAppTarget) {
     if (desktop || busy || scopedSymbol || !canPublishOutput() || !appAudioReady) return;
-    const withAudio=appIncludeAudio, rejectClipping=withAudio&&appRejectClipping,folder=projectFolder,savedManifest=manifest,files=htmlAudioFiles;
+    const withAudio=appIncludeAudio, independentEvents=withAudio&&appHasEvents&&appIndependentAudio;
+    const rejectClipping=withAudio&&!independentEvents&&appRejectClipping,folder=projectFolder,savedManifest=manifest,files=htmlAudioFiles;
     const job=new AbortController();appAudioExport=job;
     const platform = { android: 'Android', ios: 'iOS', windows: 'Windows' }[target];
     const source = project, revision = historyTick, signature = projectRenderSignature;
     const checkSource = () => {
       job.signal.throwIfAborted();license.assertOutputAllowed();
       if(modal!=='export'||appAudioExport!==job||projectFolder!==folder||manifest!==savedManifest||htmlAudioFiles!==files||(appIncludeAudio!==withAudio)||
-          (withAudio&&appRejectClipping!==rejectClipping))throw Error('App export source or settings changed.');
+          (withAudio&&((appHasEvents&&appIndependentAudio)!==independentEvents||(!independentEvents&&appRejectClipping!==rejectClipping))))throw Error('App export source or settings changed.');
       if (project !== source || historyTick !== revision || projectRenderSignature !== signature)
         throw new Error(`The project changed during export. Export the ${platform} app again.`);
     };
@@ -12603,7 +12606,7 @@
           checkSource();if(files[path])return files[path];
           if(!store)throw Error('Choose the WAV for '+path+'.');
           const bytes=await store.readAudio(path,signal);checkSource();return new Blob([new Uint8Array(bytes)],{type:'audio/wav'});
-        },{ signal:job.signal, rejectClipping });
+        },{ signal:job.signal, rejectClipping, independentEvents });
       }
       checkSource();
       const { filename, blob } = await createProjectAppArchive(snapshot, target, soundtrack);
@@ -21011,7 +21014,12 @@
 {#if !desktop&&['all','windows-app','android-app','ios-app'].includes(exportFormat)}<fieldset><legend>App audio</legend>
               <label><input type="checkbox" disabled={busy||!htmlAudioAssets.length} bind:checked={appIncludeAudio}/>Include app audio (WAV)</label>
               <p>Audio includes the full timeline mix, trims, repeats, volume, balance and envelopes. Press Play in the exported player to start sound. Project scripts do not run. Leaving audio unchecked produces a silent app.</p>
-              {#if appIncludeAudio}
+              {#if appIncludeAudio&&appHasEvents}
+                <label><input type="checkbox" bind:checked={appIndependentAudio} disabled={busy} />Play Event sounds independently</label>
+              {/if}
+              {#if appIncludeAudio&&appHasEvents&&appIndependentAudio}
+                <p>Triggered Event sounds can finish while the timeline is paused and overlap across loops. Backgrounding stops playback. Press Play to restart. Clipping protection is available with the timeline mix.</p>
+              {:else if appIncludeAudio}
                 <label><input type="checkbox" bind:checked={appRejectClipping} disabled={busy} />Stop export if the mix clips</label>
               {/if}
               {#if appIncludeAudio&&!htmlAudioAutomatic}

@@ -38,11 +38,13 @@ struct AnimationView: UIViewRepresentable {
     func updateUIView(_ webView: WKWebView, context: Context) {
         if scenePhase != .active {
             webView.pauseAllMediaPlayback(completionHandler: nil)
+            webView.evaluateJavaScript("window.dispatchEvent(new Event('splash-app-pause'))", completionHandler: nil)
         }
     }
 
     static func dismantleUIView(_ webView: WKWebView, coordinator: Navigation) {
         webView.pauseAllMediaPlayback(completionHandler: nil)
+        webView.evaluateJavaScript("window.dispatchEvent(new Event('splash-app-pause'))", completionHandler: nil)
         webView.stopLoading()
         webView.navigationDelegate = nil
     }

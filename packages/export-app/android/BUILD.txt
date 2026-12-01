@@ -18,7 +18,9 @@ icon are under src/main/res. Each build carries the animation as local assets.
 Build prerequisites: https://developer.android.com/build/releases/agp-8-13-0-release-notes
 Signing: https://developer.android.com/studio/publish/app-signing
 
-Select Include app audio (WAV) when exporting to embed the full timeline mix.
-Tap Play to start synchronized audio and animation. Pause stops both. The
-player pauses audio when backgrounded; tap Play after returning to resume.
+Select Include app audio (WAV) to embed the soundtrack. Tap Play to start sound
+and animation. With Play Event sounds independently selected, triggered
+sounds can finish while the timeline is paused and overlap across loops.
+Backgrounding stops independent playback. Tap Play to restart. The ordinary
+timeline mix resumes from its paused position when you tap Play.
 No network permission is required. Project scripts do not run.

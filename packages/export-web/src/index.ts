@@ -907,13 +907,14 @@ paintReplay(0);transport.disabled=false;`:`let first;function play(now){try{firs
 if(next<poses.length)requestAnimationFrame(play);}catch{c.dataset.capture='error';}}requestAnimationFrame(play);`}
 }).catch(()=>{c.dataset.capture='error';${wave?"transport.textContent='Replay unavailable';":''}});`
     : undefined;
-  if (soundtrack?.events && !webFiles) throw Error('Independent Event audio requires a web folder.');
-  const eventAudio = soundtrack?.events ? htmlEventAudio(soundtrack, p.duration, p.fps, folderMedia) : undefined;
+  const eventAudio = soundtrack?.events
+    ? htmlEventAudio(soundtrack, p.duration, p.fps, webFiles ? folderMedia : (_path, data) => data)
+    : undefined;
   const soundData = soundtrack && !eventAudio ? htmlSoundtrackSource(soundtrack, p.duration, p.fps) : undefined;
   const standaloneSound = webFiles && soundData
     ? addWebMedia(webFiles, `assets/audio/soundtrack.${soundtrack?.format === 'opus' ? 'ogg' : 'wav'}`, soundData)
     : soundData;
-  const standalonePlayback = eventAudio ? htmlEventPlayback(eventAudio) : standaloneSound ? soundtrackPlayback : interactiveArtwork ? `Promise.all([ready,document.fonts.ready]).then(()=>{
+  const standalonePlayback = eventAudio ? htmlEventPlayback(eventAudio, !!webFiles) : standaloneSound ? soundtrackPlayback : interactiveArtwork ? `Promise.all([ready,document.fonts.ready]).then(()=>{
     draw(0,0,0);
     c.splashPresentScriptFrame=(frame,tick)=>{draw(0,frame,tick);c.dataset.frame=String(frame);c.dataset.tick=String(tick);};
     c.dataset.frame='0';c.dataset.tick='0';c.dataset.scriptArtwork='ready';

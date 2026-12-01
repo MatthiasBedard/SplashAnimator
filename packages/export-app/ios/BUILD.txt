@@ -20,8 +20,10 @@ or App Store submission is included.
 
 https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices
 
-Select Include app audio (WAV) when exporting to embed the full timeline mix.
-Tap Play to start synchronized sound and animation, and Pause to stop both.
-The player pauses media when its scene becomes inactive or is dismantled;
-tap Play after returning to resume. No network audio access is needed.
+Select Include app audio (WAV) to embed the soundtrack. Tap Play to start sound
+and animation. With Play Event sounds independently selected, triggered
+sounds can finish while the timeline is paused and overlap across loops.
+Backgrounding stops independent playback. Tap Play to restart. The ordinary
+timeline mix resumes from its paused position when you tap Play.
+No network audio access is needed.
 Project scripts are never executed.
