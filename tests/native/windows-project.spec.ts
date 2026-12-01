@@ -41,7 +41,7 @@ import { installMovieAudioClock, addRememberedEventArtwork, testMovieAudioFixtur
 import { webExportData } from '../e2e/web-export-files';
 import { gradientTransformFixture, verifyGradientRamp, verifyGradientTransform } from '../gradient-transform-workflow';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { symbolAudioSplitFixture, expectSymbolAudioSplit, splitSymbolAudio, symbolLibraryDropFixture, verifySymbolLibraryDrop, librarySoundTestFixture, openSymbolLibrarySoundTest, placeLibrarySoundFromSymbolStageAndFrameMenu, importAudioIntoSymbol, symbolKeyframeSoundFixture, editSoundInSymbolKeyframe, authorSymbolClipEffects, expectedSymbolClipEffectsSample, symbolClipEffectsFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, authorMovieTimelineStartStop, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { symbolAudioCutBounds, symbolAudioCutFixture, expectSymbolAudioCut, cutSymbolAudio, symbolLibraryDropFixture, verifySymbolLibraryDrop, librarySoundTestFixture, openSymbolLibrarySoundTest, placeLibrarySoundFromSymbolStageAndFrameMenu, importAudioIntoSymbol, symbolKeyframeSoundFixture, editSoundInSymbolKeyframe, authorSymbolClipEffects, expectedSymbolClipEffectsSample, symbolClipEffectsFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, authorMovieTimelineStartStop, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
 
 const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
@@ -732,19 +732,22 @@ test('Windows edits and auditions sound in symbol Keyframe Properties', async ({
   }
 });
 
-test('Windows splits audio on a symbol timeline and reopens both clips', async ({ playwright }) => {
+for (const cut of ['split', 'start', 'end'] as const) test(cut === 'split'
+  ? 'Windows splits audio on a symbol timeline and reopens both clips'
+  : `Windows trims the ${cut} of a symbol audio clip and reopens it`, async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-symbol-audio-split-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
-    const { project, path: assetPath, bytes } = symbolAudioSplitFixture(fixtureName);
+    const { project, path: assetPath, bytes } = symbolAudioCutFixture(fixtureName, cut);
     const folder = path.join(root, project.name + '.spl');
     await mkdir(folder);
     const store = new NodeDirectoryStore(folder);
     await store.writeNewAudio(assetPath, bytes);
     await saveProject(store, project, null);
-    app = await launchNative(playwright.chromium, root, 'symbol-audio-split');
+    app = await launchNative(playwright.chromium, root, 'symbol-audio-cut');
     const { page } = app;
+    await page.setViewportSize({ width: 1440, height: 1000 });
     await page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await page.getByRole('button', { name: 'Help', exact: true }).click();
     await page.getByRole('button', { name: 'Register…', exact: true }).click();
@@ -757,9 +760,9 @@ test('Windows splits audio on a symbol timeline and reopens both clips', async (
     }
     await page.keyboard.press('Escape');
     await openNativeProject(app, folder);
-    await splitSymbolAudio(page);
+    await cutSymbolAudio(page, cut);
     const edited = await projectSnapshot(page);
-    expectSymbolAudioSplit(edited, project);
+    expectSymbolAudioCut(edited, project, cut);
     await page.keyboard.press('Control+s');
     await expect.poll(async () => (await loadProject(store)).project).toEqual(edited);
     await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
@@ -767,7 +770,7 @@ test('Windows splits audio on a symbol timeline and reopens both clips', async (
     await page.getByRole('option', { name: 'Library item Sound button', exact: true }).dblclick();
     const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
     const row = workspace.locator('[data-layer-audio="@base"]');
-    await expect(row.locator('.bounds')).toHaveAttribute('d', 'M18,2H54V26H18ZM54,2H90V26H54Z');
+    await expect(row.locator('.bounds')).toHaveAttribute('d', symbolAudioCutBounds[cut]);
     await expect(row.locator('[data-layer-audio-samples]')).toHaveAttribute('d', /^M/);
     expect(await store.readAudio(assetPath)).toEqual(bytes);
   } finally { await app?.close(); }

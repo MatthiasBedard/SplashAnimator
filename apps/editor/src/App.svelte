@@ -653,25 +653,38 @@
       error = String(cause);
     }
   }
-  function timelineAudioSplitActions(owner: string | undefined, at: number): ContextAction[] {
-    if ((scopedSymbol && (owner === undefined || scopedLibraryPlacementBlocked())) ||
-        at >= project.duration || !project.audioClips?.length ||
-        project.audioClips.length >= 10000) return [];
+  function timelineAudioCutActions(owner: string | undefined, at: number): ContextAction[] {
+    const symbol = scopedSymbol !== null;
+    if ((symbol && (owner === undefined || scopedLibraryPlacementBlocked())) ||
+        at >= project.duration || !project.audioClips?.length) return [];
+    const roomForSplit = project.audioClips.length < 10000;
+    if (!symbol && !roomForSplit) return [];
     const layer = owner === undefined ? undefined : project.layers.find(layer => layer.id === owner);
     if (owner !== undefined && (!layer || layer.locked || !layer.visible)) return [];
     const assets = new Map(project.assets.map(asset => [asset.id, asset.audio]));
     const outputRates = audioClipCutRates(project.assets);
     const candidates = project.audioClips.flatMap((clip, index) => {
-      if (clip.layerId !== owner || (scopedSymbol && clip.startMode === 'event')) return [];
+      if (clip.layerId !== owner || (symbol && clip.startMode === 'event')) return [];
       const audio = assets.get(clip.assetId);
       return audio && canSplitAudioClip(clip, audio, project.fps, at, outputRates)
         ? [{ id: clip.id, name: audio.name, number: index + 1 }] : [];
     });
-    const actions = candidates.slice(0, 8).map(({ id, name, number }) => ({
-      label: candidates.length === 1 ? 'Split audio' : `Split audio: ${name} (clip ${number})`,
-      run: () => cutTimelineAudio(id, owner, at, 'split'),
-    }));
-    if (owner !== undefined && candidates.length > actions.length)
+    const shown = candidates.slice(0, 8);
+    const actions: ContextAction[] = [];
+    for (const { id, name, number } of shown) {
+      const suffix = candidates.length === 1 ? '' : `: ${name} (clip ${number})`;
+      if (roomForSplit) actions.push({
+        label: 'Split audio' + suffix,
+        run: () => cutTimelineAudio(id, owner, at, 'split'),
+      });
+      if (symbol) {
+        for (const edge of ['start', 'end'] as const) actions.push({
+          label: `Trim audio ${edge} here` + suffix,
+          run: () => cutTimelineAudio(id, owner, at, edge),
+        });
+      }
+    }
+    if (owner !== undefined && candidates.length > shown.length)
       actions.push({ label: 'More clips…', run: () => openAudioClipsAt(at) });
     return actions;
   }
@@ -688,7 +701,7 @@
       if (!clip || clip.layerId !== owner || at >= project.duration || (action === 'split' && clips.length >= 10000))
         throw Error('This audio clip can no longer be cut at the selected frame.');
       if (scopedSymbol && clip.startMode === 'event')
-        throw Error('Choose a timeline-synchronized symbol clip to split its playback.');
+        throw Error('Choose a timeline-synchronized symbol clip to split or trim its playback.');
       const audio = project.assets.find(asset => asset.id === clip.assetId)?.audio;
       if (!audio) throw Error('The clip source is unavailable.');
       const rightId = action === 'split' ? crypto.randomUUID() : clip.id;
@@ -6361,7 +6374,7 @@
       const at = keyboardOrigin ? frame
         : frameStart + Math.floor((e.clientX - origin.getBoundingClientRect().left) / cellWidth);
       contextReturn = origin;
-      const items = [...timelineAudioClipActions(at), ...timelineAudioSplitActions(undefined, at)];
+      const items = [...timelineAudioClipActions(at), ...timelineAudioCutActions(undefined, at)];
       items.push({ label: 'Edit audio clips…', run: () => openAudioClipsAt(at) });
       contextMenu = { x: e.clientX, y: e.clientY, items, project: project.id, revision: historyTick };
       return;
@@ -6560,7 +6573,7 @@
           run: () => openLibrarySoundPlacement(importTarget.frame, importTarget.layerId, importOrigin),
         }] : []),
         ...timelineAudioClipActions(timelineAt, layerId),
-        ...timelineAudioSplitActions(layerId, timelineAt),
+        ...timelineAudioCutActions(layerId, timelineAt),
         { label: 'Convert to motion tween', disabled: conversionBlocked, run:()=>convertTimelineTween('motion') },
         { label: 'Convert to shape tween', disabled: conversionBlocked, run:()=>convertTimelineTween('shape') },
         ...(tweenKind==='shape' && tween && !scopedSymbol && activeLayer.liveMotionSpans?.some(s=>s.id===tween.span.id && typeof s.correspondence?.nodes==='object' && s.correspondence.nodes.shapes) ? [{

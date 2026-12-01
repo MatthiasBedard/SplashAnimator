@@ -1303,30 +1303,45 @@ export function symbolClipEffectsFixture(name?: string) {
   return fixture;
 }
 
-export function symbolAudioSplitFixture(name?: string) {
+export type SymbolAudioCut = 'split' | 'start' | 'end';
+
+export const symbolAudioCutBounds = {
+  split: 'M18,2H54V26H18ZM54,2H90V26H54Z',
+  start: 'M54,2H90V26H54Z',
+  end: 'M18,2H54V26H18Z',
+};
+
+export function symbolAudioCutFixture(name?: string, action: SymbolAudioCut = 'split') {
   const fixture = symbolClipEffectsFixture(name);
   const timeline = fixture.project.symbols![0].timeline!;
   timeline.duration = 6;
   Object.assign(timeline.audioClips![0], { fadeInSamples: 3, fadeOutSamples: 3 });
+  if (action !== 'split') {
+    const instance = symbolInstance(fixture.project.symbols![0], 100, 100);
+    instance.symbolPlayback = { mode: 'once', firstFrame: 0 };
+    fixture.project.layers[0].keys = [{ frame: 0, shapes: [instance] }];
+    fixture.project.layers = fixture.project.layers.slice(0, 1);
+  }
   return fixture;
 }
 
-export function expectSymbolAudioSplit(project: Project, original: Project) {
+export function expectSymbolAudioCut(project: Project, original: Project, action: SymbolAudioCut) {
   const [cue, locked] = original.symbols![0].timeline!.audioClips!;
   const left = { ...cue }, right = { ...cue };
   delete left.fadeOutSamples;
   delete right.fadeInSamples;
-  expect(project.symbols![0].timeline!.audioClips).toEqual([
-    { ...left, endSamples: 7200 },
-    { ...right, id: expect.any(String), startFrame: 3, offsetSamples: 7200 },
-    locked,
-  ]);
+  left.endSamples = 7200;
+  right.startFrame = 3;
+  right.offsetSamples = 7200;
+  const clips = action === 'split' ? [left, { ...right, id: expect.any(String) }] :
+    action === 'start' ? [right] : [left];
+  expect(project.symbols![0].timeline!.audioClips).toEqual([...clips, locked]);
   expect(project.assets).toEqual(original.assets);
   expect(project.layers).toEqual(original.layers);
   expect(project.audioClips).toEqual(original.audioClips);
 }
 
-export async function splitSymbolAudio(page: Page) {
+export async function cutSymbolAudio(page: Page, cut: SymbolAudioCut) {
   const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
   const before = await recovery();
   await page.getByRole('option', { name: 'Library item Sound button', exact: true }).dblclick();
@@ -1338,9 +1353,9 @@ export async function splitSymbolAudio(page: Page) {
   const samples = await waveform.getAttribute('d');
   const bounds = row.locator('.bounds');
   const initial = 'M18,2H90V26H18Z';
-  const split = 'M18,2H54V26H18ZM54,2H90V26H54Z';
+  const expected = symbolAudioCutBounds[cut];
   await expect(bounds).toHaveAttribute('d', initial);
-  const action = page.getByRole('menuitem', { name: 'Split audio', exact: true });
+  const action = page.getByRole('menuitem', { name: cut === 'split' ? 'Split audio' : `Trim audio ${cut} here`, exact: true });
   await timeline.click({ button: 'right', position: { x: 62, y: 37 } });
   await expect(page.getByRole('menu', { name: 'Editing actions', exact: true })).toBeVisible();
   await expect(action).toHaveCount(0);
@@ -1348,12 +1363,12 @@ export async function splitSymbolAudio(page: Page) {
   await timeline.click({ button: 'right', position: { x: 62, y: 65 } });
   await expect(action).toBeEnabled();
   await action.press('Enter');
-  await expect(bounds).toHaveAttribute('d', split);
-  await expect(waveform).toHaveAttribute('d', samples!);
+  await expect(bounds).toHaveAttribute('d', expected);
+  await expect(waveform).toHaveAttribute('d', cut === 'split' ? samples! : /^M/);
   await timeline.press('Control+z');
   await expect(bounds).toHaveAttribute('d', initial);
   await timeline.press('Control+Shift+z');
-  await expect(bounds).toHaveAttribute('d', split);
+  await expect(bounds).toHaveAttribute('d', expected);
   expect(await recovery()).toBe(before);
   await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
   await expect(workspace).toHaveCount(0);
