@@ -324,11 +324,23 @@
   let audioImportOrigin:HTMLElement|undefined;
   let audioImportOnTimeline=$state(false);
   let audioImportPlacement = $state<{ frame: number; layerId: string }>();
-  function openAudioImport(file?: File, origin?: HTMLElement, timelineTarget?: { frame: number; layerId: string }) {
+  function openAudioImport(file?: File, origin?: HTMLElement, target?: { frame: number; layerId: string } | 'library') {
     error='';
-    audioImportOnTimeline = timelineTarget !== undefined;
-    audioImportPlacement = timelineTarget ?? { frame, layerId };
+    audioImportOnTimeline = typeof target === 'object';
+    audioImportPlacement = target === 'library' ? undefined : target ?? { frame, layerId };
     libraryAudioFile=file;audioImportOrigin=origin;playing=false;modal='audioImport';menu='';
+  }
+  function canImportAudioFromFile(destination: 'library' | 'timeline') {
+    if (!audioImportAvailable || !timelineAudioFolder || !license.savingAllowed ||
+        libraryImportBlocked(true, !!scopedSymbol) || playing || preview || timelineAudio ||
+        timelineDrag || timelineScrub.active || timelineEdit.active) return false;
+    return destination === 'library' ||
+      (!activeLayer.locked && (!scopedSymbol || !scopedLibraryPlacementBlocked()));
+  }
+  function openFileAudioImport(destination: 'library' | 'timeline') {
+    if (!canImportAudioFromFile(destination)) return;
+    openAudioImport(undefined, applicationMenuTrigger('File') ?? undefined,
+      destination === 'library' ? 'library' : { frame, layerId });
   }
   function dismissAudioImport(){
     modal=null;
@@ -17554,6 +17566,9 @@
                 disabled={busy || !!scopedSymbol || !license.savingAllowed}
                 onclick={() => saveAs()}>Save As / duplicate…</button
               >
+              <hr />
+              <button disabled={!canImportAudioFromFile('library')} onclick={()=>openFileAudioImport('library')}>Import audio to Library…</button>
+              <button disabled={!canImportAudioFromFile('timeline')} onclick={()=>openFileAudioImport('timeline')}>Import audio to timeline…</button>
               <hr />
               <button disabled={exportSettingsBlocked} onclick={()=>openExport()}>Export…</button>
               <button disabled={libraryImportBlocked()} onclick={openFontImport}>Embed project font…</button>

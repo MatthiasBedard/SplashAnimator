@@ -3119,6 +3119,14 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
     await expect(action).toBeFocused();
     expect(await recovery()).toBe(before);
     const bytes = Buffer.from(pcm16WavFixture([[0, 16384, -32768]]));
+    const fileMenu = page.getByRole('button', { name: 'File', exact: true });
+    if (stereoFormat === 'wav') {
+      await page.keyboard.press('Escape');
+      await fileMenu.click();
+      await page.getByRole('button', { name: 'Import audio to Library…', exact: true }).press('Enter');
+      await expect(input).toBeFocused();
+      await expect(dialog.getByRole('checkbox', { name: /Place on timeline/ })).toHaveCount(0);
+    }
     await input.setInputFiles({ name: 'keyboard.wav', mimeType: 'audio/wav', buffer: bytes });
     await action.press('Enter');
     await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
@@ -3129,15 +3137,15 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
     expect(after.assets[0].audio?.frames).toBe(3);
     expect(await readFile(path.join(folder, after.assets[0].path))).toEqual(bytes);
     await page.keyboard.press('Escape');
-    await expect(control).toBeFocused();
+    await expect(stereoFormat === 'wav' ? fileMenu : control).toBeFocused();
     await page.getByLabel('Drawing stage', { exact: true }).press('Control+z');
     await expect.poll(() => projectSnapshot(page)).toEqual(project);
     await timeline.press('Home');
     for(let i=0;i<6;i++)await timeline.press('ArrowRight');
     const placeOnTimeline = dialog.getByLabel('Place on timeline at frame 7', { exact: true });
     if (stereoFormat === 'wav') {
-      await timeline.press('Shift+F10');
-      await page.getByRole('menuitem', { name: 'Import audio here…', exact: true }).press('Enter');
+      await fileMenu.click();
+      await page.getByRole('button', { name: 'Import audio to timeline…', exact: true }).press('Enter');
       await expect(input).toBeFocused();
       await expect(placeOnTimeline).toBeChecked();
     } else {

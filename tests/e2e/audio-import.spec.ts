@@ -429,6 +429,17 @@ test('imports audio from an empty timeline cell onto its unlocked layer', async 
   await clickCell(40);
   await expect(item).toBeDisabled();
   await page.keyboard.press('Escape');
+  const fileMenu = page.getByRole('button', { name: 'File', exact: true });
+  const libraryCommand = page.getByRole('button', { name: 'Import audio to Library…', exact: true });
+  const timelineCommand = page.getByRole('button', { name: 'Import audio to timeline…', exact: true });
+  await fileMenu.click();
+  await expect(timelineCommand).toBeDisabled({ timeout: 3000 });
+  await libraryCommand.press('Enter');
+  await expect(file).toBeFocused();
+  await expect(dialog.getByRole('checkbox', { name: /Place on timeline/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(fileMenu).toBeFocused();
+  expect(await recovery(page)).toEqual(project);
   const open = async () => {
     await clickCell(68);
     await item.click();
@@ -473,7 +484,11 @@ test('imports audio from an empty timeline cell onto its unlocked layer', async 
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await expect(timeline).toBeFocused();
   expect(await recovery(page)).toEqual(project);
-  await open();
+  await fileMenu.click();
+  await timelineCommand.press('Enter');
+  await expect(file).toBeFocused();
+  await expect(dialog.getByLabel('Place on timeline at frame 7', { exact: true })).toBeChecked();
+  await expect(dialog.getByText('Timeline layer: Audio. The clip will follow this layer during frame edits.')).toBeVisible();
   const samples = [Array.from({ length: 1200 }, (_, i) => i % 2 ? -16384 : 8192)];
   const bytes = pcm16WavFixture(samples);
   await file.setInputFiles({ name: 'cell.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes) });
@@ -493,6 +508,7 @@ test('imports audio from an empty timeline cell onto its unlocked layer', async 
   expect(stored).toEqual([...bytes]);
   await writeFile(testInfo.outputPath('timeline-cell.wav'), Uint8Array.from(stored));
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await expect(fileMenu).toBeFocused();
   await page.setViewportSize(originalViewport);
   const waves = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
   const wave = waves.locator(`[data-layer-audio="${project.layers[0].id}"] [data-layer-audio-samples]`);
