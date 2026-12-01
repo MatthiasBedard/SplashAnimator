@@ -2369,7 +2369,7 @@ async function saved(page:Page){
 }
 const wav=()=>({name:'sample.wav',mimeType:'audio/wav',buffer:Buffer.from(pcm16WavFixture([[0,16384,-32768]]))});
 const recovery=(page:Page)=>page.evaluate(()=>JSON.parse(localStorage.getItem('splash-recovery-v1')??'null')?.project??null);
-for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into ${placeOnTimeline?'the current timeline frame':'the library'}`,async({page})=>{
+for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into ${placeOnTimeline?'the current timeline frame':'the library'}`,async({page},testInfo)=>{
  const license=process.env.SPLASH_TEST_LICENSE;
  test.skip(!license,'Run with the isolated licensing fixture.');
  const project=newProject(),folder='C:/SplashTests/Compressed.spl';
@@ -2396,9 +2396,15 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
      audio.set(owner.path,bytes.slice(end));
      return null;
     }
+    if(command==='export_audio_file'){
+     const payload=Array.from(new Uint8Array(args as ArrayBuffer));
+     Reflect.set(window,'savedLibraryWavPayload',payload);
+     return 'C:/SplashTests/splash-audio.wav';
+    }
     if(command==='project_audio_read'){
      const owner=(args as {owner:{project:string;path:string}}).owner;
      if(owner.project!==folder||!audio.has(owner.path))throw Error('Missing test WAV.');
+     if(Reflect.get(window,'invalidLibraryWav'))return audio.values().next().value!.slice().buffer;
      Reflect.set(window,'audioReadCount',(Reflect.get(window,'audioReadCount')??0)+1);
      const bytes=audio.get(owner.path)!.slice().buffer;
      if(Reflect.get(window,'holdWaveformRead')){
@@ -2484,6 +2490,31 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   expect(wav.channels[0].subarray(1000,6000).some(n=>Math.abs(n)>0.07)).toBe(true);
  }
  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
+ if(!placeOnTimeline){
+  const projectBeforeSave=await recovery(page) as Project;
+  const source=projectBeforeSave.assets.at(-1)!;
+  const row=page.getByRole('option',{name:'Library item tone.opus',exact:true});
+  const save=async()=>{
+   await row.press('Shift+F10');
+   await page.getByRole('menuitem',{name:'Save Library WAV…',exact:true}).press('Enter',{timeout:5000});
+  };
+  await page.evaluate(()=>Reflect.set(window,'invalidLibraryWav',true));
+  await save();
+  await expect(page.getByText('Stored WAV metadata does not match tone.opus.',{exact:false})).toBeVisible();
+  expect(await page.evaluate(()=>Reflect.get(window,'savedLibraryWavPayload'))).toBeUndefined();
+  await expect(row).toBeFocused();
+  await page.evaluate(()=>Reflect.set(window,'invalidLibraryWav',false));
+  await save();
+  await expect(page.getByText('Library WAV file saved.',{exact:true})).toBeVisible();
+  await expect(row).toBeFocused();
+  const saved=await page.evaluate(path=>({
+   payload:Reflect.get(window,'savedLibraryWavPayload') as number[],
+   source:Array.from((Reflect.get(window,'importedAudio') as Map<string,Uint8Array>).get(path)!),
+  }),source.path);
+  expect(saved.payload).toEqual([0,...saved.source]);
+  expect(await recovery(page)).toEqual(projectBeforeSave);
+  await writeFile(testInfo.outputPath('library-source.wav'),Uint8Array.from(saved.payload.slice(1)));
+ }
  const stage=page.getByLabel('Drawing stage',{exact:true});
  if(placeOnTimeline){
   // Also exercise legacy scene-level mixing and explicit reassignment below.

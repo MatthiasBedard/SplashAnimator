@@ -3515,6 +3515,26 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
         await expect(page.getByRole('option', { name: `Library item ${item.audio!.name}`, exact: true })).toBeVisible();
         expect(await readFile(path.join(folder, item.path))).toEqual(Buffer.from([soundFile, second][index]));
       }
+      const row = page.getByRole('option', { name: 'Library item drop-second.wav', exact: true });
+      const saveWav = page.getByRole('menuitem', { name: 'Save Library WAV…', exact: true });
+      const output = path.join(root, 'splash-audio.wav');
+      const recoveryData = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+      const recoveryBeforeSave = await recoveryData();
+      await row.press('Shift+F10');
+      await Promise.all([selectFolder(app.owner, 'Save WAV audio'), saveWav.press('Enter')]);
+      await expect(page.getByText('Library WAV save cancelled.', { exact: true })).toBeVisible();
+      await expect(row).toBeFocused();
+      await expect(readFile(output)).rejects.toMatchObject({ code: 'ENOENT' });
+      await row.press('Shift+F10');
+      await Promise.all([selectFolder(app.owner, 'Save WAV audio', root), saveWav.press('Enter')]);
+      await expect(page.getByText('Library WAV file saved.', { exact: true })).toBeVisible();
+      await expect(row).toBeFocused();
+      const exported = await readFile(output);
+      expect(exported).toEqual(Buffer.from(second));
+      expect(await recoveryData()).toEqual(recoveryBeforeSave);
+      await expect(page.getByText('Saved to folder', { exact: true })).toBeVisible();
+      expect((await loadProject(new NodeDirectoryStore(folder))).project).toEqual(savedBatch);
+      await writeFile(test.info().outputPath('library-source.wav'), exported);
     }
   } finally {
     await app?.close();

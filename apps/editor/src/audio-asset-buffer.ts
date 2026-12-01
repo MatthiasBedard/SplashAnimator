@@ -2,8 +2,7 @@ import type { Asset } from '../../../packages/document/src';
 import type { AudioAssetStore } from '../../../packages/document/src/storage';
 import { decodePcm16WavAsync } from '../../../packages/audio/src/wav-async';
 
-export async function loadAudioAssetBuffer(
-  context: AudioContext,
+export async function readValidatedLibraryWav(
   asset: Asset,
   load: AudioAssetStore['readAudio'],
   signal: AbortSignal,
@@ -15,7 +14,17 @@ export async function loadAudioAssetBuffer(
   signal.throwIfAborted();
   if (pcm.sampleRate !== audio.sampleRate || pcm.channels.length !== audio.channels || pcm.frames !== audio.frames)
     throw Error(`Stored WAV metadata does not match ${audio.name}.`);
-  const buffer = context.createBuffer(audio.channels, audio.frames, audio.sampleRate);
+  return { bytes, pcm };
+}
+
+export async function loadAudioAssetBuffer(
+  context: AudioContext,
+  asset: Asset,
+  load: AudioAssetStore['readAudio'],
+  signal: AbortSignal,
+) {
+  const { pcm } = await readValidatedLibraryWav(asset, load, signal);
+  const buffer = context.createBuffer(pcm.channels.length, pcm.frames, pcm.sampleRate);
   pcm.channels.forEach((channel, index) => buffer.copyToChannel(channel as Float32Array<ArrayBuffer>, index));
   return buffer;
 }

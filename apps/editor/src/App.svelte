@@ -161,7 +161,7 @@
   import { cacheDocumentRecovery, encodeDocumentRecovery, isDiscardedAutosave, packDocumentRecovery, readCachedDocumentRecovery, rememberDiscardedAutosave } from './document-recovery';
   import type {SampledStageDrag,SampledStageProposal,SampledNodeSelection,SampledCompoundSelection,SampledCompoundAnchorSelection,SampledPivotSelection,SampledGroupWaypointRoute,SampledRootWaypointRoute,SampledRootTrajectorySelection,SampledGroupTrajectorySelection,SampledGroupWaypointSelection,SampledRootWaypointSelection,SampledTangentSelection} from './sampled-stage-drag';
   import HierarchyPlacement, {type HierarchyTarget} from './HierarchyPlacement.svelte';
-  import {hasAudioPlaybackWindow,setAudioClips,setAudioMix,type AudioClip,type ButtonSoundState,setFrameScript} from '../../../packages/document/src';
+  import {hasAudioPlaybackWindow,setAudioClips,setAudioMix,type Asset,type AudioClip,type ButtonSoundState,setFrameScript} from '../../../packages/document/src';
   import { movieButtonSoundDefinitions, prepareButtonSoundPreview } from './button-sound-preview';
   import { audioClipCutRates, canSplitAudioClip, splitAudioClip } from '../../../packages/audio/src/split-clip';
   import { audioSampleRange } from '../../../packages/audio/src/pcm';
@@ -175,6 +175,7 @@
   import AudioClips from './AudioClips.svelte';
   import KeyframeAudio from './KeyframeAudio.svelte';
   import AudioImport from './AudioImport.svelte';
+  import { readValidatedLibraryWav } from './audio-asset-buffer';
   import TimelineAudioWaveform from './TimelineAudioWaveform.svelte';
   import TimelineLayerAudio from './TimelineLayerAudio.svelte';
   import { audioImportFormat } from '../../../packages/audio/src/import-formats';
@@ -1154,6 +1155,55 @@
         timelineCanvas?.focus({ preventScroll: true });
     });
   }
+  async function saveLibraryWav(asset: Asset, origin = contextReturn ?? undefined) {
+    const folder = timelineAudioFolder;
+    if (!asset.audio || !audioImportAvailable || !folder || playing ||
+        libraryImportBlocked(true, true) || !canPublishOutput()) return;
+    const owner = project, revision = historyTick;
+    const controller = new AbortController();
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<never>((_, reject) => {
+      deadline = setTimeout(() => {
+        const cause = Error('Reading the Library WAV timed out.');
+        controller.abort(cause);
+        reject(cause);
+      }, 10000);
+    });
+    busy = true;
+    error = '';
+    status = 'Reading Library WAV…';
+    try {
+      const read = readValidatedLibraryWav(asset, audioDirectory(folder).readAudio, controller.signal);
+      const { bytes } = await Promise.race([read, timedOut]);
+      clearTimeout(deadline);
+      if (project !== owner || historyTick !== revision || timelineAudioFolder !== folder)
+        throw Error('The Library project changed before export.');
+      license.assertOutputAllowed();
+      if (desktop) {
+        const chosen = await saveNativeAudioFile('wav', bytes);
+        status = chosen ? 'Library WAV file saved.' : 'Library WAV save cancelled.';
+      } else {
+        const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'audio/wav' }));
+        try {
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = asset.audio.name.replace(/\.[^.]+$/, '') + '.wav';
+          link.click();
+          status = 'Library WAV download started.';
+        } finally {
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+      }
+    } catch (cause) {
+      error = String(cause);
+      status = 'Library WAV export did not complete.';
+    } finally {
+      clearTimeout(deadline);
+      busy = false;
+      if (document.activeElement === document.body || document.activeElement === origin)
+        void restoreFileCommandFocus(origin);
+    }
+  }
   function openLibraryContext(e:MouseEvent,key?:string){
     if((e.target as HTMLElement|null)?.closest('input,textarea,select'))return;
     const scope = scopedSymbol;
@@ -1194,6 +1244,10 @@
       label: 'Find next use on timeline',
       disabled: !project.audioClips?.some(clip => clip.assetId === item.id),
       run: run(() => findNextLibrarySoundUse(item)),
+    }, {
+      label: desktop ? 'Save Library WAV…' : 'Download Library WAV',
+      disabled: !audioImportAvailable || !timelineAudioFolder || !license.savingAllowed,
+      run: run(() => void saveLibraryWav(item.asset)),
     });
     contextReturn=(e.target as HTMLElement|null)?.closest<HTMLElement>('[data-library-key]')??(key?[...document.querySelectorAll<HTMLElement>('[data-library-key]')].find(n=>n.dataset.libraryKey===key):undefined)??document.querySelector<HTMLElement>('[aria-label="Library items"]');
     contextMenu={x:e.clientX,y:e.clientY,items:actions,project:project.id,revision:historyTick};
@@ -2330,7 +2384,7 @@
   import { exportWebFolder } from '../../../packages/export-web/src';
   import { stillFormats, type StillFormat } from './still-formats';
   import type { WebCanvasSizing } from '../../../packages/export-web/src/web-folder';
-  import { desktop, directory, request, audioDirectory } from './storage';
+  import { desktop, directory, request, audioDirectory, saveNativeAudioFile } from './storage';
   import { editorCoalescedEvents, editorPointer, isPenEraser, sampleEditorPointer } from './editor-pointer';
   import {
     translateRegion,
