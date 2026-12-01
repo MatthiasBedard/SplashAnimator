@@ -2,9 +2,36 @@ import {expect,it,vi} from 'vitest';
 import {newProject,clone} from '../packages/document/src';
 import {pcm16WavFixture} from './wav-fixture';
 vi.mock('../packages/audio/src/wav-async',async()=>{const {decodePcmWav}=await import('../packages/audio/src/wav');return {decodePcmWavImportAsync:vi.fn(async(bytes,options)=>decodePcmWav(bytes,options))};});
-import {prepareAudioImport,persistAudioImport,AudioImportPersistenceError} from '../packages/audio/src/import';
+import {prepareAudioImport,persistAudioImport,AudioImportPersistenceError,importAudioLibraryBatch,AudioImportBatchPersistenceError} from '../packages/audio/src/import';
 const bytes=()=>pcm16WavFixture([[0,16384,-32768]]);
 const file=()=>new Blob([bytes()]);
+
+it('validates every Library batch source before writing and reports incomplete persistence', async () => {
+ const project=newProject(),before=clone(project);
+ const first=new File([bytes()],'first.wav'),second=new File([bytes()],'second.wav');
+ const invalid=new File([new Uint8Array(44)],'invalid.wav');
+ const writeNewAudio=vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(Error('disk error'));
+ const importBatch=(files:File[],signal=new AbortController().signal)=>
+  importAudioLibraryBatch(project,files,{writeNewAudio},()=>project,()=>{},signal);
+ await expect(importBatch([first,invalid])).rejects.toThrow(/invalid\.wav/);
+ expect(writeNewAudio).not.toHaveBeenCalled();
+ const partial=await importBatch([first,second]).catch(error=>error);
+ expect(partial).toBeInstanceOf(AudioImportBatchPersistenceError);
+ expect(partial.paths).toEqual(writeNewAudio.mock.calls.map(([path])=>path));
+ expect(project).toEqual(before);
+ const controller=new AbortController();
+ writeNewAudio.mockReset().mockImplementationOnce(async()=>controller.abort(Error('cancelled')));
+ const cancelled=await importBatch([first,second],controller.signal).catch(error=>error);
+ expect(cancelled).toBeInstanceOf(AudioImportBatchPersistenceError);
+ expect(cancelled.paths).toHaveLength(1);
+ expect(writeNewAudio).toHaveBeenCalledTimes(1);
+ expect(project).toEqual(before);
+ writeNewAudio.mockReset();
+ const result=await importBatch([first,second]);
+ expect(result.nextProject.assets.map(item=>item.audio?.name)).toEqual(['first.wav','second.wav']);
+ expect(result.nextProject.audioClips).toBeUndefined();
+ expect(project).toEqual(before);
+});
 it('captures an unlocked layer before reading and persists versioned ownership atomically',async()=>{
  const project=newProject(),before=clone(project),clip={startFrame:2,offsetSamples:0,gain:1,layerId:project.layers[0].id};
  const pending=prepareAudioImport(project,file(),'Sound',{clip});clip.layerId='changed';

@@ -350,6 +350,42 @@
     void restoreFileCommandFocus(audioImportOrigin);
     audioImportOrigin=undefined;
   }
+  function placeImportedSoundInLibrary(candidate: Project, assetId: string, name: string, destination: string) {
+    setLibraryLink(candidate, 'audio', assetId, suggestLibraryLink(candidate, name));
+    if (destination) moveLibraryItem(candidate, 'audio', assetId, destination);
+  }
+  async function importAudioBatch(files: File[], signal: AbortSignal) {
+    const folder = timelineAudioFolder, owner = project, ownerHistory = history, revision = historyTick;
+    const libraryOrigin = libraryFolder, folderOverride = audioImportFolderOverride;
+    const destination = folderOverride ?? libraryOrigin;
+    if (!audioImportAvailable || !folder || busy || gesture || scopedSymbol || audioImportPlacement || modal !== 'audioImport')
+      throw Error('Open Library audio import in a saved project before importing several files.');
+    const before = clone(project);
+    const current = () => {
+      license.assertOutputAllowed();
+      if (project !== owner || history !== ownerHistory || historyTick !== revision || timelineAudioFolder !== folder ||
+          scopedSymbol || modal !== 'audioImport' || audioImportPlacement ||
+          libraryFolder !== libraryOrigin || audioImportFolderOverride !== folderOverride)
+        throw Error('Project or import dialog changed.');
+      return project;
+    };
+    busy = true;
+    try {
+      const { importAudioLibraryBatch, AudioImportBatchPersistenceError } = await import('../../../packages/audio/src/import');
+      const saved = await importAudioLibraryBatch(before, files, audioDirectory(folder), current,
+        (candidate, assetId, name) => placeImportedSoundInLibrary(candidate, assetId, name, destination), signal);
+      try {
+        signal.throwIfAborted();
+        if (JSON.stringify(current()) !== saved.baseSignature) throw Error('Project changed.');
+        project = saved.nextProject;
+        changed(before, 'Import Library audio files');
+      } catch (cause) {
+        throw new AudioImportBatchPersistenceError(saved.paths, cause);
+      }
+    } finally {
+      busy = false;
+    }
+  }
   async function importAudioFile(file: File, signal: AbortSignal, placeOnTimeline = false) {
     const folder = timelineAudioFolder;
     if (!audioImportAvailable || !folder || busy || gesture)
@@ -408,8 +444,7 @@
           dirty = true;
           status = label;
         } else {
-          setLibraryLink(saved.nextProject, 'audio', asset.id, suggestLibraryLink(saved.nextProject, asset.audio!.name));
-          if (destination) moveLibraryItem(saved.nextProject, 'audio', asset.id, destination);
+          placeImportedSoundInLibrary(saved.nextProject, asset.id, asset.audio!.name, destination);
           project = validateProject(saved.nextProject);
           changed(before, label);
         }
@@ -22008,7 +22043,8 @@
     {#if audioImportFolderOverride!==undefined}
       <p>Library folder: {libraryFolders.find(folder => folder.id === audioImportFolderOverride)?.path ?? 'Library root'}</p>
     {/if}
-    <AudioImport importFile={importAudioFile} initialFile={libraryAudioFile} timelineFrame={audioImportPlacement?.frame}
+    <AudioImport importFile={importAudioFile} importBatch={!scopedSymbol&&!audioImportPlacement?importAudioBatch:undefined}
+      initialFile={libraryAudioFile} timelineFrame={audioImportPlacement?.frame}
       timelineLayerName={targetLayer?.name} placementDisabled={!targetLayer || targetLayer.locked || (!!scopedSymbol && !targetLayer.visible)}
       initialPlaceOnTimeline={audioImportOnTimeline} />
   </PopupWindow>

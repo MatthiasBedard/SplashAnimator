@@ -1,14 +1,18 @@
 <script lang="ts">
  import {onDestroy,tick,untrack} from 'svelte';
  import {audioImportAccept} from '../../../packages/audio/src/import-formats';
- let {importFile,initialFile,timelineFrame,timelineLayerName,placementDisabled=false,initialPlaceOnTimeline=false}:{initialFile?:File;timelineFrame?:number;timelineLayerName?:string;placementDisabled?:boolean;initialPlaceOnTimeline?:boolean;importFile:(file:File,signal:AbortSignal,placeOnTimeline:boolean)=>Promise<void>}=$props();
+ let {importFile,importBatch,initialFile,timelineFrame,timelineLayerName,placementDisabled=false,initialPlaceOnTimeline=false}:{
+  initialFile?:File;timelineFrame?:number;timelineLayerName?:string;placementDisabled?:boolean;initialPlaceOnTimeline?:boolean;
+  importFile:(file:File,signal:AbortSignal,placeOnTimeline:boolean)=>Promise<void>;
+  importBatch?:(files:File[],signal:AbortSignal)=>Promise<void>;
+ }=$props();
  let placeOnTimeline=$state(untrack(()=>initialPlaceOnTimeline));
- let file=$state<File|undefined>(untrack(()=>initialFile)),running=$state(false),message=$state(''),error=$state('');
+ let files=$state.raw<File[]>(untrack(()=>initialFile?[initialFile]:[])),running=$state(false),message=$state(''),error=$state('');
  let controller:AbortController|undefined,alive=true;
  let input:HTMLInputElement,importButton:HTMLButtonElement;
  let cancelButton=$state<HTMLButtonElement>();
  onDestroy(()=>{alive=false;controller?.abort();});
- async function run(){if(!file||running)return;const job=new AbortController();controller=job;running=true;error='';message='Preparing and saving audio…';
+ async function run(){if(!files.length||running)return;const selected=files;const job=new AbortController();controller=job;running=true;error='';message='Preparing and saving audio…';
   const followsImport=document.activeElement===importButton;
   const dialog=importButton.closest('dialog');
   if(followsImport)void tick().then(()=>{
@@ -16,7 +20,17 @@
    if(alive&&controller===job&&(active===importButton||active===document.body||active===dialog))cancelButton?.focus();
   });
   const placed=placeOnTimeline&&timelineFrame!==undefined,at=timelineFrame;
-  try{await importFile(file,job.signal,placed);message=placed?`Audio asset imported. Placed on the timeline at frame ${at!+1}.`:'Audio asset imported. Use Edit audio clips to place it on the timeline.';file=undefined;if(alive)input.value='';}
+  try{
+   if(selected.length>1){
+    if(!importBatch)throw Error('Choose one audio file for this import.');
+    await importBatch(selected,job.signal);
+    message=`${selected.length} audio assets imported.`;
+   }else{
+    await importFile(selected[0],job.signal,placed);
+    message=placed?`Audio asset imported. Placed on the timeline at frame ${at!+1}.`:'Audio asset imported. Use Edit audio clips to place it on the timeline.';
+   }
+   files=[];if(alive)input.value='';
+  }
   catch(e){error=String(e);message='Import did not update the project.';}
   finally{
    const active=document.activeElement;
@@ -25,16 +39,18 @@
    if(restore){
     await tick();
     if(alive&&(document.activeElement===active||document.activeElement===document.body||document.activeElement===dialog))
-     (file?importButton:input).focus();
+     (files.length?importButton:input).focus();
    }
   }
  }
 </script>
-<p>Choose a mono or stereo audio file up to 64 MiB. The project stores a PCM16 WAV copy.</p>
-<label>Audio file <input bind:this={input} type="file" accept={audioImportAccept} disabled={running} onchange={e=>{file=e.currentTarget.files?.[0];message='';error='';}} /></label>
-{#if file}<p>Selected: {file.name}</p>{/if}
+<p>{importBatch?'Choose mono or stereo audio files up to 64 MiB each. A batch can store up to 64 MiB of PCM16 WAV data.':'Choose a mono or stereo audio file up to 64 MiB. The project stores a PCM16 WAV copy.'}</p>
+<label>Audio file <input bind:this={input} type="file" accept={audioImportAccept} multiple={!!importBatch} disabled={running}
+ onchange={event=>{files=Array.from(event.currentTarget.files??[]);message='';error='';}} /></label>
+{#if files.length===1}<p>Selected: {files[0].name}</p>
+{:else if files.length>1}<p>{files.length} audio files selected</p>{/if}
 {#if timelineFrame!==undefined}<label><input type="checkbox" bind:checked={placeOnTimeline} disabled={running||placementDisabled}/> Place on timeline at frame {timelineFrame+1}</label><p>{placementDisabled?'Choose an unlocked layer to place imported audio. Library-only import is still available.':`Timeline layer: ${timelineLayerName}. The clip will follow this layer during frame edits.`}</p>{/if}
-<button data-import-audio bind:this={importButton} disabled={!file||running} onclick={run}>Import audio asset</button>
+<button data-import-audio bind:this={importButton} disabled={!files.length||running} onclick={run}>{files.length>1?'Import audio assets':'Import audio asset'}</button>
 {#if running}<button bind:this={cancelButton} onclick={()=>controller?.abort()}>Cancel audio import</button>{/if}
 <p role="status">{message}</p>{#if error}<p role="alert">{error}</p>{/if}
 <details>

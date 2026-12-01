@@ -1,6 +1,6 @@
 import {audioTailFixture,removeArtworkTail,removeFramesBeforeAudio,shiftedAudioTailFixture} from '../audio-tail-removal';
 import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from '../audio-reduce-clipping';
-import {dropAudioOnStage,dropFlacOnTimeline,importAudioIntoLibraryFolder} from '../audio-file-drop';
+import {dropAudioOnStage,dropFlacOnTimeline,importAudioIntoLibraryFolder,openLibraryAudioBatch} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline,moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
 import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,prepareRangeBeforeMissingAudio,prepareRangeWithManualWav,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
@@ -540,6 +540,31 @@ test('imports audio from an empty timeline cell onto its unlocked layer', async 
   await expect.poll(() => recovery(page)).toEqual(imported);
   await timeline.press('Control+Shift+z');
   await expect.poll(() => recovery(page)).toEqual(withFolderAudio);
+  const batch = await openLibraryAudioBatch(page);
+  const countWrites = () => page.evaluate(() => (Reflect.get(window, 'timelineImportFiles') as Map<string, Uint8Array>).size);
+  const beforeBatch = await countWrites();
+  await batch.importFiles(bytes, new Uint8Array(44));
+  await expect(batch.dialog.getByRole('alert')).toContainText('second.wav');
+  expect(await countWrites()).toBe(beforeBatch);
+  expect(await recovery(page)).toEqual(withFolderAudio);
+  const second = pcm16WavFixture([[-10000, 12000, 0], [4096, -8192, 1024]], 48000);
+  await batch.importFiles(bytes, second);
+  await expect(batch.dialog.getByRole('status')).toHaveText('2 audio assets imported.');
+  await batch.close();
+  const afterBatch = await recovery(page) as Project;
+  const assets = afterBatch.assets.slice(-2);
+  expect(afterBatch.audioClips).toEqual(withFolderAudio.audioClips);
+  expect(assets.map(item => item.audio?.name)).toEqual(['first.wav', 'second.wav']);
+  expect(afterBatch.libraryItems?.slice(-2)).toEqual(assets.map(item => ({ kind: 'audio', id: item.id, folderId: 'percussion' })));
+  for (const [index, item] of assets.entries()) {
+    const stored = await page.evaluate(path => [...(Reflect.get(window, 'timelineImportFiles') as Map<string, Uint8Array>).get(path)!], item.path);
+    expect(stored).toEqual([...[bytes, second][index]]);
+    await writeFile(testInfo.outputPath(`batch-${item.audio!.name}`), Uint8Array.from(stored));
+  }
+  await timeline.press('Control+z');
+  await expect.poll(() => recovery(page)).toEqual(withFolderAudio);
+  await timeline.press('Control+Shift+z');
+  await expect.poll(() => recovery(page)).toEqual(afterBatch);
 });
 
 for (const highRate of [false, true]) test(highRate

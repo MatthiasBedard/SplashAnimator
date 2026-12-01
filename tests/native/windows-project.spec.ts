@@ -1,6 +1,6 @@
 import {audioTailFixture,removeArtworkTail,removeFramesBeforeAudio,shiftedAudioTailFixture} from '../audio-tail-removal';
 import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from '../audio-reduce-clipping';
-import {dropAudioOnStage,dropFlacOnTimeline,importAudioIntoLibraryFolder} from '../audio-file-drop';
+import {dropAudioOnStage,dropFlacOnTimeline,importAudioIntoLibraryFolder,openLibraryAudioBatch} from '../audio-file-drop';
 import { prepareSelectedAudioExport } from '../e2e/export-settings';
 import {flacWithoutSampleTotal} from '../flac-fixture';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline} from '../audio-clip-position';
@@ -3487,6 +3487,28 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
       await chooser.selectOption('percussion');
       await expect(page.getByRole('option', { name: 'Library item folder.wav', exact: true })).toBeVisible();
       expect(await readFile(path.join(folder, asset.path))).toEqual(Buffer.from(soundFile));
+      const batch = await openLibraryAudioBatch(page);
+      const second = pcm16WavFixture([[-10000, 12000, 0], [4096, -8192, 1024]], 48000);
+      await batch.importFiles(soundFile, second);
+      await expect(batch.dialog.getByRole('status')).toHaveText('2 audio assets imported.');
+      await batch.close();
+      const savedBatch = await projectSnapshot(page);
+      const sounds = savedBatch.assets.slice(-2);
+      expect(sounds.map(item => item.audio?.name)).toEqual(['first.wav', 'second.wav']);
+      expect(savedBatch.audioClips).toEqual(withSound.audioClips);
+      await timeline.press('Control+z');
+      await expect.poll(() => projectSnapshot(page)).toEqual(withSound);
+      await timeline.press('Control+Shift+z');
+      await expect.poll(() => projectSnapshot(page)).toEqual(savedBatch);
+      await timeline.press('Control+s');
+      await expect.poll(async () => (await loadProject(new NodeDirectoryStore(folder))).project).toEqual(savedBatch);
+      await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
+      await openNativeProject(app, folder);
+      await chooser.selectOption('percussion');
+      for (const [index, item] of sounds.entries()) {
+        await expect(page.getByRole('option', { name: `Library item ${item.audio!.name}`, exact: true })).toBeVisible();
+        expect(await readFile(path.join(folder, item.path))).toEqual(Buffer.from([soundFile, second][index]));
+      }
     }
   } finally {
     await app?.close();

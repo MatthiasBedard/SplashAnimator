@@ -47,6 +47,31 @@ export async function importAudioIntoLibraryFolder(page: Page, bytes: Uint8Array
  await expect(folder).toBeFocused();
 }
 
+export async function openLibraryAudioBatch(page: Page) {
+ const fileMenu = page.getByRole('button', { name: 'File', exact: true });
+ await fileMenu.click();
+ await page.getByRole('button', { name: 'Import audio to Library…', exact: true }).press('Enter');
+ const dialog = page.getByRole('dialog', { name: 'Import audio', exact: true });
+ const input = dialog.getByLabel('Audio file');
+ await expect(input).toBeFocused();
+ await expect(input).toHaveJSProperty('multiple', true, { timeout: 3000 });
+ const setFiles = (first: Uint8Array, second: Uint8Array) => input.setInputFiles([
+  { name: 'first.wav', mimeType: 'audio/wav', buffer: Buffer.from(first) },
+  { name: 'second.wav', mimeType: 'audio/wav', buffer: Buffer.from(second) },
+ ]);
+ const submit = dialog.getByRole('button', { name: 'Import audio assets', exact: true });
+ async function importFiles(first: Uint8Array, second: Uint8Array) {
+  await setFiles(first, second);
+  await submit.press('Enter');
+ }
+ async function close() {
+  await expect(input).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(fileMenu).toBeFocused();
+ }
+ return { dialog, importFiles, close };
+}
+
 /** Exercise file drops through the editor's DOM drop handlers, retaining the import confirmation. */
 export async function dropFlacOnTimeline(page:Page,bytes:Uint8Array,name:string,frame:number){
  const dialog=page.getByRole('dialog',{name:'Import audio',exact:true});

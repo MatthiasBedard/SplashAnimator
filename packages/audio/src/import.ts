@@ -54,7 +54,25 @@ export async function prepareAudioImport(project:Project,file:Blob,name:string,o
  if(clip&&(!Number.isSafeInteger(clip.startFrame)||clip.startFrame<0||clip.startFrame>=candidate.duration||!Number.isSafeInteger(clip.offsetSamples)||clip.offsetSamples<0||!Number.isFinite(clip.gain)||Math.abs(clip.gain)>16))throw new Error('Invalid imported audio clip.');
  if(clip?.layerId!==undefined&&!candidate.layers.some(layer=>layer.id===clip.layerId&&!layer.locked))throw new Error('Choose an existing unlocked timeline layer for imported audio.');
  if(clip&&(candidate.audioClips?.length??0)>=10000)throw new Error('Audio import exceeds clip count.');
- const remainingPcm=128*1024*1024-candidate.assets.reduce((sum,a)=>sum+(a.audio?a.audio.frames*a.audio.channels*4:0),0);
+ const remainingPcm=remainingAudioPcm(candidate);
+ const deadline=Date.now()+timeoutMs;
+ const {payload,sampleRate,channels,frames}=await prepareAudioPayload(file,name,remainingPcm,signal,timeoutMs);
+ const assetId=id(),path=`assets/audio/${assetId}.wav`;
+ const audio:AudioAsset={name,format:'pcm16-wav',sampleRate,channels,frames};
+ candidate.assets.push({id:assetId,path,audio});
+ if(clip)setAudioClips(candidate,[...(candidate.audioClips??[]),{id:id(),assetId,...clip}]);
+ const nextProject=validateProject(candidate);signal?.throwIfAborted();
+ if(Date.now()>=deadline)throw new Error('Audio import timed out.');
+ const prepared={baseSignature,nextProject,assetId,path,payload};
+ admittedImports.set(prepared,{signature:baseSignature,candidate:JSON.stringify(nextProject),assetId,path,payload});
+ return prepared;
+}
+
+function remainingAudioPcm(project:Project) {
+ return 128*1024*1024-project.assets.reduce((sum,a)=>sum+(a.audio?a.audio.frames*a.audio.channels*4:0),0);
+}
+
+async function prepareAudioPayload(file:Blob,name:string,remainingPcm:number,signal:AbortSignal|undefined,timeoutMs:number) {
  if(remainingPcm<4)throw new Error('Audio project PCM budget exhausted.');
  const size=file.size;
  if(!Number.isSafeInteger(size)||size<12||size>64*1024*1024)throw new Error('Audio import requires a file between 12 bytes and 64 MiB.');
@@ -97,15 +115,70 @@ export async function prepareAudioImport(project:Project,file:Blob,name:string,o
    }
    preparedAudio={payload,sampleRate:decoded.sampleRate,channels:decoded.channels.length as 1|2,frames:decoded.frames};
   }
-  const {payload,sampleRate,channels,frames}=preparedAudio;
-  const assetId=id(),path=`assets/audio/${assetId}.wav`;
-  const audio:AudioAsset={name,format:'pcm16-wav',sampleRate,channels,frames};
-  candidate.assets.push({id:assetId,path,audio});
-  if(clip)setAudioClips(candidate,[...(candidate.audioClips??[]),{id:id(),assetId,...clip}]);
-  const nextProject=validateProject(candidate);controller.signal.throwIfAborted();
+  controller.signal.throwIfAborted();
   if(Date.now()>=deadline)throw new Error('Audio import timed out.');
-  const prepared={baseSignature,nextProject,assetId,path,payload};
-  admittedImports.set(prepared,{signature:baseSignature,candidate:JSON.stringify(nextProject),assetId,path,payload});
-  return prepared;
+  return preparedAudio;
  }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);controller.abort();}
+}
+
+/** A batch updates the document only after every source validates and all WAV writes complete. */
+export async function importAudioLibraryBatch(
+ project:Project, files:readonly File[], store:Pick<AudioAssetStore,'writeNewAudio'>,
+ current:()=>Project, locate:(candidate:Project, assetId:string, name:string)=>void, signal:AbortSignal,
+) {
+ signal.throwIfAborted();
+ const candidate=validateProject(project),baseSignature=JSON.stringify(candidate);
+ const sources=[...files];
+ if(sources.length<2||candidate.assets.length+sources.length>10000)
+  throw Error('Invalid audio batch or project asset count.');
+ const check=()=>{
+  signal.throwIfAborted();
+  if(JSON.stringify(validateProject(current()))!==baseSignature)throw Error('Audio import project changed.');
+ };
+ check();
+ const payloads:{path:string;payload:Blob}[]=[];
+ let remainingPcm=remainingAudioPcm(candidate),retainedBytes=0;
+ const deadline=Date.now()+60000;
+ for(const file of sources){
+  const remaining=deadline-Date.now();
+  if(remaining<1)throw Error('Audio import batch timed out.');
+  if(!file.name.length||file.name.length>200||!audioImportFormat(file.name))
+   throw Error(`Unsupported audio file: ${file.name}`);
+  const decoded=await prepareAudioPayload(file,file.name,remainingPcm,signal,Math.min(remaining,10000))
+   .catch(cause=>{
+    signal.throwIfAborted();
+    throw Error(`${file.name}: ${cause instanceof Error ? cause.message : String(cause)}`,{cause});
+   });
+  retainedBytes+=decoded.payload.size;
+  if(retainedBytes>64*1024*1024)throw Error('Prepared audio exceeds the 64 MiB batch limit. Import fewer files at once.');
+  remainingPcm-=decoded.frames*decoded.channels*4;
+  const assetId=id(),path=`assets/audio/${assetId}.wav`;
+  candidate.assets.push({id:assetId,path,audio:{name:file.name,format:'pcm16-wav',sampleRate:decoded.sampleRate,
+   channels:decoded.channels,frames:decoded.frames}});
+  locate(candidate,assetId,file.name);
+  payloads.push({path,payload:decoded.payload});
+ }
+ const nextProject=validateProject(candidate);
+ check();
+ const paths:string[]=[];
+ try{
+  for(const {path,payload} of payloads){
+   const bytes=new Uint8Array(await payload.arrayBuffer());
+   check();
+   paths.push(path);
+   await store.writeNewAudio(path,bytes,signal);
+   check();
+  }
+ }catch(cause){
+  if(paths.length)throw new AudioImportBatchPersistenceError(paths,cause);
+  throw cause;
+ }
+ return {baseSignature,nextProject,paths};
+}
+
+export class AudioImportBatchPersistenceError extends Error {
+ constructor(readonly paths:readonly string[],cause:unknown){
+  super(`Audio import was not published. ${paths.length} unreferenced WAV file(s) may exist in assets/audio.`,{cause});
+  this.name='AudioImportBatchPersistenceError';
+ }
 }
