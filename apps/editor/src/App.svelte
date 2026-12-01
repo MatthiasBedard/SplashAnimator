@@ -21448,7 +21448,7 @@
             IVF contains video only and cannot carry an audio track. Choose WebM with project audio to keep the soundtrack.
           {:else if exportFormat==='mp4'}
             {#if desktop}
-              Save the full timeline or selected range as HEVC MP4 with 48 kHz PCM audio. Choose FFmpeg with libx265 and PCM-in-MP4 support.
+              Save the full timeline or selected range as H.264 MP4 with 48 kHz AAC. HEVC with PCM is also available. Choose an FFmpeg build with the required codecs.
             {:else if !mp4AudioAvailable}
               This browser does not provide the encoding APIs for MP4 with audio. Choose WebM with project audio or use desktop FFmpeg.
             {:else}

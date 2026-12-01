@@ -17,6 +17,7 @@ use tauri::State;
 use tempfile::{NamedTempFile, TempDir};
 use uuid::Uuid;
 
+mod avc;
 mod avi;
 
 const LIMIT: u64 = 512 * 1024 * 1024;
@@ -44,6 +45,7 @@ pub enum OutputFormat {
     Avi,
     Mpeg,
     Hevc,
+    Avc,
 }
 
 impl OutputFormat {
@@ -63,6 +65,12 @@ impl OutputFormat {
             ),
             Self::Avi => ("Save lossless AVI video", "Splash video.avi", "AVI video", "avi"),
             Self::Mpeg => ("Save MPEG-2 video", "Splash video.mpg", "MPEG-2 video", "mpg"),
+            Self::Avc => (
+                "Save H.264 MP4 video",
+                "Splash video.mp4",
+                "H.264 MP4 video",
+                "mp4",
+            ),
             Self::Hevc => (
                 "Save HEVC MP4 video",
                 "Splash video.mp4",
@@ -80,6 +88,9 @@ impl OutputFormat {
                 || video.height % 2 != 0)
         {
             return Err("HEVC MP4 needs even dimensions of at least 16 × 16 pixels. Change the export scale or choose another format.".into());
+        }
+        if matches!(self, Self::Avc) && (video.width % 2 != 0 || video.height % 2 != 0) {
+            return Err("H.264 MP4 needs even output dimensions. Change the export scale or choose another format.".into());
         }
         if !matches!(self, Self::Mpeg) {
             return Ok(());
@@ -352,8 +363,16 @@ fn choose_job(
     no_links(&program)?;
     let program = fs::canonicalize(program).map_err(err)?;
     let fingerprint = fingerprint(&program)?;
-    if matches!(format, OutputFormat::Hevc) {
-        probe_hevc(&program, &cancel)?;
+    match format {
+        OutputFormat::Hevc => probe_encoders(&program, &cancel, &[('V', "libx265")])?,
+        OutputFormat::Avc => {
+            let mut required = vec![('V', "libx264")];
+            if audio.is_some() {
+                required.push(('A', "aac"));
+            }
+            probe_encoders(&program, &cancel, &required)?;
+        }
+        _ => {}
     }
     active(&cancel, Instant::now() + PROBE_TIME_LIMIT)?;
     let (title, name, label, extension) = format.destination();
@@ -394,17 +413,17 @@ fn choose_job(
     }))
 }
 
-fn lists_hevc_encoder(bytes: &[u8]) -> bool {
+fn lists_encoder(bytes: &[u8], kind: char, name: &str) -> bool {
     String::from_utf8_lossy(bytes).lines().any(|line| {
         let mut columns = line.split_ascii_whitespace();
         columns
             .next()
-            .is_some_and(|flags| flags.len() == 6 && flags.starts_with('V'))
-            && columns.next() == Some("libx265")
+            .is_some_and(|flags| flags.len() == 6 && flags.starts_with(kind))
+            && columns.next() == Some(name)
     })
 }
 
-fn probe_hevc(program: &Path, cancel: &AtomicBool) -> Result<()> {
+fn probe_encoders(program: &Path, cancel: &AtomicBool, required: &[(char, &str)]) -> Result<()> {
     let deadline = Instant::now() + PROBE_TIME_LIMIT;
     active(cancel, deadline)?;
     let mut command = Command::new(program);
@@ -443,7 +462,10 @@ fn probe_hevc(program: &Path, cancel: &AtomicBool) -> Result<()> {
                 if bytes.len() as u64 > ENCODER_LIST_LIMIT {
                     return Err("FFmpeg encoder list exceeded its byte budget.".into());
                 }
-                break Ok(lists_hevc_encoder(&bytes));
+                if let Some((_, name)) = required.iter().find(|(kind, name)| !lists_encoder(&bytes, *kind, name)) {
+                    break Err(format!("The selected FFmpeg does not provide the {name} encoder. Choose a compatible FFmpeg build or another format."));
+                }
+                break Ok(true);
             }
             Ok(_) => thread::sleep(Duration::from_millis(25)),
             Err(error) => break Err(err(error)),
@@ -456,7 +478,7 @@ fn probe_hevc(program: &Path, cancel: &AtomicBool) -> Result<()> {
     if result? {
         Ok(())
     } else {
-        Err("The selected FFmpeg does not provide the libx265 encoder for HEVC MP4. Choose a compatible FFmpeg build or another format.".into())
+        Err("The selected FFmpeg could not report its encoders.".into())
     }
 }
 
@@ -690,12 +712,15 @@ fn encoder_command(job: &Job, directory: &Path) -> Command {
     command.args(["-map", "0:v:0"]);
     if job.audio.is_some() {
         // Both exact-length staged inputs run to EOF, including a final audio packet.
-        let codec = if matches!(job.format, OutputFormat::Mpeg) {
-            "pcm_dvd"
-        } else {
-            "pcm_s16le"
+        let codec = match job.format {
+            OutputFormat::Mpeg => "pcm_dvd",
+            OutputFormat::Avc => "aac",
+            _ => "pcm_s16le",
         };
         command.args(["-map", "1:a:0", "-c:a", codec]);
+        if matches!(job.format, OutputFormat::Avc) {
+            command.args(["-profile:a", "aac_low", "-b:a", "128k"]);
+        }
     } else {
         command.arg("-frames:v").arg(video.frame_count.to_string());
     }
@@ -722,6 +747,16 @@ fn encoder_command(job: &Job, directory: &Path) -> Command {
             "-c:v", "mpeg2video", "-pix_fmt", "yuv420p", "-q:v", "2", "-bf", "0",
             "-fps_mode", "passthrough", "-packetsize", "2048", "-f", "vob", "pipe:1",
         ]),
+        OutputFormat::Avc => command
+            .stdout(Stdio::null())
+            .args([
+                "-vf", WHITE_MATTE_FILTER, "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                "-preset", "fast", "-crf", "18", "-bf", "0", "-fps_mode", "passthrough",
+                "-movflags", "+faststart", "-use_editlist", "1", "-movie_timescale", "48000",
+                "-brand", "isom", "-f", "mp4", "-fs",
+            ])
+            .arg(LIMIT.to_string())
+            .arg(OUTPUT),
         OutputFormat::Hevc => command.args([
             "-vf", WHITE_MATTE_FILTER, "-c:v", "libx265", "-pix_fmt", "yuv420p",
             "-preset", "fast", "-crf", "18", "-bf", "0", "-x265-params", "log-level=error",
@@ -754,27 +789,35 @@ fn encode(job: &mut Job) -> Result<()> {
     }
     active(&job.cancel, deadline)?;
     let output = stage.path().join(OUTPUT);
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&output)
-        .map_err(err)?;
+    let seekable = matches!(job.format, OutputFormat::Avc);
+    let file = if seekable {
+        None
+    } else {
+        Some(
+            OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&output)
+                .map_err(err)?,
+        )
+    };
     let mut child = encoder_command(job, stage.path()).spawn().map_err(err)?;
-    let mut stdout = child
-        .stdout
-        .take()
-        .expect("The encoder command always pipes stdout");
-    let writer = thread::spawn(move || -> Result<()> {
-        let count = io::copy(&mut Read::by_ref(&mut stdout).take(LIMIT), &mut file).map_err(err)?;
-        if count == LIMIT && stdout.read(&mut [0]).map_err(err)? != 0 {
-            return Err("FFmpeg output exceeds its byte budget.".into());
-        }
-        Ok(())
+    let mut writer = file.map(|mut file| {
+        let mut stdout = child.stdout.take().expect("The encoder command pipes stdout");
+        thread::spawn(move || -> Result<()> {
+            let count = io::copy(&mut Read::by_ref(&mut stdout).take(LIMIT), &mut file).map_err(err)?;
+            if count == LIMIT && stdout.read(&mut [0]).map_err(err)? != 0 {
+                return Err("FFmpeg output exceeds its byte budget.".into());
+            }
+            Ok(())
+        })
     });
-    let mut writer = Some(writer);
     let finished = loop {
         if let Err(error) = active(&job.cancel, deadline) {
             break Err(error);
+        }
+        if seekable && fs::symlink_metadata(&output).is_ok_and(|meta| !meta.is_file() || meta.len() > LIMIT) {
+            break Err("FFmpeg returned an invalid or oversized staged MP4.".into());
         }
         if writer.as_ref().is_some_and(|pipe| pipe.is_finished()) {
             if let Err(error) = writer
@@ -790,6 +833,7 @@ fn encode(job: &mut Job) -> Result<()> {
             Ok(Some(status)) if status.success() => break Ok(()),
             Ok(Some(_)) => break Err(match job.format {
                 OutputFormat::Hevc => "FFmpeg could not encode HEVC MP4. Confirm it supports libx265 and, for audio, PCM in MP4.",
+                OutputFormat::Avc => "FFmpeg could not encode H.264 MP4. Confirm the selected build supports libx264 and AAC.",
                 _ => "FFmpeg did not finish successfully.",
             }.into()),
             Err(error) => break Err(err(error)),
@@ -836,6 +880,7 @@ fn check_output(job: &Job, path: &Path, deadline: Instant) -> Result<(File, u64)
         OutputFormat::QuickTime | OutputFormat::Hevc => {
             check_fragmented_movie(job, &mut input, size, deadline)?
         }
+        OutputFormat::Avc => avc::check(job, &mut input, size, deadline)?,
         OutputFormat::Avi => avi::check(job, &mut input, size, deadline)?,
         OutputFormat::Mpeg => check_mpeg(job, &mut input, size, deadline)?,
     }
@@ -1430,7 +1475,7 @@ mod tests {
                         fs::metadata(&destination).unwrap().len());
                     ("avi", "ffv1", "bgra")
                 }
-                OutputFormat::Mpeg | OutputFormat::Hevc => {
+                OutputFormat::Mpeg | OutputFormat::Hevc | OutputFormat::Avc => {
                     unreachable!("Lossy formats use a separate color fixture")
                 }
             };
@@ -1476,7 +1521,7 @@ mod tests {
             let tolerance = match format {
                 OutputFormat::Matroska => 0.001,
                 OutputFormat::QuickTime | OutputFormat::Avi => 0.000001,
-                OutputFormat::Mpeg | OutputFormat::Hevc => unreachable!(),
+                OutputFormat::Mpeg | OutputFormat::Hevc | OutputFormat::Avc => unreachable!(),
             };
             assert!((timestamps[1] - 100.0 / 2997.0).abs() <= tolerance);
             let decode = |args: &[&str]| {
@@ -1639,8 +1684,10 @@ mod tests {
 
     #[test]
     fn hevc_requires_the_actual_encoder_name_and_mp4_fragments() {
-        assert!(lists_hevc_encoder(b"Encoders:\r\n V....D libx265 HEVC\r\n"));
-        assert!(!lists_hevc_encoder(b" V..... hevc_nvenc libx265 alternative\n A..... libx265 invalid\n V....D libx265_extra\n"));
+        assert!(lists_encoder(b"Encoders:\r\n V....D libx265 HEVC\r\n", 'V', "libx265"));
+        assert!(lists_encoder(b" V..... libx264 H.264\n A..... aac AAC\n", 'A', "aac"));
+        assert!(!lists_encoder(b" V..... aac wrong\n A..... aac_at other\n", 'A', "aac"));
+        assert!(!lists_encoder(b" V..... hevc_nvenc libx265 alternative\n A..... libx265 invalid\n V....D libx265_extra\n", 'V', "libx265"));
         let (root, mut job) = fixture();
         job.format = OutputFormat::Hevc;
         assert!(job.format.validate_video(&job.video).is_err());
@@ -1663,7 +1710,51 @@ mod tests {
         fs::write(&path, &mp4).unwrap();
         assert!(check_output(&job, &path, Instant::now() + TIME_LIMIT).is_err());
         job.cancel.store(true, Ordering::Relaxed);
-        assert!(probe_hevc(&job.program, &job.cancel).unwrap_err().contains("cancelled"));
+        assert!(probe_encoders(&job.program, &job.cancel, &[('V', "libx265")]).unwrap_err().contains("cancelled"));
+    }
+
+    #[test]
+    fn seekable_avc_rejects_wrong_frame_count_missing_audio_or_aac_padding() {
+        fn atom(name: &[u8; 4], body: &[u8]) -> Vec<u8> {
+            [(body.len() as u32 + 8).to_be_bytes().as_slice(), name, body].concat()
+        }
+        fn full_box(fields: &[(usize, u32)], length: usize) -> Vec<u8> {
+            let mut body = vec![0; length];
+            for &(offset, value) in fields {
+                body[offset..offset + 4].copy_from_slice(&value.to_be_bytes());
+            }
+            body
+        }
+        fn track(handler: &[u8; 4], codec: &[u8; 4], samples: u32, duration: u32, offset: u32) -> Vec<u8> {
+            let description = [full_box(&[(4, 1), (8, 8)], 12), codec.to_vec()].concat();
+            let table = [atom(b"stsd", &description), atom(b"stsz", &full_box(&[(8, samples)], 12))].concat();
+            let media = [
+                atom(b"hdlr", &[&[0; 8], handler.as_slice()].concat()),
+                atom(b"mdhd", &full_box(&[(12, AUDIO_RATE)], 16)),
+                atom(b"minf", &atom(b"stbl", &table)),
+            ].concat();
+            let edit = full_box(&[(4, 1), (8, duration), (12, offset), (16, 1 << 16)], 20);
+            atom(b"trak", &[atom(b"mdia", &media), atom(b"edts", &atom(b"elst", &edit))].concat())
+        }
+
+        let (root, mut job) = fixture();
+        job.format = OutputFormat::Avc;
+        mixed(&mut job, 1);
+        let path = root.path().join("regular.mp4");
+        let verify = |video_frames, audio: Option<u32>| {
+            let mut movie = atom(b"mvhd", &full_box(&[(12, AUDIO_RATE)], 16));
+            movie.extend(track(b"vide", b"avc1", video_frames, 3203, 0));
+            if let Some(duration) = audio {
+                movie.extend(track(b"soun", b"mp4a", 5, duration, 1024));
+            }
+            let bytes = [atom(b"ftyp", b"isom\0\0\0\0"), atom(b"moov", &movie), atom(b"mdat", b"data")].concat();
+            fs::write(&path, bytes).unwrap();
+            check_output(&job, &path, Instant::now() + TIME_LIMIT)
+        };
+        assert!(verify(2, Some(3203)).is_ok());
+        assert!(verify(1, Some(3203)).is_err());
+        assert!(verify(2, None).is_err());
+        assert!(verify(2, Some(4096)).is_err());
     }
 
     fn assert_success(output: std::process::Output) -> Vec<u8> {

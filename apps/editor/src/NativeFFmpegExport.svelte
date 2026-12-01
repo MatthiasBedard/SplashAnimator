@@ -25,9 +25,10 @@
     quickTime: { label: 'lossless QuickTime MOV', saving: 'QuickTime MOV', option: 'QuickTime Animation (.mov)' },
     avi: { label: 'lossless AVI', saving: 'AVI', option: 'Lossless AVI (.avi)' },
     mpeg: { label: 'MPEG-2', saving: 'MPEG-2', option: 'MPEG-2 (.mpg)' },
-    hevc: { label: 'HEVC MP4', saving: 'HEVC MP4', option: 'HEVC / H.265 (.mp4)' },
+    avc: { label: 'H.264 MP4', saving: 'H.264 MP4', option: 'H.264 / AAC (.mp4)' },
+    hevc: { label: 'HEVC MP4', saving: 'HEVC MP4', option: 'HEVC / PCM (.mp4)' },
   } as const;
-  let format = $state<keyof typeof formats>(untrack(() => mp4WithAudio ? 'hevc' : 'matroska'));
+  let format = $state<keyof typeof formats>(untrack(() => mp4WithAudio ? 'avc' : 'matroska'));
   let dialog = $state<HTMLDialogElement>();
   let job: AbortController | undefined;
 
@@ -148,8 +149,8 @@
         active();
       }
       phase = 'encoding';
-      const audioLabel = selection.audioChannels === 1 ? ' with mono PCM audio' :
-        selection.audioChannels === 2 ? ' with stereo PCM audio' : '';
+      const codec = selectedFormat === 'avc' ? 'AAC' : 'PCM';
+      const audioLabel = selection.audioChannels ? ` with ${selection.audioChannels === 1 ? 'mono' : 'stereo'} ${codec} audio` : '';
       message = `Encoding ${selection.frameCount} frames at ${selection.width} × ${selection.height}${audioLabel}…`;
       await invoke('ffmpeg_encode', { id });
       active();
@@ -179,18 +180,18 @@
   <PopupWindow {title} close={close} closeDisabled={phase !== 'idle'} closeLabel="Close" class="panel popup-native-ffmpeg-export"
     bind:dialog focus='select:not(:disabled)' aria-label={title} onkeydown={wrapDialogTab}
     oncancel={event => { event.preventDefault(); if (phase === 'idle') close(); }}>
-    {#if mp4WithAudio}
-      <p>HEVC video and 48 kHz PCM audio. Choose a compatible FFmpeg build and media player.</p>
-    {:else}
     <label>Desktop video format
       <select bind:value={format} disabled={phase !== 'idle'}>
         {#each Object.entries(formats) as [id, profile] (id)}
-          <option value={id}>{profile.option}</option>
+          {#if !mp4WithAudio || id === 'avc' || id === 'hevc'}
+            <option value={id}>{profile.option}</option>
+          {/if}
         {/each}
       </select>
     </label>
-    {/if}
-    {#if format === 'mpeg'}
+    {#if format === 'avc'}
+      <p>H.264 video and 48 kHz AAC audio when included. Transparent areas use white. FFmpeg must support libx264 and AAC.</p>
+    {:else if format === 'mpeg'}
       <p>MPEG-2 fills transparent areas with white. Use even output dimensions and a standard MPEG-2 frame rate.</p>
     {:else if format === 'hevc'}
       <p>HEVC fills transparent areas with white. It requires FFmpeg with libx265, plus PCM in MP4 support if you include audio.</p>
@@ -199,7 +200,7 @@
       <p>Frames {capture.range.start + 1}–{capture.range.end + 1} · {capture.scale}×</p>
       {#if capture.audio}
         {#if !mp4WithAudio}
-          <label><input type="checkbox" bind:checked={includeAudio} disabled={phase !== 'idle'} />Include project audio (48 kHz PCM)</label>
+          <label><input type="checkbox" bind:checked={includeAudio} disabled={phase !== 'idle'} />Include project audio (48 kHz {format === 'avc' ? 'AAC' : 'PCM'})</label>
         {/if}
         {#if mp4WithAudio || includeAudio}
           <label>Audio channels

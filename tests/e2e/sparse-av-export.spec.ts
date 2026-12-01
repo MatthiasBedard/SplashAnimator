@@ -39,16 +39,21 @@ for (const saved of [true, false]) test(`desktop MP4 ${saved ? 'offers project a
   await launch.click();
   const dialog = page.getByRole('dialog', { name: 'Save MP4 with project audio', exact: true });
   await expect(dialog.getByText(/Frames 4–9/)).toBeVisible();
-  await expect(dialog.getByText(/HEVC video and 48 kHz PCM audio/)).toBeVisible();
+  await expect(dialog.getByLabel('Desktop video format')).toHaveValue('avc');
+  await expect(dialog.getByText(/H.264 video and 48 kHz AAC audio/)).toBeVisible();
   const encode = dialog.getByRole('button', { name: 'Choose files and encode…', exact: true });
   if (saved) {
     await dialog.getByRole('combobox', { name: 'Audio channels', exact: true }).selectOption('mono');
     await encode.click();
     await expect(dialog.getByRole('status')).toHaveText('FFmpeg export cancelled.');
     expect(await page.evaluate(() => Reflect.get(window, 'nativeMp4CaptureRequest'))).toMatchObject({
-      format: 'hevc', video: { sourceStartFrame: 3, sourceEndFrameExclusive: 9, frameCount: 6 },
+      format: 'avc', video: { sourceStartFrame: 3, sourceEndFrameExclusive: 9, frameCount: 6 },
       audio: { sampleRate: 48000, channels: 1, start: 7200, end: 21600, frames: 14400 },
     });
+    await dialog.getByLabel('Desktop video format').selectOption('hevc');
+    await encode.click();
+    await expect(dialog.getByRole('status')).toHaveText('FFmpeg export cancelled.');
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeMp4CaptureRequest')?.format)).toBe('hevc');
   } else {
     await expect(dialog.getByText('Save the project before including its audio.', { exact: true })).toBeVisible();
     await expect(encode).toBeDisabled();

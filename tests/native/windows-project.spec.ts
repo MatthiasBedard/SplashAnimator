@@ -4326,7 +4326,7 @@ test('Windows project folders save, reopen and recover edited nested artwork', a
 
 type DesktopAudioProfile = {
   name: string;
-  format: 'matroska' | 'quickTime' | 'avi' | 'hevc' | 'mpeg';
+  format: 'matroska' | 'quickTime' | 'avi' | 'hevc' | 'mpeg' | 'avc';
   extension: string;
   title: string;
   label: string;
@@ -4445,8 +4445,8 @@ const desktopAudioProfiles: DesktopAudioProfile[] = [
   {name:'QuickTime MOV selected range',format:'quickTime',extension:'mov',title:'Save QuickTime MOV video',label:'lossless QuickTime MOV',codec:'qtrle',start:2,end:5,full:false},
   {name:'AVI full timeline',format:'avi',extension:'avi',title:'Save lossless AVI video',label:'lossless AVI',codec:'ffv1',start:0,end:6,full:true},
   {name:'AVI selected range',format:'avi',extension:'avi',title:'Save lossless AVI video',label:'lossless AVI',codec:'ffv1',start:2,end:5,full:false},
-  {name:'direct MP4 full timeline',format:'hevc',extension:'mp4',title:'Save HEVC MP4 video',label:'HEVC MP4',codec:'hevc',start:0,end:6,full:true,directMp4:true,output:'stereo'},
-  {name:'direct MP4 selected range',format:'hevc',extension:'mp4',title:'Save HEVC MP4 video',label:'HEVC MP4',codec:'hevc',start:2,end:5,full:false,directMp4:true,output:'mono',clipping:true},
+  {name:'direct H.264 MP4 full timeline',format:'avc',extension:'mp4',title:'Save H.264 MP4 video',label:'H.264 MP4',codec:'h264',start:0,end:6,full:true,directMp4:true,output:'stereo'},
+  {name:'direct H.264 MP4 selected range',format:'avc',extension:'mp4',title:'Save H.264 MP4 video',label:'H.264 MP4',codec:'h264',start:2,end:5,full:false,directMp4:true,output:'mono',clipping:true},
   {name:'HEVC MP4 full timeline',format:'hevc',extension:'mp4',title:'Save HEVC MP4 video',label:'HEVC MP4',codec:'hevc',start:0,end:6,full:true},
   {name:'HEVC MP4 selected range',format:'hevc',extension:'mp4',title:'Save HEVC MP4 video',label:'HEVC MP4',codec:'hevc',start:2,end:5,full:false},
   {name:'MPEG-2 full timeline',format:'mpeg',extension:'mpg',title:'Save MPEG-2 video',label:'MPEG-2',codec:'mpeg2video',start:0,end:6,full:true},
@@ -4460,7 +4460,10 @@ for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='ma
   const root=testInfo.outputPath('native-audio-export');await mkdir(root,{recursive:true});
   let app:Awaited<ReturnType<typeof launchNative>>|undefined;
   try{
-    const height=profile.format==='hevc'?16:12,fps=profile.format==='mpeg'?30:29.97,lossy=profile.format==='hevc'||profile.format==='mpeg';
+    const aac = profile.format === 'avc';
+    const height = profile.format === 'hevc' || aac ? 16 : 12;
+    const fps = profile.format === 'mpeg' ? 30 : 29.97;
+    const lossy = profile.format === 'hevc' || profile.format === 'mpeg' || aac;
     const project=newProject(fixtureName);Object.assign(project,{width:16,height,fps,duration:6,schemaVersion:71,audioMasterGain:.5});
     const art:Vector={id:'picture',kind:'rectangle',x:0,y:0,width:16,height,rotation:0,fill:'#ff0000',stroke:'#ff0000',strokeWidth:0,points:[]};
     project.layers[0].keys=[{frame:0,shapes:[art]},{frame:3,shapes:[{...art,fill:'#0000ff',stroke:'#0000ff'}]}];
@@ -4509,7 +4512,8 @@ for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='ma
     const dialog = page.getByRole('dialog', { name: profile.directMp4 ? 'Save MP4 with project audio' : 'Encode desktop timeline', exact: true });
     const includeAudio = dialog.getByLabel('Include project audio (48 kHz PCM)', { exact: true });
     if (profile.directMp4) {
-      await expect(dialog.getByText(/HEVC video and 48 kHz PCM audio/)).toBeVisible();
+      await expect(dialog.getByLabel('Desktop video format')).toHaveValue(profile.format);
+      await expect(dialog.getByText(/H.264 video and 48 kHz AAC audio/)).toBeVisible();
       await expect(includeAudio).toHaveCount(0);
     } else {
       await dialog.getByLabel('Desktop video format').selectOption(profile.format);
@@ -4536,7 +4540,7 @@ for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='ma
       await protect.uncheck();
     }
     await encode();
-    const success = `Saved ${frameCount} frames as ${profile.label} with ${outputChannels === 1 ? 'mono' : 'stereo'} PCM audio.`;
+    const success = `Saved ${frameCount} frames as ${profile.label} with ${outputChannels === 1 ? 'mono' : 'stereo'} ${aac ? 'AAC' : 'PCM'} audio.`;
     const result = dialog.getByRole('status');
     if (clipping) {
       await expect(result).toContainText(success, { timeout: 60000 });
@@ -4545,7 +4549,9 @@ for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='ma
     expect(await recovery()).toBe(before);expect((await loadProject(store)).project).toEqual(project);expect(await store.readAudio(audioPath)).toEqual(wav);
     const {stdout:metadata}=await exec(ffprobe!,['-v','error','-show_streams','-show_packets','-of','json',output]);
     const probe=JSON.parse(metadata);expect(probe.streams).toHaveLength(2);
-    expect(probe.streams.find((s:{codec_type:string})=>s.codec_type==='audio')).toMatchObject({codec_name:profile.format==='mpeg'?'pcm_dvd':'pcm_s16le',sample_rate:'48000',channels:outputChannels});
+    const audioStream = probe.streams.find((stream: { codec_type: string }) => stream.codec_type === 'audio');
+    expect(audioStream).toMatchObject({ codec_name: aac ? 'aac' : profile.format === 'mpeg' ? 'pcm_dvd' : 'pcm_s16le',
+      sample_rate: '48000', channels: outputChannels });
     expect(probe.streams.find((s:{codec_type:string})=>s.codec_type==='video')).toMatchObject({codec_name:profile.codec,width:16,height});
     const audioStart=Number(probe.packets.find((p:{codec_type:string})=>p.codec_type==='audio').pts_time);
     const videoPackets=probe.packets.filter((p:{codec_type:string})=>p.codec_type==='video');
@@ -4554,11 +4560,20 @@ for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='ma
     const times=videoPackets.map((p:{pts_time:string;dts_time:string})=>Number(profile.format==='mpeg'?p.dts_time:p.pts_time));
     const base=profile.format==='mpeg'?times[0]:0,tolerance=profile.format==='mpeg'?1/90000:profile.format==='matroska'?.001:.000001;
     expect(Number.isFinite(base)).toBe(true);
-    if(profile.format==='mpeg')expect(Math.abs(audioStart-Number(videoPackets[0].pts_time))).toBeLessThanOrEqual(tolerance);else expect(audioStart).toBe(0);
+    if (aac) {
+      expect(audioStream).toMatchObject({ profile: 'LC', start_time: '0.000000', time_base: '1/48000' });
+      expect(audioStart).toBeCloseTo(-1024 / 48000, 5);
+    } else if (profile.format === 'mpeg') expect(Math.abs(audioStart - Number(videoPackets[0].pts_time))).toBeLessThanOrEqual(tolerance);
+    else expect(audioStart).toBe(0);
     expect(times).toHaveLength(frameCount);times.forEach((time:number,i:number)=>expect(Math.abs(time-base-i/fps)).toBeLessThanOrEqual(tolerance));
     const {stdout:pcm}=await exec(ffmpeg!,['-v','error','-i',output,'-map','0:a:0','-f','s16le','pipe:1'],{encoding:'buffer',maxBuffer:4*1024*1024});
-    const first=Math.round(profile.start*48000/fps),last=Math.round(profile.end*48000/fps);expect(pcm.length).toBe((last-first)*outputChannels*2);
-    let peak=0;
+    const first = Math.round(profile.start * 48000 / fps), last = Math.round(profile.end * 48000 / fps);
+    if (aac) {
+      expect(audioStream.duration_ts).toBe(last - first);
+      expect(pcm.length).toBeGreaterThanOrEqual((last - first) * outputChannels * 2);
+      expect(pcm.length).toBeLessThan((last - first + 1024) * outputChannels * 2);
+    } else expect(pcm.length).toBe((last - first) * outputChannels * 2);
+    let peak = 0, squaredError = 0, referenceEnergy = 0;
     for(let i=0;i<last-first;i++)for(let channel=0;channel<outputChannels;channel++){
       let sum=0;
       for(const clip of project.audioClips){
@@ -4579,8 +4594,14 @@ for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='ma
       const quantized=Math.min(32767,Math.max(-32768,Math.round(Math.fround(Math.max(-1,Math.min(1,sum)))*32768)));
       // Signed integer PCM has one zero; JavaScript rounding can return -0.
       const expected=quantized===0?0:quantized;
-      expect(pcm.readInt16LE((i*outputChannels+channel)*2)).toBe(expected);peak=Math.max(peak,Math.abs(expected));
+      const actual = pcm.readInt16LE((i * outputChannels + channel) * 2);
+      if (aac) {
+        squaredError += (actual - expected) ** 2;
+        referenceEnergy += expected ** 2;
+      } else expect(actual).toBe(expected);
+      peak = Math.max(peak, Math.abs(expected));
     }
+    if (aac) expect(Math.sqrt(squaredError / referenceEnergy)).toBeLessThan(.15);
     expect(peak).toBeGreaterThan(1000);
     const {stdout:rgba}=await exec(ffmpeg!,['-v','error','-i',output,'-map','0:v:0','-pix_fmt','rgba','-f','rawvideo','pipe:1'],{encoding:'buffer',maxBuffer:4*1024*1024});
     expect(rgba.length).toBe(frameCount*16*height*4);
