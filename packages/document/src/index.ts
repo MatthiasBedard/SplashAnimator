@@ -117,6 +117,10 @@ export type Vector = {
     wordSpacing?: number;
     direction?: 'ltr' | 'rtl';
     kerning?: 'auto' | 'normal' | 'none';
+    /** Solid color behind the text box. Absent means no background. */
+    background?: string;
+    /** Outline of the text box. Absent means no border. */
+    border?: { color: string; width: number };
   };
   contours?: BezierNode[][];
   drawingMode?: 'object' | 'merge';
@@ -1020,7 +1024,10 @@ function validateDocument(input: unknown, references?: Set<string>): void {
                 (finite(t.letterSpacing) && t.letterSpacing >= -20 && t.letterSpacing <= 200)) &&
               (t.wrapWidth === undefined ||
                 (finite(t.wrapWidth) && t.wrapWidth >= 0 && t.wrapWidth <= 100000)) &&
-              ['left', 'center', 'right'].includes(t.align),
+              ['left', 'center', 'right'].includes(t.align) &&
+              (t.background === undefined || color(t.background)) &&
+              (t.border === undefined || (t.border !== null && typeof t.border === 'object' &&
+                color(t.border.color) && finite(t.border.width) && t.border.width > 0 && t.border.width <= 100)),
             'text',
           );
           if (t.runs !== undefined) {

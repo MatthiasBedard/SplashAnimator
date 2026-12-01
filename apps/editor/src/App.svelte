@@ -1316,6 +1316,14 @@
   $effect(()=>{if(modal!=='convertSymbol')symbolConversion=undefined;});
   function openSymbolConversion(kind:'graphic'|'movie'){
     if(symbolConversionBlocked||modal)return;
+    // Visible unlocked layers mode converts a selection that lies on one layer.
+    // The active-layer selection holds it while the dialog is open; the mode
+    // returns, with the new instance selected, once the dialog closes.
+    if(crossLayerMode){
+      if(!crossSelectionOnOneLayer()){error='Select artwork on one layer to convert it to a symbol.';return;}
+      changeCrossLayerMode(false,true);
+      if(crossLayerMode||symbolConversionBlocked)return;
+    }
     const origin=document.activeElement?.closest('.menubar .dropdown')?applicationMenuTrigger('Edit')??canvas:canvas;
     menu='';
     try{
@@ -1748,7 +1756,7 @@
     rangeKerning = $state<'auto' | 'normal' | 'none'>('auto');
   function setTextColor(color:string) {
     if(stageText){stageTextEditor?.format({color});return;}
-    if(!primary?.text || activeLayer.locked)return;
+    if(!primary?.text || inspectorLocked)return;
     edit('Text color',()=>{const s=primary!;s.fill=color;delete s.gradient;delete s.bitmap;s.text!.runs=formatTextRange(s.text!.content,s.text!.runs??[],0,s.text!.content.length,{color:undefined});Object.assign(s,measureTextField(canvas.getContext('2d')!,$state.snapshot(s)));validateProject(project);},true);
   }
   function formatSelection(patch: TextStyle) {
@@ -1792,6 +1800,22 @@
       stageTextPreview=shape;selected=[shape.id];paintRegion=[];textSelection=null;error='';
     }catch(cause){error=String(cause);}
   }
+  /** Selection-tool double-click on the selected text object opens it for
+   * editing with the caret at the pointer, as a Text tool click would. In
+   * Visible unlocked layers mode the text's layer holds the edit, and the mode
+   * returns with the text selected when editing ends. */
+  function editTextAt(p:Point){
+    const target=crossText?.shape??(primary?.kind==='text'&&selected.length===1&&directMember(primary)?primary:undefined);
+    if(!target)return false;
+    if(crossText){
+      changeCrossLayerMode(false,true);
+      if(crossLayerMode||selected.length!==1||selected[0]!==target.id)return false;
+    }
+    const shape=shapes.find(s=>s.id===target.id);
+    if(!shape)return false;
+    beginStageText(shape,p);
+    return true;
+  }
   function stageTextCurrent(session:StageTextSession){
     if(stageText!==session||projectFolder!==session.folder||manifest!==session.manifest||autoRefreshRemembered!==session.refresh||JSON.stringify(selected)!==JSON.stringify([session.shape.id])||project!==session.source||historyTick!==session.revision||frame!==session.at||layerId!==session.layer||JSON.stringify(groupScope)!==session.scope||busy||playing||activeLayer.locked||!activeLayer.visible||selectionTrajectoryStamp(project)!==session.signature)throw Error('The original text source or editing context changed. Copy unfinished text before cancelling and reopening.');
   }
@@ -1809,7 +1833,7 @@
       const changed=JSON.stringify(before)!==JSON.stringify(prepared),commit=changed?history.prepareRecord(before,session.owner?'Edit text':'Create text'):undefined;
       active();if(selectionTrajectoryStamp(prepared)!==output)throw Error('Prepared text changed before publication.');
       if(changed){commit!();project=prepared;historyTick++;dirty=true;status=session.owner?'Edit text':'Create text';try{writeProjectRecovery(recovery);}catch{status='Recovery cache is full; save the project folder.';}}
-      textDefaults={...clone(shape.text!),content:'',runs:[]};stageText=null;stageTextPreview=null;selected=shape.text!.content?[shape.id]:[];error=warning;return null;
+      textDefaults={...clone(shape.text!),content:'',runs:[]};delete textDefaults.background;delete textDefaults.border;stageText=null;stageTextPreview=null;selected=shape.text!.content?[shape.id]:[];error=warning;return null;
     }catch(cause){return String(cause);}
   }
 
@@ -1832,7 +1856,7 @@
     };
   }
   function applyTextRange(action: TextRangeAction) {
-    if (!hasTextRange || !textSelection || activeLayer.locked || !activeLayer.visible) return;
+    if (!hasTextRange || !textSelection || inspectorLocked || (!crossText && !activeLayer.visible)) return;
     try {
       const next: {
         content: string;
@@ -1938,6 +1962,8 @@
   import {dissolveContourAnchor} from '../../../packages/geometry/src/simplify-contour-spans';
   import {
     lassoContains,
+    lassoTouches,
+    selectionOutlinePicks,
     combineSelection,
     type SelectionMode,
   } from '../../../packages/geometry/src/lasso';
@@ -2408,7 +2434,7 @@
     if (activeLayer.locked || !activeLayer.visible || points.length < 3) return;
     if ((tool === 'select' || partialPaint) && activeLayer.drawingMode === 'merge') {
       const context = lassoContext();
-      const source=project,signature=projectRenderSignature,revision=historyTick,selection=paintRegion;
+      const source=project,signature=projectRenderSignature,revision=historyTick,selection=paintRegion,selectedBefore=[...selected];
       // Only the exact current selection can carry a prior precision exclusion.
       const previousOmissions = lassoSelectionMode !== 'replace' ? currentRegionMask()?.omitted : undefined;
       paintSelectionJob?.abort();
@@ -2434,6 +2460,13 @@
           lassoTransformReady=true;
           paintRegionContext = context;
           selected = 'whole' in result ? result.whole ?? [] : [];
+          // Text is never cut. When the outline selects no paint, touched text
+          // is selected whole; a paint region and objects cannot move together.
+          const texts = shapes.filter(s => s.kind === 'text' && directMember(s) && lassoTouches(s, points)).map(s => s.id);
+          if (texts.length && !paintRegion.length)
+            selected = expandSelection(shapes, lassoSelectionMode === 'replace'
+              ? [...new Set([...selected, ...texts])]
+              : combineSelection(selectedBefore, texts, lassoSelectionMode), groupScope);
           error = '';
           status = omitted?.length ? (paintRegion.length
             ? 'Selected the paint that could be resolved. Some drawings were too fine to cut and were left out.'
@@ -2451,7 +2484,7 @@
     }
     const hits = expandSelection(
       shapes,
-      shapes.filter((s) => inScope(s, groupScope) && lassoContains(s, points)).map((s) => s.id),
+      shapes.filter((s) => inScope(s, groupScope) && selectionOutlinePicks(s, points)).map((s) => s.id),
       groupScope,
     );
     selected = combineSelection(selected, hits, lassoSelectionMode);
@@ -2811,9 +2844,22 @@
     if (members.length === ids.size && members.every(s=>ids.has(s.id) && s.kind!=='text' && s.kind!=='symbol' && (!s.groupBlur || s.groupBlur.group===group)))
       return {group, members};
   });
+  /** One ungrouped text object selected in Visible unlocked layers mode, which
+   * otherwise has no active-layer selection to inspect. Its layer is unlocked. */
+  const crossText = $derived.by(() => {
+    if (!crossLayerMode || multiSelection?.length !== 1) return;
+    const [track, at, id] = JSON.parse(multiSelection[0]) as [string, number, string];
+    const layer = project.layers.find(l => l.id === track);
+    if (!layer || layer.locked || !layer.visible) return;
+    const key = keyAt(layer, frame);
+    const shape = key.frame === at ? key.shapes.find(s => s.id === id) : undefined;
+    return shape?.kind === 'text' && !shape.groups?.length ? { layer, shape } : undefined;
+  });
   const primary = $derived(
-    stageTextPreview ?? (groupedSelection ? undefined : nodeDisplayShapes.find((s) => tool==='subselect' && selected.includes(nodeOwner) ? s.id===nodeOwner : selected.includes(s.id))),
+    stageTextPreview ?? crossText?.shape ?? (groupedSelection ? undefined : nodeDisplayShapes.find((s) => tool==='subselect' && selected.includes(nodeOwner) ? s.id===nodeOwner : selected.includes(s.id))),
   );
+  /** Whether the inspected artwork's layer is locked. */
+  const inspectorLocked = $derived(crossText ? false : activeLayer.locked);
   const textCharacterStyle=$derived(stageText ? stageTextStyle : primary?.text);
   const hasTextRange = $derived(
     !!primary?.text &&
@@ -4407,6 +4453,7 @@
     if (gesture || busy) return;
 
     const before = clone(project);
+    const crossTextBefore = crossText ? multiSelection?.[0] : undefined;
     try {
       apply();
       if (before.layerMasks?.length || project.layerMasks?.length) validateProject(project);
@@ -4426,6 +4473,10 @@
       return;
     }
     changed(before, label, undefined, refreshRemembered);
+    // A property edit of the single text selected across visible layers keeps
+    // that selection: the edit changes the text, not which artwork is picked.
+    if (crossTextBefore && crossLayerMode && multiSelection?.length === 1 &&
+        multiSelection[0] === crossTextBefore) multiSelectionScope = currentMultiSelectionScope();
     return before;
   }
   function editCurve(label: string, fn: () => void) {
@@ -8214,8 +8265,9 @@
         else if (lassoSelectionMode === 'replace') paintRegion = [];
       } else
         selected = shapes
-          .filter((s) =>
-            authoringCorners(s)
+          .filter((s) => s.kind === 'text'
+            ? lassoTouches(s, [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }])
+            : authoringCorners(s)
               .every(
                 (p) =>
                   p.x >= Math.min(a.x, b.x) &&
@@ -8869,10 +8921,16 @@
     if (!primary?.gradient || !Number.isFinite(percent)) return;
     setStyle({ gradient: editGradientStop(primary.gradient, index, { opacity: percent / 100 }) });
   }
+  // Last chosen box colors, offered when a background or border is turned on.
+  let textBoxBackground = $state('#ffffff'), textBoxBorder = $state({ color: '#000000', width: 1 });
   function setTextBinding(binding: string | undefined, editable: boolean) {
     const text = primary?.text;
-    if (!text || stageText || activeLayer.locked ||
-        (text.dynamicBinding === binding && !!text.input === editable)) return;
+    if (!text || inspectorLocked || (text.dynamicBinding === binding && !!text.input === editable)) return;
+    // While the text is open on the canvas, the binding joins that edit.
+    if (stageText && stageTextEditor) {
+      stageTextEditor.properties({ dynamicBinding: binding, input: binding !== undefined && editable ? true : undefined });
+      return;
+    }
     edit('Change text binding', () => {
       if (binding === undefined) delete text.dynamicBinding;
       else text.dynamicBinding = binding;
@@ -8883,7 +8941,7 @@
   }
   function setText(patch: Partial<NonNullable<Vector['text']>>) {
     if(stageText&&stageTextEditor){stageTextEditor.properties(patch);return;}
-    if (!primary?.text || activeLayer.locked) return;
+    if (!primary?.text || inspectorLocked) return;
     if (patch.wrapWidth !== undefined) {
       if (!Number.isFinite(patch.wrapWidth)) return;
       patch.wrapWidth = Math.max(0, Math.min(100000, patch.wrapWidth));
@@ -10391,7 +10449,7 @@
   // The chosen Selection layers mode is remembered. Leaving the Selection tool, isolating a
   // group or editing a symbol suspends Visible unlocked layers mode, and it resumes afterwards.
   let selectionLayers=$state<'active'|'visible'>(initialPreferences.selectionLayers);
-  function crossLayerModeBlocked(){return busy||playing||preview||modal||timelineDrag||penDraft||pendingDrawingJobs||sampledStageMode||liveCurveConfig||symbolEditing;}
+  function crossLayerModeBlocked(){return busy||playing||preview||modal||timelineDrag||penDraft||pendingDrawingJobs||sampledStageMode||liveCurveConfig||symbolEditing||stageText;}
   function chooseSelectionLayers(enabled:boolean){
     if(crossLayerModeBlocked())return;
     if(enabled&&groupScope.length){error='Exit group isolation before selecting across layers.';return;}
@@ -10526,7 +10584,7 @@
     const ringBox={left:Math.min(...xs),top:Math.min(...ys),right:Math.max(...xs),bottom:Math.max(...ys)};
     const crossedTracks=(source:Project,masks?:Map<string,PaintRegion>)=>paintTracks(source).filter(({layer,keys:[key]})=>
       (mode!=='replace'&&masks?.has(layer.id))||key.shapes.some(shape=>{
-        if(shape.groups?.length||lassoContains(shape,ring))return false;
+        if(shape.groups?.length||shape.kind==='text'||lassoContains(shape,ring))return false;
         const b=objectBounds(shape);
         return b.left<ringBox.right&&b.right>ringBox.left&&b.top<ringBox.bottom&&b.bottom>ringBox.top;
       }));
@@ -10553,8 +10611,9 @@
       const objects=selectCurrentLayers(base,at,ring,previousWhole,mode).filter(id=>{
         const [layer,,shape]=JSON.parse(id) as [string,number,string];
         if(!paintLayers.has(layer)||kept.has(id))return true;
-        const track=tracks.find(t=>t.layer.id===layer)!;
-        return !!track.keys[0].shapes.find(s=>s.id===shape)?.groups?.length;
+        const track=tracks.find(t=>t.layer.id===layer)!,picked=track.keys[0].shapes.find(s=>s.id===shape);
+        // Grouped artwork and text stay whole beside the paint that is cut.
+        return !!picked?.groups?.length||picked?.kind==='text';
       });
       const replaced:[string,Vector[]][]=[],masks:[string,PaintRegion][]=[],omittedByLayer:[string,string[]][]=[],created:string[]=[];
       const chosen=[...objects];let omittedAny=false;
@@ -16733,7 +16792,9 @@
       closePreview(false);
     };
   });
-  const symbolConversionBlocked = $derived(busy || !!gesture || !!penDraft || !!pendingDrawingJobs || !!groupScope.length || activeLayer.locked || !activeLayer.visible || liveInputBlocked() || sampledStageMode || !!liveCurveConfig || multiFrame || (!selected.length && !paintRegion.length));
+  const symbolConversionBlocked = $derived(busy || !!gesture || !!penDraft || !!pendingDrawingJobs || !!groupScope.length || liveInputBlocked() || sampledStageMode || !!liveCurveConfig ||
+    (crossLayerMode ? !crossSelectionOnOneLayer()
+      : activeLayer.locked || !activeLayer.visible || multiFrame || (!selected.length && !paintRegion.length)));
 </script>
 
 {#if crossGroupDraft}<CrossLayerGroup project={crossGroupDraft.project} frame={crossGroupDraft.frame} preferred={crossGroupDraft.preferred} selection={crossGroupDraft.selection} maskedLayer={crossGroupDraft.maskedLayer} apply={async(request,admit)=>{await publishCrossLayerChange(request,undefined,admit);}} cancel={dismissCrossLayerGroup}/>{/if}
@@ -17795,7 +17856,7 @@
             // A double-click on the first corner closes the outline with its first click; the
             // single corner its second click started is dropped, keeping the new selection.
             if(polygonLasso.length){if(polygonLasso.length>=3)finishPolygonLasso();else polygonLasso=[];return;}
-            if(!liveCurveConfig&&!sampledStageMode&&!liveInputBlocked()&&tool==='select'&&primary?.kind==='text'&&selected.length===1&&directMember(primary)){beginStageText(primary,point(e as unknown as PointerEvent));return;}
+            if(!liveCurveConfig&&!sampledStageMode&&!liveInputBlocked()&&tool==='select'&&!stageText&&editTextAt(point(e as unknown as PointerEvent)))return;
             if(pickConnectedStrokes(e))return;
             if(pickCrossConnected(e))return;
             if(!liveCurveConfig&&!sampledStageMode&&!liveInputBlocked()&&tool==='select'&&primary?.kind==='symbol'&&selected.length===1&&directMember(primary)){editSymbolInContext();return;}
@@ -17826,7 +17887,7 @@
             preview={value=>stageTextPreview=value} apply={finishStageText} formatting={style=>stageTextStyle=style}
             selection={(start,end,content)=>{if(stageText)textSelection={owner:stageText.shape.id,start,end,content};}}
             cancel={()=>{const owner=stageText?.owner;stageText=null;stageTextPreview=null;selected=owner?[owner]:[];canvas.focus();}}
-            outside={stageDispatch.down}/>{/key}
+            outside={event=>queueMicrotask(()=>stageDispatch.down(event))}/>{/key}
         {/if}
         {#if !liveCurveConfig && !sampledStageMode && editNodeHintsOnStage && !playing}
     {#key `${project.id}:${layerId}:${frame}:${rangeStart}:${rangeEnd}`}
@@ -19054,7 +19115,7 @@
       {#if canAuthorOpacity && primary}
         <DockPanel id="opacity" heading="OPACITY CHANNEL" blocked={liveInputBlocked()||!!liveCurveConfig}>
         {#key project}
-          {#key JSON.stringify([historyTick, layerId, primary.id, frame, groupScope])}
+          {#key JSON.stringify([historyTick, layerId, primary?.id, frame, groupScope])}
             <OpacityChannel {frame} duration={project.duration} opacity={primary.opacity ?? 1}
               binding={selectedOpacityChannels.length === 1 ? selectedOpacityChannels[0] : undefined}
               onapply={applyOpacityChannel} />
@@ -19641,14 +19702,14 @@
         </DockPanel>
       {/if}
       {#if primary}
-        {#if primary.kind !== 'symbol' || selected.length !== 1}<DockPanel id="position" heading="POSITION AND SIZE" blocked={liveInputBlocked()||!!liveCurveConfig}>
+        {#if !crossText && (primary.kind !== 'symbol' || selected.length !== 1)}<DockPanel id="position" heading="POSITION AND SIZE" blocked={liveInputBlocked()||!!liveCurveConfig}>
           {@render artworkDimensions(primary, activeLayer.locked)}
           <p class="hint">
             Use Selection handles to transform. These fields describe the local geometry and
             additional rotation; Transform shows the resulting stage bounds.
           </p>
         </DockPanel>{/if}
-        {#if primary.kind !== 'symbol'}<DockPanel id="paint" heading="FILL AND STROKE" blocked={liveInputBlocked()||!!liveCurveConfig}>
+        {#if !crossText && primary.kind !== 'symbol'}<DockPanel id="paint" heading="FILL AND STROKE" blocked={liveInputBlocked()||!!liveCurveConfig}>
           <label class="property-line"
             >Fill type<select
               aria-label="Fill type"
@@ -20075,9 +20136,9 @@
             </p>
           </DockPanel>{/if}
         {#if primary.text}<DockPanel id="text" heading={primary.text.input ? 'INPUT TEXT' : primary.text.dynamicBinding ? 'DYNAMIC TEXT' : 'STATIC TEXT'} blocked={liveInputBlocked()||!!liveCurveConfig}>
-            {#key primary.id}
+            {#key primary?.id}
               <DynamicTextBinding value={primary.text.dynamicBinding} input={primary.text.input}
-                disabled={!!stageText || activeLayer.locked} change={setTextBinding} />
+                disabled={inspectorLocked} change={setTextBinding} />
             {/key}
 
             <label class="property-line"
@@ -20144,10 +20205,10 @@
                 ><option value="none">None</option></select
               ></label
             >
-            <TextFontControls font={textCharacterStyle?.font} disabled={activeLayer.locked}
+            <TextFontControls font={textCharacterStyle?.font} disabled={inspectorLocked}
               embedded={project.assets.flatMap(a => a.font?.dataUrl ? [a.font.family] : [])}
               change={font=>setText({font})} />
-            <button disabled={!!stageText || activeLayer.locked || selected.length !== 1}
+            <button disabled={!!stageText || inspectorLocked || selected.length !== 1}
               onclick={outlineSelectedText}>Convert text to outlines</button>
             <p class="hint">
               Use an installed family, a project font or a comma-separated fallback list.
@@ -20278,19 +20339,19 @@
             </details>
             <div class="button-row" aria-label="Selected text actions">
               <button
-                disabled={!hasTextRange || activeLayer.locked}
+                disabled={!hasTextRange || inspectorLocked}
                 onclick={() => applyTextRange('uppercase')}>Uppercase selection</button
               >
               <button
-                disabled={!hasTextRange || activeLayer.locked}
+                disabled={!hasTextRange || inspectorLocked}
                 onclick={() => applyTextRange('lowercase')}>Lowercase selection</button
               >
               <button
-                disabled={!hasTextRange || activeLayer.locked}
+                disabled={!hasTextRange || inspectorLocked}
                 onclick={() => applyTextRange('duplicate')}>Duplicate selected text</button
               >
               <button
-                disabled={!hasTextRange || activeLayer.locked}
+                disabled={!hasTextRange || inspectorLocked}
                 onclick={() => applyTextRange('delete')}>Delete selected text</button
               >
             </div>
@@ -20333,6 +20394,24 @@
                 ><option>left</option><option>center</option><option>right</option></select
               ></label
             >
+            <!-- The box behind the text: no background and no border by default. -->
+            <label class="property-line" title="Fill the text box with a solid color. Off by default.">
+              <input aria-label="Text background" type="checkbox" disabled={inspectorLocked} checked={!!primary.text.background}
+                onchange={e => setText({ background: e.currentTarget.checked ? textBoxBackground : undefined })} />Background
+              <input aria-label="Text background color" type="color" disabled={inspectorLocked || !primary.text.background}
+                value={primary.text.background ?? textBoxBackground}
+                onchange={e => { textBoxBackground = e.currentTarget.value; setText({ background: textBoxBackground }); }} /></label>
+            <label class="property-line" title="Outline the text box. Off by default.">
+              <input aria-label="Text border" type="checkbox" disabled={inspectorLocked} checked={!!primary.text.border}
+                onchange={e => setText({ border: e.currentTarget.checked ? { ...textBoxBorder } : undefined })} />Border
+              <input aria-label="Text border color" type="color" disabled={inspectorLocked || !primary.text.border}
+                value={primary.text.border?.color ?? textBoxBorder.color}
+                onchange={e => { textBoxBorder = { ...textBoxBorder, color: e.currentTarget.value }; setText({ border: { ...(primary?.text?.border ?? textBoxBorder), color: e.currentTarget.value } }); }} />
+              <input aria-label="Text border width" type="number" min="0.1" max="100" step="0.5" disabled={inspectorLocked || !primary.text.border}
+                value={primary.text.border?.width ?? textBoxBorder.width}
+                onchange={e => { const width = e.currentTarget.valueAsNumber;
+                  if (!(width > 0 && width <= 100)) { e.currentTarget.value = String(primary?.text?.border?.width ?? textBoxBorder.width); return; }
+                  textBoxBorder = { ...textBoxBorder, width }; setText({ border: { ...(primary?.text?.border ?? textBoxBorder), width } }); }} /> px</label>
           </DockPanel>{/if}
         {#if primary.bitmap}<DockPanel id="bitmap" heading="BITMAP PAINT" blocked={liveInputBlocked()||!!liveCurveConfig}>
           {#if traceableBitmap()}<button onclick={openBitmapTrace}>Trace bitmap…</button>{/if}

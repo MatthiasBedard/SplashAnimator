@@ -81,3 +81,24 @@ export function combineSelection(
   if (mode === 'intersect') return previous.filter((id) => found.has(id));
   return hits;
 }
+
+function segmentsCross(a: Point, b: Point, c: Point, d: Point) {
+  const r = sub(b, a), s = sub(d, c), denominator = cross(r, s);
+  if (Math.abs(denominator) < epsilon) return false;
+  const q = sub(c, a), t = cross(q, s) / denominator, u = cross(q, r) / denominator;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+}
+/** Any overlap between the transformed authoring box and the outline: a box
+ * corner inside the outline, an outline point inside the box, or crossing edges. */
+export function lassoTouches(s: Vector, ring: Point[]): boolean {
+  if (ring.length < 3 || ring.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return false;
+  const corners = authoringCorners(s);
+  if (corners.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return false;
+  if (corners.some(p => inside(ring, p)) || ring.some(p => inside(corners, p))) return true;
+  return corners.some((a, i) => ring.some((c, j) =>
+    segmentsCross(a, corners[(i + 1) % 4], c, ring[(j + 1) % ring.length])));
+}
+/** Text objects are selected by any touch; other artwork must be enclosed. */
+export function selectionOutlinePicks(s: Vector, ring: Point[]): boolean {
+  return s.kind === 'text' ? lassoTouches(s, ring) : lassoContains(s, ring);
+}

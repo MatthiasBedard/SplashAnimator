@@ -236,6 +236,9 @@
           ? replaceTextContent(metrics, value, patch.content)
           : structuredClone(value);
       next.text = { ...next.text!, ...patch, content: next.text!.content };
+      // An undefined property, such as a cleared dynamic binding, is removed.
+      for (const [key, entry] of Object.entries(patch))
+        if (entry === undefined) delete (next.text as Record<string, unknown>)[key];
       next = measureTextField(metrics, next);
       const before = snapshot();
       if (patch.content !== undefined) {

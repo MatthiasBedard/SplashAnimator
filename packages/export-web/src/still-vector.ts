@@ -153,7 +153,16 @@ export function encodeSvg(
         return `<tspan x="${x}" y="${baseline + index * text.size * (text.lineHeight ?? 1.2)}">${xml(line)}</tspan>`;
       })
       .join('');
-    return `<text transform="matrix(${transform}) scale(${sx} ${sy})" ${attributes} paint-order="stroke fill" font-family="${xml(text.font)}" font-size="${text.size}" font-weight="${text.bold ? 'bold' : 'normal'}" font-style="${text.italic ? 'italic' : 'normal'}" text-anchor="${anchor}" direction="${text.direction ?? 'ltr'}" letter-spacing="${text.letterSpacing ?? 0}" word-spacing="${text.wordSpacing ?? 0}" xml:space="preserve">${rows}</text>`;
+    const border = text.border && text.border.width > 0
+      ? Math.min(text.border.width, Math.abs(item.width), Math.abs(item.height)) : 0;
+    const box =
+      (text.background
+        ? `<rect transform="matrix(${transform})" x="0" y="0" width="${item.width}" height="${item.height}" fill="${text.background}" fill-opacity="${opacity}" stroke="none"/>`
+        : '') +
+      (border
+        ? `<rect transform="matrix(${transform})" x="${border / 2}" y="${border / 2}" width="${item.width - border}" height="${item.height - border}" fill="none" stroke="${text.border!.color}" stroke-opacity="${opacity}" stroke-width="${border}" stroke-linejoin="miter"/>`
+        : '');
+    return `${box}<text transform="matrix(${transform}) scale(${sx} ${sy})" ${attributes} paint-order="stroke fill" font-family="${xml(text.font)}" font-size="${text.size}" font-weight="${text.bold ? 'bold' : 'normal'}" font-style="${text.italic ? 'italic' : 'normal'}" text-anchor="${anchor}" direction="${text.direction ?? 'ltr'}" letter-spacing="${text.letterSpacing ?? 0}" word-spacing="${text.wordSpacing ?? 0}" xml:space="preserve">${rows}</text>`;
   }
 
   function paintTracks(layers: VectorStillTrack[], masks: Masks): string {
