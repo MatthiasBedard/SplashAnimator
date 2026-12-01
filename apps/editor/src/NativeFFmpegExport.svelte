@@ -95,26 +95,28 @@
         if (soundtrack && audio) {
           message = 'Preparing project audio…';
           const deadline = performance.now() + 60000;
-          const remaining = () => Math.max(1, Math.ceil(deadline - performance.now()));
-          const { prepareProjectAudio } = await import('../../../packages/audio/src/project-preview');
+          const remaining = () => {
+            active();
+            return Math.max(1, Math.ceil(deadline - performance.now()));
+          };
+          const { prepareFixedRateVideoAudio } = await import('./export-video-audio');
           active();
-          const mixed = await prepareProjectAudio(input.snapshot, async (path, signal) => {
+          const mixed = await prepareFixedRateVideoAudio(input.snapshot, async (path, signal) => {
             active();
             const blob = await soundtrack.load(path, signal);
             active();
             return blob;
           }, {
-            signal: request.signal, timeoutMs: remaining(), startFrame: video.sourceStartFrame,
+            signal: request.signal, remaining, startFrame: video.sourceStartFrame,
             endFrame: video.sourceEndFrameExclusive, sampleRate: audio.sampleRate, channelCount: audio.channels,
+            rejectClipping: protectMix,
           });
           active();
-          if (mixed.startSample !== audio.start || mixed.endSample !== audio.end ||
+          if (mixed.sampleRate !== audio.sampleRate || mixed.startSample !== audio.start || mixed.endSample !== audio.end ||
               mixed.channels.length !== audio.channels || mixed.channels.some(channel => channel.length !== audio.frames))
             throw Error('Prepared WAV timing changed.');
           if (mixed.clippedSamples > 0) {
             const peak = mixed.peak.toFixed(3);
-            if (protectMix)
-              throw Error(`${mixed.clippedSamples} channel samples would clip (peak ${peak}). Lower clip or scene master volume, or clear Stop export if the mix clips.`);
             clippingSummary = ` ${mixed.clippedSamples} channel samples clipped (peak ${peak}).`;
           }
           const { encodePcm16WavAsync } = await import('../../../packages/audio/src/wav-encode-async');

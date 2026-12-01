@@ -5,6 +5,7 @@ import { newLayer, newProject, type Vector } from '../../packages/document/src';
 import { encodeEmbeddedFont } from '../../packages/document/src/embedded-font';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { pcm16WavFixture } from '../wav-fixture';
+import { selectedHighRateOpusFixture } from '../timeline-audio-repeats';
 import { livePresentationFixture } from '../live-motion-presentation-fixture';
 import { createBasicMotionSpan } from '../../packages/animation/src/motion-spans';
 
@@ -168,15 +169,16 @@ test('desktop timeline stages exact selected PNG pixels and discards cancelled o
   expect(errors).toEqual([]);
 });
 
-for (const mono of [false, true]) test(`desktop FFmpeg rejects a clipped selected mix before staging media in ${mono ? 'mono' : 'authored channels'}`, async ({ page }) => {
+for (const mode of ['authored channels', 'mono', '96 kHz'] as const) test(`desktop FFmpeg rejects a clipped selected mix before staging media in ${mode}`, async ({ page }) => {
   const token = process.env.SPLASH_TEST_LICENSE;
   test.skip(!token, 'Run with the isolated licensing test fixture.');
-  const project = fixture(true);
-  project.audioClips![0].gain = 3;
-  const plane = Array<number>(16000).fill(16384);
-  const bytes = pcm16WavFixture([plane, plane], 48000);
+  const highRate = mode === '96 kHz';
+  const project = highRate ? selectedHighRateOpusFixture().project : fixture(true);
+  if (!highRate) project.audioClips![0].gain = 3;
+  const plane = Array<number>(16000).fill(highRate ? 24576 : 16384);
+  const bytes = highRate ? pcm16WavFixture([plane], 96000) : pcm16WavFixture([plane, plane], 48000);
   const folder = 'C:/SplashTests/FFmpegClipping.spl';
-  const expectedChannels = mono ? 1 : 2;
+  const expectedChannels = mode === 'authored channels' ? 2 : 1;
   await page.addInitScript(({ project, license, bytes, folder, expectedChannels }) => {
     if (window !== window.top) return;
     const calls: string[] = [];
@@ -218,11 +220,11 @@ for (const mono of [false, true]) test(`desktop FFmpeg rejects a clipped selecte
   await expect(protect).not.toBeChecked();
   const channels = dialog.getByLabel('Audio channels', { exact: true });
   await expect(channels).toHaveValue('authored', { timeout: 4000 });
-  if (mono) await channels.selectOption('mono');
+  if (mode === 'mono') await channels.selectOption('mono');
   await protect.check();
   await dialog.getByRole('button', { name: 'Choose files and encode…', exact: true }).click();
   const clipped = expectedChannels * (Math.round(5 * 48000 / project.fps) - Math.round(2 * 48000 / project.fps));
-  await expect(dialog.getByRole('alert')).toContainText(`${clipped} channel samples would clip (peak 1.500)`);
+  await expect(dialog.getByRole('alert')).toContainText(highRate ? 'channel samples would clip (peak 1.500)' : `${clipped} channel samples would clip (peak 1.500)`);
   await expect(protect).toBeEnabled();
   expect(await page.evaluate(() => Reflect.get(window, 'ffmpegClippingCalls'))).toEqual(['ffmpeg_choose_capture', 'ffmpeg_cancel']);
 });
@@ -1151,6 +1153,9 @@ for (const selected of [false, true])
     test(`FFmpeg file save exact download bytes selected ${selected} audio ${audio}`, async ({
       page,
     }) => {
+      const license = process.env.SPLASH_TEST_LICENSE;
+      test.skip(!license, 'Run with the isolated licensing test fixture.');
+      await page.addInitScript(token => localStorage.setItem('splash-license-v1', token!), license);
       await saveHarness(page, 'success');
       const f = await setup(page, audio),
         before = await f.read(),
@@ -1526,6 +1531,80 @@ for (const source of [false, true])
       await directory.removeEntry('splash-ffmpeg-save-check-' + String(source) + '.zip');
     }, source);
   });
+
+for (const save of [false, true]) test(`FFmpeg input bundle preserves 96 kHz edits in the ${save ? 'selected file save' : 'full download'}`, async ({ page }, testInfo) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing test fixture.');
+  const { project, bytes, tone } = selectedHighRateOpusFixture();
+  project.width = project.height = 32;
+  const art: Vector = { id: 'picture', kind: 'rectangle', x: 0, y: 0, width: 32, height: 32, rotation: 0,
+    fill: '#ff0000', stroke: '#ff0000', strokeWidth: 0, points: [] };
+  project.layers[0].keys = [{ frame: 0, shapes: [art] }, { frame: 3, shapes: [{ ...art, fill: '#00ff00' }] }];
+  await page.addInitScript(({ license, project }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-license-v1', license!);
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+    Reflect.set(window, 'showSaveFilePicker', async () => ({
+      async createWritable() {
+        const chunks: Uint8Array<ArrayBuffer>[] = [];
+        return new WritableStream<Uint8Array>({
+          write(chunk) { chunks.push(Uint8Array.from(chunk)); },
+          close() { Reflect.set(window, 'highRateBundle', new Blob(chunks)); },
+        });
+      },
+    }));
+  }, { license, project });
+  await recoverFixture(page);
+  const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+  const before = await recovery();
+  const settings = await openExportSettings(page);
+  await settings.getByLabel('Export format').selectOption('ffmpeg');
+  if (save) {
+    await settings.getByLabel('Export start frame').fill('3');
+    await settings.getByLabel('Export end frame').fill('9');
+    await settings.getByRole('button', { name: 'Use frame range', exact: true }).click();
+  }
+  await settings.getByRole('button', { name: save ? 'Save selected FFmpeg inputs to file…' : 'Export FFmpeg input bundle…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: save ? 'Save FFmpeg input bundle' : 'Export FFmpeg input bundle', exact: true });
+  await dialog.getByLabel('Include project audio in FFmpeg bundle').check();
+  const select = (data: Uint8Array) => dialog.getByLabel('FFmpeg WAV for assets/audio/tone.wav').setInputFiles({
+    name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(data),
+  });
+  const run = dialog.getByRole('button', { name: save ? 'Save FFmpeg input ZIP' : 'Export FFmpeg input ZIP', exact: true });
+  await dialog.getByLabel('Stop export if the mix clips').check();
+  await select(pcm16WavFixture([Array(tone.length).fill(24576)], 96000));
+  await run.click();
+  await expect(dialog.getByRole('alert')).toContainText('channel samples would clip (peak 1.500)');
+  expect(await page.evaluate(() => Reflect.has(window, 'highRateBundle'))).toBe(false);
+  await select(bytes);
+  const pending = save ? undefined : page.waitForEvent('download');
+  await run.click();
+  const length = save ? 11211 : 14414, count = save ? 7 : 9;
+  await expect(dialog.getByRole('status')).toContainText(`${count} FFmpeg PNG inputs with 48 kHz WAV`);
+  const zip = pending ? await fs.readFile((await (await pending).path())!) : Buffer.from(await page.evaluate(async () => {
+    const file: Blob = Reflect.get(window, 'highRateBundle');
+    return [...new Uint8Array(await file.arrayBuffer())];
+  }));
+  const files = unzip(zip), plan = JSON.parse(files.get('ffmpeg.json')!.toString());
+  expect(plan.video).toMatchObject({ frameCount: count, firstNumber: save ? 3 : 1 });
+  expect(plan.audio).toMatchObject({ sampleRate: 48000, channels: 1, frames: length, clippedSamples: 0 });
+  const expected = await page.evaluate(async ({ length, save, tone }) => {
+    const context = new OfflineAudioContext(1, length, 48000);
+    const input = context.createBuffer(1, save ? 22423 : 28829, 96000);
+    const data = input.getChannelData(0), onset = save ? 3204 : 9610;
+    data.set(tone.slice(1).map(sample => sample / 16384), onset);
+    data[onset] *= .25;
+    const source = context.createBufferSource();
+    source.buffer = input; source.connect(context.destination); source.start();
+    const rendered = await context.startRendering();
+    return Array.from(rendered.getChannelData(0), sample => Math.round(sample * 32768) || 0);
+  }, { length, save, tone });
+  const wav = files.get('audio.wav')!;
+  expect(wav.length).toBe(44 + length * 2);
+  expect(Array.from({ length }, (_, i) => wav.readInt16LE(44 + i * 2))).toEqual(expected);
+  await fs.writeFile(testInfo.outputPath('high-rate.zip'), zip);
+  expect(await recovery()).toBe(before);
+});
 
 for (const save of [false, true]) test(`FFmpeg input bundle clipping guard protects a ${save ? 'selected file save' : 'full download'}`, async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
