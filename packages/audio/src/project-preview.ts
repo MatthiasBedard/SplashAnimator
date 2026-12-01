@@ -142,9 +142,18 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   const playbackGain=2**Math.ceil(Math.log2(Math.max(1,sum)));
   const gains = clips.map((clip, index) => index < timelineClips.length ? gainFor(clip, index) :
     clip.gain * (snapshot.audioMasterGain ?? 1));
-  // Timeline waveforms still need silent clips for placement and Solo decisions.
-  // Their sources cannot contribute samples and need not be loaded or decoded.
-  const rendered = gains.map(gain => !job.skipSilentSources || gain !== 0);
+  const selectedRange = !looping && (startFrame !== 0 || endFrame < snapshot.duration);
+  // Keep the full clip list for mix decisions and the output clock. Only read sources
+  // needed by the requested range, and skip zero-gain sources in waveform jobs.
+  const rendered = clips.map((clip, index) => {
+    if (job.skipSilentSources && gains[index] === 0) return false;
+    if (!selectedRange) return true;
+    const metadata = assets.get(clip.assetId)!.audio!;
+    const cue = exposed[index - timelineClips.length];
+    const timing = cue ? graphicClipSamples(cue, metadata, snapshot.fps, sampleRate) :
+      timelineClipSamples(clip, metadata, snapshot, sampleRate);
+    return timing.end > timing.start && timing.start < range.end && timing.end > range.start;
+  });
   const requiredSources = clips.filter((_, index) => rendered[index]);
   const admitted=new Set<string>();let convertedBytes=0;
   for(const clip of requiredSources){const a=assets.get(clip.assetId)!.audio!;

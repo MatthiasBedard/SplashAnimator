@@ -3,7 +3,7 @@ import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from 
 import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline,moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
-import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
+import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,prepareRangeBeforeMissingAudio,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
 import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWaveformFixture,selectedHighRateOpusFixture,verifyDenseEnvelopeWaveforms,verifyDenseEnvelopeWav,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import {test,expect,type Page} from '@playwright/test';
@@ -1498,7 +1498,7 @@ test('reuses the saved sound across visible layer waveforms and reloads it on Re
   expect(await recovery(page)).toEqual(project);
 });
 
-test('a missing audio source leaves healthy layer waveforms visible and can be retried', async ({ page }) => {
+test('a missing audio source leaves healthy layer waveforms visible and can be retried', async ({ page }, testInfo) => {
  const { project, sources } = unavailableLayerAudioFixture(), folder = 'C:/SplashTests/PartialWaveforms.spl';
  const license = process.env.SPLASH_TEST_LICENSE;
  test.skip(!license, 'Run with the isolated licensing fixture.');
@@ -1519,6 +1519,13 @@ test('a missing audio source leaves healthy layer waveforms visible and can be r
  }, { project, sources: sources.map(({ bytes, ...source }) => ({ ...source, bytes: [...bytes] })), folder, license });
  await page.goto('/');
  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+ const selected = await prepareRangeBeforeMissingAudio(page);
+ const selectedDownload = page.waitForEvent('download');
+ await selected.getByRole('button', { name: 'Download prepared WAV', exact: true }).click();
+ const output = testInfo.outputPath('before-missing-audio.wav');
+ await (await selectedDownload).saveAs(output);
+ expect(await readFile(output)).toEqual(Buffer.from(pcm16WavFixture([Array(2000).fill(8192)])));
+ await selected.getByRole('button', { name: 'Close dialog', exact: true }).click();
  await verifyPartialLayerWaveforms(page, project, async () => {
   await page.evaluate(() => Reflect.set(window, 'restoreLayerAudio', true));
  });

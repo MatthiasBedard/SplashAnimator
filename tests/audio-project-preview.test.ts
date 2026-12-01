@@ -11,6 +11,29 @@ import {hasPlacedMovieAudio,offlineSceneSoundtrack,planMovieSoundtrack} from '..
 import {authoredProjectAudioChannels,prepareProjectAudio} from '../packages/audio/src/project-preview';
 const fixture=()=>{const p=newProject();p.fps=100;p.duration=2;p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:160}}];p.audioClips=[{id:'c',assetId:'a',startFrame:0,offsetSamples:0,gain:1}];return p;};
 const blob=()=>new Blob([pcm16WavFixture([Array(160).fill(16384)])]);
+it('loads only the sources that overlap a selected range and retains the mix clock', async () => {
+ const p = fixture();
+ p.duration = 4;
+ p.assets.push({ ...p.assets[0], id: 'missing', path: 'assets/audio/missing.wav' });
+ const clip = p.audioClips![0];
+ clip.endSamples = 80;
+ p.schemaVersion = 62;
+ p.audioClips!.push({ ...clip, id: 'outside', assetId: 'missing', startFrame: 2 });
+ const load = vi.fn(async (path: string) => {
+  if (path.endsWith('missing.wav')) throw Error('Missing audio source');
+  return blob();
+ });
+ const before = await prepareProjectAudio(p, load, { startFrame: 0, endFrame: 2 });
+ expect(Array.from(before.channels[0])).toEqual([...Array(80).fill(.5), ...Array(80).fill(0)]);
+ expect(load).toHaveBeenCalledExactlyOnceWith('assets/audio/a.wav', expect.any(AbortSignal));
+ load.mockClear();
+ const gap = await prepareProjectAudio(p, load, { startFrame: 3, endFrame: 4 });
+ expect(Array.from(gap.channels[0])).toEqual(Array(80).fill(0));
+ expect(load).not.toHaveBeenCalled();
+ await expect(prepareProjectAudio(p, load, { startFrame: 0, endFrame: 3 })).rejects.toThrow('Missing audio source');
+ await expect(prepareProjectAudio(p, load)).rejects.toThrow('Missing audio source');
+});
+
 it('prepares a waveform without loading silent sources and keeps the usual export validation', async () => {
  const p = fixture();
  p.schemaVersion = 71;
@@ -49,7 +72,7 @@ it('prepares only visible placed graphic sources and preserves late repeat phase
  const load=vi.fn(async()=>raw);
  const range={startFrame:118,endFrame:120,sampleRate:8000,sceneAudioBaseRate:8000};
  const full=await prepareProjectAudio(p,load,range);
- expect(load.mock.calls).toHaveLength(2);
+ expect(load).toHaveBeenCalledExactlyOnceWith('assets/audio/a.wav', expect.any(AbortSignal));
  load.mockClear();
  const viewport=await prepareProjectAudio(p,load,{...range,graphicViewport:{}});
  expect(load).toHaveBeenCalledExactlyOnceWith('assets/audio/a.wav',expect.any(AbortSignal));

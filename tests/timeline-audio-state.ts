@@ -19,6 +19,22 @@ export function unavailableLayerAudioFixture() {
  return { project, sources };
 }
 
+export async function prepareRangeBeforeMissingAudio(page: Page) {
+ await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state', 'error');
+ await page.getByRole('button', { name: 'Control', exact: true }).click();
+ await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+ const dialog = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+ const last = dialog.getByLabel('Audio range last frame');
+ await dialog.getByLabel('Use project folder WAV files').check();
+ await last.fill('7');
+ await dialog.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+ await expect(dialog.getByRole('alert')).toBeVisible();
+ await last.fill('6');
+ await dialog.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+ await expect(dialog.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+ return dialog;
+}
+
 export async function verifyPartialLayerWaveforms(page: Page, project: Project, restore: () => Promise<void>) {
  const waves = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
  const [missing, healthy] = project.layers.map(layer => waves.locator(`[data-layer-audio="${layer.id}"]`));
