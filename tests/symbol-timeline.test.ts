@@ -1,6 +1,6 @@
 import { editSymbolBasicMotionSpan } from '../packages/animation/src/motion-spans';
 import { it, expect } from 'vitest';
-import { migrateProject, newProject, symbolLayers, MAX_SYMBOL_ARTWORK, type SymbolDefinition, type Vector } from '../packages/document/src';
+import { migrateProject, newProject, symbolLayers, validateProject, MAX_SYMBOL_ARTWORK, type SymbolDefinition, type Vector } from '../packages/document/src';
 import {
   copySymbolFrames,
   cutSymbolTracks,
@@ -45,6 +45,27 @@ const definition = (): SymbolDefinition => ({
       { frame: 5, shapes: [] },
     ],
   },
+});
+it('keeps symbol audio local while moving and copying its owning frames', () => {
+  const symbol = definition(), project = newProject();
+  project.symbols = [symbol];
+  project.assets = [{ id: 'sound', path: 'assets/audio/sound.wav',
+    audio: { name: 'Sound', format: 'pcm16-wav', frames: 400, channels: 1, sampleRate: 8000 } }];
+  const clip = { id: 'cue', assetId: 'sound', layerId: '@base', startFrame: 2, offsetSamples: 12, gain: .5 };
+  symbol.timeline!.audioClips = [clip];
+  expect(() => validateProject(project)).toThrow(/schema 77/);
+  project.schemaVersion = 77;
+  expect(validateProject(project).audioClips).toBeUndefined();
+  const moved = transferSymbolKey(symbol, 2, 4, true);
+  expect(moved.timeline?.audioClips).toEqual([{ ...clip, startFrame: 4 }]);
+  const copied = copySymbolTracks(moved, ['@base'], 4, 4, [moved], project.assets);
+  const placed = insertSymbolTracks(moved, 8, copied, ['@base'], [moved], project.assets);
+  expect(placed.timeline?.audioClips).toEqual([{ ...clip, startFrame: 4 }, { ...clip, id: expect.any(String), startFrame: 8 }]);
+  expect(placed.timeline?.audioClips?.[1].id).not.toBe(clip.id);
+  const cut = cutSymbolTracks(placed, ['@base'], 4, 4, [placed], project.assets);
+  expect(cut.clipboard.audioClips).toEqual([{ ...clip, startFrame: 0 }]);
+  expect(cut.definition.timeline?.audioClips?.map(entry => entry.startFrame)).toEqual([8]);
+  expect(symbol.timeline?.audioClips).toEqual([clip]);
 });
 it('moves symbol labels and scripts with their owning exposure through time edits', () => {
   const symbol = definition();

@@ -605,7 +605,7 @@
         commit(fromProject(project), active);
       } else
         commit(
-          editSymbolTracks(draft, selectedTracks, rangeStart, rangeEnd, action, symbols, assets),
+          editSymbolTracks(draft, selectedTracks, rangeStart, rangeEnd, action, symbols, assets, fps),
           active,
         );
       if (action === 'remove') {
@@ -951,6 +951,9 @@
       const comments = next.timeline!.frameComments?.filter(comment => comment.layerId !== layerId);
       if (comments?.length) next.timeline!.frameComments = comments;
       else delete next.timeline!.frameComments;
+      const clips = next.timeline!.audioClips?.filter(clip => clip.layerId !== layerId);
+      if (clips?.length) next.timeline!.audioClips = clips;
+      else delete next.timeline!.audioClips;
       commit(next);
       layerId = '@base';
       selectedTracks = ['@base'];

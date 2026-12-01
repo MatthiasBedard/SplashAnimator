@@ -1,6 +1,7 @@
 import {
   clone,
   newProject,
+  schemaVersionForSymbols,
   symbolLayers,
   type Project,
   type SymbolDefinition,
@@ -19,14 +20,13 @@ export function symbolMultiFrameProject(
   if (definition.timeline?.frameLabels) project.frameLabels = clone(definition.timeline.frameLabels);
   if (definition.timeline?.frameScripts) project.frameScripts = clone(definition.timeline.frameScripts);
   if (definition.timeline?.frameComments) project.frameComments = clone(definition.timeline.frameComments);
+  if (definition.timeline?.audioClips) project.audioClips = clone(definition.timeline.audioClips);
   project.assets = assets;
   project.symbols = symbols.map((s) => s.id !== definition.id ? s : definition.timeline?.frameScripts
     ? { ...definition, timeline: { ...definition.timeline, frameScripts: undefined } }
     : definition);
-  if (project.symbols.some(symbol => symbol.buttonSounds !== undefined)) project.schemaVersion = 76;
-  else if (project.layers.some(layer => layer.keys.at(-1)?.endOfLayer) ||
-      project.symbols.some(symbol => symbolLayers(symbol).some(layer => layer.keys.at(-1)?.endOfLayer)))
-    project.schemaVersion = 72;
+  project.schemaVersion = schemaVersionForSymbols(project.symbols, definition.timeline?.audioClips ? 77
+    : project.layers.some(layer => layer.keys.at(-1)?.endOfLayer) ? 72 : 59);
   return project;
 }
 
@@ -45,6 +45,8 @@ export function symbolFromMultiFrameProject(definition: SymbolDefinition, projec
     else delete result.timeline.frameScripts;
     if (project.frameComments) result.timeline.frameComments = clone(project.frameComments);
     else delete result.timeline.frameComments;
+    if (project.audioClips?.length) result.timeline.audioClips = clone(project.audioClips) as typeof result.timeline.audioClips;
+    else delete result.timeline.audioClips;
     if (result.timeline.layers)
       result.timeline.layers = clone(project.layers.filter((l) => l.id !== '@base'));
   }

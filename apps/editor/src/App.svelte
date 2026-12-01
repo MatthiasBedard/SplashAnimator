@@ -879,7 +879,7 @@
   function libraryPicked(keys=librarySelection.selected){return libraryItems.filter(item=>keys.includes(libraryKey(item)));}
   function libraryUsed(item:ReturnType<typeof libraryPicked>[number]){
     return item.kind==='symbol'?symbolUsed(project,item.id):item.kind==='bitmap'?bitmapUsed(item.id):
-      (project.symbols?.some(symbol => Object.values(symbol.buttonSounds ?? {}).includes(item.id)) ||
+      (project.symbols?.some(symbol => Object.values(symbol.buttonSounds ?? {}).includes(item.id) || symbol.timeline?.audioClips?.some(clip => clip.assetId === item.id)) ||
       Array.from(projectSceneData(project)).some(scene=>scene.audioClips?.some(clip=>clip.assetId===item.id)));
   }
   function renameLibrary(key:string,name:string){
@@ -21041,6 +21041,9 @@
         <p>Current frame: {frame+1}. Selected range: {rangeStart+1}–{rangeEnd+1}. Range commands use this timeline selection. HTML exports the full timeline. Each format keeps its supported background, playback and size limits.</p>
         {/if}
         <div class="export-options">
+        {#if !['still','png','gif','ivf'].includes(exportFormat) && project.symbols?.some(symbol => symbol.timeline?.audioClips?.length)}
+          <p>Symbol timeline audio is available in Timeline tools. This export omits those clips.</p>
+        {/if}
         <p aria-label="Export audio guidance">
           {#if ['still','png','gif'].includes(exportFormat)}
             Still images, PNG sequences, sprite sheets and GIF animations cannot contain audio. Choose HTML with audio or WebM with project audio to keep the soundtrack.

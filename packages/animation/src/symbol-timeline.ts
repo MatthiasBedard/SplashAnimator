@@ -11,6 +11,7 @@ import {
   retimeLayerFrameRanges,
   type FrameClip,
   type FramePasteOptions,
+  type LayerFrameClip,
 } from './timeline';
 import {
   assertSymbolHasArtwork,
@@ -21,6 +22,7 @@ import {
   id,
   keyAt,
   symbolLayers,
+  schemaVersionForSymbols,
   symbolArtworks,
   MAX_SYMBOL_ARTWORK,
   type Layer,
@@ -99,6 +101,11 @@ export function transferSymbolKey(
     { ...definition.timeline, layers: [from] }, result.timeline,
     [{ sourceId: layerId, targetId: destinationLayerId }], source, source, target,
   );
+  if (result.timeline.audioClips?.some(clip => clip.layerId === layerId && clip.startFrame === source)) {
+    const placed = result.timeline.audioClips.filter(clip => clip.layerId === layerId && clip.startFrame === source)
+      .map(clip => ({ ...clip, id: move ? clip.id : id(), layerId: destinationLayerId, startFrame: target }));
+    result.timeline.audioClips = [...result.timeline.audioClips.filter(clip => !move || clip.layerId !== layerId || clip.startFrame !== source), ...placed];
+  }
   return result;
 }
 
@@ -127,7 +134,7 @@ export function duplicateSymbolLayer(
   if (count + source.keys.reduce((sum, key) => sum + key.shapes.length, 0) > MAX_SYMBOL_ARTWORK)
     throw new Error('Duplication would exceed the project symbol artwork budget.');
   const validateLibrary = symbols !== undefined || !!source.motionSpans?.length;
-  const project = { ...newProject(), assets, symbols: library };
+  const project = { ...newProject(), assets, symbols: library, schemaVersion: schemaVersionForSymbols(library) };
   if (validateLibrary) validateProject(project);
   const {layer: copy} = copyLayerArtwork(source);
   const result = clone(definition);
@@ -135,6 +142,8 @@ export function duplicateSymbolLayer(
   const layers = result.timeline.layers ?? [];
   const index = layerId === '@base' ? 0 : layers.findIndex((l) => l.id === layerId) + 1;
   result.timeline.layers = [...layers.slice(0, index), copy, ...layers.slice(index)];
+  if (result.timeline.audioClips) result.timeline.audioClips.push(...result.timeline.audioClips
+    .filter(clip => clip.layerId === layerId).map(clip => ({ ...clone(clip), id: id(), layerId: copy.id })));
   if (validateLibrary)
     validateProject({ ...project, symbols: currentSymbolLibrary(result, library) });
   return { definition: result, layerId: copy.id };
@@ -290,6 +299,7 @@ export function editSymbolTracks(
   action: 'clear' | 'duplicate' | 'remove' | 'reverse' | 'keys',
   symbols?: SymbolDefinition[],
   assets: Project['assets'] = [],
+  fps = 24,
 ): SymbolDefinition {
   range(definition, start, end);
   if (!layerIds.length || new Set(layerIds).size !== layerIds.length)
@@ -302,7 +312,7 @@ export function editSymbolTracks(
   }
   if (action !== 'keys') {
     const targets = layerIds.map(layerId => writable(definition, layerId));
-    const project = symbolClipboardProject(definition, symbols ?? [], assets);
+    const project = symbolClipboardProject(definition, symbols ?? [], assets, fps);
     const validateLibrary = symbols !== undefined || targets.some(track => track.motionSpans?.length);
     if (validateLibrary) validateProject(project);
     else if (symbolArtworkCount(definition) > MAX_SYMBOL_ARTWORK)
@@ -359,20 +369,21 @@ export function retimeSymbolTracks(
   return finishSymbolClipboardEdit(definition, project, validateLibrary);
 }
 
-export type SymbolTrackClip = { tracks: { layerId: string; clip: FrameClip }[] };
-function symbolClipboardProject(definition: SymbolDefinition, symbols: SymbolDefinition[], assets: Project['assets']) {
+export type SymbolTrackClip = Omit<LayerFrameClip, 'projectId'>;
+function symbolClipboardProject(definition: SymbolDefinition, symbols: SymbolDefinition[], assets: Project['assets'], fps = 24) {
   const timeline = definition.timeline;
   // The edited symbol's scripts live on the temporary root during preparation.
   const editing = timeline?.frameScripts ? { ...definition, timeline: { ...timeline, frameScripts: undefined } } : definition;
   const library = currentSymbolLibrary(editing, symbols);
   return {
-    ...newProject(), duration: timeline?.duration ?? 1, assets,
-    schemaVersion: library.some(symbol => symbolLayers(symbol).some(layer => layer.keys.at(-1)?.endOfLayer)) ? 72 : 59,
+    ...newProject(), duration: timeline?.duration ?? 1, assets, fps,
+    schemaVersion: schemaVersionForSymbols(library),
     symbols: library,
     layers: symbolLayers(definition).map(layer => ({ ...layer })),
     frameLabels: timeline?.frameLabels,
     frameScripts: timeline?.frameScripts,
     frameComments: timeline?.frameComments,
+    audioClips: timeline?.audioClips as Project['audioClips'],
   } satisfies Project;
 }
 
@@ -381,6 +392,8 @@ function finishSymbolClipboardEdit(definition: SymbolDefinition, project: Return
   assertSymbolHasArtwork(project.layers);
   const timeline = { ...definition.timeline, duration: project.duration, keys: base.keys.slice(1) };
   publishFrameAnnotations(timeline, project);
+  if (project.audioClips?.length) timeline.audioClips = project.audioClips as typeof timeline.audioClips;
+  else delete timeline.audioClips;
   if (additional.length || definition.timeline?.layers) timeline.layers = additional;
   if (base.motionSpans !== undefined) timeline.motionSpans = base.motionSpans;
   else delete timeline.motionSpans;
@@ -409,8 +422,8 @@ export function cutSymbolTracks(
   for (const layerId of layerIds) writable(definition, layerId);
   const project = symbolClipboardProject(definition, symbols, assets);
   validateProject(project);
-  const { tracks } = cutLayerFrames(project, layerIds, start, end);
-  return { definition: finishSymbolClipboardEdit(definition, project), clipboard: { tracks } };
+  const { tracks, audioClips } = cutLayerFrames(project, layerIds, start, end);
+  return { definition: finishSymbolClipboardEdit(definition, project), clipboard: { tracks, audioClips } };
 }
 
 export function copySymbolTracks(
@@ -427,7 +440,8 @@ export function copySymbolTracks(
     throw new Error('Choose distinct symbol tracks.');
   for (const layerId of layerIds) writable(definition, layerId);
   const project = symbolClipboardProject(definition, symbols ?? [], assets);
-  return { tracks: copyLayerFrames(project, layerIds, start, end, includeMotion).tracks };
+  const { tracks, audioClips } = copyLayerFrames(project, layerIds, start, end, includeMotion);
+  return { tracks, audioClips };
 }
 /** Routed insertion: all tracks share one time extension and validate before assembly. */
 export function insertSymbolTracks(
@@ -451,7 +465,7 @@ export function insertSymbolTracks(
     throw new Error('Choose one distinct destination per copied track.');
   const targets = destinations.map(layerId => writable(definition, layerId));
   if (options?.holdPastedArtwork || symbols !== undefined || definition.timeline?.frameLabels?.length || definition.timeline?.frameScripts?.length ||
-      definition.timeline?.frameComments?.length ||
+      definition.timeline?.frameComments?.length || definition.timeline?.audioClips?.length || clipboard.audioClips?.length ||
       tracks.some(t => t.clip.motionSpans !== undefined) || targets.some(t => t.motionSpans?.length)) {
     const project = symbolClipboardProject(definition, symbols ?? [], assets);
     if (!Number.isSafeInteger(at) || at < 0 || (!options?.holdPastedArtwork && at > project.duration) ||
@@ -472,13 +486,15 @@ export function insertSymbolTracks(
     }));
     // Admit original clipboard values and recipe ranges before JSON cloning or ID remapping.
     validateProject({ ...project, duration: length, layers: clips,
-      frameLabels: undefined, frameScripts: undefined, frameComments: undefined });
+      frameLabels: undefined, frameScripts: undefined, frameComments: undefined, audioClips: undefined });
     const routed = clips.map((layer, i) => {
       for (const span of layer.motionSpans ?? []) requireOwnedMotionInterior(layer, span);
       const copy = copyLayerArtwork(layer).layer;
       return { layerId: destinations[i], clip: {duration:length, keys:copy.keys, motionSpans:copy.motionSpans} };
     });
-    pasteLayerFrames(project, at, {projectId:project.id, tracks:routed}, options);
+    const audioClips = clipboard.audioClips?.map(clip => ({ ...clip, layerId: destinations[tracks.findIndex(track => track.layerId === clip.layerId)] }));
+    pasteLayerFrames(project, at, {projectId:project.id, tracks:routed, audioClips}, options);
+    if (project.audioClips?.length) project.schemaVersion = 77;
     if (project.duration > 10000) throw new Error('Frame insertion exceeds the symbol duration limit.');
     return finishSymbolClipboardEdit(definition, project);
   }
@@ -546,7 +562,7 @@ export function transferSymbolTracks(
   if (validateLibrary) validateProject(project);
   else if (symbolArtworkCount(definition) > MAX_SYMBOL_ARTWORK)
     throw new Error('Transfer exceeds the symbol artwork budget.');
-  const { tracks } = move
+  const { tracks, audioClips } = move
     ? cutLayerFrames(project, layerIds, start, end)
     : copyLayerFrames(project, layerIds, start, end);
   project.duration = Math.max(duration, at + count);
@@ -565,6 +581,9 @@ export function transferSymbolTracks(
     { ...definition.timeline, layers: sources }, project,
     layerIds.map((sourceId, index) => ({ sourceId, targetId: destinations[index] })), start, end, at,
   );
+  if (audioClips?.length) project.audioClips = [...project.audioClips ?? [], ...audioClips.map(clip => ({
+    ...clip, id: move ? clip.id : id(), layerId: destinations[layerIds.indexOf(clip.layerId!)], startFrame: at + clip.startFrame,
+  }))];
   return finishSymbolClipboardEdit(definition, project, validateLibrary);
 }
 
@@ -583,6 +602,7 @@ export function distributeSymbolArtwork(
   // prepares private layers and only replaces the adapter's root layer array.
   project.layers = symbolLayers(definition);
   project.symbols = currentSymbolLibrary(definition, symbols);
+  project.schemaVersion = schemaVersionForSymbols(project.symbols);
   const outputIds = distributeLayerArtwork(project, layerId, 128);
   if (outputIds.length < 2) return clone(definition);
   const [base, ...additional] = project.layers;

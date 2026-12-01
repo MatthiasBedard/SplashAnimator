@@ -233,6 +233,7 @@ export type Layer = {
 export type BitmapAsset = { name: string; width: number; height: number; dataUrl?: string };
 export type AudioAsset = {name:string;format:'pcm16-wav';sampleRate:number;channels:1|2;frames:number};
 export type AudioClip = {id:string;assetId:string;layerId?:string;startFrame:number;offsetSamples:number;endSamples?:number;gain:number;muted?:boolean;solo?:boolean;repeatCount?:number;loopToEnd?:boolean;playbackFrames?:number;startMode?:'if-idle'|'event';balance?:number;balanceEnvelope?:{sample:number;balance:number}[];volumeEnvelope?:{sample:number;gain:number}[];fadeInSamples?:number;fadeOutSamples?:number};
+export type SymbolAudioClip = AudioClip & { layerId: string };
 export type Asset = { id: string; path: string; bitmap?: BitmapAsset; audio?:AudioAsset; font?:EmbeddedFont };
 export type ButtonStates = { up: number; over: number; down: number; hit: number };
 export const buttonSoundStates = ['up', 'over', 'down'] as const;
@@ -261,6 +262,7 @@ export type SymbolDefinition = {
     frameScripts?: FrameScript[];
     frameLabels?: FrameLabel[];
     frameComments?: FrameComment[];
+    audioClips?: SymbolAudioClip[];
     keys: Keyframe[];
     layers?: Layer[];
     motionSpans?: BasicMotionSpan[];
@@ -294,6 +296,13 @@ export function symbolLayers(definition: SymbolDefinition): Layer[] {
 export function symbolArtworks(definition: SymbolDefinition): Vector[][] {
   return symbolLayers(definition).flatMap((l) => l.keys.map((k) => k.shapes));
 }
+export function schemaVersionForSymbols(symbols: readonly SymbolDefinition[], base: Project['schemaVersion'] = 59): Project['schemaVersion'] {
+  if (base < 77 && symbols.some(symbol => symbol.timeline?.audioClips !== undefined)) return 77;
+  if (base < 76 && symbols.some(symbol => symbol.buttonSounds !== undefined)) return 76;
+  if (base < 72 && symbols.some(symbol => symbolLayers(symbol).some(layer => layer.keys.at(-1)?.endOfLayer))) return 72;
+  if (base === 59 && symbols.some(symbol => symbol.timeline?.layerMasks !== undefined)) return 60;
+  return base;
+}
 export function assertSymbolHasArtwork(layers: readonly Layer[]): void {
   if (!layers.some(layer => layer.keys.some(key => key.shapes.length > 0)))
     throw Error('Keep artwork on at least one frame of the symbol.');
@@ -317,7 +326,7 @@ export type Project = {
   multiFramePivot?: { x: number; y: number };
   symbols?: SymbolDefinition[];
   folders?: LayerFolder[];
-  schemaVersion: 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71 | 72 | 73 | 74 | 75 | 76;
+  schemaVersion: 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71 | 72 | 73 | 74 | 75 | 76 | 77;
   scenes?: SceneCatalog;
   id: string;
   name: string;
@@ -438,7 +447,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
   const p = input as Project;
   validateLibraryOrganization(p);
   preflightLiveGraphicSource(p);
-  assert(Number.isInteger(p.schemaVersion) && p.schemaVersion >= 59 && p.schemaVersion <= 76, 'unsupported schema version');
+  assert(Number.isInteger(p.schemaVersion) && p.schemaVersion >= 59 && p.schemaVersion <= 77, 'unsupported schema version');
   validateSavedLayerMasks(p);
   assert(!('restrictedArc' in p), 'restricted arc timing belongs to independent group bindings');
   assert(!('liveMotionSpans' in p), 'live motion spans belong to root layers');
@@ -474,7 +483,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
     'symbol library',
   );
   const symbolIds = references ?? new Set<string>();
-  let symbolShapes = 0;
+  let symbolShapes = 0, symbolAudioClips = 0;
   for (const symbol of p.symbols ?? []) {
     assert(
       symbol && typeof symbol.id === 'string' && !!symbol.id && !symbolIds.has(symbol.id),
@@ -568,6 +577,14 @@ function validateDocument(input: unknown, references?: Set<string>): void {
     assert(!('liveMotionSpans' in symbol) && (!symbol.timeline || !('liveMotionSpans' in symbol.timeline)), 'live motion is root-only');
     assert(!('frameLabels' in symbol), 'symbol frame labels belong to its timeline');
     assert(!('frameComments' in symbol), 'symbol frame comments belong to its timeline');
+    assert(!('audioClips' in symbol), 'symbol sounds belong to its timeline');
+    const audioClips = symbol.timeline?.audioClips;
+    if (audioClips !== undefined) {
+      assert(p.schemaVersion >= 77 && Array.isArray(audioClips) && audioClips.length <= 10000, 'symbol audio requires schema 77 and a bounded clip list');
+      symbolAudioClips += audioClips.length;
+      assert(symbolAudioClips <= 10000, 'project symbol audio clip budget');
+      assert(audioClips.every(clip => clip && typeof clip.layerId === 'string'), 'symbol audio must belong to a layer');
+    }
     const tracks = symbolLayers(symbol);
     if (symbol.timeline && 'layerMasks' in symbol.timeline) {
       assert(p.schemaVersion >= 60, 'symbol timeline masks require schema 60');
@@ -584,7 +601,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
         frameScripts: undefined,
         frameLabels: readFrameLabels(symbol.timeline),
         frameComments: readFrameComments(symbol.timeline),
-        audioClips: undefined,
+        audioClips,
         scenes: undefined,
         symbols: [],
         folders: [],

@@ -1,4 +1,4 @@
-import { clone, newProject, symbolLayers, validateButtonSounds, validateProject, type ButtonSounds, type ButtonStates, type Project, type SymbolDefinition } from '../../../packages/document/src';
+import { clone, newProject, schemaVersionForSymbols, symbolLayers, validateButtonSounds, validateProject, type ButtonSounds, type ButtonStates, type Project, type SymbolDefinition } from '../../../packages/document/src';
 import { validateLiveGraphicData } from '../../../packages/document/src/live-motion';
 import { selectionTrajectoryStamp as stamp } from '../../../packages/animation/src/selection-trajectory';
 import { inversePoint, transformVectors, type Matrix } from '../../../packages/geometry/src/affine';
@@ -86,8 +86,7 @@ export function composeScopedSymbolProject(source: Project, definitions: readonl
   const existingIds = new Set(existing.map(definition => definition.id));
   const additions = definitions.filter(definition => !existingIds.has(definition.id));
   const symbols = [...existing.map(definition => replacements.get(definition.id) ?? definition), ...additions];
-  const schemaVersion = definitions.some(d => d.buttonSounds !== undefined) ? 76 : source.schemaVersion < 72 && definitions.some(d => symbolLayers(d).some(layer => layer.keys.some(key => key.endOfLayer)))
-    ? 72 : source.schemaVersion === 59 && definitions.some(d => d.timeline?.layerMasks) ? 60 : source.schemaVersion;
+  const schemaVersion = schemaVersionForSymbols(symbols, source.schemaVersion);
   validateProject({ ...source, schemaVersion, assets: [...source.assets, ...bitmaps], symbols });
   const candidate = clone(source);
   candidate.schemaVersion = schemaVersion;
@@ -114,6 +113,10 @@ export function replaceScopedTimeline(edited: Project, definition: SymbolDefinit
   for (const layer of layers)
     if (authoredModes.get(layer.id) === undefined && modes.has(layer.id)) layer.drawingMode = modes.get(layer.id);
   const timeline = definition.timeline;
+  if (timeline?.audioClips) {
+    candidate.schemaVersion = 77;
+    candidate.audioClips = clone(timeline.audioClips);
+  } else delete candidate.audioClips;
   if (timeline?.layerMasks) candidate.layerMasks = clone(timeline.layerMasks);
   else delete candidate.layerMasks;
   Object.assign(candidate, {
@@ -181,6 +184,7 @@ export function prepareSymbolScene(project: Project, definition: SymbolDefinitio
   if (definition.timeline?.frameScripts) local.frameScripts = clone(definition.timeline.frameScripts);
   if (definition.timeline?.frameLabels) local.frameLabels = clone(definition.timeline.frameLabels);
   if (definition.timeline?.frameComments) local.frameComments = clone(definition.timeline.frameComments);
+  if (definition.timeline?.audioClips) local.audioClips = clone(definition.timeline.audioClips);
   if (definition.multiFramePivot) local.multiFramePivot = clone(definition.multiFramePivot);
   local.layers = localSymbolLayers(definition);
   validateProject(local);
@@ -190,7 +194,7 @@ export function prepareSymbolScene(project: Project, definition: SymbolDefinitio
 export function finishSymbolScene(definition: SymbolDefinition, original: Project, edited: Project): SymbolDefinition {
   validateLiveGraphicData(edited);
   validateProject(edited);
-  const { layers, duration, frameScripts, frameLabels, frameComments, multiFramePivot } = edited;
+  const { layers, duration, frameScripts, frameLabels, frameComments, audioClips, multiFramePivot } = edited;
   const buttonStates = symbolSceneButtonStates(edited);
   if (buttonStates !== undefined && (!buttonStates || Array.isArray(buttonStates) || Object.keys(buttonStates).length !== buttonStateRoles.length ||
       !buttonStateRoles.every(role => Object.hasOwn(buttonStates, role) && Number.isInteger(buttonStates[role]) &&
@@ -198,10 +202,11 @@ export function finishSymbolScene(definition: SymbolDefinition, original: Projec
     throw Error('Keep all mapped Button state frames within the timeline.');
   const buttonSounds = (edited as SymbolSceneProject).symbolSceneButtonSounds;
   validateButtonSounds(buttonSounds, buttonStates, new Set(edited.assets.filter(asset => asset.audio).map(asset => asset.id)), 76);
-  const localFields = new Set(['layers', 'layerMasks', 'duration', 'frameScripts', 'frameLabels', 'frameComments', 'multiFramePivot', 'symbolSceneButtonSounds']);
+  const localFields = new Set(['layers', 'layerMasks', 'duration', 'frameScripts', 'frameLabels', 'frameComments', 'audioClips', 'multiFramePivot', 'symbolSceneButtonSounds']);
   if (edited.schemaVersion === 72 && original.schemaVersion < 72 && layers.some(layer => layer.keys.some(key => key.endOfLayer)))
     localFields.add('schemaVersion');
   const children = scopedNestedDefinitions(original, edited);
+  if (original.schemaVersion < 77 && edited.schemaVersion === 77) localFields.add('schemaVersion');
   if (children.length) {
     if (original.schemaVersion === 59 && edited.schemaVersion === 60 &&
         children.some(d => d.timeline?.layerMasks)) localFields.add('schemaVersion');
@@ -232,7 +237,7 @@ export function finishSymbolScene(definition: SymbolDefinition, original: Projec
   const metadata = { name, visible, locked, ...(outline !== undefined ? { outline } : {}), ...(outlineColor !== undefined ? { outlineColor } : {}) };
   if (definition.baseLayer || name !== 'Artwork' || !visible || locked || outline !== undefined || outlineColor !== undefined)
     next.baseLayer = metadata;
-  if (definition.timeline || duration > 1 || additional.length || base.motionSpans || frameScripts || frameLabels || frameComments) {
+  if (definition.timeline || duration > 1 || additional.length || base.motionSpans || frameScripts || frameLabels || frameComments || audioClips?.length) {
     next.timeline = {
       duration, keys: clone(base.keys.slice(1)),
       ...(edited.layerMasks ? { layerMasks: clone(edited.layerMasks) } : {}),
@@ -247,6 +252,7 @@ export function finishSymbolScene(definition: SymbolDefinition, original: Projec
       ...(frameScripts ? { frameScripts: clone(frameScripts) } : {}),
       ...(frameLabels ? { frameLabels: clone(frameLabels) } : {}),
       ...(frameComments ? { frameComments: clone(frameComments) } : {}),
+      ...(audioClips?.length ? { audioClips: clone(audioClips) as NonNullable<SymbolDefinition['timeline']>['audioClips'] } : {}),
     };
   }
   if (multiFramePivot) next.multiFramePivot = clone(multiFramePivot);

@@ -1,5 +1,6 @@
 <script lang="ts">
   import PopupWindow from './PopupWindow.svelte';
+  import AudioPreview from './AudioPreview.svelte';
   import { appendHistory, HistoryEntry, moveHistory } from '../../../packages/document/src/history-storage';
   import {captureFrameSymbolSimplifyContext} from './frame-symbol-simplify-context';
   import {validateLiveGraphicData} from '../../../packages/document/src/live-motion';
@@ -65,6 +66,8 @@
     clone,
     id,
     keyAt,
+    newProject,
+    type SymbolAudioClip,
     symbolLayers,
     type Project,
     type SymbolDefinition,
@@ -332,6 +335,46 @@
   const layers = $derived(symbolLayers(draft));
   const layer = $derived(layers.find((l) => l.id === layerId)!);
   const writable = $derived(layer.visible && !layer.locked);
+  const soundAssets = $derived(assets.filter(asset => asset.audio));
+  const soundsHere = $derived(draft.timeline?.audioClips?.filter(clip => clip.layerId === layerId && clip.startFrame === frame) ?? []);
+  let soundAsset = $state('');
+  let soundPreview = $state.raw<Project>();
+  let soundDialog = $state<HTMLDialogElement>(null!);
+  const canEditSounds = $derived(!playing && !editing && !buttonPreview && !sampledStage && writable);
+
+  function editSounds(update: (clips: SymbolAudioClip[]) => SymbolAudioClip[]) {
+    if (!canEditSounds) return;
+    mutate(() => {
+      const clips = update(draft.timeline?.audioClips ?? []);
+      if (clips.length) {
+        draft.timeline ??= { duration: 1, keys: [] };
+        draft.timeline.audioClips = clips;
+      } else if (draft.timeline) delete draft.timeline.audioClips;
+    }, false);
+  }
+
+  function placeSymbolSound() {
+    if (!soundAssets.some(asset => asset.id === soundAsset)) return;
+    editSounds(clips => [...clips, { id: id(), assetId: soundAsset, layerId, startFrame: frame, offsetSamples: 0, gain: 1 }]);
+  }
+
+  function openSymbolAudio() {
+    if (!draft.timeline?.audioClips?.length) return;
+    releaseRemembered(); playing = false;
+    const preview = newProject(draft.name);
+    preview.schemaVersion = 77; preview.fps = fps; preview.duration = duration;
+    preview.layers = layers.map(({ id, name, visible, locked }) => ({ id, name, visible, locked, keys: [{ frame: 0, shapes: [] }] }));
+    preview.audioClips = clone(draft.timeline.audioClips);
+    preview.assets = clone(soundAssets.filter(asset => preview.audioClips!.some(clip => clip.assetId === asset.id)));
+    soundPreview = preview;
+  }
+
+  async function loadSymbolAudio(path: string, signal: AbortSignal) {
+    if (!loadButtonSound) throw Error('Choose the source WAV.');
+    return new Blob([new Uint8Array(await loadButtonSound(path, signal))], { type: 'audio/wav' });
+  }
+
+  function closeSymbolAudio() { soundDialog.close(); soundPreview = undefined; }
   const artwork = $derived(keyAt(layer, frame).shapes);
   const key = $derived(layer.keys.some((k) => k.frame === frame));
   const keyframes = $derived(layer.keys);
@@ -1122,7 +1165,7 @@
     mutate(() => {
       const start = rangeStart - 1,
         end = rangeEnd - 1;
-      draft = editSymbolTracks(draft, selectedTracks, start, end, action, symbols, assets);
+      draft = editSymbolTracks(draft, selectedTracks, start, end, action, symbols, assets, fps);
       if (action === 'duplicate') {
         frame = end + 1;
         rangeStart = frame + 1;
@@ -1324,6 +1367,9 @@
       const rest = draft.timeline!.layers!.filter((l) => l.id !== layerId);
       if (action === 'remove') {
         draft.timeline!.layers = rest;
+        const clips = draft.timeline!.audioClips?.filter(clip => clip.layerId !== layerId);
+        if (clips?.length) draft.timeline!.audioClips = clips;
+        else delete draft.timeline!.audioClips;
         layerId = '@base';
       } else draft.timeline!.layers = action === 'front' ? [...rest, layer] : [layer, ...rest];
     });
@@ -1583,6 +1629,33 @@
     else if (!editing) cancel();
   }}
 >
+  {#if soundAssets.length}
+    <fieldset>
+      <legend>Symbol timeline audio</legend>
+      <label>Library sound<select aria-label="Library sound for symbol frame" bind:value={soundAsset} disabled={!canEditSounds}>
+        <option value="">Choose a sound</option>
+        {#each soundAssets as asset (asset.id)}<option value={asset.id}>{asset.audio!.name}</option>{/each}
+      </select></label>
+      <button disabled={!canEditSounds || !soundAsset} onclick={placeSymbolSound}>Place sound on symbol frame</button>
+      {#if draft.timeline?.audioClips?.length}<button disabled={playing || editing} onclick={openSymbolAudio}>Preview symbol audio…</button>{/if}
+      <p>{layer.name} · Frame {frame + 1}. Symbol audio can be auditioned here. Scene playback and exports use the scene soundtrack.</p>
+      {#each soundsHere as clip (clip.id)}
+        {@const name = soundAssets.find(asset => asset.id === clip.assetId)?.audio?.name ?? clip.assetId}
+        <label>{name} volume (%)<input type="number" min="0" max="1600" value={clip.gain * 100} disabled={!canEditSounds}
+          onchange={event => { const gain = event.currentTarget.valueAsNumber / 100; editSounds(clips => clips.map(item => item.id === clip.id ? { ...item, gain } : item)); }} /></label>
+        <button aria-label={`Remove ${name} from symbol frame`} disabled={!canEditSounds}
+          onclick={() => editSounds(clips => clips.filter(item => item.id !== clip.id))}>Remove</button>
+      {/each}
+    </fieldset>
+  {/if}
+  {#if soundPreview}
+    <PopupWindow bind:dialog={soundDialog} title="Preview symbol audio" class="audio-preview-dialog" aria-label="Preview symbol audio"
+      close={closeSymbolAudio} closeLabel="Close symbol audio preview" focus=".dialog-close" onkeydown={wrapDialogTab}
+      oncancel={event => { event.preventDefault(); closeSymbolAudio(); }}>
+      <AudioPreview fps={soundPreview.fps} duration={soundPreview.duration} savedProject={soundPreview}
+        loadSaved={loadButtonSound ? loadSymbolAudio : undefined} draft />
+    </PopupWindow>
+  {/if}
   <button disabled={!draft.timeline||playing||editing||buttonPreview||!!sourceEditor||!!localInspector} onclick={()=>openLocalSource()}>Edit local frame source</button>
   <button disabled={!draft.timeline||playing||editing||buttonPreview||!!sourceEditor||!!localInspector} onclick={openLocalInspector}>Inspect local timeline scripts</button>
   {#if localInspector}
