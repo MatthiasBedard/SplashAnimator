@@ -947,6 +947,8 @@
     closeContext();menu='';
     if(key)librarySelection=pickLibraryItem(libraryItems.map(libraryKey),librarySelection,key,{context:true});
     const keys=[...librarySelection.selected],picked=libraryPicked(keys),item=picked.length===1?picked[0]:undefined;
+    const audioIds = picked.length === keys.length && picked.every(sound => sound.kind === 'audio')
+      ? picked.map(sound => sound.id) : [];
     const source=project,revision=historyTick,view=JSON.stringify(libraryItems.map(libraryKey));
     const target = { frame, layerId };
     const selection = scope ? selectionTrajectoryStamp([selected, paintRegion]) : undefined;
@@ -959,24 +961,21 @@
         { label: 'Place bitmap on stage', disabled: !item.asset.bitmap?.dataUrl, run: run(() => useBitmap(item.id, true)) },
         { label: 'Apply bitmap fill', disabled: !item.asset.bitmap?.dataUrl || !canFillScopedLibraryBitmap(), run: run(() => useBitmap(item.id, false)) },
       );
-      else return;
+      else if (!audioIds.length) return;
     } else {
     if(item){
       if(item.kind==='symbol')actions.push({label:'Edit',run:run(()=>editLibraryItem(libraryKey(item)))},{label:'Edit timeline',run:run(()=>void editSymbolContents(item.id,true))},{label:'Place symbol',disabled:activeLayer.locked||!activeLayer.visible||!!groupScope.length,run:run(()=>placeSymbol(item.id))});
       if(item.kind==='bitmap')actions.push({label:'Place bitmap on stage',disabled:!item.asset.bitmap?.dataUrl||activeLayer.locked||!activeLayer.visible,run:run(()=>useBitmap(item.id,true))},{label:'Apply bitmap fill',disabled:!item.asset.bitmap?.dataUrl||!selected.length||activeLayer.locked,run:run(()=>useBitmap(item.id,false))},{label:'Download bitmap PNG',disabled:!license.savingAllowed||!item.asset.bitmap?.dataUrl,run:run(()=>downloadBitmap(item.asset.bitmap!.dataUrl!,item.name))});
       actions.push({label:'Rename',run:run(()=>libraryRenaming=libraryKey(item))},{label:'Properties…',run:run(()=>libraryProperties=libraryKey(item))});
     }
-    if (picked.length && picked.length === keys.length && picked.every(sound => sound.kind === 'audio')) {
-      const assetIds = picked.map(sound => sound.id);
-      actions.unshift({
-        label: assetIds.length === 1 ? 'Place audio on timeline' : 'Place selected audio on timeline',
-        disabled: activeLayer.locked || (project.audioClips?.length ?? 0) + assetIds.length > 10000,
-        run: run(() => placeLibraryAudio(assetIds, target.frame, target.layerId)),
-      });
-    }
     if(picked.length)actions.push({label:'Duplicate',disabled:picked.some(i=>i.kind!=='symbol'),run:run(()=>duplicateLibrary(keys))},{label:'Move to folder…',run:run(()=>{libraryMoveTarget=libraryFolder;libraryMoving={keys,source,revision};})},{label:'Delete',disabled:picked.some(libraryUsed),run:run(()=>deleteLibrary(keys))});
     actions.push({label:'Select all',disabled:!libraryItems.length,run:()=>librarySelection={selected:libraryItems.map(libraryKey),anchor:libraryItems[0]?libraryKey(libraryItems[0]):undefined}},{label:'Select unused items',run:()=>librarySelection={selected:libraryItems.filter(i=>!libraryUsed(i)).map(libraryKey)}});
     }
+    if (audioIds.length) actions.unshift({
+      label: audioIds.length === 1 ? 'Place audio on timeline' : 'Place selected audio on timeline',
+      disabled: activeLayer.locked || (project.audioClips?.length ?? 0) + audioIds.length > 10000,
+      run: run(() => placeLibraryAudio(audioIds, target.frame, target.layerId)),
+    });
     contextReturn=(e.target as HTMLElement|null)?.closest<HTMLElement>('[data-library-key]')??(key?[...document.querySelectorAll<HTMLElement>('[data-library-key]')].find(n=>n.dataset.libraryKey===key):undefined)??document.querySelector<HTMLElement>('[aria-label="Library items"]');
     contextMenu={x:e.clientX,y:e.clientY,items:actions,project:project.id,revision:historyTick};
   }
@@ -3919,6 +3918,11 @@
   const sceneTimelineHasAudio = $derived(!!project.audioClips?.length || sceneHasGraphicAudio);
   const sceneHasMovieAudio=$derived(hasPlacedMovieAudio(project));
   const sceneMovieWaveform=$derived(waveformMovieCues(project,sceneHasMovieAudio));
+  const timelineLayerAudioFolder = $derived.by(() => {
+    let scope = scopedSymbol;
+    while (scope?.suspendedParent) scope = scope.suspendedParent.scope;
+    return scope?.source.projectFolder ?? projectFolder;
+  });
   const timelineAudioLaneHeight=$derived(!scopedSymbol&&(sceneTimelineHasAudio||sceneHasMovieAudio)&&workspace.timelineContent>=105?48:0);
   const timelineArtworkHeight=$derived(workspace.timelineContent-timelineAudioLaneHeight);
   const timelineArtworkRows=$derived(Math.max(1,Math.floor((timelineArtworkHeight-25)/28)));
@@ -9547,7 +9551,8 @@
       keyAt(activeLayer, frame).openMotionTween;
   }
   function timelineAudioDropFrame(e: DragEvent) {
-    if(libraryImportBlocked()||playing||timelineAudio||timelineScrub.active||timelineDrag||timelineEdit.active)return;
+    if ((scopedSymbol ? scopedLibraryPlacementBlocked() : libraryImportBlocked()) ||
+        playing || timelineAudio || timelineScrub.active || timelineDrag || timelineEdit.active) return;
     const box=timelineCanvas.getBoundingClientRect();
     if(e.clientX<box.left||e.clientX>=box.right||e.clientY<box.top||e.clientY>=box.bottom)return;
     const at=frameStart+Math.floor((e.clientX-box.left)/cellWidth);
@@ -9556,17 +9561,28 @@
   function timelineAudioDropLayer(e:DragEvent){
     const y=e.clientY-timelineCanvas.getBoundingClientRect().top;
     const row=y<25?activeLayer:visibleLayers[Math.floor((y-25)/28)];
-    return row&&!('folderRowId' in row&&row.folderRowId)&&!row.locked?row.id:undefined;
+    return row && !('folderRowId' in row && row.folderRowId) && !row.locked &&
+      (!scopedSymbol || row.visible) ? row.id : undefined;
   }
   function placeLibraryAudio(assetIds:string[],at=frame,owner=layerId,startMode?:AudioClip['startMode']){
-    return !!edit('Place library audio on timeline',()=>{
-      if(scopedSymbol)throw Error('Return to the scene timeline before placing audio.');
-      const layer=project.layers.find(layer=>layer.id===owner);
-      if(!layer||layer.locked)throw Error('Choose an unlocked timeline layer for the audio.');
-      setAudioClips(project,[...(project.audioClips??[]),...assetIds.map(assetId=>({
+    const scope = scopedSymbol;
+    const label = 'Place library audio on timeline';
+    const place = (candidate: Project) => {
+      const layer = candidate.layers.find(layer => layer.id === owner);
+      if (!layer || layer.locked || (scope && !layer.visible))
+        throw Error('Choose an unlocked timeline layer for the audio.');
+      if (scope && candidate.schemaVersion < 77) candidate.schemaVersion = 77;
+      setAudioClips(candidate, [...(candidate.audioClips ?? []), ...assetIds.map(assetId => ({
         id:id(),assetId,layerId:owner,startFrame:at,offsetSamples:0,gain:1,...(startMode === undefined ? {} : { startMode }),
       }))]);
-    },true);
+    };
+    if (!scope) return !!edit(label, () => place(project), true);
+    const revision = historyTick;
+    editScopedArtwork(scope, label, candidate => {
+      place(candidate);
+      return { layer: layerId, selected: [...selected], placed: false };
+    });
+    return historyTick !== revision;
   }
   function timelineAudioDragOver(e: DragEvent) {
     const data=e.dataTransfer,owner=libraryDragOwner;
@@ -9596,6 +9612,7 @@
     if(!data?.types.some(type=>type===libraryDragType||type==='Files'))return;
     e.preventDefault();e.stopPropagation();
     if(!data.types.includes(libraryDragType)){
+      if (scopedSymbol) return;
       const at=timelineAudioDropFrame(e),target=timelineAudioDropLayer(e);
       if(at===undefined||target===undefined)return;
       openDroppedAudioImport([...data.files], timelineCanvas, at, target);
@@ -18270,7 +18287,12 @@
           {#if timelineAudioLaneHeight}<TimelineAudioWaveform bind:this={timelineWaveform} {project} folder={projectFolder} {width} {frame} {frameStart} {cellWidth} includeGraphicAudio={sceneHasGraphicAudio} includeMovieAudio={sceneHasMovieAudio} moviePlan={sceneMovieWaveform} edit={openAudioClips} openMenu={event=>openContext(event,'sceneAudio')} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>{/if}
         {/snippet}
         {#snippet frameOverlay(width)}
-          {#if !scopedSymbol&&(sceneHasGraphicAudio||sceneHasMovieAudio||project.audioClips?.some(clip=>clip.layerId!==undefined))}<TimelineLayerAudio refresh={layerAudioRefresh} {project} folder={projectFolder} {width} height={timelineArtworkHeight} {frame} {frameStart} {cellWidth} includeGraphicAudio={sceneHasGraphicAudio} moviePlan={sceneMovieWaveform} layerIds={visibleLayers.map(layer=>layer.folderRowId?null:layer.id)}/>{/if}
+          {#if sceneHasGraphicAudio || (!scopedSymbol && sceneHasMovieAudio) || project.audioClips?.some(clip => clip.layerId !== undefined)}
+            <TimelineLayerAudio refresh={layerAudioRefresh} {project} folder={timelineLayerAudioFolder} {width}
+              height={timelineArtworkHeight} {frame} {frameStart} {cellWidth} includeGraphicAudio={sceneHasGraphicAudio}
+              moviePlan={scopedSymbol ? undefined : sceneMovieWaveform} layerIds={visibleLayers.map(layer => layer.folderRowId ? null : layer.id)}
+              label={scopedSymbol ? 'Symbol timeline layer audio waveforms' : 'Timeline layer audio waveforms'} />
+          {/if}
         {/snippet}
         {#snippet rows()}
             {#each visibleLayers as layer}<div

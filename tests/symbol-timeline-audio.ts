@@ -965,6 +965,46 @@ export function symbolTimelineAudioFixture(name?: string) {
   return fixture;
 }
 
+export function symbolLibraryDropFixture(name?: string) {
+  const fixture = symbolTimelineAudioFixture(name);
+  fixture.project.symbols![0].timeline!.layers = [{
+    id: 'locked-sound', name: 'Locked sound', visible: true, locked: true, keys: [{ frame: 0, shapes: [] }],
+  }];
+  fixture.project.assets[0].audio!.frames = 600;
+  const instance = symbolInstance(fixture.project.symbols![0], 100, 100);
+  instance.symbolPlayback = { mode: 'once', firstFrame: 0 };
+  fixture.project.layers[0].keys[0].shapes = [instance];
+  return { ...fixture, bytes: pcm16WavFixture([Array<number>(600).fill(4096)]) };
+}
+
+export async function verifySymbolLibraryDrop(page: Page) {
+  await page.getByRole('option', { name: 'Library item Sound button', exact: true }).dblclick();
+  const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
+  await expect(workspace).toBeVisible();
+  const timeline = workspace.getByLabel('Timeline frames', { exact: true });
+  const sound = workspace.getByRole('option', { name: 'Library item Beep', exact: true });
+  const overlay = workspace.getByRole('img', { name: 'Symbol timeline layer audio waveforms', exact: true });
+  const waveform = overlay.locator('[data-layer-audio="@base"] [data-layer-audio-samples]');
+  await sound.dragTo(timeline, { targetPosition: { x: 26, y: 37 } });
+  await expect(overlay).toHaveCount(0);
+  await sound.dragTo(timeline, { targetPosition: { x: 26, y: 65 } });
+  await expect(overlay).toHaveAttribute('data-layer-audio-state', 'ready', { timeout: 4000 });
+  await expect(waveform).toHaveAttribute('d', /^M18\.5,/);
+  await expect(overlay.locator('[data-layer-audio="locked-sound"]')).toHaveCount(0);
+  await timeline.press('Control+z');
+  await expect(overlay).toHaveCount(0);
+  await timeline.press('Control+Shift+z');
+  await expect(waveform).toHaveAttribute('d', /^M18\.5,/);
+
+  await timeline.click({ position: { x: 44, y: 65 } });
+  await sound.press('Shift+F10');
+  const place = page.getByRole('menuitem', { name: 'Place audio on timeline', exact: true });
+  await expect(place).toBeEnabled();
+  await place.press('Enter');
+  await expect(overlay).toHaveAttribute('data-layer-audio-state', 'ready');
+  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+}
+
 export async function verifyNestedSymbolAudio(page: Page, fps: number) {
   await page.getByRole('option', { name: 'Library item Graphic wrapper', exact: true }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Edit timeline', exact: true }).click();
