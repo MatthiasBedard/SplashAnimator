@@ -449,7 +449,7 @@ it.each(['source', 'cancel'] as const)(
         { type: 'pointerdown', pointerId: 1, button: 0 },
         { frame: 0, tick: 1 },
       ),
-      stringify = JSON.stringify,
+      ownKeys = Reflect.ownKeys,
       controller = new AbortController();
     let armed = false,
       fired = false;
@@ -457,7 +457,9 @@ it.each(['source', 'cancel'] as const)(
       armed = true;
       return new Blob(['png'], { type: 'image/png' });
     });
-    const hook = vi.spyOn(JSON, 'stringify').mockImplementation((value, replacer, space) => {
+    // The completed press state is copied by the script-state cloner, which
+    // walks each object's own keys.
+    const hook = vi.spyOn(Reflect, 'ownKeys').mockImplementation((value) => {
       if (
         armed &&
         !fired &&
@@ -468,7 +470,7 @@ it.each(['source', 'cancel'] as const)(
         if (fault === 'source') f.source.revision++;
         else controller.abort();
       }
-      return stringify(value, replacer as never, space);
+      return ownKeys(value);
     });
     await expect(renderPress(f.provider, plan, { signal: controller.signal })).rejects.toThrow(
       /changed|abort/i,

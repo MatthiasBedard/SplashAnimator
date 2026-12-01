@@ -166,6 +166,7 @@ it('clears selected sound anchors and removes frames without moving other tracks
   expect(removed.assets).toEqual(before.assets);expect(validateProject(removed)).toEqual(removed);
   const tail=fixture();setAudioClips(tail,[{...tail.audioClips![0],startFrame:23}]);
   editLayerFrameRanges(tail,[tail.layers[0].id],20,23,'remove');
+  // Only the selected layer ends early. The other layer keeps the scene at 24 frames.
   expect(tail.duration).toBe(24);
   expect(tail.layers.map(layer => layerFrameCount(layer, tail.duration))).toEqual([20, 24]);
   expect(tail.audioClips).toBeUndefined();

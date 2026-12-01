@@ -35,6 +35,9 @@ export function textObjectProperties(
     if (key !== 'color' && key in patch) Object.assign(clear, { [key]: undefined });
   if (next.runs?.length && next.content.length && Object.keys(clear).length)
     next.runs = formatTextRange(next.content, next.runs, 0, next.content.length, clear);
+  // An undefined field property, such as a removed background, is deleted.
+  for (const [key, value] of Object.entries(patch))
+    if (value === undefined) delete (next as Record<string, unknown>)[key];
   return next;
 }
 

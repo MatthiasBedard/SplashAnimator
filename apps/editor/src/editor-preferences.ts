@@ -3,6 +3,8 @@ export const EDITOR_PREFERENCES_CONTEXT = Symbol('editor preferences');
 export const EDITOR_PREFERENCES_KEY = 'splash-editor-preferences-v1';
 export const CANVAS_ZOOM_FLOOR = 0.001;
 export const CANVAS_ZOOM_CEILING = 100;
+export const SNAP_DISTANCE_MIN = 1;
+export const SNAP_DISTANCE_MAX = 32;
 export const editorPreferenceDefaults = {
   pinchZoom: true,
   singleTouch: 'pan' as TouchMode,
@@ -14,6 +16,8 @@ export const editorPreferenceDefaults = {
   snapObjects: false,
   snapGrid: false,
   snapGuides: true,
+  // Screen pixels, so snapping feels the same at every zoom.
+  snapDistance: 6,
   pressureSize: true,
   pressureOpacity: 'off' as 'off' | 'initial' | 'continuous',
   contactOpacityMinimum: 10,
@@ -60,6 +64,7 @@ export function normalizeEditorPreferences(value: unknown): EditorPreferences {
     minCanvasZoom: validZoomRange ? minCanvasZoom : defaults.minCanvasZoom,
     maxCanvasZoom: validZoomRange ? maxCanvasZoom : defaults.maxCanvasZoom,
     snapObjects: enabled('snapObjects'), snapGrid: enabled('snapGrid'), snapGuides: enabled('snapGuides'),
+    snapDistance: Math.round(number('snapDistance', SNAP_DISTANCE_MIN, SNAP_DISTANCE_MAX)),
     pressureSize: enabled('pressureSize'),
     pressureOpacity: data.pressureOpacity === 'initial' || data.pressureOpacity === 'continuous' ? data.pressureOpacity : 'off',
     contactOpacityMinimum: number('contactOpacityMinimum', 0, 100),

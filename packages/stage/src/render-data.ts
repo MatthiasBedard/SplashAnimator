@@ -218,6 +218,24 @@ export function paintCommands(
       ctx.restore();
       return;
     }
+    // The optional box sits behind the glyphs; its border is drawn inside the
+    // box so the text's bounds and hit area are unchanged.
+    if (t.background || t.border) {
+      ctx.save();
+      if (t.background) {
+        ctx.fillStyle = t.background;
+        ctx.fillRect(0, 0, s.width, s.height);
+      }
+      if (t.border && t.border.width > 0) {
+        const w = Math.min(t.border.width, Math.abs(s.width), Math.abs(s.height));
+        ctx.strokeStyle = t.border.color;
+        ctx.lineWidth = w;
+        ctx.setLineDash([]);
+        ctx.lineJoin = 'miter';
+        ctx.strokeRect(w / 2, w / 2, s.width - w, s.height - w);
+      }
+      ctx.restore();
+    }
     if (t.runs?.length && richPainter) {
       const paintMatrix = ctx.getTransform();
       ctx.scale(sx, sy);

@@ -85,7 +85,7 @@ it('roundtrips current directory and refuses an older manifest before consuming 
   expect(m.schemaVersion).toBe(59);
   expect((await loadProject(store)).project).toEqual(q);
   files.set('project.json', JSON.stringify({ ...m, schemaVersion: 56 }));
-  await expect(loadProject(store)).rejects.toThrow(/schema 58/);
+  await expect(loadProject(store)).rejects.toThrow(/schema 59/);
   files.set('project.json', JSON.stringify({ ...m, schemaVersion: 56, document: { ...m.document, schemaVersion: 57 } }));
   await expect(loadProject(store)).rejects.toThrow(/schema 57/);
   files.set(

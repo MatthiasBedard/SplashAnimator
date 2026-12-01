@@ -214,6 +214,7 @@ test('keeps an incomplete frame source with its scene across consecutive Undo an
   await resumed.getByRole('button', { name: 'Close dialog' }).click();
   await expect(resumed).toHaveCount(0);
   const saved = await stored();
-  expect(saved.frameScripts).toEqual([{ frame: 0, source: 'const credits =' }]);
+  // Frame scripts belong to the layer whose keyframe holds them.
+  expect(saved.frameScripts).toEqual([{ frame: 0, source: 'const credits =', layerId: saved.layers[0].id }]);
   expect(saved.scenes!.entries.find(scene => scene.id === 'main')?.data?.frameScripts).toEqual(first.frameScripts);
 });

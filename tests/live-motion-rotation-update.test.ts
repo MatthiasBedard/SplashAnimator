@@ -187,7 +187,6 @@ for (const value of [
   { direction: 'clockwise', turns: 0, uniformGroupScale: true },
   { ...clockwise, uniformGroupScale: true, axisGroupScale: true },
   { ...clockwise, groupDepth: 1 },
-  { ...clockwise, savedGroupPivots: true },
   { ...clockwise, rigidPivot: { x: 0, y: 0 } },
   { ...clockwise, axisGroupScale: 'yes' },
 ])
@@ -200,6 +199,14 @@ for (const value of [
     expect(clone).not.toHaveBeenCalled();
     expect(f.p).toEqual(before);
   });
+// Saved group pivots are a valid header with rigid groups; this span still
+// cannot use them, so the update is refused after its checks and changes nothing.
+it('rejects a well-formed saved-pivot header the span cannot use without changing the project', () => {
+  const f = fixture(),
+    before = structuredClone(f.p);
+  expect(() => update(f.p, [req({ ...clockwise, savedGroupPivots: true })])).toThrow();
+  expect(f.p).toEqual(before);
+});
 for (const field of ['direction', 'turns', 'rigidGroups', 'axisGroupScale', 'extra'])
   it(`rejects original ${field} getter with zero reads`, () => {
     const f = fixture(),

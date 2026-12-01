@@ -81,7 +81,7 @@ it('roundtrips current-schema manifest and rejects an older manifest wrapper', a
   expect(m.schemaVersion).toBe(59);
   expect((await loadProject(store)).project).toEqual(p);
   files.set('project.json', JSON.stringify({ ...m, schemaVersion: 55 }));
-  await expect(loadProject(store)).rejects.toThrow(/schema 58/i);
+  await expect(loadProject(store)).rejects.toThrow(/schema 59/i);
 });
 it('migrates schema 55 without materializing group paths', () => {
   const p = fixture(),

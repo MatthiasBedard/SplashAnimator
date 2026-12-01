@@ -54,7 +54,7 @@
   import PreferencesWindow from './PreferencesWindow.svelte';
   import CodeEditorPreferences from './CodeEditorPreferences.svelte';
   import { CANVAS_ZOOM_CEILING, CANVAS_ZOOM_FLOOR, EDITOR_PREFERENCES_CONTEXT, EDITOR_PREFERENCES_KEY,
-    loadEditorPreferences, normalizeEditorPreferences, type TouchMode } from './editor-preferences';
+    SNAP_DISTANCE_MAX, SNAP_DISTANCE_MIN, loadEditorPreferences, normalizeEditorPreferences, type TouchMode } from './editor-preferences';
   import { exportShortcuts, loadShortcuts, shortcutDisplay, shortcutForKey, shortcutText, SHORTCUTS_KEY, toolShortcut, type ShortcutAction, type ShortcutOverrides } from './editor-shortcuts';
   import { BOTTOM_DOCK_HEADER_HEIGHT, workspaceSizing, DEFAULT_WORKSPACE_SIZES, type WorkspaceSizeKey } from './workspace-sizes';
   import {PANEL_CATALOG,PANEL_LAYOUT_KEY,loadPanelLayout,defaultPanelLayout,togglePanel} from './panel-layout';
@@ -70,7 +70,7 @@
   function currentEditorPreferences() {
     return normalizeEditorPreferences({
       pinchZoom, singleTouch, wheelZoom: wheelZoomByDefault, minCanvasZoom, maxCanvasZoom,
-      rulersVisible, guidesVisible, snapObjects, snapGrid, snapGuides,
+      rulersVisible, guidesVisible, snapObjects, snapGrid, snapGuides, snapDistance,
       pressureSize, minimumSize, brushResponse, tiltNib, twistNib, brushScreenSize, brushSize,
       pressureOpacity, contactOpacityMinimum, contactOpacityResponse,
       stabilization, brushSmoothing, brushOptimize, pencilSmoothing, pencilOptimize, removeCoveredStrokes,
@@ -1348,6 +1348,14 @@
   $effect(()=>{if(modal!=='convertSymbol')symbolConversion=undefined;});
   function openSymbolConversion(kind:'graphic'|'movie'){
     if(symbolConversionBlocked||modal)return;
+    // Visible unlocked layers mode converts a selection that lies on one layer.
+    // The active-layer selection holds it while the dialog is open; the mode
+    // returns, with the new instance selected, once the dialog closes.
+    if(crossLayerMode){
+      if(!crossSelectionOnOneLayer()){error='Select artwork on one layer to convert it to a symbol.';return;}
+      changeCrossLayerMode(false,true);
+      if(crossLayerMode||symbolConversionBlocked)return;
+    }
     const origin=document.activeElement?.closest('.menubar .dropdown')?applicationMenuTrigger('Edit')??canvas:canvas;
     menu='';
     try{
@@ -1780,7 +1788,7 @@
     rangeKerning = $state<'auto' | 'normal' | 'none'>('auto');
   function setTextColor(color:string) {
     if(stageText){stageTextEditor?.format({color});return;}
-    if(!primary?.text || activeLayer.locked)return;
+    if(!primary?.text || inspectorLocked)return;
     edit('Text color',()=>{const s=primary!;s.fill=color;delete s.gradient;delete s.bitmap;s.text!.runs=formatTextRange(s.text!.content,s.text!.runs??[],0,s.text!.content.length,{color:undefined});Object.assign(s,measureTextField(canvas.getContext('2d')!,$state.snapshot(s)));validateProject(project);},true);
   }
   function formatSelection(patch: TextStyle) {
@@ -1824,6 +1832,22 @@
       stageTextPreview=shape;selected=[shape.id];paintRegion=[];textSelection=null;error='';
     }catch(cause){error=String(cause);}
   }
+  /** Selection-tool double-click on the selected text object opens it for
+   * editing with the caret at the pointer, as a Text tool click would. In
+   * Visible unlocked layers mode the text's layer holds the edit, and the mode
+   * returns with the text selected when editing ends. */
+  function editTextAt(p:Point){
+    const target=crossText?.shape??(primary?.kind==='text'&&selected.length===1&&directMember(primary)?primary:undefined);
+    if(!target)return false;
+    if(crossText){
+      changeCrossLayerMode(false,true);
+      if(crossLayerMode||selected.length!==1||selected[0]!==target.id)return false;
+    }
+    const shape=shapes.find(s=>s.id===target.id);
+    if(!shape)return false;
+    beginStageText(shape,p);
+    return true;
+  }
   function stageTextCurrent(session:StageTextSession){
     if(stageText!==session||projectFolder!==session.folder||manifest!==session.manifest||autoRefreshRemembered!==session.refresh||JSON.stringify(selected)!==JSON.stringify([session.shape.id])||project!==session.source||historyTick!==session.revision||frame!==session.at||layerId!==session.layer||JSON.stringify(groupScope)!==session.scope||busy||playing||activeLayer.locked||!activeLayer.visible||selectionTrajectoryStamp(project)!==session.signature)throw Error('The original text source or editing context changed. Copy unfinished text before cancelling and reopening.');
   }
@@ -1841,7 +1865,7 @@
       const changed=JSON.stringify(before)!==JSON.stringify(prepared),commit=changed?history.prepareRecord(before,session.owner?'Edit text':'Create text'):undefined;
       active();if(selectionTrajectoryStamp(prepared)!==output)throw Error('Prepared text changed before publication.');
       if(changed){commit!();project=prepared;historyTick++;dirty=true;status=session.owner?'Edit text':'Create text';try{writeProjectRecovery(recovery);}catch{status='Recovery cache is full; save the project folder.';}}
-      textDefaults={...clone(shape.text!),content:'',runs:[]};stageText=null;stageTextPreview=null;selected=shape.text!.content?[shape.id]:[];error=warning;return null;
+      textDefaults={...clone(shape.text!),content:'',runs:[]};delete textDefaults.background;delete textDefaults.border;stageText=null;stageTextPreview=null;selected=shape.text!.content?[shape.id]:[];error=warning;return null;
     }catch(cause){return String(cause);}
   }
 
@@ -1864,7 +1888,7 @@
     };
   }
   function applyTextRange(action: TextRangeAction) {
-    if (!hasTextRange || !textSelection || activeLayer.locked || !activeLayer.visible) return;
+    if (!hasTextRange || !textSelection || inspectorLocked || (!crossText && !activeLayer.visible)) return;
     try {
       const next: {
         content: string;
@@ -1970,6 +1994,8 @@
   import {dissolveContourAnchor} from '../../../packages/geometry/src/simplify-contour-spans';
   import {
     lassoContains,
+    lassoTouches,
+    selectionOutlinePicks,
     combineSelection,
     type SelectionMode,
   } from '../../../packages/geometry/src/lasso';
@@ -2074,7 +2100,8 @@
   import { canSmoothVector } from '../../../packages/geometry/src/smooth-selection';
   import { BrushPreview } from '../../../packages/stage/src/brush-preview';
   import { snapAxis, gridLines, snapAngle, snapRay } from '../../../packages/geometry/src/snapping';
-  import { indexCurveSnapTargets } from '../../../packages/geometry/src/curve-snap';
+  import { indexDrawingSnapTargets, planSelectionSnap, selectionFeaturePoints, snapSelectionMove,
+    type DrawingSnapKind, type DrawingSnapResolver } from '../../../packages/geometry/src/drawing-snap';
   import type { BrushPaintMode } from '../../../packages/geometry/src/brush-paint';
   import { wrapText } from '../../../packages/geometry/src/text-layout';
   import {
@@ -2110,15 +2137,15 @@
     snapGuides = $state(initialPreferences.snapGuides);
   let gridSpacingX = $state(20),
     gridSpacingY = $state(20),
-    snapDistance = $state(6),
+    snapDistance = $state(initialPreferences.snapDistance),
     angleIncrement = $state(0);
   let rulersVisible = $state(initialPreferences.rulersVisible);
   let guidesVisible = $state(initialPreferences.guidesVisible),
     guidesLocked = $state(false);
   let snapLines = $state<{ x?: number; y?: number; angle?: { anchor: Point; point: Point; angle: number };
     transformAngle?: { at: Point; degrees: number }; geometry?: {
-    kind: 'crossing' | 'tangent'; point: Point; pointer: Point; anchor?: Point;
-    owner: ReturnType<typeof indexCurveSnapTargets>;
+    kind: DrawingSnapKind; point: Point; pointer: Point; anchor?: Point;
+    owner: DrawingSnapResolver;
   } }>({});
 
   let brushObjects = $state(false);
@@ -2439,7 +2466,7 @@
     if (activeLayer.locked || !activeLayer.visible || points.length < 3) return;
     if ((tool === 'select' || partialPaint) && activeLayer.drawingMode === 'merge') {
       const context = lassoContext();
-      const source=project,signature=projectRenderSignature,revision=historyTick,selection=paintRegion;
+      const source=project,signature=projectRenderSignature,revision=historyTick,selection=paintRegion,selectedBefore=[...selected];
       // Only the exact current selection can carry a prior precision exclusion.
       const previousOmissions = lassoSelectionMode !== 'replace' ? currentRegionMask()?.omitted : undefined;
       paintSelectionJob?.abort();
@@ -2465,6 +2492,13 @@
           lassoTransformReady=true;
           paintRegionContext = context;
           selected = 'whole' in result ? result.whole ?? [] : [];
+          // Text is never cut. When the outline selects no paint, touched text
+          // is selected whole; a paint region and objects cannot move together.
+          const texts = shapes.filter(s => s.kind === 'text' && directMember(s) && lassoTouches(s, points)).map(s => s.id);
+          if (texts.length && !paintRegion.length)
+            selected = expandSelection(shapes, lassoSelectionMode === 'replace'
+              ? [...new Set([...selected, ...texts])]
+              : combineSelection(selectedBefore, texts, lassoSelectionMode), groupScope);
           error = '';
           status = omitted?.length ? (paintRegion.length
             ? 'Selected the paint that could be resolved. Some drawings were too fine to cut and were left out.'
@@ -2482,7 +2516,7 @@
     }
     const hits = expandSelection(
       shapes,
-      shapes.filter((s) => inScope(s, groupScope) && lassoContains(s, points)).map((s) => s.id),
+      shapes.filter((s) => inScope(s, groupScope) && selectionOutlinePicks(s, points)).map((s) => s.id),
       groupScope,
     );
     selected = combineSelection(selected, hits, lassoSelectionMode);
@@ -2843,9 +2877,22 @@
     if (members.length === ids.size && members.every(s=>ids.has(s.id) && s.kind!=='text' && s.kind!=='symbol' && (!s.groupBlur || s.groupBlur.group===group)))
       return {group, members};
   });
+  /** One ungrouped text object selected in Visible unlocked layers mode, which
+   * otherwise has no active-layer selection to inspect. Its layer is unlocked. */
+  const crossText = $derived.by(() => {
+    if (!crossLayerMode || multiSelection?.length !== 1) return;
+    const [track, at, id] = JSON.parse(multiSelection[0]) as [string, number, string];
+    const layer = project.layers.find(l => l.id === track);
+    if (!layer || layer.locked || !layer.visible) return;
+    const key = keyAt(layer, frame);
+    const shape = key.frame === at ? key.shapes.find(s => s.id === id) : undefined;
+    return shape?.kind === 'text' && !shape.groups?.length ? { layer, shape } : undefined;
+  });
   const primary = $derived(
-    stageTextPreview ?? (groupedSelection ? undefined : nodeDisplayShapes.find((s) => tool==='subselect' && selected.includes(nodeOwner) ? s.id===nodeOwner : selected.includes(s.id))),
+    stageTextPreview ?? crossText?.shape ?? (groupedSelection ? undefined : nodeDisplayShapes.find((s) => tool==='subselect' && selected.includes(nodeOwner) ? s.id===nodeOwner : selected.includes(s.id))),
   );
+  /** Whether the inspected artwork's layer is locked. */
+  const inspectorLocked = $derived(crossText ? false : activeLayer.locked);
   const textCharacterStyle=$derived(stageText ? stageTextStyle : primary?.text);
   const hasTextRange = $derived(
     !!primary?.text &&
@@ -4444,6 +4491,7 @@
     if (gesture || busy) return;
 
     const before = clone(project);
+    const crossTextBefore = crossText ? multiSelection?.[0] : undefined;
     try {
       apply();
       if (before.layerMasks?.length || project.layerMasks?.length) validateProject(project);
@@ -4463,6 +4511,10 @@
       return;
     }
     changed(before, label, undefined, refreshRemembered);
+    // A property edit of the single text selected across visible layers keeps
+    // that selection: the edit changes the text, not which artwork is picked.
+    if (crossTextBefore && crossLayerMode && multiSelection?.length === 1 &&
+        multiSelection[0] === crossTextBefore) multiSelectionScope = currentMultiSelectionScope();
     return before;
   }
   function editCurve(label: string, fn: () => void) {
@@ -5164,6 +5216,10 @@
     input.value = String(next);
     return next;
   }
+  function snapDistancePreference(input: HTMLInputElement) {
+    snapDistance = Math.round(preferenceNumber(input, snapDistance, SNAP_DISTANCE_MIN, SNAP_DISTANCE_MAX));
+    input.value = String(snapDistance);
+  }
   function zoomPreference(input: HTMLInputElement, current: number, min: number, max: number) {
     const percent = preferenceNumber(input, canvasZoomPercent(current), canvasZoomPercent(min), canvasZoomPercent(max));
     const next = Math.round(percent * 10) / 10;
@@ -5329,12 +5385,20 @@
       draft?.points.at(-1),
     );
   }
-  function snapPosition(p: Point, alt: boolean, moving: Vector[] = []) {
+  /** Axis snapping to guides, grid and (optionally) object bounds. Freehand
+   * Pencil endpoints pass objectAxes=false: bounds axes would pull them sideways. */
+  function snapPosition(p: Point, alt: boolean, moving: Vector[] = [], objectAxes = true) {
     snapLines = {};
     if (alt) return p;
     const targets: { x: number[]; y: number[] } = { x: [], y: [] };
     if (snapGuides && guidesVisible)
       for (const guide of project.guides ?? []) targets[guide.axis].push(guide.position);
+    if (!objectAxes) {
+      const x = snapAxis([p.x], targets.x, snapDistance / zoom, snapGrid ? gridSpacingX : 0);
+      const y = snapAxis([p.y], targets.y, snapDistance / zoom, snapGrid ? gridSpacingY : 0);
+      snapLines = { x: x.target, y: y.target };
+      return { ...p, x: p.x + x.delta, y: p.y + y.delta };
+    }
     // A cached preview already owns original artwork/selection and checks its
     // source, history and view before every movement and final publication.
     // Retain only geometry; live guide/grid/tolerance preferences stay below.
@@ -5422,17 +5486,75 @@
     if (angular && result.degrees !== undefined) snapLines = { transformAngle: { at: pointer, degrees: result.degrees } };
     return result;
   }
-  const penSnapTargets = $derived.by(() => {
+  // Shared by Line, Pencil and Pen: anchors, crossings, tangents and the
+  // nearest place on existing lines, captured once per artwork source.
+  /** Artwork that snapping can target in a project: visible, unmasked, in the
+   * current group scope and outside live motion spans, minus excluded ids. */
+  function snapTargetShapes(source: Project, exclude?: ReadonlySet<string>) {
     const masked = new Set(stageMasks.flatMap(mask => [mask.maskLayerId, ...mask.layerIds]));
-    return indexCurveSnapTargets(project.layers.flatMap(layer => {
+    return source.layers.flatMap(layer => {
       if (!layer.visible || masked.has(layer.id) || (groupScope.length && layer.id !== layerId) ||
           layer.liveMotionSpans?.some(span => span.start < frame && frame < span.end)) return [];
-      return keyAt(layer, frame).shapes.filter(shape => inScope(shape, groupScope));
-    }));
-  });
+      return keyAt(layer, frame).shapes.filter(shape => inScope(shape, groupScope) && !exclude?.has(shape.id));
+    });
+  }
+  const drawingSnapTargets = $derived.by(() => indexDrawingSnapTargets(snapTargetShapes(project)));
+  /** Captured once per move gesture from the artwork before the move, so the
+   * moving selection never targets itself and dense scenes index only once. */
+  let selectionSnap: { owner: object; moving: Vector[]; resolver?: DrawingSnapResolver; planned?: Point[] } | null = null;
+  /** Snap a selection move offset. With Snap to objects on, a feature point of
+   * the selection (the one under the pointer first) lands on other artwork's
+   * anchors, crossings or lines; otherwise the bounds/guide/grid axes apply. */
+  function snapSelectionOffset(offset: Point, alt: boolean, members: Vector[] | (() => Vector[]), owner: object,
+    source: Project, grab: Point) {
+    // A press without movement never moves the selection onto a nearby target.
+    if (alt || (!offset.x && !offset.y)) return snapPosition(offset, true);
+    if (selectionSnap?.owner !== owner)
+      selectionSnap = { owner, moving: typeof members === 'function' ? members() : members };
+    const state = selectionSnap;
+    if (snapObjects && state.moving.length && activeLayer.visible) {
+      if (!state.resolver) {
+        state.resolver = indexDrawingSnapTargets(snapTargetShapes(source, new Set(state.moving.map(shape => shape.id))),
+          { objectPoints: true });
+        state.planned = planSelectionSnap(selectionFeaturePoints(state.moving), grab);
+      }
+      const hit = snapSelectionMove(state.resolver, state.planned!, grab, offset, snapDistance / zoom);
+      if (hit) {
+        snapLines = { geometry: { kind: hit.target.kind, point: hit.target.point,
+          pointer: { x: grab.x + offset.x, y: grab.y + offset.y }, owner: state.resolver } };
+        return hit.delta;
+      }
+    }
+    return snapPosition(offset, alt, state.moving);
+  }
   function penTangentAnchor(index = -1) {
     const last = penDraft?.nodes?.at(index);
     return penDraft && last && !last.out && !penSmoothing ? worldPoint(penDraft, last) : undefined;
+  }
+  type DrawingSnapOptions = {
+    /** Only show the artwork cue; do not fall back to guide/grid axes. */
+    hoverOnly?: boolean;
+    /** Previous point of the segment being drawn, enabling tangent targets. */
+    anchor?: Point;
+    /** Include object-bounds axes in the guide/grid fallback. */
+    objectAxes?: boolean;
+    /** Reject a target that would change what the gesture does. */
+    accept?: (target: Point) => boolean;
+  };
+  /** One snapping path for the drawing tools. Artwork targets (when Snap to
+   * objects is on) win over guide/grid axes; Alt bypasses everything. The
+   * threshold is the shared Snap distance in screen pixels. */
+  function snapDrawingPosition(p: Point, alt: boolean, options: DrawingSnapOptions = {}) {
+    if (snapObjects && !alt && activeLayer.visible && !activeLayer.locked) {
+      const owner = drawingSnapTargets, target = owner(p, snapDistance / zoom, options.anchor);
+      if (target && (options.accept?.(target.point) ?? true)) {
+        snapLines = { geometry: { ...target, pointer: p, owner, anchor: options.anchor } };
+        return { ...p, ...target.point };
+      }
+    }
+    if (!options.hoverOnly) return snapPosition(p, alt, [], options.objectAxes ?? true);
+    snapLines = {};
+    return p;
   }
   function snapPenPosition(p: Point, alt: boolean, hoverOnly = false) {
     if (snapObjects && !alt && activeLayer.visible && !activeLayer.locked) {
@@ -5442,12 +5564,7 @@
         snapLines = {};
         return p;
       }
-      const anchor = penTangentAnchor();
-      const owner = penSnapTargets, target = owner(p, snapDistance / zoom, anchor);
-      if (target && action(target.point) === raw) {
-        snapLines = { geometry: { ...target, pointer: p, owner, anchor } };
-        return { ...p, ...target.point };
-      }
+      return snapDrawingPosition(p, alt, { hoverOnly, anchor: penTangentAnchor(), accept: q => action(q) === raw });
     }
     if (!hoverOnly) return snapPosition(p, alt);
     snapLines = {};
@@ -6698,7 +6815,7 @@
       const end = ordinaryTransformPoint(e);
       const delta = { x: end.x - move.start.x, y: end.y - move.start.y };
       const moved = Math.hypot(e.clientX - move.clientStart.x, e.clientY - move.clientStart.y) >= 3;
-      const offset = moved ? snapPosition(delta, e.altKey, move.roots) : { x: 0, y: 0 };
+      const offset = moved ? snapSelectionOffset(delta, e.altKey, move.roots, move.roots, project, move.start) : { x: 0, y: 0 };
       if (!moved) snapLines = {};
       if (!finish) {
         if (offset.x !== move.translation.offset.x || offset.y !== move.translation.offset.y)
@@ -7039,7 +7156,8 @@
       }
     }
     if (tool === 'pen' && !temporarySelect) p = snapPenPosition(p, e.altKey || (e.shiftKey && !!penDraft));
-    else if (['rectangle', 'rounded', 'ellipse', 'line', 'star'].includes(tool))
+    else if (tool === 'line') p = snapDrawingPosition(p, e.altKey);
+    else if (['rectangle', 'rounded', 'ellipse', 'star'].includes(tool))
       p = snapPosition(p, e.altKey);
     if (eyedrop) {
       if (e.altKey || eyedropperSource === 'rendered') {
@@ -7400,6 +7518,8 @@
     }
     const kind: Vector['kind'] =
       tool === 'rounded' ? 'rectangle' : tool === 'star' ? 'polygon' : (tool as Vector['kind']);
+    // Pencil strokes start on the snapped point; only their two ends snap.
+    if (kind === 'path') p = snapDrawingPosition(p, e.altKey, { objectAxes: false });
     const fillShape = kind === 'rectangle' || kind === 'ellipse' || kind === 'polygon';
     draft = {
       id: id(),
@@ -7464,6 +7584,8 @@
     hoverShift = e.shiftKey;
     if (tool === 'pen') rawPenHover = p;
     if (tool === 'pen' && !gesture && !penDraft && !temporarySelectionCursor && snapObjects) snapPenPosition(p, e.altKey, true);
+    if ((tool === 'line' || tool === 'path') && !gesture && !temporarySelectionCursor && snapObjects)
+      snapDrawingPosition(p, e.altKey, { hoverOnly: true });
     hover = tool === 'pen' && penDraft && !gesture ? snapPenPosition(p, e.altKey) : p;
     if(!gesture)selectionTransformHover=crossLayerMode?(tool==='select'&&multiHandles&&!playing&&!polygonLasso.length?crossTransformHit(ordinaryTransformPoint(e,sampleRect),ordinaryTransformView(sampleRect),e.ctrlKey||e.metaKey):null):canDragTransformSelection&&!multiFrame&&!activeLayer.locked&&activeLayer.visible&&ordinaryTransformFrame?ordinaryTransformHit(ordinaryTransformPoint(e,sampleRect),ordinaryTransformView(sampleRect),e.ctrlKey||e.metaKey):null;
     if (!gesture || e.pointerId !== stageDispatch.pointer) return;
@@ -7490,7 +7612,7 @@
         if(g.kind==='move'){
           const offset={x:p.x-g.start.x,y:p.y-g.start.y};
           const held=timelineHeldKey(activeLayer,frame).frame!==frame;
-          const delta=held&&!offset.x&&!offset.y?offset:snapPosition(offset,e.altKey,owner.originals);
+          const delta=held&&!offset.x&&!offset.y?offset:snapSelectionOffset(offset,e.altKey,owner.originals,g,owner.source,g.start);
           operation=[1,0,0,1,delta.x,delta.y];
         }
         else {const f=g.transform!.free!,pointer=ordinaryTransformPoint(e,sampleRect);
@@ -7573,6 +7695,12 @@
     }
     if (g.kind === 'multi-frame') {
       multiOffset = { x: p.x - g.start.x, y: p.y - g.start.y };
+      // Visible-layer selections snap like active-layer moves; multi-frame
+      // ranges move several poses at once and keep free movement.
+      if (crossLayerMode && !e.shiftKey && (multiOffset.x || multiOffset.y))
+        multiOffset = snapSelectionOffset(multiOffset, e.altKey,
+          () => multiFrameMembers(g.before, multiLayers, rangeStart, rangeEnd, multiSelection), g, g.before, g.start);
+      else snapLines = {};
       if (e.shiftKey) {
         if (Math.abs(multiOffset.x) >= Math.abs(multiOffset.y)) multiOffset.y = 0;
         else multiOffset.x = 0;
@@ -7722,7 +7850,7 @@
       const offset = { x: p.x - g.start.x, y: p.y - g.start.y };
       const held = originalKey.frame !== frame;
       if (held && !originals.length) return;
-      const delta = held && !offset.x && !offset.y ? offset : snapPosition(offset, e.altKey, originals);
+      const delta = held && !offset.x && !offset.y ? offset : snapSelectionOffset(offset, e.altKey, originals, g, g.before, g.start);
       if (held) {
         // This path renders directly from the document during the drag. Isolate
         // its edits in a provisional key, and discard it if the move is a no-op.
@@ -7878,8 +8006,15 @@
             return;
         }
         if (draft.kind === 'brush' && draft.points.length !== count) brushSampleRevision++;
+        // Preview where the Pencil end will land; samples stay unsnapped.
+        if (draft.kind === 'path') {
+          if (e.shiftKey) snapLines = {};
+          else snapDrawingPosition(p, e.altKey, { objectAxes: false });
+        }
       } else {
-        if (!e.shiftKey) p = snapPosition(p, e.altKey);
+        if (!e.shiftKey)
+          p = draft.kind === 'line' ? snapDrawingPosition(p, e.altKey, { anchor: g.start }) : snapPosition(p, e.altKey);
+        else snapLines = {};
         let dx = p.x - g.start.x,
           dy = p.y - g.start.y;
         if (e.shiftKey && draft.kind === 'line') {
@@ -8112,7 +8247,10 @@
     }
     if (g.kind === 'draw' && draft) {
       if (draft.kind === 'path' || draft.kind === 'brush') {
-        const q = point(e);
+        let q = point(e);
+        // A Pencil end joins existing artwork exactly; Shift keeps its axis lock.
+        if (draft.kind === 'path' && !e.shiftKey) q = snapDrawingPosition(q, e.altKey, { objectAxes: false });
+        if (draft.kind === 'path') snapLines = {};
         if (
           !recordGestureSample(
             draft.points,
@@ -8148,6 +8286,7 @@
         gesture = null;
         stageDispatch.release();
         draft = null;
+        snapLines = {};
         enqueueDrawing({ kind: 'shape', shape: completed, removeCoveredStrokes });
         return;
       }
@@ -8177,8 +8316,9 @@
         else if (lassoSelectionMode === 'replace') paintRegion = [];
       } else
         selected = shapes
-          .filter((s) =>
-            authoringCorners(s)
+          .filter((s) => s.kind === 'text'
+            ? lassoTouches(s, [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }])
+            : authoringCorners(s)
               .every(
                 (p) =>
                   p.x >= Math.min(a.x, b.x) &&
@@ -8832,10 +8972,16 @@
     if (!primary?.gradient || !Number.isFinite(percent)) return;
     setStyle({ gradient: editGradientStop(primary.gradient, index, { opacity: percent / 100 }) });
   }
+  // Last chosen box colors, offered when a background or border is turned on.
+  let textBoxBackground = $state('#ffffff'), textBoxBorder = $state({ color: '#000000', width: 1 });
   function setTextBinding(binding: string | undefined, editable: boolean) {
     const text = primary?.text;
-    if (!text || stageText || activeLayer.locked ||
-        (text.dynamicBinding === binding && !!text.input === editable)) return;
+    if (!text || inspectorLocked || (text.dynamicBinding === binding && !!text.input === editable)) return;
+    // While the text is open on the canvas, the binding joins that edit.
+    if (stageText && stageTextEditor) {
+      stageTextEditor.properties({ dynamicBinding: binding, input: binding !== undefined && editable ? true : undefined });
+      return;
+    }
     edit('Change text binding', () => {
       if (binding === undefined) delete text.dynamicBinding;
       else text.dynamicBinding = binding;
@@ -8846,7 +8992,7 @@
   }
   function setText(patch: Partial<NonNullable<Vector['text']>>) {
     if(stageText&&stageTextEditor){stageTextEditor.properties(patch);return;}
-    if (!primary?.text || activeLayer.locked) return;
+    if (!primary?.text || inspectorLocked) return;
     if (patch.wrapWidth !== undefined) {
       if (!Number.isFinite(patch.wrapWidth)) return;
       patch.wrapWidth = Math.max(0, Math.min(100000, patch.wrapWidth));
@@ -10354,7 +10500,7 @@
   // The chosen Selection layers mode is remembered. Leaving the Selection tool, isolating a
   // group or editing a symbol suspends Visible unlocked layers mode, and it resumes afterwards.
   let selectionLayers=$state<'active'|'visible'>(initialPreferences.selectionLayers);
-  function crossLayerModeBlocked(){return busy||playing||preview||modal||timelineDrag||penDraft||pendingDrawingJobs||sampledStageMode||liveCurveConfig||symbolEditing;}
+  function crossLayerModeBlocked(){return busy||playing||preview||modal||timelineDrag||penDraft||pendingDrawingJobs||sampledStageMode||liveCurveConfig||symbolEditing||stageText;}
   function chooseSelectionLayers(enabled:boolean){
     if(crossLayerModeBlocked())return;
     if(enabled&&groupScope.length){error='Exit group isolation before selecting across layers.';return;}
@@ -10489,7 +10635,7 @@
     const ringBox={left:Math.min(...xs),top:Math.min(...ys),right:Math.max(...xs),bottom:Math.max(...ys)};
     const crossedTracks=(source:Project,masks?:Map<string,PaintRegion>)=>paintTracks(source).filter(({layer,keys:[key]})=>
       (mode!=='replace'&&masks?.has(layer.id))||key.shapes.some(shape=>{
-        if(shape.groups?.length||lassoContains(shape,ring))return false;
+        if(shape.groups?.length||shape.kind==='text'||lassoContains(shape,ring))return false;
         const b=objectBounds(shape);
         return b.left<ringBox.right&&b.right>ringBox.left&&b.top<ringBox.bottom&&b.bottom>ringBox.top;
       }));
@@ -10516,8 +10662,9 @@
       const objects=selectCurrentLayers(base,at,ring,previousWhole,mode).filter(id=>{
         const [layer,,shape]=JSON.parse(id) as [string,number,string];
         if(!paintLayers.has(layer)||kept.has(id))return true;
-        const track=tracks.find(t=>t.layer.id===layer)!;
-        return !!track.keys[0].shapes.find(s=>s.id===shape)?.groups?.length;
+        const track=tracks.find(t=>t.layer.id===layer)!,picked=track.keys[0].shapes.find(s=>s.id===shape);
+        // Grouped artwork and text stay whole beside the paint that is cut.
+        return !!picked?.groups?.length||picked?.kind==='text';
       });
       const replaced:[string,Vector[]][]=[],masks:[string,PaintRegion][]=[],omittedByLayer:[string,string[]][]=[],created:string[]=[];
       const chosen=[...objects];let omittedAny=false;
@@ -16119,14 +16266,26 @@
     ctx.strokeStyle = '#ed428b';
     const geometrySnap = snapLines.geometry;
     const tangentAnchor = geometrySnap?.kind === 'tangent' ? penTangentAnchor(gesture?.kind === 'pen' ? -2 : -1) : undefined;
-    const showGeometrySnap = geometrySnap && tool === 'pen' && snapObjects && !hoverAlt && !penAnchorHover && !(penDraft && hoverShift) &&
-      activeLayer.visible && !activeLayer.locked && geometrySnap.owner === penSnapTargets &&
-      (geometrySnap.kind === 'crossing' || (tangentAnchor && geometrySnap.anchor?.x === tangentAnchor.x &&
-        geometrySnap.anchor.y === tangentAnchor.y));
+    const drawingAnchor = gesture?.kind === 'draw' && draft?.kind === 'line' ? gesture.start : undefined;
+    const selectionMoveSnap = !!geometrySnap && !!selectionSnap?.resolver && geometrySnap.owner === selectionSnap.resolver &&
+      (gesture?.kind === 'move' || gesture?.kind === 'multi-frame' || !!liveTweenMove);
+    const showGeometrySnap = geometrySnap && snapObjects && !hoverAlt && (selectionMoveSnap ||
+      activeLayer.visible && !activeLayer.locked && geometrySnap.owner === drawingSnapTargets && (
+        tool === 'pen'
+          ? !penAnchorHover && !(penDraft && hoverShift) &&
+            (geometrySnap.kind !== 'tangent' || (tangentAnchor && geometrySnap.anchor?.x === tangentAnchor.x &&
+              geometrySnap.anchor.y === tangentAnchor.y))
+          : (tool === 'line' || tool === 'path') && !(gesture && hoverShift) &&
+            (geometrySnap.kind !== 'tangent' || (drawingAnchor && geometrySnap.anchor?.x === drawingAnchor.x &&
+              geometrySnap.anchor.y === drawingAnchor.y))));
     if (showGeometrySnap) {
       const { x, y } = geometrySnap.point, size = 6 / zoom;
       ctx.beginPath();
-      if (geometrySnap.kind === 'tangent' && geometrySnap.anchor) {
+      if (geometrySnap.kind === 'anchor') {
+        ctx.rect(x - size * .75, y - size * .75, size * 1.5, size * 1.5);
+      } else if (geometrySnap.kind === 'path') {
+        ctx.arc(x, y, size * .75, 0, Math.PI * 2);
+      } else if (geometrySnap.kind === 'tangent' && geometrySnap.anchor) {
         const dx = x - geometrySnap.anchor.x, dy = y - geometrySnap.anchor.y;
         const length = Math.hypot(dx, dy), sx = dx * size / length, sy = dy * size / length;
         ctx.moveTo(x - sx, y - sy);
@@ -16883,7 +17042,9 @@
       closePreview(false);
     };
   });
-  const symbolConversionBlocked = $derived(busy || !!gesture || !!penDraft || !!pendingDrawingJobs || !!groupScope.length || activeLayer.locked || !activeLayer.visible || liveInputBlocked() || sampledStageMode || !!liveCurveConfig || multiFrame || (!selected.length && !paintRegion.length));
+  const symbolConversionBlocked = $derived(busy || !!gesture || !!penDraft || !!pendingDrawingJobs || !!groupScope.length || liveInputBlocked() || sampledStageMode || !!liveCurveConfig ||
+    (crossLayerMode ? !crossSelectionOnOneLayer()
+      : activeLayer.locked || !activeLayer.visible || multiFrame || (!selected.length && !paintRegion.length)));
 </script>
 
 {#if crossGroupDraft}<CrossLayerGroup project={crossGroupDraft.project} frame={crossGroupDraft.frame} preferred={crossGroupDraft.preferred} selection={crossGroupDraft.selection} maskedLayer={crossGroupDraft.maskedLayer} apply={async(request,admit)=>{await publishCrossLayerChange(request,undefined,admit);}} cancel={dismissCrossLayerGroup}/>{/if}
@@ -17009,6 +17170,10 @@
         <label>Snap to guides <input type="checkbox" bind:checked={snapGuides} /></label>
         <label>Snap to objects <input type="checkbox" bind:checked={snapObjects} /></label>
         <label>Snap to grid <input type="checkbox" bind:checked={snapGrid} /></label>
+        <label>Snap distance in screen pixels <input aria-label="Preferred snap distance" type="number" step="1"
+          min={SNAP_DISTANCE_MIN} max={SNAP_DISTANCE_MAX} value={snapDistance}
+          onchange={e => snapDistancePreference(e.currentTarget)} /></label>
+        <p class="hint">Applies to selection, Line, Pencil and Pen snapping. Hold Alt to bypass snapping.</p>
       </div>
     {/snippet}
     {#snippet touch()}
@@ -17278,13 +17443,13 @@
                 >Snap distance (px)<input
                   aria-label="Snap distance"
                   type="number"
-                  min="1"
-                  max="32"
+                  min={SNAP_DISTANCE_MIN}
+                  max={SNAP_DISTANCE_MAX}
                   value={snapDistance}
                   onchange={(e) => {
                     snapDistance = Math.max(
-                      1,
-                      Math.min(32, Math.round(Number(e.currentTarget.value) || 6)),
+                      SNAP_DISTANCE_MIN,
+                      Math.min(SNAP_DISTANCE_MAX, Math.round(Number(e.currentTarget.value) || 6)),
                     );
                     e.currentTarget.value = String(snapDistance);
                   }}
@@ -17683,6 +17848,16 @@
           <label title="Reduce unnecessary anchors and fit curves after Simplify. Optimize applies only to the new stroke."><input aria-label="Pencil optimize" type="checkbox" bind:checked={pencilOptimize}/>Optimize</label>
           <label title="Keep each new Pencil stroke as a separate object instead of merging it with earlier artwork."><input aria-label="Separate Pencil objects" type="checkbox" bind:checked={pencilObjects} />Object drawing</label>
         {/if}
+        {#if tool === 'line' || tool === 'path' || tool === 'pen' || tool === 'subselect' || tool === 'select'}
+          <label title="Snap points to existing anchors, crossings and lines while drawing, editing anchors or moving a selection. This is the same setting as Snap to objects. Hold Alt to bypass."
+            ><input aria-label="Snap drawing to artwork" type="checkbox" bind:checked={snapObjects} />Snap</label>
+          <label title="How close the pointer must be, in screen pixels, before a point snaps. Shared by every snapping tool."
+            >Distance <input aria-label="Drawing snap distance slider" type="range" step="1"
+              min={SNAP_DISTANCE_MIN} max={SNAP_DISTANCE_MAX} bind:value={snapDistance} /></label>
+          <label><input aria-label="Drawing snap distance" title="Snap distance in screen pixels" type="number" step="1"
+            min={SNAP_DISTANCE_MIN} max={SNAP_DISTANCE_MAX} value={snapDistance}
+            onchange={e => snapDistancePreference(e.currentTarget)} /> px</label>
+        {/if}
         {#if ['brush', 'pen', 'rectangle', 'rounded', 'ellipse', 'star'].includes(tool)}
           <label title="In Merge Drawing, new solid fills and Normal Brush paint remove the portions of earlier lines they cover.">
             <input type="checkbox" bind:checked={removeCoveredStrokes} />Remove covered lines
@@ -17934,7 +18109,7 @@
             // A double-click on the first corner closes the outline with its first click; the
             // single corner its second click started is dropped, keeping the new selection.
             if(polygonLasso.length){if(polygonLasso.length>=3)finishPolygonLasso();else polygonLasso=[];return;}
-            if(!liveCurveConfig&&!sampledStageMode&&!liveInputBlocked()&&tool==='select'&&primary?.kind==='text'&&selected.length===1&&directMember(primary)){beginStageText(primary,point(e as unknown as PointerEvent));return;}
+            if(!liveCurveConfig&&!sampledStageMode&&!liveInputBlocked()&&tool==='select'&&!stageText&&editTextAt(point(e as unknown as PointerEvent)))return;
             if(pickConnectedStrokes(e))return;
             if(pickCrossConnected(e))return;
             if(!liveCurveConfig&&!sampledStageMode&&!liveInputBlocked()&&tool==='select'&&primary?.kind==='symbol'&&selected.length===1&&directMember(primary)){editSymbolInContext();return;}
@@ -17965,7 +18140,7 @@
             preview={value=>stageTextPreview=value} apply={finishStageText} formatting={style=>stageTextStyle=style}
             selection={(start,end,content)=>{if(stageText)textSelection={owner:stageText.shape.id,start,end,content};}}
             cancel={()=>{const owner=stageText?.owner;stageText=null;stageTextPreview=null;selected=owner?[owner]:[];canvas.focus();}}
-            outside={stageDispatch.down}/>{/key}
+            outside={event=>queueMicrotask(()=>stageDispatch.down(event))}/>{/key}
         {/if}
         {#if !liveCurveConfig && !sampledStageMode && editNodeHintsOnStage && !playing}
     {#key `${project.id}:${layerId}:${frame}:${rangeStart}:${rangeEnd}`}
@@ -19194,7 +19369,7 @@
       {#if canAuthorOpacity && primary}
         <DockPanel id="opacity" heading="OPACITY CHANNEL" blocked={liveInputBlocked()||!!liveCurveConfig}>
         {#key project}
-          {#key JSON.stringify([historyTick, layerId, primary.id, frame, groupScope])}
+          {#key JSON.stringify([historyTick, layerId, primary?.id, frame, groupScope])}
             <OpacityChannel {frame} duration={project.duration} opacity={primary.opacity ?? 1}
               binding={selectedOpacityChannels.length === 1 ? selectedOpacityChannels[0] : undefined}
               onapply={applyOpacityChannel} />
@@ -19781,14 +19956,14 @@
         </DockPanel>
       {/if}
       {#if primary}
-        {#if primary.kind !== 'symbol' || selected.length !== 1}<DockPanel id="position" heading="POSITION AND SIZE" blocked={liveInputBlocked()||!!liveCurveConfig}>
+        {#if !crossText && (primary.kind !== 'symbol' || selected.length !== 1)}<DockPanel id="position" heading="POSITION AND SIZE" blocked={liveInputBlocked()||!!liveCurveConfig}>
           {@render artworkDimensions(primary, activeLayer.locked)}
           <p class="hint">
             Use Selection handles to transform. These fields describe the local geometry and
             additional rotation; Transform shows the resulting stage bounds.
           </p>
         </DockPanel>{/if}
-        {#if primary.kind !== 'symbol'}<DockPanel id="paint" heading="FILL AND STROKE" blocked={liveInputBlocked()||!!liveCurveConfig}>
+        {#if !crossText && primary.kind !== 'symbol'}<DockPanel id="paint" heading="FILL AND STROKE" blocked={liveInputBlocked()||!!liveCurveConfig}>
           <label class="property-line"
             >Fill type<select
               aria-label="Fill type"
@@ -20215,9 +20390,9 @@
             </p>
           </DockPanel>{/if}
         {#if primary.text}<DockPanel id="text" heading={primary.text.input ? 'INPUT TEXT' : primary.text.dynamicBinding ? 'DYNAMIC TEXT' : 'STATIC TEXT'} blocked={liveInputBlocked()||!!liveCurveConfig}>
-            {#key primary.id}
+            {#key primary?.id}
               <DynamicTextBinding value={primary.text.dynamicBinding} input={primary.text.input}
-                disabled={!!stageText || activeLayer.locked} change={setTextBinding} />
+                disabled={inspectorLocked} change={setTextBinding} />
             {/key}
 
             <label class="property-line"
@@ -20284,10 +20459,10 @@
                 ><option value="none">None</option></select
               ></label
             >
-            <TextFontControls font={textCharacterStyle?.font} disabled={activeLayer.locked}
+            <TextFontControls font={textCharacterStyle?.font} disabled={inspectorLocked}
               embedded={project.assets.flatMap(a => a.font?.dataUrl ? [a.font.family] : [])}
               change={font=>setText({font})} />
-            <button disabled={!!stageText || activeLayer.locked || selected.length !== 1}
+            <button disabled={!!stageText || inspectorLocked || selected.length !== 1}
               onclick={outlineSelectedText}>Convert text to outlines</button>
             <p class="hint">
               Use an installed family, a project font or a comma-separated fallback list.
@@ -20418,19 +20593,19 @@
             </details>
             <div class="button-row" aria-label="Selected text actions">
               <button
-                disabled={!hasTextRange || activeLayer.locked}
+                disabled={!hasTextRange || inspectorLocked}
                 onclick={() => applyTextRange('uppercase')}>Uppercase selection</button
               >
               <button
-                disabled={!hasTextRange || activeLayer.locked}
+                disabled={!hasTextRange || inspectorLocked}
                 onclick={() => applyTextRange('lowercase')}>Lowercase selection</button
               >
               <button
-                disabled={!hasTextRange || activeLayer.locked}
+                disabled={!hasTextRange || inspectorLocked}
                 onclick={() => applyTextRange('duplicate')}>Duplicate selected text</button
               >
               <button
-                disabled={!hasTextRange || activeLayer.locked}
+                disabled={!hasTextRange || inspectorLocked}
                 onclick={() => applyTextRange('delete')}>Delete selected text</button
               >
             </div>
@@ -20473,6 +20648,24 @@
                 ><option>left</option><option>center</option><option>right</option></select
               ></label
             >
+            <!-- The box behind the text: no background and no border by default. -->
+            <label class="property-line" title="Fill the text box with a solid color. Off by default.">
+              <input aria-label="Text background" type="checkbox" disabled={inspectorLocked} checked={!!primary.text.background}
+                onchange={e => setText({ background: e.currentTarget.checked ? textBoxBackground : undefined })} />Background
+              <input aria-label="Text background color" type="color" disabled={inspectorLocked || !primary.text.background}
+                value={primary.text.background ?? textBoxBackground}
+                onchange={e => { textBoxBackground = e.currentTarget.value; setText({ background: textBoxBackground }); }} /></label>
+            <label class="property-line" title="Outline the text box. Off by default.">
+              <input aria-label="Text border" type="checkbox" disabled={inspectorLocked} checked={!!primary.text.border}
+                onchange={e => setText({ border: e.currentTarget.checked ? { ...textBoxBorder } : undefined })} />Border
+              <input aria-label="Text border color" type="color" disabled={inspectorLocked || !primary.text.border}
+                value={primary.text.border?.color ?? textBoxBorder.color}
+                onchange={e => { textBoxBorder = { ...textBoxBorder, color: e.currentTarget.value }; setText({ border: { ...(primary?.text?.border ?? textBoxBorder), color: e.currentTarget.value } }); }} />
+              <input aria-label="Text border width" type="number" min="0.1" max="100" step="0.5" disabled={inspectorLocked || !primary.text.border}
+                value={primary.text.border?.width ?? textBoxBorder.width}
+                onchange={e => { const width = e.currentTarget.valueAsNumber;
+                  if (!(width > 0 && width <= 100)) { e.currentTarget.value = String(primary?.text?.border?.width ?? textBoxBorder.width); return; }
+                  textBoxBorder = { ...textBoxBorder, width }; setText({ border: { ...(primary?.text?.border ?? textBoxBorder), width } }); }} /> px</label>
           </DockPanel>{/if}
         {#if primary.bitmap}<DockPanel id="bitmap" heading="BITMAP PAINT" blocked={liveInputBlocked()||!!liveCurveConfig}>
           {#if traceableBitmap()}<button onclick={openBitmapTrace}>Trace bitmap…</button>{/if}

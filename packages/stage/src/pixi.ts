@@ -60,12 +60,15 @@ export async function createPixiStage(
                     { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity },
                   )
                 : null;
+          const box = !!(s.text?.background || s.text?.border);
           const m = matrix(s),
             corners = [
               { x: ink ? ink.left * sx : 0, y: ink ? ink.top * sy : 0 },
               { x: ink ? ink.right * sx : s.width, y: ink ? ink.top * sy : 0 },
               { x: ink ? ink.right * sx : s.width, y: ink ? ink.bottom * sy : s.height },
               { x: ink ? ink.left * sx : 0, y: ink ? ink.bottom * sy : s.height },
+              // A text background or border covers the whole text box.
+              ...(box ? [{ x: 0, y: 0 }, { x: s.width, y: s.height }, { x: s.width, y: 0 }, { x: 0, y: s.height }] : []),
             ].map((p) => mapPoint(m, p));
           const pad =
             Math.max(...m.slice(0, 4).map(Math.abs)) * s.strokeWidth * 4 * Math.max(1, sx, sy) + 2;
@@ -134,6 +137,14 @@ export async function createPixiStage(
                 bottom = Math.max(bottom, point.y);
               }
           });
+          if (t.background || t.border)
+            for (const corner of [{ x: 0, y: 0 }, { x: s.width, y: 0 }, { x: s.width, y: s.height }, { x: 0, y: s.height }]) {
+              const point = mapPoint(m, corner);
+              left = Math.min(left, point.x);
+              right = Math.max(right, point.x);
+              top = Math.min(top, point.y);
+              bottom = Math.max(bottom, point.y);
+            }
           left = Math.max(0, Math.floor(left) - 2);
           top = Math.max(0, Math.floor(top) - 2);
           right = Math.min(project.width, Math.ceil(right) + 2);

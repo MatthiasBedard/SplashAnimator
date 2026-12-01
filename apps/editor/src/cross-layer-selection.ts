@@ -15,6 +15,7 @@ import { refreshChangedBasicMotionSpans } from '../../../packages/animation/src/
 import {
   lassoContains,
   lassoContainsBoundaries,
+  selectionOutlinePicks,
   combineSelection,
   type SelectionMode,
 } from '../../../packages/geometry/src/lasso';
@@ -251,6 +252,7 @@ export function selectCurrentLayers(
           polygon.map(contour => contour.map(([x, y]) => ({ x, y }))));
         return lassoContainsBoundaries(boundaries, ring);
       }
+      if (shape.kind === 'text' && !footprint) return selectionOutlinePicks(shape, ring);
       return lassoContains(footprint?.kind === 'curve' ? footprint.outer : footprint ?? shape, ring);
     });
     hits.push(
