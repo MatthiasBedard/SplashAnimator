@@ -1,12 +1,8 @@
 import { validateProject, type Project } from '../../../packages/document/src';
-import { audioSampleRange } from '../../../packages/audio/src/pcm';
-import {
-  authoredProjectAudioChannels,
-  prepareProjectAudio,
-} from '../../../packages/audio/src/project-preview';
 import { aacSampleRate, encodeAac } from '../../../packages/export-video/src/aac';
 import { encodeAvcMp4 } from '../../../packages/export-video/src/avc-mp4';
 import { createVideoFrameReplay } from './video-frame-replay';
+import { prepareFixedRateVideoAudio } from './export-video-audio';
 import { prepareRememberedVideoProject } from './remembered-video';
 import { videoCaptureSettings, type VideoCaptureOptions } from './video-settings';
 
@@ -123,7 +119,7 @@ export async function exportProjectMp4(
     );
     const mix = loadAudio
       ? await Promise.race([
-          prepareProjectAudio(
+          prepareFixedRateVideoAudio(
             snapshot,
             async (path, scope) => {
               active();
@@ -133,11 +129,12 @@ export async function exportProjectMp4(
             },
             {
               signal: controller.signal,
-              timeoutMs: remaining(),
+              remaining,
               startFrame: capture.start,
               endFrame: capture.end + 1,
               sampleRate: aacSampleRate,
-              channelCount: audioChannels ?? authoredProjectAudioChannels(snapshot),
+              channelCount: audioChannels,
+              rejectClipping,
             },
           ),
           stopped,
@@ -146,23 +143,6 @@ export async function exportProjectMp4(
     let encodedAudio;
     if (mix) {
       active();
-      if (rejectClipping && mix.clippedSamples > 0)
-        throw Error(
-          `${mix.clippedSamples} channel samples would clip (peak ${mix.peak.toFixed(3)}). Lower clip or scene master volume, or clear Stop export if the mix clips.`,
-        );
-      const expected = audioSampleRange(
-        capture.start,
-        capture.end + 1,
-        snapshot.fps,
-        aacSampleRate,
-      );
-      if (
-        mix.sampleRate !== aacSampleRate ||
-        mix.startSample !== expected.start ||
-        mix.endSample !== expected.end ||
-        mix.channels.some((channel) => channel.length !== expected.end - expected.start)
-      )
-        throw Error('Project MP4 mixed audio timing changed.');
       encodedAudio = await encodeAac(mix.channels, audioBitrate ?? 128000, {
         signal: controller.signal,
         timeoutMs: remaining(),
