@@ -2,6 +2,7 @@ import type { Project } from '../../../packages/document/src';
 import { audioSampleRange } from '../../../packages/audio/src/pcm';
 import { timelinePlaybackSampleRate } from '../../../packages/audio/src/clip-timing';
 import { authoredProjectAudioChannels, prepareProjectAudio } from '../../../packages/audio/src/project-preview';
+import { sceneSoundtrackClips } from '../../../packages/audio/src/graphic-symbol-audio';
 
 interface VideoAudioPreparation {
   startFrame: number;
@@ -17,12 +18,16 @@ interface VideoAudioPreparation {
 export async function prepareFixedRateVideoAudio(
   project: Project,
   load: (path: string, signal: AbortSignal) => Promise<Blob>,
-  { startFrame, endFrame, sampleRate, channelCount = authoredProjectAudioChannels(project),
+  { startFrame, endFrame, sampleRate, channelCount: requestedChannels,
     rejectClipping = false, signal, remaining }: VideoAudioPreparation,
 ) {
-  const mixRate = timelinePlaybackSampleRate(project, sampleRate);
+  const audioClips = sceneSoundtrackClips(project);
+  if (!audioClips.length) throw Error('Project has no audio clips.');
+  const metadata = { assets: project.assets, audioClips };
+  const channelCount = requestedChannels === undefined ? authoredProjectAudioChannels(metadata) : requestedChannels;
+  const mixRate = timelinePlaybackSampleRate(metadata, sampleRate);
   const mixed = await prepareProjectAudio(project, load, {
-    startFrame, endFrame, sampleRate: mixRate, channelCount, signal, timeoutMs: remaining(),
+    startFrame, endFrame, sampleRate: mixRate, sceneAudioBaseRate: sampleRate, channelCount, signal, timeoutMs: remaining(),
   });
   remaining();
   const checkClipping = ({ clippedSamples, peak }: { clippedSamples: number; peak: number }, stage = '') => {

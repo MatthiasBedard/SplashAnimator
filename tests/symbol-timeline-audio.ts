@@ -3,6 +3,7 @@ import { buttonSoundFixture, openButtonSoundTools } from './button-sound';
 import { installMovieAudioClock } from './test-movie-audio';
 import { pcm16WavFixture } from './wav-fixture';
 import { symbolInstance } from '../packages/geometry/src/symbols';
+import type { Vector } from '../packages/document/src';
 
 function graphicMix(samplesPerFrame: number, wave: (sample: number) => number = () => 1) {
   return [0, 0, -.25, .375, 0, .125, -.125, .125, .375, 0, 0, 0]
@@ -32,6 +33,19 @@ export function sceneGraphicAudioFixture(name?: string, sampleRate = 8000) {
   const samples = [28672, 8192, -16384, 24576, 4096, 28672]
     .flatMap(level => Array.from({ length: step }, (_, i) => level * wave(i)));
   return { project, path, bytes: pcm16WavFixture([samples], sampleRate), mix: graphicMix(step, wave) };
+}
+
+export function graphicVideoAudioFixture(name?: string) {
+  const fixture = sceneGraphicAudioFixture(name, 48000);
+  const { project } = fixture;
+  project.width = project.height = 32;
+  const picture: Vector = { id: 'picture', kind: 'rectangle', x: 0, y: 0, width: 32, height: 32,
+    fill: '#ff0000', stroke: '#000000', strokeWidth: 0, rotation: 0, points: [] };
+  project.layers.unshift({ id: 'picture-layer', name: 'Picture timing', visible: true, locked: false,
+    keys: [{ frame: 0, shapes: [picture] }, { frame: 2, shapes: [{ ...picture, fill: '#00ff00' }] },
+      { frame: 5, shapes: [{ ...picture, fill: '#0000ff' }] }, { frame: 8, shapes: [{ ...picture, fill: '#00ff00' }] },
+      { frame: 9, shapes: [picture] }] });
+  return fixture;
 }
 
 export function verifyGraphicSoundtrackWav(wav: Buffer, mix: number[], channels = 1) {

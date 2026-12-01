@@ -8,6 +8,40 @@ import { pcm16WavFixture } from '../wav-fixture';
 import { selectedHighRateOpusFixture } from '../timeline-audio-repeats';
 import { livePresentationFixture } from '../live-motion-presentation-fixture';
 import { createBasicMotionSpan } from '../../packages/animation/src/motion-spans';
+import { graphicVideoAudioFixture, verifyGraphicSoundtrackWav } from '../symbol-timeline-audio';
+
+test('FFmpeg input bundle includes selected picture frames and the placed graphic soundtrack', async ({ page }, testInfo) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Requires a signed export fixture.');
+  const { project, path, bytes, mix } = graphicVideoAudioFixture('Graphic bundle');
+  await page.addInitScript(({ project, license }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-license-v1', license!);
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+  }, { project, license });
+  await recoverFixture(page);
+  const settings = await openExportSettings(page);
+  await settings.getByLabel('Export format').selectOption('ffmpeg');
+  await settings.getByLabel('Export start frame').fill('4');
+  await settings.getByLabel('Export end frame').fill('9');
+  await settings.getByRole('button', { name: 'Use frame range', exact: true }).click();
+  await settings.getByRole('button', { name: 'Export selected FFmpeg inputs…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export FFmpeg input bundle', exact: true });
+  await dialog.getByLabel('Include project audio in FFmpeg bundle').check();
+  await dialog.getByLabel(`FFmpeg WAV for ${path}`).setInputFiles({
+    name: 'beep.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),
+  });
+  const pending = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Export FFmpeg input ZIP', exact: true }).click();
+  const zip = await fs.readFile((await (await pending).path())!);
+  const files = unzip(zip);
+  const plan = JSON.parse(files.get('ffmpeg.json')!.toString());
+  expect(plan.video).toMatchObject({ firstNumber: 4, frameCount: 6, sourceStartFrame: 3, sourceEndFrameExclusive: 9 });
+  expect(plan.audio).toMatchObject({ sampleRate: 48000, channels: 1, frames: 14400, clippedSamples: 0 });
+  verifyGraphicSoundtrackWav(files.get('audio.wav')!, mix.slice(3 * 2400, 9 * 2400));
+  await fs.writeFile(testInfo.outputPath('graphic-video.zip'), zip);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
+});
 
 test('desktop FFmpeg panel cancels an encoding and publishes a fresh completed job', async ({ page }) => {
   const token = process.env.SPLASH_TEST_LICENSE;

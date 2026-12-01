@@ -39,7 +39,7 @@ import { libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudi
 import { addRememberedEventArtwork, testMovieAudioFixture, testMovieAuthoredStopFixture, testMovieEventFixture, testMovieStartFixture, verifyMovieAuthoredStop, verifyMovieDynamicStart, verifyMovieEventTail, verifyMovieLoopEvent, verifyTestMovieAudio } from '../test-movie-audio';
 import { webExportData } from '../e2e/web-export-files';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { sceneGraphicAudioFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { graphicVideoAudioFixture, sceneGraphicAudioFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
 
 const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
@@ -3762,24 +3762,28 @@ type DesktopAudioProfile = {
   output?: 'mono' | 'stereo';
 };
 
-test('Windows desktop timeline preserves 96 kHz edits in a selected FFmpeg export', async ({ playwright }, testInfo) => {
+for (const mode of ['high-rate', 'graphic'] as const) test(mode === 'high-rate'
+  ? 'Windows desktop timeline preserves 96 kHz edits in a selected FFmpeg export'
+  : 'Windows desktop timeline includes the placed graphic soundtrack in a selected FFmpeg export', async ({ playwright }, testInfo) => {
   const ffmpeg = process.env.SPLASH_QA_FFMPEG, ffprobe = process.env.SPLASH_QA_FFPROBE;
   test.skip(process.platform !== 'win32' || !binary || !license || !ffmpeg || !ffprobe,
     'Requires the packaged Windows editor and explicit FFmpeg and ffprobe paths.');
   test.setTimeout(120000);
-  const root = testInfo.outputPath('desktop-high-rate');
-  const { project, bytes, tone } = selectedHighRateOpusFixture();
+  const root = testInfo.outputPath('desktop-' + mode);
+  const fixture = mode === 'high-rate' ? selectedHighRateOpusFixture() : graphicVideoAudioFixture();
+  const { project, bytes } = fixture;
   project.name = fixtureName;
   project.width = project.height = 32;
   const art: Vector = { id: 'picture', kind: 'rectangle', x: 0, y: 0, width: 32, height: 32, rotation: 0,
     fill: '#ff0000', stroke: '#ff0000', strokeWidth: 0, points: [] };
-  project.layers[0].keys = [{ frame: 0, shapes: [art] }, { frame: 3, shapes: [{ ...art, fill: '#00ff00' }] }];
+  if (mode === 'high-rate')
+    project.layers[0].keys = [{ frame: 0, shapes: [art] }, { frame: 3, shapes: [{ ...art, fill: '#00ff00' }] }];
   const folder = path.join(root, fixtureName + '.spl'), audioPath = project.assets[0].path;
   await mkdir(folder, { recursive: true });
   const store = new NodeDirectoryStore(folder);
   await store.writeNewAudio(audioPath, bytes);
   await saveProject(store, project, null);
-  const app = await launchNative(playwright.chromium, root, 'desktop-high-rate');
+  const app = await launchNative(playwright.chromium, root, 'desktop-' + mode);
   try {
     const { page, owner } = app;
     await page.getByRole('button', { name: 'Open editor', exact: true }).click();
@@ -3798,14 +3802,14 @@ test('Windows desktop timeline preserves 96 kHz edits in a selected FFmpeg expor
     await page.getByRole('button', { name: 'Export…', exact: true }).click();
     const exportSettings = page.getByRole('dialog', { name: 'Export', exact: true });
     await exportSettings.getByLabel('Export format').selectOption('ffmpeg');
-    await exportSettings.getByLabel('Export start frame').fill('3');
+    await exportSettings.getByLabel('Export start frame').fill(mode === 'high-rate' ? '3' : '4');
     await exportSettings.getByLabel('Export end frame').fill('9');
     await exportSettings.getByRole('button', { name: 'Encode selected desktop range…', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Encode desktop timeline', exact: true });
     await dialog.getByLabel('Desktop video format').selectOption('matroska');
     await dialog.getByLabel('Include project audio (48 kHz PCM)', { exact: true }).check();
     await dialog.getByLabel('Stop export if the mix clips').check();
-    const output = path.join(root, 'high-rate.mkv');
+    const output = path.join(root, mode === 'high-rate' ? 'high-rate.mkv' : 'graphic-video.mkv');
     const choose = (title: string, file: string) => exec('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass',
       '-File', path.resolve('tests/native/select-windows-audio-file.ps1'), '-OwnerProcess', String(owner),
       '-Title', title, '-FilePath', file], { timeout: 20000 });
@@ -3816,8 +3820,9 @@ test('Windows desktop timeline preserves 96 kHz edits in a selected FFmpeg expor
       })(),
       dialog.getByRole('button', { name: 'Choose files and encode…', exact: true }).click(),
     ]);
-    await expect(dialog.getByRole('status')).toHaveText('Saved 7 frames as lossless Matroska with mono PCM audio.', { timeout: 60000 });
-    const expected = await page.evaluate(async tone => {
+    const frames = mode === 'high-rate' ? 7 : 6;
+    await expect(dialog.getByRole('status')).toHaveText(`Saved ${frames} frames as lossless Matroska with mono PCM audio.`, { timeout: 60000 });
+    const expected = 'tone' in fixture ? await page.evaluate(async tone => {
       const context = new OfflineAudioContext(1, 11211, 48000);
       const input = context.createBuffer(1, 22423, 96000), data = input.getChannelData(0);
       data.set(tone.slice(1).map(sample => sample / 16384), 3204);
@@ -3826,7 +3831,7 @@ test('Windows desktop timeline preserves 96 kHz edits in a selected FFmpeg expor
       source.buffer = input; source.connect(context.destination); source.start();
       const rendered = await context.startRendering();
       return Array.from(rendered.getChannelData(0), sample => Math.round(sample * 32768) || 0);
-    }, tone);
+    }, fixture.tone) : fixture.mix.slice(3 * 2400, 9 * 2400).map(sample => sample * 32768 || 0);
     const { stdout: probe } = await exec(ffprobe!, ['-v', 'error', '-show_streams', '-of', 'json', output]);
     expect(JSON.parse(probe).streams).toEqual([
       expect.objectContaining({ codec_name: 'ffv1', width: 32, height: 32, start_time: '0.000000' }),
@@ -3836,10 +3841,11 @@ test('Windows desktop timeline preserves 96 kHz edits in a selected FFmpeg expor
     expect(pcm.length).toBe(expected.length * 2);
     expect(Array.from({ length: expected.length }, (_, i) => pcm.readInt16LE(i * 2))).toEqual(expected);
     const { stdout: rgba } = await exec(ffmpeg!, ['-v', 'error', '-i', output, '-map', '0:v:0', '-pix_fmt', 'rgba', '-f', 'rawvideo', 'pipe:1'], { encoding: 'buffer' });
-    expect(rgba.length).toBe(7 * 32 * 32 * 4);
-    for (let frame = 0; frame < 7; frame++) {
+    expect(rgba.length).toBe(frames * 32 * 32 * 4);
+    for (let frame = 0; frame < frames; frame++) {
       const pixel = (frame * 32 * 32 + 16 * 32 + 16) * 4;
-      expect([...rgba.subarray(pixel, pixel + 4)]).toEqual(frame === 0 ? [255, 0, 0, 255] : [0, 255, 0, 255]);
+      const channel = mode === 'high-rate' ? (frame === 0 ? 0 : 1) : frame >= 2 && frame <= 4 ? 2 : 1;
+      expect([...rgba.subarray(pixel, pixel + 4)]).toEqual([0, 1, 2].map(index => index === channel ? 255 : 0).concat(255));
     }
     expect((await loadProject(store)).project).toEqual(project);
     expect(await store.readAudio(audioPath)).toEqual(bytes);

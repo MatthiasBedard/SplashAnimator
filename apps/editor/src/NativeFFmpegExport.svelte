@@ -6,6 +6,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import type { Project } from '@splash/document';
+  import { sceneSoundtrackAssets } from '../../../packages/audio/src/graphic-symbol-audio';
   import type { PNGFrameRange } from './export-png';
   import { focusDialogFooter, wrapDialogTab } from './dialog-focus';
 
@@ -204,7 +205,7 @@
           {#if audioChannels === 'mono'}<p>Mono averages the left and right channels after balance.</p>{/if}
           <label><input type="checkbox" bind:checked={rejectClipping} disabled={phase !== 'idle'} />Stop export if the mix clips</label>
         {/if}
-      {:else if capture.snapshot.audioClips?.length}
+      {:else if sceneSoundtrackAssets(capture.snapshot).length}
         <p>Save the project before including its audio.</p>
       {/if}
     {:else}

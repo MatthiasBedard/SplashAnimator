@@ -21,7 +21,6 @@ async function withProjectAvCapture<T extends object>(project:Project,load:(path
  const abort=()=>controller.abort(signal.reason??Error('Project AV capture cancelled.'));
  const active=()=>{controller.signal.throwIfAborted();if(timer!==undefined&&performance.now()-begun>=capture.timeoutMs)controller.abort(Error('Project AV capture timed out.'));controller.signal.throwIfAborted();const result=validate?.() as unknown;if(result&&typeof(result as PromiseLike<unknown>).then==='function'){void Promise.resolve(result).catch(()=>{});throw Error('Project AV validation must be synchronous.');}if(timer!==undefined&&performance.now()-begun>=capture.timeoutMs)controller.abort(Error('Project AV capture timed out.'));controller.signal.throwIfAborted();};
  signal.throwIfAborted();const snapshot=validateProject(project),capture=videoCaptureSettings(snapshot,'webm',{range:capturedRange as VideoCaptureOptions['range'],bitrate,keyFrameInterval,timeoutMs,maxBytes,progress});
- if(!snapshot.audioClips?.length)throw Error('Project has no audio clips for AV capture.');
  if(typeof native.audio.Encoder!=='function'||typeof native.audio.Data!=='function'||typeof native.video.Encoder!=='function'||typeof native.video.Frame!=='function')throw Error('WebCodecs AV encoding is unavailable.');
  const remaining=()=>{active();return Math.max(1,Math.ceil(capture.timeoutMs-(performance.now()-begun)));};
  let stop:(e:unknown)=>void=()=>{};const stopped=new Promise<never>((_,reject)=>{stop=reject;});void stopped.catch(()=>{});const reject=()=>stop(controller.signal.reason);

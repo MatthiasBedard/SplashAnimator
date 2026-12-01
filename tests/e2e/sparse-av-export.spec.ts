@@ -5,10 +5,59 @@ import { newProject, type Vector } from '../../packages/document/src';
 import { pcm16WavFixture } from '../wav-fixture';
 import { selectedHighRateOpusFixture } from '../timeline-audio-repeats';
 import { openExportSettings } from './export-settings';
+import { graphicVideoAudioFixture } from '../symbol-timeline-audio';
 
 const path = 'assets/audio/tone.wav';
 const stereoPath = 'assets/audio/stereo.wav';
 const frequency = 443;
+
+for (const [format, label, selected] of [['webm', 'WebM', false], ['mp4', 'MP4', true]] as const) {
+  test(`browser ${label} video includes the placed graphic soundtrack`, async ({ page }, testInfo) => {
+    const license = process.env.SPLASH_TEST_LICENSE;
+    test.skip(!license, 'Requires a signed export fixture.');
+    const { project, path, bytes } = graphicVideoAudioFixture('Graphic video');
+    if (format === 'webm') project.symbols![0].timeline!.audioClips![0].gain = 1;
+    await page.addInitScript(({ project, license }) => {
+      if (window !== window.top) return;
+      localStorage.setItem('splash-license-v1', license!);
+      localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+    }, { project, license });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+    const settings = await openExportSettings(page);
+    await settings.getByLabel('Export format', { exact: true }).selectOption(format);
+    if (selected) {
+      await settings.getByLabel('Export start frame').fill('4');
+      await settings.getByLabel('Export end frame').fill('9');
+      await settings.getByRole('button', { name: 'Use frame range', exact: true }).click();
+    }
+    const action = settings.getByRole('button', {
+      name: `Export${selected ? ' selected' : ''} ${label} with project audio…`, exact: true,
+    });
+    await expect(action).toBeEnabled({ timeout: 4500 });
+    await action.click();
+    const dialog = page.getByRole('dialog', { name: `Export ${label} with project audio`, exact: true });
+    const publish = dialog.getByRole('button', { name: `Export ${label} with audio`, exact: true });
+    await expect(publish).toBeDisabled();
+    const pickSound = (data: Uint8Array) => dialog.getByLabel(`WAV for ${path}`, { exact: true }).setInputFiles({
+      name: 'beep.wav', mimeType: 'audio/wav', buffer: Buffer.from(data),
+    });
+    await dialog.getByLabel('Stop export if the mix clips', { exact: true }).check();
+    if (format === 'webm') {
+      const loud = pcm16WavFixture([Array<number>(project.assets[0].audio!.frames).fill(32767)], 48000);
+      await pickSound(loud);
+      await publish.click();
+      await expect(dialog.getByRole('alert')).toContainText('4800 channel samples would clip');
+    }
+    await pickSound(bytes);
+    const pending = page.waitForEvent('download');
+    await publish.click();
+    const download = await pending;
+    expect(download.suggestedFilename()).toMatch(new RegExp(`-audio\\.${format}$`));
+    await download.saveAs(testInfo.outputPath(`graphic-video.${format}`));
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
+  });
+}
 
 for (const { selected, save } of [false, true].flatMap((selected) =>
   [false, true].map((save) => ({ selected, save })),

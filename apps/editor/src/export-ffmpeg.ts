@@ -1,5 +1,4 @@
 import { validateProject, type Project } from '../../../packages/document/src';
-import { authoredProjectAudioChannels } from '../../../packages/audio/src/project-preview';
 import { encodePcm16WavAsync } from '../../../packages/audio/src/wav-encode-async';
 import { capturePNGSequenceFrames, type PNGFrameRange } from './export-png';
 import { prepareRememberedPNGProject } from './remembered-png';
@@ -175,8 +174,6 @@ async function prepareFFmpegBundle(
     active();
     const plan = ffmpegBundlePlan(snapshot, selected, scale, transparent, includeAudio);
     active();
-    if (includeAudio && !snapshot.audioClips?.length)
-      throw Error('Project has no audio clips for this bundle.');
     let bytesWritten = 0,
       chunkCount = 0,
       expectedBytes = 0;
@@ -215,7 +212,6 @@ async function prepareFFmpegBundle(
         })
       | null = plan.audio;
     if (includeAudio) {
-      const channelCount = audioChannels ?? authoredProjectAudioChannels(snapshot);
       const prepared = await wait(
         prepareFixedRateVideoAudio(
           snapshot,
@@ -231,7 +227,7 @@ async function prepareFFmpegBundle(
             startFrame: plan.video.sourceStartFrame,
             endFrame: plan.video.sourceEndFrameExclusive,
             sampleRate: plan.audio!.sampleRate,
-            channelCount,
+            channelCount: audioChannels,
             rejectClipping,
           },
         ),
@@ -241,7 +237,7 @@ async function prepareFFmpegBundle(
         prepared.sampleRate !== plan.audio!.sampleRate ||
         prepared.startSample !== plan.audio!.start ||
         prepared.endSample !== plan.audio!.end ||
-        prepared.channels.length !== channelCount ||
+        (audioChannels !== undefined && prepared.channels.length !== audioChannels) ||
         prepared.channels.some((c) => c.length !== plan.audio!.end - plan.audio!.start)
       )
         throw Error('Prepared WAV timing or channels changed.');
