@@ -10,7 +10,7 @@ import { newProject, symbolLayers, type SymbolDefinition, type Project } from '.
 import { convertToSymbol, symbolInstance } from '../../packages/geometry/src/symbols';
 import { exportHTML } from '../../packages/export-web/src';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, graphicVideoAudioFixture, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, graphicVideoAudioFixture, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
 
 test('scene layer waveforms put Movie Clip sounds on their owning rows and isolate loss', async ({ page }) => {
   const { project, bytes, levels, distantPath, ownerId } = sceneMovieLayerWaveformFixture();
@@ -62,8 +62,11 @@ test('scene waveform shows and auditions first-pass Movie Clip sounds with scope
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
 });
 
-test('Test Movie plays one pass with Movie Clip sound synchronized to the visible poses', async ({ page }) => {
+for (const routing of ['direct', 'Graphic inside Movie Clip']) test(
+  routing === 'direct' ? 'Test Movie plays one pass with Movie Clip sound synchronized to the visible poses'
+    : 'Test Movie plays one synchronized pass with Graphic inside Movie Clip sound', async ({ page }) => {
   const { project, bytes, mix } = graphicVideoAudioFixture('Test Movie soundtrack', 'movie');
+  if (routing !== 'direct') moveMovieSoundToGraphic(project);
   const folder = 'C:/SplashTests/TestMovieSoundtrack.spl';
   await page.addInitScript(({ project, folder, bytes }) => {
     if (window !== window.top) return;
@@ -78,14 +81,16 @@ test('Test Movie plays one pass with Movie Clip sound synchronized to the visibl
   }, { project, folder, bytes: [...bytes] });
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-  await verifyMovieClipAudioPreview(page, mix);
+  await verifyMovieClipAudioPreview(page, mix, routing !== 'direct' ? project.layers[0].id : undefined);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
 });
 
-test('WAV soundtrack follows Movie Clip clocks through key changes and reentry', async ({ page }, testInfo) => {
+for (const routing of ['Movie Clip', 'Graphic inside Movie Clip']) test(
+  `WAV soundtrack follows ${routing} clocks through key changes and reentry`, async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Requires a signed export fixture.');
   const { project, path, bytes, mix } = sceneMovieSoundtrackFixture('Movie soundtrack');
+  if (routing !== 'Movie Clip') moveMovieSoundToGraphic(project);
   await page.addInitScript(({ project, license }) => {
     if (window !== window.top) return;
     localStorage.setItem('splash-license-v1', license!);

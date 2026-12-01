@@ -228,7 +228,26 @@ export function graphicVideoAudioFixture(name?: string, source: 'placed' | 'nest
   return fixture;
 }
 
-export async function verifyMovieClipAudioPreview(page: Page, mix: number[]) {
+export function moveMovieSoundToGraphic(project: Project) {
+  const movie = project.symbols![0], timeline = movie.timeline!;
+  const graphic = {
+    ...clone(movie), id: 'movie-sound-graphic', name: 'Movie soundtrack Graphic',
+  };
+  delete timeline.audioClips;
+  const placement = symbolInstance(graphic, movie.width + 2, 0);
+  placement.symbolPlayback = { mode: 'loop', firstFrame: 0 };
+  timeline.layers = [...(timeline.layers ?? []), { id: 'movie-graphic-layer', name: 'Graphic sound',
+    visible: true, locked: false, keys: [{ frame: 0, shapes: [placement] }] }];
+  project.symbols!.push(graphic);
+}
+
+export async function verifyMovieClipAudioPreview(page: Page, mix: number[], graphicLayer?: string) {
+  if (graphicLayer) {
+    const timeline = page.getByRole('region', { name: 'Timeline', exact: true });
+    await expect(timeline.locator('[data-waveform-samples]')).toHaveAttribute('d', /^M/);
+    const overlay = timeline.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+    await expect(overlay.locator(`[data-layer-audio="${graphicLayer}"] [data-layer-audio-samples]`)).toHaveAttribute('d', /^M/);
+  }
   const samples = mix.map(sample => sample === 0 ? 0 : sample);
   const clock = await installMovieAudioClock(page, 48000);
   await page.evaluate(() => {

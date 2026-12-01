@@ -49,23 +49,28 @@ function graphicGraph(project: Project, signal?: AbortSignal, includeSilent = fa
     }
   }
 
-  return function* (layerIds?: ReadonlySet<string>) {
+  return function* (layers: Layer[], duration: number, layerIds?: ReadonlySet<string>) {
     if (!hasAuthoredAudio) return;
-    for (const layer of project.layers) {
+    for (const layer of layers) {
       if (layerIds && !layerIds.has(layer.id)) continue;
-      for (const placement of placements(layer, project.duration, 0)) yield { ...placement, layerId: layer.id };
+      for (const placement of placements(layer, duration, 0)) yield { ...placement, layerId: layer.id };
     }
   };
 }
 
+function* sceneGraphicPasses(project: Project, signal?: AbortSignal, viewport?: GraphicAudioViewport, distinct = false) {
+  const roots = graphicGraph(project, signal)(project.layers, project.duration, viewport?.layerIds);
+  yield* graphicPasses(roots, { startFrame: 0, endFrame: project.duration, localFrame: 0 }, signal, viewport, distinct);
+}
+
 /** Walk contiguous, advancing spans. A parent wrap restarts child exposure age. */
-function* graphicPasses(project: Project, signal?: AbortSignal, viewport?: GraphicAudioViewport,
-  distinct = false): Generator<GraphicPass> {
-  const roots = graphicGraph(project, signal);
+function* graphicPasses(roots: Iterable<GraphicPlacement & { layerId: string }>, parent: PcmExposure,
+  signal?: AbortSignal, viewport?: GraphicAudioViewport, distinct = false, countWork?: () => void): Generator<GraphicPass> {
   const seen = new Map<GraphicTrack, Set<number>>();
   let visits = 0;
 
   function* descend(placement: GraphicPlacement, exposure: PcmExposure, layerId: string): Generator<GraphicPass> {
+    countWork?.();
     if (!distinct && ++visits > 2000000) throw Error('Graphic symbol audio exceeds the scene mix budget.');
     const { track, firstFrame, loop } = placement;
     const { duration } = track;
@@ -91,6 +96,7 @@ function* graphicPasses(project: Project, signal?: AbortSignal, viewport?: Graph
       const pass = { startFrame: start, endFrame: end, localFrame };
       if (!viewport || end > viewport.first) {
         if (!distinct || isNewWindow(track, localFrame, end - start)) {
+          countWork?.();
           if (!distinct && ++visits > 2000000) throw Error('Graphic symbol audio exceeds the scene mix budget.');
           yield { track, layerId, exposure: pass };
           for (const child of track.children) yield* descend(child, pass, layerId);
@@ -111,19 +117,39 @@ function* graphicPasses(project: Project, signal?: AbortSignal, viewport?: Graph
     return true;
   }
 
-  const scene = { startFrame: 0, endFrame: project.duration, localFrame: 0 };
-  for (const placement of roots(viewport?.layerIds)) yield* descend(placement, scene, placement.layerId);
+  for (const placement of roots) yield* descend(placement, parent, placement.layerId);
+}
+
+/** Reuse a symbol's Graphic topology for every advancing pass of its Movie Clip clock. */
+export function createMovieGraphicAudio(project: Project, signal?: AbortSignal) {
+  const roots = graphicGraph(project, signal);
+  const cache = new Map<string, (GraphicPlacement & { layerId: string })[]>();
+
+  function placements(symbol: SymbolDefinition) {
+    let result = cache.get(symbol.id);
+    if (!result) {
+      result = [...roots(symbolLayers(symbol), symbol.timeline?.duration ?? 1)];
+      cache.set(symbol.id, result);
+    }
+    return result;
+  }
+
+  return {
+    hasAudio: (symbol: SymbolDefinition) => placements(symbol).length > 0,
+    passes: (symbol: SymbolDefinition, exposure: PcmExposure, count: () => void) =>
+      graphicPasses(placements(symbol), exposure, signal, undefined, false, count),
+  };
 }
 
 export function hasSceneGraphicAudio(project: Project): boolean {
-  return !graphicGraph(project, undefined, true)().next().done;
+  return !graphicGraph(project, undefined, true)(project.layers, project.duration).next().done;
 }
 
 /** Authored clips needed by a soundtrack, without enumerating repeated placements. */
 export function sceneSoundtrackClips(project: Project) {
   const referenced = new Set(project.audioClips);
   if (!project.audioClips?.some(clip => clip.solo)) {
-    for (const { track, exposure } of graphicPasses(project, undefined, undefined, true)) {
+    for (const { track, exposure } of sceneGraphicPasses(project, undefined, undefined, true)) {
       const end = exposure.localFrame + exposure.endFrame - exposure.startFrame;
       for (const clip of track.clips) {
         if (clip.startFrame >= end) continue;
@@ -159,7 +185,7 @@ export function planSceneGraphicAudio(project: Project, signal?: AbortSignal, vi
   const assets = viewport && new Map(project.assets.map(asset => [asset.id, asset.audio]));
   const range = viewport && audioSampleRange(viewport.first, viewport.end, project.fps, viewport.sampleRate);
   let visits = 0;
-  for (const { track, layerId, exposure } of graphicPasses(project, signal, viewport)) {
+  for (const { track, layerId, exposure } of sceneGraphicPasses(project, signal, viewport)) {
     for (const clip of track.clips) {
       if (++visits > 2000000) throw Error('Graphic symbol audio exceeds the scene mix budget.');
       if (clip.startFrame >= exposure.localFrame + exposure.endFrame - exposure.startFrame) continue;

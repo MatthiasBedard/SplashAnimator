@@ -1,12 +1,16 @@
 import { compileMovieClockPlan, type ClockTimeline } from '../../animation/src/movie-clock-plan';
 import { createMovieTreeRuntime } from '../../animation/src/movie-tree-clock';
 import { createMovieClock } from '../../animation/src/movie-clock';
-import { movieLayerView, symbolLayers, type AudioClip, type Project, type Vector } from '../../document/src';
+import { movieLayerView, symbolLayers, type AudioClip, type Project, type SymbolDefinition, type Vector } from '../../document/src';
 import { skippedTimelineAudioStarts } from './clip-timing';
-import { graphicClipSamples, sceneSoundtrackClips, type LayerSymbolAudioCue } from './graphic-symbol-audio';
+import { createMovieGraphicAudio, graphicClipSamples, sceneSoundtrackClips, type LayerSymbolAudioCue } from './graphic-symbol-audio';
 import { audioSampleRange, type PcmExposure } from './pcm';
 
 export function hasPlacedMovieAudio(project: Project) {
+  return findPlacedMovieAudio(project, createMovieGraphicAudio(project));
+}
+
+function findPlacedMovieAudio(project: Project, graphics: ReturnType<typeof createMovieGraphicAudio>) {
   if (project.audioClips?.some(clip => clip.solo)) return false;
   const definitions = new Map(project.symbols?.map(symbol => [symbol.id, symbol]));
   const audible = new Set(project.symbols?.filter(symbol => !symbol.buttonStates &&
@@ -14,11 +18,13 @@ export function hasPlacedMovieAudio(project: Project) {
   const visited = new Set<string>();
   function usesMovieAudio(shape: Vector): boolean {
     if (shape.kind !== 'symbol' || !shape.symbolId) return false;
-    if (shape.symbolPlayback?.mode === 'movie' && audible.has(shape.symbolId)) return true;
+    const definition = definitions.get(shape.symbolId);
+    if (!definition || definition.buttonStates) return false;
+    if (shape.symbolPlayback?.mode === 'movie' &&
+        (audible.has(shape.symbolId) || graphics.hasAudio(definition))) return true;
     if (visited.has(shape.symbolId)) return false;
     visited.add(shape.symbolId);
-    const definition = definitions.get(shape.symbolId);
-    return !!definition && !definition.buttonStates && symbolLayers(definition).some(layer =>
+    return symbolLayers(definition).some(layer =>
       layer.visible && layer.keys.some(key => key.shapes.some(usesMovieAudio)));
   }
   return audible.size > 0 && project.layers.some(layer => layer.visible && !layer.guideLayer &&
@@ -33,7 +39,7 @@ export function offlineSceneSoundtrack(project: Project, signal?: AbortSignal) {
   return { assets: project.assets, audioClips };
 }
 
-type MovieAudioTrack = { clips: AudioClip[]; symbolName: string };
+type MovieAudioTrack = { clips: AudioClip[]; symbol: SymbolDefinition; hasGraphics: boolean };
 type MovieAudioPass = MovieAudioTrack & { origin: number; exposure: PcmExposure; layerId: string };
 export type MovieAudioCue = LayerSymbolAudioCue;
 
@@ -56,20 +62,22 @@ export function planMovieSoundtrack(source: Project, signal?: AbortSignal, layer
   const result: MovieAudioCue[] = [];
   signal?.throwIfAborted();
   const project = layerId === undefined ? source : { ...source, layers: source.layers.filter(layer => layer.id === layerId) };
-  if (!hasPlacedMovieAudio(project)) return result;
+  const graphics = createMovieGraphicAudio(project, signal);
+  if (!findPlacedMovieAudio(project, graphics)) return result;
 
+  const plan = compileMovieClockPlan(movieLayerView(project), undefined, { excludeButtonStates: true });
   const eligible = new Map<string, MovieAudioTrack>();
   for (const symbol of project.symbols ?? []) {
     signal?.throwIfAborted();
-    if (symbol.buttonStates || !symbol.timeline?.audioClips?.length) continue;
-    const { duration, audioClips } = symbol.timeline;
+    if (!plan.definitions[symbol.id] || !symbol.timeline) continue;
+    const { duration, audioClips = [] } = symbol.timeline;
     const skipped = skippedTimelineAudioStarts({ fps: project.fps, duration, audioClips, assets: project.assets });
     const solo = audioClips.some(clip => clip.solo);
-    eligible.set(symbol.id, { symbolName: symbol.name,
-      clips: audioClips.filter(clip => clip.gain && !clip.muted && (!solo || clip.solo) && !skipped.has(clip.id)) });
+    const clips = audioClips.filter(clip => clip.gain && !clip.muted && (!solo || clip.solo) && !skipped.has(clip.id));
+    const hasGraphics = graphics.hasAudio(symbol);
+    if (clips.length || hasGraphics) eligible.set(symbol.id, { symbol, clips, hasGraphics });
   }
 
-  const plan = compileMovieClockPlan(movieLayerView(project), undefined, { excludeButtonStates: true });
   for (const timeline of [plan, ...Object.values(plan.definitions)])
     timeline.layers = timeline.layers.filter(layer => layer.visible && layer.keys.some(key => key.shapes.length));
   // Sampling may scan all the keys for an active clock when checking reentry.
@@ -83,7 +91,7 @@ export function planMovieSoundtrack(source: Project, signal?: AbortSignal, layer
     visits += work;
     if (visits > 2000000) throw Error('Movie Clip audio exceeds the scene mix budget.');
   };
-  function finish({ clips, exposure, symbolName, layerId }: MovieAudioPass) {
+  function addClips(clips: AudioClip[], exposure: PcmExposure, symbolName: string, layerId: string) {
     const end = exposure.localFrame + exposure.endFrame - exposure.startFrame;
     for (const clip of clips) {
       count();
@@ -92,10 +100,17 @@ export function planMovieSoundtrack(source: Project, signal?: AbortSignal, layer
       result.push({ clip, exposure, symbolName, layerId });
     }
   }
+  function finish({ clips, exposure, symbol, layerId, hasGraphics }: MovieAudioPass) {
+    addClips(clips, exposure, symbol.name, layerId);
+    if (hasGraphics) {
+      for (const pass of graphics.passes(symbol, exposure, count))
+        addClips(pass.track.clips, pass.exposure, pass.track.definition.name, layerId);
+    }
+  }
   function sample(identity: string, symbolId: string, localFrame: number, origin: number, layerId: string) {
     count(childWork.get(symbolId));
     const track = eligible.get(symbolId);
-    if (!track?.clips.length) return;
+    if (!track) return;
     const previous = playing.get(identity);
     if (previous) {
       const age = frame - previous.exposure.startFrame;
