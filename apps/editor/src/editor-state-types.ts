@@ -11,8 +11,9 @@ import type {PNGFileStream} from './png-file';
 import type {ScriptTimelineConfig} from '../../../packages/scripting/src/timeline';
 
 // Exact component state contracts only; no state or runtime behavior lives here.
-export type AudioClipPreview = {name:string;firstFrame:number;lastFrame:number;sampleRate:number;muted:boolean};
-export type EditorAudioPreviewConfig = {fps:number;duration:number;exportOpus?:boolean;sceneSoundtrack?:boolean;movieAudioClips?:AudioClip[];clipPreview?:AudioClipPreview;sourceName?:string;presentationProject?:Project;savedProject?:Project;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>;followFrame?:(frame:number)=>void;releaseFrame?:()=>void};
+export type AudioPreviewRange = {firstFrame:number;lastFrame:number};
+export type AudioClipPreview = AudioPreviewRange & {name:string;sampleRate:number;muted:boolean};
+export type EditorAudioPreviewConfig = {fps:number;duration:number;exportOpus?:boolean;initialRange?:AudioPreviewRange;sceneSoundtrack?:boolean;movieAudioClips?:AudioClip[];clipPreview?:AudioClipPreview;sourceName?:string;presentationProject?:Project;savedProject?:Project;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>;followFrame?:(frame:number)=>void;releaseFrame?:()=>void};
 
 export type EditorPenSource = {
     project: string;

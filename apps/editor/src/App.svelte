@@ -764,7 +764,7 @@
   }
   let audioPreviewConfig=$state<EditorAudioPreviewConfig>({fps:24,duration:1});
   let clipPreviewOrigin:HTMLElement|undefined;
-  function openAudioPreview(saved:boolean,format:'wav'|'opus'='wav'){
+  function openAudioPreview(saved:boolean,format:'wav'|'opus'='wav',selected=false){
     if(busy||gesture)return;
     const original=project,revision=historyTick,originalFrame=frame;let owned=false;
     const valid=()=>project===original&&historyTick===revision&&modal==='audioPreview';
@@ -776,13 +776,15 @@
         if(!movieAudioClips.length&&!sceneAudioAssets.length)throw Error('No Movie Clip sounds are exposed within this scene.');
       } catch(cause){error=String(cause);return;}
     }
-    audioPreviewConfig={fps:project.fps,duration:project.duration,exportOpus:format==='opus',sceneSoundtrack:saved,movieAudioClips,presentationProject:desktop?undefined:snapshot??clone($state.snapshot(project)),savedProject:snapshot,
+    const initialRange=selected?{firstFrame:rangeStart+1,lastFrame:rangeEnd+1}:undefined;
+    audioPreviewConfig={fps:project.fps,duration:project.duration,exportOpus:format==='opus',initialRange,sceneSoundtrack:saved,movieAudioClips,presentationProject:desktop?undefined:snapshot??clone($state.snapshot(project)),savedProject:snapshot,
       loadSaved:saved&&audioImportAvailable&&projectFolder?((store)=>async(path:string,signal:AbortSignal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}))(audioDirectory(projectFolder)):undefined,
       followFrame:next=>{if(!valid()||playing)throw new Error('Stage changed; reopen audio preview.');if(!Number.isSafeInteger(next)||next<0||next>=project.duration)throw new Error('Invalid audio stage frame.');owned=true;frame=next;},
       releaseFrame:()=>{if(owned&&project===original&&historyTick===revision&&!playing)frame=originalFrame;owned=false;},
     };playing=false;modal='audioPreview';menu='';
   }
   function dismissAudioPreview(){
+    if(audioPreviewConfig.initialRange&&exportWindowOpen){modal='export';return;}
     modal=null;
     const origin=audioPreviewConfig.clipPreview?clipPreviewOrigin:audioPreviewConfig.sourceName?
       document.querySelector<HTMLElement>('[data-library-audition]')??undefined:applicationMenuTrigger('Control')??undefined;
@@ -21555,9 +21557,9 @@
     onkeydown={wrapDialogTab} oncancel={event=>{event.preventDefault();if(!busy)modal=null;}}>
         <p>{project.name} · {project.width} × {project.height} · {project.fps} fps · {project.duration} frames</p>
         <label>Format<select aria-label="Export format" disabled={busy} bind:value={exportFormat}><option value="still">Single frame</option><option value="png">PNG image / sequence / sprite sheet</option><option value="gif">Animated GIF</option><option value="html">HTML animation</option>{#if !desktop}<option value="windows-app">Windows desktop app</option><option value="android-app">Android app</option><option value="ios-app">iPhone and iPad app</option>{/if}<option value="webm">WebM video / audio</option><option value="mp4">MP4 video</option><option value="ivf">IVF video</option><option value="wav">WAV audio</option><option value="opus">Opus audio</option><option value="ffmpeg">FFmpeg input bundle</option><option value="all">All formats</option></select></label>
-        {#if !['still','wav','opus','windows-app','android-app','ios-app'].includes(exportFormat)}
+        {#if !['still','windows-app','android-app','ios-app'].includes(exportFormat)}
         <div class="export-range"><label>Start frame<input aria-label="Export start frame" type="number" min="1" max={project.duration} disabled={busy} bind:value={exportRangeStart}/></label><label>End frame<input aria-label="Export end frame" type="number" min="1" max={project.duration} disabled={busy} bind:value={exportRangeEnd}/></label><button disabled={busy} onclick={useExportRange}>Use frame range</button></div>
-        <p>Current frame: {frame+1}. Selected range: {rangeStart+1}–{rangeEnd+1}. Range commands use this timeline selection. HTML exports the full timeline. Each format keeps its supported background, playback and size limits.</p>
+        <p>Current frame: {frame+1}. Selected range: {rangeStart+1}–{rangeEnd+1}. Range commands use this timeline selection.{#if exportFormat!=='wav'&&exportFormat!=='opus'} HTML exports the full timeline. Each format keeps its supported background, playback and size limits.{/if}</p>
         {/if}
         <div class="export-options">
         {#if !['still','png','gif','ivf'].includes(exportFormat) && project.symbols?.some(symbol => symbol.timeline?.audioClips?.length)}
@@ -21600,9 +21602,11 @@
               <p>Prepare the full timeline or an audio frame range in the next dialog. Existing clip timing, offsets, volume and fades are included. Project scripts do not run.</p>
               {#if !offlineHasSoundtrack}<p>Place an audio asset on the timeline before exporting its soundtrack.</p>{/if}
               <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openAudioPreview(true)}>Prepare WAV audio…</button>
+              <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openAudioPreview(true,'wav',true)}>Prepare selected WAV audio…</button>
 </fieldset>{/if}
 {#if exportFormat==='all'||exportFormat==='opus'}<fieldset><legend>Opus audio</legend>
               <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openAudioPreview(true,'opus')}>Prepare Opus audio…</button>
+              <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openAudioPreview(true,'opus',true)}>Prepare selected Opus audio…</button>
 </fieldset>{/if}
 {#if exportFormat==='all'||exportFormat==='still'}<fieldset><legend>Single frame</legend>
               <label>Frame <input aria-label="Single frame number" type="number" min="1" max={project.duration} disabled={busy} bind:value={stillFrame}/></label>
@@ -21970,7 +21974,7 @@
   <PopupWindow class="dialog audio-preview-dialog" aria-label="Preview audio" title={audioPreviewConfig.clipPreview ? `Preview audio clip: ${audioPreviewConfig.clipPreview.name}` : audioPreviewConfig.sourceName ? `Preview ${audioPreviewConfig.sourceName}` : audioPreviewConfig.savedProject ? 'Preview saved audio' : 'Preview audio'} close={dismissAudioPreview}
     focus='input[type="file"]' onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissAudioPreview();}}>
-    <AudioPreview sourceName={audioPreviewConfig.sourceName} presentationProject={audioPreviewConfig.presentationProject} fps={audioPreviewConfig.fps} duration={audioPreviewConfig.duration} exportOpus={audioPreviewConfig.exportOpus} sceneSoundtrack={audioPreviewConfig.sceneSoundtrack} movieAudioClips={audioPreviewConfig.movieAudioClips} clipPreview={audioPreviewConfig.clipPreview} savedProject={audioPreviewConfig.savedProject} loadSaved={audioPreviewConfig.loadSaved} followFrame={audioPreviewConfig.followFrame} releaseFrame={audioPreviewConfig.releaseFrame} />
+    <AudioPreview sourceName={audioPreviewConfig.sourceName} presentationProject={audioPreviewConfig.presentationProject} fps={audioPreviewConfig.fps} duration={audioPreviewConfig.duration} exportOpus={audioPreviewConfig.exportOpus} initialRange={audioPreviewConfig.initialRange} sceneSoundtrack={audioPreviewConfig.sceneSoundtrack} movieAudioClips={audioPreviewConfig.movieAudioClips} clipPreview={audioPreviewConfig.clipPreview} savedProject={audioPreviewConfig.savedProject} loadSaved={audioPreviewConfig.loadSaved} followFrame={audioPreviewConfig.followFrame} releaseFrame={audioPreviewConfig.releaseFrame} />
   </PopupWindow>
 {:else if modal==='audioImport'}
   <PopupWindow class="dialog audio-import-dialog" aria-label="Import audio" title="Import audio" close={dismissAudioImport}

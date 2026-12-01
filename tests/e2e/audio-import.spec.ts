@@ -15,7 +15,7 @@ import {auFixture} from '../au-fixture';
 import {flacWithoutSampleTotal} from '../flac-fixture';
 import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,taggedPcmAifcFixture,unsignedPcmAifcFixture} from '../aiff-fixture';
 import {applyChannelPreset,stereoChannelPresetFixture,timelinePanFixture,verifyTimelinePanPlayback} from '../timeline-pan-playback';
-import { openExportSettings } from './export-settings';
+import { openExportSettings, prepareSelectedAudioExport } from './export-settings';
 import { highRateClipAuditionFixture, playHighRateClipAudition, prepareHighRateClipAudition, timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
 import { audioAssetStopFixture, audioClipStopFixture, savedAudioStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
 import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
@@ -1367,11 +1367,10 @@ test('audio-only Opus mixes 96 kHz edits before converting the exact selected ra
  await page.goto('/');
  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
  const settings = await openExportSettings(page);
- await settings.getByLabel('Export format').selectOption('opus');
- await settings.getByRole('button', { name: 'Prepare Opus audio…', exact: true }).click({ timeout: 5000 });
+ const selectedAction = await prepareSelectedAudioExport(settings, 'opus', 3, 9);
  const dialog = page.getByRole('dialog', { name: 'Preview audio', exact: true });
- await dialog.getByLabel('Audio range first frame').fill('3');
- await dialog.getByLabel('Audio range last frame').fill('9');
+ await expect(dialog.getByLabel('Audio range first frame')).toHaveValue('3');
+ await expect(dialog.getByLabel('Audio range last frame')).toHaveValue('9');
  const select = (wav: Uint8Array) => dialog.getByLabel('WAV for assets/audio/tone.wav')
    .setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(wav) });
  const prepare = dialog.getByRole('button', { name: 'Prepare audio', exact: true });
@@ -1420,6 +1419,8 @@ test('audio-only Opus mixes 96 kHz edits before converting the exact selected ra
  }, { encoded: [...encoded], tone });
  expect(result).toEqual({ frames: 11211, rate: 48000, channels: 1, exact: true });
  await writeFile(testInfo.outputPath('high-rate-selected.opus'), encoded);
+ await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+ await expect(selectedAction).toBeFocused();
  expect(await recovery(page)).toEqual(project);
 });
 
@@ -1555,6 +1556,21 @@ test('a missing audio source leaves healthy layer waveforms visible and can be r
  await (await selectedDownload).saveAs(output);
  expect(await readFile(output)).toEqual(Buffer.from(pcm16WavFixture([Array(2000).fill(8192)])));
  await selected.getByRole('button', { name: 'Close dialog', exact: true }).click();
+ const settings = await openExportSettings(page);
+ const selectedAction = await prepareSelectedAudioExport(settings, 'wav', 1, 6);
+ await expect(selected.getByLabel('Audio range first frame')).toHaveValue('1');
+ await expect(selected.getByLabel('Audio range last frame')).toHaveValue('6');
+ await selected.getByLabel('Use project folder WAV files').check();
+ await selected.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+ await expect(selected.getByRole('status')).toContainText('Audio prepared.');
+ const rangeDownload = page.waitForEvent('download');
+ await selected.getByRole('button', { name: 'Download prepared WAV', exact: true }).click();
+ const rangeOutput = testInfo.outputPath('selected-audio.wav');
+ await (await rangeDownload).saveAs(rangeOutput);
+ expect(await readFile(rangeOutput)).toEqual(await readFile(output));
+ await selected.getByRole('button', { name: 'Close dialog', exact: true }).click();
+ await expect(selectedAction).toBeFocused();
+ await settings.getByRole('button', { name: 'Close dialog', exact: true }).click();
  await verifyPartialLayerWaveforms(page, project, async () => {
   await page.evaluate(() => Reflect.set(window, 'restoreLayerAudio', true));
  });
@@ -2991,7 +3007,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   expect(await recovery(page)).toEqual(afterDrop);
   await exporter.getByLabel('Export format',{exact:true}).selectOption('wav');
   await expect(guidance).toContainText('8-, 16- or 24-bit PCM precision');
-  await expect(exporter.getByLabel('Export start frame',{exact:true})).toHaveCount(0);
+  await expect(exporter.getByLabel('Export start frame',{exact:true})).toBeVisible();
   await exporter.getByRole('button',{name:'Prepare WAV audio…',exact:true}).click();
   await page.getByLabel('Use project folder WAV files').check();
   await page.getByLabel('Audio output sample rate').selectOption('48000');

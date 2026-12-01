@@ -1,6 +1,7 @@
 import {audioTailFixture,removeArtworkTail,removeFramesBeforeAudio,shiftedAudioTailFixture} from '../audio-tail-removal';
 import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from '../audio-reduce-clipping';
 import {dropAudioOnStage,dropFlacOnTimeline} from '../audio-file-drop';
+import { prepareSelectedAudioExport } from '../e2e/export-settings';
 import {flacWithoutSampleTotal} from '../flac-fixture';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
@@ -1262,13 +1263,16 @@ for (const highRate of [false, true]) test(highRate
     await page.getByRole('button', { name: 'File', exact: true }).click();
     await page.getByRole('button', { name: 'Export…', exact: true }).click();
     const settings = page.getByRole('dialog', { name: 'Export', exact: true });
-    await settings.getByLabel('Export format').selectOption('opus');
-    await settings.getByRole('button', { name: 'Prepare Opus audio…', exact: true }).click();
+    const selectedAction = highRate ? await prepareSelectedAudioExport(settings, 'opus', 3, 9) : undefined;
+    if (!selectedAction) {
+      await settings.getByLabel('Export format').selectOption('opus');
+      await settings.getByRole('button', { name: 'Prepare Opus audio…', exact: true }).click();
+    }
     const dialog = page.getByRole('dialog', { name: 'Preview audio', exact: true });
     await dialog.getByLabel('Use project folder WAV files').check();
     if (highRate) {
-      await dialog.getByLabel('Audio range first frame').fill('3');
-      await dialog.getByLabel('Audio range last frame').fill('9');
+      await expect(dialog.getByLabel('Audio range first frame')).toHaveValue('3');
+      await expect(dialog.getByLabel('Audio range last frame')).toHaveValue('9');
     }
     await dialog.getByRole('button', { name: 'Prepare audio', exact: true }).click();
     await expect(dialog.getByText(/Audio prepared. Playback starts/)).toBeVisible();
@@ -1307,6 +1311,10 @@ for (const highRate of [false, true]) test(highRate
     });
     expect(saved).toEqual(artifact.bytes);
     await writeFile(testInfo.outputPath('native-saved.opus'), Uint8Array.from(saved));
+    if (selectedAction) {
+      await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+      await expect(selectedAction).toBeFocused();
+    }
     expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(before);
     expect((await loadProject(store)).project).toEqual(project);
     expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);

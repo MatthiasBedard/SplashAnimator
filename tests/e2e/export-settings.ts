@@ -30,6 +30,19 @@ export async function openExportSettings(page: Page) {
   return dialog;
 }
 
+export async function prepareSelectedAudioExport(
+  settings: Locator, format: 'wav' | 'opus', firstFrame: number, lastFrame: number,
+) {
+  await settings.getByLabel('Export format', { exact: true }).selectOption(format);
+  await settings.getByLabel('Export start frame', { exact: true }).fill(String(firstFrame), { timeout: 5000 });
+  await settings.getByLabel('Export end frame', { exact: true }).fill(String(lastFrame));
+  await settings.getByRole('button', { name: 'Use frame range', exact: true }).click();
+  const label = format === 'wav' ? 'WAV' : 'Opus';
+  const action = settings.getByRole('button', { name: `Prepare selected ${label} audio…`, exact: true });
+  await action.click();
+  return action;
+}
+
 export async function expectExportStatus(page: Page, text: string) {
   await expect
     .poll(async () => {
