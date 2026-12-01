@@ -3,7 +3,7 @@ import { buttonSoundFixture, openButtonSoundTools } from './button-sound';
 import { installMovieAudioClock } from './test-movie-audio';
 import { pcm16WavFixture } from './wav-fixture';
 import { symbolInstance } from '../packages/geometry/src/symbols';
-import { clone, type Vector } from '../packages/document/src';
+import { clone, keyAt, type Vector } from '../packages/document/src';
 
 function graphicMix(samplesPerFrame: number, wave: (sample: number) => number = () => 1) {
   return [0, 0, -.25, .375, 0, .125, -.125, .125, .375, 0, 0, 0]
@@ -92,8 +92,9 @@ export async function verifyNestedGraphicWaveforms(page: Page, layerId: string, 
   await expect(row).toHaveAttribute('aria-label', /Beep \(Sound button\)/);
 }
 
-export function graphicVideoAudioFixture(name?: string, nested = false) {
-  const fixture = nested ? nestedGraphicAudioFixture(name, 48000, true) : sceneGraphicAudioFixture(name, 48000);
+export function graphicVideoAudioFixture(name?: string, source: 'placed' | 'nested' | 'movie' = 'placed') {
+  const fixture = source === 'movie' ? sceneMovieSoundtrackFixture(name)
+    : source === 'nested' ? nestedGraphicAudioFixture(name, 48000, true) : sceneGraphicAudioFixture(name, 48000);
   const { project } = fixture;
   project.width = project.height = 32;
   const picture: Vector = { id: 'picture', kind: 'rectangle', x: 0, y: 0, width: 32, height: 32,
@@ -102,6 +103,24 @@ export function graphicVideoAudioFixture(name?: string, nested = false) {
     keys: [{ frame: 0, shapes: [picture] }, { frame: 2, shapes: [{ ...picture, fill: '#00ff00' }] },
       { frame: 5, shapes: [{ ...picture, fill: '#0000ff' }] }, { frame: 8, shapes: [{ ...picture, fill: '#00ff00' }] },
       { frame: 9, shapes: [picture] }] });
+  if (source === 'movie') {
+    const movie = project.symbols![0];
+    const marker = { ...movie.shapes[0], x: 0, y: 0, width: 8, height: 8, fill: '#ffffff' };
+    movie.width = movie.height = 8;
+    movie.shapes = [marker];
+    movie.timeline!.keys = ['#bbbbbb', '#424242', '#000000'].map((fill, index) =>
+      ({ frame: index + 1, shapes: [{ ...marker, fill }] }));
+    const [background, placement] = project.layers;
+    background.keys = Array.from({ length: project.duration }, (_, frame) => ({
+      frame,
+      shapes: [
+        ...keyAt(background, frame).shapes,
+        ...keyAt(placement, frame).shapes.map(instance =>
+          ({ ...instance, x: 0, y: 0, width: 8, height: 8 })),
+      ],
+    }));
+    project.layers = [background];
+  }
   return fixture;
 }
 

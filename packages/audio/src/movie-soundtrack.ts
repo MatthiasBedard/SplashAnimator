@@ -3,6 +3,7 @@ import { createMovieTreeRuntime } from '../../animation/src/movie-tree-clock';
 import { createMovieClock } from '../../animation/src/movie-clock';
 import { movieLayerView, symbolLayers, type AudioClip, type Project, type Vector } from '../../document/src';
 import { skippedTimelineAudioStarts } from './clip-timing';
+import { sceneSoundtrackClips } from './graphic-symbol-audio';
 import type { PcmExposure } from './pcm';
 
 export function hasPlacedMovieAudio(project: Project) {
@@ -22,6 +23,14 @@ export function hasPlacedMovieAudio(project: Project) {
   }
   return audible.size > 0 && project.layers.some(layer => layer.visible && !layer.guideLayer &&
     layer.keys.some(key => key.shapes.some(usesMovieAudio)));
+}
+
+/** Authored sources for a deterministic scene export, including independent movie clocks. */
+export function offlineSceneSoundtrack(project: Project, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const audioClips = [...sceneSoundtrackClips(project),
+    ...new Set(planMovieSoundtrack(project, signal).map(cue => cue.clip))];
+  return { assets: project.assets, audioClips };
 }
 
 type MovieAudioCue = { clip: AudioClip; exposure: PcmExposure };

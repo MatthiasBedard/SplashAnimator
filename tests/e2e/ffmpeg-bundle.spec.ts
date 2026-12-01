@@ -10,11 +10,11 @@ import { livePresentationFixture } from '../live-motion-presentation-fixture';
 import { createBasicMotionSpan } from '../../packages/animation/src/motion-spans';
 import { graphicVideoAudioFixture, verifyGraphicSoundtrackWav } from '../symbol-timeline-audio';
 
-for (const nested of [false, true])
-test(`FFmpeg input bundle includes selected picture frames and the ${nested ? 'nested' : 'placed'} graphic soundtrack`, async ({ page }, testInfo) => {
+for (const source of ['placed', 'nested', 'movie'] as const)
+test(`FFmpeg input bundle includes selected picture frames and the ${source === 'movie' ? 'Movie Clip' : `${source} graphic`} soundtrack`, async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Requires a signed export fixture.');
-  const { project, path, bytes, mix } = graphicVideoAudioFixture('Graphic bundle', nested);
+  const { project, path, bytes, mix } = graphicVideoAudioFixture('Graphic bundle', source);
   await page.addInitScript(({ project, license }) => {
     if (window !== window.top) return;
     localStorage.setItem('splash-license-v1', license!);
@@ -40,7 +40,7 @@ test(`FFmpeg input bundle includes selected picture frames and the ${nested ? 'n
   expect(plan.video).toMatchObject({ firstNumber: 4, frameCount: 6, sourceStartFrame: 3, sourceEndFrameExclusive: 9 });
   expect(plan.audio).toMatchObject({ sampleRate: 48000, channels: 1, frames: 14400, clippedSamples: 0 });
   verifyGraphicSoundtrackWav(files.get('audio.wav')!, mix.slice(3 * 2400, 9 * 2400));
-  await fs.writeFile(testInfo.outputPath(nested ? 'nested-graphic-video.zip' : 'graphic-video.zip'), zip);
+  await fs.writeFile(testInfo.outputPath(`${source === 'placed' ? '' : `${source}-`}graphic-video.zip`), zip);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
 });
 

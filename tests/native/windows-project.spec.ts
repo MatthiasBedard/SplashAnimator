@@ -3836,15 +3836,15 @@ type DesktopAudioProfile = {
   output?: 'mono' | 'stereo';
 };
 
-for (const mode of ['high-rate', 'graphic', 'nested'] as const) test(mode === 'high-rate'
+for (const mode of ['high-rate', 'graphic', 'nested', 'movie'] as const) test(mode === 'high-rate'
   ? 'Windows desktop timeline preserves 96 kHz edits in a selected FFmpeg export'
-  : `Windows desktop timeline includes the ${mode === 'nested' ? 'nested' : 'placed'} graphic soundtrack in a selected FFmpeg export`, async ({ playwright }, testInfo) => {
+  : `Windows desktop timeline includes the ${mode === 'movie' ? 'Movie Clip' : mode === 'nested' ? 'nested graphic' : 'placed graphic'} soundtrack in a selected FFmpeg export`, async ({ playwright }, testInfo) => {
   const ffmpeg = process.env.SPLASH_QA_FFMPEG, ffprobe = process.env.SPLASH_QA_FFPROBE;
   test.skip(process.platform !== 'win32' || !binary || !license || !ffmpeg || !ffprobe,
     'Requires the packaged Windows editor and explicit FFmpeg and ffprobe paths.');
   test.setTimeout(120000);
   const root = testInfo.outputPath('desktop-' + mode);
-  const fixture = mode === 'high-rate' ? selectedHighRateOpusFixture() : graphicVideoAudioFixture(undefined, mode === 'nested');
+  const fixture = mode === 'high-rate' ? selectedHighRateOpusFixture() : graphicVideoAudioFixture(undefined, mode === 'graphic' ? 'placed' : mode);
   const { project, bytes } = fixture;
   project.name = fixtureName;
   project.width = project.height = 32;
@@ -3883,7 +3883,7 @@ for (const mode of ['high-rate', 'graphic', 'nested'] as const) test(mode === 'h
     await dialog.getByLabel('Desktop video format').selectOption('matroska');
     await dialog.getByLabel('Include project audio (48 kHz PCM)', { exact: true }).check();
     await dialog.getByLabel('Stop export if the mix clips').check();
-    const output = path.join(root, mode === 'high-rate' ? 'high-rate.mkv' : mode === 'nested' ? 'nested-graphic-video.mkv' : 'graphic-video.mkv');
+    const output = path.join(root, mode === 'high-rate' ? 'high-rate.mkv' : `${mode === 'graphic' ? '' : `${mode}-`}graphic-video.mkv`);
     const choose = (title: string, file: string) => exec('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass',
       '-File', path.resolve('tests/native/select-windows-audio-file.ps1'), '-OwnerProcess', String(owner),
       '-Title', title, '-FilePath', file], { timeout: 20000 });
