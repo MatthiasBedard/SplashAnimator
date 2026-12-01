@@ -342,9 +342,10 @@ it.each(['source', 'query', 'reentry'] as const)(
   async (fault) => {
     const f = await down(),
       delivery = qualify(f.provider, f.image, f.proof, 0, pointer),
-      stringify = JSON.stringify;
+      ownKeys = Reflect.ownKeys;
     let fired = false;
-    const hook = vi.spyOn(JSON, 'stringify').mockImplementation((value, replacer, space) => {
+    // The script-state cloner walks the delivered input's own keys.
+    const hook = vi.spyOn(Reflect, 'ownKeys').mockImplementation((value) => {
       if (!fired && (value as { targetScope?: string })?.targetScope === 'symbol-local') {
         fired = true;
         if (fault === 'source') f.source.revision++;
@@ -354,7 +355,7 @@ it.each(['source', 'query', 'reentry'] as const)(
             delivery.input();
           } catch {}
       }
-      return stringify(value, replacer as never, space);
+      return ownKeys(value);
     });
     expect(() => delivery.input()).toThrow();
     hook.mockRestore();

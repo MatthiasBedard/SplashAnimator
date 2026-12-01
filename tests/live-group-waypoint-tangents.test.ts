@@ -880,8 +880,10 @@ for (const mode of ['loop', 'once', 'single', 'movie'] as const)
         symbolPlayback: { mode, firstFrame: 3 },
       });
     const before = structuredClone(p);
+    // Movie continuity is refused outright; graphic continuity reaches the
+    // grouped translation check, which this fixture's members do not satisfy.
     expect(() => capture(() => ({ project: p, frame: 4, revision: 7 }))).toThrow(
-      /group continuity requires separate/,
+      mode === 'movie' ? /group continuity requires separate/ : /Grouped graphic translation requires fixed bases/,
     );
     expect(p).toEqual(before);
   });

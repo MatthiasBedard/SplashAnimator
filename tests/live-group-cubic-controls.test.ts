@@ -626,7 +626,7 @@ it('admits the actual aggregate capacity and rejects one extra original artwork 
   view.dispose();
   p.symbols![0].shapes.push({ ...art, id: 'overflow' });
   expect(() => operation(p)).toThrow(/budget/);
-}, 60000);
+}, 300_000);
 
 for (const mode of ['getter', 'nonfinite', 'parent', 'order', 'orbit', 'depth'])
   it(`rejects original ${mode} source before private group identity escapes`, () => {

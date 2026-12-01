@@ -233,8 +233,9 @@ it('removes track time with restored boundary holds and a blank tail without mov
   expect(result.timeline!.keys[0].shapes[0].fill).toBe('#0000ff');
   expect(result.timeline!.keys.slice(1).every((k) => !k.shapes.length)).toBe(true);
   expect(result.timeline!.layers).toEqual(d.timeline!.layers);
+  // Removing every frame of one track leaves it empty, ending at frame 0.
   expect(removeSymbolFrames(d, 'other', 0, 7).timeline!.layers![0].keys).toEqual([
-    { frame: 0, shapes: [] },
+    { frame: 0, shapes: [], endOfLayer: true },
   ]);
   expect(removeSymbolFrames(d, '@base', 0, 7).shapes).toEqual([]);
   expect(removeSymbolFrames(d, '@base', 0, 4).shapes).toEqual([]);
@@ -282,9 +283,12 @@ it('edits multiple tracks atomically using one shared duration and distinct copi
   const cleared = editSymbolTracks(d, ['@base', 'other'], 1, 3, 'clear');
   expect(cleared.timeline!.layers![0].keys.map((k) => k.frame)).toEqual([0, 1, 4, 6]);
   expect(cleared.timeline!.keys[0].shapes).toEqual([]);
+  // Removing the same frames from every track shortens all of them, so the
+  // symbol's duration shrinks with them.
   const removed = editSymbolTracks(d, ['@base', 'other'], 1, 3, 'remove');
-  expect(removed.timeline!.duration).toBe(8);
-  expect(removed.timeline!.layers![0].keys.map((k) => k.frame)).toEqual([0, 1, 3, 5]);
+  expect(removed.timeline!.duration).toBe(5);
+  expect(removed.timeline!.keys.map((k) => k.frame)).toEqual([1, 2]);
+  expect(removed.timeline!.layers![0].keys.map((k) => k.frame)).toEqual([0, 3]);
   expect(d).toEqual(before);
   for (const ids of [[], ['@base', '@base'], ['@base', 'missing']])
     expect(() => editSymbolTracks(d, ids, 1, 3, 'clear')).toThrow();
@@ -852,12 +856,16 @@ it('rejects removal across a stale additional track before publishing any shifte
   expect(source).toEqual(before);
 });
 
-it('counts the restored boundary hold against artwork capacity for standalone removal and reversal', () => {
+it('adds no redundant hold to removal at full artwork capacity, while reversal is still counted', () => {
   const d = definition();
   const pose = Array.from({length:100}, (_, i) => ({...art('#ff0000'), id:String(i)}));
   d.shapes = pose;
   d.timeline = {duration:1004, keys:Array.from({length:999}, (_, i) => ({frame:i+4, shapes:pose}))};
-  expect(() => removeSymbolFrames(d, '@base', 1, 2)).toThrow('artwork budget');
+  // Frames 1-3 already hold the base pose, so removing 1-2 needs no restored
+  // hold and stays exactly within the budget.
+  const removed = removeSymbolFrames(d, '@base', 1, 2);
+  expect(removed.timeline!.keys[0].frame).toBe(2);
+  expect(removed.timeline!.keys.length * pose.length + removed.shapes.length).toBe(MAX_SYMBOL_ARTWORK);
   expect(() => reverseSymbolFrames(d, '@base', 1, 2)).toThrow('artwork budget');
   expect(d.timeline.keys[0].frame).toBe(4);
   expect(d.timeline.keys.length * pose.length + d.shapes.length).toBe(MAX_SYMBOL_ARTWORK);

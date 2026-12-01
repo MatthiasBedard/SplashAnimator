@@ -851,7 +851,8 @@ it('rejects invalid merge-mode symbol layers without publishing rotation', () =>
   const state = fixture();
   state.definition.timeline!.layers![0].drawingMode = 'merge';
   const before = structuredClone(state);
-  expect(() => captureSymbolRememberedSelectionAuthoringFrame(() => state)).toThrow(/symbol layer/);
+  // The fixture's grouped artwork makes a merge-mode symbol layer invalid.
+  expect(() => captureSymbolRememberedSelectionAuthoringFrame(() => state)).toThrow(/groups require object drawing/);
   expect(state).toEqual(before);
 });
 for (const size of [0, 0.25, 200000])

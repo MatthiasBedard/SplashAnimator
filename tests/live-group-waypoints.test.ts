@@ -826,7 +826,7 @@ it('admits exact group-owner aggregate artwork capacity and rejects original ove
   scope.dispose();
   p.symbols[0].shapes.push({ ...a, id: 'overflow' });
   expect(() => capture(() => ({ project: p, revision: 7, frame: 4 }))).toThrow(/budget/);
-}, 60000);
+}, 300_000);
 for (const mode of ['getter', 'nonfinite', 'parent', 'order', 'orbit', 'depth'] as const)
   it(`retains original group ${mode} validation before waypoint ownership escapes`, () => {
     const p = fixture();

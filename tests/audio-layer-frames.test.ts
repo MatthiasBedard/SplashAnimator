@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { editRootExposure, insertRootKey, removeLayerKeyframes, routeLayerFrameClipboard } from '../packages/animation/src/timeline';
 import { captureAnimatedFrameClipboard, prepareAnimatedFramePaste } from '../packages/animation/src/animated-frame-clipboard';
-import { clone, newLayer, newProject, setAudioClips, setAudioMix, setLayerFrameCount, validateProject } from '../packages/document/src';
+import { clone, layerFrameCount, newLayer, newProject, setAudioClips, setAudioMix, setLayerFrameCount, validateProject } from '../packages/document/src';
 import { copyLayerFrames, cutLayerFrames, editLayerFrameRanges, moveLayerFrames, pasteFrames, pasteLayerFrames, retimeLayerFrameRanges, relocateFrameKeys, transferFrameTracks, transferFrameBlock } from '../packages/animation/src/timeline';
 
 function fixture() {
@@ -166,7 +166,9 @@ it('clears selected sound anchors and removes frames without moving other tracks
   expect(removed.assets).toEqual(before.assets);expect(validateProject(removed)).toEqual(removed);
   const tail=fixture();setAudioClips(tail,[{...tail.audioClips![0],startFrame:23}]);
   editLayerFrameRanges(tail,[tail.layers[0].id],20,23,'remove');
-  expect(tail.duration).toBe(20);expect(tail.audioClips).toBeUndefined();
+  // Only the selected layer ends early; the other layer keeps the scene at 24 frames.
+  expect(layerFrameCount(tail.layers[0],tail.duration)).toBe(20);expect(tail.duration).toBe(24);
+  expect(tail.audioClips).toBeUndefined();
 });
 
 it('copies trimmed audio with fresh identities and shifts existing selected anchors on paste',()=>{

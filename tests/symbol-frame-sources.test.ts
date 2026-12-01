@@ -340,7 +340,7 @@ it('roundtrips actual directory persistence, requires the new manifest and prese
   const downgraded = JSON.parse(raw);
   downgraded.schemaVersion = 54;
   await store.commit('project.json', JSON.stringify(downgraded), raw);
-  await expect(loadProject(store)).rejects.toThrow(/schema 58 manifest/);
+  await expect(loadProject(store)).rejects.toThrow(/schema 59 manifest/);
   const cleanStore = memoryStore(),
     clean = await saveProject(cleanStore, p, null),
     legacy = JSON.parse(clean);
