@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import {expect,it} from 'vitest';
 import {decodePcmAiff} from '../packages/audio/src/aiff';
 import {encodePcm16Wav} from '../packages/audio/src/wav-encode';
@@ -200,4 +201,48 @@ for (const [codec, codes, expected] of [
   const wrongDepth = g711AifcFixture([[0]], 0, codec);
   new DataView(wrongDepth.buffer).setUint16(26, 24);
   expect(() => decodePcmAiff(wrongDepth)).toThrow(/sample size/);
+});
+
+it('decodes all stereo AIFF-C ima4 packets to the independent PCM reference', () => {
+  const source = new Uint8Array(readFileSync(new URL('./fixtures/import-tone-ima4.aifc', import.meta.url)));
+  const reference = readFileSync(new URL('./fixtures/import-tone-ima4.pcm', import.meta.url));
+  const before = source.slice();
+  const decoded = decodePcmAiff(source);
+  expect(decoded.sampleRate).toBe(48000);
+  expect(decoded.frames).toBe(11520);
+  expect(decoded.channels).toHaveLength(2);
+  const actual = Buffer.alloc(reference.length);
+  for (let frame = 0; frame < decoded.frames; frame++) {
+    for (let channel = 0; channel < 2; channel++)
+      actual.writeInt16LE(decoded.channels[channel][frame] * 32768, (frame * 2 + channel) * 2);
+  }
+  expect(actual).toEqual(reference);
+  expect(source).toEqual(before);
+  expect(() => decodePcmAiff(source, { maxPcmBytes: 11520 * 8 - 1 })).toThrow(/budget/);
+  for (const [offset, byte, error] of [[73, 127, /step index/], [37, 179, /inconsistent/], [39, 8, /sample size/]] as const) {
+    const invalid = source.slice();
+    invalid[offset] = byte;
+    expect(() => decodePcmAiff(invalid)).toThrow(error);
+  }
+});
+
+it('decodes mono AIFF-C ima4 with a 16-bit decoded width and a sound offset', () => {
+  const stereo = readFileSync(new URL('./fixtures/import-tone-ima4.aifc', import.meta.url));
+  const reference = readFileSync(new URL('./fixtures/import-tone-ima4.pcm', import.meta.url));
+  const source = new Uint8Array(110);
+  source.set(stereo.subarray(0, 72));
+  source.set(stereo.subarray(72, 106), 75);
+  const view = new DataView(source.buffer);
+  view.setUint32(4, source.length - 8);
+  view.setUint16(32, 1);
+  view.setUint32(34, 1);
+  view.setUint16(38, 16);
+  view.setUint32(60, 8 + 3 + 34);
+  view.setUint32(64, 3);
+  const decoded = decodePcmAiff(source);
+  expect(decoded.channels).toHaveLength(1);
+  expect(decoded.frames).toBe(64);
+  expect(Array.from(decoded.channels[0], sample => sample * 32768)).toEqual(
+    Array.from({ length: 64 }, (_, frame) => reference.readInt16LE(frame * 4)),
+  );
 });
