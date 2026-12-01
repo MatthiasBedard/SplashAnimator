@@ -12650,7 +12650,6 @@
       let soundtrack: HTMLSoundtrack | undefined;
       status = 'Preparing web folder…';
       if (format !== 'none') {
-        const mixSampleRate = timelinePlaybackSampleRate(snapshot, 48_000);
         const { prepareHTMLSoundtrack } = await import('./export-html-audio');
         active();
         soundtrack = await prepareHTMLSoundtrack(snapshot, format === 'wav-events' ? 'wav' : format, async (path, signal) => {
@@ -12661,7 +12660,7 @@
           const bytes = await store.readAudio(path, signal);
           active();
           return new Blob([new Uint8Array(bytes)], { type: 'audio/wav' });
-        }, { signal: job.signal, opusBitrate, rejectClipping: !independentEvents && rejectClipping, channels, independentEvents, mixSampleRate });
+        }, { signal: job.signal, opusBitrate, rejectClipping: !independentEvents && rejectClipping, channels, independentEvents });
       }
       active();
       const { publishWebFolder } = await import('./export-web-folder');

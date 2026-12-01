@@ -1,5 +1,6 @@
 import { authoredProjectAudioChannels, prepareProjectAudio } from '../../../packages/audio/src/project-preview';
 import { audioSampleRange } from '../../../packages/audio/src/pcm';
+import { timelinePlaybackSampleRate } from '../../../packages/audio/src/clip-timing';
 import { encodePcm16WavAsync } from '../../../packages/audio/src/wav-encode-async';
 import type { Project } from '../../../packages/document/src';
 import { encodeOggOpus } from '../../../packages/export-video/src/ogg-opus';
@@ -13,9 +14,9 @@ export async function prepareHTMLSoundtrack(
   project: Project,
   format: HTMLSoundtrack['format'],
   load: (path: string, signal: AbortSignal) => Promise<Blob>,
-  { signal, opusBitrate = defaultOggOpusBitrate, rejectClipping = false, channels = 'preserve', independentEvents = false, mixSampleRate = 48_000 }: {
+  { signal, opusBitrate = defaultOggOpusBitrate, rejectClipping = false, channels = 'preserve', independentEvents = false }: {
     signal: AbortSignal; opusBitrate?: number; rejectClipping?: boolean; channels?: HTMLAudioChannels;
-    independentEvents?: boolean; mixSampleRate?: number;
+    independentEvents?: boolean;
   },
 ): Promise<HTMLSoundtrack> {
   if (format !== 'wav' && format !== 'opus') throw Error('Invalid HTML audio format.');
@@ -23,6 +24,7 @@ export async function prepareHTMLSoundtrack(
   if (channels !== 'preserve' && channels !== 'mono' && channels !== 'stereo') throw Error('Choose a supported HTML audio channel layout.');
   if (independentEvents && (format !== 'wav' || rejectClipping)) throw Error('Independent Event playback requires the WAV Event export.');
   const channelCount = channels === 'mono' ? 1 : channels === 'stereo' ? 2 : authoredProjectAudioChannels(project);
+  const mixSampleRate = timelinePlaybackSampleRate(project, 48_000);
   const deadline = Date.now() + 60_000;
   const mixed = await prepareProjectAudio(project, load, {
     signal, timeoutMs: 60_000, sampleRate: mixSampleRate, channelCount, separateEvents: independentEvents,

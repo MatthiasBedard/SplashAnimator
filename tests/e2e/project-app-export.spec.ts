@@ -1,4 +1,5 @@
 import { pcm16WavFixture } from '../wav-fixture';
+import { selectedHighRateOpusFixture } from '../timeline-audio-repeats';
 import { readFile, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { expect, test } from '@playwright/test';
@@ -388,6 +389,79 @@ for(const target of ['windows','android','ios'] as const)test(`${target} app kit
     await expect(player.locator('canvas')).toHaveAttribute('data-audio','error');
   }finally{await playback.close();}
 });
+
+for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android'], ['ios', 'iOS']] as const)
+  test(`${platform} build kit preserves 96 kHz timeline edits in its soundtrack`, async ({ page, browser }, testInfo) => {
+    const license = process.env.SPLASH_TEST_LICENSE;
+    test.skip(!license, 'Run with the isolated licensing fixture.');
+    const { project, bytes, tone } = selectedHighRateOpusFixture();
+    project.width = project.height = 32;
+    project.duration = 45;
+    await page.addInitScript(({ project, license }) => {
+      if (window !== window.top) return;
+      localStorage.setItem('splash-license-v1', license!);
+      localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+    }, { project, license });
+    await page.goto('/');
+    const splash = page.getByRole('button', { name: 'Open editor', exact: true });
+    const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+    await expect(splash.or(recover).first()).toBeVisible();
+    if (await splash.isVisible()) await splash.click();
+    await recover.click();
+    const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+    const before = await recovery();
+    const settings = await openExportSettings(page);
+    await settings.getByLabel('Export format').selectOption(target + '-app');
+    await settings.getByLabel('Include app audio (WAV)').check();
+    await settings.getByLabel('Stop export if the mix clips').check();
+    const action = settings.getByRole('button', { name: `Export ${platform} app build kit…`, exact: true });
+    const input = settings.getByLabel(`App WAV for ${project.assets[0].path}`, { exact: true });
+    const select = (wav: Uint8Array) => input.setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(wav) });
+    let downloads = 0;
+    page.on('download', () => downloads++);
+    await select(pcm16WavFixture([Array(tone.length).fill(24576)], 96000));
+    await action.click();
+    await expect(page.getByRole('alert')).toContainText('channel samples would clip (peak 1.500)');
+    expect(downloads).toBe(0);
+    await select(bytes);
+    const pending = page.waitForEvent('download');
+    await action.click();
+    const archive = await readFile((await (await pending).path())!);
+    expect(downloads).toBe(1);
+    const files = entries(archive), root = target === 'android' ? 'src/main/assets/' : '';
+    const html = files.get(root + 'index.html')!.toString();
+    const wav = Buffer.from(html.match(/data:audio\/wav;base64,([A-Za-z0-9+/=]+)/)![1], 'base64');
+    const frames = 144144, start = 9610;
+    expect(wav.readUInt32LE(24)).toBe(96000);
+    expect(wav.readUInt16LE(22)).toBe(1);
+    expect(wav.length).toBe(44 + frames * 2);
+    const expected = Buffer.alloc(frames * 2);
+    tone.slice(1).forEach((sample, i) => expected.writeInt16LE(Math.round(sample * (i === 0 ? .5 : 2)), (start + i) * 2));
+    expect(wav.subarray(44)).toEqual(expected);
+    await writeFile(testInfo.outputPath('high-rate-app.wav'), wav);
+    if (target === 'windows') await writeFile(testInfo.outputPath('high-rate-windows.zip'), archive);
+    expect(await recovery()).toBe(before);
+
+    const player = await browser.newPage();
+    try {
+      await player.route('**/high-rate-app/**', route => {
+        const name = new URL(route.request().url()).pathname.split('/').at(-1)!;
+        const body = files.get(root + name);
+        return body ? route.fulfill({ body, contentType: name === 'index.html' ? 'text/html' : 'text/javascript' }) : route.abort();
+      });
+      await player.goto(new URL('/high-rate-app/index.html', page.url()).href);
+      const audio = player.locator('audio'), canvas = player.locator('canvas');
+      expect(await audio.evaluate((media: HTMLAudioElement) => media.paused)).toBe(true);
+      await player.getByRole('button', { name: 'Play animation', exact: true }).click();
+      await expect.poll(async () => Number(await canvas.getAttribute('data-frame'))).toBeGreaterThanOrEqual(5);
+      await player.getByRole('button', { name: 'Pause animation', exact: true }).click();
+      await expect(canvas).toHaveAttribute('data-audio', 'paused');
+      const timing = await audio.evaluate((media: HTMLAudioElement) => ({
+        time: media.currentTime, frame: Number(document.querySelector('canvas')!.dataset.frame),
+      }));
+      expect(Math.abs(timing.frame - Math.floor(timing.time * 29.97))).toBeLessThanOrEqual(1);
+    } finally { await player.close(); }
+  });
 
 for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android'], ['ios', 'iOS']] as const)
   test(`${platform} build kit stops a clipped soundtrack before downloading`, async ({ page }, testInfo) => {
