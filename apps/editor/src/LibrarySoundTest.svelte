@@ -5,7 +5,9 @@
   import { loadAudioAssetBuffer } from './audio-asset-buffer';
 
   let { asset, folder, disabled }: { asset: Asset; folder: string; disabled: boolean } = $props();
-  let active = $state(false), status = $state(''), error = $state('');
+  let phase = $state<'idle' | 'loading' | 'playing' | 'paused'>('idle');
+  let transportPending = $state(false);
+  let status = $state(''), error = $state('');
   let volume = $state(100);
   type SoundTest = {
     context: AudioContext;
@@ -20,7 +22,8 @@
     const owner = test;
     if (!owner) return;
     test = undefined;
-    active = false;
+    phase = 'idle';
+    transportPending = false;
     clearTimeout(owner.timeout);
     owner.controller.abort();
     if (owner.source) {
@@ -46,6 +49,29 @@
     owner?.gain?.gain.setTargetAtTime(volume / 100, owner.context.currentTime, 0.015);
   }
 
+  async function togglePause() {
+    const owner = test;
+    if (disabled || !owner?.source || transportPending) return;
+    const resume = phase === 'paused';
+    transportPending = true;
+    try {
+      if (resume) await owner.context.resume();
+      else await owner.context.suspend();
+      if (test !== owner) return;
+      if (owner.context.state !== (resume ? 'running' : 'suspended'))
+        throw Error(resume ? 'Could not resume the sound test.' : 'Could not pause the sound test.');
+      phase = resume ? 'playing' : 'paused';
+      status = resume ? 'Sound test resumed.' : 'Sound test paused.';
+    } catch (cause) {
+      if (test !== owner) return;
+      stop();
+      status = '';
+      error = cause instanceof Error ? cause.message : String(cause);
+    } finally {
+      if (test === owner) transportPending = false;
+    }
+  }
+
   async function toggle() {
     if (disabled) return;
     if (test) {
@@ -61,7 +87,7 @@
       const context = new AudioContext();
       const controller = new AbortController();
       owner = test = { context, controller };
-      active = true;
+      phase = 'loading';
       status = `Loading ${audio.name}…`;
       owner.timeout = setTimeout(() => {
         if (test !== owner) return;
@@ -91,6 +117,7 @@
         status = 'Sound test finished.';
       };
       source.start();
+      phase = 'playing';
       status = `Testing ${audio.name}.`;
     } catch (cause) {
       if (owner && test !== owner) return;
@@ -101,7 +128,12 @@
   }
 </script>
 
-<button type="button" {disabled} onclick={toggle}>{active ? 'Stop sound test' : 'Test sound'}</button>
+<button type="button" {disabled} onclick={toggle}>{phase === 'idle' ? 'Test sound' : 'Stop sound test'}</button>
+{#if phase === 'playing' || phase === 'paused'}
+  <button type="button" {disabled} aria-disabled={transportPending || undefined} onclick={togglePause}>
+    {phase === 'paused' ? 'Resume sound test' : 'Pause sound test'}
+  </button>
+{/if}
 <label class="test-volume">
   <input type="range" min="0" max="100" value={volume} {disabled} aria-label="Sound test volume"
     aria-valuetext={`${volume}%`} oninput={adjustVolume} />

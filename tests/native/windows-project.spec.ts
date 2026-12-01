@@ -602,17 +602,28 @@ test('Windows tests Library audio from a symbol without placing a clip', async (
     app = await launchNative(playwright.chromium, root, 'symbol-library-sound-test');
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await openNativeProject(app, folder);
-    const { workspace, start, volume, playback } = await openSymbolLibrarySoundTest(app.page);
+    const { workspace, start, volume, pause, resume, playback } = await openSymbolLibrarySoundTest(app.page);
     await volume.fill('25');
     await start.click();
     await expect.poll(() => playback.evaluate(({ sources }) => sources.length)).toBe(1);
     expect(await playback.evaluate(({ gains }) => gains.map(gain => gain.gain.value))).toEqual([0.25]);
+    await pause.press('Enter');
+    await expect(resume).toBeFocused();
+    const clock = () => playback.evaluate(({ contexts }) => ({
+      state: contexts[0].state, time: contexts[0].currentTime,
+    }));
+    const paused = await clock();
+    expect(paused.state).toBe('suspended');
     await volume.press('End');
     expect(await playback.evaluate(({ targets }) => targets)).toEqual([1]);
     expect(await playback.evaluate(({ sources }) => {
       const buffer = sources[0].buffer!;
       return { rate: buffer.sampleRate, samples: Array.from(buffer.getChannelData(0)) };
     })).toEqual({ rate: 8000, samples: samples.map(sample => sample / 32768) });
+    expect(await clock()).toEqual(paused);
+    await resume.press('Enter');
+    await expect.poll(async () => (await clock()).time).toBeGreaterThan(paused.time);
+    expect(await playback.evaluate(({ sources }) => sources.length)).toBe(1);
     await expect(start).toBeEnabled();
     await expect(workspace.getByRole('status').filter({ hasText: 'Sound test finished.' })).toHaveCount(1);
     expect(await playback.evaluate(({ contexts }) => contexts[0].state)).toBe('closed');

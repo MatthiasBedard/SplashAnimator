@@ -94,7 +94,7 @@ test('tests Library audio from a symbol without placing a clip', async ({ page }
   await expect(sceneVolume).toBeInViewport({ ratio: 1 });
   await sceneVolume.fill('30');
   await expect(sceneVolume).toHaveAttribute('aria-valuetext', '30%');
-  const { workspace, start, stop, volume, playback } = await openSymbolLibrarySoundTest(page);
+  const { workspace, start, stop, volume, pause, resume, playback } = await openSymbolLibrarySoundTest(page);
   await expect(volume).toHaveValue('100');
   await volume.fill('40');
   expect(await playback.evaluate(({ contexts }) => contexts.length)).toBe(0);
@@ -104,6 +104,7 @@ test('tests Library audio from a symbol without placing a clip', async ({ page }
   }));
   await start.click();
   await expect(stop).toBeEnabled();
+  await expect(pause).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, 'libraryAuditionRead').release)).toBe('function');
   await stop.click();
   await page.evaluate(() => {
@@ -127,15 +128,43 @@ test('tests Library audio from a symbol without placing a clip', async ({ page }
     routed: routes.some(({ from, to }) => from === sources[0] && to === gains[0]) &&
       routes.some(({ from, to }) => from === gains[0] && to === contexts.at(-1)?.destination),
   }))).toEqual({ level: expect.closeTo(0.4, 5), routed: true });
+  await pause.press('Enter', { timeout: 3000 });
+  await expect(resume).toBeFocused();
+  const clock = () => playback.evaluate(({ contexts }) => {
+    const context = contexts.at(-1)!;
+    return { state: context.state, time: context.currentTime };
+  });
+  const paused = await clock();
+  expect(paused.state).toBe('suspended');
   await volume.press('Home');
   await expect(volume).toHaveAttribute('aria-valuetext', '0%');
   await volume.press('End');
   await expect(volume).toHaveAttribute('aria-valuetext', '100%');
   expect(await playback.evaluate(({ sources, targets }) => ({ sources: sources.length, targets })))
     .toEqual({ sources: 1, targets: [0, 1] });
+  expect(await clock()).toEqual(paused);
+  await resume.press('Enter');
+  await expect(pause).toBeFocused();
+  await expect.poll(async () => (await clock()).time).toBeGreaterThan(paused.time);
+  expect(await playingBuffers()).toHaveLength(1);
+  await pause.press('Enter');
+  await expect(resume).toBeEnabled();
+  const releaseResume = await playback.evaluateHandle(({ contexts }) => {
+    const context = contexts.at(-1)!;
+    const next = context.resume.bind(context);
+    let release: (() => void) | undefined;
+    context.resume = () => new Promise<void>((resolve, reject) => {
+      release = () => { void next().then(resolve, reject); };
+    });
+    return () => release?.();
+  });
+  await resume.press('Enter');
+  await expect(resume).toHaveAttribute('aria-disabled', 'true');
   await workspace.getByRole('option', { name: 'Library item Sound button', exact: true }).click();
   await expect.poll(() => playback.evaluate(({ contexts }) => contexts.map(context => context.state)))
     .toEqual(['closed', 'closed', 'closed']);
+  await releaseResume.evaluate(release => release());
+  expect(await playingBuffers()).toHaveLength(1);
   await expect(workspace.getByRole('img', { name: 'Symbol timeline layer audio waveforms', exact: true })).toHaveCount(0);
   await workspace.getByRole('option', { name: 'Library item Beep', exact: true }).click();
   const advanced = workspace.getByRole('button', { name: 'Preview library audio…', exact: true });

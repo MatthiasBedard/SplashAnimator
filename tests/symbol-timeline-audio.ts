@@ -1021,6 +1021,8 @@ export async function openSymbolLibrarySoundTest(page: Page) {
   const start = workspace.getByRole('button', { name: 'Test sound', exact: true });
   const stop = workspace.getByRole('button', { name: 'Stop sound test', exact: true });
   const volume = workspace.getByRole('slider', { name: 'Sound test volume', exact: true });
+  const pause = workspace.getByRole('button', { name: 'Pause sound test', exact: true });
+  const resume = workspace.getByRole('button', { name: 'Resume sound test', exact: true });
   await expect(start).toBeEnabled({ timeout: 4500 });
   const playback = await page.evaluateHandle(() => {
     const Base = window.AudioContext;
@@ -1052,7 +1054,7 @@ export async function openSymbolLibrarySoundTest(page: Page) {
     };
     return { contexts, sources, gains, targets, routes };
   });
-  return { workspace, start, stop, volume, playback };
+  return { workspace, start, stop, volume, pause, resume, playback };
 }
 
 export async function placeLibrarySoundFromSymbolStageAndFrameMenu(page: Page) {
