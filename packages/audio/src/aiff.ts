@@ -2,7 +2,7 @@ import type {WavDecodeOptions} from './wav';
 import {decodeALaw,decodeMuLaw} from './g711';
 import {decodeIma4Packets,ima4BytesPerPacket,ima4FramesPerPacket} from './ima4';
 /** Strict PCM8/16/24/32 AIFF/AIFF-C NONE, unsigned PCM8 raw, PCM16 sowt, fl32/fl64, G.711 A-law/mu-law, or Apple IMA4.
- * AIFF-C in24 and in32 carry signed big-endian PCM.
+ * AIFF-C in24/in32 and 42n1/23ni carry big- and little-endian PCM, respectively.
  * PCM32 and fl64 are rounded to project PCM16 before Float32 storage to avoid double rounding. */
 export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
  const {maxInputBytes=64*1024*1024,maxPcmBytes=128*1024*1024,maxChunks=10000}=options;
@@ -25,18 +25,18 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
    if(format||(!aifc&&size!==18)||(aifc&&size<24))throw new Error('Invalid or duplicate AIFF/AIFF-C common chunk.');
    const encoding=aifc?text(start+18):'NONE';
    const unsigned = encoding === 'raw ';
-   const little=encoding==='sowt',floatBits=encoding==='fl32'?32:encoding==='fl64'?64:undefined;
+   const little=encoding==='sowt'||encoding==='42n1'||encoding==='23ni',floatBits=encoding==='fl32'?32:encoding==='fl64'?64:undefined;
    const ima4 = encoding === 'ima4';
-   const taggedPcmBits = encoding === 'in24' ? 24 : encoding === 'in32' ? 32 : undefined;
+   const taggedPcmBits = encoding === 'in24' || encoding === '42n1' ? 24 : encoding === 'in32' || encoding === '23ni' ? 32 : undefined;
    const g711=encoding==='alaw'||encoding==='ALAW'?'alaw':encoding==='ulaw'||encoding==='ULAW'?'ulaw':undefined;
    if(aifc){
-    if(encoding!=='NONE'&&!unsigned&&!little&&!taggedPcmBits&&!floatBits&&!g711&&!ima4)throw new Error('Unsupported AIFF-C encoding. Use NONE, raw, sowt, in24, in32, fl32, fl64, ima4 or G.711 A-law/μ-law.');
+    if(encoding!=='NONE'&&!unsigned&&!little&&!taggedPcmBits&&!floatBits&&!g711&&!ima4)throw new Error('Unsupported AIFF-C encoding. Use NONE, raw, sowt, in24, in32, 42n1, 23ni, fl32, fl64, ima4 or G.711 A-law/μ-law.');
     const nameSize=1+bytes[start+22],padded=nameSize+nameSize%2;
     if(size!==22+padded||(nameSize%2&&bytes[start+22+nameSize]!==0))throw new Error('Invalid AIFF-C compression name or padding.');
    }
    const count=view.getUint16(start),declaredFrames=view.getUint32(start+2),bits=view.getUint16(start+6);
    if (unsigned && bits !== 8) throw new Error('AIFF-C raw requires 8-bit unsigned PCM.');
-   if(little&&bits!==16)throw new Error('AIFF-C sowt requires 16-bit PCM.');
+   if(encoding==='sowt'&&bits!==16)throw new Error('AIFF-C sowt requires 16-bit PCM.');
    if (taggedPcmBits !== undefined && bits !== taggedPcmBits)
     throw new Error(`AIFF-C ${encoding} requires ${taggedPcmBits}-bit PCM.`);
    if(floatBits&&bits!==floatBits)throw new Error(`AIFF-C ${encoding} requires ${floatBits}-bit floating-point samples.`);
@@ -88,12 +88,18 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
    channels[channel][frame]=width===8?Math.min(32767,Math.max(-32768,Math.round(value*32768)))/32768:value;
    continue;
   }
-  if(width===4){channels[channel][frame]=Math.min(32767,Math.max(-32768,Math.floor(view.getInt32(at)/65536+.5)))/32768;continue;}
+  if(width===4){channels[channel][frame]=Math.min(32767,Math.max(-32768,Math.floor(view.getInt32(at,little)/65536+.5)))/32768;continue;}
   if (width === 1) {
    channels[channel][frame] = (unsigned ? bytes[at] - 128 : view.getInt8(at)) / 128;
    continue;
   }
-  channels[channel][frame]=width===2?view.getInt16(at,little)/32768:(view.getInt8(at)*65536+view.getUint16(at+1))/8388608;
+  if (width === 2) {
+   channels[channel][frame] = view.getInt16(at, little) / 32768;
+   continue;
+  }
+  const high = view.getInt8(little ? at + 2 : at);
+  const low = view.getUint16(little ? at : at + 1, little);
+  channels[channel][frame] = (high * 65536 + low) / 8388608;
  }
  return {frames,sampleRate,channels,...(floating&&width===4?{aiffFloat32:true as const}:{})};
 }

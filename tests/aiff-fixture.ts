@@ -12,9 +12,10 @@ export function pcmAifcFixture(channels:readonly number[][],bits:8|16|24|32=16,o
  if(little){bytes.set(new TextEncoder().encode('sowt'),38);for(let at=74+offset;at<74+offset+channels.length*channels[0].length*bits/8;at+=bits/8)bytes.subarray(at,at+bits/8).reverse();}
  return bytes;
 }
-export function taggedPcmAifcFixture(channels: readonly number[][], bits: 24 | 32, offset = 0) {
-  const bytes = pcmAifcFixture(channels, bits, offset);
-  bytes.set(new TextEncoder().encode(bits === 24 ? 'in24' : 'in32'), 38);
+export function taggedPcmAifcFixture(channels: readonly number[][], bits: 24 | 32, offset = 0, little = false) {
+  const bytes = pcmAifcFixture(channels, bits, offset, little);
+  const encoding = bits === 24 ? (little ? '42n1' : 'in24') : (little ? '23ni' : 'in32');
+  bytes.set(new TextEncoder().encode(encoding), 38);
   return moveAifcVersionBeforeCommonChunk(bytes);
 }
 

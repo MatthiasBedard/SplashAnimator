@@ -23,13 +23,18 @@ it('decodes every unsigned 8-bit AIFF-C raw code with exact PCM16 conversion', (
     expect(() => decodePcmAiff(wrongWidth)).toThrow(/raw requires 8-bit/);
   }
 });
-for (const bits of [24, 32] as const) it(`imports signed AIFF-C in${bits} with a matching sample width`, () => {
+it.each([
+  { bits: 24, little: false, encoding: 'in24' },
+  { bits: 32, little: false, encoding: 'in32' },
+  { bits: 24, little: true, encoding: '42n1' },
+  { bits: 32, little: true, encoding: '23ni' },
+] as const)('imports signed AIFF-C $encoding with a matching sample width', ({ bits, little, encoding }) => {
   const half = 2 ** (bits - 17);
   const peak = 2 ** (bits - 1);
   const left = [-peak, -half - 1, -half, half - 1, half, peak - 1];
   const right = [...left].reverse();
   for (const channels of [[left], [left, right]]) {
-    const bytes = taggedPcmAifcFixture(channels, bits, 3);
+    const bytes = taggedPcmAifcFixture(channels, bits, 3, little);
     const before = bytes.slice();
     const decoded = decodePcmAiff(bytes);
     const wav = decodePcm16Wav(encodePcm16Wav(decoded.channels, decoded.sampleRate));
@@ -41,7 +46,7 @@ for (const bits of [24, 32] as const) it(`imports signed AIFF-C in${bits} with a
     expect(() => decodePcmAiff(bytes, { maxPcmBytes: channels.length * left.length * 4 - 1 })).toThrow(/budget/);
     expect(() => decodePcmAiff(bytes.subarray(0, bytes.length - 1))).toThrow();
     new DataView(bytes.buffer).setUint16(38, bits === 24 ? 32 : 24);
-    expect(() => decodePcmAiff(bytes)).toThrow(new RegExp(`in${bits} requires ${bits}-bit`));
+    expect(() => decodePcmAiff(bytes)).toThrow(new RegExp(`${encoding} requires ${bits}-bit`));
   }
 });
 
