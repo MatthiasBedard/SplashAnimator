@@ -170,6 +170,8 @@ for (const mixedRates of [false, true]) test(`places selected Library sounds on 
 test('imports audio from an empty timeline cell onto its unlocked layer', async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing test fixture.');
+  const originalViewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 1024, height: 560 });
   const project = newProject();
   project.layers[0].name = 'Audio';
   project.layers.push({ ...newLayer('Locked'), locked: true });
@@ -213,6 +215,18 @@ test('imports audio from an empty timeline cell onto its unlocked layer', async 
     await expect(dialog.getByText('Timeline layer: Audio. The clip will follow this layer during frame edits.')).toBeVisible();
   };
   await open();
+  await expect.poll(() => dialog.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(false);
+  await expect(file).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole('button', { name: 'Import audio asset', exact: true })).toBeInViewport({ ratio: 1 });
+  const help = dialog.locator('details');
+  const summary = help.locator('summary');
+  await expect(help).toHaveJSProperty('open', false);
+  await summary.press('Enter');
+  await expect(help).toHaveJSProperty('open', true);
+  await expect(help.getByText('Sun AU', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Close dialog', exact: true })).toBeInViewport({ ratio: 1 });
+  await summary.press('Enter');
+  await expect(help).toHaveJSProperty('open', false);
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await expect(timeline).toBeFocused();
   expect(await recovery(page)).toEqual(project);
@@ -236,6 +250,7 @@ test('imports audio from an empty timeline cell onto its unlocked layer', async 
   expect(stored).toEqual([...bytes]);
   await writeFile(testInfo.outputPath('timeline-cell.wav'), Uint8Array.from(stored));
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await page.setViewportSize(originalViewport);
   const waves = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
   const wave = waves.locator(`[data-layer-audio="${project.layers[0].id}"] [data-layer-audio-samples]`);
   await expect(wave).toHaveAttribute('d', /^M108\.5,/);
@@ -1355,7 +1370,6 @@ for(const bits of [8,16,24,32,'raw','in24','in32','ima4','AIFC32','AIFCFloat','A
  const aifc=unsignedAifc||ima4||taggedPcm!==undefined||bits==='AIFC'||bits==='AIFC_LE'||bits==='AIFC32'||!!floatAifc||(g711!==undefined&&!g711Wav);
  const channels=g711?[Array.from({length:4410},(_,i)=>codes[i%8]),Array.from({length:4410},(_,i)=>codes[7-i%8])]:pcm32?[Array.from({length:4410},(_,i)=>[-2147483648,2147483647,1073774591,1073774592,1073774593,-1073774593,-1073774592,-1073774591][i%8]),Array.from({length:4410},(_,i)=>i%2?32768:-32769)]:floating?[Array.from({length:4410},(_,i)=>(doublePrecision?[-1,1,1/65536-2**-45,-1/65536-2**-45,0,.25]:[-1,1,0,1/65536,-1/65536,.25])[i%6]),Array.from({length:4410},(_,i)=>i%2?.125:-.125)]:partialPcm?[Array.from({length:4410},(_,i)=>[-524288,524287,-9,-8,-7,7,8,9][i%8]*16),Array.from({length:4410},(_,i)=>i%2?1920:-1920)]:bits===8?[Array.from({length:4410},(_,i)=>[-128,-1,0,1,127][i%5]),Array.from({length:4410},(_,i)=>i%2?72:-72)]:bits==='WAV8'||unsignedAifc?[Array.from({length:4410},(_,i)=>[0,127,128,129,255][i%5]),Array.from({length:4410},(_,i)=>i%2?200:56)]:bits===16||(bits==='AIFC'||bits==='AIFC_LE')||bits==='Extensible16'?[Array.from({length:4410},(_,i)=>i%2?32767:-32768),Array.from({length:4410},(_,i)=>i%3?1234:-2345)]:[Array.from({length:4410},(_,i)=>[-8388608,8388607,-129,128,1,0][i%6]),Array.from({length:4410},(_,i)=>i%3?345678:-456789)];
  const source=ima4?await readFile(new URL('../fixtures/import-tone-ima4.aifc',import.meta.url)):au?auFixture(channels):unsignedAifc?unsignedPcmAifcFixture(channels,3):taggedPcm?taggedPcmAifcFixture(channels,taggedPcm,3):g711?(g711Wav?g711WavFixture(channels,g711,44100):g711AifcFixture(channels,3,g711)):floatAifc?floatAifc(channels,3):bits==='FLAC'?await readFile(new URL('../fixtures/import-tone.flac',import.meta.url)):(bits==='AIFC'||bits==='AIFC_LE'||bits==='AIFC32')?pcmAifcFixture(channels,bits==='AIFC32'?32:16,3,bits==='AIFC_LE'):bits==='PCM32'?pcm32WavFixture(channels,44100,true,true):bits==='ExtensiblePCM32'?extensibleWavFixture(channels,44100,32,false):bits==='ExtensibleFloat'?extensibleWavFixture(channels,44100,32):bits==='Float32'?float32WavFixture(channels,44100,true,true):bits==='Float64'?float64WavFixture(channels,44100,true,true):bits==='ExtensibleFloat64'?extensibleWavFixture(channels,44100,64):bits==='WAV8'?pcm8WavFixture(channels,44100,true,true):bits==='Vorbis'?await readFile(new URL('../fixtures/import-tone.ogg',import.meta.url)):bits==='Extensible16'||extensiblePcm24?extensibleWavFixture(channels,44100,bits==='Extensible16'?16:24,false,partialPcm?20:undefined):bits==='WAV24'?pcm24WavFixture(channels,44100,true,true):(bits===8?pcm8AiffFixture:bits===16?pcm16AiffFixture:bits===32?pcm32AiffFixture:pcm24AiffFixture)(channels,3),before=Uint8Array.from(source),broken=pcm16AiffFixture([[0]]);broken[11]=67;
- await expect(dialog).toContainText('24-bit WAV and AIFF samples are rounded to 16-bit without dither');
  await input.setInputFiles({name:'compressed.aiff',mimeType:'audio/aiff',buffer:Buffer.from(broken)});await submit.click();await expect(dialog.getByRole('alert')).toContainText('AIFF-C');
  expect(await page.evaluate(()=>Reflect.get(window,'importedAudio').size)).toBe(0);expect((await recovery(page)).assets).toEqual([]);
  if(au){

@@ -1949,6 +1949,15 @@ for(const stereoFormat of ['opus','flac','aiff','sowt.aifc','aifc','in24.aifc','
     await page.keyboard.press('Shift+Tab');
     await expect(dialog.getByRole('button', { name: 'Close dialog', exact: true })).toBeFocused();
     await page.keyboard.press('Shift+Tab');
+    const help = dialog.locator('details');
+    const summary = help.locator('summary');
+    await expect(summary).toBeFocused();
+    await expect(help).toHaveJSProperty('open', false);
+    await summary.press('Enter');
+    await expect(help).toHaveJSProperty('open', true);
+    await expect(help.getByText('Sun AU', { exact: true })).toBeVisible();
+    await summary.press('Enter');
+    await page.keyboard.press('Shift+Tab');
     await expect(dialog.getByLabel('Place on timeline at frame 1',{exact:true})).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(control).toBeFocused();
