@@ -98,7 +98,8 @@
       return audio?graphicWaveformSpan(cue,audio,viewport,44,project.audioMasterGain):[];
     })];
   });
-  const boundaries=$derived(spans.map(span=>span.path).join(''));
+  const enabledBoundaries=$derived(spans.filter(span=>!span.silence).map(span=>span.path).join(''));
+  const silentBoundaries=$derived(spans.filter(span=>!!span.silence).map(span=>span.path).join(''));
   const repeatMarks=$derived(waveformRepeatMarks(spans.map(span=>span.timing),viewport));
   const stopMarkers = $derived(waveformStopMarkers(project.audioClips ?? [], frameStart, cellWidth, width, project.duration));
   const currentSpans=$derived(spans.filter(({timing})=>timing.end>timing.start&&timing.start<Math.round((frame+1)*sampleRate/project.fps)&&timing.end>Math.round(frame*sampleRate/project.fps)));
@@ -127,7 +128,7 @@
             ...(graphic.cues.length||movie.length?{sceneAudioBaseRate:rate,graphicViewport:{},
               includeMovieAudio:movie.length>0,movieViewport:{}}:{})});
         const next=await audioWaveformPath(mixed.channels,mixed.sampleRate,snapshot.fps,first,cell,count,signal);
-        signal.throwIfAborted();path=next;waveState='ready';message='Combined scene audio. Outlines show clip spans. Bottom ticks show where a clip repeats when zoom allows.';
+        signal.throwIfAborted();path=next;waveState='ready';message='Combined scene audio. Solid outlines show enabled clips. Dashed outlines show clips silenced by mix controls or skipped starts. Brighter outlines mark clips at the playhead. Bottom ticks mark repeats when zoom allows.';
         if(includeMovieAudio)message+=' Movie Clip audio follows the first scene pass.';
         if(mixed.clippedSamples){
           clippingWarning=`Visible frames ${first+1}–${end}: ${mixed.clippedSamples} clipped channel samples at ${mixed.sampleRate} Hz (peak ${mixed.peak.toFixed(3)}). Lower clip or scene master volume. Other ranges and output rates may differ.`;
@@ -152,9 +153,10 @@
     onpointerup={endSeek} onpointercancel={cancelSeek} onlostpointercapture={cancelSeek}>
     <svg aria-label="Scene audio waveform" role="img" {width} height="46" viewBox={`0 0 ${Math.max(1,width)} 46`}>
       <title>{message}{stopMarkers.length ? ' Square markers show where clips stop.' : ''}</title>
-      <path d={boundaries} class="bounds"/>
       <g>
         <title>Solid outlines: clips enabled by mix controls. Dashed outlines: muted, excluded by Solo, skipped starts or zero volume. Source silence, fades and envelopes may also produce silence.</title>
+        <path d={enabledBoundaries} class="bounds" data-enabled-audio-spans/>
+        <path d={silentBoundaries} class="bounds silent-bounds" data-silent-audio-spans/>
         <path d={currentSpans.filter(span=>!span.silence).map(span=>span.path).join('')} class="current-bounds" data-current-enabled-audio-spans/>
         <path d={currentSpans.filter(span=>!!span.silence).map(span=>span.path).join('')} class="current-bounds silent-bounds" data-current-silent-audio-spans/>
       </g>
@@ -183,7 +185,8 @@
   .current-bounds{stroke-width:2}
   .repeat-marks{vector-effect:non-scaling-stroke;stroke-width:1.5;stroke-linecap:round}
   .stop-marker{fill:currentColor}
-  .silent-bounds{stroke-dasharray:4 3;stroke-width:1.5}
+  .silent-bounds{stroke-dasharray:4 3}
+  .current-bounds.silent-bounds{stroke-width:1.5}
   .waveform{touch-action:none}
   button[aria-pressed='true']{outline:2px solid currentColor;outline-offset:-2px}
 </style>

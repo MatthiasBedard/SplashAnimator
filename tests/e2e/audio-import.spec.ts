@@ -1565,7 +1565,9 @@ test('a missing audio source leaves healthy layer waveforms visible and can be r
  await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();
  const download = page.waitForEvent('download');
  await page.getByRole('button', { name: 'Download prepared WAV', exact: true }).click();
- const bytes = [...await readFile((await (await download).path())!)];
+ const restoredPath = testInfo.outputPath('restored-scene-audio.wav');
+ await (await download).saveAs(restoredPath);
+ const bytes = [...await readFile(restoredPath)];
  const decoded = await page.evaluate(async bytes => {
   const audio = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(Uint8Array.from(bytes).buffer);
   let error = 0;
