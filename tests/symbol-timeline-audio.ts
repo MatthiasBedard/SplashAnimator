@@ -124,6 +124,54 @@ export function graphicVideoAudioFixture(name?: string, source: 'placed' | 'nest
   return fixture;
 }
 
+export async function verifyMovieClipAudioPreview(page: Page, mix: number[]) {
+  const samples = mix.map(sample => sample === 0 ? 0 : sample);
+  const clock = await installMovieAudioClock(page, 48000);
+  await page.evaluate(() => {
+    const context = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...options: unknown[]) {
+      if (type !== '2d') return null;
+      return Reflect.apply(context, this, [type, ...options]);
+    } as typeof context;
+  });
+  const control = page.getByRole('button', { name: 'Control', exact: true });
+  await control.click();
+  await page.getByRole('button', { name: /^Test movie\b/i }).click();
+  const movie = page.getByRole('dialog', { name: 'Test movie', exact: true });
+  const play = movie.getByRole('button', { name: 'Play once with Movie Clip audio', exact: true });
+  const pause = movie.getByRole('button', { name: 'Pause movie', exact: true });
+  const resume = movie.getByRole('button', { name: 'Resume movie', exact: true });
+  await expect(play).toBeEnabled({ timeout: 5000 });
+  const at = (seconds: number) => page.evaluate(time => { Reflect.get(window, 'movieAudioClock').time = time; }, seconds);
+  const pixel = () => movie.locator('canvas').evaluate(canvas =>
+    Array.from((canvas as HTMLCanvasElement).getContext('2d')!.getImageData(4, 4, 1, 1).data));
+  await play.click();
+  await expect(pause).toBeEnabled();
+  expect((await clock()).records[0]).toMatchObject({ samples, rate: 48000, offset: 0, loop: false });
+  await expect.poll(pixel).toEqual([255, 0, 0, 255]);
+  await at(.105);
+  await expect.poll(pixel).toEqual([66, 66, 66, 255]);
+  await pause.click();
+  await expect(resume).toBeEnabled();
+  await expect.poll(pixel).toEqual([66, 66, 66, 255]);
+  await resume.click();
+  await expect(pause).toBeEnabled();
+  await at(.205);
+  await expect.poll(pixel).toEqual([255, 255, 255, 255]);
+  await at(.46);
+  await expect.poll(pixel).toEqual([187, 187, 187, 255]);
+  await at(.602);
+  await expect(play).toBeEnabled();
+  expect(await clock()).toMatchObject({ stopped: 1, closed: 1, paused: 1, resumed: 1 });
+  await play.click();
+  await expect(pause).toBeEnabled();
+  await expect.poll(pixel).toEqual([255, 0, 0, 255]);
+  expect((await clock()).records[1]).toMatchObject({ samples, when: .602, offset: 0 });
+  await movie.getByRole('button', { name: 'Close ×', exact: true }).click();
+  await expect.poll(async () => (await clock()).closed).toBe(2);
+  await expect(control).toBeFocused();
+}
+
 export function sceneGraphicWaveformFixture(name?: string) {
   const fixture = sceneGraphicAudioFixture(name, 48000);
   const { project } = fixture;
