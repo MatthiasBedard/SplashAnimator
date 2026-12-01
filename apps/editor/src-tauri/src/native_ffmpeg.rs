@@ -19,6 +19,7 @@ use uuid::Uuid;
 
 mod avc;
 mod avi;
+mod webm;
 
 const LIMIT: u64 = 512 * 1024 * 1024;
 const WAV_LIMIT: u64 = 64 * 1024 * 1024;
@@ -47,6 +48,7 @@ pub enum OutputFormat {
     Mpeg,
     Hevc,
     Avc,
+    Webm,
 }
 
 impl OutputFormat {
@@ -66,6 +68,7 @@ impl OutputFormat {
             ),
             Self::Avi => ("Save lossless AVI video", "Splash video.avi", "AVI video", "avi"),
             Self::Mpeg => ("Save MPEG-2 video", "Splash video.mpg", "MPEG-2 video", "mpg"),
+            Self::Webm => ("Save WebM video", "Splash video.webm", "WebM video", "webm"),
             Self::Avc => (
                 "Save H.264 MP4 video",
                 "Splash video.mp4",
@@ -92,6 +95,9 @@ impl OutputFormat {
         }
         if matches!(self, Self::Avc) && (video.width % 2 != 0 || video.height % 2 != 0) {
             return Err("H.264 MP4 needs even output dimensions. Change the export scale or choose another format.".into());
+        }
+        if matches!(self, Self::Webm) && (video.width % 2 != 0 || video.height % 2 != 0) {
+            return Err("WebM needs even output dimensions. Change the export scale or choose another format.".into());
         }
         if !matches!(self, Self::Mpeg) {
             return Ok(());
@@ -384,6 +390,13 @@ fn choose_job(
     let fingerprint = fingerprint(&program)?;
     match format {
         OutputFormat::Hevc => probe_encoders(&program, &cancel, &[('V', "libx265")])?,
+        OutputFormat::Webm => {
+            let mut required = vec![('V', "libvpx")];
+            if audio.is_some() {
+                required.push(('A', "libopus"));
+            }
+            probe_encoders(&program, &cancel, &required)?;
+        }
         OutputFormat::Avc => {
             let mut required = vec![('V', "libx264")];
             if audio.is_some() {
@@ -735,9 +748,13 @@ fn encoder_command(job: &Job, directory: &Path) -> Command {
         let codec = match job.format {
             OutputFormat::Mpeg => "pcm_dvd",
             OutputFormat::Avc => "aac",
+            OutputFormat::Webm => "libopus",
             _ => "pcm_s16le",
         };
         command.args(["-map", "1:a:0", "-c:a", codec]);
+        if matches!(job.format, OutputFormat::Webm) {
+            command.args(["-b:a", "128k", "-frame_duration", "20"]);
+        }
         if let Some(target) = job.aac_bitrate {
             command.args(["-profile:a", "aac_low", "-b:a"]).arg(target.to_string());
         }
@@ -767,6 +784,16 @@ fn encoder_command(job: &Job, directory: &Path) -> Command {
             "-c:v", "mpeg2video", "-pix_fmt", "yuv420p", "-q:v", "2", "-bf", "0",
             "-fps_mode", "passthrough", "-packetsize", "2048", "-f", "vob", "pipe:1",
         ]),
+        OutputFormat::Webm => command
+            .stdout(Stdio::null())
+            .args([
+                "-vf", WHITE_MATTE_FILTER, "-c:v", "libvpx", "-pix_fmt", "yuv420p",
+                "-deadline", "good", "-cpu-used", "3", "-crf", "12", "-b:v", "3M",
+                "-auto-alt-ref", "0", "-lag-in-frames", "0", "-fps_mode", "passthrough",
+                "-avoid_negative_ts", "disabled", "-f", "webm", "-fs",
+            ])
+            .arg(LIMIT.to_string())
+            .arg(OUTPUT),
         OutputFormat::Avc => command
             .stdout(Stdio::null())
             .args([
@@ -809,7 +836,7 @@ fn encode(job: &mut Job) -> Result<()> {
     }
     active(&job.cancel, deadline)?;
     let output = stage.path().join(OUTPUT);
-    let seekable = matches!(job.format, OutputFormat::Avc);
+    let seekable = matches!(job.format, OutputFormat::Avc | OutputFormat::Webm);
     let file = if seekable {
         None
     } else {
@@ -837,7 +864,7 @@ fn encode(job: &mut Job) -> Result<()> {
             break Err(error);
         }
         if seekable && fs::symlink_metadata(&output).is_ok_and(|meta| !meta.is_file() || meta.len() > LIMIT) {
-            break Err("FFmpeg returned an invalid or oversized staged MP4.".into());
+            break Err("FFmpeg returned an invalid or oversized staged video.".into());
         }
         if writer.as_ref().is_some_and(|pipe| pipe.is_finished()) {
             if let Err(error) = writer
@@ -854,6 +881,7 @@ fn encode(job: &mut Job) -> Result<()> {
             Ok(Some(_)) => break Err(match job.format {
                 OutputFormat::Hevc => "FFmpeg could not encode HEVC MP4. Confirm it supports libx265 and, for audio, PCM in MP4.",
                 OutputFormat::Avc => "FFmpeg could not encode H.264 MP4. Confirm the selected build supports libx264 and AAC.",
+                OutputFormat::Webm => "FFmpeg could not encode WebM. Confirm the selected build supports libvpx and libopus.",
                 _ => "FFmpeg did not finish successfully.",
             }.into()),
             Err(error) => break Err(err(error)),
@@ -901,6 +929,7 @@ fn check_output(job: &Job, path: &Path, deadline: Instant) -> Result<(File, u64)
             check_fragmented_movie(job, &mut input, size, deadline)?
         }
         OutputFormat::Avc => avc::check(job, &mut input, size, deadline)?,
+        OutputFormat::Webm => webm::check(job, &mut input, size, deadline)?,
         OutputFormat::Avi => avi::check(job, &mut input, size, deadline)?,
         OutputFormat::Mpeg => check_mpeg(job, &mut input, size, deadline)?,
     }
@@ -1500,7 +1529,7 @@ mod tests {
                         fs::metadata(&destination).unwrap().len());
                     ("avi", "ffv1", "bgra")
                 }
-                OutputFormat::Mpeg | OutputFormat::Hevc | OutputFormat::Avc => {
+                OutputFormat::Mpeg | OutputFormat::Hevc | OutputFormat::Avc | OutputFormat::Webm => {
                     unreachable!("Lossy formats use a separate color fixture")
                 }
             };
@@ -1546,7 +1575,7 @@ mod tests {
             let tolerance = match format {
                 OutputFormat::Matroska => 0.001,
                 OutputFormat::QuickTime | OutputFormat::Avi => 0.000001,
-                OutputFormat::Mpeg | OutputFormat::Hevc | OutputFormat::Avc => unreachable!(),
+                OutputFormat::Mpeg | OutputFormat::Hevc | OutputFormat::Avc | OutputFormat::Webm => unreachable!(),
             };
             assert!((timestamps[1] - 100.0 / 2997.0).abs() <= tolerance);
             let decode = |args: &[&str]| {

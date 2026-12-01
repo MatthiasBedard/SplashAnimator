@@ -11,7 +11,8 @@ const path = 'assets/audio/tone.wav';
 const stereoPath = 'assets/audio/stereo.wav';
 const frequency = 443;
 
-for (const saved of [true, false]) test(`desktop MP4 ${saved ? 'offers project audio from Export' : 'requires a saved soundtrack'}`, async ({ page }) => {
+for (const [format, saved] of [['MP4', true], ['MP4', false], ['WebM', true]] as const)
+test(`desktop ${format} ${saved ? 'offers project audio from Export' : 'requires a saved soundtrack'}`, async ({ page }) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Requires the signed export fixture.');
   const { project } = graphicVideoAudioFixture('Desktop MP4 shortcut', 'movie');
@@ -31,18 +32,28 @@ for (const saved of [true, false]) test(`desktop MP4 ${saved ? 'offers project a
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   const settings = await openExportSettings(page);
-  await settings.getByLabel('Export format', { exact: true }).selectOption('mp4');
+  await settings.getByLabel('Export format', { exact: true }).selectOption(format.toLowerCase());
   await settings.getByLabel('Export start frame', { exact: true }).fill('4');
   await settings.getByLabel('Export end frame', { exact: true }).fill('9');
-  const launch = settings.getByRole('button', { name: 'Save selected MP4 with project audio…', exact: true });
+  const launch = settings.getByRole('button', { name: `Save selected ${format} with project audio…`, exact: true });
   await expect(launch).toBeEnabled({ timeout: 4500 });
   await launch.click();
-  const dialog = page.getByRole('dialog', { name: 'Save MP4 with project audio', exact: true });
+  const dialog = page.getByRole('dialog', { name: `Save ${format} with project audio`, exact: true });
   await expect(dialog.getByText(/Frames 4–9/)).toBeVisible();
-  await expect(dialog.getByLabel('Desktop video format')).toHaveValue('avc');
-  await expect(dialog.getByText(/H.264 video and 48 kHz AAC audio/)).toBeVisible();
   const encode = dialog.getByRole('button', { name: 'Choose files and encode…', exact: true });
-  if (saved) {
+  if (format === 'WebM') {
+    await expect(dialog.getByText(/VP8 video and 48 kHz Opus audio/)).toBeVisible();
+    await dialog.getByRole('combobox', { name: 'Audio channels', exact: true }).selectOption('mono');
+    await dialog.getByLabel('Stop export if the mix clips').check();
+    await encode.click();
+    await expect(dialog.getByRole('status')).toHaveText('FFmpeg export cancelled.');
+    expect(await page.evaluate(() => Reflect.get(window, 'nativeMp4CaptureRequest'))).toMatchObject({
+      format: 'webm', video: { sourceStartFrame: 3, sourceEndFrameExclusive: 9, frameCount: 6 },
+      audio: { sampleRate: 48000, channels: 1, frames: 14400 },
+    });
+  } else if (saved) {
+    await expect(dialog.getByLabel('Desktop video format')).toHaveValue('avc');
+    await expect(dialog.getByText(/H.264 video and 48 kHz AAC audio/)).toBeVisible();
     const bitrate = dialog.getByRole('combobox', { name: 'AAC target bitrate', exact: true });
     await expect(bitrate).toHaveValue('128000', { timeout: 4500 });
     await bitrate.selectOption('192000');
@@ -67,7 +78,7 @@ for (const saved of [true, false]) test(`desktop MP4 ${saved ? 'offers project a
     expect(await page.evaluate(() => Reflect.get(window, 'nativeMp4CaptureRequest'))).toBeUndefined();
   }
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(settings.getByLabel('Export format', { exact: true })).toHaveValue('mp4');
+  await expect(settings.getByLabel('Export format', { exact: true })).toHaveValue(format.toLowerCase());
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
 });
 

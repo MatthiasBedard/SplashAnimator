@@ -12188,8 +12188,8 @@
     return {...settings,live,snapshot,capturedFrame,range,active,suffix:remembered?'-remembered':''};
   }
   let exportFormat=$state('png'),exportWindowOpen=$state(false),exportRangeStart=$state(1),exportRangeEnd=$state(1);
-  let nativeCapture=$state.raw<{snapshot:Project;range:{start:number;end:number};scale:number;transparent:boolean;hasSoundtrack:boolean;audioError:string;audio?:import('./NativeFFmpegExport.svelte').CaptureAudio;mp4WithAudio:boolean;validate:()=>void}|undefined>();
-  function openNativeFFmpeg(mode:'bundle'|'timeline'|'range',mp4WithAudio=false){
+  let nativeCapture=$state.raw<{snapshot:Project;range:{start:number;end:number};scale:number;transparent:boolean;hasSoundtrack:boolean;audioError:string;audio?:import('./NativeFFmpegExport.svelte').CaptureAudio;audioFormat?:'mp4'|'webm';validate:()=>void}|undefined>();
+  function openNativeFFmpeg(mode:'bundle'|'timeline'|'range',audioFormat?:'mp4'|'webm'){
     if(!desktop||!canPublishOutput()||busy||preview||gesture||timelineDrag||penDraft||pendingDrawingJobs)return;
     if(mode==='bundle')nativeCapture=undefined;
     else{
@@ -12207,7 +12207,7 @@
         channels:(clips.some(clip=>(clip.balance??0)!==0||clip.balanceEnvelope!==undefined)||snapshot.assets.some(asset=>asset.audio?.channels===2&&referenced.has(asset.id)))?2 as const:1 as const,
         load:async(path:string,signal:AbortSignal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}),
       }:undefined;
-      nativeCapture={snapshot,range:{start,end},scale,transparent,hasSoundtrack:clips.length>0,audioError,audio,mp4WithAudio,validate:()=>{
+      nativeCapture={snapshot,range:{start,end},scale,transparent,hasSoundtrack:clips.length>0,audioError,audio,audioFormat,validate:()=>{
         if(modal!=='nativeFFmpeg'||project!==source||historyTick!==revision||projectFolder!==folder||frame!==playhead||
           (mode==='range'&&(exportRangeStart!==start+1||exportRangeEnd!==end+1))||
           projectRenderSignature!==signature||ffmpegOptionsRevision!==options)throw Error('Desktop export source changed. Reopen export.');
@@ -21455,7 +21455,11 @@
               Choose an MP4 command labelled with project audio to include the timeline mix as 48 kHz AAC. Project scripts do not run. The silent MP4 commands export video alone.
             {/if}
           {:else if exportFormat==='webm'}
-            The WebM video commands export silent video. Use the commands labelled with project audio to include the soundtrack, for either the full timeline or selected range.
+            {#if desktop}
+              Save the full timeline or selected range as WebM with VP8 video and 48 kHz Opus. Choose an FFmpeg build with libvpx and libopus.
+            {:else}
+              The WebM video commands export silent video. Use the commands labelled with project audio to include the soundtrack, for either the full timeline or selected range.
+            {/if}
           {:else if exportFormat==='wav'}
             Export the project soundtrack as uncompressed WAV audio. In the preparation dialog, choose 8-, 16- or 24-bit PCM precision, the audio range, sample rate and channels, then download or save the prepared WAV. The default is 16-bit. Enable Listen at WAV export precision to audition the chosen quality before saving. Preparation does not start playback or change your project.
           {:else if exportFormat==='opus'}
@@ -21648,6 +21652,11 @@
 
 </fieldset>{/if}
 {#if exportFormat==='all'||exportFormat==='webm'}<fieldset><legend>WebM video and project audio</legend>
+              {#if desktop && license.savingAllowed}
+                <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openNativeFFmpeg('timeline','webm')}>Save WebM with project audio…</button>
+                <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openNativeFFmpeg('range','webm')}>Save selected WebM with project audio…</button>
+                {#if !offlineHasSoundtrack}<p>Place a sound on the timeline to export it with the video.</p>{/if}
+              {:else if !desktop}
               {#if license.savingAllowed}
                 <button disabled={busy || desktop || !videoEncodingAvailable} title="Lossy VP8 WebM video; no audio; requires browser video encoding" onclick={()=>runConfiguredExport(()=>downloadVideo(false, 'webm'))}>Export WebM video…</button>
                 <button disabled={busy || desktop || !videoEncodingAvailable} title="Selected frames as lossy VP8 WebM video; no audio" onclick={()=>runConfiguredExport(()=>downloadVideo(true, 'webm'))}>Export selected WebM range…</button>
@@ -21663,12 +21672,12 @@
                 <button disabled={busy || desktop || !videoEncodingAvailable || !gifSavePicker} onclick={()=>runConfiguredExport(()=>downloadVideo(false, 'webm', true))}>Save WebM video to file…</button>
                 <button disabled={busy || desktop || !videoEncodingAvailable || !gifSavePicker} onclick={()=>runConfiguredExport(()=>downloadVideo(true, 'webm', true))}>Save selected WebM range to file…</button>
               {/if}
-
+              {/if}
 </fieldset>{/if}
 {#if license.savingAllowed && (exportFormat==='all'||exportFormat==='mp4')}<fieldset><legend>MP4 video</legend>
               {#if desktop}
-                <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openNativeFFmpeg('timeline',true)}>Save MP4 with project audio…</button>
-                <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openNativeFFmpeg('range',true)}>Save selected MP4 with project audio…</button>
+                <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openNativeFFmpeg('timeline','mp4')}>Save MP4 with project audio…</button>
+                <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openNativeFFmpeg('range','mp4')}>Save selected MP4 with project audio…</button>
                 {#if !offlineHasSoundtrack}<p>Place a sound on the timeline to export it with the video.</p>{/if}
               {:else}
               <label>MP4 audio target bitrate <select aria-label="MP4 audio target bitrate" disabled={busy||desktop||!mp4AudioAvailable||!offlineHasSoundtrack} bind:value={mp4AudioBitrate}>
