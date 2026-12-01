@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { newProject, type Project } from '../packages/document/src';
 import { pcm16WavFixture } from './wav-fixture';
 
@@ -24,6 +24,68 @@ export function timelineClipAuditionFixture(fromKeyframe = false) {
     { ...clip, id: 'scene-clip', solo: false, gain: .8, balance: .5 },
   ];
   return { project, bytes, source };
+}
+
+export function highRateClipAuditionFixture() {
+  const project = newProject();
+  project.schemaVersion = 63;
+  const source = [0, 16384, 0];
+  const bytes = pcm16WavFixture([source], 96000);
+  project.assets = [{ id: 'impulse', path: 'assets/audio/impulse.wav', audio: {
+    name: 'Impulse', format: 'pcm16-wav', frames: source.length, channels: 1, sampleRate: 96000,
+  } }];
+  project.audioClips = [{ id: 'short', assetId: 'impulse', layerId: project.layers[0].id,
+    startFrame: 3, offsetSamples: 1, endSamples: 2, gain: .5 }];
+  return { project, bytes, source };
+}
+
+export async function prepareHighRateClipAudition(page: Page, project: Project) {
+  const wave = page.locator(`[data-layer-audio="${project.layers[0].id}"] [data-layer-audio-samples]`);
+  await expect(wave).toHaveAttribute('d', 'M54.5,18.00V23.00');
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  await timeline.click({ button: 'right', position: { x: 3 * 18 + 8, y: 40 } });
+  const action = page.getByRole('menuitem', { name: 'Preview audio clip: Impulse…', exact: true });
+  await expect(action).toBeVisible();
+  await action.click();
+  const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+  await expect(preview.getByLabel('Audio range first frame')).toHaveValue('4');
+  await expect(preview.getByLabel('Audio range last frame')).toHaveValue('4');
+  await expect(preview.getByRole('combobox', { name: 'Audio output sample rate' }).locator('option:checked'))
+    .toHaveText('Automatic (96000 Hz)');
+  await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+  return { timeline, preview };
+}
+
+export async function playHighRateClipAudition(page: Page, preview: Locator) {
+  await page.evaluate(() => {
+    const Base = window.AudioContext;
+    Reflect.set(window, 'impulseContexts', [] as AudioContext[]);
+    window.AudioContext = class extends Base {
+      constructor(options?: AudioContextOptions) {
+        super(options);
+        Reflect.get(window, 'impulseContexts').push(this);
+      }
+      override createBufferSource() {
+        const node = super.createBufferSource();
+        Reflect.set(window, 'impulseNode', node);
+        return node;
+      }
+    };
+  });
+  await preview.getByLabel('Loop prepared range').check();
+  await preview.getByRole('button', { name: 'Play audio', exact: true }).click();
+  await expect(preview.getByRole('status')).toHaveText('Playing audio.');
+  const played = await page.evaluate(() => {
+    const buffer = (Reflect.get(window, 'impulseNode') as AudioBufferSourceNode).buffer!;
+    const samples = buffer.getChannelData(0);
+    return { frames: buffer.length, rate: buffer.sampleRate, channels: buffer.numberOfChannels,
+      exact: samples.every((sample, index) => sample === (index === 0 ? .25 : 0)) };
+  });
+  expect(played).toEqual({ frames: 4000, rate: 96000, channels: 1, exact: true });
+  await preview.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'impulseContexts') as AudioContext[])
+    .map(context => context.state))).toEqual(['closed']);
 }
 
 export async function verifyTimelineClipAudition(page: Page, project: Project, source: number[], fromKeyframe = false) {

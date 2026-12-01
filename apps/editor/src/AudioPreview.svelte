@@ -11,7 +11,7 @@
   let {fps,duration,exportOpus=false,clipPreview,sourceName,presentationProject,savedProject,loadSaved,followFrame,releaseFrame,draft=false,reduceClipping}:{fps:number;duration:number;exportOpus?:boolean;clipPreview?:AudioClipPreview;sourceName?:string;presentationProject?:Project;savedProject?:Project;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>;followFrame?:(frame:number)=>void;releaseFrame?:()=>void;draft?:boolean;reduceClipping?:(peak:number)=>void}=$props();
   let rangeFirst=$state(1),rangeLast=$state(1),preparedFirst=$state(1),preparedLast=$state(1),rangeInitialized=false;
   $effect(()=>{if(!rangeInitialized){rangeFirst=preparedFirst=seekFrame=currentFrame=clipPreview?.firstFrame??1;rangeLast=preparedLast=clipPreview?.lastFrame??duration;useFolder=(!!sourceName||!!clipPreview||draft)&&!!loadSaved;rangeInitialized=true;}});
-  let targetRate=$state(untrack(()=>exportOpus||clipPreview?'48000':'source')),conversionNote=$state('');
+  let targetRate=$state(untrack(()=>exportOpus||clipPreview?.sampleRate===48000?'48000':'source')),conversionNote=$state('');
   let wavBitDepth=$state<8|16|24>(16);
   let listenAtExportPrecision=$state(false);
   let fadeInMs=$state(0),fadeOutMs=$state(0);

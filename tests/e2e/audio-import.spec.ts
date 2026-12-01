@@ -15,7 +15,7 @@ import {auFixture} from '../au-fixture';
 import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,taggedPcmAifcFixture,unsignedPcmAifcFixture} from '../aiff-fixture';
 import {applyChannelPreset,stereoChannelPresetFixture,timelinePanFixture,verifyTimelinePanPlayback} from '../timeline-pan-playback';
 import { openExportSettings } from './export-settings';
-import { timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
+import { highRateClipAuditionFixture, playHighRateClipAudition, prepareHighRateClipAudition, timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
 import { audioAssetStopFixture, audioClipStopFixture, savedAudioStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
 import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
 import { libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
@@ -424,10 +424,11 @@ test('stops a layered audio clip during a repeat without changing retained faded
   expect(await recovery(page)).toEqual({ ...project, schemaVersion: 73 });
 });
 
-for (const fromKeyframe of [false, true]) test(fromKeyframe
+for (const mode of ['timeline', 'keyframe', 'high-rate'] as const) test(mode === 'keyframe'
   ? 'previews a single saved audio clip from Keyframe Properties on a locked layer'
-  : 'previews a single saved audio clip from its timeline context', async ({ page }) => {
-  const { project, bytes, source } = timelineClipAuditionFixture(fromKeyframe);
+  : mode === 'high-rate' ? 'previews a one-sample 96 kHz clip from its timeline context'
+  : 'previews a single saved audio clip from its timeline context', async ({ page }, testInfo) => {
+  const { project, bytes, source } = mode === 'high-rate' ? highRateClipAuditionFixture() : timelineClipAuditionFixture(mode === 'keyframe');
   const license = process.env.SPLASH_TEST_LICENSE;
   const folder = 'C:/SplashTests/ClipAudition.spl';
   await page.addInitScript(({ project, bytes, folder, license }) => {
@@ -444,7 +445,19 @@ for (const fromKeyframe of [false, true]) test(fromKeyframe
   }, { project, bytes: [...bytes], folder, license });
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-  await verifyTimelineClipAudition(page, project, source, fromKeyframe);
+  if (mode === 'high-rate') {
+    const { timeline, preview } = await prepareHighRateClipAudition(page, project);
+    const download = page.waitForEvent('download');
+    await preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click();
+    const exported = await readFile((await (await download).path())!);
+    const pcm = decodePcm16Wav(exported);
+    expect(pcm).toMatchObject({ frames: 4000, sampleRate: 96000 });
+    expect(pcm.channels[0].every((sample, index) => sample === (index === 0 ? .25 : 0))).toBe(true);
+    await writeFile(testInfo.outputPath('impulse.wav'), exported);
+    await playHighRateClipAudition(page, preview);
+    await expect(timeline).toBeFocused();
+    expect(await recovery(page)).toEqual(project);
+  } else await verifyTimelineClipAudition(page, project, source, mode === 'keyframe');
 });
 
 test('saves and downloads an audio-only Opus soundtrack for the full timeline and a selected range', async ({ page }, testInfo) => {

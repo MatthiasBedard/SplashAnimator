@@ -163,7 +163,7 @@
   import {setAudioClips,setAudioMix,type AudioClip,setFrameScript} from '../../../packages/document/src';
   import { audioClipCutRates, canSplitAudioClip, splitAudioClip } from '../../../packages/audio/src/split-clip';
   import { audioSampleRange } from '../../../packages/audio/src/pcm';
-  import { audioClipStopFrame, skippedTimelineAudioStarts, waveformClipSamples } from './audio-waveform';
+  import { audioClipStopFrame, skippedTimelineAudioStarts, timelineWaveformSampleRate, waveformClipSamples } from './audio-waveform';
   import OpacityChannel from './OpacityChannel.svelte';
   import type { RootOpacityBinding } from '../../../packages/document/src/opacity-bindings';
   import AudioPreview from './AudioPreview.svelte';
@@ -431,7 +431,8 @@
   }
   function timelineAudioClipActions(at: number, layerId?: string): ContextAction[] {
     if (scopedSymbol || at < 0 || at >= project.duration || !project.audioClips?.length) return [];
-    const range = audioSampleRange(at, at + 1, project.fps, 48000);
+    const sampleRate = timelineWaveformSampleRate(project);
+    const range = audioSampleRange(at, at + 1, project.fps, sampleRate);
     const assets = new Map(project.assets.map(asset => [asset.id, asset]));
     const layers = new Map(project.layers.map(layer => [layer.id, layer]));
     const stopCounts = new SvelteMap<string, number>();
@@ -441,7 +442,7 @@
       const layer = clip.layerId === undefined ? undefined : layers.get(clip.layerId);
       const audio = assets.get(clip.assetId)?.audio;
       if (!audio) return [];
-      const { start, end } = waveformClipSamples(clip, audio, project, 48000);
+      const { start, end } = waveformClipSamples(clip, audio, project, sampleRate);
       const canStop = at > clip.startFrame && range.start < end && !skipped.has(clip.id);
       if (canStop) stopCounts.set(clip.assetId, (stopCounts.get(clip.assetId) ?? 0) + 1);
       if (layerId !== undefined && clip.layerId !== layerId) return [];
@@ -534,13 +535,14 @@
   }
   function audioStopTargets(at: number, assetId?: string) {
     if (!Number.isSafeInteger(at) || at <= 0 || at >= project.duration || !project.audioClips?.length) return [];
-    const boundary = audioSampleRange(at, at + 1, project.fps, 48000).start;
+    const sampleRate = timelineWaveformSampleRate(project);
+    const boundary = audioSampleRange(at, at + 1, project.fps, sampleRate).start;
     const skipped = skippedTimelineAudioStarts(project);
     const assets = new Map(project.assets.map(asset => [asset.id, asset.audio]));
     return project.audioClips.filter(clip => {
       if ((assetId !== undefined && clip.assetId !== assetId) || clip.startFrame >= at || skipped.has(clip.id)) return false;
       const audio = assets.get(clip.assetId);
-      return !!audio && waveformClipSamples(clip, audio, project, 48000).end > boundary;
+      return !!audio && waveformClipSamples(clip, audio, project, sampleRate).end > boundary;
     });
   }
   function stopAudioAtFrame(assetId: string, at: number, only?: { id: string; owner?: string }) {
@@ -653,7 +655,7 @@
       const clip=audition.audioClips?.find(clip=>clip.id===id&&clip.layerId===owner);
       const audio=audition.assets.find(asset=>asset.id===clip?.assetId)?.audio;
       if(!clip||!audio)throw Error('This timeline audio clip is no longer available.');
-      const rate=48000;
+      const rate=Math.max(48000,audio.sampleRate);
       const {start,end}=waveformClipSamples(clip,audio,audition,rate);
       const limit=Math.min(end,Math.round(audition.duration*rate/audition.fps));
       if(limit<=start)throw Error('This clip has no audio within the scene.');
@@ -664,7 +666,7 @@
       audition.audioClips=[clip];
       clipPreviewOrigin = origin;
       audioPreviewConfig={fps:audition.fps,duration:audition.duration,savedProject:audition,
-        clipPreview:{name,firstFrame,lastFrame,muted:clip.muted===true},
+        clipPreview:{name,firstFrame,lastFrame,sampleRate:rate,muted:clip.muted===true},
         loadSaved:audioImportAvailable&&projectFolder?((store)=>async(path:string,signal:AbortSignal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}))(audioDirectory(projectFolder)):undefined};
       menu='';modal='audioPreview';
     }catch(cause){error=String(cause);}

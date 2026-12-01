@@ -33,7 +33,7 @@ import { auFixture } from '../au-fixture';
 import { pcm32WavFixture, float32WavFixture, pcm8WavFixture, pcm16WavFixture, pcm24WavFixture, extensibleWavFixture, g711WavFixture } from '../wav-fixture';
 import { g711AifcFixture, float32AifcFixture, float64AifcFixture, pcm32AiffFixture, pcmAifcFixture, pcm8AiffFixture, pcm24AiffFixture, taggedPcmAifcFixture, unsignedPcmAifcFixture } from '../aiff-fixture';
 import { applyChannelPreset, stereoChannelPresetFixture, timelinePanFixture, verifyTimelinePanPlayback } from '../timeline-pan-playback';
-import { timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
+import { highRateClipAuditionFixture, playHighRateClipAudition, prepareHighRateClipAudition, timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
 import { libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
 import { testMovieAudioFixture, verifyTestMovieAudio } from '../test-movie-audio';
 
@@ -139,14 +139,15 @@ for (const atCell of [false, true]) test(atCell
   }
 });
 
-for (const fromKeyframe of [false, true]) test(fromKeyframe
+for (const mode of ['timeline', 'keyframe', 'high-rate'] as const) test(mode === 'keyframe'
   ? 'Windows previews one isolated saved clip from Keyframe Properties'
+  : mode === 'high-rate' ? 'Windows previews a one-sample 96 kHz clip from the timeline'
   : 'Windows previews one isolated saved clip from the timeline', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-clip-audition-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
-    const { project, bytes, source } = timelineClipAuditionFixture(fromKeyframe);
+    const { project, bytes, source } = mode === 'high-rate' ? highRateClipAuditionFixture() : timelineClipAuditionFixture(mode === 'keyframe');
     project.name = fixtureName;
     const folder = path.join(root, project.name + '.spl');
     await mkdir(folder);
@@ -157,7 +158,11 @@ for (const fromKeyframe of [false, true]) test(fromKeyframe
     await app.page.setViewportSize({ width: 1280, height: 900 });
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await openNativeProject(app, folder);
-    await verifyTimelineClipAudition(app.page, project, source, fromKeyframe);
+    if (mode === 'high-rate') {
+      const { timeline, preview } = await prepareHighRateClipAudition(app.page, project);
+      await playHighRateClipAudition(app.page, preview);
+      await expect(timeline).toBeFocused();
+    } else await verifyTimelineClipAudition(app.page, project, source, mode === 'keyframe');
     expect((await loadProject(store)).project).toEqual(project);
     expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
   } finally {
