@@ -286,6 +286,24 @@ test('onion opacity keeps its original bounds and changes only view settings', a
   expect(await f.read()).toEqual(f.p);
 });
 
+test('Gradient ramp changes stay in the symbol draft until saved', async ({ page }) => {
+  const f = await setup(page, 'object', true);
+  await page.getByRole('option', { name: 'Library item Sliders', exact: true }).dblclick();
+  await expect(page.getByRole('main', { name: 'Symbol editing workspace', exact: true })).toBeVisible();
+  await f.canvas.press('Control+a');
+  const ramp = page.getByRole('button', { name: 'Add stop on gradient ramp', exact: true });
+  await ramp.press('Enter');
+  const inserted = page.getByRole('button', { name: 'Gradient ramp stop 2, 50%', exact: true });
+  await expect(inserted).toBeFocused();
+  await inserted.press('ArrowRight');
+  await expect(page.getByRole('button', { name: 'Gradient ramp stop 2, 51%', exact: true })).toBeFocused();
+  expect(await f.read()).toEqual(f.p);
+  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+  expect((await f.read()).symbols![0].shapes[0].gradient!.stops[1].offset).toBe(0.51);
+  await f.canvas.press('Control+z');
+  await expect.poll(f.read).toEqual(f.p);
+});
+
 test('symbol gradient opacity slider preserves local Cancel and Apply history', async ({
   page,
 }) => {

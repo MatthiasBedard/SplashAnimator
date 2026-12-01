@@ -23,6 +23,7 @@
   import {selectionTrajectoryStamp as simplifyStamp} from '../../../packages/animation/src/selection-trajectory';
   import {assertSymbolSimplifyDetached} from '../../../packages/geometry/src/symbol-simplify-owner';
   import NumberSlider from './NumberSlider.svelte';
+  import GradientRamp from './GradientRamp.svelte';
   import { wrapDialogTab } from './dialog-focus';
   import { inkContour, inkSegment, contourInkPlan } from '../../../packages/geometry/src/ink-contour';
   import { getContext, onMount, onDestroy, untrack } from 'svelte';
@@ -4081,6 +4082,10 @@
         Transform offsets and rotates/scales the paint around its origin. Set shape replaces the
         paint basis with the specified aspect and skew. Artwork geometry stays fixed.
       </p>
+      {#key shape.id}
+        <GradientRamp gradient={shape.gradient} disabled={!!simplifyJob || !!drawingQueue.length}
+          onchange={gradient => change(s => { s.gradient = gradient; })} />
+      {/key}
       {#each shape.gradient.stops as stop, i}
         <div class="fields">
           <label

@@ -25,18 +25,14 @@ export function editGradientStop(
   next.stops.sort((a, b) => a.offset - b.offset);
   return next;
 }
-export function addGradientStop(gradient: Gradient): Gradient {
+export function addGradientStop(gradient: Gradient, position?: number): Gradient {
+  if (gradient.stops.length >= 32) throw new Error('A gradient supports up to 32 stops');
+  if (position !== undefined && !Number.isFinite(position))
+    throw new Error('Invalid gradient position');
   const next = clone(gradient);
-  if (next.stops.length >= 32) throw new Error('A gradient supports up to 32 stops');
-  const bounds = [0, ...next.stops.map((s) => s.offset), 1];
-  let start = 0,
-    end = 0;
-  for (let i = 1; i < bounds.length; i++)
-    if (bounds[i] - bounds[i - 1] > end - start) {
-      start = bounds[i - 1];
-      end = bounds[i];
-    }
-  const offset = (start + end) / 2;
+  const offset = position === undefined
+    ? midpointOfWidestGap(gradient)
+    : Math.max(0, Math.min(1, position));
   const a = [...next.stops].reverse().find((s) => s.offset <= offset) ?? next.stops[0];
   const b = next.stops.find((s) => s.offset >= offset) ?? next.stops.at(-1)!;
   const t =
@@ -65,6 +61,19 @@ export function addGradientStop(gradient: Gradient): Gradient {
   next.stops.sort((a, b) => a.offset - b.offset);
   return next;
 }
+function midpointOfWidestGap(gradient: Gradient) {
+  const bounds = [0, ...gradient.stops.map((s) => s.offset), 1];
+  let start = 0;
+  let end = 0;
+  for (let i = 1; i < bounds.length; i++) {
+    if (bounds[i] - bounds[i - 1] > end - start) {
+      start = bounds[i - 1];
+      end = bounds[i];
+    }
+  }
+  return (start + end) / 2;
+}
+
 export function removeGradientStop(gradient: Gradient, index: number): Gradient {
   if (gradient.stops.length <= 2) throw new Error('A gradient needs at least two stops');
   if (!gradient.stops[index]) throw new Error('Unknown gradient stop');

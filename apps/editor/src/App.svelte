@@ -29,6 +29,7 @@
   import {freezeSnapshot} from '../../../packages/document/src/immutable-snapshot';
   import TintControls from './TintControls.svelte';
   import NumberSlider from './NumberSlider.svelte';
+  import GradientRamp from './GradientRamp.svelte';
   import LibraryHeader from './LibraryHeader.svelte';
   import {prepareTimelineFrameInsertion,type TimelineCellCommand} from './timeline-keyframe';
   import {openMotionAt,timelineHeldKey,timelineTweenCell,tweenCellKind} from './timeline-tween-cell';
@@ -8848,7 +8849,7 @@
       ),
     );
   }
-  function setStyle(patch: Partial<Vector>) {
+  function setStyle(patch: Partial<Vector>, preserveMergeGeometry = false) {
     const targets = shapes.filter(s => selected.includes(s.id));
     if (targets.some(s => s.kind === 'symbol')) {
       status = 'Break apart the symbol before changing its paint.';
@@ -8863,8 +8864,9 @@
         if (patch.brush) s.brush = clone(patch.brush);
         if (patch.bitmap) s.bitmap = clone(patch.bitmap);
       }
-      if (textOnly) validateProject(project);
-    }, textOnly);
+      if (preserveMergeGeometry) validateLiveGraphicData(project);
+      if (textOnly || preserveMergeGeometry) validateProject(project);
+    }, textOnly || preserveMergeGeometry);
   }
   function setGradient(kind: string) {
     if (!primary) return;
@@ -20051,7 +20053,12 @@
               ></select
             ></label
           >
-          {#if primary.gradient}{#each primary.gradient.stops as stop, index}<label
+          {#if primary.gradient}
+            {#key primary.id}
+              <GradientRamp gradient={primary.gradient} disabled={activeLayer.locked}
+                onchange={gradient => setStyle({ gradient }, true)} />
+            {/key}
+            {#each primary.gradient.stops as stop, index}<label
                 class="property-line"
                 >Stop {index + 1}<input
                   type="color"

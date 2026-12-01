@@ -41,6 +41,19 @@ describe('gradient stop editing', () => {
     expect(g).toEqual(before);
     expect(addGradientStop(out).stops[1]).toEqual({ offset: 0.25, color: '#404040' });
   });
+  it('samples an explicit position and keeps the outgoing paint at a hard edge', () => {
+    const g = gradient();
+    g.stops.splice(1, 0,
+      { offset: 0.5, color: '#ff0000' },
+      { offset: 0.5, color: '#0000ff', opacity: 0.5 });
+    expect(addGradientStop(g, 0.25).stops[1]).toEqual({ offset: 0.25, color: '#800000' });
+    expect(addGradientStop(g, 0.5).stops[3]).toEqual(g.stops[2]);
+    expect(addGradientStop(g, 0.75).stops[3]).toEqual({
+      offset: 0.75, color: '#8080ff', opacity: 0.75,
+    });
+    expect(addGradientStop(g, -1).stops[1]).toEqual(g.stops[0]);
+    expect(() => addGradientStop(g, NaN)).toThrow(/position/);
+  });
   it('orders crossed stops, clamps bounds and retains deliberate hard transitions', () => {
     const g = addGradientStop(gradient());
     const moved = editGradientStop(g, 1, { offset: 1.4, color: '#ff0000' });

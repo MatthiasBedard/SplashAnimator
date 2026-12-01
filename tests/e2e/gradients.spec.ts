@@ -3,7 +3,7 @@ import { openWebExport, readWebDownload } from './web-export-files';
 import { test, expect } from '@playwright/test';
 import type { Project } from '../../packages/document/src';
 import { worldPoint } from '../../packages/geometry/src';
-import { gradientTransformFixture, verifyGradientTransform } from '../gradient-transform-workflow';
+import { gradientTransformFixture, verifyGradientRamp, verifyGradientTransform } from '../gradient-transform-workflow';
 
 test('Gradient Transform translates a radial fill and constrains a linear fill without moving the artwork', async ({ page }) => {
   const project = gradientTransformFixture();
@@ -13,6 +13,15 @@ test('Gradient Transform translates a radial fill and constrains a linear fill w
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   await verifyGradientTransform(page, project);
+});
+test('Gradient ramp places, reorders and removes stops with one undo per gesture', async ({ page }) => {
+  const project = gradientTransformFixture();
+  await page.addInitScript(project => {
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+  }, project);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await verifyGradientRamp(page, project);
 });
 test('multi-stop gradient editing retains stop colors through moves, undo and exported pixels', async ({
   page,

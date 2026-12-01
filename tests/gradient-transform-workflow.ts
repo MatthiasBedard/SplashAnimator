@@ -71,3 +71,64 @@ export async function verifyGradientTransform(page: Page, project: Project) {
   await stage.press('Control+z');
   await expect.poll(async () => (await read())[1]).toEqual(linear);
 }
+
+export async function verifyGradientRamp(page: Page, project: Project) {
+  await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
+  const stage = page.getByLabel('Drawing stage', { exact: true });
+  const bounds = (await stage.boundingBox())!;
+  const pick = () => page.mouse.click(bounds.x + (bounds.width - project.width) / 2 + 75,
+    bounds.y + (bounds.height - project.height) / 2 + 90);
+  await pick();
+  const read = () => page.evaluate(() => (JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project).layers[0].keys[0].shapes[0]);
+  const ramp = page.getByRole('button', { name: 'Add stop on gradient ramp', exact: true });
+  await expect(ramp).toBeVisible({ timeout: 3000 });
+  await expect(ramp).toHaveCSS('background-image', /linear-gradient/);
+  await ramp.scrollIntoViewIfNeeded();
+  const bar = (await ramp.boundingBox())!;
+  await page.mouse.click(bar.x + bar.width / 4, bar.y + bar.height / 2);
+  const inserted = await read();
+  expect(inserted.gradient!.stops).toHaveLength(4);
+  const added = inserted.gradient!.stops[1];
+  expect(Math.abs(added.offset - .25) * bar.width).toBeLessThanOrEqual(1);
+  expect(added.opacity).toBeCloseTo(1 - added.offset * .6, 12);
+  expect({ ...inserted, gradient: project.layers[0].keys[0].shapes[0].gradient }).toEqual(project.layers[0].keys[0].shapes[0]);
+
+  const handle = page.getByRole('button', { name: /^Gradient ramp stop 2,/ });
+  const start = (await handle.boundingBox())!;
+  const beginDrag = async () => {
+    await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(bar.x + bar.width * .75, start.y + start.height / 2, { steps: 8 });
+  };
+  await beginDrag();
+  await handle.press('Escape');
+  await page.mouse.up();
+  expect(await read()).toEqual(inserted);
+
+  await beginDrag();
+  expect(await read()).toEqual(inserted);
+  await page.mouse.up();
+  const reordered = await read();
+  expect(Math.abs(reordered.gradient!.stops[2].offset - .75) * bar.width).toBeLessThanOrEqual(2);
+  expect(reordered.gradient!.stops[2].color).toBe(inserted.gradient!.stops[1].color);
+  await stage.press('Control+z');
+  await expect.poll(read).toEqual(inserted);
+  await stage.press('Control+Shift+z');
+  await expect.poll(read).toEqual(reordered);
+  await pick();
+
+  const moved = page.getByRole('button', { name: /^Gradient ramp stop 3,/ });
+  await moved.hover();
+  const box = (await moved.boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + 48, { steps: 5 });
+  await expect(moved).toHaveClass(/removing/);
+  await page.mouse.up();
+  await expect.poll(read).toEqual(project.layers[0].keys[0].shapes[0]);
+  await stage.press('Control+z');
+  await expect.poll(read).toEqual(reordered);
+  await stage.press('Control+z');
+  await expect.poll(read).toEqual(inserted);
+  await stage.press('Control+z');
+  await expect.poll(read).toEqual(project.layers[0].keys[0].shapes[0]);
+}
