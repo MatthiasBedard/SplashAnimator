@@ -18,9 +18,9 @@ function artwork(): Project {
   return project;
 }
 
-async function open(page: Page, tool: 'Line' | 'Pencil' | 'Pen') {
+async function open(page: Page, tool: 'Line' | 'Pencil' | 'Pen' | 'Selection' | 'Subselection', project = artwork()) {
   await page.addInitScript(p => localStorage.setItem('splash-recovery-v1',
-    JSON.stringify({ project: p, folder: null, manifest: null })), artwork());
+    JSON.stringify({ project: p, folder: null, manifest: null })), project);
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
@@ -133,4 +133,86 @@ test('Snap distance threshold is adjustable from the tool options and persists',
   await page.getByRole('button', { name: 'Line', exact: true }).click();
   await expect(page.getByLabel('Drawing snap distance', { exact: true })).toHaveValue('32');
   await expect(page.getByLabel('Snap drawing to artwork', { exact: true })).toBeChecked();
+});
+
+test('Selection moves snap the grabbed point onto lines and any point onto anchors; Alt bypasses', async ({ page }) => {
+  const project = artwork();
+  const base = { rotation: 0, fill: '#3366ff', stroke: '#000000', strokeWidth: 2, fillEnabled: false };
+  project.layers[0].keys[0].shapes.push(
+    { ...base, id: 'grab', kind: 'line', x: 20, y: 200, width: 40, height: 0, points: [{ x: 0, y: 0 }, { x: 40, y: 0 }] },
+    { ...base, id: 'middle', kind: 'line', x: 20, y: 250, width: 40, height: 0, points: [{ x: 0, y: 0 }, { x: 40, y: 0 }] },
+    { ...base, id: 'box', kind: 'rectangle', x: 300, y: 200, width: 40, height: 20, strokeWidth: 0, fillEnabled: true, points: [] },
+  );
+  const { stage, at, shapes } = await open(page, 'Selection', project);
+  const move = async (from: Point, to: Point, alt = false) => {
+    const a = at(from.x, from.y), b = at(to.x, to.y);
+    if (alt) await page.keyboard.down('Alt');
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b.x, b.y, { steps: 12 });
+    await page.mouse.up();
+    if (alt) await page.keyboard.up('Alt');
+  };
+  const shape = async (id: string) => (await shapes()).find(s => s.id === id)!;
+  const before = await shapes();
+
+  // Pressed on its left end: that end lands exactly on the horizontal line.
+  await move({ x: 21, y: 200 }, { x: 101, y: 103 });
+  await expect.poll(async () => (await shape('grab')).y).toBeCloseTo(100, 6);
+  const [start, grabbedEnd] = ends(await shape('grab'));
+  expectPoint(start, 100, 100);
+  expectPoint(grabbedEnd, 140, 100);
+
+  // Pressed in the middle: the right end lands on the crossing of the two lines.
+  await move({ x: 40, y: 250 }, { x: 183, y: 103 });
+  await expect.poll(async () => (await shape('middle')).y).toBeCloseTo(100, 6);
+  const [, end] = ends(await shape('middle'));
+  expectPoint(end, 200, 100);
+
+  // A fill's corner lands on the end anchor of the horizontal line.
+  await move({ x: 301, y: 201 }, { x: 353, y: 104 });
+  await expect.poll(async () => (await shape('box')).x).toBeCloseTo(350, 6);
+  expect((await shape('box')).y).toBeCloseTo(100, 6);
+
+  await stage.press('Control+z');
+  await expect.poll(async () => (await shape('box')).x).toBe(300);
+  await move({ x: 301, y: 201 }, { x: 353, y: 104 }, true);
+  await expect.poll(async () => (await shape('box')).x).toBeCloseTo(352, 0);
+  expect((await shape('box')).y).toBeCloseTo(103, 0);
+  for (const id of ['across', 'down']) expect(await shape(id)).toEqual(before.find(s => s.id === id));
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('Subselection and Selection show the shared snapping controls', async ({ page }) => {
+  await open(page, 'Subselection');
+  await expect(page.getByLabel('Drawing snap distance', { exact: true })).toHaveValue('6');
+  await page.getByLabel('Drawing snap distance', { exact: true }).fill('12');
+  await page.getByLabel('Drawing snap distance', { exact: true }).press('Tab');
+  await page.getByRole('button', { name: 'Selection', exact: true }).click();
+  await expect(page.getByLabel('Snap drawing to artwork', { exact: true })).toBeChecked();
+  await expect(page.getByLabel('Drawing snap distance', { exact: true })).toHaveValue('12');
+});
+
+test('Visible-layer selections snap onto artwork on other layers', async ({ page }) => {
+  const project = artwork();
+  const upper = structuredClone(project.layers[0]);
+  upper.id = 'upper';
+  upper.name = 'Upper';
+  upper.keys[0].shapes = [{ id: 'piece', kind: 'line', x: 20, y: 200, width: 40, height: 0, rotation: 0,
+    fill: '#000000', stroke: '#ff0000', strokeWidth: 2, fillEnabled: false,
+    points: [{ x: 0, y: 0 }, { x: 40, y: 0 }] }];
+  project.layers.push(upper);
+  const { at, read } = await open(page, 'Selection', project);
+  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  const piece = async () => (await read()).layers.find(l => l.id === 'upper')!.keys[0].shapes[0];
+  const a = at(21, 200), b = at(101, 103);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 12 });
+  await page.mouse.up();
+  await expect.poll(async () => (await piece()).y).toBeCloseTo(100, 6);
+  const [start, end] = ends(await piece());
+  expectPoint(start, 100, 100);
+  expectPoint(end, 140, 100);
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });

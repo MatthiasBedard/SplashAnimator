@@ -1932,7 +1932,8 @@
   import { canSmoothVector } from '../../../packages/geometry/src/smooth-selection';
   import { BrushPreview } from '../../../packages/stage/src/brush-preview';
   import { snapAxis, gridLines, snapAngle, snapRay } from '../../../packages/geometry/src/snapping';
-  import { indexDrawingSnapTargets, type DrawingSnapKind, type DrawingSnapResolver } from '../../../packages/geometry/src/drawing-snap';
+  import { indexDrawingSnapTargets, planSelectionSnap, selectionFeaturePoints, snapSelectionMove,
+    type DrawingSnapKind, type DrawingSnapResolver } from '../../../packages/geometry/src/drawing-snap';
   import type { BrushPaintMode } from '../../../packages/geometry/src/brush-paint';
   import { wrapText } from '../../../packages/geometry/src/text-layout';
   import {
@@ -5288,14 +5289,45 @@
   }
   // Shared by Line, Pencil and Pen: anchors, crossings, tangents and the
   // nearest place on existing lines, captured once per artwork source.
-  const drawingSnapTargets = $derived.by(() => {
+  /** Artwork that snapping can target in a project: visible, unmasked, in the
+   * current group scope and outside live motion spans, minus excluded ids. */
+  function snapTargetShapes(source: Project, exclude?: ReadonlySet<string>) {
     const masked = new Set(stageMasks.flatMap(mask => [mask.maskLayerId, ...mask.layerIds]));
-    return indexDrawingSnapTargets(project.layers.flatMap(layer => {
+    return source.layers.flatMap(layer => {
       if (!layer.visible || masked.has(layer.id) || (groupScope.length && layer.id !== layerId) ||
           layer.liveMotionSpans?.some(span => span.start < frame && frame < span.end)) return [];
-      return keyAt(layer, frame).shapes.filter(shape => inScope(shape, groupScope));
-    }));
-  });
+      return keyAt(layer, frame).shapes.filter(shape => inScope(shape, groupScope) && !exclude?.has(shape.id));
+    });
+  }
+  const drawingSnapTargets = $derived.by(() => indexDrawingSnapTargets(snapTargetShapes(project)));
+  /** Captured once per move gesture from the artwork before the move, so the
+   * moving selection never targets itself and dense scenes index only once. */
+  let selectionSnap: { owner: object; moving: Vector[]; resolver?: DrawingSnapResolver; planned?: Point[] } | null = null;
+  /** Snap a selection move offset. With Snap to objects on, a feature point of
+   * the selection (the one under the pointer first) lands on other artwork's
+   * anchors, crossings or lines; otherwise the bounds/guide/grid axes apply. */
+  function snapSelectionOffset(offset: Point, alt: boolean, members: Vector[] | (() => Vector[]), owner: object,
+    source: Project, grab: Point) {
+    // A press without movement never moves the selection onto a nearby target.
+    if (alt || (!offset.x && !offset.y)) return snapPosition(offset, true);
+    if (selectionSnap?.owner !== owner)
+      selectionSnap = { owner, moving: typeof members === 'function' ? members() : members };
+    const state = selectionSnap;
+    if (snapObjects && state.moving.length && activeLayer.visible) {
+      if (!state.resolver) {
+        state.resolver = indexDrawingSnapTargets(snapTargetShapes(source, new Set(state.moving.map(shape => shape.id))),
+          { objectPoints: true });
+        state.planned = planSelectionSnap(selectionFeaturePoints(state.moving), grab);
+      }
+      const hit = snapSelectionMove(state.resolver, state.planned!, grab, offset, snapDistance / zoom);
+      if (hit) {
+        snapLines = { geometry: { kind: hit.target.kind, point: hit.target.point,
+          pointer: { x: grab.x + offset.x, y: grab.y + offset.y }, owner: state.resolver } };
+        return hit.delta;
+      }
+    }
+    return snapPosition(offset, alt, state.moving);
+  }
   function penTangentAnchor(index = -1) {
     const last = penDraft?.nodes?.at(index);
     return penDraft && last && !last.out && !penSmoothing ? worldPoint(penDraft, last) : undefined;
@@ -6571,7 +6603,7 @@
       const end = ordinaryTransformPoint(e);
       const delta = { x: end.x - move.start.x, y: end.y - move.start.y };
       const moved = Math.hypot(e.clientX - move.clientStart.x, e.clientY - move.clientStart.y) >= 3;
-      const offset = moved ? snapPosition(delta, e.altKey, move.roots) : { x: 0, y: 0 };
+      const offset = moved ? snapSelectionOffset(delta, e.altKey, move.roots, move.roots, project, move.start) : { x: 0, y: 0 };
       if (!moved) snapLines = {};
       if (!finish) {
         if (offset.x !== move.translation.offset.x || offset.y !== move.translation.offset.y)
@@ -7368,7 +7400,7 @@
         if(g.kind==='move'){
           const offset={x:p.x-g.start.x,y:p.y-g.start.y};
           const held=timelineHeldKey(activeLayer,frame).frame!==frame;
-          const delta=held&&!offset.x&&!offset.y?offset:snapPosition(offset,e.altKey,owner.originals);
+          const delta=held&&!offset.x&&!offset.y?offset:snapSelectionOffset(offset,e.altKey,owner.originals,g,owner.source,g.start);
           operation=[1,0,0,1,delta.x,delta.y];
         }
         else {const f=g.transform!.free!,pointer=ordinaryTransformPoint(e,sampleRect);
@@ -7451,6 +7483,12 @@
     }
     if (g.kind === 'multi-frame') {
       multiOffset = { x: p.x - g.start.x, y: p.y - g.start.y };
+      // Visible-layer selections snap like active-layer moves; multi-frame
+      // ranges move several poses at once and keep free movement.
+      if (crossLayerMode && !e.shiftKey && (multiOffset.x || multiOffset.y))
+        multiOffset = snapSelectionOffset(multiOffset, e.altKey,
+          () => multiFrameMembers(g.before, multiLayers, rangeStart, rangeEnd, multiSelection), g, g.before, g.start);
+      else snapLines = {};
       if (e.shiftKey) {
         if (Math.abs(multiOffset.x) >= Math.abs(multiOffset.y)) multiOffset.y = 0;
         else multiOffset.x = 0;
@@ -7600,7 +7638,7 @@
       const offset = { x: p.x - g.start.x, y: p.y - g.start.y };
       const held = originalKey.frame !== frame;
       if (held && !originals.length) return;
-      const delta = held && !offset.x && !offset.y ? offset : snapPosition(offset, e.altKey, originals);
+      const delta = held && !offset.x && !offset.y ? offset : snapSelectionOffset(offset, e.altKey, originals, g, g.before, g.start);
       if (held) {
         // This path renders directly from the document during the drag. Isolate
         // its edits in a provisional key, and discard it if the move is a no-op.
@@ -15679,7 +15717,9 @@
     const geometrySnap = snapLines.geometry;
     const tangentAnchor = geometrySnap?.kind === 'tangent' ? penTangentAnchor(gesture?.kind === 'pen' ? -2 : -1) : undefined;
     const drawingAnchor = gesture?.kind === 'draw' && draft?.kind === 'line' ? gesture.start : undefined;
-    const showGeometrySnap = geometrySnap && snapObjects && !hoverAlt &&
+    const selectionMoveSnap = !!geometrySnap && !!selectionSnap?.resolver && geometrySnap.owner === selectionSnap.resolver &&
+      (gesture?.kind === 'move' || gesture?.kind === 'multi-frame' || !!liveTweenMove);
+    const showGeometrySnap = geometrySnap && snapObjects && !hoverAlt && (selectionMoveSnap ||
       activeLayer.visible && !activeLayer.locked && geometrySnap.owner === drawingSnapTargets && (
         tool === 'pen'
           ? !penAnchorHover && !(penDraft && hoverShift) &&
@@ -15687,7 +15727,7 @@
               geometrySnap.anchor.y === tangentAnchor.y))
           : (tool === 'line' || tool === 'path') && !(gesture && hoverShift) &&
             (geometrySnap.kind !== 'tangent' || (drawingAnchor && geometrySnap.anchor?.x === drawingAnchor.x &&
-              geometrySnap.anchor.y === drawingAnchor.y)));
+              geometrySnap.anchor.y === drawingAnchor.y))));
     if (showGeometrySnap) {
       const { x, y } = geometrySnap.point, size = 6 / zoom;
       ctx.beginPath();
@@ -17245,8 +17285,8 @@
           <label title="Reduce unnecessary anchors and fit curves after Simplify. Optimize applies only to the new stroke."><input aria-label="Pencil optimize" type="checkbox" bind:checked={pencilOptimize}/>Optimize</label>
           <label title="Keep each new Pencil stroke as a separate object instead of merging it with earlier artwork."><input aria-label="Separate Pencil objects" type="checkbox" bind:checked={pencilObjects} />Object drawing</label>
         {/if}
-        {#if tool === 'line' || tool === 'path' || tool === 'pen'}
-          <label title="Snap new points to existing anchors, crossings and lines. This is the same setting as Snap to objects. Hold Alt to bypass."
+        {#if tool === 'line' || tool === 'path' || tool === 'pen' || tool === 'subselect' || tool === 'select'}
+          <label title="Snap points to existing anchors, crossings and lines while drawing, editing anchors or moving a selection. This is the same setting as Snap to objects. Hold Alt to bypass."
             ><input aria-label="Snap drawing to artwork" type="checkbox" bind:checked={snapObjects} />Snap</label>
           <label title="How close the pointer must be, in screen pixels, before a point snaps. Shared by every snapping tool."
             >Distance <input aria-label="Drawing snap distance slider" type="range" step="1"

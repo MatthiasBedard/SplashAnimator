@@ -4,12 +4,20 @@ import { boundsIndex, type Bounds } from './bounds-index';
 import { splitCubic, type Cubic } from './curve-fit';
 import { indexCurveSnapTargets } from './curve-snap';
 import { pathCommands } from './drawing';
+import { authoringCorners } from './layout';
 
 /** Ordered by preference: exact authored points, then constructed points,
  * then the nearest place on an existing line or curve. */
 export type DrawingSnapKind = 'anchor' | 'crossing' | 'tangent' | 'path';
 export type DrawingSnap = { kind: DrawingSnapKind; point: Point };
-export type DrawingSnapResolver = (point: Point, radius: number, anchor?: Point) => DrawingSnap | undefined;
+/** pointsOnly limits a query to anchors and crossings (no tangents or on-path). */
+export type DrawingSnapResolver = (point: Point, radius: number, anchor?: Point, pointsOnly?: boolean) =>
+  DrawingSnap | undefined;
+export type DrawingSnapOptions = {
+  /** Also offer symbol/text registration points, box corners and centers, and
+   * the centers of primitive shapes. Used when moving selections. */
+  objectPoints?: boolean;
+};
 
 const finitePoint = (p: Point) => Number.isFinite(p.x) && Number.isFinite(p.y);
 const boundsOf = (points: Point[]): Bounds => ({
@@ -64,8 +72,12 @@ export function segmentCrossing(a: Point, b: Point, c: Point, d: Point): Point |
 /** Shared point snapping for Line, Pencil and Pen. The index is captured once
  * per artwork source; each query only examines geometry near the pointer.
  * Text, symbols, Brush paint and invisible shapes are not targets. */
-export function indexDrawingSnapTargets(shapes: readonly Vector[]): DrawingSnapResolver {
+export function indexDrawingSnapTargets(shapes: readonly Vector[], options: DrawingSnapOptions = {}): DrawingSnapResolver {
   const anchors: Point[] = [], lines: [Point, Point][] = [], curves: Cubic[] = [];
+  if (options.objectPoints)
+    for (const shape of shapes)
+      if (['symbol', 'text', 'rectangle', 'ellipse', 'polygon'].includes(shape.kind) && shape.opacity !== 0)
+        anchors.push(...objectFeaturePoints(shape));
   for (const shape of shapes) {
     const filled = shape.fillEnabled !== false &&
       (shape.closed || ['rectangle', 'ellipse', 'polygon'].includes(shape.kind));
@@ -114,7 +126,7 @@ export function indexDrawingSnapTargets(shapes: readonly Vector[]): DrawingSnapR
     }
     return hit ? { point: { x: hit.x, y: hit.y }, distance: best } : undefined;
   };
-  return (point, radius, anchor) => {
+  return (point, radius, anchor, pointsOnly = false) => {
     if (!finitePoint(point) || !(radius > 0 && Number.isFinite(radius))) return;
     const query = boundsOf([point]);
     const localLines = lineIndex(query, radius);
@@ -129,13 +141,14 @@ export function indexDrawingSnapTargets(shapes: readonly Vector[]): DrawingSnapR
       }
       straight = nearest(point, radius, crossings);
     }
-    const constructed = curveTargets(point, radius, anchor);
+    const constructed = curveTargets(point, radius, pointsOnly ? undefined : anchor);
     const crossing = [straight, constructed?.kind === 'crossing'
       ? { point: constructed.point, distance: distance(constructed.point, point) } : undefined]
       .filter(Boolean).sort((a, b) => a!.distance - b!.distance)[0];
     if (authored && (!crossing || authored.distance <= crossing.distance))
       return { kind: 'anchor', point: authored.point };
     if (crossing) return { kind: 'crossing', point: crossing.point };
+    if (pointsOnly) return;
     if (constructed?.kind === 'tangent') return { kind: 'tangent', point: { ...constructed.point } };
     const localCurves = curveIndex(query, radius);
     if (localLines.length + localCurves.length > 4096) return;
@@ -145,4 +158,85 @@ export function indexDrawingSnapTargets(shapes: readonly Vector[]): DrawingSnapR
     ]);
     if (onPath) return { kind: 'path', point: onPath.point };
   };
+}
+
+/** Registration point (symbols), rotated authoring-box corners and center. */
+export function objectFeaturePoints(shape: Vector): Point[] {
+  const corners = authoringCorners(shape);
+  const center = {
+    x: corners.reduce((sum, p) => sum + p.x, 0) / 4,
+    y: corners.reduce((sum, p) => sum + p.y, 0) / 4,
+  };
+  const points = shape.kind === 'symbol' || shape.kind === 'text' || shape.kind === 'brush'
+    ? [...corners, center] : [center];
+  if (shape.kind === 'symbol') points.push(mapPoint(matrix(shape), { x: 0, y: 0 }));
+  return points.filter(finitePoint);
+}
+
+/** Authored anchors of a stroke or fill in document space. */
+export function pathAnchors(shape: Vector): Point[] {
+  const basis = matrix(shape), points: Point[] = [];
+  for (const command of pathCommands(shape)) {
+    const point = command[0] === 'M' || command[0] === 'L' ? mapPoint(basis, { x: command[1], y: command[2] })
+      : command[0] === 'C' ? mapPoint(basis, { x: command[5], y: command[6] }) : undefined;
+    if (point && finitePoint(point)) points.push(point);
+  }
+  return points;
+}
+
+/** The points of a moving selection that may snap: anchors of lines and fills,
+ * plus registration points, corners and centers of symbols, text and Brush
+ * paint (whose outline anchors are not meaningful targets). */
+export function selectionFeaturePoints(shapes: readonly Vector[]): Point[] {
+  const seen = new Set<string>(), points: Point[] = [];
+  for (const shape of shapes) {
+    const own = ['symbol', 'text', 'brush'].includes(shape.kind)
+      ? objectFeaturePoints(shape)
+      : [...pathAnchors(shape), ...(['rectangle', 'ellipse', 'polygon'].includes(shape.kind) ? objectFeaturePoints(shape) : [])];
+    for (const point of own) {
+      const key = `${point.x},${point.y}`;
+      if (!seen.has(key)) { seen.add(key); points.push(point); }
+    }
+  }
+  return points;
+}
+
+/** Order snap sources nearest the grab point first, keeping at most limit. */
+export function planSelectionSnap(sources: readonly Point[], grab: Point, limit = 256): Point[] {
+  return sources
+    .map(point => ({ point, d: distance(point, grab) }))
+    .sort((a, b) => a.d - b.d || a.point.x - b.point.x || a.point.y - b.point.y)
+    .slice(0, limit)
+    .map(entry => entry.point);
+}
+
+export type SelectionSnap = { delta: Point; source: Point; target: DrawingSnap };
+
+/** Snap a selection move. The feature point under the pointer (within radius of
+ * where the drag began) may land on any target, including a line. Otherwise
+ * the planned feature point with the smallest correction lands on an anchor or
+ * crossing. Returns the corrected offset, or nothing when no point is in range. */
+export function snapSelectionMove(
+  resolver: DrawingSnapResolver, planned: readonly Point[], grab: Point, offset: Point, radius: number,
+): SelectionSnap | undefined {
+  if (![offset.x, offset.y, grab.x, grab.y].every(Number.isFinite) || !(radius > 0)) return;
+  const grabbed = planned[0] && distance(planned[0], grab) <= radius ? planned[0] : undefined;
+  if (grabbed) {
+    const target = resolver({ x: grabbed.x + offset.x, y: grabbed.y + offset.y }, radius);
+    if (target)
+      return { delta: { x: target.point.x - grabbed.x, y: target.point.y - grabbed.y }, source: grabbed, target };
+  }
+  let best: SelectionSnap | undefined, bestDistance = Infinity;
+  for (const source of planned) {
+    if (source === grabbed) continue;
+    const moved = { x: source.x + offset.x, y: source.y + offset.y };
+    const target = resolver(moved, radius, undefined, true);
+    if (!target) continue;
+    const d = distance(target.point, moved);
+    if (d < bestDistance) {
+      bestDistance = d;
+      best = { delta: { x: target.point.x - source.x, y: target.point.y - source.y }, source, target };
+    }
+  }
+  return best;
 }

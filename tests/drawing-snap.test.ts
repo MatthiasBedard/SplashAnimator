@@ -4,7 +4,8 @@ import type { Cubic } from '../packages/geometry/src/curve-fit';
 import { splitCubic } from '../packages/geometry/src/curve-fit';
 import { cubicTangencies } from '../packages/geometry/src/curve-snap';
 import {
-  indexDrawingSnapTargets, nearestOnCubic, nearestOnSegment, segmentCrossing,
+  indexDrawingSnapTargets, nearestOnCubic, nearestOnSegment, planSelectionSnap, segmentCrossing,
+  selectionFeaturePoints, snapSelectionMove,
 } from '../packages/geometry/src/drawing-snap';
 
 const p = (x: number, y: number): Point => ({ x, y });
@@ -112,5 +113,64 @@ describe('snap distance preference', () => {
     expect(normalizeEditorPreferences({ snapDistance: 7.6 }).snapDistance).toBe(8);
     for (const snapDistance of [0, 33, NaN, '10'])
       expect(normalizeEditorPreferences({ snapDistance }).snapDistance).toBe(6);
+  });
+});
+
+describe('selection move snapping', () => {
+  const rect = (id: string, x: number, y: number, extra: Partial<Vector> = {}): Vector => ({
+    id, kind: 'rectangle', x, y, width: 40, height: 20, rotation: 0, fill: '#000000', stroke: '#000000',
+    strokeWidth: 0, points: [], ...extra,
+  });
+
+  it('collects anchors for lines and fills, and box points for symbols and Brush paint', () => {
+    expect(selectionFeaturePoints([line('a', p(0, 0), p(10, 0))])).toEqual([p(0, 0), p(10, 0)]);
+    const symbol = rect('s', 100, 50, { kind: 'symbol' });
+    const points = selectionFeaturePoints([symbol]);
+    expect(points).toContainEqual(p(100, 50));
+    expect(points).toContainEqual(p(140, 70));
+    expect(points).toContainEqual(p(120, 60));
+    // Duplicate points across shapes are reported once.
+    expect(selectionFeaturePoints([line('a', p(0, 0), p(10, 0)), line('b', p(10, 0), p(20, 0))])).toHaveLength(3);
+  });
+
+  it('lands the grabbed point on a line, and any other point only on anchors or crossings', () => {
+    const resolver = indexDrawingSnapTargets([line('t', p(0, 100), p(200, 100)), line('u', p(150, 0), p(150, 300))]);
+    const moving = [line('m', p(20, 20), p(60, 20))];
+    // Grabbed near the left end: it lands on the target line where the drag puts it.
+    let planned = planSelectionSnap(selectionFeaturePoints(moving), p(21, 21));
+    let hit = snapSelectionMove(resolver, planned, p(21, 21), p(10, 77), 6);
+    expect(hit?.source).toEqual(p(20, 20));
+    expect(hit?.target.kind).toBe('path');
+    expect(hit?.delta).toEqual(p(10, 80));
+    // Grabbed in the middle: only the ends may snap, and only onto points.
+    planned = planSelectionSnap(selectionFeaturePoints(moving), p(40, 20));
+    expect(snapSelectionMove(resolver, planned, p(40, 20), p(10, 77), 6)).toBeUndefined();
+    hit = snapSelectionMove(resolver, planned, p(40, 20), p(88, 78), 6);
+    expect(hit?.source).toEqual(p(60, 20));
+    expect(hit?.target).toEqual({ kind: 'crossing', point: p(150, 100) });
+    expect(hit?.delta).toEqual(p(90, 80));
+  });
+
+  it('chooses the smallest correction among several points', () => {
+    const resolver = indexDrawingSnapTargets([rect('t', 200, 200)], { objectPoints: true });
+    const moving = [rect('m', 0, 0)];
+    const planned = planSelectionSnap(selectionFeaturePoints(moving), p(-50, -50));
+    // Corner (40,20)+(158,178)=(198,198) is 2.8 from (200,200); center (20,10)+… is farther from (220,210).
+    const hit = snapSelectionMove(resolver, planned, p(-50, -50), p(158, 178), 6);
+    expect(hit?.delta).toEqual(p(160, 180));
+  });
+
+  it('snaps to symbol registration points only when object points are requested', () => {
+    const symbol = rect('s', 300, 300, { kind: 'symbol' });
+    expect(indexDrawingSnapTargets([symbol])(p(302, 301), 6)).toBeUndefined();
+    expect(indexDrawingSnapTargets([symbol], { objectPoints: true })(p(302, 301), 6))
+      .toEqual({ kind: 'anchor', point: p(300, 300) });
+  });
+
+  it('keeps at most the requested number of points, nearest the grab first', () => {
+    const many = Array.from({ length: 1000 }, (_, i) => p(i, 0));
+    const planned = planSelectionSnap(many, p(500.2, 0), 8);
+    expect(planned).toHaveLength(8);
+    expect(planned[0]).toEqual(p(500, 0));
   });
 });
