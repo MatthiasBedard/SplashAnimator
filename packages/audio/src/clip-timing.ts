@@ -55,7 +55,7 @@ export function timelineClipSamples(clip: AudioClip, audio: { frames: number; sa
   return { start, end, passSamples };
 }
 
-/** Decide starts on the scene's 48 kHz timeline before cropping or converting the mix. */
+/** Decide starts before cropping or converting the mix, retaining trims at the source rate above 48 kHz. */
 export function skippedTimelineAudioStarts(project: Pick<Project, 'audioClips' | 'assets' | 'fps' | 'duration'>) {
   const skipped = new Set<string>();
   const clips = project.audioClips ?? [];
@@ -70,7 +70,7 @@ export function skippedTimelineAudioStarts(project: Pick<Project, 'audioClips' |
   for (const clip of ordered) {
     const audio = assets.get(clip.assetId);
     if (!audio) continue;
-    const { start, end } = timelineClipSamples(clip, audio, project, 48000);
+    const { start, end } = timelineClipSamples(clip, audio, project, Math.max(48000, audio.sampleRate));
     if (end <= start) continue;
     const activeEnd = activeEnds.get(clip.assetId) ?? 0;
     if (clip.startMode === 'if-idle' && activeEnd > start) skipped.add(clip.id);

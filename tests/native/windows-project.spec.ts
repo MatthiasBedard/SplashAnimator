@@ -536,7 +536,9 @@ test('Windows saves and reopens clip volume changed in Keyframe Properties', asy
   }
 });
 
-for (const mode of ['clip', 'sound', 'start'] as const) test(mode === 'start'
+for (const mode of ['clip', 'sound', 'start', 'high-rate-start'] as const) test(mode === 'high-rate-start'
+  ? 'Windows saves and reopens a skipped same-frame Start cue after a 96 kHz trim'
+  : mode === 'start'
   ? 'Windows saves and reopens an idle-only timeline Start cue'
   : mode === 'sound' ? 'Windows saves and reopens a sound stopped across layers from Keyframe Properties'
     : 'Windows saves and reopens a clip stopped during a repeat', async ({ playwright }) => {
@@ -544,7 +546,8 @@ for (const mode of ['clip', 'sound', 'start'] as const) test(mode === 'start'
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-clip-stop-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
-    const { project, bytes } = mode === 'start' ? timelineStartFixture()
+    const starts = mode === 'start' || mode === 'high-rate-start';
+    const { project, bytes } = starts ? timelineStartFixture(mode === 'high-rate-start')
       : mode === 'sound' ? audioAssetStopFixture(false, true) : audioClipStopFixture();
     project.name = fixtureName;
     const folder = path.join(root, project.name + '.spl');
@@ -566,12 +569,14 @@ for (const mode of ['clip', 'sound', 'start'] as const) test(mode === 'start'
     }
     await page.keyboard.press('Escape');
     await openNativeProject(app, folder);
-    const expected = mode === 'start' ? await enableTimelineStarts(page, project)
+    const expected = starts ? await enableTimelineStarts(page, project)
       : mode === 'sound' ? await stopSoundAcrossLayers(page, project, false, true) : await stopClipDuringRepeat(page, project);
     const wave = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
     const layer = wave.locator(`[data-layer-audio="${project.layers[0].id}"]`);
-    await expect(layer.locator('.bounds')).toHaveAttribute('d', 'M54,2H198V26H54Z');
-    await verifyStoppedWaveform(page, project, 198);
+    if (mode !== 'high-rate-start') {
+      await expect(layer.locator('.bounds')).toHaveAttribute('d', 'M54,2H198V26H54Z');
+      await verifyStoppedWaveform(page, project, 198);
+    }
     await expect(wave).toHaveAttribute('data-layer-audio-state', 'ready');
     const shape = await layer.locator('[data-layer-audio-samples]').getAttribute('d');
     expect(shape).toBeTruthy();
@@ -581,10 +586,11 @@ for (const mode of ['clip', 'sound', 'start'] as const) test(mode === 'start'
     await openNativeProject(app, folder);
     await expect(wave).toHaveAttribute('data-layer-audio-state', 'ready');
     await expect(layer.locator('[data-layer-audio-samples]')).toHaveAttribute('d', shape!);
-    await verifyStoppedWaveform(page, project, 198);
-    if (mode === 'start') {
+    if (mode !== 'high-rate-start') await verifyStoppedWaveform(page, project, 198);
+    if (starts) {
       const response = wave.locator(`[data-layer-audio="${project.layers[1].id}"]`);
       await expect(response.locator('[data-layer-audio-samples]')).toHaveAttribute('d', /^M198\.5,/);
+      await expect(response).toHaveAttribute('aria-label', /Tone \[sound already playing\]/);
     }
     for (const asset of project.assets) expect(await store.readAudio(asset.path)).toEqual(bytes);
   } finally {

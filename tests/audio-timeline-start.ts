@@ -1,8 +1,9 @@
 import { expect, type Page } from '@playwright/test';
 import { newLayer, type Project } from '../packages/document/src';
 import { audioFadeFixture } from './audio-fade-preset';
+import { pcm16WavFixture } from './wav-fixture';
 
-export function timelineStartFixture() {
+export function timelineStartFixture(highRate = false) {
   const { project, bytes } = audioFadeFixture();
   project.schemaVersion = 73;
   const secondLayer = newLayer('Responses');
@@ -12,6 +13,16 @@ export function timelineStartFixture() {
     { id: 'early', layerId: secondLayer.id, assetId: 'tone', startFrame: 5, offsetSamples: 0, gain: .25 },
     { id: 'after-stop', layerId: secondLayer.id, assetId: 'tone', startFrame: 11, offsetSamples: 0, gain: .5 },
   );
+  if (highRate) {
+    project.assets[0].audio!.sampleRate = 96000;
+    const clip = project.audioClips![0];
+    Object.assign(clip, { startFrame: 5, offsetSamples: 1, endSamples: 2 });
+    delete clip.playbackFrames;
+    delete clip.repeatCount;
+    const samples = Array<number>(4000).fill(16384);
+    samples[1] = 8192;
+    return { project, bytes: pcm16WavFixture([samples], 96000) };
+  }
   return { project, bytes };
 }
 
@@ -34,7 +45,8 @@ export async function enableTimelineStarts(page: Page, project: Project) {
   expect(await read()).toEqual(project);
   await timeline.press('Control+Shift+z');
   expect(await read()).toEqual(expected);
-  await timeline.click({ position: { x: 6 * 18 + 8, y: 40 } });
+  const frame = project.audioClips![1].startFrame;
+  await timeline.click({ position: { x: frame * 18 + 8, y: 40 } });
   await expect(page.getByLabel('Visible audio clips at current frame')).toHaveAttribute('title', /sound already playing/);
   const responseAudio = page.locator(`[data-layer-audio="${project.layers[1].id}"]`);
   await expect(responseAudio).toHaveAttribute('aria-label', /Tone \[sound already playing\]/);

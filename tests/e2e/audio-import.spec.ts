@@ -261,8 +261,10 @@ test('imports audio from an empty timeline cell onto its unlocked layer', async 
   await expect(wave).toHaveAttribute('d', /^M108\.5,/);
 });
 
-test('timeline Start skips an overlapping sound and plays a cue at the exact Stop frame', async ({ page }, testInfo) => {
-  const { project, bytes } = timelineStartFixture();
+for (const highRate of [false, true]) test(highRate
+  ? 'timeline Start skips a same-frame cue after a one-sample 96 kHz clip'
+  : 'timeline Start skips an overlapping sound and plays a cue at the exact Stop frame', async ({ page }, testInfo) => {
+  const { project, bytes } = timelineStartFixture(highRate);
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing test fixture.');
   const folder = 'C:/SplashTests/TimelineStart.spl';
@@ -289,7 +291,7 @@ test('timeline Start skips an overlapping sound and plays a cue at the exact Sto
   await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
   const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
   await preview.getByLabel('Use project folder WAV files').check();
-  for (const first of [1, 7]) {
+  for (const first of [1, highRate ? 6 : 7]) {
     await preview.getByLabel('Audio range first frame').fill(String(first));
     await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
     await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
@@ -297,6 +299,16 @@ test('timeline Start skips an overlapping sound and plays a cue at the exact Sto
     const exported = await readFile((await download.path())!);
     if (first === 1) await writeFile(testInfo.outputPath('timeline-start.wav'), exported);
     const output = decodePcm16Wav(exported);
+    if (highRate) {
+      const offset = first === 1 ? 0 : 20000;
+      const expectedSamples = new Float32Array(96000);
+      expectedSamples[20000] = .0625;
+      expectedSamples.fill(.125, 44000, 48000);
+      expectedSamples[44001] = .0625;
+      expect(output.sampleRate).toBe(96000);
+      expect(output.channels).toEqual([expectedSamples.slice(offset)]);
+      continue;
+    }
     const offset = first === 1 ? 0 : 2000;
     expect(output.frames).toBe(8000 - offset);
     const expectedSamples = Float32Array.from({ length: output.frames }, (_, sample) =>
