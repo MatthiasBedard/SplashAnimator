@@ -1323,16 +1323,34 @@ test('Windows saves an individual Library sound as Opus', async ({ playwright },
 
     const row = page.getByRole('option', { name: 'Library item Low-rate tone', exact: true });
     const libraryOpus = page.getByRole('menuitem', { name: 'Save Library Opus…', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Save Library Opus', exact: true });
+    const bitrate = dialog.getByLabel('Opus bitrate');
+    const saveOpus = dialog.getByRole('button', { name: 'Save Opus…', exact: true });
+    await page.evaluate(() => {
+      const support = AudioEncoder.isConfigSupported.bind(AudioEncoder);
+      AudioEncoder.isConfigSupported = config => {
+        Reflect.set(window, 'libraryOpusBitrate', config.bitrate);
+        return support(config);
+      };
+    });
+    const openOpus = async () => {
+      await row.press('Shift+F10');
+      await libraryOpus.press('Enter');
+      await expect(bitrate).toBeFocused();
+      await expect(bitrate).toHaveValue('128000');
+      await bitrate.selectOption('192000');
+    };
     const output = path.join(root, 'splash-audio.opus');
-    await row.press('Shift+F10');
-    await Promise.all([selectFolder(owner, 'Save Opus audio'), libraryOpus.press('Enter')]);
+    await openOpus();
+    await Promise.all([selectFolder(owner, 'Save Opus audio'), saveOpus.press('Enter')]);
     await expect(page.getByText('Library Opus save cancelled.', { exact: true })).toBeVisible();
     await expect(row).toBeFocused();
     await expect(readFile(output)).rejects.toMatchObject({ code: 'ENOENT' });
-    await row.press('Shift+F10');
-    await Promise.all([selectFolder(owner, 'Save Opus audio', root), libraryOpus.press('Enter')]);
+    await openOpus();
+    await Promise.all([selectFolder(owner, 'Save Opus audio', root), saveOpus.press('Enter')]);
     await expect(page.getByText('Library Opus file saved.', { exact: true })).toBeVisible();
     await expect(row).toBeFocused();
+    expect(await page.evaluate(() => Reflect.get(window, 'libraryOpusBitrate'))).toBe(192000);
     await writeFile(testInfo.outputPath('library-source.opus'), await readFile(output));
     expect(await store.readAudio(assetPath)).toEqual(source);
     expect((await loadProject(store)).project).toEqual(project);

@@ -2644,25 +2644,53 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   expect(saved.payload).toEqual([0,...saved.source]);
   expect(await recovery(page)).toEqual(projectBeforeSave);
   await writeFile(testInfo.outputPath('library-source.wav'),Uint8Array.from(saved.payload.slice(1)));
-  const saveOpus=async()=>{
+  const opusDialog=page.getByRole('dialog',{name:'Save Library Opus',exact:true});
+  const openOpus=async()=>{
    await row.press('Shift+F10');
    await page.getByRole('menuitem',{name:'Save Library Opus…',exact:true}).press('Enter',{timeout:5000});
+   await expect(opusDialog).toBeVisible({timeout:3000});
+  };
+  const bitrate=opusDialog.getByLabel('Opus bitrate');
+  await openOpus();
+  await expect(bitrate).toBeFocused();
+  await expect(bitrate).toHaveValue('128000');
+  await page.keyboard.press('Escape');
+  await expect(row).toBeFocused();
+  expect(await page.evaluate(()=>Reflect.get(window,'savedLibraryOpusPayload'))).toBeUndefined();
+  const saveOpus=async(value:string)=>{
+   await openOpus();
+   await bitrate.selectOption(value);
+   await opusDialog.getByRole('button',{name:'Save Opus…',exact:true}).press('Enter');
   };
   await page.evaluate(()=>{
    const support=AudioEncoder.isConfigSupported;
    AudioEncoder.isConfigSupported=async config=>({supported:false,config});
    Reflect.set(window,'restoreLibraryOpusSupport',()=>{AudioEncoder.isConfigSupported=support;});
   });
-  await saveOpus();
+  await saveOpus('64000');
   await expect(page.getByText('Requested Opus configuration is unsupported.',{exact:false})).toBeVisible();
   expect(await page.evaluate(()=>Reflect.get(window,'savedLibraryOpusPayload'))).toBeUndefined();
   await expect(row).toBeFocused();
-  await page.evaluate(()=>Reflect.get(window,'restoreLibraryOpusSupport')());
-  await saveOpus();
+  await page.evaluate(()=>{
+   Reflect.get(window,'restoreLibraryOpusSupport')();
+   const support=AudioEncoder.isConfigSupported.bind(AudioEncoder);
+   AudioEncoder.isConfigSupported=config=>{
+    Reflect.set(window,'requestedLibraryOpusBitrate',config.bitrate);
+    return support(config);
+   };
+  });
+  await saveOpus('64000');
   await expect(page.getByText('Library Opus file saved.',{exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>Reflect.get(window,'requestedLibraryOpusBitrate'))).toBe(64000);
+  const compact=await page.evaluate(()=>Reflect.get(window,'savedLibraryOpusPayload') as number[]);
+  await writeFile(testInfo.outputPath('library-64.opus'),Uint8Array.from(compact.slice(1)));
+  await saveOpus('256000');
+  await expect(page.getByText('Library Opus file saved.',{exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>Reflect.get(window,'requestedLibraryOpusBitrate'))).toBe(256000);
   await expect(row).toBeFocused();
   const opus=await page.evaluate(()=>Reflect.get(window,'savedLibraryOpusPayload') as number[]);
   expect(opus[0]).toBe(1);
+  expect(opus.length).toBeGreaterThan(compact.length);
   expect(Buffer.from(opus.slice(1,5)).toString('ascii')).toBe('OggS');
   expect(await recovery(page)).toEqual(projectBeforeSave);
   await writeFile(testInfo.outputPath('library-source.opus'),Uint8Array.from(opus.slice(1)));

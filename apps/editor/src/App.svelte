@@ -1173,7 +1173,41 @@
         timelineCanvas?.focus({ preventScroll: true });
     });
   }
-  async function saveLibraryAudio(asset: Asset, format: 'wav' | 'opus', origin = contextReturn ?? undefined) {
+  let libraryOpusDraft = $state.raw<{ asset: Asset; source: Project; revision: number; folder: string; origin?: HTMLElement } | null>(null);
+  let libraryOpusBitrate = $state(defaultOpusBitrate);
+
+  function openLibraryOpus(asset: Asset) {
+    const folder = timelineAudioFolder;
+    if (!asset.audio || !audioImportAvailable || !folder || playing ||
+        libraryImportBlocked(true, true) || !canPublishOutput()) return;
+    libraryOpusBitrate = defaultOpusBitrate;
+    libraryOpusDraft = { asset, source: project, revision: historyTick, folder, origin: contextReturn ?? undefined };
+    modal = 'libraryOpus';
+  }
+
+  function closeLibraryOpus() {
+    const origin = libraryOpusDraft?.origin;
+    libraryOpusDraft = null;
+    modal = null;
+    void restoreFileCommandFocus(origin);
+  }
+
+  function confirmLibraryOpus() {
+    const draft = libraryOpusDraft;
+    if (!draft || modal !== 'libraryOpus') return;
+    if (project !== draft.source || historyTick !== draft.revision || timelineAudioFolder !== draft.folder) {
+      error = 'The Library project changed before export.';
+      closeLibraryOpus();
+      return;
+    }
+    const bitrate = libraryOpusBitrate;
+    libraryOpusDraft = null;
+    modal = null;
+    void saveLibraryAudio(draft.asset, 'opus', bitrate, draft.origin);
+  }
+
+  async function saveLibraryAudio(asset: Asset, format: 'wav' | 'opus',
+      bitrate = defaultOpusBitrate, origin = contextReturn ?? undefined) {
     const folder = timelineAudioFolder;
     if (!asset.audio || !audioImportAvailable || !folder || playing ||
         libraryImportBlocked(true, true) || !canPublishOutput()) return;
@@ -1202,8 +1236,10 @@
     status = 'Reading Library WAV…';
     try {
       const prepare = async () => {
-        if (format === 'opus' && !htmlOpusAvailable)
-          throw Error('Opus export requires a browser with WebCodecs audio encoding.');
+        if (format === 'opus') {
+          if (!htmlOpusAvailable) throw Error('Opus export requires a browser with WebCodecs audio encoding.');
+          if (!opusBitratePresets.includes(bitrate)) throw Error('Choose a supported Opus bitrate.');
+        }
         const { bytes, pcm } = await readValidatedLibraryWav(asset, audioDirectory(folder).readAudio, signal);
         if (format === 'wav') return bytes;
         active();
@@ -1223,7 +1259,7 @@
         const { encodeOggOpus } = await import('../../../packages/export-video/src/ogg-opus');
         const timeoutMs = active();
         status = 'Encoding Library Opus…';
-        return encodeOggOpus(channels, { signal, timeoutMs, maxBytes: 64 * 1024 * 1024 });
+        return encodeOggOpus(channels, { signal, timeoutMs, maxBytes: 64 * 1024 * 1024, bitrate });
       };
       const bytes = await Promise.race([prepare(), timedOut]);
       active();
@@ -1302,7 +1338,7 @@
     }, {
       label: desktop ? 'Save Library Opus…' : 'Download Library Opus',
       disabled: !audioImportAvailable || !timelineAudioFolder || !license.savingAllowed,
-      run: run(() => void saveLibraryAudio(item.asset, 'opus')),
+      run: run(() => openLibraryOpus(item.asset)),
     });
     if (!scope && item?.kind === 'audio') actions.unshift({
       label: 'Replace Library sound…',
@@ -3024,7 +3060,7 @@
     frameStart = $state(0),
     layerStart = $state(0);
   let menu = $state(''),
-    modal = $state<'closeDocument' | 'save' | 'open' | 'help' | 'scenes' | 'preferences' | 'frameAnnotation' | 'programCheck' | 'rememberedPreview' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'scriptPreview' | 'audioPreview' | 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | 'audioImport' | 'fontImport' | 'videoAudioExport' | 'ffmpegExport' | 'nativeFFmpeg' | 'layerProperties' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
+    modal = $state<'closeDocument' | 'save' | 'open' | 'help' | 'scenes' | 'preferences' | 'frameAnnotation' | 'programCheck' | 'rememberedPreview' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'scriptPreview' | 'audioPreview' | 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | 'libraryOpus' | 'audioImport' | 'fontImport' | 'videoAudioExport' | 'ffmpegExport' | 'nativeFFmpeg' | 'layerProperties' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
     saveName = $state('Untitled'),
     folders = $state<string[]>([]);
   type ApplicationMenu = (typeof applicationMenuNames)[number];
@@ -21725,6 +21761,22 @@
     <label>Folder<select aria-label="Move selected library items to folder" bind:value={libraryMoveTarget}><option value="">Library root</option>{#each libraryFolders as folder}<option value={folder.id}>{folder.path}</option>{/each}</select></label>
     <button onclick={confirmLibraryMove}>Move items</button>
     <button onclick={dismissLibraryMove}>Cancel library move</button>
+  </PopupWindow>
+{/if}
+
+{#if modal === 'libraryOpus' && libraryOpusDraft}
+  <PopupWindow class="dialog" title={desktop ? 'Save Library Opus' : 'Download Library Opus'}
+    close={closeLibraryOpus} focus="select">
+    <p>{libraryOpusDraft.asset.audio?.name} · 48 kHz Ogg Opus</p>
+    <label>Opus bitrate <select bind:value={libraryOpusBitrate}>
+      {#each opusBitratePresets as bitrate}
+        <option value={bitrate}>{bitrate / 1000} kbps</option>
+      {/each}
+    </select></label>
+    <div class="button-row">
+      <button type="button" onclick={closeLibraryOpus}>Cancel</button>
+      <button type="button" class="primary-button" onclick={confirmLibraryOpus}>{desktop ? 'Save Opus…' : 'Download Opus'}</button>
+    </div>
   </PopupWindow>
 {/if}
 
