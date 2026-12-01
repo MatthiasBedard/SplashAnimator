@@ -54,6 +54,7 @@
   let {
     definition,
     assets,
+    loadButtonSound,
     symbols,
     fps,
     sceneName = 'Scene 1',
@@ -78,6 +79,7 @@
   }: {
     definition: SymbolDefinition;
     assets: Project['assets'];
+    loadButtonSound?: (path: string, signal: AbortSignal) => Promise<Uint8Array>;
     symbols: SymbolDefinition[];
     fps: number;
     sceneName?: string;
@@ -1597,6 +1599,7 @@
     stageSimplify={stageValidate}
     definition={draft}
     {assets}
+    {loadButtonSound}
     {symbols}
     {fps}
     {context}

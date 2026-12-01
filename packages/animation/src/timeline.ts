@@ -1262,7 +1262,7 @@ export function pasteLayerFrames(project: Project, at: number, clipboard: LayerF
       ? planAudioFrameAnchors(project.audioClips??[],inserting,project.duration,candidate.duration,{kind:'insert',at,count})
       : project.audioClips??[];
     publishAudioClips(candidate,[...shifted,...incoming]);
-    if (incoming.some(clip => clip.startMode === 'event')) candidate.schemaVersion = 75;
+    if (candidate.schemaVersion < 75 && incoming.some(clip => clip.startMode === 'event')) candidate.schemaVersion = 75;
     else if (candidate.schemaVersion < 74 && incoming.some(clip => clip.startMode !== undefined)) candidate.schemaVersion = 74;
     else if (candidate.schemaVersion < 73 && incoming.some(clip => clip.playbackFrames !== undefined)) candidate.schemaVersion = 73;
     else if(incoming.length && candidate.schemaVersion < 72)candidate.schemaVersion=incoming.some(clip=>clip.balanceEnvelope!==undefined)||candidate.schemaVersion===71?71:incoming.some(clip=>clip.loopToEnd!==undefined)||candidate.schemaVersion===70?70:candidate.schemaVersion===69?69:incoming.some(clip=>clip.solo!==undefined)||candidate.schemaVersion===68?68:incoming.some(clip=>clip.volumeEnvelope!==undefined)||candidate.schemaVersion===67?67:incoming.some(clip=>clip.balance!==undefined)||candidate.schemaVersion===66?66:incoming.some(clip=>clip.repeatCount!==undefined)||candidate.schemaVersion===65?65:incoming.some(clip=>clip.muted!==undefined)||candidate.schemaVersion===64?64:63;

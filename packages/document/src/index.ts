@@ -235,6 +235,16 @@ export type AudioAsset = {name:string;format:'pcm16-wav';sampleRate:number;chann
 export type AudioClip = {id:string;assetId:string;layerId?:string;startFrame:number;offsetSamples:number;endSamples?:number;gain:number;muted?:boolean;solo?:boolean;repeatCount?:number;loopToEnd?:boolean;playbackFrames?:number;startMode?:'if-idle'|'event';balance?:number;balanceEnvelope?:{sample:number;balance:number}[];volumeEnvelope?:{sample:number;gain:number}[];fadeInSamples?:number;fadeOutSamples?:number};
 export type Asset = { id: string; path: string; bitmap?: BitmapAsset; audio?:AudioAsset; font?:EmbeddedFont };
 export type ButtonStates = { up: number; over: number; down: number; hit: number };
+export const buttonSoundStates = ['up', 'over', 'down'] as const;
+export type ButtonSoundState = typeof buttonSoundStates[number];
+export type ButtonSounds = Partial<Record<ButtonSoundState, string>>;
+export function validateButtonSounds(sounds: ButtonSounds | undefined, states: ButtonStates | undefined, audioIds: ReadonlySet<string>, schemaVersion: number) {
+  if (sounds === undefined) return;
+  assert(schemaVersion >= 76 && states && sounds && typeof sounds === 'object' && !Array.isArray(sounds), 'button sounds require mapped states and schema 76');
+  const entries = Object.entries(sounds);
+  assert(entries.length > 0 && entries.every(([state, assetId]) =>
+    buttonSoundStates.includes(state as ButtonSoundState) && typeof assetId === 'string' && audioIds.has(assetId)), 'button sound must reference a Library audio asset and a playable state');
+}
 export type SymbolDefinition = {
   /** Persisted authoring metadata for the reserved bottom track. */
   baseLayer?: Pick<Layer, 'name' | 'visible' | 'locked' | 'outline' | 'outlineColor'>;
@@ -243,6 +253,7 @@ export type SymbolDefinition = {
   defaultPlayback?: 'loop' | 'movie';
   multiFramePivot?: { x: number; y: number };
   buttonStates?: ButtonStates;
+  buttonSounds?: ButtonSounds;
   timeline?: {
     duration: number;
     layerMasks?: Project['layerMasks'];
@@ -306,7 +317,7 @@ export type Project = {
   multiFramePivot?: { x: number; y: number };
   symbols?: SymbolDefinition[];
   folders?: LayerFolder[];
-  schemaVersion: 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71 | 72 | 73 | 74 | 75;
+  schemaVersion: 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71 | 72 | 73 | 74 | 75 | 76;
   scenes?: SceneCatalog;
   id: string;
   name: string;
@@ -427,7 +438,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
   const p = input as Project;
   validateLibraryOrganization(p);
   preflightLiveGraphicSource(p);
-  assert(Number.isInteger(p.schemaVersion) && p.schemaVersion >= 59 && p.schemaVersion <= 75, 'unsupported schema version');
+  assert(Number.isInteger(p.schemaVersion) && p.schemaVersion >= 59 && p.schemaVersion <= 76, 'unsupported schema version');
   validateSavedLayerMasks(p);
   assert(!('restrictedArc' in p), 'restricted arc timing belongs to independent group bindings');
   assert(!('liveMotionSpans' in p), 'live motion spans belong to root layers');
@@ -1135,6 +1146,9 @@ function validateDocument(input: unknown, references?: Set<string>): void {
     }
   });
   assert(bitmapBytes <= MAX_PROJECT_BITMAP_DATA_URL_LENGTH, 'bitmap project budget');
+  const audioIds = new Set(p.assets.filter(asset => asset.audio).map(asset => asset.id));
+  for (const symbol of p.symbols ?? [])
+    validateButtonSounds(symbol.buttonSounds, symbol.buttonStates, audioIds, p.schemaVersion);
   validateAudioClips(p.audioClips,p.duration,p.assets,p.schemaVersion,p.layers);
   if(p.audioMasterGain!==undefined){
     assert(p.schemaVersion>=69,'audio master volume requires schema 69');

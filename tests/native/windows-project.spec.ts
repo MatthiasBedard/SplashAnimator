@@ -38,11 +38,51 @@ import { highRateClipAuditionFixture, playHighRateClipAudition, prepareHighRateC
 import { libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
 import { addRememberedEventArtwork, testMovieAudioFixture, testMovieAuthoredStopFixture, testMovieEventFixture, testMovieStartFixture, verifyMovieAuthoredStop, verifyMovieDynamicStart, verifyMovieEventTail, verifyMovieLoopEvent, verifyTestMovieAudio } from '../test-movie-audio';
 import { webExportData } from '../e2e/web-export-files';
+import { buttonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring } from '../button-sound';
 
 const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
 const license = process.env.SPLASH_NATIVE_PROJECT_TEST_LICENSE_FILE;
 const fixtureName = 'Native project acceptance';
+
+test('Windows saves a button state sound and reopens its Library association', async ({ playwright }) => {
+  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-button-sound-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const { project, path: assetPath, bytes } = buttonSoundFixture(fixtureName);
+    const folder = path.join(root, project.name + '.spl');
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    await store.writeNewAudio(assetPath, bytes);
+    await saveProject(store, project, null);
+    app = await launchNative(playwright.chromium, root, 'button-sound');
+    const { page } = app;
+    await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('button', { name: 'Register…', exact: true }).click();
+    const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+    await registration.getByLabel('Signed license code').fill(await readFile(license!, 'utf8'));
+    await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+    await expect(registration.getByRole('status')).toContainText('License registered.');
+    await page.keyboard.press('Escape');
+    await openNativeProject(app, folder);
+    await verifyButtonSoundAuthoring(page, await openButtonSoundTools(page));
+    await page.keyboard.press('Control+s');
+    await expect.poll(async () => (await loadProject(store)).project.symbols?.[0].buttonSounds).toEqual({ down: 'beep' });
+    await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
+    await openNativeProject(app, folder);
+    const timeline = await openButtonSoundTools(page);
+    await expect(timeline.getByLabel('Button down sound', { exact: true })).toHaveValue('beep');
+    const saved = (await loadProject(store)).project;
+    expect(saved.schemaVersion).toBe(76);
+    expect(saved.assets).toEqual(project.assets);
+    expect(await store.readAudio(assetPath)).toEqual(bytes);
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
 
 for (const mode of ['standard', 'high-rate', 'one-pass', 'event-tail', 'event-loop', 'dynamic-start', 'authored-stop'] as const) test(mode === 'authored-stop'
   ? 'Windows Test Movie applies authored Stop when the paused playhead reaches its frame'

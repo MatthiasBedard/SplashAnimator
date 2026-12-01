@@ -1,4 +1,4 @@
-import { clone, newProject, symbolLayers, validateProject, type ButtonStates, type Project, type SymbolDefinition } from '../../../packages/document/src';
+import { clone, newProject, symbolLayers, validateButtonSounds, validateProject, type ButtonSounds, type ButtonStates, type Project, type SymbolDefinition } from '../../../packages/document/src';
 import { validateLiveGraphicData } from '../../../packages/document/src/live-motion';
 import { selectionTrajectoryStamp as stamp } from '../../../packages/animation/src/selection-trajectory';
 import { inversePoint, transformVectors, type Matrix } from '../../../packages/geometry/src/affine';
@@ -7,7 +7,7 @@ import { updateSymbolTimelines } from '../../../packages/geometry/src/symbols';
 import { authoringLayerMasks } from './layer-outline';
 import { extractEditedSymbolMask, prepareSymbolReferencePass } from './symbol-reference-masks';
 
-type SymbolSceneProject = Project & { symbolSceneButtonStates?: ButtonStates; symbolSceneNestedIds?: string[]; symbolSceneBitmapIds?: string[] };
+type SymbolSceneProject = Project & { symbolSceneButtonStates?: ButtonStates; symbolSceneButtonSounds?: ButtonSounds; symbolSceneNestedIds?: string[]; symbolSceneBitmapIds?: string[] };
 export const buttonStateRoles = ['up', 'over', 'down', 'hit'] as const;
 
 export function symbolSceneButtonStates(project: Project) {
@@ -47,7 +47,7 @@ export function scopedNestedDefinitions(original: Project, edited: Project): Sym
       ids.some(id => typeof id !== 'string' || !edited.symbols?.some(definition => definition.id === id)))
     throw Error('Invalid nested symbol draft ownership.');
   const originalIds = new Set(original.symbols?.map(definition => definition.id));
-  const artworkFields = new Set(['shapes', 'timeline', 'buttonStates', 'baseLayer', 'multiFramePivot', 'openMotionTween']);
+  const artworkFields = new Set(['shapes', 'timeline', 'buttonStates', 'buttonSounds', 'baseLayer', 'multiFramePivot', 'openMotionTween']);
   const libraryHeader = (p: Project) => (p.symbols ?? []).filter(definition => originalIds.has(definition.id) || !owned.has(definition.id)).map(definition => {
     if (!owned.has(definition.id)) return definition;
     return Object.fromEntries(Object.entries(definition).filter(([key]) => !artworkFields.has(key)));
@@ -86,7 +86,7 @@ export function composeScopedSymbolProject(source: Project, definitions: readonl
   const existingIds = new Set(existing.map(definition => definition.id));
   const additions = definitions.filter(definition => !existingIds.has(definition.id));
   const symbols = [...existing.map(definition => replacements.get(definition.id) ?? definition), ...additions];
-  const schemaVersion = source.schemaVersion < 72 && definitions.some(d => symbolLayers(d).some(layer => layer.keys.some(key => key.endOfLayer)))
+  const schemaVersion = definitions.some(d => d.buttonSounds !== undefined) ? 76 : source.schemaVersion < 72 && definitions.some(d => symbolLayers(d).some(layer => layer.keys.some(key => key.endOfLayer)))
     ? 72 : source.schemaVersion === 59 && definitions.some(d => d.timeline?.layerMasks) ? 60 : source.schemaVersion;
   validateProject({ ...source, schemaVersion, assets: [...source.assets, ...bitmaps], symbols });
   const candidate = clone(source);
@@ -121,6 +121,8 @@ export function replaceScopedTimeline(edited: Project, definition: SymbolDefinit
     frameLabels: timeline?.frameLabels, frameComments: timeline?.frameComments,
     multiFramePivot: definition.multiFramePivot, symbolSceneButtonStates: definition.buttonStates,
   });
+  if (definition.buttonSounds !== undefined) candidate.symbolSceneButtonSounds = clone(definition.buttonSounds);
+  else delete candidate.symbolSceneButtonSounds;
   return validateProject(candidate);
 }
 
@@ -170,6 +172,7 @@ export function prepareSymbolScene(project: Project, definition: SymbolDefinitio
   local.background = project.background;
   local.duration = definition.timeline?.duration ?? 1;
   if (definition.buttonStates) local.symbolSceneButtonStates = clone(definition.buttonStates);
+  if (definition.buttonSounds) local.symbolSceneButtonSounds = clone(definition.buttonSounds);
   local.assets = clone(project.assets);
   if (project.symbols) local.symbols = clone(project.symbols);
   if (project.libraryFolders) local.libraryFolders = clone(project.libraryFolders);
@@ -193,13 +196,16 @@ export function finishSymbolScene(definition: SymbolDefinition, original: Projec
       !buttonStateRoles.every(role => Object.hasOwn(buttonStates, role) && Number.isInteger(buttonStates[role]) &&
         buttonStates[role] >= 0 && buttonStates[role] < duration)))
     throw Error('Keep all mapped Button state frames within the timeline.');
-  const localFields = new Set(['layers', 'layerMasks', 'duration', 'frameScripts', 'frameLabels', 'frameComments', 'multiFramePivot']);
+  const buttonSounds = (edited as SymbolSceneProject).symbolSceneButtonSounds;
+  validateButtonSounds(buttonSounds, buttonStates, new Set(edited.assets.filter(asset => asset.audio).map(asset => asset.id)), 76);
+  const localFields = new Set(['layers', 'layerMasks', 'duration', 'frameScripts', 'frameLabels', 'frameComments', 'multiFramePivot', 'symbolSceneButtonSounds']);
   if (edited.schemaVersion === 72 && original.schemaVersion < 72 && layers.some(layer => layer.keys.some(key => key.endOfLayer)))
     localFields.add('schemaVersion');
   const children = scopedNestedDefinitions(original, edited);
   if (children.length) {
     if (original.schemaVersion === 59 && edited.schemaVersion === 60 &&
         children.some(d => d.timeline?.layerMasks)) localFields.add('schemaVersion');
+    if (original.schemaVersion < 76 && edited.schemaVersion === 76 && children.some(d => d.buttonSounds)) localFields.add('schemaVersion');
     localFields.add('symbols');
     localFields.add('symbolSceneNestedIds');
   }
@@ -217,6 +223,8 @@ export function finishSymbolScene(definition: SymbolDefinition, original: Projec
   const next = clone(definition);
   if (buttonStates) next.buttonStates = clone(buttonStates);
   else delete next.buttonStates;
+  if (buttonSounds) next.buttonSounds = clone(buttonSounds);
+  else delete next.buttonSounds;
   next.shapes = clone(base.keys[0].shapes);
   if (base.keys[0].openMotionTween) next.openMotionTween = clone(base.keys[0].openMotionTween);
   else delete next.openMotionTween;

@@ -60,6 +60,8 @@
   import {captureOpacityEase,capturePaintEase} from '../../../packages/document/src/motion-ease';
   import {watchRememberedCreationInputs,assertRememberedCreation,type RememberedCreationRecipe} from './remembered-creation';
   import {
+    buttonSoundStates,
+    type ButtonSoundState,
     clone,
     id,
     keyAt,
@@ -108,6 +110,7 @@
     stageSimplify,
     hierarchyOwner,
     assets,
+    loadButtonSound,
     symbols,
     fps,
     apply,
@@ -125,6 +128,7 @@
     stageSimplify?:()=>void;
     hierarchyOwner?: string;
     assets: Project['assets'];
+    loadButtonSound?: (path: string, signal: AbortSignal) => Promise<Uint8Array>;
     symbols: SymbolDefinition[];
     fps: number;
     apply: (d: SymbolDefinition, admit?:()=>void) => string | null;
@@ -137,6 +141,15 @@
     returnTo?: () => string | null;
     returnName?: string;
   } = $props();
+  function setButtonSound(state: ButtonSoundState, assetId: string) {
+    mutate(() => {
+      const sounds = { ...draft.buttonSounds };
+      if (assetId) sounds[state] = assetId;
+      else delete sounds[state];
+      if (Object.keys(sounds).length) draft.buttonSounds = sounds;
+      else delete draft.buttonSounds;
+    }, false);
+  }
   let draft = $state(untrack(() => clone(definition))),
     frame = $state(untrack(() => initialScriptFrame ?? location?.frame ?? context?.initialFrame ?? 0)),
     playing = $state(false),
@@ -1633,7 +1646,10 @@
               down: Math.min(2, duration - 1),
               hit: Math.min(3, duration - 1),
             };
-          else delete draft.buttonStates;
+          else {
+            delete draft.buttonStates;
+            delete draft.buttonSounds;
+          }
         })}
     />Save button state mapping</label
   >
@@ -1663,12 +1679,31 @@
         Shortening the timeline past a mapped state is rejected; remap it first.
       </p>
     </fieldset>
+    {#if assets.some(asset => asset.audio)}
+      <fieldset>
+        <legend>Button sounds</legend>
+        {#each buttonSoundStates as state}
+          <label>
+            {state[0].toUpperCase() + state.slice(1)}
+            <select aria-label={'Button ' + state + ' sound'} value={draft.buttonSounds?.[state] ?? ''}
+              onchange={event => setButtonSound(state, event.currentTarget.value)}>
+              <option value="">None</option>
+              {#each assets.filter(asset => asset.audio) as asset (asset.id)}
+                <option value={asset.id}>{asset.audio!.name}</option>
+              {/each}
+            </select>
+          </label>
+        {/each}
+        <p>Preview sounds in Test button states. Published players do not play button sounds yet.</p>
+      </fieldset>
+    {/if}
   {/if}
   {#if buttonPreview}
     <SymbolButtonPreview
       validateSource={()=>{if(hierarchyOwner!==sampledEnclosingOwner)throw new Error('Symbol editing source changed. Close and reopen the timeline.');}}
       definition={draft}
       {assets}
+      {loadButtonSound}
       {symbols}
       {fps}
       close={() => {

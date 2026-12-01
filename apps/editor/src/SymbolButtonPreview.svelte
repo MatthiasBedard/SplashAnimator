@@ -2,15 +2,17 @@
   import PopupWindow from './PopupWindow.svelte';
   import { createButtonStateClock } from '../../../packages/animation/src/button-state-clock';
   import {prepareSymbolRememberedButton} from '../../../packages/animation/src/symbol-remembered-button';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { wrapDialogTab } from './dialog-focus';
-  import type { Project, SymbolDefinition, Vector } from '../../../packages/document/src';
+  import type { ButtonSoundState, Project, SymbolDefinition, Vector } from '../../../packages/document/src';
+  import { prepareButtonSoundPreview } from './button-sound-preview';
   import { expandSymbols, symbolInstance } from '../../../packages/geometry/src/symbols';
   import { hit } from '../../../packages/geometry/src';
   import { drawShape } from '../../../packages/stage/src';
 
-  let {definition,assets,symbols,fps,close,validateSource=()=>{}}:{
+  let {definition,assets,symbols,fps,close,loadButtonSound,validateSource=()=>{}}:{
     definition:SymbolDefinition;assets:Project['assets'];symbols:SymbolDefinition[];fps:number;close:()=>void;validateSource?:()=>void;
+    loadButtonSound?: (path: string, signal: AbortSignal) => Promise<Uint8Array>;
   }=$props();
   let dialog = $state<HTMLDialogElement>(null!),canvas:HTMLCanvasElement;
   let inside=$state(false),pointer=$state<number|null>(null),keyboard=$state<string|null>(null),activations=$state(0);
@@ -22,12 +24,61 @@
   let remembered=$state(false),pending=$state(false),failure=$state(''),status=$state('');
   let session=$state.raw<Awaited<ReturnType<typeof prepareSymbolRememberedButton>>>();
   let job:AbortController|undefined,validateRemembered:(()=>void)|undefined,alive=false,signature='';
+  let audioJob: AbortController | undefined, audioContext: AudioContext | undefined;
+  let audioPlayer: Awaited<ReturnType<typeof prepareButtonSoundPreview>> | undefined;
+  let audioStatus = $state<'off' | 'loading' | 'ready'>('off'), audioError = $state('');
+  let previousSoundState: ButtonSoundState = 'up';
+
+  function releaseAudio() {
+    audioJob?.abort(); audioJob = undefined;
+    audioPlayer?.dispose(); audioPlayer = undefined;
+    const context = audioContext;
+    audioContext = undefined;
+    if (context && context.state !== 'closed') void context.close().catch(() => {});
+    audioStatus = 'off';
+  }
+
+  async function toggleAudio() {
+    if (audioStatus !== 'off') { releaseAudio(); return; }
+    const load = loadButtonSound, sounds = definition.buttonSounds;
+    if (!load || !sounds) return;
+    const current = new AbortController();
+    audioJob = current;
+    audioStatus = 'loading'; audioError = '';
+    try {
+      validateSource();
+      const context = new AudioContext();
+      audioContext = context;
+      await context.resume();
+      current.signal.throwIfAborted();
+      if (context.state !== 'running') throw Error('Button sound playback could not start.');
+      const prepared = await prepareButtonSoundPreview(context, structuredClone($state.snapshot(sounds)), assets, load, current.signal);
+      try { current.signal.throwIfAborted(); validateSource(); } catch (error) { prepared.dispose(); throw error; }
+      audioPlayer = prepared;
+      audioStatus = 'ready';
+    } catch (error) {
+      if (audioJob !== current) return;
+      releaseAudio(); audioError = String(error);
+    }
+  }
+
+  $effect(() => {
+    const state = pose.toLowerCase() as ButtonSoundState;
+    if (state === previousSoundState) return;
+    previousSoundState = state;
+    untrack(() => {
+      if (!audioPlayer || !usable()) return;
+      try { validateSource(); audioPlayer.play(state); }
+      catch (error) { releaseAudio(); audioError = String(error); }
+    });
+  });
   function stamp(){return JSON.stringify([definition,symbols,assets,fps]);}
   function clearCanvas(){
     if(!canvas)return;
     const c=canvas.getContext('2d')!;c.setTransform(1,0,0,1,0,0);c.fillStyle='#fff';c.fillRect(0,0,540,330);
   }
   function reset(){
+    previousSoundState = 'up';
     const captured=pointer;pointer=null;keyboard=null;inside=false;
     if(captured!==null&&canvas?.hasPointerCapture(captured))canvas.releasePointerCapture(captured);
   }
@@ -35,7 +86,7 @@
     reset();job?.abort();job=undefined;session?.dispose();session=undefined;validateRemembered=undefined;pending=false;signature='';
   }
   function fail(cause:unknown){release();failure=String(cause);status='';clearCanvas();}
-  function dismiss(){release();dialog.close();close();}
+  function dismiss(){releaseAudio();release();dialog.close();close();}
   function togglePreparation(){
     if(!pending){void prepare();return;}
     release();status='Remembered preparation cancelled.';clearCanvas();
@@ -123,7 +174,7 @@
     let raf=0;
     const tick=()=>{paint(false);raf=requestAnimationFrame(tick);};tick();
     window.addEventListener('blur',reset);
-    return()=>{alive=false;release();window.removeEventListener('blur',reset);cancelAnimationFrame(raf);};
+    return()=>{alive=false;releaseAudio();release();window.removeEventListener('blur',reset);cancelAnimationFrame(raf);};
   });
 </script>
 
@@ -149,6 +200,13 @@
     <p role="status">{pending ? 'Preparing remembered button states.' : status}</p>
   {/if}
   {#if failure}<p role="alert">{failure}</p>{/if}
+  {#if definition.buttonSounds}
+    <button onclick={toggleAudio} disabled={!loadButtonSound}>
+      {audioStatus === 'loading' ? 'Cancel loading button sounds' : audioStatus === 'ready' ? 'Mute button sounds' : 'Enable button sounds'}
+    </button>
+    {#if !loadButtonSound}<p>Open a saved project to preview button sounds.</p>{/if}
+    {#if audioError}<p role="alert">{audioError}</p>{/if}
+  {/if}
   <canvas
     bind:this={canvas}
     width="540"

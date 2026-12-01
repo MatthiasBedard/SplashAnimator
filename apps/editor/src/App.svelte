@@ -878,7 +878,8 @@
   function libraryPicked(keys=librarySelection.selected){return libraryItems.filter(item=>keys.includes(libraryKey(item)));}
   function libraryUsed(item:ReturnType<typeof libraryPicked>[number]){
     return item.kind==='symbol'?symbolUsed(project,item.id):item.kind==='bitmap'?bitmapUsed(item.id):
-      Array.from(projectSceneData(project)).some(scene=>scene.audioClips?.some(clip=>clip.assetId===item.id));
+      (project.symbols?.some(symbol => Object.values(symbol.buttonSounds ?? {}).includes(item.id)) ||
+      Array.from(projectSceneData(project)).some(scene=>scene.audioClips?.some(clip=>clip.assetId===item.id)));
   }
   function renameLibrary(key:string,name:string){
     if(libraryRenaming!==key)return;
@@ -2605,6 +2606,7 @@
     projectFolder = $state<string | null>(null),
     manifest: string | null = null,
     autosaveManifest: string | null = null;
+  const buttonSoundStore = $derived(audioImportAvailable && projectFolder ? audioDirectory(projectFolder) : undefined);
   let busy = $state(false),
     status = $state('Ready · Draw your first shape'),
     error = $state(''),
@@ -3438,6 +3440,7 @@
   type ScopedTimelineOwner = {
     definition: SymbolDefinition;
     source: Project;
+    loadButtonSound?: ReturnType<typeof audioDirectory>['readAudio'];
     current: SuspendedSymbolDraft;
     verify: () => void;
     publishing: boolean;
@@ -3679,7 +3682,9 @@
       verify();
       playing = false;
       error = '';
-      scopedTimeline = { definition, source, current, verify, publishing: false, poisoned: false, launcher };
+      const folder = root.source.projectFolder;
+      scopedTimeline = { definition, source, current, verify, publishing: false, poisoned: false, launcher,
+        loadButtonSound: audioImportAvailable && folder ? audioDirectory(folder).readAudio : undefined };
     } catch (cause) { error = String(cause); }
   }
   async function closeScopedTimeline(owner: ScopedTimelineOwner) {
@@ -16773,6 +16778,7 @@
       <SymbolTimeline
         definition={owner.definition}
         assets={owner.source.assets}
+        loadButtonSound={owner.loadButtonSound}
         symbols={owner.source.symbols ?? []}
         fps={owner.source.fps}
         context={owner.current.scope.session.context}
@@ -16811,6 +16817,7 @@
           context={symbolEditing.context}
           symbols={project.symbols ?? []}
           assets={project.assets}
+          loadButtonSound={buttonSoundStore?.readAudio}
           fps={project.fps}
           validate={(definition) =>
             updateSymbolTimeline(clone(project), symbolEditing!.id, definition)}
@@ -17362,6 +17369,7 @@
           <p role="status">Loading symbol workspace…</p><button onclick={()=>symbolEditing=null}>Cancel symbol loading</button>
         {:then {default:SymbolWorkspace}}
           {#key symbolEditing.id}<SymbolWorkspace {shortcutOverrides} {macShortcuts} {sceneName} definition={symbolEditing.definition} assets={project.assets} symbols={project.symbols??[]} fps={project.fps}
+            loadButtonSound={buttonSoundStore?.readAudio}
             readSourceProject={()=>({project,revision:historyTick})} context={symbolEditing.context} stageCamera={symbolEditing.stageCamera}
             initialDrawing={{canvasTool:'select',newFill:fill,newStroke:stroke,newLineWidth:strokeWidth??2,brushWidth:brushSize??24,brushSimplify:brushSmoothing??50,brushLockToCanvas:!brushScreenSize,brushOptimize,brushObjects,contactOpacityEnabled,strokeOpacityEnabled,contactOpacityMinimum,contactOpacityResponse,removeCoveredStrokes,pencilMode:pencilMode==='ink'?'raw':pencilMode,pencilSimplify:pencilSmoothing??50,pencilOptimize,pencilObjects}}
             timelineHeight={workspace.timeline} timelineMax={workspace.timelineMax} previewTimeline={value=>previewWorkspace('timeline',value)} commitTimeline={value=>commitWorkspace('timeline',value)}

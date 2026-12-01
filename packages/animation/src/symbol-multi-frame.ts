@@ -23,7 +23,8 @@ export function symbolMultiFrameProject(
   project.symbols = symbols.map((s) => s.id !== definition.id ? s : definition.timeline?.frameScripts
     ? { ...definition, timeline: { ...definition.timeline, frameScripts: undefined } }
     : definition);
-  if (project.layers.some(layer => layer.keys.at(-1)?.endOfLayer) ||
+  if (project.symbols.some(symbol => symbol.buttonSounds !== undefined)) project.schemaVersion = 76;
+  else if (project.layers.some(layer => layer.keys.at(-1)?.endOfLayer) ||
       project.symbols.some(symbol => symbolLayers(symbol).some(layer => layer.keys.at(-1)?.endOfLayer)))
     project.schemaVersion = 72;
   return project;

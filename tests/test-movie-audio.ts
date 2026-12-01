@@ -70,7 +70,7 @@ type MovieAudioClock = {
   paused: number; resumed: number; stopped: number; closed: number;
 };
 
-async function installMovieAudioClock(page: Page, rate: number) {
+export async function installMovieAudioClock(page: Page, rate: number) {
   await page.evaluate(deviceRate => {
     const clock = { time: 0, records: [] as MovieAudioRecord[],
       paused: 0, resumed: 0, stopped: 0, closed: 0 };

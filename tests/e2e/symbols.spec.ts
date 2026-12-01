@@ -8,6 +8,31 @@ import { test, expect, type Page } from '@playwright/test';
 import { newProject, symbolLayers, type SymbolDefinition, type Project } from '../../packages/document/src';
 import { convertToSymbol, symbolInstance } from '../../packages/geometry/src/symbols';
 import { exportHTML } from '../../packages/export-web/src';
+import { buttonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring } from '../button-sound';
+
+test('button state sound reuses Library audio and plays on keyboard and pointer Down', async ({ page }) => {
+  const { project, bytes } = buttonSoundFixture();
+  const folder = 'C:/SplashTests/ButtonSounds.spl';
+  await page.addInitScript(({ project, folder, bytes }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        return null;
+      },
+    });
+  }, { project, folder, bytes: [...bytes] });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await verifyButtonSoundAuthoring(page, await openButtonSoundTools(page));
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+  expect(saved.schemaVersion).toBe(76);
+  expect(saved.symbols?.[0].buttonSounds).toEqual({ down: 'beep' });
+  expect(saved.assets).toEqual(project.assets);
+  expect(saved.audioClips).toBeUndefined();
+});
 async function closeStaticLibraryProperties(page:Page){const close=page.getByRole('button',{name:'Close library properties',exact:true});if(await close.isVisible())await close.click();}
 async function openStaticLibraryProperties(page:Page,name:string){
   await closeStaticLibraryProperties(page);
@@ -4986,11 +5011,7 @@ test('button frame mappings validate preview undo and persist through symbol app
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-  const open = () =>
-    page
-      .getByRole('group', { name: 'Symbol Mapped button', exact: true })
-      .getByRole('button', { name: 'Edit symbol timeline', exact: true })
-      .click();
+  const open = () => openLibraryTimelineTools(page, 'Mapped button');
   await open();
   const timeline = page.getByRole('dialog', { name: 'Symbol timeline', exact: true });
   await timeline.getByLabel('Save button state mapping', { exact: true }).check();
@@ -5019,7 +5040,7 @@ test('button frame mappings validate preview undo and persist through symbol app
     )
     .toEqual([0, 0, 255, 255]);
   await preview.getByRole('button', { name: 'Close button test', exact: true }).click();
-  await timeline.getByRole('button', { name: 'Apply symbol timeline', exact: true }).click();
+  await applyLibraryTimelineTools(page);
   const read = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
   await expect
@@ -5028,7 +5049,7 @@ test('button frame mappings validate preview undo and persist through symbol app
   await open();
   await expect(up).toHaveValue('3');
   await timeline.getByLabel('Save button state mapping', { exact: true }).uncheck();
-  await timeline.getByRole('button', { name: 'Apply symbol timeline', exact: true }).click();
+  await applyLibraryTimelineTools(page);
   await expect.poll(async () => (await read()).symbols![0].buttonStates).toBeUndefined();
 });
 

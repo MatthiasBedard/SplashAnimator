@@ -2,7 +2,7 @@ import * as previewPlans from '../packages/animation/src/symbol-preview-clock';
 import { exportHTML } from '../packages/export-web/src';
 import { createButtonExposureRuntime } from '../packages/animation/src/button-exposure';
 import { expect, it, vi } from 'vitest';
-import { newProject, type Vector } from '../packages/document/src';
+import { newProject, validateProject, type SymbolDefinition, type Vector } from '../packages/document/src';
 import {
   rootButtons,
   pickRootButton,
@@ -13,8 +13,32 @@ import {
   symbolInstance,
   expandSymbols,
   expandStaticButtonContainers,
+  updateSymbolTimeline,
 } from '../packages/geometry/src/symbols';
 import { evaluate } from '../packages/animation/src';
+
+it('validates button state sound references before publishing a symbol edit', () => {
+  const project = newProject();
+  const art: Vector = { id: 'art', kind: 'rectangle', x: 0, y: 0, width: 20, height: 20,
+    fill: '#6622cc', stroke: '#000000', strokeWidth: 0, rotation: 0, points: [] };
+  const definition: SymbolDefinition = { id: 'button', name: 'Button', width: 20, height: 20, shapes: [art],
+    buttonStates: { up: 0, over: 0, down: 0, hit: 0 } };
+  project.symbols = [definition];
+  project.assets = [{ id: 'beep', path: 'assets/audio/beep.wav',
+    audio: { name: 'Beep', format: 'pcm16-wav', channels: 1, frames: 5, sampleRate: 8000 } }];
+  const before = structuredClone(project);
+  expect(() => updateSymbolTimeline(project, definition.id, { ...definition, buttonSounds: { down: 'missing' } })).toThrow(/Library audio asset/);
+  expect(project).toEqual(before);
+  const withSound: SymbolDefinition = { ...definition, buttonSounds: { down: 'beep' } };
+  expect(() => validateProject({ ...project, symbols: [withSound] })).toThrow(/schema 76/);
+  updateSymbolTimeline(project, definition.id, withSound);
+  expect(project.schemaVersion).toBe(76);
+  expect(project.symbols[0].buttonSounds).toEqual({ down: 'beep' });
+  expect(() => validateProject({ ...project, assets: [] })).toThrow(/Library audio asset/);
+  expect(() => updateSymbolTimeline(project, definition.id, { ...withSound, buttonStates: undefined })).toThrow(/mapped states/);
+  updateSymbolTimeline(project, definition.id, definition);
+  expect(project.symbols[0].buttonSounds).toBeUndefined();
+});
 
 it('uses affine hit geometry, frontmost targets, exposure lifetimes and detached poses', () => {
   const p = newProject();

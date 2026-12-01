@@ -385,6 +385,7 @@ export function replaceSymbolArtwork(
     throw new Error('Replacement artwork and symbol must have nonzero width and height.');
   replacement.id = source.id;
   if (source.buttonStates) replacement.buttonStates = clone(source.buttonStates);
+  if (source.buttonSounds) replacement.buttonSounds = clone(source.buttonSounds);
   if (source.multiFramePivot) replacement.multiFramePivot = clone(source.multiFramePivot);
   if (source.baseLayer) replacement.baseLayer = clone(source.baseLayer);
   if (source.openMotionTween) replacement.openMotionTween = clone(source.openMotionTween);
@@ -438,12 +439,14 @@ export function updateSymbolTimelines(project: Project, edits: readonly (readonl
       buttonStates: definition.buttonStates ? clone(definition.buttonStates) : undefined,
       timeline: definition.timeline ? clone(definition.timeline) : undefined,
     };
+    if (definition.buttonSounds !== undefined) replacement.buttonSounds = clone(definition.buttonSounds);
+    else delete replacement.buttonSounds;
     if (definition.openMotionTween) replacement.openMotionTween = clone(definition.openMotionTween);
     else delete replacement.openMotionTween;
     replacements.set(id, replacement);
   }
   const symbols = (project.symbols ?? []).map(symbol => replacements.get(symbol.id) ?? symbol);
-  const schemaVersion = project.schemaVersion < 72 && [...replacements.values()].some(symbol =>
+  const schemaVersion = [...replacements.values()].some(symbol => symbol.buttonSounds !== undefined) ? 76 : project.schemaVersion < 72 && [...replacements.values()].some(symbol =>
     symbolLayers(symbol).some(layer => layer.keys.at(-1)?.endOfLayer)) ? 72 : project.schemaVersion;
   validateProject({ ...project, symbols, schemaVersion });
   project.symbols = symbols;
