@@ -294,11 +294,11 @@
   }
   let audioImportOrigin:HTMLElement|undefined;
   let audioImportOnTimeline=$state(false);
-  let audioImportLayer=$state<string|undefined>();
-  function openAudioImport(file?:File,origin?:HTMLElement,placeOnTimeline=false,target=layerId){
+  let audioImportPlacement = $state<{ frame: number; layerId: string }>();
+  function openAudioImport(file?: File, origin?: HTMLElement, dropTarget?: { frame: number; layerId: string }) {
     error='';
-    audioImportOnTimeline=placeOnTimeline;
-    audioImportLayer=scopedSymbol?undefined:target;
+    audioImportOnTimeline = dropTarget !== undefined;
+    audioImportPlacement = scopedSymbol ? undefined : dropTarget ?? { frame, layerId };
     libraryAudioFile=file;audioImportOrigin=origin;playing=false;modal='audioImport';menu='';
   }
   function dismissAudioImport(){
@@ -310,8 +310,10 @@
     if(!audioImportAvailable||!projectFolder||busy||gesture)throw new Error('Save the project and finish pending edits before importing audio.');
     if(placeOnTimeline&&scopedSymbol)throw new Error('Return to the scene timeline before placing audio.');
     license.assertOutputAllowed();
-    if(placeOnTimeline&&!project.layers.some(layer=>layer.id===audioImportLayer&&!layer.locked))throw new Error('Choose an unlocked timeline layer before importing audio onto it.');
-    const clip=placeOnTimeline?{startFrame:frame,offsetSamples:0,gain:1,layerId:audioImportLayer!}:undefined;
+    const placement = placeOnTimeline ? audioImportPlacement : undefined;
+    if (placeOnTimeline && (!placement || !project.layers.some(layer => layer.id === placement.layerId && !layer.locked)))
+      throw new Error('Choose an unlocked timeline layer before importing audio onto it.');
+    const clip = placement ? { startFrame: placement.frame, offsetSamples: 0, gain: 1, layerId: placement.layerId } : undefined;
     const original=project,folder=projectFolder,before=clone(project),destination=libraryFolder,audioRevision=historyTick;busy=true;
     try{
       const {prepareAudioImport,persistAudioImport,AudioImportPersistenceError}=await import('../../../packages/audio/src/import');
@@ -9375,8 +9377,7 @@
       error = 'Drop one WAV, AIFF/AIFF-C, Sun AU, MP3, FLAC, or Ogg Opus/Vorbis audio file.';
       return;
     }
-    if (at !== frame) transportTimeline(at);
-    openAudioImport(files[0], origin, true, target);
+    openAudioImport(files[0], origin, { frame: at, layerId: target });
   }
   function dropAudioOnTimeline(e: DragEvent) {
     const data=e.dataTransfer;
@@ -21122,7 +21123,9 @@
   <PopupWindow class="dialog audio-import-dialog" aria-label="Import audio" title="Import audio" close={dismissAudioImport}
     focus={libraryAudioFile?'[data-import-audio]':'input[type="file"]'} onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissAudioImport();}}>
-    <AudioImport importFile={importAudioFile} initialFile={libraryAudioFile} timelineFrame={scopedSymbol?undefined:frame} timelineLayerName={project.layers.find(layer=>layer.id===audioImportLayer)?.name} placementDisabled={!project.layers.some(layer=>layer.id===audioImportLayer&&!layer.locked)} initialPlaceOnTimeline={audioImportOnTimeline} />
+    {@const targetLayer = project.layers.find(layer => layer.id === audioImportPlacement?.layerId)}
+    <AudioImport importFile={importAudioFile} initialFile={libraryAudioFile} timelineFrame={audioImportPlacement?.frame}
+      timelineLayerName={targetLayer?.name} placementDisabled={!targetLayer || targetLayer.locked} initialPlaceOnTimeline={audioImportOnTimeline} />
   </PopupWindow>
 {:else if modal==='maskPreview' && maskPreviewConfig}
   {#key maskPreviewConfig.id}

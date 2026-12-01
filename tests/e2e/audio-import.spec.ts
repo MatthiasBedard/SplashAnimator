@@ -1019,12 +1019,13 @@ for(const bits of [8,16,24,32,'in24','in32','ima4','AIFC32','AIFCFloat','AIFCFlo
  const name = au?'stereo.SND':bits==='FLAC'?'stereo.flac':aifc?'stereo.aifc':bits==='Vorbis'?'stereo.ogg':wav?'stereo.wav':'stereo.AIF';
  const mimeType = au?'audio/basic':bits==='FLAC'?'audio/flac':bits==='Vorbis'?'audio/ogg':wav?'audio/wav':'audio/aiff';
  await input.setInputFiles({name,mimeType,buffer:Buffer.from(source)});
- if(bits==='FLAC')await dropFlacOnTimeline(page,Uint8Array.from(source),name,0);
+ const expectSamePlayhead = bits === 'FLAC' ? await dropFlacOnTimeline(page, Uint8Array.from(source), name, 0) : undefined;
  if(au){
   await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
   await dropAudioOnStage(page,Uint8Array.from(source),name,1,project.layers[0].name);
  }
  await submit.click();await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
+ await expectSamePlayhead?.();
  const loaded=await recovery(page) as Project,asset=loaded.assets[0];
  expect(asset.audio).toEqual({name,format:'pcm16-wav',sampleRate:ima4||bits==='Vorbis'||bits==='FLAC'?48000:44100,channels:2,frames:ima4||bits==='FLAC'?11520:bits==='Vorbis'?11392:4410});
  expect(loaded.audioClips?.[0]).toMatchObject({assetId:asset.id,layerId:project.layers[0].id,startFrame:0});

@@ -1819,13 +1819,14 @@ for(const stereoFormat of ['opus','flac','aiff','sowt.aifc','aifc','in24.aifc','
         mimeType: extension === 'au' ? 'audio/basic' : extension === 'flac'?'audio/flac':extension === 'mp3' ? 'audio/mpeg' : ima4 || taggedPcm || extension==='aiff'||(extension==='aifc'||extension==='sowt.aifc')||(extension==='pcm8.aiff'||extension==='pcm32.aiff'||extension==='float.aifc'||float64Aifc||(g711!==undefined&&!g711Wav))?'audio/aiff':g711Wav||extension==='wav'||extension==='extensible.wav'||partialPcm||extension==='pcm8.wav'||extension==='float.wav'||extension==='extensible-float.wav'||float64Wav||extension==='pcm32.wav'?'audio/wav':'audio/ogg',
         buffer: source,
       });
-      if(extension==='flac')await dropFlacOnTimeline(page,source,`keyboard.${extension}`,6);
+      const expectSamePlayhead = extension === 'flac' ? await dropFlacOnTimeline(page, source, `keyboard.${extension}`, 6) : undefined;
       if (extension === 'wav') {
         await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
         await dropAudioOnStage(page, source, 'keyboard.wav', 7, project.layers[0].name);
       }
       await action.press('Enter');
       await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
+      await expectSamePlayhead?.();
       const imported = (await projectSnapshot(page)).assets.at(-1)!;
       expect(imported.audio).toMatchObject({
         name: `keyboard.${extension}`, format: 'pcm16-wav', frames: extension==='ogg'?11392:11520, channels, sampleRate: 48000,
