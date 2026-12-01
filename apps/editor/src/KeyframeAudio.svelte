@@ -3,14 +3,16 @@
   import type { AudioClip } from '../../../packages/document/src';
 
   type LibrarySound = { id: string; name: string };
-  let { sounds, stoppableSounds, clips, disabled, addDisabled, add, stop, edit, remove }: {
+  let { sounds, stoppableSounds, clips, disabled, previewDisabled, addDisabled, add, stop, preview, edit, remove }: {
     sounds: LibrarySound[];
     stoppableSounds: LibrarySound[];
     clips: { id: string; name: string; number: number; startMode?: AudioClip['startMode'] }[];
     disabled: boolean;
+    previewDisabled: boolean;
     addDisabled: boolean;
     add: (id: string, startMode: AudioClip['startMode']) => boolean;
     stop: (id: string) => boolean;
+    preview: (id: string, label: string, origin: HTMLButtonElement) => void;
     edit: (id?: string) => void;
     remove: (id: string) => boolean;
   } = $props();
@@ -47,6 +49,8 @@
     <div class="clip">
       <span>{label}{#if clip.startMode === 'if-idle'}<small>Start only if idle</small>{/if}</span>
       <div class="actions">
+        <button type="button" aria-label={`Preview audio clip: ${label}`} disabled={previewDisabled}
+          onclick={event => preview(clip.id, label, event.currentTarget)}>Preview</button>
         <button type="button" aria-label={`Edit audio clip: ${label}`} {disabled} onclick={() => edit(clip.id)}>Edit</button>
         <button type="button" aria-label={`Remove audio clip: ${label}`} {disabled} onclick={() => removeSound(clip.id)}>Remove</button>
       </div>

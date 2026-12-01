@@ -636,7 +636,7 @@
     clipPreviewOrigin=undefined;
     void restoreFileCommandFocus(origin);
   }
-  function auditionTimelineClip(id:string,owner:string|undefined,name:string){
+  function auditionTimelineClip(id: string, owner: string | undefined, name: string, origin = contextReturn ?? undefined) {
     if(busy||gesture||playing||preview||modal||scopedSymbol)return;
     try{
       const audition=validateProject($state.snapshot(project));
@@ -652,7 +652,7 @@
       let lastFrame=Math.min(audition.duration,Math.max(firstFrame,Math.ceil((limit-.5)*audition.fps/rate)));
       if(lastFrame<audition.duration&&Math.round(lastFrame*rate/audition.fps)<limit)lastFrame++;
       audition.audioClips=[clip];
-      clipPreviewOrigin=contextReturn??undefined;
+      clipPreviewOrigin = origin;
       audioPreviewConfig={fps:audition.fps,duration:audition.duration,savedProject:audition,
         clipPreview:{name,firstFrame,lastFrame,muted:clip.muted===true},
         loadSaved:audioImportAvailable&&projectFolder?((store)=>async(path:string,signal:AbortSignal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}))(audioDirectory(projectFolder)):undefined};
@@ -10819,11 +10819,16 @@
       clip.layerId === layerId && clip.startFrame === frame && assets.has(clip.assetId)
         ? [{ id: clip.id, number: index + 1, name: assets.get(clip.assetId)!, startMode: clip.startMode }] : []);
   });
-  const keyframeSoundBlocked = $derived(libraryActionBlocked() || !!modal || !!preview || !!stageText ||
-    playing || !!timelineAudio || !!timelineDrag || timelineScrub.active || activeLayer.locked);
-  function canEditKeyframeSound(at: number, owner: string) {
+  const keyframeSoundPreviewBlocked = $derived(libraryActionBlocked() || !!modal || !!preview || !!stageText ||
+    playing || !!timelineAudio || !!timelineDrag || timelineScrub.active);
+  const keyframeSoundBlocked = $derived(keyframeSoundPreviewBlocked || activeLayer.locked);
+
+  function isKeyframeSoundContext(at: number, owner: string) {
     const key = selectedKeyframe?.key;
-    return !keyframeSoundBlocked && !scopedSymbol && layerId === owner && key?.frame === at && !key.endOfLayer;
+    return !scopedSymbol && layerId === owner && key?.frame === at && !key.endOfLayer;
+  }
+  function canEditKeyframeSound(at: number, owner: string) {
+    return !keyframeSoundBlocked && isKeyframeSoundContext(at, owner);
   }
   function addKeyframeSound(at: number, owner: string, asset: string, startMode: AudioClip['startMode']) {
     return canEditKeyframeSound(at, owner) && (project.audioClips?.length ?? 0) < 10000 &&
@@ -10831,6 +10836,10 @@
   }
   function stopKeyframeSound(at: number, owner: string, asset: string) {
     return canEditKeyframeSound(at, owner) && stopAudioAtFrame(asset, at);
+  }
+  function previewKeyframeSound(at: number, owner: string, clip: string, label: string, origin: HTMLElement) {
+    if (!keyframeSoundPreviewBlocked && isKeyframeSoundContext(at, owner) && keyframeSoundClips.some(item => item.id === clip))
+      auditionTimelineClip(clip, owner, label, origin);
   }
   function editKeyframeSound(at: number, owner: string, clip?: string) {
     if (canEditKeyframeSound(at, owner) && (clip === undefined || keyframeSoundClips.some(item => item.id === clip)))
@@ -17894,10 +17903,11 @@
             {#if !scopedSymbol && !settings.key.endOfLayer && keyframeSoundAssets.length}
               {#key keyframeAnnotationContext}
                 <KeyframeAudio sounds={keyframeSoundAssets} stoppableSounds={keyframeStoppableSounds}
-                  clips={keyframeSoundClips} disabled={keyframeSoundBlocked}
+                  clips={keyframeSoundClips} disabled={keyframeSoundBlocked} previewDisabled={keyframeSoundPreviewBlocked}
                   addDisabled={(project.audioClips?.length ?? 0) >= 10000}
                   add={(asset, startMode) => addKeyframeSound(at, owner, asset, startMode)}
                   stop={asset => stopKeyframeSound(at, owner, asset)}
+                  preview={(clip, label, origin) => previewKeyframeSound(at, owner, clip, label, origin)}
                   edit={clip => editKeyframeSound(at, owner, clip)} remove={clip => removeKeyframeSound(at, owner, clip)} />
               {/key}
             {/if}

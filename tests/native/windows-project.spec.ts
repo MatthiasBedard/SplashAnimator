@@ -40,12 +40,14 @@ const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
 const license = process.env.SPLASH_NATIVE_PROJECT_TEST_LICENSE_FILE;
 const fixtureName = 'Native project acceptance';
 
-test('Windows previews one isolated saved clip from the timeline', async ({ playwright }) => {
+for (const fromKeyframe of [false, true]) test(fromKeyframe
+  ? 'Windows previews one isolated saved clip from Keyframe Properties'
+  : 'Windows previews one isolated saved clip from the timeline', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-clip-audition-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
-    const { project, bytes, source } = timelineClipAuditionFixture();
+    const { project, bytes, source } = timelineClipAuditionFixture(fromKeyframe);
     project.name = fixtureName;
     const folder = path.join(root, project.name + '.spl');
     await mkdir(folder);
@@ -56,7 +58,7 @@ test('Windows previews one isolated saved clip from the timeline', async ({ play
     await app.page.setViewportSize({ width: 1280, height: 900 });
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await openNativeProject(app, folder);
-    await verifyTimelineClipAudition(app.page, project, source);
+    await verifyTimelineClipAudition(app.page, project, source, fromKeyframe);
     expect((await loadProject(store)).project).toEqual(project);
     expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
   } finally {

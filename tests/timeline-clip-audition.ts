@@ -2,9 +2,13 @@ import { expect, type Page } from '@playwright/test';
 import { newProject, type Project } from '../packages/document/src';
 import { pcm16WavFixture } from './wav-fixture';
 
-export function timelineClipAuditionFixture() {
+export function timelineClipAuditionFixture(fromKeyframe = false) {
   const project = newProject();
   Object.assign(project, { duration: 24, fps: 24, schemaVersion: 71, audioMasterGain: .5 });
+  if (fromKeyframe) {
+    project.layers[0].locked = true;
+    project.layers[0].keys.push({ frame: 3, shapes: [] });
+  }
   const source = Array.from({ length: 5000 }, (_, i) =>
     Math.round(16384 * Math.sin(2 * Math.PI * 441 * i / 48000)),
   );
@@ -22,7 +26,7 @@ export function timelineClipAuditionFixture() {
   return { project, bytes, source };
 }
 
-export async function verifyTimelineClipAudition(page: Page, project: Project, source: number[]) {
+export async function verifyTimelineClipAudition(page: Page, project: Project, source: number[], fromKeyframe = false) {
   const before = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
   await page.evaluate(() => {
     const Base = window.AudioContext;
@@ -38,14 +42,24 @@ export async function verifyTimelineClipAudition(page: Page, project: Project, s
       }
     };
   });
-  for (const index of [0, 1]) {
+  for (const index of fromKeyframe ? [0] : [0, 1]) {
     const clip = project.audioClips![index];
     const surface = index === 0 ? page.getByLabel('Timeline frames', { exact: true }) :
       page.getByRole('slider', { name: 'Audio waveform timeline position' });
-    await surface.click({ button: 'right', position: { x: 3 * 18 + 8, y: index === 0 ? 40 : 16 } });
-    await page.getByRole('menuitem', { exact: true,
-      name: index === 0 ? 'Preview audio clip: Tone…' : 'Preview audio clip: Tone (clip 2)…',
-    }).click({ timeout: 4000 });
+    let origin = surface;
+    if (fromKeyframe) {
+      await surface.click({ position: { x: 3 * 18 + 8, y: 40 } });
+      const panel = page.locator('[data-keyframe-properties]');
+      await expect(panel.getByRole('button', { name: 'Edit audio clip: Tone', exact: true })).toBeDisabled();
+      await expect(panel.getByRole('button', { name: 'Remove audio clip: Tone', exact: true })).toBeDisabled();
+      origin = panel.getByRole('button', { name: 'Preview audio clip: Tone', exact: true });
+      await origin.press('Enter', { timeout: 4000 });
+    } else {
+      await surface.click({ button: 'right', position: { x: 3 * 18 + 8, y: index === 0 ? 40 : 16 } });
+      await page.getByRole('menuitem', { exact: true,
+        name: index === 0 ? 'Preview audio clip: Tone…' : 'Preview audio clip: Tone (clip 2)…',
+      }).click({ timeout: 4000 });
+    }
     const dialog = page.getByRole('dialog', { name: 'Preview audio', exact: true });
     await expect(dialog.getByRole('heading', { name: /^Preview audio clip/ })).toBeVisible();
     await expect(dialog.getByLabel('Audio range first frame')).toHaveValue('4');
@@ -83,7 +97,7 @@ export async function verifyTimelineClipAudition(page: Page, project: Project, s
     expect(actual).toMatchObject({ frames: 8000, channels: 2, rate: 48000 });
     expect(actual.error).toBeLessThan(.000001);
     await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
-    await expect(surface).toBeFocused();
+    await expect(origin).toBeFocused();
     await expect.poll(() => page.evaluate(() =>
       (Reflect.get(window, 'clipAuditionContexts') as AudioContext[]).map(context => context.state),
     )).toEqual(Array(index + 1).fill('closed'));

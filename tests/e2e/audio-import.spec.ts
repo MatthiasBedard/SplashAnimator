@@ -222,8 +222,10 @@ test('stops a layered audio clip during a repeat without changing retained faded
   expect(await recovery(page)).toEqual({ ...project, schemaVersion: 73 });
 });
 
-test('previews a single saved audio clip from its timeline context', async ({ page }) => {
-  const { project, bytes, source } = timelineClipAuditionFixture();
+for (const fromKeyframe of [false, true]) test(fromKeyframe
+  ? 'previews a single saved audio clip from Keyframe Properties on a locked layer'
+  : 'previews a single saved audio clip from its timeline context', async ({ page }) => {
+  const { project, bytes, source } = timelineClipAuditionFixture(fromKeyframe);
   const license = process.env.SPLASH_TEST_LICENSE;
   const folder = 'C:/SplashTests/ClipAudition.spl';
   await page.addInitScript(({ project, bytes, folder, license }) => {
@@ -240,7 +242,7 @@ test('previews a single saved audio clip from its timeline context', async ({ pa
   }, { project, bytes: [...bytes], folder, license });
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-  await verifyTimelineClipAudition(page, project, source);
+  await verifyTimelineClipAudition(page, project, source, fromKeyframe);
 });
 
 test('saves and downloads an audio-only Opus soundtrack for the full timeline and a selected range', async ({ page }, testInfo) => {
