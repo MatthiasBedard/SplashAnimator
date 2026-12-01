@@ -32,7 +32,7 @@ import { expectSource, fillSource, sourceEditor } from '../e2e/monaco-source';
 import { auFixture } from '../au-fixture';
 import { pcm32WavFixture, float32WavFixture, pcm8WavFixture, pcm16WavFixture, pcm24WavFixture, extensibleWavFixture, g711WavFixture } from '../wav-fixture';
 import { g711AifcFixture, float32AifcFixture, float64AifcFixture, pcm32AiffFixture, pcmAifcFixture, pcm8AiffFixture, pcm24AiffFixture, taggedPcmAifcFixture, unsignedPcmAifcFixture } from '../aiff-fixture';
-import { timelinePanFixture, verifyTimelinePanPlayback } from '../timeline-pan-playback';
+import { applyChannelPreset, stereoChannelPresetFixture, timelinePanFixture, verifyTimelinePanPlayback } from '../timeline-pan-playback';
 import { timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
 import { libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
 import { testMovieAudioFixture, verifyTestMovieAudio } from '../test-movie-audio';
@@ -833,14 +833,18 @@ test('Windows temporary audio preview converts channels without importing assets
  }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 });
 
-test('Windows timeline playback preserves animated stereo balance on a mono source',async({playwright})=>{
+for (const preset of [false, true]) test(preset
+ ? 'Windows saves and reopens a right-only channel preset'
+ : 'Windows timeline playback preserves animated stereo balance on a mono source',async({playwright})=>{
  test.skip(process.platform!=='win32'||!binary||!license,'Requires the packaged Windows editor and fixture license.');
  const root=await mkdtemp(path.join(tmpdir(),'splash-native-timeline-pan-'));
  let app:Awaited<ReturnType<typeof launchNative>>|undefined;
  try{
-  const {project,bytes}=timelinePanFixture();project.name=fixtureName;
+  const {project,bytes}=preset ? stereoChannelPresetFixture() : timelinePanFixture();
+  project.name=fixtureName;
   const folder=path.join(root,project.name+'.spl');await mkdir(path.join(folder,'assets','audio'),{recursive:true});
-  await writeFile(path.join(folder,project.assets[0].path),bytes);await saveProject(new NodeDirectoryStore(folder),project,null);
+  const store = new NodeDirectoryStore(folder);
+  await writeFile(path.join(folder,project.assets[0].path),bytes);await saveProject(store,project,null);
   app=await launchNative(playwright.chromium,root,'timeline-pan');const {page}=app;
   await page.getByRole('button',{name:'Open editor',exact:true}).click();
   await page.getByRole('button',{name:'Help',exact:true}).click();await page.getByRole('button',{name:'Register…',exact:true}).click();
@@ -850,8 +854,21 @@ test('Windows timeline playback preserves animated stereo balance on a mono sour
    await registration.getByRole('button',{name:'Register license',exact:true}).click();await expect(registration.getByRole('status')).toContainText('License registered.');
   }
   await page.keyboard.press('Escape');await openNativeProject(app,folder);
-  const recovery=()=>page.evaluate(()=>localStorage.getItem('splash-recovery-v1')),before=await recovery();await verifyTimelinePanPlayback(page);
-  expect(await recovery()).toBe(before);expect((await loadProject(new NodeDirectoryStore(folder))).project).toEqual(project);
+  if (preset) {
+   const expected = await applyChannelPreset(page, project, 1);
+   await page.keyboard.press('Control+s');
+   await expect.poll(async () => (await loadProject(store)).project).toEqual(expected);
+   await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
+   await openNativeProject(app, folder);
+   await page.getByRole('button', { name: 'Control', exact: true }).click();
+   await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
+   await expect(page.getByRole('combobox', { name: 'Clip 1 channel preset', exact: true })).toHaveValue('1');
+   expect((await loadProject(store)).project).toEqual(expected);
+  } else {
+   const recovery=()=>page.evaluate(()=>localStorage.getItem('splash-recovery-v1')),before=await recovery();
+   await verifyTimelinePanPlayback(page);
+   expect(await recovery()).toBe(before);expect((await loadProject(store)).project).toEqual(project);
+  }
   expect(await readFile(path.join(folder,project.assets[0].path))).toEqual(Buffer.from(bytes));
  }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 });

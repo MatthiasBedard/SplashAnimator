@@ -149,6 +149,16 @@
    clip.balanceEnvelope?.splice(index,1);if(!clip.balanceEnvelope?.length)delete clip.balanceEnvelope;
    status='Unapplied changes.';
  }
+ function setClipBalance(clip: AudioClip, balance: number) {
+   if (balance === 0) delete clip.balance;
+   else clip.balance = balance;
+   status = 'Unapplied changes.';
+ }
+ function applyChannelPreset(clip: AudioClip, balance: number) {
+   delete clip.balanceEnvelope;
+   setClipBalance(clip, balance);
+   error = '';
+ }
  function balanceSweep(clip:AudioClip,from:-1|1){
    const audio=assets.find(asset=>asset.id===clip.assetId)?.audio;
    const end=clip.endSamples??audio?.frames,span=(end??0)-clip.offsetSamples;
@@ -210,6 +220,7 @@
  {@const asset=assets.find(asset=>asset.id===clip.assetId)}
  {@const audio=asset?.audio}
  {@const locked=snapshot.layers.some(layer=>layer.id===clip.layerId&&layer.locked)}
+ {@const balance=clip.balance??0}
  <fieldset data-audio-clip={clip.id} disabled={locked}><legend>Clip {i+1}{locked?' — locked layer':''}</legend>
  <label>Clip {i+1} asset <select bind:value={clip.assetId}>{#each assets as asset}<option value={asset.id}>{asset.audio!.name} — {asset.path}</option>{/each}</select></label>
  <label>Clip {i+1} timeline layer <select value={clip.layerId??''} onchange={event=>owner(clip,event.currentTarget.value)}><option value="">Scene audio (fixed frame)</option>{#each snapshot.layers as layer}<option value={layer.id} disabled={layer.locked}>{layer.name}{layer.locked?' (locked)':''}</option>{/each}</select></label>
@@ -272,14 +283,23 @@
  <label><input type="checkbox" checked={clip.solo??false} onchange={event=>{if(event.currentTarget.checked)clip.solo=true;else delete clip.solo;status='Unapplied changes.';}}/>Solo clip {i+1} in project mix</label>
  <label><input type="checkbox" checked={clip.loopToEnd??false} onchange={event=>{if(event.currentTarget.checked)clip.loopToEnd=true;else delete clip.loopToEnd;status='Unapplied changes.';}}/>Loop clip {i+1} to scene end</label>
  <label>Clip {i+1} total plays <input disabled={clip.loopToEnd===true} type="number" min="1" max="10000" step="1" value={clip.repeatCount??1} oninput={event=>{const value=event.currentTarget.valueAsNumber;if(value===1)delete clip.repeatCount;else clip.repeatCount=value;status='Unapplied changes.';}}/></label>
- <label>Clip {i+1} stereo balance <input disabled={!!clip.balanceEnvelope?.length} type="number" min="-100" max="100" step="1" value={(clip.balance??0)*100} oninput={event=>{const value=event.currentTarget.valueAsNumber;if(value===0)delete clip.balance;else clip.balance=value/100;status='Unapplied changes.';}}/></label>
- <label>Clip {i+1} balance slider <input disabled={!!clip.balanceEnvelope?.length} type="range" min="-100" max="100" step="1" value={(clip.balance??0)*100} aria-valuetext={`${Math.abs((clip.balance??0)*100)} percent ${(clip.balance??0)<0?'left':(clip.balance??0)>0?'right':'center'}`} oninput={event=>{const value=event.currentTarget.valueAsNumber;if(value===0)delete clip.balance;else clip.balance=value/100;status='Unapplied changes.';}}/></label>
+ <label>Clip {i+1} channel preset
+   <select value={clip.balanceEnvelope?.length || ![-1, 0, 1].includes(balance) ? '' : String(balance)}
+     onchange={event=>applyChannelPreset(clip, Number(event.currentTarget.value))}>
+     <option value="" disabled>Custom balance</option>
+     <option value="-1">Left only</option>
+     <option value="0">Centered</option>
+     <option value="1">Right only</option>
+   </select>
+ </label>
+ <label>Clip {i+1} stereo balance <input disabled={!!clip.balanceEnvelope?.length} type="number" min="-100" max="100" step="1" value={balance*100} oninput={event=>setClipBalance(clip,event.currentTarget.valueAsNumber/100)}/></label>
+ <label>Clip {i+1} balance slider <input disabled={!!clip.balanceEnvelope?.length} type="range" min="-100" max="100" step="1" value={balance*100} aria-valuetext={`${Math.abs(balance*100)} percent ${balance<0?'left':balance>0?'right':'center'}`} oninput={event=>setClipBalance(clip,event.currentTarget.valueAsNumber/100)}/></label>
  <label>Clip {i+1} volume (%) <input type="number" min="0" max="1600" step="1" aria-invalid={invalidVolumes[clip.id]||undefined} value={invalidVolumes[clip.id]?volumeDrafts[clip.id]:Math.abs(clip.gain)*100} oninput={e=>volume(clip,e.currentTarget.valueAsNumber)}/></label>
  <label>Clip {i+1} volume slider <input type="range" min="0" max="1600" step="1" value={Math.abs(clip.gain)*100} aria-valuetext={`${Math.round(Math.abs(clip.gain)*100)} percent`} oninput={e=>volume(clip,e.currentTarget.valueAsNumber)}/></label>
  <button disabled={(clip.balanceEnvelope?.length??0)>=8||!audio||(clip.endSamples??audio.frames)<=clip.offsetSamples} onclick={()=>addBalancePoint(clip)}>Add clip {i+1} balance point</button>
  <button onclick={()=>balanceSweep(clip,-1)}>Fade clip {i+1} left to right</button>
  <button onclick={()=>balanceSweep(clip,1)}>Fade clip {i+1} right to left</button>
- <p>Channel fade presets replace this clip's balance points with a sweep across its trimmed source. The points remain editable; clip volume, volume envelope, fades and static balance are retained. Loops restart the sweep.</p>
+ <p>Channel presets replace animated balance in this draft. Channel fades create editable balance points across the trimmed source and restart on each repeat.</p>
  {#if audio&&clip.balanceEnvelope?.length}
  <AudioEnvelope mode="balance" points={clip.balanceEnvelope.map(point=>({sample:point.sample,gain:(point.balance+1)/2}))} span={(clip.endSamples??audio.frames)-clip.offsetSamples} clipNumber={i+1} disabled={locked}
   change={(index,sample,gain)=>{const point=clip.balanceEnvelope?.[index];if(point){point.sample=sample;if(gain!==(point.balance+1)/2)point.balance=Math.round((gain*2-1)*1000000)/1000000;status='Unapplied changes.';}}}/>

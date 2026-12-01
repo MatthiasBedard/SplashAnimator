@@ -1,5 +1,5 @@
 import {expect,type Page} from '@playwright/test';
-import {newProject} from '../packages/document/src';
+import {newProject,type Project} from '../packages/document/src';
 import {pcm16WavFixture} from './wav-fixture';
 
 export function timelinePanFixture(){
@@ -8,6 +8,37 @@ export function timelinePanFixture(){
  project.assets=[{id:'pan-tone',path:'assets/audio/pan.wav',audio:{name:'Mono pan tone',format:'pcm16-wav',sampleRate:48000,channels:1,frames:48000}}];
  project.audioClips=[{id:'pan-clip',assetId:'pan-tone',layerId:project.layers[0].id,startFrame:3,offsetSamples:2400,endSamples:26400,gain:.5,loopToEnd:true,balanceEnvelope:[{sample:0,balance:-1},{sample:23999,balance:1}]}];
  return {project,bytes};
+}
+
+export function stereoChannelPresetFixture() {
+ const { project } = timelinePanFixture();
+ Object.assign(project.assets[0].audio!, { name: 'Stereo pan tone', channels: 2 });
+ const bytes = pcm16WavFixture([Array(48000).fill(16384), Array(48000).fill(-8192)], 48000);
+ return { project, bytes };
+}
+
+export async function applyChannelPreset(page: Page, original: Project, balance: -1 | 0 | 1) {
+ const recovery = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1') ?? 'null')?.project as Project | undefined);
+ const before = await recovery();
+ await page.getByRole('button', { name: 'Control', exact: true }).click();
+ await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
+ const dialog = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
+ const preset = dialog.getByRole('combobox', { name: 'Clip 1 channel preset', exact: true });
+ await expect(preset).toBeVisible();
+ const option = balance === -1 ? 'Left only' : balance === 1 ? 'Right only' : 'Centered';
+ await preset.selectOption({ label: option });
+ await expect(dialog.getByLabel('Clip 1 stereo balance', { exact: true })).toHaveValue(String(balance * 100));
+ await expect(dialog.getByLabel('Clip 1 balance point 1 sample', { exact: true })).toHaveCount(0);
+ expect(await recovery()).toEqual(before);
+ await dialog.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
+ await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+ const expected = structuredClone(original);
+ const clip = expected.audioClips![0];
+ delete clip.balanceEnvelope;
+ if (balance === 0) delete clip.balance;
+ else clip.balance = balance;
+ await expect.poll(recovery).toEqual(expected);
+ return expected;
 }
 
 /** Inspect the actual source buffer scheduled by normal timeline playback, not a mixer helper. */
