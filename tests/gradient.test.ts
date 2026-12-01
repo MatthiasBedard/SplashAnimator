@@ -9,6 +9,7 @@ import {
   gradientAxis,
   gradientStopPoint,
   moveGradientStop,
+  moveGradientEndpoint,
   moveGradientAxis,
   gradientPoint,
   removeGradientStop,
@@ -96,6 +97,19 @@ it('transforms gradient paint around its start while preserving stops and source
   expect(() => transformGradient(g, 0, 0, 0, 0)).toThrow();
   expect(() => transformGradient(g, NaN, 0, 0, 1)).toThrow();
   expect(() => transformGradient(g, 100001, 0, 0, 1)).toThrow();
+});
+
+it('maps endpoint edits through the paint basis and rejects collapsed or out-of-range targets', () => {
+  const g = shapeGradient(gradient(), 0.5, 30);
+  const target = { x: 42, y: 29 };
+  const next = moveGradientEndpoint(g, target);
+  const projected = gradientPoint(next, next.to);
+  expect(projected.x).toBeCloseTo(target.x);
+  expect(projected.y).toBeCloseTo(target.y);
+  expect({ ...next, to: g.to }).toEqual(g);
+  expect(g.to).toEqual({ x: 100, y: 0 });
+  expect(() => moveGradientEndpoint(g, g.from)).toThrow(/distinct/);
+  expect(() => moveGradientEndpoint(g, { x: Infinity, y: 0 })).toThrow(/finite/);
 });
 
 it('maps elliptical skewed paint handles and rotates the complete basis', () => {

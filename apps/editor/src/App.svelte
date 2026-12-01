@@ -2139,6 +2139,7 @@
     gradientAxis,
     gradientStopPoint,
     moveGradientStop,
+    moveGradientEndpoint,
     moveGradientAxis,
     removeGradientStop,
   } from '../../../packages/geometry/src/gradient';
@@ -7832,29 +7833,25 @@
         g.before.layers.find((l) => l.id === layerId)!,
         frame,
       ).shapes.find((s) => s.id === primary!.id)!;
-      const origin = worldPoint(
-        original,
-        gradientPart === 'stop'
-          ? gradientStopPoint(original.gradient!, gradientStopIndex)
-          : gradientPart === 'axis'
-            ? gradientAxis(original.gradient!)
-            : gradientPoint(original.gradient!, original.gradient![gradientPart]),
-      );
-      const target = localPoint(
-        primary,
-        snapPosition({ x: origin.x + p.x - g.start.x, y: origin.y + p.y - g.start.y }, e.altKey),
-      );
-      if (gradientPart === 'stop')
-        primary.gradient = moveGradientStop(original.gradient!, gradientStopIndex, target);
-      else if (gradientPart === 'axis') {
-        try {
-          primary.gradient = moveGradientAxis(original.gradient!, target);
-        } catch {
-          status = 'Keep the gradient axis away from a collapsed line';
-        }
-      } else
-        primary.gradient[gradientPart] =
-          gradientPart === 'from' ? target : gradientPoint(original.gradient!, target, true);
+      const gradient = original.gradient!;
+      const origin = worldPoint(original, gradientPart === 'stop'
+        ? gradientStopPoint(gradient, gradientStopIndex)
+        : gradientPart === 'axis' ? gradientAxis(gradient) : gradientPoint(gradient, gradient[gradientPart]));
+      const candidate = { x: origin.x + p.x - g.start.x, y: origin.y + p.y - g.start.y };
+      const constrainAngle = e.shiftKey && gradientPart === 'to' && gradient.kind === 'linear';
+      if (constrainAngle) snapLines = {};
+      const target = localPoint(original, constrainAngle
+        ? snapRay(worldPoint(original, gradient.from), candidate, 45)?.point ?? candidate
+        : snapPosition(candidate, e.altKey));
+      try {
+        if (gradientPart === 'stop') primary.gradient = moveGradientStop(gradient, gradientStopIndex, target);
+        else if (gradientPart === 'axis') primary.gradient = moveGradientAxis(gradient, target);
+        else if (gradientPart === 'from')
+          primary.gradient = transformGradient(gradient, target.x - gradient.from.x, target.y - gradient.from.y, 0, 1);
+        else primary.gradient = moveGradientEndpoint(gradient, target);
+      } catch (cause) {
+        status = cause instanceof Error ? cause.message : String(cause);
+      }
     }
     if (g.kind === 'move') {
       const originalKey = keyAt(g.before.layers.find(l => l.id === layerId)!, frame);

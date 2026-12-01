@@ -3,10 +3,22 @@ import { openWebExport, readWebDownload } from './web-export-files';
 import { test, expect } from '@playwright/test';
 import type { Project } from '../../packages/document/src';
 import { worldPoint } from '../../packages/geometry/src';
+import { gradientTransformFixture, verifyGradientTransform } from '../gradient-transform-workflow';
+
+test('Gradient Transform translates a radial fill and constrains a linear fill without moving the artwork', async ({ page }) => {
+  const project = gradientTransformFixture();
+  await page.addInitScript(project => {
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+  }, project);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await verifyGradientTransform(page, project);
+});
 test('multi-stop gradient editing retains stop colors through moves, undo and exported pixels', async ({
   page,
 }, testInfo) => {
   await page.goto('/');
+  await page.getByLabel('Drawing mode', { exact: true }).selectOption('object');
   const canvas = page.getByLabel('Drawing stage'),
     b = (await canvas.boundingBox())!;
   const read = () =>
@@ -105,6 +117,7 @@ test('elliptical radial gradient and skew persist, undo and export elliptical pi
   page,
 }) => {
   await page.goto('/');
+  await page.getByLabel('Drawing mode', { exact: true }).selectOption('object');
   const canvas = page.getByLabel('Drawing stage'),
     b = (await canvas.boundingBox())!;
   await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
@@ -160,6 +173,7 @@ test('numeric resize preserves skewed radial paint and rejects collapsed dimensi
   page,
 }) => {
   await page.goto('/');
+  await page.getByLabel('Drawing mode', { exact: true }).selectOption('object');
   const canvas = page.getByLabel('Drawing stage'),
     b = (await canvas.boundingBox())!;
   await page.getByRole('button', { name: 'Rectangle', exact: true }).click();

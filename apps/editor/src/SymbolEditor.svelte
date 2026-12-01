@@ -101,6 +101,7 @@
     gradientPoint,
     gradientStopPoint,
     moveGradientStop,
+    moveGradientEndpoint,
     gradientAxis,
     moveGradientAxis,
   } from '../../../packages/geometry/src/gradient';
@@ -116,6 +117,7 @@
   import { penPreview, penEndpoint } from '../../../packages/geometry/src/pen-preview';
   import { penAnchorAction, penAnchorCursor, preparePenAnchorEdit } from './pen-anchor-edit';
   import { smoothPath } from '../../../packages/geometry/src/path-edit';
+  import { snapRay } from '../../../packages/geometry/src/snapping';
   import { objectBounds } from '../../../packages/geometry/src/layout';
   import CanvasScrollbars from './CanvasScrollbars.svelte';
   import { createCanvasPan } from './canvas-pan';
@@ -642,33 +644,27 @@
     const g = paintGesture;
     if (!g || g.pointer !== e.pointerId) return;
     const p = point(e);
-    if (e.shiftKey) {
+    const constrainAngle = e.shiftKey && g.part === 'x' && g.original.gradient?.kind === 'linear';
+    if (e.shiftKey && !constrainAngle) {
       if (Math.abs(p.x - g.start.x) >= Math.abs(p.y - g.start.y)) p.y = g.start.y;
       else p.x = g.start.x;
     }
-    const start = localPoint(g.original, g.start),
-      end = localPoint(g.original, p),
-      original = paintHandle(g.original, g.part);
+    const original = worldPoint(g.original, paintHandle(g.original, g.part));
+    const candidate = { x: original.x + p.x - g.start.x, y: original.y + p.y - g.start.y };
+    const destination = localPoint(g.original, constrainAngle
+      ? snapRay(worldPoint(g.original, g.original.gradient!.from), candidate, 45)?.point ?? candidate
+      : candidate);
     try {
       const next = clone(g.before.artwork),
         target = next.find((s) => s.id === g.original.id)!;
-      const destination = { x: original.x + end.x - start.x, y: original.y + end.y - start.y };
       if (g.original.gradient) {
         const gradient = g.original.gradient;
         if (typeof g.part === 'number')
           target.gradient = moveGradientStop(gradient, g.part, destination);
         else if (g.part === 'origin')
-          target.gradient = transformGradient(gradient, end.x - start.x, end.y - start.y, 0, 1);
+          target.gradient = transformGradient(gradient, destination.x - gradient.from.x, destination.y - gradient.from.y, 0, 1);
         else if (g.part === 'y') target.gradient = moveGradientAxis(gradient, destination);
-        else {
-          const to = gradientPoint(gradient, destination, true);
-          if (
-            ![to.x, to.y].every((v) => Number.isFinite(v) && Math.abs(v) <= 100000) ||
-            Math.hypot(to.x - gradient.from.x, to.y - gradient.from.y) < 1e-6
-          )
-            throw new Error('Gradient endpoint must remain finite and distinct from its origin.');
-          target.gradient = { ...clone(gradient), to };
-        }
+        else target.gradient = moveGradientEndpoint(gradient, destination);
       } else if (typeof g.part !== 'number')
         target.bitmap = moveBitmapHandle(g.original.bitmap!, g.part, destination);
       artwork = next;
@@ -3045,8 +3041,9 @@
     selection; other property controls retain their active artwork item.
   </p>{/if}
   {#if canvasTool === 'gradient'}<p>
-      Drag the origin, endpoint or secondary axis to edit gradient paint. Drag colored circles below
-      the gradient axis to move color stops. Shift constrains movement; Escape cancels.
+      Drag the origin to move the fill, or drag the endpoint or secondary axis to reshape it.
+      Shift snaps a linear endpoint to 45° increments. Drag the colored circles to move stops.
+      Escape cancels.
     </p>{/if}
   {#if canvasTool === 'bitmap'}<p>
       Select bitmap artwork in Artwork, then drag the pink origin or axis handles. Shift constrains

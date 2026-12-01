@@ -168,6 +168,15 @@ export function resizeGradient(g: Gradient, sx: number, sy: number): Gradient {
   return next;
 }
 
+/** Move the endpoint in artwork coordinates while retaining the gradient's affine basis. */
+export function moveGradientEndpoint(g: Gradient, target: { x: number; y: number }): Gradient {
+  const to = gradientPoint(g, target, true);
+  if (![to.x, to.y].every(v => Number.isFinite(v) && Math.abs(v) <= 100000) ||
+      Math.hypot(to.x - g.from.x, to.y - g.from.y) < 1e-6)
+    throw new Error('Gradient endpoint must remain finite and distinct from its origin.');
+  return { ...clone(g), to };
+}
+
 /** Secondary paint-axis handle; its two directions control ellipse height and skew. */
 export function gradientAxis(g: Gradient) {
   const dx = g.to.x - g.from.x,
