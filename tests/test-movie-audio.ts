@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { newProject, type Project, type Vector } from '../packages/document/src';
+import { newProject, setAudioClips, type Project, type Vector } from '../packages/document/src';
 import { createBasicMotionSpan } from '../packages/animation/src/motion-spans';
 import { pcm16WavFixture } from './wav-fixture';
 
@@ -31,6 +31,16 @@ export function testMovieEventFixture(name?: string, loop = false) {
   const event = { id: 'event', assetId: 'tone', layerId: project.layers[0].id, startFrame: 6,
     offsetSamples: 0, gain: loop ? .5 : 1, startMode: 'event' } as const satisfies NonNullable<Project['audioClips']>[number];
   return { project, event, bytes: pcm16WavFixture([Array<number>(frames).fill(16384)], 8000) };
+}
+
+export function testMovieStartFixture(name?: string) {
+  const { project, bytes } = testMovieAudioFixture(name);
+  const { assetId } = project.audioClips![0];
+  setAudioClips(project, [
+    { id: 'event', assetId, startFrame: 1, offsetSamples: 0, gain: .5, startMode: 'event' },
+    { id: 'start', assetId, startFrame: 3, offsetSamples: 0, gain: 1, startMode: 'if-idle' },
+  ]);
+  return { project, bytes };
 }
 
 export function addRememberedEventArtwork(project: Project) {
@@ -84,6 +94,43 @@ async function installMovieAudioClock(page: Page, rate: number) {
     } as unknown as typeof AudioContext;
   }, rate);
   return () => page.evaluate(() => Reflect.get(window, 'movieAudioClock') as MovieAudioClock);
+}
+
+export async function verifyMovieDynamicStart(page: Page) {
+  const clock = await installMovieAudioClock(page, 8000);
+  const time = (time: number) => page.evaluate(value => { Reflect.get(window, 'movieAudioClock').time = value; }, time);
+  const control = page.getByRole('button', { name: 'Control', exact: true });
+  await control.click();
+  await page.getByRole('button', { name: /^Test movie\b/i }).click();
+  const movie = page.getByRole('dialog', { name: 'Test movie', exact: true });
+  const pause = movie.getByRole('button', { name: 'Pause movie', exact: true });
+  const resume = movie.getByRole('button', { name: 'Resume movie', exact: true });
+  const position = page.locator('[aria-label="Audio waveform timeline position"]');
+  const starts = async () => (await clock()).records.filter(record => !record.loop && record.samples[0] * record.gain === .5);
+  await movie.getByRole('button', { name: 'Play with audio', exact: true }).click();
+  await expect(pause).toBeEnabled();
+  const main = (await clock()).records[0];
+  expect(main.offset).toBe(0);
+  await time(.31);
+  await expect(position).toHaveAttribute('aria-valuenow', '4');
+  expect(await starts()).toEqual([]);
+  await time(1.01);
+  await expect(position).toHaveAttribute('aria-valuenow', '3');
+  await pause.click();
+  await time(1.8);
+  await expect(position).toHaveAttribute('aria-valuenow', '3');
+  expect(await starts()).toEqual([]);
+  await resume.click();
+  await expect(pause).toBeEnabled();
+  await time(1.90);
+  await expect.poll(async () => (await starts()).length, { timeout: 4000 }).toBe(1);
+  const [started] = await starts();
+  expect(started).toMatchObject({ when: 1.9, rate: 8000 });
+  expect(started.offset).toBeCloseTo(.01, 8);
+  await movie.getByRole('button', { name: 'Close ×', exact: true }).click();
+  await expect(control).toBeFocused();
+  expect((await clock()).closed).toBe(1);
+  return started;
 }
 
 export async function verifyMovieLoopEvent(page: Page) {

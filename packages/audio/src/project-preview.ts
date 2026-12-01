@@ -12,8 +12,8 @@ export function authoredProjectAudioChannels(project: Pick<Project, 'audioClips'
   return project.assets.some(asset => referenced.has(asset.id) && asset.audio?.channels === 2) ? 2 : 1;
 }
 
-export interface ProjectAudioJob {signal?:AbortSignal;timeoutMs?:number;startFrame?:number;endFrame?:number;channelCount?:1|2;sampleRate?:number;separateEvents?:boolean}
-export type PreparedMovieEvent = {startSample:number;channels:Float32Array[]};
+export interface ProjectAudioJob {signal?:AbortSignal;timeoutMs?:number;startFrame?:number;endFrame?:number;channelCount?:1|2;sampleRate?:number;separateEvents?:boolean;dynamicStarts?:boolean}
+export type PreparedMovieEvent = {startSample:number;channels:Float32Array[];assetId?:string;ifIdle?:boolean};
 /** Loader must honor the signal where possible. Late results are ignored; no playback or writes.
  * Only referenced assets load, once each, serially. Blob admission precedes byte allocation.
  * The mix covers the half-open frame range [startFrame, endFrame).
@@ -36,11 +36,27 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   const range=audioSampleRange(startFrame,endFrame,snapshot.fps,sampleRate);
   if(endFrame>snapshot.duration)throw new Error('Project audio range exceeds limits.');
   if(job.separateEvents&&(startFrame!==0||endFrame!==snapshot.duration))throw Error('Independent Event playback requires the full scene.');
-  const gainFor=(clip:typeof clips[number])=>clip.muted||(soloing&&!clip.solo)||skipped.has(clip.id)?0:clip.gain*(snapshot.audioMasterGain??1);
+  if(job.dynamicStarts&&!job.separateEvents)throw Error('Live Start cues require independent playback.');
+  const liveStart=(clip:typeof clips[number])=>job.dynamicStarts&&clip.startMode==='if-idle'&&!clip.loopToEnd;
+  const independent=(clip:typeof clips[number])=>!clip.loopToEnd&&(clip.startMode==='event'||liveStart(clip));
+  const gainFor=(clip:typeof clips[number])=>clip.muted||(soloing&&!clip.solo)||(!liveStart(clip)&&skipped.has(clip.id))?0:clip.gain*(snapshot.audioMasterGain??1);
+  const timelineBlocked=new Set<number>();
+  if(job.dynamicStarts&&clips.some(liveStart)){
+    const occupiedUntil=new Map<string,number>();
+    // The soundtrack remains synchronized to the playhead during Pause.
+    // Its already-playing instances block Start in document order.
+    for(const {clip,index} of clips.map((clip,index)=>({clip,index})).sort((a,b)=>a.clip.startFrame-b.clip.startFrame)){
+      if(gainFor(clip)===0)continue;
+      const {start,end}=timelineClipSamples(clip,assets.get(clip.assetId)!.audio!,snapshot,sampleRate);
+      const occupied=occupiedUntil.get(clip.assetId)??0;
+      if(liveStart(clip)&&occupied>start)timelineBlocked.add(index);
+      if(!independent(clip)&&end>start)occupiedUntil.set(clip.assetId,Math.max(occupied,end));
+    }
+  }
   const events=new Map<number,{start:number;length:number}>();
   let outputSamples=range.end-range.start;
   if(job.separateEvents){
-    for(const [index,clip] of clips.entries())if(clip.startMode==='event'&&!clip.loopToEnd&&gainFor(clip)!==0){
+    for(const [index,clip] of clips.entries())if(independent(clip)&&!timelineBlocked.has(index)&&gainFor(clip)!==0){
       const {start,end}=timelineClipSamples(clip,assets.get(clip.assetId)!.audio!,snapshot,sampleRate);
       if(end>start){events.set(index,{start,length:end-start});outputSamples+=end-start;}
     }
@@ -100,11 +116,13 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
     const mix=(input:TimelinePcmClip[],first:number,last:number)=>wait(mixTimelinePcmAsync(input,
       {startFrame:first,endFrame:last,fps:snapshot.fps,sampleRate,channelCount,convertChannels},
       {signal:controller.signal,timeoutMs:remaining()}));
-    const mixed=await mix(sources.filter((_,index)=>!events.has(index)),startFrame,endFrame);
+    const mixed=await mix(sources.filter((_,index)=>!events.has(index)&&!timelineBlocked.has(index)),startFrame,endFrame);
     const eventSounds:PreparedMovieEvent[]=[];
     for(const [index,{start,length}] of events){
       const event=await mix([{...sources[index],startFrame:0,playbackFrames:undefined}],0,Math.ceil(length*snapshot.fps/sampleRate));
-      eventSounds.push({startSample:start,channels:event.channels.map(channel=>channel.slice(0,length))});
+      const clip=clips[index];
+      eventSounds.push({startSample:start,channels:event.channels.map(channel=>channel.slice(0,length)),
+        ...(job.dynamicStarts?{assetId:clip.assetId,...(liveStart(clip)?{ifIdle:true}:{})}:{})});
     }
     return {...mixed,resampling,eventSounds,playbackGain};
   }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);controller.abort();}

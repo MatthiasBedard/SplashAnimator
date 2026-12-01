@@ -8,6 +8,23 @@ import {resamplePcm} from '../packages/audio/src/resample';
 import {authoredProjectAudioChannels,prepareProjectAudio} from '../packages/audio/src/project-preview';
 const fixture=()=>{const p=newProject();p.fps=100;p.duration=2;p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:160}}];p.audioClips=[{id:'c',assetId:'a',startFrame:0,offsetSamples:0,gain:1}];return p;};
 const blob=()=>new Blob([pcm16WavFixture([Array(160).fill(16384)])]);
+it('defers finite Start decisions for Test Movie and retains timeline and export exclusions', async () => {
+ const p=fixture();
+ p.schemaVersion=75;
+ const base=p.audioClips![0];
+ p.audioClips=[{...base,startMode:'event'},{...base,id:'start',startFrame:1,startMode:'if-idle'}];
+ const load=async()=>blob();
+ const live=await prepareProjectAudio(p,load,{separateEvents:true,dynamicStarts:true});
+ expect(live.eventSounds).toMatchObject([{assetId:'a',startSample:0},{assetId:'a',startSample:80,ifIdle:true}]);
+ expect(live.channels[0]).toEqual(new Float32Array(160));
+ const exportMix=await prepareProjectAudio(p,load,{separateEvents:true});
+ expect(exportMix.eventSounds).toHaveLength(1);
+ expect((await prepareProjectAudio(p,load)).channels[0]).toEqual(new Float32Array(160).fill(.5));
+ delete p.audioClips[0].startMode;
+ const withTrack=await prepareProjectAudio(p,load,{separateEvents:true,dynamicStarts:true});
+ expect(withTrack.eventSounds).toEqual([]);
+ expect(withTrack.channels[0]).toEqual(new Float32Array(160).fill(.5));
+});
 it('keeps audible finite Events separate in a full scene preview', async () => {
  const p=fixture();
  p.schemaVersion=75;

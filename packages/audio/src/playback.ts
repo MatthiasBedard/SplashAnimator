@@ -125,12 +125,15 @@ function createMovieAudioPlayback(audioSampleRange:typeof import('./pcm').audioS
  if(loop&&events.reduce((count,event)=>count+1+Math.ceil(((event.channels[0]?.length??0)+lookAhead)/frames),0)>4096)
   throw Error('Too many Event sounds overlap during loop playback. Shorten the Events or turn off Loop movie with audio.');
  const main=bufferFor(context,channels,frames,sampleRate);
- const voices=events.map(event=>{
+ const voices=events.map((event,order)=>{
   if(!Number.isSafeInteger(event.startSample)||event.startSample<0||event.startSample>=frames||
-    event.channels.length!==channels.length||!event.channels[0]?.length)throw Error('Invalid Event playback samples.');
+    event.channels.length!==channels.length||!event.channels[0]?.length||
+    (event.ifIdle&&(typeof event.assetId!=='string'||!event.assetId)))throw Error('Invalid Event playback samples.');
   return {next:event.startSample+(loop&&event.startSample<firstSample?frames:0),
+    assetId:event.assetId,ifIdle:event.ifIdle,order,
     buffer:bufferFor(context,event.channels,event.channels[0].length,sampleRate)};
  });
+ const hasStarts=voices.some(voice=>voice.ifIdle);
  const gain=playbackGain===1?undefined:context.createGain();
  if(gain){gain.gain.value=playbackGain;gain.connect(context.destination);}
  const output=gain??context.destination;
@@ -175,19 +178,41 @@ function createMovieAudioPlayback(audioSampleRange:typeof import('./pcm').audioS
  const schedule=(now:number,at:number)=>{
   if(loop)for(const cue of scheduled)if(now>=cue.end){release(cue.node);scheduled.delete(cue);}
   const horizon=loop?at+lookAhead:Infinity;
+  const due:{voice:typeof voices[number];sample:number}[]=[];
+  const playCue=(voice:typeof voices[number],sample:number)=>{
+   const from=Math.max(0,at-sample)/sampleRate;
+   if(from>=voice.buffer.duration)return false;
+   const when=now+Math.max(0,sample-at)/sampleRate;
+   const cue:ScheduledEvent={voice,sample,when,end:when+voice.buffer.duration-from,
+     node:start(voice.buffer,when,from,()=>scheduled.delete(cue))};
+   scheduled.add(cue);
+   return true;
+  };
   for(const voice of voices){
    const duration=voice.buffer.length;
    if(loop&&voice.next+duration<=at)voice.next+=(Math.floor((at-voice.next-duration)/frames)+1)*frames;
-   while(voice.next<=horizon&&Number.isFinite(voice.next)){
+   // Start decides at playback time. Pause can let an earlier Event finish
+   // even when the next cue has not moved on the animation timeline.
+   while(voice.next<=(voice.ifIdle?at:horizon)&&Number.isFinite(voice.next)){
     const sample=voice.next;
     voice.next=loop?sample+frames:Infinity;
-    const from=Math.max(0,at-sample)/sampleRate;
-    if(from>=voice.buffer.duration)continue;
-    const when=now+Math.max(0,sample-at)/sampleRate;
-    const cue:ScheduledEvent={voice,sample,when,end:when+voice.buffer.duration-from,
-      node:start(voice.buffer,when,from,()=>scheduled.delete(cue))};
-    scheduled.add(cue);
+    if(voice.ifIdle)due.push({voice,sample});
+    else playCue(voice,sample);
    }
+  }
+  if(!due.length)return;
+  const order=(a:typeof due[number],b:typeof due[number])=>a.sample-b.sample||a.voice.order-b.voice.order;
+  const firstActive=new Map<string,typeof due[number]>();
+  for(const cue of scheduled){
+   const assetId=cue.voice.assetId;
+   if(!assetId||cue.when>now||now>=cue.end)continue;
+   const prior=firstActive.get(assetId);
+   if(!prior||order(cue,prior)<0)firstActive.set(assetId,cue);
+  }
+  for(const candidate of due.sort(order)){
+   const assetId=candidate.voice.assetId!,prior=firstActive.get(assetId);
+   if(prior&&order(prior,candidate)<0)continue;
+   if(playCue(candidate.voice,candidate.sample))firstActive.set(assetId,candidate);
   }
  };
  const resume=()=>{
@@ -211,7 +236,7 @@ function createMovieAudioPlayback(audioSampleRange:typeof import('./pcm').audioS
    if(failure)throw failure;
    if(stopped||context.state==='closed')throw Error('Timeline audio playback has ended.');
    const now=context.currentTime,at=cursor(now);
-   if(loop&&!paused)schedule(now,at);
+   if(!paused&&(loop||hasStarts))schedule(now,at);
    const sample=loop?Math.floor(at)%frames:Math.min(frames-1,Math.floor(at));
    const frame=audioFrameAtSample(sample,0,endFrame,fps,sampleRate);
    const pictureEnded=!loop&&at>=frames;

@@ -152,6 +152,27 @@ it('pauses untriggered Events, lets active Events finish and resumes the same pi
  expect(nodes[4].stop).toHaveBeenCalledOnce();
 });
 
+it('honors same-frame Start order and asset identity during one-pass playback', () => {
+ const { context, nodes } = fixture();
+ context.createBuffer.mockImplementation((_channels?:number,length=0,rate=8000)=>({
+  length,duration:length/rate,copyToChannel:vi.fn(),
+ }));
+ const cue=(assetId:string,ifIdle=false)=>({assetId,ifIdle,startSample:1600,channels:[new Float32Array(6400)]});
+ const playback=startMovieAudioWithEvents(context as unknown as AudioContext,[new Float32Array(8000)],[
+  cue('starts-first',true),cue('starts-first'),cue('event-first'),cue('event-first',true),cue('different',true),
+ ],{fps:10,endFrame:10,sampleRate:8000,playbackGain:1});
+ try {
+  expect(nodes).toHaveLength(3);
+  context.currentTime=.2;
+  expect(playback.position()).toMatchObject({frame:2,eventsPlaying:true});
+  // The first Start and the unrelated Start play. The Start following its
+  // same-frame Event is suppressed.
+  expect(nodes).toHaveLength(5);
+  expect(nodes[3].start).toHaveBeenCalledWith(.2,0);
+  expect(nodes[4].start).toHaveBeenCalledWith(.2,0);
+ } finally { playback.stop(); }
+});
+
 it('stops current Events while preserving later cues and the timeline clock', () => {
  const { context, nodes } = fixture();
  context.createBuffer.mockImplementation((_channels?:number,length=0,rate=8000)=>({

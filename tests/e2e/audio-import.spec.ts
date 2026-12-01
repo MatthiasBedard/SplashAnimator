@@ -19,7 +19,39 @@ import { highRateClipAuditionFixture, playHighRateClipAudition, prepareHighRateC
 import { audioAssetStopFixture, audioClipStopFixture, savedAudioStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
 import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
 import { libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
-import { testMovieAudioFixture, testMovieEventFixture, verifyMovieEventTail, verifyMovieLoopEvent, verifyTestMovieAudio } from '../test-movie-audio';
+import { testMovieAudioFixture, testMovieEventFixture, testMovieStartFixture, verifyMovieDynamicStart, verifyMovieEventTail, verifyMovieLoopEvent, verifyTestMovieAudio } from '../test-movie-audio';
+
+test('looping Test Movie starts a quiet asset after an Event finishes during Pause', async ({ page }) => {
+  const { project, bytes } = testMovieStartFixture();
+  const folder = 'C:/SplashTests/DynamicStart.spl';
+  await page.addInitScript(({ project, folder, bytes }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        return null;
+      } });
+  }, { project, folder, bytes: [...bytes] });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const started = await verifyMovieDynamicStart(page);
+  const rendered = await page.evaluate(async sound => {
+    const context = new OfflineAudioContext(1, 18800, sound.rate);
+    const buffer = context.createBuffer(1, sound.samples.length, sound.rate);
+    buffer.copyToChannel(Float32Array.from(sound.samples), 0);
+    const source = context.createBufferSource(), gain = context.createGain();
+    source.buffer = buffer;
+    gain.gain.value = sound.gain;
+    source.connect(gain);gain.connect(context.destination);
+    source.start(sound.when, sound.offset);
+    const samples = (await context.startRendering()).getChannelData(0);
+    return [15199, 15200, 18319, 18320].map(index => samples[index]);
+  }, started);
+  expect(rendered).toEqual([0, .5, .5, 0]);
+  expect(await recovery(page)).toEqual(project);
+});
 
 test('looping Test Movie retriggers a still-playing Event sound', async ({ page }) => {
   const { project, event, bytes } = testMovieEventFixture(undefined, true);

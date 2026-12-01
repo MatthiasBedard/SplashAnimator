@@ -297,7 +297,8 @@
           const bytes=await store.readAudio(path,loadSignal);
           active();
           return new Blob([new Uint8Array(bytes)],{type:'audio/wav'});
-        },{signal,timeoutMs:60000,sampleRate,channelCount,separateEvents:owner.movieSession!==undefined,...owner.range});
+        },{signal,timeoutMs:60000,sampleRate,channelCount,separateEvents:owner.movieSession!==undefined,
+          dynamicStarts:owner.movieSession!==undefined,...owner.range});
       };
       const [mixed]=await Promise.all([prepare(),resumed]);
       active();
