@@ -69,7 +69,25 @@ const integrationStyles = `
   .splash-close:hover { color: #003877; }
   .splash-close:focus-visible { outline: 2px solid #0069ef; outline-offset: 2px; }
   @media (max-width: 700px) { :host([data-ready]) .license { margin-inline-end: 24px; } }
-  @media (prefers-reduced-motion: reduce) { .fill { transition: none; } }
+  /* Startup has no measurable progress, so the bar shows an indeterminate sweep instead of a percentage. */
+  .bar.indeterminate { position: relative; }
+  .bar.indeterminate .fill {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: 32%;
+    animation: splash-sweep 1.4s cubic-bezier(.45, 0, .55, 1) infinite;
+  }
+  @keyframes splash-sweep {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(312.5%); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .fill { transition: none; }
+    /* A gentle glow in place, without movement. */
+    .bar.indeterminate .fill { width: 100%; animation: splash-glow 2.4s ease-in-out infinite alternate; }
+    @keyframes splash-glow { from { opacity: .35; } to { opacity: .9; } }
+  }
 `;
 
 export const showSplashScreenEvent = 'splash:show';
@@ -95,6 +113,12 @@ export function showStartup(host: HTMLElement) {
   card.removeAttribute('role');
   const status = card.querySelector('#status')!;
   status.setAttribute('role', 'status');
+  // No startup step reports progress: an indeterminate bar (no value) replaces the stuck 0%.
+  const bar = card.querySelector('#progressBar');
+  bar?.classList.add('indeterminate');
+  bar?.removeAttribute('aria-valuenow');
+  bar?.setAttribute('aria-label', 'Loading');
+  card.querySelector('#percent')?.remove();
   const button = document.createElement('button');
   button.type = 'button';
   button.hidden = true;

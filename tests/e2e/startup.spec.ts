@@ -109,8 +109,15 @@ test('startup stays over the loaded editor until the user opens it', async ({ pa
   try {
     await expect(startup.getByRole('status')).toHaveText('Starting Splash Animator…');
     await expect(close).toBeHidden();
-    await expect(startup.getByRole('progressbar')).toBeVisible();
-    await expect(startup.locator('#percent')).toBeVisible();
+    // Loading has no measurable progress: the bar is indeterminate (no value) and animates, with no percentage.
+    const bar = startup.getByRole('progressbar', { name: 'Loading' });
+    await expect(bar).toBeVisible();
+    await expect(bar).not.toHaveAttribute('aria-valuenow');
+    await expect(startup.locator('#percent')).toHaveCount(0);
+    await expect(bar.locator('.fill')).toHaveCSS('animation-name', 'splash-sweep');
+    const sweep = () => bar.locator('.fill').evaluate(fill => fill.getBoundingClientRect().left);
+    const first = await sweep();
+    await expect.poll(sweep).not.toBe(first);
     await expect(startup).toHaveCSS('background-color', 'rgb(23, 36, 58)');
     await expect(startup).toHaveCSS('backdrop-filter', 'none');
     await expect(startup.getByText(`v${version}`, { exact: true })).toBeVisible();
