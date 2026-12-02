@@ -43,7 +43,7 @@ import { installMovieAudioClock, addRememberedEventArtwork, testMovieAudioFixtur
 import { webExportData } from '../e2e/web-export-files';
 import { gradientTransformFixture, verifyGradientRamp, verifyGradientTransform } from '../gradient-transform-workflow';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { symbolAudioPlacementFixture, moveAndDuplicateSymbolAudio, expectSymbolAudioPlacement, previewSymbolAudioClip, overlappingSymbolAudioFixture, removeSymbolAudioClip, expectSymbolAudioRemoval, editOverlappingSymbolAudioClip, expectEditedSymbolAudioClip, symbolAudioMixFixture, soloSymbolAudioClip, expectSymbolAudioSolo, symbolAudioCutBounds, symbolAudioCutFixture, expectSymbolAudioCut, cutSymbolAudio, symbolLibraryDropFixture, verifySymbolLibraryDrop, symbolLibraryLayersFixture, placeLibrarySoundsOnSeparateSymbolLayers, expectLibrarySoundsOnSeparateSymbolLayers, librarySoundTestFixture, openSymbolLibrarySoundTest, placeLibrarySoundFromSymbolStageAndFrameMenu, importAudioIntoSymbol, symbolKeyframeSoundFixture, editSoundInSymbolKeyframe, authorSymbolClipEffects, expectedSymbolClipEffectsSample, symbolClipEffectsFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, authorMovieTimelineStartStop, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { symbolAudioPlacementFixture, moveAndDuplicateSymbolAudio, expectSymbolAudioPlacement, previewSymbolAudioClip, overlappingSymbolAudioFixture, removeSymbolAudioClip, expectSymbolAudioRemoval, editOverlappingSymbolAudioClip, expectEditedSymbolAudioClip, symbolAudioMixFixture, soloSymbolAudioClip, expectSymbolAudioSolo, symbolAudioCutBounds, symbolAudioCutFixture, expectSymbolAudioCut, cutSymbolAudio, symbolLibraryDropFixture, playSharedSymbolAudio, verifySymbolLibraryDrop, symbolLibraryLayersFixture, placeLibrarySoundsOnSeparateSymbolLayers, expectLibrarySoundsOnSeparateSymbolLayers, librarySoundTestFixture, openSymbolLibrarySoundTest, placeLibrarySoundFromSymbolStageAndFrameMenu, importAudioIntoSymbol, symbolKeyframeSoundFixture, editSoundInSymbolKeyframe, authorSymbolClipEffects, expectedSymbolClipEffectsSample, symbolClipEffectsFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, authorMovieTimelineStartStop, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
 
 const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
@@ -596,6 +596,30 @@ for (const placement of ['timeline', 'stage', 'separate'] as const) test(placeme
       await expect(overlay.locator('[data-layer-audio-samples]')).toHaveCount(2);
       expect(await store.readAudio(separate.secondPath)).toEqual(separate.secondBytes);
     }
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test('Windows plays draft audio on the shared symbol timeline', async ({ playwright }) => {
+  test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-symbol-draft-audio-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const { project, path: assetPath, bytes } = symbolLibraryDropFixture(fixtureName);
+    const folder = path.join(root, project.name + '.spl');
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    await store.writeNewAudio(assetPath, bytes);
+    await saveProject(store, project, null);
+    app = await launchNative(playwright.chromium, root, 'symbol-draft-audio');
+    await app.page.setViewportSize({ width: 1440, height: 1000 });
+    await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await openNativeProject(app, folder);
+    await playSharedSymbolAudio(app.page);
+    expect((await loadProject(store)).project).toEqual(project);
+    expect(await store.readAudio(assetPath)).toEqual(bytes);
   } finally {
     await app?.close();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

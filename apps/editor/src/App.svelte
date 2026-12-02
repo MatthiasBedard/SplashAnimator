@@ -187,6 +187,7 @@
     controller: AbortController;
     context: AudioContext;
     source: Project;
+    scope: ScopedSymbolEditor | null;
     folder: string;
     revision: number;
     first: number;
@@ -214,8 +215,8 @@
     const ownedView = preview
       ? owner.movieSession === previewSession && !!previewRenderer
       : owner.movieSession === undefined;
-    return timelineAudio===owner&&project===owner.source&&projectFolder===owner.folder&&historyTick===owner.revision&&
-      ownedView&&!busy&&!gesture&&!timelineDrag&&!timelineScrub.active&&!timelineEdit.active&&!penDraft&&!modal&&!scopedSymbol&&!sampledStageMode&&
+    return timelineAudio===owner&&project===owner.source&&scopedSymbol===owner.scope&&timelineAudioFolder===owner.folder&&historyTick===owner.revision&&
+      ownedView&&!busy&&!gesture&&!timelineDrag&&!timelineScrub.active&&!timelineEdit.active&&!penDraft&&!modal&&!scopedTimeline&&!sampledStageMode&&
       (owner.playback?playing||owner.finishingTail:frame===owner.cursor);
   }
   function reportTimelineAudioFailure(cause: unknown, movieSession?: number) {
@@ -258,17 +259,19 @@
       if(owner?.range&&owner.source===project&&owner.revision===historyTick)frame=owner.cursor;
       return;
     }
-    if(!audioImportAvailable||!projectFolder||!sceneTimelineHasAudio||scopedSymbol||sampledStageMode||preview){playing=true;return;}
-    startTimelineAudio(projectFolder);
+    const folder=timelineAudioFolder;
+    if(!audioImportAvailable||!folder||!sceneTimelineHasAudio||sampledStageMode||preview){playing=true;return;}
+    startTimelineAudio(folder);
   }
   function canLoopSelectedTimelineAudio(){
-    return !!(audioImportAvailable&&projectFolder&&sceneTimelineHasAudio&&!scopedSymbol&&!sampledStageMode&&!preview&&
+    return !!(audioImportAvailable&&timelineAudioFolder&&sceneTimelineHasAudio&&!sampledStageMode&&!preview&&
       !playing&&!timelineAudio&&!busy&&!gesture&&!timelineDrag&&!timelineScrub.active&&!timelineEdit.active&&
       !penDraft&&!modal&&!pendingDrawingJobs&&!futureTimelineBlock&&rangeStart<rangeEnd&&rangeEnd<project.duration);
   }
   function loopSelectedTimelineAudio(){
-    if(!projectFolder||!canLoopSelectedTimelineAudio())return;
-    startTimelineAudio(projectFolder,{startFrame:rangeStart,endFrame:rangeEnd+1});
+    const folder=timelineAudioFolder;
+    if(!folder||!canLoopSelectedTimelineAudio())return;
+    startTimelineAudio(folder,{startFrame:rangeStart,endFrame:rangeEnd+1});
     menu='';
   }
   function startTimelineAudio(folder: string, range?: TimelineAudioRange, movieSession?: number, loop=true, includeMovieAudio=false){
@@ -276,7 +279,7 @@
     try{
       const snapshot=clone($state.snapshot(project));
       const context=new AudioContext();
-      const owner:TimelineAudioJob={context,controller:new AbortController(),source:project,folder,revision:historyTick,
+      const owner:TimelineAudioJob={context,controller:new AbortController(),source:project,scope:scopedSymbol,folder,revision:historyTick,
         first:range?.startFrame??(loop&&!includeMovieAudio?frame:0),cursor:frame,range,movieSession,loop,includeMovieAudio};
       timelineAudio=owner;
       error='';
@@ -3948,6 +3951,7 @@
   let authoringButtonPose = $state.raw<{ project: Project; position: number; masked?: ReturnType<typeof maskedButtonPose> }>();
   let testMaskedPose: ReturnType<typeof maskedButtonPose> | undefined;
   function clearSceneEditorGestures() {
+    stopTimelineAudio();
     canvasTouch.end();
     endCanvasPan();
     spaceHand = false;
@@ -4176,6 +4180,7 @@
           throw Error('The shared symbol draft changed. Reopen Advanced Timeline.');
       };
       verify();
+      stopTimelineAudio();
       playing = false;
       error = '';
       const folder = root.source.projectFolder;
