@@ -289,7 +289,10 @@
   function selectFrame(track: string, at: number, internal = false) {
     if (!internal) stopTimelineGesture();
     if (track === layerId && at === frame) {
-      if (playing) stopPlayback();
+      if (playing) {
+        stopPlayback();
+        frame = at;
+      }
       futureRange = null;
       futureCell = null;
       return true;
@@ -1093,17 +1096,26 @@
     draft: SymbolDefinition;
     clock: ReturnType<typeof createSymbolPreviewClock>;
     base: number;
+    selection?: { first: number; last: number; cursor: number; viewport: number };
     audio?: PlaybackAudio;
     start?: number;
     frame?: number;
     movieSignature?: string;
   };
   let playbackSession: PlaybackSession | undefined;
+  let playbackAudioState = $state<'playing' | 'pausing' | 'paused' | 'resuming' | null>(null);
+  const canLoopSymbolAudio = $derived(!!(waveformProject && loadButtonSound && !playing &&
+    blockSelected && !futureBlock && rangeStart < rangeEnd && rangeEnd < duration));
   function stopPlayback() {
-    const audio = playbackSession?.audio;
+    const session = playbackSession, audio = session?.audio;
     playbackSession = undefined;
     playbackTracks = [];
     playing = false;
+    playbackAudioState = null;
+    if (session?.selection && draft === session.draft) {
+      frame = session.selection.cursor;
+      frameStart = session.selection.viewport;
+    }
     if (audio) {
       clearTimeout(audio.timeout);
       audio.controller.abort();
@@ -1134,14 +1146,18 @@
           const bytes = await readAudio(path, loadSignal);
           active();
           return new Blob([new Uint8Array(bytes)], { type: 'audio/wav' });
-        }, { signal, timeoutMs: 60000, sceneAudioBaseRate: audio.context.sampleRate });
+        }, { signal, timeoutMs: 60000, sceneAudioBaseRate: audio.context.sampleRate,
+          startFrame: session.selection?.first, endFrame: session.selection ? session.selection.last + 1 : undefined,
+        });
       };
       const [mixed] = await Promise.all([prepare(), resumed]);
       active();
       current();
       audio.playback = startTimelineAudioPlayback(audio.context, mixed.channels, {
-        fps: project.fps, sampleRate: mixed.sampleRate, firstFrame: session.base, startFrame: 0, endFrame: project.duration,
+        fps: project.fps, sampleRate: mixed.sampleRate, firstFrame: session.base,
+        startFrame: session.selection?.first ?? 0, endFrame: session.selection ? session.selection.last + 1 : project.duration,
       });
+      playbackAudioState = 'playing';
     } catch (cause) {
       if (playbackSession !== session) return;
       stopPlayback();
@@ -1151,23 +1167,46 @@
     }
   }
   function togglePlayback() {
-    stopTimelineGesture();
     if (playing) {
+      stopTimelineGesture();
       stopPlayback();
-      return;
+    } else startPlayback();
+  }
+  async function togglePlaybackPause() {
+    const session = playbackSession, audio = session?.audio;
+    if (!audio?.playback || (playbackAudioState !== 'playing' && playbackAudioState !== 'paused')) return;
+    const resume = playbackAudioState === 'paused';
+    playbackAudioState = resume ? 'resuming' : 'pausing';
+    try {
+      if (resume) await audio.context.resume();
+      else await audio.context.suspend();
+      if (playbackSession !== session) return;
+      if (audio.context.state !== (resume ? 'running' : 'suspended'))
+        throw Error(resume ? 'Symbol timeline audio could not resume.' : 'Symbol timeline audio could not pause.');
+      playbackAudioState = resume ? 'playing' : 'paused';
+    } catch (cause) {
+      if (playbackSession !== session) return;
+      stopPlayback();
+      error = String(cause);
     }
-    if (!flush()) return;
+  }
+  function startPlayback(loopSelection = false) {
+    stopTimelineGesture();
+    if (playing || !flush() || (loopSelection && !canLoopSymbolAudio)) return;
     try {
       current();
-      const clock = createSymbolPreviewClock(draft, symbols, fps, 0, duration - 1);
+      const selection = loopSelection ? { first: rangeStart, last: rangeEnd, cursor: frame, viewport: frameStart } : undefined;
+      const clock = createSymbolPreviewClock(draft, symbols, fps, selection?.first ?? 0, selection?.last ?? duration - 1);
       current();
       const project = waveformProject, readAudio = loadButtonSound;
       const audio = project && readAudio ? { context: new AudioContext(), controller: new AbortController() } : undefined;
-      const session: PlaybackSession = { draft, clock, base: audio ? frame % duration : frame, audio };
+      const session: PlaybackSession = { draft, clock, base: selection?.first ?? (audio ? frame % duration : frame), selection, audio };
       playbackSession = session;
       futureCell = null;
-      blockSelected = false;
-      selectedTracks = [layerId];
+      if (!selection) {
+        blockSelected = false;
+        selectedTracks = [layerId];
+      }
       playing = true;
       updatePlayback(performance.now());
       error = '';
@@ -1213,7 +1252,8 @@
         return { artwork, outlineColor: l.outline ? (l.outlineColor ?? '#00a6b8') : undefined };
       });
     playbackTracks = presentation;
-    frame = rangeStart = rangeEnd = next;
+    frame = next;
+    if (!session.selection) rangeStart = rangeEnd = next;
     const columns = Math.max(1, Math.floor(timelineWidth / cellWidth));
     if (frame < frameStart || frame >= frameStart + columns) frameStart = Math.max(0, frame - 1);
     session.frame = next;
@@ -1593,6 +1633,16 @@
         {/if}
       {/snippet}
       {#snippet extras()}
+        {#if waveformProject && loadButtonSound}
+          <button aria-label="Loop selected symbol frames with audio" title="Loop selected symbol frames with audio"
+            disabled={!canLoopSymbolAudio} onclick={() => startPlayback(true)}>Loop audio</button>
+          {#if playbackAudioState}
+            {@const paused = playbackAudioState === 'paused' || playbackAudioState === 'resuming'}
+            <button aria-label={paused ? 'Resume symbol timeline audio' : 'Pause symbol timeline audio'}
+              disabled={playbackAudioState === 'pausing' || playbackAudioState === 'resuming'}
+              onclick={togglePlaybackPause}>{paused ? 'Resume' : 'Pause'}</button>
+          {/if}
+        {/if}
         {#if waveformProject}
           <button aria-label="Separate left and right waveforms" aria-pressed={showStereoWaveforms}
             class:active={showStereoWaveforms} title="Show the left channel above the right channel in layer waveforms"

@@ -1067,11 +1067,38 @@ export async function playDedicatedSymbolAudio(page: Page) {
   await expect(play).toBeVisible();
   expect(await clock()).toMatchObject({ stopped: 1, closed: 1 });
 
-  await play.click();
+  const loop = panel.getByRole('button', { name: 'Loop selected symbol frames with audio', exact: true });
+  await expect(loop).toBeDisabled({ timeout: 4000 });
+  await timeline.click({ position: { x: 26, y: 65 } });
+  await timeline.press('Shift+ArrowRight');
+  await expect(loop).toBeEnabled();
+  await loop.click();
   await expect.poll(async () => (await clock()).records.length).toBe(2);
+  expect((await clock()).records[1]).toMatchObject({ samples: expected.slice(400, 1200), loop: true, offset: 0 });
+  await expect(frame).toHaveText('Frame 2 / 4');
+  await page.evaluate(() => { Reflect.get(window, 'movieAudioClock').time = .202; });
+  await expect(frame).toHaveText('Frame 3 / 4');
+  await panel.getByRole('button', { name: 'Pause symbol timeline audio', exact: true }).click();
+  const resume = panel.getByRole('button', { name: 'Resume symbol timeline audio', exact: true });
+  await expect(resume).toBeEnabled();
+  expect((await clock()).paused).toBe(1);
+  await expect(frame).toHaveText('Frame 3 / 4');
+  await resume.click();
+  await expect.poll(async () => (await clock()).resumed).toBe(1);
+  await page.evaluate(() => { Reflect.get(window, 'movieAudioClock').time = .252; });
+  await expect(frame).toHaveText('Frame 2 / 4');
+  await panel.getByRole('button', { name: 'Stop playback', exact: true }).click();
+  await expect(frame).toHaveText('Frame 3 / 4');
+  await expect(loop).toBeEnabled();
+  await expect.poll(async () => (await clock()).records.length).toBe(2);
+  await timeline.click({ position: { x: 170, y: 65 } });
+  await expect(loop).toBeDisabled();
+
+  await play.click();
+  await expect.poll(async () => (await clock()).records.length).toBe(3);
   await page.getByRole('button', { name: 'Cancel symbol editing', exact: true }).click();
   await expect(panel).toHaveCount(0);
-  expect(await clock()).toMatchObject({ stopped: 2, closed: 2 });
+  expect(await clock()).toMatchObject({ stopped: 3, closed: 3 });
   expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(before);
 }
 
