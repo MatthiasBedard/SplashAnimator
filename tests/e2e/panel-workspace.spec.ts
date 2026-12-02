@@ -99,6 +99,46 @@ test('Color panel collects artwork swatches and applies them to a selection with
   await expect.poll(read).toEqual(project);
 });
 
+test('alpha fields store translucent fill and stroke paint and Undo restores opaque colors', async ({ page }) => {
+  const project = newProject();
+  project.width = 400;
+  project.height = 320;
+  const rectangle = { id:'rectangle', kind:'rectangle' as const, drawingMode:'object' as const,
+    x:110, y:100, width:100, height:80, rotation:0, fill:'#123b62', stroke:'#306577', strokeWidth:3, points:[] };
+  project.layers[0].keys[0].shapes = [rectangle];
+  project.layers[0].drawingMode = 'object';
+  const read = await setup(page, project);
+  const shape = async () => (await read()).layers[0].keys[0].shapes[0];
+  await page.getByRole('combobox', { name:'Zoom', exact:true }).selectOption('1');
+  const canvas = page.getByLabel('Drawing stage', { exact:true });
+  const box = (await canvas.boundingBox())!;
+  await page.mouse.click(box.x+(box.width-400)/2+142, box.y+(box.height-320)/2+130);
+  const fillAlpha = page.getByLabel('Selected fill alpha', { exact:true });
+  await expect(fillAlpha).toHaveValue('100');
+  await fillAlpha.fill('50');
+  await fillAlpha.press('Enter');
+  await expect.poll(async () => (await shape()).fill).toBe('#123b6280');
+  // Changing the color keeps the alpha.
+  await page.getByLabel('Selected fill', { exact:true }).fill('#ff0000');
+  await expect.poll(async () => (await shape()).fill).toBe('#ff000080');
+  // The Color panel shows and edits the same alpha, including through the hex field.
+  const panel = body(page, 'color');
+  await panel.getByLabel('Color target').selectOption('selection-stroke');
+  await expect(panel.getByLabel('Paint alpha')).toHaveValue('100');
+  await panel.getByLabel('Paint alpha').fill('25');
+  await panel.getByLabel('Paint alpha').press('Enter');
+  await expect.poll(async () => (await shape()).stroke).toBe('#30657740');
+  await expect(page.getByLabel('Selected stroke alpha', { exact:true })).toHaveValue('25');
+  const hex = panel.getByLabel('Paint hex');
+  await hex.fill('#306577ff');
+  await hex.press('Enter');
+  await expect.poll(async () => (await shape()).stroke).toBe('#306577');
+  await canvas.press('Control+z');
+  await expect.poll(async () => (await shape()).stroke).toBe('#30657740');
+  for (let i = 0; i < 3; i++) await canvas.press('Control+z');
+  await expect.poll(shape).toEqual(rectangle);
+});
+
 test('panel options toggle off on the same dots and switch to only one other menu', async ({ page }) => {
   await setup(page);
   const layer = page.getByLabel('Panel options Layer', { exact: true });

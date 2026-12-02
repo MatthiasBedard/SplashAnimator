@@ -78,25 +78,23 @@ export function affinePose(shape: Vector) {
     rotation: shape.rotation + (Math.atan2(b, a) * 180) / Math.PI,
   };
 }
+/** RGB and alpha bytes. Six-digit colors are opaque (alpha 255). */
 export function colorChannels(color: string): number[] {
-  if (!/^#[0-9a-f]{6}$/i.test(color))
-    throw new Error('Motion paint requires six-digit RGB colors.');
-  return [1, 3, 5].map((offset) => parseInt(color.slice(offset, offset + 2), 16));
+  if (!/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i.test(color))
+    throw new Error('Motion paint requires #RRGGBB or #RRGGBBAA colors.');
+  return [1, 3, 5, 7].map((offset) => offset === 7 && color.length === 7 ? 255 : parseInt(color.slice(offset, offset + 2), 16));
 }
 function mixColor(from: string, to: string, t: number): string {
   const a = colorChannels(from),
     b = colorChannels(to);
   if (from.toLowerCase() === to.toLowerCase()) return from;
-  return (
-    '#' +
-    a
-      .map((channel, i) =>
-        Math.round(channel * (1 - t) + b[i] * t)
-          .toString(16)
-          .padStart(2, '0'),
-      )
-      .join('')
+  const mixed = a.map((channel, i) =>
+    Math.round(channel * (1 - t) + b[i] * t)
+      .toString(16)
+      .padStart(2, '0'),
   );
+  // Opaque results keep the six-digit form.
+  return '#' + mixed.slice(0, 3).join('') + (mixed[3] === 'ff' ? '' : mixed[3]);
 }
 /** Blend encoded RGB using each stop's contribution to the interpolated opacity. */
 function mixGradientColor(
@@ -382,21 +380,26 @@ function fixedArtwork(
     fixed.width = fixed.height = 0;
     if (fixed.kind === 'rectangle') delete fixed.cornerRadius;
   }
-  if (gradientGeometry && fixed.gradient) {
-    fixed.gradient.from.x = fixed.gradient.from.y = 0;
-    fixed.gradient.to.x = fixed.gradient.to.y = 0;
-    for (const stop of fixed.gradient.stops) stop.offset = 0;
+  for (const g of [fixed.gradient, fixed.strokeGradient]) {
+    if (gradientGeometry && g) {
+      g.from.x = g.from.y = 0;
+      g.to.x = g.to.y = 0;
+      for (const stop of g.stops) stop.offset = 0;
+      // The radial focal point moves with the gradient geometry.
+      if (g.kind === 'radial') g.focal = 0;
+    }
+    if (gradientBasis && g) delete g.transform;
   }
-  if (gradientBasis && fixed.gradient) delete fixed.gradient.transform;
   if (affine) delete fixed.transform;
   if (pivots) delete fixed.pivot;
   if (paint) {
     fixed.fill = fixed.stroke = '#000000';
-    if (fixed.gradient)
-      for (const stop of fixed.gradient.stops) {
-        stop.color = '#000000';
-        delete stop.opacity;
-      }
+    for (const g of [fixed.gradient, fixed.strokeGradient])
+      if (g)
+        for (const stop of g.stops) {
+          stop.color = '#000000';
+          delete stop.opacity;
+        }
   }
   return JSON.stringify(fixed, (_key, value) =>
     value && typeof value === 'object' && !Array.isArray(value)
@@ -544,6 +547,7 @@ function prepare(
       shapes: key.shapes.map((shape) => ({
         ...shape,
         ...(shape.gradient ? { gradient: { ...shape.gradient } } : {}),
+        ...(shape.strokeGradient ? { strokeGradient: { ...shape.strokeGradient } } : {}),
       })),
     });
     first = detach(first);
@@ -611,8 +615,7 @@ function prepare(
   if (primitives)
     for (const shape of [...first.shapes, ...last.shapes]) validateMotionPrimitive(shape);
   if (gradientGeometry)
-    for (const shape of [...first.shapes, ...last.shapes]) {
-      const g = shape.gradient;
+    for (const g of [...first.shapes, ...last.shapes].flatMap((shape) => [shape.gradient, shape.strokeGradient])) {
       if (
         g &&
         (![g.from.x, g.from.y, g.to.x, g.to.y].every(Number.isFinite) ||
@@ -659,7 +662,7 @@ function prepare(
     for (const shape of [...first.shapes, ...last.shapes]) {
       colorChannels(shape.fill);
       colorChannels(shape.stroke);
-      for (const stop of shape.gradient?.stops ?? []) {
+      for (const stop of [...(shape.gradient?.stops ?? []), ...(shape.strokeGradient?.stops ?? [])]) {
         colorChannels(stop.color);
         if (
           stop.opacity !== undefined &&
@@ -723,6 +726,36 @@ function prepare(
         result.gradient.stops.forEach((stop, index) => {
           stop.offset = from.stops[index].offset * (1 - t) + to.stops[index].offset * t;
         });
+        if (from.focal !== undefined || to.focal !== undefined)
+          result.gradient.focal = (from.focal ?? 0) * (1 - t) + (to.focal ?? 0) * t;
+      }
+      // Stroke gradients follow the same enabled properties as fill gradients.
+      if (result.strokeGradient) {
+        const from = shape.strokeGradient!, to = target.strokeGradient!, g = result.strokeGradient;
+        if (gradientGeometry) {
+          for (const key of ['from', 'to'] as const) {
+            g[key].x = from[key].x * (1 - t) + to[key].x * t;
+            g[key].y = from[key].y * (1 - t) + to[key].y * t;
+          }
+          g.stops.forEach((stop, index) => {
+            stop.offset = from.stops[index].offset * (1 - t) + to.stops[index].offset * t;
+          });
+          if (from.focal !== undefined || to.focal !== undefined)
+            g.focal = (from.focal ?? 0) * (1 - t) + (to.focal ?? 0) * t;
+        }
+        if (gradientBasis && (from.transform || to.transform)) {
+          const a = from.transform ?? [1, 0, 0, 1], b = to.transform ?? [1, 0, 0, 1];
+          g.transform = a.map((v, i) => v * (1 - t) + b[i] * t) as [number, number, number, number];
+          if (Math.abs(g.transform[0] * g.transform[3] - g.transform[1] * g.transform[2]) < 1e-10)
+            throw new Error('Motion gradient basis exceeds supported geometry limits.');
+        }
+        if (paint)
+          g.stops.forEach((stop, index) => {
+            const a = from.stops[index], b = to.stops[index];
+            stop.color = mixGradientColor(a, b, color, gradientPremultiplied);
+            if (a.opacity !== undefined || b.opacity !== undefined)
+              stop.opacity = (a.opacity ?? 1) * (1 - color) + (b.opacity ?? 1) * color;
+          });
       }
       const gradientPose = gradientPoses?.[i];
       if (gradientPose && result.gradient) {

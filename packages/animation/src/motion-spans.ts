@@ -684,7 +684,7 @@ function remapIntervalTiming(
 }
 export function setRememberedColorKey(project:Timeline,ids:readonly string[],start:number,end:number,property:'fill'|'stroke'|number,frame:number,color:string|null,options:{validate?:()=>void}={}) {
  if ((property!=='fill' && property!=='stroke' && !(typeof property==='number' && Number.isSafeInteger(property) && property>=0 && property<32)) || !Number.isSafeInteger(frame) || frame<=start || frame>=end ||
-    (color!==null && (typeof color!=='string' || !/^#[0-9a-f]{6}$/i.test(color)))) throw Error('Choose an interior frame and a six-digit RGB color.');
+    (color!==null && (typeof color!=='string' || !(typeof property==='number' ? /^#[0-9a-f]{6}$/i : /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i).test(color)))) throw Error(typeof property==='number' ? 'Choose an interior frame and a six-digit RGB color.' : 'Choose an interior frame and a #RRGGBB or #RRGGBBAA color.');
  return editRememberedPaintChannel(project,ids,start,end,null,options,{property,offset:frame-start,color});
 }
 function editRememberedPaintChannel(project:Timeline,ids:readonly string[],start:number,end:number,request:Ease|null,

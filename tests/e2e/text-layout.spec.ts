@@ -10,7 +10,7 @@ test('text spacing changes exported ink bounds and remains undoable', async ({ p
   await page.mouse.click(b.x + 300, b.y + 180);
   await page.getByLabel('Text content').fill('MMMM\nMMMM');
   await page.getByLabel('Text content').press('Tab');
-  await page.getByLabel('Selected fill').fill('#000000');
+  await page.getByLabel('Selected fill', { exact: true }).fill('#000000');
   const read = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
   async function ink() {
@@ -104,7 +104,7 @@ for (const rich of [false, true])
     await page.getByLabel('Text alignment').selectOption('center');
     await page.getByLabel('Shape W', { exact: true }).fill('390');
     await canvas.focus();
-    await page.getByLabel('Selected fill').fill('#000000');
+    await page.getByLabel('Selected fill', { exact: true }).fill('#000000');
     const read = () =>
       page.evaluate(
         () =>

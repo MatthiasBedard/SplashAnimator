@@ -45,14 +45,14 @@ test('draw → style → keyframe → save actual folder → reopen → export p
   await page.goto('/');
   await draw(page);
   await expect(page.getByLabel('Shape W', { exact: true })).toBeVisible();
-  await page.getByLabel('Selected fill').fill('#22cc88');
+  await page.getByLabel('Selected fill', { exact: true }).fill('#22cc88');
   await page.getByLabel('Drawing stage').focus();
   await page.keyboard.press('Control+z');
-  await expect(page.getByLabel('Selected fill')).toHaveCount(0);
+  await expect(page.getByLabel('Selected fill', { exact: true })).toHaveCount(0);
   await page.keyboard.press('Control+Shift+z');
   await page.getByRole('button', { name: 'Selection', exact: true }).click();
   await page.keyboard.press('Control+a');
-  await expect(page.getByLabel('Selected fill')).toHaveValue('#22cc88');
+  await expect(page.getByLabel('Selected fill', { exact: true })).toHaveValue('#22cc88');
   const timeline = await page.getByLabel('Timeline frames').boundingBox();
   if (!timeline) throw new Error('Timeline missing');
   await page.mouse.click(timeline.x + 9 * 18 + 8, timeline.y + 40);
@@ -81,7 +81,7 @@ test('draw → style → keyframe → save actual folder → reopen → export p
   await page.getByLabel('Drawing stage').focus();
   await page.keyboard.press('Control+a');
   await expect(page.getByLabel('Shape X', { exact: true })).toHaveValue(x);
-  await expect(page.getByLabel('Selected fill')).toHaveValue('#22cc88');
+  await expect(page.getByLabel('Selected fill', { exact: true })).toHaveValue('#22cc88');
   const downloadPromise = page.waitForEvent('download');
   await exportHtmlFromShortcut(page);
   const download = await downloadPromise;

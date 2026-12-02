@@ -2,7 +2,7 @@ import { objectBounds } from '../../packages/geometry/src/layout';
 import { test, expect } from '@playwright/test';
 import { newProject, type Project } from '../../packages/document/src';
 import { worldPoint } from '../../packages/geometry/src';
-import { gradientAxis } from '../../packages/geometry/src/gradient';
+import { gradientHandles } from '../../packages/geometry/src/gradient';
 
 test('Shift constrains a reflected Subselection tangent to the configured stage angle', async ({ page }) => {
   const project = newProject();
@@ -100,9 +100,11 @@ test('Shift constrains a reflected Subselection tangent to the configured stage 
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
-for (const kind of ['node', 'gradient', 'axis', 'ellipse'])
+// Gradient Transform's center circle snaps like a node; its other handles scale and rotate.
+for (const kind of ['node', 'gradient', 'ellipse'])
   test(`${kind} handles snap on affine artwork with Alt bypass and undo`, async ({ page }) => {
-    const isAxis = kind === 'axis' || kind === 'ellipse';
+    const handle = (s: Awaited<ReturnType<typeof read>>) =>
+      kind === 'node' ? s.nodes![1] : gradientHandles(s.gradient!).center;
     await page.goto('/');
     await page.getByLabel('Drawing mode').selectOption('object');
     const canvas = page.getByLabel('Drawing stage'),
@@ -134,14 +136,7 @@ for (const kind of ['node', 'gradient', 'axis', 'ellipse'])
     const before = await read(),
       zoom = Number(await page.getByRole('combobox', { name: 'Zoom', exact: true }).inputValue());
     const origin = { x: b.x + (b.width - 960 * zoom) / 2, y: b.y + (b.height - 540 * zoom) / 2 };
-    const start = worldPoint(
-      before,
-      kind === 'node'
-        ? before.nodes![1]
-        : isAxis
-          ? gradientAxis(before.gradient!)
-          : before.gradient!.to,
-    );
+    const start = worldPoint(before, handle(before));
     const target = {
       x: Math.round((start.x + 40) / 20) * 20,
       y: Math.round((start.y + 40) / 20) * 20,
@@ -163,10 +158,7 @@ for (const kind of ['node', 'gradient', 'axis', 'ellipse'])
     await page.mouse.move(origin.x + (target.x + 3) * zoom, origin.y + (target.y + 3) * zoom);
     await page.mouse.up();
     let s = await read(),
-      p = worldPoint(
-        s,
-        kind === 'node' ? s.nodes![1] : isAxis ? gradientAxis(s.gradient!) : s.gradient!.to,
-      );
+      p = worldPoint(s, handle(s));
     expect(p.x).toBeCloseTo(target.x, 0);
     expect(p.y).toBeCloseTo(target.y, 0);
     await canvas.focus();
@@ -181,10 +173,7 @@ for (const kind of ['node', 'gradient', 'axis', 'ellipse'])
     await page.mouse.up();
     await page.keyboard.up('Alt');
     s = await read();
-    p = worldPoint(
-      s,
-      kind === 'node' ? s.nodes![1] : isAxis ? gradientAxis(s.gradient!) : s.gradient!.to,
-    );
+    p = worldPoint(s, handle(s));
     expect(p.x).toBeCloseTo(target.x + 3, 0);
     expect(p.y).toBeCloseTo(target.y + 3, 0);
     await canvas.focus();
@@ -207,19 +196,22 @@ for (const kind of ['node', 'gradient', 'axis', 'ellipse'])
       await page.keyboard.press('Control+z');
       expect(await read()).toEqual(before);
     }
-    if (isAxis) {
+    if (kind === 'ellipse') {
+      // Escape cancels a handle drag; the width square stretches a radial gradient into an ellipse.
+      const width = worldPoint(before, gradientHandles(before.gradient!).width);
+      const wide = { x: width.x + 40, y: width.y + 10 };
       await page.keyboard.press('Control+a');
-      await page.mouse.move(origin.x + start.x * zoom, origin.y + start.y * zoom);
+      await page.mouse.move(origin.x + width.x * zoom, origin.y + width.y * zoom);
       await page.mouse.down();
-      await page.mouse.move(origin.x + target.x * zoom, origin.y + target.y * zoom);
+      await page.mouse.move(origin.x + wide.x * zoom, origin.y + wide.y * zoom);
       await page.keyboard.press('Escape');
       await page.mouse.up();
       expect(await read()).toEqual(before);
       await canvas.focus();
       await page.keyboard.press('Control+a');
-      await page.mouse.move(origin.x + start.x * zoom, origin.y + start.y * zoom);
+      await page.mouse.move(origin.x + width.x * zoom, origin.y + width.y * zoom);
       await page.mouse.down();
-      await page.mouse.move(origin.x + target.x * zoom, origin.y + target.y * zoom);
+      await page.mouse.move(origin.x + wide.x * zoom, origin.y + wide.y * zoom);
       await page.mouse.up();
       const changed = await read();
       expect(changed.gradient!.transform).toBeDefined();

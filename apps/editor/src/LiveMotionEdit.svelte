@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ColorAlphaInput from './ColorAlphaInput.svelte';
   import { untrack, onDestroy } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import { keyAt, type Project, type MotionSpanOptions } from '../../../packages/document/src';
@@ -890,7 +891,7 @@
         bind:value={draft.frame} oninput={change}/></label>
     {/if}
     {#if draft.action === 'set'}
-      <label>{channel.label} key color<input type="color" bind:value={draft.value} oninput={change}/></label>
+      <label>{channel.label} key color<ColorAlphaInput label={`${channel.label} key color`} value={draft.value} onchange={color => { draft.value = color; change(); }}/></label>
     {/if}
   </details>
   {/if}

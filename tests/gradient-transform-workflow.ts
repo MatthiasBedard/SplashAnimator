@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { newProject, type Project, type Vector } from '../packages/document/src';
 import { worldPoint } from '../packages/geometry/src';
-import { gradientPoint } from '../packages/geometry/src/gradient';
+import { gradientFrame, gradientHandles } from '../packages/geometry/src/gradient';
 
 export function gradientTransformFixture(name?: string) {
   const project = newProject(name);
@@ -53,21 +53,31 @@ export async function verifyGradientTransform(page: Page, project: Project) {
   await stage.press('Control+Shift+z');
   await expect.poll(async () => (await read())[0]).toEqual(translated);
 
-  const start = worldPoint(linear, linear.gradient!.from);
-  const endpoint = worldPoint(linear, gradientPoint(linear.gradient!, linear.gradient!.to));
+  const handles = gradientHandles(linear.gradient!);
+  const dx = handles.rotate.x - handles.center.x, dy = handles.rotate.y - handles.center.y;
+  const turn = Math.PI / 4;
+  const target = worldPoint(linear, {
+    x: handles.center.x + dx * Math.cos(turn) - dy * Math.sin(turn),
+    y: handles.center.y + dx * Math.sin(turn) + dy * Math.cos(turn),
+  });
   await pick(linear);
-  await move(endpoint);
+  await move(worldPoint(linear, handles.rotate));
   await page.mouse.down();
   await page.keyboard.down('Shift');
-  await move({ x: start.x + 65, y: start.y + 49 });
+  await move(target);
   await page.mouse.up();
   await page.keyboard.up('Shift');
   const [, angled] = await read();
   expect({ ...angled, gradient: linear.gradient }).toEqual(linear);
-  const paintEnd = worldPoint(angled, gradientPoint(angled.gradient!, angled.gradient!.to));
+  const { origin: startLocal, axis } = gradientFrame(angled.gradient!);
+  const start = worldPoint(angled, startLocal);
+  const paintEnd = worldPoint(angled, { x: startLocal.x + axis.x, y: startLocal.y + axis.y });
   expect(Math.atan2(paintEnd.y - start.y, paintEnd.x - start.x)).toBeCloseTo(Math.PI / 4, 8);
-  expect(Math.hypot(paintEnd.x - start.x, paintEnd.y - start.y)).toBeCloseTo(Math.hypot(65, 49), 0);
-  expect({ ...angled.gradient, to: linear.gradient!.to }).toEqual(linear.gradient);
+  const original = gradientFrame(linear.gradient!);
+  expect(Math.hypot(axis.x, axis.y)).toBeCloseTo(Math.hypot(original.axis.x, original.axis.y), 8);
+  expect(startLocal.x + axis.x / 2).toBeCloseTo(handles.center.x, 8);
+  expect(startLocal.y + axis.y / 2).toBeCloseTo(handles.center.y, 8);
+  expect(angled.gradient!.stops).toEqual(linear.gradient!.stops);
   await stage.press('Control+z');
   await expect.poll(async () => (await read())[1]).toEqual(linear);
 }

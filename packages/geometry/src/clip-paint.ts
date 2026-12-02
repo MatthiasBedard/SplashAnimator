@@ -420,7 +420,7 @@ function clipArtwork(
     return [
       ...fillPieces(s, part(fill, insideFill)),
       ...polygonVectors(
-        { ...s, fill: s.stroke, bitmap: undefined, gradient: undefined },
+        { ...s, fill: s.stroke, bitmap: undefined, gradient: s.strokeGradient, strokeGradient: undefined },
         part(stroke, insideStroke),
         true,
       ).map(piece => ({ ...piece, id: id() })),
@@ -496,7 +496,7 @@ export type PaintDrop = { artwork: Vector[]; preservedDestination: boolean;
 function canCutSolidOverlayFill(shape: Vector) {
   const opacity = shape.opacity ?? 1;
   return hasVectorFill(shape) && shape.kind !== 'symbol' && shape.strokeWidth === 0 &&
-    shape.drawingMode !== 'object' && /^#[\da-f]{6}$/i.test(shape.fill) &&
+    shape.drawingMode !== 'object' && /^#[\da-f]{6}(?:[\da-f]{2})?$/i.test(shape.fill) &&
     Number.isFinite(opacity) && opacity >= 0 && opacity <= 1 && !shape.gradient && !shape.bitmap &&
     !shape.blendMode && !shape.tint && !shape.blurRadius && !shape.groupBlur;
 }

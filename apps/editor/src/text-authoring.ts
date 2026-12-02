@@ -56,7 +56,7 @@ export function textFormatting(
     bold: t.bold,
     italic: t.italic,
     color:
-      !shape.gradient && !shape.bitmap && /^#[\da-f]{6}$/i.test(shape.fill)
+      !shape.gradient && !shape.bitmap && /^#[\da-f]{6}(?:[\da-f]{2})?$/i.test(shape.fill)
         ? shape.fill
         : undefined,
     letterSpacing: t.letterSpacing ?? 0,

@@ -342,7 +342,7 @@ test('interior stroke key edits persist without artwork keys and split at the au
     await dialog.getByText('Stroke color keys',{exact:true}).click();
     await dialog.getByLabel('Stroke key action').selectOption(action);
     await dialog.getByLabel('Stroke key frame').fill('5');
-    if (color) await dialog.getByLabel('Stroke key color').fill(color);
+    if (color) await dialog.getByLabel('Stroke key color', { exact: true }).fill(color);
     await dialog.getByRole('button',{name:'Apply live tween changes',exact:true}).click();
     await expect(dialog).toBeHidden();
   };

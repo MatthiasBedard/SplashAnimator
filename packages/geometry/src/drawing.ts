@@ -464,11 +464,12 @@ export function normalizeVector(s: Vector): void {
     s.bitmap.x -= minX;
     s.bitmap.y -= minY;
   }
-  if (s.gradient)
-    for (const p of [s.gradient.from, s.gradient.to]) {
-      p.x -= minX;
-      p.y -= minY;
-    }
+  for (const g of [s.gradient, s.strokeGradient])
+    if (g)
+      for (const p of [g.from, g.to]) {
+        p.x -= minX;
+        p.y -= minY;
+      }
 }
 export function scaleVector(s: Vector, sx: number, sy: number) {
   const bitmap = s.bitmap ? resizeBitmap(s.bitmap, sx, sy) : undefined;
@@ -481,6 +482,7 @@ export function scaleVector(s: Vector, sx: number, sy: number) {
         sy,
       )
     : undefined;
+  const strokeGradient = s.strokeGradient ? resizeGradient(s.strokeGradient, sx, sy) : undefined;
   if (s.pivot) {
     s.pivot.x *= sx;
     s.pivot.y *= sy;
@@ -506,6 +508,7 @@ export function scaleVector(s: Vector, sx: number, sy: number) {
     s.height *= sy;
   }
   if (gradient) s.gradient = gradient;
+  if (strokeGradient) s.strokeGradient = strokeGradient;
   if (bitmap) s.bitmap = bitmap;
 }
 export function smoothPoints(points: Point[]): Point[] {

@@ -1,4 +1,5 @@
 import { clone, type Gradient } from '@splash/document';
+import { inversePoint, mapPoint, type Matrix } from './affine';
 export function editGradientStop(
   gradient: Gradient,
   index: number,
@@ -230,4 +231,130 @@ export function moveGradientStop(g: Gradient, index: number, point: { x: number;
   return editGradientStop(g, index, {
     offset: ((p.x - g.from.x) * dx + (p.y - g.from.y) * dy) / n,
   });
+}
+
+type Vec = { x: number; y: number };
+/** A gradient's paint box in local space: `axis` runs from the start to the end
+ * (the radius for radial gradients) and `normal` is the perpendicular axis. */
+export type GradientFrame = { origin: Vec; axis: Vec; normal: Vec };
+export type GradientHandle = 'center' | 'width' | 'size' | 'rotate' | 'focal';
+
+export function gradientFrame(g: Gradient): GradientFrame {
+  const [a, b, c, d] = g.transform ?? [1, 0, 0, 1];
+  const dx = g.to.x - g.from.x, dy = g.to.y - g.from.y;
+  return {
+    origin: { ...g.from },
+    axis: { x: a * dx + c * dy, y: b * dx + d * dy },
+    normal: { x: a * -dy + c * dx, y: b * -dy + d * dx },
+  };
+}
+
+/** Rebuild a gradient from a paint box; an orthogonal box of equal sides needs no basis. */
+export function frameGradient(g: Gradient, frame: GradientFrame): Gradient {
+  const { origin, axis, normal } = frame;
+  const length2 = axis.x * axis.x + axis.y * axis.y;
+  if (!(length2 > 1e-8) || !Number.isFinite(length2)) throw new Error('Gradient is too small to transform');
+  const p = { x: -axis.y, y: axis.x };
+  // T maps (axis, perp(axis)) to (axis, normal): T = (axis·axisᵀ + normal·pᵀ) / |axis|².
+  const transform: [number, number, number, number] = [
+    (axis.x * axis.x + normal.x * p.x) / length2,
+    (axis.y * axis.x + normal.y * p.x) / length2,
+    (axis.x * axis.y + normal.x * p.y) / length2,
+    (axis.y * axis.y + normal.y * p.y) / length2,
+  ];
+  const identity = Math.abs(transform[0] - 1) < 1e-9 && Math.abs(transform[1]) < 1e-9 &&
+    Math.abs(transform[2]) < 1e-9 && Math.abs(transform[3] - 1) < 1e-9;
+  const next = clone(g);
+  next.from = { ...origin };
+  next.to = { x: origin.x + axis.x, y: origin.y + axis.y };
+  if (identity) delete next.transform;
+  else next.transform = transform;
+  const det = transform[0] * transform[3] - transform[1] * transform[2];
+  if (!identity && (transform.some(v => !Number.isFinite(v) || Math.abs(v) > 100) || Math.abs(det) < 1e-6))
+    throw new Error('Gradient transform exceeds basis limits');
+  if ([next.from.x, next.from.y, next.to.x, next.to.y].some(v => !Number.isFinite(v) || Math.abs(v) > 100000))
+    throw new Error('Gradient transform exceeds coordinate limits');
+  return next;
+}
+
+/**
+ * Flash Gradient Transform handles in local space. Linear: center, width (end
+ * of the ramp) and rotate (corner of the box). Radial: center, focal point,
+ * width (ellipse axis), size (uniform) and rotate.
+ */
+export function gradientHandles(g: Gradient) {
+  const { origin, axis, normal } = gradientFrame(g);
+  const at = (u: number, v: number) => ({
+    x: origin.x + axis.x * u + normal.x * v,
+    y: origin.y + axis.y * u + normal.y * v,
+  });
+  if (g.kind === 'linear')
+    return {
+      center: at(0.5, 0), width: at(1, 0), rotate: at(1, -0.5),
+      box: [at(0, -0.5), at(1, -0.5), at(1, 0.5), at(0, 0.5)],
+    } as { center: Vec; width: Vec; rotate: Vec; size?: Vec; focal?: Vec; box: Vec[] };
+  const s = Math.SQRT1_2;
+  return {
+    center: at(0, 0), focal: at(g.focal ?? 0, 0), width: at(1, 0), size: at(s, s), rotate: at(0, 1),
+    box: Array.from({ length: 65 }, (_, i) => at(Math.cos((i * Math.PI) / 32), Math.sin((i * Math.PI) / 32))),
+  } as { center: Vec; width: Vec; rotate: Vec; size?: Vec; focal?: Vec; box: Vec[] };
+}
+
+/**
+ * Drag a Flash gradient handle from `start` to `target` (local points). Linear
+ * gradients scale and rotate about their center; radial ones about the center
+ * point. With `constrain`, rotation snaps to 45° steps like Shift in Flash.
+ */
+export function dragGradientHandle(g: Gradient, handle: GradientHandle, start: Vec, target: Vec,
+    constrain = false, placement?: Matrix): Gradient {
+  const frame = gradientFrame(g);
+  const { axis, normal } = frame;
+  const length2 = axis.x * axis.x + axis.y * axis.y;
+  const radial = g.kind === 'radial';
+  const center = radial ? frame.origin : { x: frame.origin.x + axis.x / 2, y: frame.origin.y + axis.y / 2 };
+  const scale = (v: Vec, k: number) => ({ x: v.x * k, y: v.y * k });
+  const place = (nextAxis: Vec, nextNormal: Vec) => frameGradient(g, {
+    origin: radial ? center : { x: center.x - nextAxis.x / 2, y: center.y - nextAxis.y / 2 },
+    axis: nextAxis, normal: nextNormal,
+  });
+  // A handle never collapses the box: keep at least half a unit along each axis.
+  const minimum = (length: number) => Math.max(1e-3, 0.5 / Math.max(1e-9, length));
+  switch (handle) {
+    case 'center':
+      return transformGradient(g, target.x - start.x, target.y - start.y, 0, 1);
+    case 'focal': {
+      if (!radial) return clone(g);
+      const ratio = ((target.x - center.x) * axis.x + (target.y - center.y) * axis.y) / length2;
+      const focal = Math.round(Math.max(-0.99, Math.min(0.99, ratio)) * 1000) / 1000;
+      const next = clone(g);
+      if (focal) next.focal = focal;
+      else delete next.focal;
+      return next;
+    }
+    case 'width': {
+      const half = radial ? 1 : 0.5;
+      const k = ((target.x - center.x) * axis.x + (target.y - center.y) * axis.y) / (length2 * half);
+      return place(scale(axis, Math.max(minimum(Math.sqrt(length2)), k)), normal);
+    }
+    case 'size': {
+      const h = { x: (axis.x + normal.x) * Math.SQRT1_2, y: (axis.y + normal.y) * Math.SQRT1_2 };
+      const k = ((target.x - center.x) * h.x + (target.y - center.y) * h.y) / (h.x * h.x + h.y * h.y);
+      const bounded = Math.max(minimum(Math.min(Math.sqrt(length2), Math.hypot(normal.x, normal.y))), k);
+      return place(scale(axis, bounded), scale(normal, bounded));
+    }
+    case 'rotate': {
+      let angle = Math.atan2(target.y - center.y, target.x - center.x) - Math.atan2(start.y - center.y, start.x - center.x);
+      if (constrain) {
+        const current = Math.atan2(axis.y, axis.x), step = Math.PI / 4;
+        const basis: Matrix = placement ? [placement[0], placement[1], placement[2], placement[3], 0, 0] : [1, 0, 0, 1, 0, 0];
+        const direction = mapPoint(basis, { x: Math.cos(current + angle), y: Math.sin(current + angle) });
+        const snapped = Math.round(Math.atan2(direction.y, direction.x) / step) * step;
+        const local = inversePoint(basis, { x: Math.cos(snapped), y: Math.sin(snapped) });
+        angle = Math.atan2(local.y, local.x) - current;
+      }
+      const cos = Math.cos(angle), sin = Math.sin(angle);
+      const turn = (v: Vec) => ({ x: v.x * cos - v.y * sin, y: v.x * sin + v.y * cos });
+      return place(turn(axis), turn(normal));
+    }
+  }
 }

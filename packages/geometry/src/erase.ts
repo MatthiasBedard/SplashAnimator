@@ -121,7 +121,8 @@ function eraseArtwork(
         id: result.length ? id() : s.id,
         fill: s.stroke,
         bitmap: undefined,
-        gradient: undefined,
+        gradient: s.strokeGradient ? clone(s.strokeGradient) : undefined,
+        strokeGradient: undefined,
       };
       result.push(...polygonVectors(paint, clipping.difference(stroke, clip), true));
     } else if (s.kind !== 'brush' && s.strokeWidth > 0)

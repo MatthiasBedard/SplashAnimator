@@ -6,6 +6,8 @@ import { MAX_BITMAP_DATA_URL_LENGTH, MAX_PROJECT_BITMAP_DATA_URL_LENGTH } from '
 import { rejectUnversionedRestrictedArcs } from './motion-restricted-arc';
 import { resolveGuideArtwork, validatePositionTiming, validateGradientColorTracks, liveNumericChannels, validateLiveColorKeys, liveColorChannels, type LiveColorKey, validateLiveNumericKeys, type LiveNumericKey, validateLiveMotionData, validateLiveMotionLayer, preflightLiveGraphicSource, type LiveMotionSpan } from './live-motion';
 export type { LiveMotionSpan } from './live-motion';
+import { isPaintColor } from './paint-color';
+export * from './paint-color';
 import {prepareRootOpacityBindings,type RootOpacityBinding} from './opacity-bindings';
 export type {RootOpacityBinding,OpacityKey} from './opacity-bindings';
 import {
@@ -57,6 +59,12 @@ export type Gradient = {
   to: Point;
   transform?: [number, number, number, number];
   stops: { offset: number; color: string; opacity?: number }[];
+  /** Flash overflow beyond the ends: Extend (absent), Reflect or Repeat. */
+  spread?: 'reflect' | 'repeat';
+  /** Interpolate stop colors in linear light (Flash "Linear RGB"). */
+  linearRGB?: true;
+  /** Radial focal point along the gradient axis, -1 to 1 (exclusive); 0 is centered. */
+  focal?: number;
 };
 export type Tint = { color: string; amount: number };
 export type Vector = {
@@ -129,6 +137,8 @@ export type Vector = {
   drawingMode?: 'object' | 'merge';
   fillRule?: 'nonzero' | 'evenodd';
   gradient?: Gradient;
+  /** Gradient stroke paint; `stroke` remains the solid fallback color. */
+  strokeGradient?: Gradient;
   bitmap?: {
     assetId: string;
     x: number;
@@ -419,6 +429,8 @@ const validTint = (t: Tint) => t && typeof t.color === 'string' && /^#[0-9a-f]{6
   Number.isFinite(t.amount) && t.amount >= 0 && t.amount <= 1;
 const finite = (x: unknown) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= 1e7;
 const color = (x: unknown) => typeof x === 'string' && /^#[\da-f]{6}$/i.test(x);
+/** Artwork paint: #RRGGBB or #RRGGBBAA. Stage, layer and tint colors stay RGB. */
+const paint = isPaintColor;
 function validateOpenMotionTween(owner: Keyframe | SymbolDefinition) {
   const field = Object.getOwnPropertyDescriptor(owner, 'openMotionTween');
   if (!field && !('openMotionTween' in owner)) return;
@@ -859,7 +871,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
               s.kind === 'path' && Array.isArray(s.points) && s.points.length >= 2),
             'control bounds require explicit path geometry');
         }
-        assert(color(s.fill) && color(s.stroke), 'paint');
+        assert(paint(s.fill) && paint(s.stroke), 'paint');
         validateBoneBinding(s);
         validateBoneAttachment(s);
         assert(!s.bone || !s.boneAttachment, 'a bone cannot also be attached artwork');
@@ -900,10 +912,12 @@ function validateDocument(input: unknown, references?: Set<string>): void {
             s.symbolPlayback.mode !== 'movie', 'graphic playback keyframe cut');
         }
 
-        if (s.gradient) {
-          const g = s.gradient;
+        for (const g of [s.gradient, s.strokeGradient]) if (g) {
           assert(
             ['linear', 'radial'].includes(g.kind) &&
+              (g.spread === undefined || g.spread === 'reflect' || g.spread === 'repeat') &&
+              (g.linearRGB === undefined || g.linearRGB === true) &&
+              (g.focal === undefined || (g.kind === 'radial' && finite(g.focal) && Math.abs(g.focal) < 1)) &&
               [g.from, g.to].every((p) => p && finite(p.x) && finite(p.y)) &&
               (g.transform === undefined ||
                 (Array.isArray(g.transform) &&
@@ -1034,6 +1048,8 @@ function validateDocument(input: unknown, references?: Set<string>): void {
           );
         }
         validateDynamicTextBinding(s.kind, s.text);
+        // Like Flash, text has no gradient strokes; brushes have no strokes at all.
+        assert(!s.strokeGradient || (s.kind !== 'text' && s.kind !== 'brush'), 'stroke gradient');
         if (s.kind === 'text') {
           const t = s.text;
           assert(
@@ -1061,9 +1077,9 @@ function validateDocument(input: unknown, references?: Set<string>): void {
               (t.wrapWidth === undefined ||
                 (finite(t.wrapWidth) && t.wrapWidth >= 0 && t.wrapWidth <= 100000)) &&
               ['left', 'center', 'right'].includes(t.align) &&
-              (t.background === undefined || color(t.background)) &&
+              (t.background === undefined || paint(t.background)) &&
               (t.border === undefined || (t.border !== null && typeof t.border === 'object' &&
-                color(t.border.color) && finite(t.border.width) && t.border.width > 0 && t.border.width <= 100)),
+                paint(t.border.color) && finite(t.border.width) && t.border.width > 0 && t.border.width <= 100)),
             'text',
           );
           if (t.runs !== undefined) {

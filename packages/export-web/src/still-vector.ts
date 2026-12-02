@@ -1,5 +1,6 @@
 import { maskPaintChains } from '../../document/src/layer-masks';
 import { hasBlur } from '../../document/src/blur';
+import { paintAlpha, paintRgb } from '../../document/src/paint-color';
 import type { Project, Vector } from '../../document/src';
 import { around, matrix } from '../../geometry/src/affine';
 import type { Command } from '../../geometry/src/drawing';
@@ -61,15 +62,22 @@ export function encodeSvg(
       );
       return `url(#${id})`;
     }
-    const gradient = shape.gradient;
-    if (!gradient) return shape.fill;
+    return shape.gradient ? gradientPaint(shape.gradient) : paintRgb(shape.fill);
+  }
+  function gradientPaint(gradient: NonNullable<Vector['gradient']>) {
     const id = `paint-${++nextId}`;
     const { x, y } = gradient.from;
     const tag = gradient.kind === 'linear' ? 'linearGradient' : 'radialGradient';
     const coordinates =
       gradient.kind === 'linear'
         ? `x1="${x}" y1="${y}" x2="${gradient.to.x}" y2="${gradient.to.y}"`
-        : `cx="${x}" cy="${y}" r="${Math.max(0.001, Math.hypot(gradient.to.x - x, gradient.to.y - y))}"`;
+        : `cx="${x}" cy="${y}" r="${Math.max(0.001, Math.hypot(gradient.to.x - x, gradient.to.y - y))}"` +
+          (gradient.focal
+            ? ` fx="${x + gradient.focal * (gradient.to.x - x)}" fy="${y + gradient.focal * (gradient.to.y - y)}"`
+            : '');
+    const flow =
+      (gradient.spread ? ` spreadMethod="${gradient.spread}"` : '') +
+      (gradient.linearRGB ? ' color-interpolation="linearRGB"' : '');
     const transform = gradient.transform
       ? ` gradientTransform="matrix(${around({ x, y }, ...gradient.transform).join(' ')})"`
       : '';
@@ -80,7 +88,7 @@ export function encodeSvg(
       )
       .join('');
     defs.push(
-      `<${tag} id="${id}" gradientUnits="userSpaceOnUse" ${coordinates}${transform}>${stops}</${tag}>`,
+      `<${tag} id="${id}" gradientUnits="userSpaceOnUse" ${coordinates}${transform}${flow}>${stops}</${tag}>`,
     );
     return `url(#${id})`;
   }
@@ -115,8 +123,12 @@ export function encodeSvg(
       throw Error('SVG export does not support pressure opacity brushes. Choose a raster format.');
     const opacity = shape.opacity ?? 1;
     const fill = paintFill({ ...item, fill: shape.fill, gradient: shape.gradient });
-    const stroke = strokes(item) ? shape.stroke : 'none';
-    const attributes = `fill="${fill}" fill-opacity="${opacity}" fill-rule="${shape.fillRule ?? 'nonzero'}" stroke="${stroke}" stroke-opacity="${opacity}" stroke-width="${shape.strokeWidth}" stroke-linecap="${shape.strokeCap ?? 'round'}" stroke-linejoin="${shape.strokeJoin ?? 'round'}" stroke-miterlimit="4"`;
+    const stroke = !strokes(item) ? 'none'
+      : shape.strokeGradient && shape.kind !== 'text' ? gradientPaint(shape.strokeGradient) : paintRgb(shape.stroke);
+    // #RRGGBBAA paint is written as a color plus opacity for SVG consumers.
+    const fillOpacity = opacity * (shape.gradient || item.bitmap ? 1 : paintAlpha(shape.fill));
+    const strokeOpacity = opacity * (shape.strokeGradient && shape.kind !== 'text' ? 1 : paintAlpha(shape.stroke));
+    const attributes = `fill="${fill}" fill-opacity="${fillOpacity}" fill-rule="${shape.fillRule ?? 'nonzero'}" stroke="${stroke}" stroke-opacity="${strokeOpacity}" stroke-width="${shape.strokeWidth}" stroke-linecap="${shape.strokeCap ?? 'round'}" stroke-linejoin="${shape.strokeJoin ?? 'round'}" stroke-miterlimit="4"`;
     const transform = matrix(item).join(' ');
     if (item.kind !== 'text' || !item.text)
       return `<path transform="matrix(${transform})" d="${svgPath(shape.commands)}" ${attributes}/>`;
@@ -158,10 +170,10 @@ export function encodeSvg(
       ? Math.min(text.border.width, Math.abs(item.width), Math.abs(item.height)) : 0;
     const box =
       (text.background
-        ? `<rect transform="matrix(${transform})" x="0" y="0" width="${item.width}" height="${item.height}" fill="${text.background}" fill-opacity="${opacity}" stroke="none"/>`
+        ? `<rect transform="matrix(${transform})" x="0" y="0" width="${item.width}" height="${item.height}" fill="${paintRgb(text.background)}" fill-opacity="${opacity * paintAlpha(text.background)}" stroke="none"/>`
         : '') +
       (border
-        ? `<rect transform="matrix(${transform})" x="${border / 2}" y="${border / 2}" width="${item.width - border}" height="${item.height - border}" fill="none" stroke="${text.border!.color}" stroke-opacity="${opacity}" stroke-width="${border}" stroke-linejoin="miter"/>`
+        ? `<rect transform="matrix(${transform})" x="${border / 2}" y="${border / 2}" width="${item.width - border}" height="${item.height - border}" fill="none" stroke="${paintRgb(text.border!.color)}" stroke-opacity="${opacity * paintAlpha(text.border!.color)}" stroke-width="${border}" stroke-linejoin="miter"/>`
         : '');
     return `${box}<text transform="matrix(${transform}) scale(${sx} ${sy})" ${attributes} paint-order="stroke fill" font-family="${xml(text.font)}" font-size="${text.size}" font-weight="${text.bold ? 'bold' : 'normal'}" font-style="${text.italic ? 'italic' : 'normal'}" text-anchor="${anchor}" direction="${text.direction ?? 'ltr'}" letter-spacing="${text.letterSpacing ?? 0}" word-spacing="${text.wordSpacing ?? 0}" xml:space="preserve">${rows}</text>`;
   }
@@ -250,9 +262,13 @@ export function encodeEps(frame: Frame, tracks: VectorStillTrack[], transparent:
       if (
         shape.kind === 'text' ||
         shape.gradient ||
+        shape.strokeGradient ||
         shape.bitmap ||
         shape.pressurePaint ||
         (shape.opacity ?? 1) !== 1 ||
+        // EPS has no transparency: translucent paint needs SVG or a raster format.
+        (fills(item) && paintAlpha(shape.fill) !== 1) ||
+        (strokes(item) && paintAlpha(shape.stroke) !== 1) ||
         hasBlur(shape.blurRadius) ||
         shape.tint?.amount ||
         shape.blendMode ||
