@@ -1,8 +1,6 @@
 import { newProject, type SymbolDefinition } from '../../document/src';
 import { symbolInstance } from '../../geometry/src/symbols';
 import { compileMovieClockPlan } from './movie-clock-plan';
-import { createMovieClock } from './movie-clock';
-import { createMovieTreeRuntime } from './movie-tree-clock';
 
 /** Compile once per preview session. Clip topology after resolving graphic exposure ages. */
 export function compileSymbolPreviewClockPlan(
@@ -63,21 +61,4 @@ export function compilePlacedMovieClockPlan(
   project.layers[0].id = 'root';
   project.layers[0].keys = [{ frame: 0, shapes: [instance] }];
   return compileMovieClockPlan(project, budget);
-}
-
-export function createSymbolPreviewClock(
-  definition: SymbolDefinition,
-  symbols: SymbolDefinition[],
-  fps: number,
-  first: number,
-  last: number,
-) {
-  const plan = compileSymbolPreviewClockPlan(definition, symbols, fps, first, last);
-  const clock = createMovieTreeRuntime(plan, createMovieClock);
-  return {
-    reset: () => clock.reset(),
-    sample(frame: number, seconds: number, position: number) {
-      return clock.sample(frame - first, seconds, position - first);
-    },
-  };
 }

@@ -11,7 +11,6 @@ import {
 } from './merge';
 import { prepareBrushFinisher } from './brush-finish';
 import { brushPaint, type BrushPaintMode } from './brush-paint';
-import { drawnSymbolBrush } from './symbol-artwork';
 import { optimizeNewPaint, optimizeNewStroke } from './stroke-optimize';
 import { restorePaintCurves, restoreWorkerPaintCurves } from './paint-curves';
 import { validateDetachedLiveGraphicData, validateLiveGraphicData } from '../../document/src/live-motion';
@@ -35,7 +34,6 @@ export type BrushCommit = {
   selected: string[];
   at: number;
   eligible?: string[];
-  symbol?: boolean;
   optimize?: boolean;
   removeCoveredStrokes?: boolean;
   /** Screen pixels per document unit while the stroke was drawn. */
@@ -89,33 +87,20 @@ function prepareBrushArtwork(
     throw new Error('Invalid brush opacity');
   let brush = clone(request.brush);
   if (brush.kind !== 'brush') throw new Error('Expected a brush stroke.');
-  const viewScale = request.symbol ? 1 : strokeViewScale(request.viewScale);
+  const viewScale = strokeViewScale(request.viewScale);
   // Smooth and fit the drawn path at the precision it was drawn on screen.
-  // The standalone symbol brush keeps its fixed sample filter in local units.
   const path = prepareStrokeViewSpace(brush, viewScale);
   brush = path.work;
-  if (request.symbol) {
-    brush = drawnSymbolBrush(
-      brush.id,
-      brush.points,
-      brush.fill,
-      brush.strokeWidth,
-      request.amount > 0,
-      brush.brush,
-    );
-    if (opacity !== undefined) brush.opacity = opacity;
-  } else {
-    brush.points = steadyNarrowBrushSamples(smoothBrushSamples(brush.points, request.amount),
-      Math.abs(brush.strokeWidth), request.amount);
-    normalizeVector(brush);
-  }
+  brush.points = steadyNarrowBrushSamples(smoothBrushSamples(brush.points, request.amount),
+    Math.abs(brush.strokeWidth), request.amount);
+  normalizeVector(brush);
   if (!request.merge && optimize) brush = optimizeNewStroke(brush);
   let centerline = request.merge && optimize && request.mode === 'normal'
     ? fitBrushCenterline(brush, request.amount) : undefined;
   // Finish the outline at the view's precision as well, unless the brush is
   // thinner than a view pixel. Its local samples share the path's origin.
   const view = prepareStrokeViewSpace(path.toDocument(brush),
-    request.symbol ? 1 : brushOutlineScale(viewScale, request.brush.strokeWidth));
+    brushOutlineScale(viewScale, request.brush.strokeWidth));
   if (view.scale !== path.scale) {
     const factor = view.scale / path.scale;
     centerline = centerline?.map(point => ({ ...point, x: point.x * factor, y: point.y * factor }));

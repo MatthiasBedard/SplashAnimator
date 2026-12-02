@@ -7,7 +7,6 @@ import { mapPoint, matrix } from '../packages/geometry/src/affine';
 import { finishBrushPaint } from '../packages/geometry/src/brush-finish';
 import { brushContactOpacity, smoothBrushSamples } from '../packages/geometry/src/pressure';
 import { brushOpacityParts, containsPoint, normalizeVector, pathCommands, worldPaths } from '../packages/geometry/src/drawing';
-import { drawnSymbolBrush } from '../packages/geometry/src/symbol-artwork';
 import { joinRecoloredFills } from '../packages/geometry/src/join-recolored-fills';
 import { prepareShapeDrawing } from '../packages/geometry/src/shape-drawing';
 import { objectBounds } from '../packages/geometry/src/layout';
@@ -572,37 +571,18 @@ it('rejects invalid smoothing atomically', () => {
   expect(old).toEqual(snapshot);
 });
 
-for (const amount of [0, 0.5])
-  it('keeps existing symbol sample smoothing semantics in the worker at ' + amount, () => {
-    const incoming = brush('symbol');
-    incoming.x = incoming.y = 0;
-    const result = commitBrushPaint(
-      [],
-      request(incoming, { at: 0, amount, merge: false, symbol: true }),
-    );
-    expect(result).toEqual([
-      drawnSymbolBrush(
-        incoming.id,
-        incoming.points,
-        incoming.fill,
-        incoming.strokeWidth,
-        amount > 0,
-        incoming.brush,
-      ),
-    ]);
-  });
 
-it('preserves resolved contact opacity and editable pen samples in a separate symbol stroke', () => {
+it('preserves resolved contact opacity and editable pen samples in a separate Brush stroke', () => {
   const source = brush('pen');
   source.points.forEach((point, index) => { point.pressure = index ? 0.8 : 0.25; });
   source.opacity = brushContactOpacity(source.points[0].pressure!, 0.2, 2);
   expect(source.opacity).toBe(0.25);
   const past = brush('past');
-  const output = commitBrushPaint([past], request(source, { merge: false, amount: 0, symbol: true }));
+  const output = commitBrushPaint([past], request(source, { merge: false, amount: 0 }));
   expect(output[0]).toEqual(past);
   expect(output[1].opacity).toBe(0.25);
   expect(output[1].points.map(p => p.pressure)).toEqual(source.points.map(p => p.pressure));
-  expect(() => commitBrushPaint([past], request({ ...source, opacity: NaN }, { symbol: true }))).toThrow('Invalid brush opacity');
+  expect(() => commitBrushPaint([past], request({ ...source, opacity: NaN }, {}))).toThrow('Invalid brush opacity');
   expect(() => brushContactOpacity(0.25, NaN, 1)).toThrow('Minimum brush opacity');
   expect(() => brushContactOpacity(0.25, 0, 0)).toThrow('Pressure response');
   expect(brushContactOpacity(1, 0.2, 2)).toBe(1);

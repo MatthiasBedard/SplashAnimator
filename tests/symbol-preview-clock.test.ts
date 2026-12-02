@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { type SymbolDefinition } from '../packages/document/src';
 import { symbolInstance } from '../packages/geometry/src/symbols';
-import { compileSymbolPreviewClockPlan, createSymbolPreviewClock } from '../packages/animation/src/symbol-preview-clock';
+import { compileSymbolPreviewClockPlan } from '../packages/animation/src/symbol-preview-clock';
 import { createMovieTreeRuntime } from '../packages/animation/src/movie-tree-clock';
 import { createMovieClock } from '../packages/animation/src/movie-clock';
 
@@ -43,35 +43,6 @@ function fixture() {
   };
   return { parent, symbols: [parent, graphic, leaf] };
 }
-it('clips selected ranges after resolving graphic ages and resets nested lifetimes at reentry', () => {
-  const { parent, symbols } = fixture();
-  const clock = createSymbolPreviewClock(parent, symbols, 10, 3, 5);
-  const key = 'root/preview/g/child/leaf';
-  expect(clock.sample(3, 0, 3)[key]).toBe(0);
-  expect(clock.sample(4, 0.1, 4)[key]).toBe(1);
-  expect(clock.sample(5, 0.2, 5)[key]).toBeUndefined();
-  expect(clock.sample(3, 0.3, 6)[key]).toBe(0);
-  expect(clock.sample(4, 30000.1, 300004)[key]).toBe(1);
-});
-it('starts an edited movie definition at its own playhead instead of treating the preview as a placed movie', () => {
-  const { parent, symbols } = fixture();
-  parent.defaultPlayback = 'movie';
-  const clock = createSymbolPreviewClock(parent, symbols, 10, 0, 5);
-  const key = 'root/preview/g/child/leaf';
-  expect(clock.sample(3, 0, 3)[key]).toBe(0);
-  expect(clock.sample(4, 0.1, 4)[key]).toBe(1);
-  expect(clock.sample(5, 0.2, 5)[key]).toBeUndefined();
-});
-it('keeps movie time running through one-frame loops and starts each session fresh', () => {
-  const { parent, symbols } = fixture();
-  const clock = createSymbolPreviewClock(parent, symbols, 10, 4, 4);
-  const key = 'root/preview/g/child/leaf';
-  expect(clock.sample(4, 0, 4)[key]).toBe(0);
-  expect(clock.sample(4, 2, 24)[key]).toBe(20);
-  expect(createSymbolPreviewClock(parent, symbols, 10, 4, 4).sample(4, 0, 4)[key]).toBe(0);
-  expect(() => createSymbolPreviewClock(parent, symbols, 10, 5, 6)).toThrow('range');
-});
-
 it('reconstructs fixed-state nested Movie ages after key gaps and loops from the initial pose', () => {
   const { parent, symbols } = fixture();
   parent.shapes[0].symbolPlayback = { mode: 'movie', firstFrame: 2 };

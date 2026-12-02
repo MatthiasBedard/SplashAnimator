@@ -3,7 +3,6 @@ import { normalizeVector } from './drawing';
 import { fitPencilStroke } from './pencil-fit';
 import { prepareShapeDrawing, prepareWorkerShapeDrawing } from './shape-drawing';
 import { optimizeNewStroke } from './stroke-optimize';
-import { smoothPencilStroke } from './pencil';
 import { prepareStrokeViewSpace, strokeViewScale } from './stroke-view-space';
 
 export type PencilDrawing = {
@@ -12,7 +11,6 @@ export type PencilDrawing = {
   merge: boolean;
   smoothing?: number;
   optimize?: boolean;
-  symbol?: boolean;
   /** Screen pixels per document unit while the stroke was drawn. */
   viewScale?: number;
 };
@@ -48,7 +46,7 @@ export function prepareWorkerPencilDrawing(shapes: Vector[], request: PencilDraw
 
 function preparePencilArtwork(shapes: Vector[], request: PencilDrawing,
   prepareShape: typeof prepareShapeDrawing): PencilPreparation {
-  const { stroke, mode, merge, smoothing = 50, optimize = false, symbol = false } = request;
+  const { stroke, mode, merge, smoothing = 50, optimize = false } = request;
   const viewScale = strokeViewScale(request.viewScale);
   if (
     typeof smoothing !== 'number' ||
@@ -58,7 +56,6 @@ function preparePencilArtwork(shapes: Vector[], request: PencilDrawing,
     !['ink', 'smooth', 'straight'].includes(mode) ||
     typeof merge !== 'boolean' ||
     typeof optimize !== 'boolean' ||
-    typeof symbol !== 'boolean' ||
     stroke.kind !== 'path' ||
     stroke.closed ||
     stroke.contours ||
@@ -74,7 +71,7 @@ function preparePencilArtwork(shapes: Vector[], request: PencilDrawing,
   const view = prepareStrokeViewSpace(shape, viewScale);
   shape = view.work;
   if (mode === 'smooth' && shape.points.length > 1)
-    shape = symbol ? smoothPencilStroke(shape) : fitPencilStroke(shape, smoothing);
+    shape = fitPencilStroke(shape, smoothing);
   if (mode === 'straight' && shape.points.length > 1)
     shape.points = [shape.points[0], shape.points.at(-1)!];
   if (shape.kind === 'path') normalizeVector(shape);

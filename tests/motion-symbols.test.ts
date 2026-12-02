@@ -3,15 +3,11 @@ import { expect, it } from 'vitest';
 import {
   clone,
   newProject,
-  symbolLayers,
   type SymbolDefinition,
   type Vector,
 } from '../packages/document/src';
 import { expandSymbols, symbolInstance } from '../packages/geometry/src/symbols';
-import {
-  generateMotionFrames,
-  generateSymbolMotionFrames,
-} from '../packages/animation/src/motion-frames';
+import { generateMotionFrames } from '../packages/animation/src/motion-frames';
 function fixture(mode: 'loop' | 'once' | 'single' = 'loop') {
   const rect: Vector = {
     id: 'rect',
@@ -90,45 +86,6 @@ it('preserves nested graphic exposure ages independently of eased motion and kee
     expect(p.symbols).toEqual(before.symbols);
   }
 });
-it('generates detached symbol timelines with graphic clocks and rejects unsupported descendants atomically', () => {
-  const p = fixture();
-  const def: SymbolDefinition = {
-    id: 'parent',
-    name: 'Parent',
-    width: 200,
-    height: 200,
-    shapes: p.layers[0].keys[0].shapes,
-    timeline: { duration: 8, keys: p.layers[0].keys.slice(1) },
-  };
-  const before = clone(def);
-  const out = generateSymbolMotionFrames(
-    def,
-    [symbolLayers(def)[0].id],
-    0,
-    6,
-    'linear',
-    false,
-    false,
-    false,
-    undefined,
-    false,
-    false,
-    [...p.symbols!, def],
-  );
-  expect(out.timeline!.keys[0].shapes[0].symbolPlayback).toEqual({ mode: 'loop', firstFrame: 2 });
-  expect(def).toEqual(before);
-  for (const mode of ['button', 'missing', 'cycle', 'invalid'] as const) {
-    const q = fixture();
-    const child = q.symbols![1].shapes[0];
-    if (mode === 'button') q.symbols![0].buttonStates = { up: 0, over: 1, down: 2, hit: 0 };
-    if (mode === 'missing') child.symbolId = 'absent';
-    if (mode === 'cycle') child.symbolId = 'outer';
-    if (mode === 'invalid') child.symbolPlayback = { mode: 'loop', firstFrame: NaN };
-    const keys = q.layers[0].keys;
-    expect(() => generateMotionFrames(q, [q.layers[0].id], 0, 6, 'linear')).toThrow(/Motion/);
-    expect(q.layers[0].keys).toBe(keys);
-  }
-});
 
 it('rejects unsupported depth and later-track references before writing any track', () => {
   const p = fixture();
@@ -161,46 +118,6 @@ it('rejects unsupported depth and later-track references before writing any trac
   expect(p).toEqual(before);
 });
 
-it('allows authored target clocks to continue or stop graphic playback without changing interiors', () => {
-  for (const mode of ['loop', 'once', 'single'] as const) {
-    const p = fixture();
-    p.layers[0].keys[1].shapes[0].symbolPlayback = { mode, firstFrame: 2 };
-    const before = clone(p);
-    generateMotionFrames(p, [p.layers[0].id], 0, 6, 'linear');
-    for (let f = 1; f < 6; f++)
-      expect(p.layers[0].keys[f].shapes[0].symbolPlayback).toEqual({
-        mode: 'loop',
-        firstFrame: (1 + f) % 5,
-      });
-    expect(p.layers[0].keys[6]).toEqual(before.layers[0].keys[1]);
-    const rendered = expandSymbols(p, p.layers[0].keys[6].shapes, 1);
-    expect(rendered[0].fill).toBe(mode === 'single' ? '#0000ff' : '#ff0000');
-    const def: SymbolDefinition = {
-      id: 'parent',
-      name: 'Parent',
-      width: 200,
-      height: 200,
-      shapes: before.layers[0].keys[0].shapes,
-      timeline: { duration: 8, keys: before.layers[0].keys.slice(1) },
-    };
-    const out = generateSymbolMotionFrames(
-      def,
-      [symbolLayers(def)[0].id],
-      0,
-      6,
-      'linear',
-      false,
-      false,
-      false,
-      undefined,
-      false,
-      false,
-      [...p.symbols!, def],
-    );
-    expect(out.timeline!.keys.find((k) => k.frame === 6)).toEqual(before.layers[0].keys[1]);
-    expect(out.timeline!.keys[0].shapes[0].symbolPlayback).toEqual({ mode: 'loop', firstFrame: 2 });
-  }
-});
 it('validates original target playback and rejects symbol swaps atomically', () => {
   for (const mode of ['nan', 'null', 'invalid mode', 'swap'] as const) {
     const p = fixture();
@@ -237,40 +154,6 @@ it('keeps movie clocks continuous across generated keys, authored endpoints, hol
   expect(p.layers[0].keys[0]).toEqual(before.layers[0].keys[0]);
   expect(p.layers[0].keys[6]).toEqual(before.layers[0].keys[1]);
   expect(p.symbols).toEqual(before.symbols);
-});
-it('keeps generated movie settings detached in symbol timelines', () => {
-  const p = fixture();
-  for (const key of p.layers[0].keys)
-    key.shapes[0].symbolPlayback = { mode: 'movie', firstFrame: 9 };
-  const def: SymbolDefinition = {
-    id: 'parent',
-    name: 'Parent',
-    width: 200,
-    height: 200,
-    shapes: p.layers[0].keys[0].shapes,
-    timeline: { duration: 8, keys: p.layers[0].keys.slice(1) },
-  };
-  const before = clone(def);
-  const out = generateSymbolMotionFrames(
-    def,
-    [symbolLayers(def)[0].id],
-    0,
-    6,
-    'linear',
-    false,
-    false,
-    false,
-    undefined,
-    false,
-    false,
-    [...p.symbols!, def],
-  );
-  const first = out.timeline!.keys.find((k) => k.frame === 1)!.shapes[0];
-  const next = out.timeline!.keys.find((k) => k.frame === 2)!.shapes[0];
-  expect(first.symbolPlayback).toEqual({ mode: 'movie', firstFrame: 9 });
-  first.symbolPlayback!.firstFrame = 0;
-  expect(next.symbolPlayback!.firstFrame).toBe(9);
-  expect(def).toEqual(before);
 });
 it('rejects movie mapping changes and later-track movie descendants atomically', () => {
   for (const change of [
@@ -428,41 +311,6 @@ it('preserves authored movie-graphic transitions and nested lifetime boundaries'
   }
 });
 
-it('preserves referenced buttons beneath movie roots in main and detached symbol motion', () => {
-  const p = fixture();
-  p.symbols![0].buttonStates = { up: 0, over: 1, down: 2, hit: 0 };
-  for (const k of p.layers[0].keys) k.shapes[0].symbolPlayback = { mode: 'movie', firstFrame: 1 };
-  const before = clone(p);
-  generateMotionFrames(p, [p.layers[0].id], 0, 6, 'linear');
-  for (const k of p.layers[0].keys)
-    expect(k.shapes[0].symbolPlayback).toEqual({ mode: 'movie', firstFrame: 1 });
-  expect(p.symbols).toEqual(before.symbols);
-  const def: SymbolDefinition = {
-    id: 'container',
-    name: 'Container',
-    width: 200,
-    height: 200,
-    shapes: before.layers[0].keys[0].shapes,
-    timeline: { duration: 8, keys: before.layers[0].keys.slice(1) },
-  };
-  const saved = clone(def);
-  const result = generateSymbolMotionFrames(
-    def,
-    [symbolLayers(def)[0].id],
-    0,
-    6,
-    'linear',
-    false,
-    false,
-    false,
-    undefined,
-    false,
-    false,
-    [...p.symbols!, def],
-  );
-  expect(result.timeline!.keys).toHaveLength(6);
-  expect(def).toEqual(saved);
-});
 it('rejects direct buttons, graphic-root cache reuse, changed root mode and malformed mappings atomically', () => {
   for (const mode of ['direct', 'cache', 'direct-cache', 'target', 'mapping'] as const) {
     const p = fixture();
@@ -553,4 +401,46 @@ it('does not treat a movie flag on a button as a containing movie or leak siblin
     expect(() => generateMotionFrames(p, [p.layers[0].id], 0, 6, 'linear')).toThrow(/button/i);
     expect(p).toEqual(before);
   }
+});
+
+it('rejects unsupported graphic descendants atomically', () => {
+  for (const mode of ['button', 'missing', 'cycle', 'invalid'] as const) {
+    const q = fixture();
+    const child = q.symbols![1].shapes[0];
+    if (mode === 'button') q.symbols![0].buttonStates = { up: 0, over: 1, down: 2, hit: 0 };
+    if (mode === 'missing') child.symbolId = 'absent';
+    if (mode === 'cycle') child.symbolId = 'outer';
+    if (mode === 'invalid') child.symbolPlayback = { mode: 'loop', firstFrame: NaN };
+    const keys = q.layers[0].keys;
+    expect(() => generateMotionFrames(q, [q.layers[0].id], 0, 6, 'linear')).toThrow(/Motion/);
+    expect(q.layers[0].keys).toBe(keys);
+  }
+});
+
+it('allows authored target clocks to continue or stop graphic playback without changing interiors', () => {
+  for (const mode of ['loop', 'once', 'single'] as const) {
+    const p = fixture();
+    p.layers[0].keys[1].shapes[0].symbolPlayback = { mode, firstFrame: 2 };
+    const before = clone(p);
+    generateMotionFrames(p, [p.layers[0].id], 0, 6, 'linear');
+    for (let f = 1; f < 6; f++)
+      expect(p.layers[0].keys[f].shapes[0].symbolPlayback).toEqual({
+        mode: 'loop',
+        firstFrame: (1 + f) % 5,
+      });
+    expect(p.layers[0].keys[6]).toEqual(before.layers[0].keys[1]);
+    const rendered = expandSymbols(p, p.layers[0].keys[6].shapes, 1);
+    expect(rendered[0].fill).toBe(mode === 'single' ? '#0000ff' : '#ff0000');
+  }
+});
+
+it('preserves referenced buttons beneath movie roots in motion generation', () => {
+  const p = fixture();
+  p.symbols![0].buttonStates = { up: 0, over: 1, down: 2, hit: 0 };
+  for (const k of p.layers[0].keys) k.shapes[0].symbolPlayback = { mode: 'movie', firstFrame: 1 };
+  const before = clone(p);
+  generateMotionFrames(p, [p.layers[0].id], 0, 6, 'linear');
+  for (const k of p.layers[0].keys)
+    expect(k.shapes[0].symbolPlayback).toEqual({ mode: 'movie', firstFrame: 1 });
+  expect(p.symbols).toEqual(before.symbols);
 });

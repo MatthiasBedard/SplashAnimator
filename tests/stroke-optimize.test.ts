@@ -7,7 +7,6 @@ import { worldPaths } from '../packages/geometry/src/drawing';
 import { mapPoint, matrix } from '../packages/geometry/src/affine';
 import { contains, vectorPolygons, mergeVectors } from '../packages/geometry/src/merge';
 import { fitPencilStroke } from '../packages/geometry/src/pencil-fit';
-import { drawnSymbolPencil } from '../packages/geometry/src/symbol-artwork';
 
 const ink = (): Vector => ({
   id: 'ink',
@@ -275,30 +274,3 @@ it('rejects raw nonfinite coordinates before optional fitting fallback', () => {
   source.points[10].x = NaN;
   expect(() => optimizeNewStroke(source)).toThrow();
 });
-
-for (const mode of ['raw', 'smooth', 'straight'] as const)
-  it(`isolated Pencil worker preserves its existing ${mode} finishing when optimization is off`, () => {
-    const source = ink();
-    const raw = drawnSymbolPencil(
-      'symbol',
-      source.points,
-      'raw',
-      source.stroke,
-      source.strokeWidth,
-    );
-    const result = preparePencilDrawing([], {
-      stroke: raw,
-      mode: mode === 'raw' ? 'ink' : mode,
-      merge: false,
-      symbol: true,
-      optimize: false,
-    }).shape;
-    const expected = drawnSymbolPencil(
-      'symbol',
-      source.points,
-      mode,
-      source.stroke,
-      source.strokeWidth,
-    );
-    expect(result).toEqual(expected);
-  });

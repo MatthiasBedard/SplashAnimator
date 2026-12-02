@@ -20,11 +20,7 @@ import {
   editSymbolBasicMotionSpan,
   setRememberedMotionOpacityEase,
 } from '../packages/animation/src/motion-spans';
-import {
-  createMotionFrameSampler,
-  sampleMotionFrame,
-  generateSymbolMotionFrames,
-} from '../packages/animation/src/motion-frames';
+import { createMotionFrameSampler, sampleMotionFrame } from '../packages/animation/src/motion-frames';
 import { captureRememberedPivotAuthoringFrame } from '../packages/animation/src/pivot-motion-owner';
 import { captureSymbolRememberedAuthoringFrame } from '../packages/animation/src/symbol-motion-owner';
 import { saveProject, loadProject, type DirectoryStore } from '../packages/document/src/storage';
@@ -125,50 +121,6 @@ it('finite opacity-difference overflow still rejects all tracks with a valid pai
   const before = structuredClone(p);
   expect(() => create(p, cubic)).toThrow();
   expect(p).toEqual(before);
-});
-it('direct library-aware frame generation forwards paint progress and preserves unselected tracks', () => {
-  const p = fixture(),
-    s = asSymbol(p),
-    before = structuredClone(s);
-  const args: Parameters<typeof generateSymbolMotionFrames> = [
-    s,
-    ['@base'],
-    0,
-    8,
-    'in',
-    true,
-    true,
-    false,
-    undefined,
-    false,
-    false,
-    [s],
-    undefined,
-    false,
-    false,
-    false,
-    false,
-    0,
-    false,
-    undefined,
-    false,
-    false,
-    false,
-    false,
-    true,
-    false,
-    'out',
-    cubic,
-  ];
-  const output = generateSymbolMotionFrames(...args);
-  expect(output.timeline!.keys.find((k) => k.frame === 4)!.shapes[0]).toMatchObject({
-    fill: '#101010',
-    stroke: '#101010',
-    x: 30,
-    opacity: 0.75,
-  });
-  expect(output.timeline!.layers).toEqual(s.timeline!.layers);
-  expect(s).toEqual(before);
 });
 it('private target getter source mutation rejects stale paint metadata without preparation writes', () => {
   const p = fixture();

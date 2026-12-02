@@ -3,14 +3,9 @@ import { expect, it } from 'vitest';
 import {
   clone,
   newProject,
-  symbolLayers,
   type Vector,
-  type SymbolDefinition,
 } from '../packages/document/src';
-import {
-  generateMotionFrames,
-  generateSymbolMotionFrames,
-} from '../packages/animation/src/motion-frames';
+import { generateMotionFrames } from '../packages/animation/src/motion-frames';
 const rotation = { direction: 'shortest' as const, turns: 0, rigidGroups: true };
 
 it('scales group artwork and offsets independently in source document axes', () => {
@@ -207,40 +202,6 @@ it('rotates relative member origins without shrinking and keeps exact endpoint k
   }
   expect(p.layers[0].keys[0]).toEqual(before.layers[0].keys[0]);
   expect(p.layers[0].keys[4]).toEqual(before.layers[0].keys[1]);
-});
-it('shares leader path and tangent and preserves symbol source isolation', () => {
-  const p = fixture();
-  const def: SymbolDefinition = {
-    id: 's',
-    name: 'S',
-    width: 200,
-    height: 200,
-    shapes: p.layers[0].keys[0].shapes,
-    timeline: { duration: 5, keys: p.layers[0].keys.slice(1), layers: [] },
-  };
-  const before = clone(def);
-  const path = { startX: 0, startY: 30, endX: 0, endY: 30, tangent: true };
-  const out = generateSymbolMotionFrames(
-    def,
-    [symbolLayers(def)[0].id],
-    0,
-    4,
-    'linear',
-    false,
-    false,
-    false,
-    path,
-    false,
-    false,
-    [def],
-    rotation,
-  );
-  expect(def).toEqual(before);
-  const [a, b] = out.timeline!.keys.find((k) => k.frame === 2)!.shapes;
-  expect(a.x).toBeCloseTo(50, 12);
-  expect(a.y).toBeCloseTo(22.5, 12);
-  expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeCloseTo(20, 12);
-  expect(b.rotation).toBeCloseTo(45, 12);
 });
 it('rejects mismatched member endpoints and incompatible geometry options atomically', () => {
   for (const mode of ['offset', 'angle', 'affine'] as const) {
@@ -519,65 +480,6 @@ it('rejects inconsistent group scaling and missing affine opt-in without writing
   }
 });
 
-it('combines symbol group scaling with leader paths and rejects a later invalid track atomically', () => {
-  const p = fixture();
-  for (const shape of p.layers[0].keys[1].shapes) shape.transform = [2, 0, 0, 2];
-  p.layers[0].keys[1].shapes[1].y = 40;
-  const settings = { ...rotation, uniformGroupScale: true };
-  const def: SymbolDefinition = {
-    id: 'scale-symbol',
-    name: 'Scaled',
-    width: 200,
-    height: 200,
-    shapes: clone(p.layers[0].keys[0].shapes),
-    timeline: { duration: 5, keys: clone(p.layers[0].keys.slice(1)), layers: [] },
-  };
-  const before = clone(def);
-  const out = generateSymbolMotionFrames(
-    def,
-    [symbolLayers(def)[0].id],
-    0,
-    4,
-    'linear',
-    true,
-    false,
-    false,
-    { startX: 0, startY: 30, endX: 0, endY: 30, tangent: true },
-    false,
-    false,
-    [def],
-    settings,
-  );
-  const [a, b] = out.timeline!.keys.find((k) => k.frame === 2)!.shapes;
-  expect(a.x).toBeCloseTo(50, 12);
-  expect(a.y).toBeCloseTo(22.5, 12);
-  expect(b.x - a.x).toBeCloseTo(30 / Math.sqrt(2), 12);
-  expect(b.y - a.y).toBeCloseTo(30 / Math.sqrt(2), 12);
-  expect(b.transform).toEqual([1.5, 0, 0, 1.5]);
-  expect(def).toEqual(before);
-  const later = clone(p.layers[0]);
-  later.id = 'later';
-  later.keys[1].shapes[1].y = 20;
-  p.layers.push(later);
-  const original = clone(p);
-  expect(() =>
-    generateMotionFrames(
-      p,
-      p.layers.map((l) => l.id),
-      0,
-      4,
-      'linear',
-      true,
-      false,
-      false,
-      undefined,
-      false,
-      false,
-      settings,
-    ),
-  ).toThrow(/Rigid/);
-  expect(p).toEqual(original);
-});
 
 it('retains small-angle pivot displacement instead of rounding cosine differences to zero', () => {
   for (const ratio of [0.5, 1, 2]) {
@@ -1428,4 +1330,33 @@ it('keeps separate custom pivots when editing directed turns on multiple remembe
   expect(mid.x).toBeCloseTo((pivot+100)/2-pivot*Math.cos(angle));expect(mid.y).toBeCloseTo(pivot/2-pivot*Math.sin(angle));
   expect(layer.keys[0]).toEqual(original.layers[i].keys[0]);expect(layer.keys[4]).toEqual(original.layers[i].keys[4]);
  }
+});
+
+it('rejects an invalid group scale track with a leader path atomically', () => {
+  const p = fixture();
+  for (const shape of p.layers[0].keys[1].shapes) shape.transform = [2, 0, 0, 2];
+  p.layers[0].keys[1].shapes[1].y = 40;
+  const settings = { ...rotation, uniformGroupScale: true };
+  const later = clone(p.layers[0]);
+  later.id = 'later';
+  later.keys[1].shapes[1].y = 20;
+  p.layers.push(later);
+  const original = clone(p);
+  expect(() =>
+    generateMotionFrames(
+      p,
+      p.layers.map((l) => l.id),
+      0,
+      4,
+      'linear',
+      true,
+      false,
+      false,
+      undefined,
+      false,
+      false,
+      settings,
+    ),
+  ).toThrow(/Rigid/);
+  expect(p).toEqual(original);
 });

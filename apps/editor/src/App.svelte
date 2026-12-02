@@ -1002,7 +1002,7 @@
   import RememberedPositionTiming from './RememberedPositionTiming.svelte';
   import { setRememberedIntervalTiming, setRememberedRotationOrShearKey, setRememberedScaleKey, setRememberedColorKey, setRememberedPositionKey, setRememberedOpacityKey, setRememberedMotionOpacityEase,setRememberedMotionPaintEase,rememberedPaintSummary, rememberedOpacitySummary, promoteSampledMotionFrame, setRememberedMotionSpin, reverseBasicMotionSpan, splitBasicMotionSpan, moveBasicMotionSpan, setBasicMotionSpanAutoRefresh, createBasicMotionSpan, refreshBasicMotionSpan, detachBasicMotionSpan, retimeBasicMotionSpan, refreshChangedBasicMotionSpans } from '../../../packages/animation/src/motion-spans';
   import { generateMotionFrames, type MotionEase } from '../../../packages/animation/src/motion-frames';
-  import { symbolStrokeCandidates } from '../../../packages/geometry/src/symbol-artwork';
+  import { symbolStrokeCandidates } from '../../../packages/geometry/src/connected-strokes';
   import { prepareTwoBoneKey, prepareTwoBoneSpan, type BoneEdit, type BoneSpanEdit } from '../../../packages/geometry/src/two-bone-ik';
   import TwoBoneControls from './TwoBoneControls.svelte';
   import { inkContour, inkSegment, contourInkPlan } from '../../../packages/geometry/src/ink-contour';
@@ -4867,7 +4867,7 @@
     const input = merge && !splitLayer ? keyAt(before.layers.find(l => l.id === owner.layer)!, frame).shapes : [];
     const incoming = !splitLayer && groupScope.length ? { ...job.shape, groups: [...groupScope] } : job.shape;
     const result = await pencilInWorker(input, incoming, job.mode, merge, job.smoothing, job.optimize,
-      undefined, drawingWorker.take(), job.viewScale);
+      drawingWorker.take(), job.viewScale);
     if (!drawingJobCurrent(owner, revision, stamp)) return false;
     if (result.shape.width + result.shape.height <= 2) {
       status = 'Pencil stroke too short.';

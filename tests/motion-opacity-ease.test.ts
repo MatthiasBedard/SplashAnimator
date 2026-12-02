@@ -4,7 +4,6 @@ import {
   validateProject,
   migrateProject,
   symbolLayers,
-  MAX_SYMBOL_ARTWORK,
   type Vector,
   type SymbolDefinition,
 } from '../packages/document/src';
@@ -19,11 +18,7 @@ import {
   moveBasicMotionSpan,
   editSymbolBasicMotionSpan,
 } from '../packages/animation/src/motion-spans';
-import {
-  sampleMotionFrame,
-  createMotionFrameSampler,
-  generateSymbolMotionFrames,
-} from '../packages/animation/src/motion-frames';
+import { sampleMotionFrame, createMotionFrameSampler } from '../packages/animation/src/motion-frames';
 import { captureRememberedPivotAuthoringFrame } from '../packages/animation/src/pivot-motion-owner';
 import { captureSymbolRememberedAuthoringFrame } from '../packages/animation/src/symbol-motion-owner';
 function fixture(kind = 'rectangle', basis = 'plain') {
@@ -441,60 +436,6 @@ it('library-aware creation forwards explicit opacity without enabling motion opt
   expect(result.timeline!.motionSpans![0].opacityEase).toBe('out');
   expect(result.timeline!.motionSpans![0].options).toBeUndefined();
   expect(result.timeline!.keys.find((k) => k.frame === 4)!.shapes[0].opacity).toBeCloseTo(0.65, 14);
-  expect(definition.timeline!.keys).toHaveLength(2);
-});
-it('preserves exact legacy admission against the actual symbol artwork budget', () => {
-  const p = fixture(),
-    l = p.layers[0],
-    definition: SymbolDefinition = {
-      id: 'symbol',
-      name: 's',
-      width: 120,
-      height: 80,
-      shapes: l.keys[0].shapes,
-      timeline: { duration: p.duration, keys: l.keys.slice(1) },
-    },
-    other: SymbolDefinition = {
-      id: 'other',
-      name: 'other',
-      width: 1,
-      height: 1,
-      shapes: Array.from({ length: MAX_SYMBOL_ARTWORK }, (_, i) => ({
-        ...l.keys[0].shapes[0],
-        id: 'other-' + i,
-      })),
-    };
-  expect(() =>
-    generateSymbolMotionFrames(
-      definition,
-      ['@base'],
-      0,
-      8,
-      'linear',
-      false,
-      false,
-      false,
-      undefined,
-      false,
-      false,
-      [definition, other],
-      undefined,
-      false,
-      false,
-      false,
-      false,
-      0,
-      false,
-      undefined,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-      'out',
-    ),
-  ).toThrow(/budget/);
   expect(definition.timeline!.keys).toHaveLength(2);
 });
 

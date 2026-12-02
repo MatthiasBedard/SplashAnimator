@@ -41,12 +41,8 @@ import {
 import {
   clone,
   type MotionSpanOptions, validateMotionSpanOptions,
-  symbolLayers,
-  symbolArtworks,
-  MAX_SYMBOL_ARTWORK,
   type Layer,
   type Project,
-  type SymbolDefinition,
   type Vector,
 } from '@splash/document';
 
@@ -1130,110 +1126,4 @@ export function createMotionFrameSampler(project:Pick<Project,'layers'|'duration
 export function sampleMotionFrame(project:Pick<Project,'layers'|'duration'|'symbols'>,layerId:string,recipe:MotionFrameRecipe,frame:number):Vector[]{
  const sampler=createMotionFrameSampler(project,layerId,recipe);
  try{return sampler.sample(frame)}finally{sampler.dispose()}
-}
-
-export function generateSymbolMotionFrames(
-  definition: SymbolDefinition,
-  ids: string[],
-  start: number,
-  end: number,
-  ease: MotionEase,
-  affine = false,
-  paint = false,
-  nodes = false,
-  path?: MotionPath,
-  primitives = false,
-  gradientGeometry = false,
-  symbols: SymbolDefinition[] = [definition],
-  rotation: MotionRotation = { direction: 'shortest', turns: 0 },
-  strokeWidth = false,
-  gradientBasis = false,
-  gradientStops: MotionGradientStops = false,
-  contourAreas: boolean | 'edges' | 'contacts' = false,
-  contourStart: MotionContourStart = 0,
-  contourReverse: MotionContourReverse = false,
-  contourOrder?: readonly number[],
-  gradientPremultiplied = false,
-  matchStraightNodes: MotionStraightNodes = false,
-  curveTangents = false,
-  curveSelfContacts = false,
-  pivots = false,
-  defaultPivots = false,
-  opacityEase?: MotionEase,
-  paintEase?: MotionEase,
-  strokeColor = false,
-): SymbolDefinition {
-  opacityEase=captureOpacityEase(opacityEase);
-  paintEase=capturePaintEase(paintEase,paint);
-  range(start, end, definition.timeline?.duration ?? 1, ease);
-  validateMotionRotation(rotation);
-  const sourceLayers = symbolLayers(definition);
-  let artworkCount = symbolArtworks(definition).reduce((sum, shapes) => sum + shapes.length, 0);
-  for (const symbol of symbols)
-    if (symbol.id !== definition.id)
-      artworkCount += symbolArtworks(symbol).reduce((sum, shapes) => sum + shapes.length, 0);
-  for (const id of new Set(ids)) {
-    const layer = sourceLayers.find((l) => l.id === id);
-    if (!layer) throw new Error('Motion track is missing.');
-    artworkCount +=
-      (end - start - 1) * (layer.keys.find((k) => k.frame === start)?.shapes.length ?? 0);
-  }
-  // Reject against the existing document capacity before cloning or generating any geometry.
-  if (artworkCount > MAX_SYMBOL_ARTWORK)
-    throw new Error(
-      'Motion would exceed the existing project symbol artwork budget. Shorten the range or select fewer tracks.',
-    );
-  if (gradientStops || gradientPremultiplied)
-    for (const layer of sourceLayers)
-      if (ids.includes(layer.id))
-        for (const key of layer.keys)
-          if (key.frame === start || key.frame === end)
-            for (const shape of key.shapes)
-              if (shape.gradient) validateGradientStops(shape.gradient);
-  // Only layer wrappers are writable during generation. Keep original values
-  // available to the shared preflight; JSON cloning can normalize invalid data.
-  const layers = sourceLayers.map((layer) => ({ ...layer }));
-  generateMotionFrames(
-    {
-      layers,
-      duration: definition.timeline!.duration,
-      symbols: [...symbols.filter((s) => s.id !== definition.id), definition],
-    },
-    ids,
-    start,
-    end,
-    ease,
-    affine,
-    paint,
-    nodes,
-    path,
-    primitives,
-    gradientGeometry,
-    rotation,
-    strokeWidth,
-    gradientBasis,
-    gradientStops,
-    contourAreas,
-    contourStart,
-    contourReverse,
-    contourOrder,
-    gradientPremultiplied,
-    matchStraightNodes,
-    curveTangents,
-    curveSelfContacts,
-    pivots,
-    defaultPivots,
-    opacityEase,
-    paintEase,
-    strokeColor,
-  );
-  const result = clone(definition),
-    detached = clone(layers);
-  result.shapes = detached[0].keys[0].shapes;
-  result.timeline = {
-    ...result.timeline!,
-    keys: detached[0].keys.slice(1),
-    layers: detached.slice(1),
-  };
-  return result;
 }

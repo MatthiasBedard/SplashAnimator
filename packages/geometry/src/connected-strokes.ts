@@ -1,8 +1,7 @@
-import type { Point, Vector } from '../../document/src';
+import { clone, type Point, type Vector } from '../../document/src';
 import { validateLiveGraphicData } from '../../document/src/live-motion';
 import { connectedPaint } from './connected';
 import { contourInkPlan } from './ink-contour';
-import { symbolStrokeCandidates } from './symbol-artwork';
 
 /** Read-only network selection. Split contour ownership for traversal so a
  * disconnected ring of one object cannot act as a bridge to another line. */
@@ -32,4 +31,20 @@ export function connectedStrokeSelection(
   if (!plan.target) return [];
   const connected = connectedPaint(plan.strokes, plan.target);
   return plan.selected(new Set(connected.map((s) => s.id)));
+}
+
+/** Stroke-only connectivity cannot cross a protected stack item or use a fill as a bridge. */
+export function symbolStrokeCandidates(artwork: Vector[], seed: string): Vector[] {
+  const protectedItem = (s: Vector) =>
+    s.kind === 'text' || s.kind === 'symbol' || !!s.groups?.length;
+  const index = artwork.findIndex((s) => s.id === seed);
+  if (index < 0 || protectedItem(artwork[index])) return [];
+  let start = index,
+    end = index + 1;
+  while (start > 0 && !protectedItem(artwork[start - 1])) start--;
+  while (end < artwork.length && !protectedItem(artwork[end])) end++;
+  return artwork
+    .slice(start, end)
+    .filter((s) => s.kind !== 'brush' && s.strokeWidth > 0)
+    .map((s) => ({ ...clone(s), fillEnabled: false }));
 }

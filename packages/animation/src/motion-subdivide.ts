@@ -1,4 +1,4 @@
-import {clone,MAX_SYMBOL_ARTWORK,symbolArtworks,symbolLayers,type Project,type SymbolDefinition} from '../../document/src';
+import type { Project } from '../../document/src';
 import {splitBasicMotionSpan} from './motion-spans';
 
 /** Subdivide one remembered range at ordered absolute frame indices.
@@ -42,34 +42,4 @@ function validateCuts(duration:number,start:number,end:number,cuts:readonly numb
       throw new Error('Subdivision cuts must increase with at least three frames in each section.');
     previous=cut;
   }
-}
-
-/** Preserved cuts retain all artwork keys, so capacity is admitted once.
- * Only selected tracks are prepared; the whole definition detaches once on success.
- */
-export function subdividePreservedSymbolMotionSpan(
-  definition:SymbolDefinition,ids:readonly string[],start:number,end:number,cuts:readonly number[],
-  symbols:SymbolDefinition[]=[definition],
-):SymbolDefinition{
-  validateCuts(definition.timeline?.duration??1,start,end,cuts);
-  const count=[...symbols.filter(s=>s.id!==definition.id),definition].reduce(
-    (n,s)=>n+symbolArtworks(s).reduce((m,art)=>m+art.length,0),0);
-  if(count>MAX_SYMBOL_ARTWORK)throw new Error('Motion would exceed the existing project symbol artwork budget.');
-  const layers=symbolLayers(definition).map(layer=>({...layer}));
-  subdividePreservedMotionSpan({layers,duration:definition.timeline?.duration??1,
-    symbols:[...symbols.filter(s=>s.id!==definition.id),definition]},ids,start,end,cuts);
-  // Original selected geometry has passed reconstruction before serialization.
-  const result=clone(definition);
-  for(const id of new Set(ids)){
-    const prepared=layers.find(layer=>layer.id===id)!;
-    if(id==='@base'){
-      result.shapes=prepared.keys[0].shapes;
-      result.timeline!.keys=prepared.keys.slice(1);
-      result.timeline!.motionSpans=prepared.motionSpans;
-    }else{
-      const target=result.timeline!.layers!.find(layer=>layer.id===id)!;
-      target.keys=prepared.keys;target.motionSpans=prepared.motionSpans;
-    }
-  }
-  return result;
 }

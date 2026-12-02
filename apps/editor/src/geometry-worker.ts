@@ -112,7 +112,6 @@ export async function pencilInWorker(
   merge: boolean,
   smoothing?: number,
   optimize?: boolean,
-  symbol?: boolean,
   preparedWorker?: Worker,
   viewScale?: number,
 ): Promise<ReturnType<typeof preparePencilDrawing>> {
@@ -126,7 +125,6 @@ export async function pencilInWorker(
       merge,
       ...(smoothing === undefined ? {} : { smoothing }),
       ...(optimize === undefined ? {} : { optimize }),
-      ...(symbol === undefined ? {} : { symbol }),
       ...(viewScale === undefined ? {} : { viewScale }),
     },
   }, undefined, preparedWorker);

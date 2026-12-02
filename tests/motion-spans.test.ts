@@ -3,20 +3,7 @@ import { splitCubicMotionPath, splitPreservedMotionPath, createMotionPathSampler
 import { motionProgress } from '../packages/animation/src/motion-frames';
 import { expect, it } from 'vitest';
 import { clone, migrateProject, newProject, validateProject } from '../packages/document/src';
-import {
-  splitSimpleMotionEase,
-  splitBasicMotionSpan,
-  parseMotionSpanLengths,
-  moveBasicMotionSpan,
-  setBasicMotionSpanAutoRefresh,
-  refreshChangedBasicMotionSpans,
-  refreshChangedSymbolMotionSpans,
-  editSymbolBasicMotionSpan,
-  retimeBasicMotionSpan,
-  createBasicMotionSpan,
-  detachBasicMotionSpan,
-  refreshBasicMotionSpan,
-} from '../packages/animation/src/motion-spans';
+import { splitSimpleMotionEase, splitBasicMotionSpan, parseMotionSpanLengths, moveBasicMotionSpan, setBasicMotionSpanAutoRefresh, refreshChangedBasicMotionSpans, editSymbolBasicMotionSpan, retimeBasicMotionSpan, createBasicMotionSpan, detachBasicMotionSpan, refreshBasicMotionSpan } from '../packages/animation/src/motion-spans';
 
 function fixture() {
   const p = newProject();
@@ -181,30 +168,6 @@ it('automatically prepares shared-endpoint spans together and leaves conflicts u
   delete detached.layers[0].motionSpans;
   refreshChangedBasicMotionSpans(edited, detached);
   expect(detached.layers[0].keys).toEqual(edited.layers[0].keys);
-});
-it('automatically refreshes detached symbol endpoints without normalizing later invalid originals', () => {
-  const p = fixture(),
-    layer = clone(p.layers[0]);
-  const d = {
-    id: 'symbol',
-    name: 'Motion',
-    width: 100,
-    height: 100,
-    shapes: layer.keys[0].shapes,
-    timeline: { duration: 8, keys: layer.keys.slice(1), layers: [{ ...layer, id: 'extra' }] },
-  };
-  const before = editSymbolBasicMotionSpan(d, ['@base', 'extra'], 0, 4, 'create');
-  const edited = clone(before);
-  edited.timeline!.keys[3].shapes[0].x = 160;
-  edited.timeline!.layers![0].keys[4].shapes[0].x = 240;
-  const result = refreshChangedSymbolMotionSpans(before, edited, [before]);
-  expect(result.timeline!.keys[1].shapes[0].x).toBe(80);
-  expect(result.timeline!.layers![0].keys[2].shapes[0].x).toBe(120);
-  expect(edited.timeline!.keys[1].shapes[0].x).toBe(40);
-  edited.timeline!.layers![0].keys[4].shapes[0].x = Infinity;
-  const original = structuredClone(edited);
-  expect(() => refreshChangedSymbolMotionSpans(before, edited, [before])).toThrow();
-  expect(edited).toEqual(original);
 });
 
 it('retimes remembered interiors by regeneration, preserving target artwork, IDs and outside timing', () => {

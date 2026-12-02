@@ -2,18 +2,13 @@ import { expect, it } from 'vitest';
 import {
   clone,
   newProject,
-  symbolLayers,
   type Vector,
-  type SymbolDefinition,
 } from '../packages/document/src';
 import {
   matchStraightMotionNodes,
   parseMotionNodeHints,
 } from '../packages/animation/src/motion-resample';
-import {
-  generateMotionFrames,
-  generateSymbolMotionFrames,
-} from '../packages/animation/src/motion-frames';
+import { generateMotionFrames } from '../packages/animation/src/motion-frames';
 function shape(): Vector {
   return {
     id: 'a',
@@ -89,125 +84,6 @@ it('rejects curved, metadata-bearing, degenerate or mismatched contours', () => 
     if (mode === 'empty') b.nodes = [];
     expect(() => matchStraightMotionNodes(a, b)).toThrow();
   }
-});
-it('generates matched interior nodes in main and detached symbol timelines with exact endpoints', () => {
-  const p = newProject();
-  p.duration = 5;
-  const a = shape(),
-    b = clone(a);
-  b.nodes = [
-    { x: 0, y: 0 },
-    { x: 50, y: 0 },
-    { x: 50, y: 50 },
-  ];
-  p.layers[0].keys = [
-    { frame: 0, shapes: [a] },
-    { frame: 4, shapes: [b] },
-  ];
-  const before = clone(p);
-  const generate = (project: typeof p, match: boolean) =>
-    generateMotionFrames(
-      project,
-      [project.layers[0].id],
-      0,
-      4,
-      'linear',
-      false,
-      false,
-      true,
-      undefined,
-      false,
-      false,
-      { direction: 'shortest', turns: 0 },
-      false,
-      false,
-      false,
-      false,
-      0,
-      false,
-      undefined,
-      false,
-      match,
-    );
-  expect(() => generate(p, false)).toThrow();
-  expect(p).toEqual(before);
-  generate(p, true);
-  expect(p.layers[0].keys[2].shapes[0].nodes).toEqual([
-    { x: 0, y: 0 },
-    { x: 50, y: 0 },
-    { x: 75, y: 25 },
-  ]);
-  expect(p.layers[0].keys[0]).toEqual(before.layers[0].keys[0]);
-  expect(p.layers[0].keys[4]).toEqual(before.layers[0].keys[1]);
-  const def: SymbolDefinition = {
-    id: 's',
-    name: 'S',
-    width: 100,
-    height: 100,
-    shapes: [a],
-    timeline: { duration: 5, keys: [before.layers[0].keys[1]] },
-  };
-  const original = clone(def);
-  const out = generateSymbolMotionFrames(
-    def,
-    [symbolLayers(def)[0].id],
-    0,
-    4,
-    'linear',
-    false,
-    false,
-    true,
-    undefined,
-    false,
-    false,
-    [def],
-    { direction: 'shortest', turns: 0 },
-    false,
-    false,
-    false,
-    false,
-    0,
-    false,
-    undefined,
-    false,
-    true,
-  );
-  expect(out.timeline!.keys.find((k) => k.frame === 2)!.shapes[0].nodes).toEqual(
-    p.layers[0].keys[2].shapes[0].nodes,
-  );
-  expect(def).toEqual(original);
-  const invalid = clone(before);
-  const later = clone(invalid.layers[0]);
-  later.id = 'later';
-  later.keys[1].shapes[0].nodes![0].out = { x: 1, y: 1 };
-  invalid.layers.push(later);
-  const snapshot = clone(invalid);
-  expect(() =>
-    generateMotionFrames(
-      invalid,
-      invalid.layers.map((l) => l.id),
-      0,
-      4,
-      'linear',
-      false,
-      false,
-      true,
-      undefined,
-      false,
-      false,
-      { direction: 'shortest', turns: 0 },
-      false,
-      false,
-      false,
-      false,
-      0,
-      false,
-      undefined,
-      false,
-      true,
-    ),
-  ).toThrow();
-  expect(invalid).toEqual(snapshot);
 });
 
 it('rejects unresolved length arithmetic and preserves continuous area guards after matching', () => {
@@ -606,4 +482,87 @@ it('rejects sparse node-hint pairs instead of silently ignoring them', () => {
     );
     expect([a, b]).toEqual(before);
   }
+});
+
+it('generates matched interior nodes in the shared timeline with exact endpoints', () => {
+  const p = newProject();
+  p.duration = 5;
+  const a = shape(),
+    b = clone(a);
+  b.nodes = [
+    { x: 0, y: 0 },
+    { x: 50, y: 0 },
+    { x: 50, y: 50 },
+  ];
+  p.layers[0].keys = [
+    { frame: 0, shapes: [a] },
+    { frame: 4, shapes: [b] },
+  ];
+  const before = clone(p);
+  const generate = (project: typeof p, match: boolean) =>
+    generateMotionFrames(
+      project,
+      [project.layers[0].id],
+      0,
+      4,
+      'linear',
+      false,
+      false,
+      true,
+      undefined,
+      false,
+      false,
+      { direction: 'shortest', turns: 0 },
+      false,
+      false,
+      false,
+      false,
+      0,
+      false,
+      undefined,
+      false,
+      match,
+    );
+  expect(() => generate(p, false)).toThrow();
+  expect(p).toEqual(before);
+  generate(p, true);
+  expect(p.layers[0].keys[2].shapes[0].nodes).toEqual([
+    { x: 0, y: 0 },
+    { x: 50, y: 0 },
+    { x: 75, y: 25 },
+  ]);
+  expect(p.layers[0].keys[0]).toEqual(before.layers[0].keys[0]);
+  expect(p.layers[0].keys[4]).toEqual(before.layers[0].keys[1]);
+  const invalid = clone(before);
+  const later = clone(invalid.layers[0]);
+  later.id = 'later';
+  later.keys[1].shapes[0].nodes![0].out = { x: 1, y: 1 };
+  invalid.layers.push(later);
+  const snapshot = clone(invalid);
+  expect(() =>
+    generateMotionFrames(
+      invalid,
+      invalid.layers.map((l) => l.id),
+      0,
+      4,
+      'linear',
+      false,
+      false,
+      true,
+      undefined,
+      false,
+      false,
+      { direction: 'shortest', turns: 0 },
+      false,
+      false,
+      false,
+      false,
+      0,
+      false,
+      undefined,
+      false,
+      true,
+    ),
+  ).toThrow();
+  expect(invalid).toEqual(snapshot);
 });

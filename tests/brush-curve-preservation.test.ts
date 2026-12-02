@@ -507,21 +507,20 @@ it('retains untouched small original cubic handles even when they tessellate to 
 });
 
 for (const optimize of [false, true])
-  for (const symbol of [false, true])
     for (const gap of [-2, 0.02])
-      it(`Brush keeps remote old handles independently of new optimization (${optimize}, symbol ${symbol}, gap ${gap})`, () => {
+      it(`Brush keeps remote old handles independently of new optimization (${optimize}, gap ${gap})`, () => {
         const source = paint('#0000ff', [60]),
           ink = {
             ...brushRing(0, '#ff0000'),
             id: 'incoming',
-            x: symbol ? 0 : 214 + gap,
-            y: symbol ? 0 : 150,
+            x: 214 + gap,
+            y: 150,
             width: 20,
             height: 8,
             strokeWidth: 8,
             points: [
-              { x: symbol ? 214 + gap : 0, y: symbol ? 150 : 0 },
-              { x: symbol ? 234 + gap : 20, y: symbol ? 158 : 8 },
+              { x: 0, y: 0 },
+              { x: 20, y: 8 },
             ],
           },
           before = structuredClone({ source, ink }),
@@ -533,7 +532,6 @@ for (const optimize of [false, true])
             selected: [],
             at: 1,
             optimize,
-            symbol,
           }),
           old = source.contours![0][2],
           at = mapPoint(matrix(source), old),
@@ -554,26 +552,17 @@ for (const optimize of [false, true])
       });
 
 for (const optimize of [false, true])
-  for (const symbol of [false, true])
-    it(`proof subdivision beside disjoint overlapping hulls never becomes authored vertices (${optimize}, symbol ${symbol})`, () => {
+    it(`proof subdivision beside disjoint overlapping hulls never becomes authored vertices (${optimize})`, () => {
       const source = paint('#0000ff', [60]),
         ink = {
           ...brushRing(0, '#ff0000'),
           id: 'near-corner',
-          x: symbol ? 0 : 201,
-          y: symbol ? 0 : 99,
+          x: 201,
+          y: 99,
           width: 30,
           height: 0,
           strokeWidth: 16,
-          points: symbol
-            ? [
-                { x: 201, y: 99 },
-                { x: 231, y: 99 },
-              ]
-            : [
-                { x: 0, y: 0 },
-                { x: 30, y: 0 },
-              ],
+          points: [{ x: 0, y: 0 }, { x: 30, y: 0 }],
         },
         out = commitBrushPaint([source], {
           brush: ink,
@@ -583,7 +572,6 @@ for (const optimize of [false, true])
           selected: [],
           at: 1,
           optimize,
-          symbol,
         }),
         old = out.filter((s) => s.fill === source.fill);
       expect(count(old)).toBe(4);

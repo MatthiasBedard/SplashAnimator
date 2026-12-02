@@ -1,8 +1,6 @@
 import { expandSymbols } from '../../geometry/src/symbols';
 import {
   keyAt,
-  symbolLayers,
-  type SymbolDefinition,
   type Layer,
   type Project,
   type Vector,
@@ -72,40 +70,4 @@ export function onionSamples(
       }))
       .reverse();
   return [...samples(previous), ...samples(following)];
-}
-
-/** Symbol-local sample times, excluding the current exposure in key-only mode. */
-export function symbolOnionFrames(
-  definition: SymbolDefinition,
-  frame: number,
-  options: OnionOptions,
-) {
-  const duration = definition.timeline?.duration ?? 1;
-  const bounded = (n: number) => (Number.isFinite(n) ? Math.max(0, Math.min(5, Math.floor(n))) : 0);
-  const opacity = Number.isFinite(options.opacity) ? Math.max(0, Math.min(1, options.opacity)) : 0;
-  const layers = symbolLayers(definition).filter(
-    (l) => l.visible && (!options.layerId || options.layerId === l.id),
-  );
-  if (!layers.length || !opacity) return [];
-  const keys = options.keysOnly
-    ? [...new Set(layers.flatMap((l) => l.keys.map((k) => k.frame)))]
-        .sort((a, b) => a - b)
-        .filter(differentExposure(layers, frame))
-    : [];
-  const before = options.keysOnly
-    ? keys
-        .filter((f) => f < frame)
-        .reverse()
-        .slice(0, bounded(options.before))
-    : Array.from({ length: bounded(options.before) }, (_, i) => frame - i - 1).filter(
-        (f) => f >= 0,
-      );
-  const after = options.keysOnly
-    ? keys.filter((f) => f > frame).slice(0, bounded(options.after))
-    : Array.from({ length: bounded(options.after) }, (_, i) => frame + i + 1).filter(
-        (f) => f < duration,
-      );
-  return [before, after].flatMap((frames) =>
-    frames.map((f, i) => ({ frame: f, opacity: opacity / (options.fade ? i + 1 : 1) })).reverse(),
-  );
 }

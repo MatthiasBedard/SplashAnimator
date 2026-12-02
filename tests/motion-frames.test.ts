@@ -10,16 +10,8 @@ import {
   newProject,
   newLayer,
   type Vector,
-  type SymbolDefinition,
 } from '../packages/document/src';
-import {
-  generateMotionFrames,
-  generateSymbolMotionFrames,
-  motionProgress,
-  parseMotionGradientPairs,
-  type MotionGradientStops,
-  type MotionEase,
-} from '../packages/animation/src/motion-frames';
+import { generateMotionFrames, motionProgress, parseMotionGradientPairs, type MotionGradientStops, type MotionEase } from '../packages/animation/src/motion-frames';
 const shape = (): Vector => ({
   id: 'a',
   kind: 'bezier',
@@ -141,26 +133,6 @@ it('rejects invalid ranges/easing and accepts endpoint field order differences',
   generateMotionFrames(p, [p.layers[0].id], 0, 4, 'linear');
   expect(p.layers[0].keys).toHaveLength(6);
 });
-it('generates symbol keys without mutating source or fixed state mappings', () => {
-  const p = fixture(),
-    keys = p.layers[0].keys;
-  const def: SymbolDefinition = {
-    id: 's',
-    name: 'Motion',
-    width: 100,
-    height: 100,
-    shapes: keys[0].shapes,
-    timeline: { duration: 10, keys: keys.slice(1) },
-    buttonStates: { up: 0, over: 1, down: 4, hit: 8 },
-  };
-  const before = clone(def),
-    result = generateSymbolMotionFrames(def, ['@base'], 0, 4, 'in-out');
-  expect(def).toEqual(before);
-  expect(result.buttonStates).toEqual(def.buttonStates);
-  expect(result.timeline!.duration).toBe(10);
-  expect(result.timeline!.keys.map((k) => k.frame)).toEqual([1, 2, 3, 4, 8]);
-  expect(result.shapes).toEqual(def.shapes);
-});
 
 it('takes the shortest arc across negative and multiple-turn endpoint angles', () => {
   for (const [a, b, expected] of [
@@ -200,31 +172,6 @@ it('keeps bounded custom curves monotonic even with reversed time handles', () =
       previous = value;
     }
   }
-});
-it('rejects invalid custom controls atomically for main and symbol generation', () => {
-  for (const key of ['x1', 'y1', 'x2', 'y2'])
-    for (const value of [-0.01, 1.01, NaN, Infinity]) {
-      const curve = { kind: 'cubic' as const, x1: 0, y1: 0, x2: 1, y2: 1, [key]: value };
-      const p = fixture(),
-        before = clone(p);
-      expect(() => generateMotionFrames(p, [p.layers[0].id], 0, 4, curve)).toThrow(
-        'between 0 and 1',
-      );
-      expect(p).toEqual(before);
-      const def: SymbolDefinition = {
-        id: 's',
-        name: 's',
-        width: 100,
-        height: 100,
-        shapes: p.layers[0].keys[0].shapes,
-        timeline: { duration: 10, keys: p.layers[0].keys.slice(1) },
-      };
-      const original = clone(def);
-      expect(() => generateSymbolMotionFrames(def, ['@base'], 0, 4, curve)).toThrow(
-        'between 0 and 1',
-      );
-      expect(def).toEqual(original);
-    }
 });
 
 it('interpolates decomposed scale and shear with combined shortest rotation and unchanged geometry', () => {
@@ -284,25 +231,6 @@ it('rejects reflection changes, singular and overflowing transforms across batch
     ).toThrow();
     expect(p).toEqual(before);
   }
-});
-it('uses easing for scale and skew in detached symbol drafts', () => {
-  const p = fixture();
-  delete p.layers[0].keys[0].shapes[0].transform;
-  p.layers[0].keys[1].shapes[0].transform = [3, 0, 2, 5];
-  const def: SymbolDefinition = {
-    id: 's',
-    name: 's',
-    width: 100,
-    height: 100,
-    shapes: p.layers[0].keys[0].shapes,
-    timeline: { duration: 10, keys: p.layers[0].keys.slice(1) },
-    buttonStates: { up: 0, over: 1, down: 4, hit: 8 },
-  };
-  const before = clone(def);
-  const result = generateSymbolMotionFrames(def, ['@base'], 0, 4, 'in', true);
-  expect(result.timeline!.keys[1].shapes[0].transform).toEqual([1.5, 0, 0.5, 2]);
-  expect(result.buttonStates).toEqual(def.buttonStates);
-  expect(def).toEqual(before);
 });
 
 it('interpolates RGB fill/stroke and matching gradient colors/opacity without changing paint geometry', () => {
@@ -385,31 +313,6 @@ it('rejects incompatible gradient geometry and invalid paint in an entire batch'
     expect(p).toEqual(before);
   }
 });
-it('combines eased paint and affine motion in a detached symbol draft', () => {
-  const p = fixture();
-  delete p.layers[0].keys[0].shapes[0].transform;
-  Object.assign(p.layers[0].keys[1].shapes[0], {
-    transform: [3, 0, 2, 5],
-    fill: '#0000ff',
-    stroke: '#00ff00',
-  });
-  const def: SymbolDefinition = {
-    id: 's',
-    name: 's',
-    width: 100,
-    height: 100,
-    shapes: p.layers[0].keys[0].shapes,
-    timeline: { duration: 10, keys: p.layers[0].keys.slice(1) },
-  };
-  const before = clone(def);
-  const result = generateSymbolMotionFrames(def, ['@base'], 0, 4, 'in', true, true);
-  expect(result.timeline!.keys[1].shapes[0]).toMatchObject({
-    fill: '#bf0040',
-    stroke: '#004000',
-    transform: [1.5, 0, 0.5, 2],
-  });
-  expect(def).toEqual(before);
-});
 
 it('interpolates ordered cubic anchors and handles without resampling or mutating endpoints', () => {
   const p = fixture(),
@@ -434,41 +337,6 @@ it('interpolates ordered cubic anchors and handles without resampling or mutatin
   expect(p.layers[0].keys[5]).toEqual(before.layers[0].keys[2]);
   mid.nodes![0].out!.x = 100;
   expect(p.layers[0].keys[1].shapes[0].nodes![0].out!.x).toBe(22.5);
-});
-it('interpolates compound contour coordinates in detached symbol drafts', () => {
-  const p = fixture();
-  for (const key of p.layers[0].keys.slice(0, 2)) {
-    const shape = key.shapes[0];
-    shape.kind = 'polygon';
-    delete shape.nodes;
-    shape.fillRule = 'evenodd';
-    shape.contours = [
-      [
-        { x: 0, y: 0 },
-        { x: 100, y: 0 },
-        { x: 100, y: 50 },
-      ],
-      [
-        { x: 20, y: 10 },
-        { x: 40, y: 10 },
-        { x: 40, y: 20 },
-      ],
-    ];
-  }
-  p.layers[0].keys[1].shapes[0].contours![1][0].x = 28;
-  const def: SymbolDefinition = {
-    id: 's',
-    name: 's',
-    width: 100,
-    height: 100,
-    shapes: p.layers[0].keys[0].shapes,
-    timeline: { duration: 10, keys: p.layers[0].keys.slice(1) },
-  };
-  const before = clone(def),
-    result = generateSymbolMotionFrames(def, ['@base'], 0, 4, 'linear', false, false, true);
-  expect(result.timeline!.keys[1].shapes[0].contours![1][0].x).toBe(24);
-  expect(result.timeline!.keys[1].shapes[0].contours![0]).toEqual(def.shapes[0].contours![0]);
-  expect(def).toEqual(before);
 });
 it('rejects mismatched node correspondence, metadata and nonfinite coordinates atomically', () => {
   for (const mode of ['count', 'handle', 'closed', 'metadata', 'nonfinite', 'brush']) {
@@ -573,28 +441,6 @@ it('rejects invalid path controls and overflowing control positions atomically',
     ),
   ).toThrow('numeric limits');
   expect(p).toEqual(before);
-});
-it('generates a detached symbol path without changing state mappings', () => {
-  const p = fixture(),
-    def: SymbolDefinition = {
-      id: 's',
-      name: 's',
-      width: 100,
-      height: 100,
-      shapes: p.layers[0].keys[0].shapes,
-      timeline: { duration: 10, keys: p.layers[0].keys.slice(1) },
-      buttonStates: { up: 0, over: 1, down: 4, hit: 8 },
-    };
-  const before = clone(def),
-    result = generateSymbolMotionFrames(def, ['@base'], 0, 4, 'linear', false, false, false, {
-      startX: 0,
-      startY: -40,
-      endX: 0,
-      endY: -40,
-    });
-  expect(result.timeline!.keys[1].shapes[0].y).toBe(10);
-  expect(result.buttonStates).toEqual(def.buttonStates);
-  expect(def).toEqual(before);
 });
 
 it('maps distance on straight nonuniform cubic paths and preserves exact endpoints', () => {
@@ -755,37 +601,6 @@ it('keeps nonprimitive and contour-backed dimensions fixed', () => {
     expect(p).toEqual(before);
   }
 });
-it('generates detached primitive symbol geometry including zero-size endpoints', () => {
-  const p = fixture();
-  for (const key of p.layers[0].keys.slice(0, 2)) key.shapes[0].kind = 'ellipse';
-  p.layers[0].keys[1].shapes[0].width = 0;
-  p.layers[0].keys[1].shapes[0].height = 0;
-  const def: SymbolDefinition = {
-    id: 's',
-    name: 's',
-    width: 100,
-    height: 100,
-    shapes: p.layers[0].keys[0].shapes,
-    timeline: { duration: 10, keys: p.layers[0].keys.slice(1) },
-  };
-  const before = clone(def);
-  const result = generateSymbolMotionFrames(
-    def,
-    ['@base'],
-    0,
-    4,
-    'linear',
-    false,
-    false,
-    false,
-    undefined,
-    true,
-  );
-  expect(result.timeline!.keys[1].shapes[0].width).toBe(50);
-  expect(result.timeline!.keys[1].shapes[0].height).toBe(25);
-  result.timeline!.keys[1].shapes[0].width = 77;
-  expect(def).toEqual(before);
-});
 
 function gradientGeometryFixture(kind: 'linear' | 'radial' = 'linear') {
   const p = fixture();
@@ -892,142 +707,7 @@ it('rejects invalid or incompatible gradient geometry across a batch atomically'
     expect(p).toEqual(before);
   }
 });
-it('combines gradient geometry with paint in detached symbol motion', () => {
-  const p = gradientGeometryFixture('radial');
-  const target = p.layers[0].keys[1].shapes[0].gradient!;
-  target.from = { x: 0, y: 0 };
-  target.to = { x: 0, y: 0 };
-  target.stops[0].color = '#0000ff';
-  target.stops[0].opacity = 0;
-  const def: SymbolDefinition = {
-    id: 's',
-    name: 's',
-    width: 100,
-    height: 100,
-    shapes: p.layers[0].keys[0].shapes,
-    timeline: { duration: 10, keys: p.layers[0].keys.slice(1) },
-    buttonStates: { up: 0, over: 1, down: 4, hit: 8 },
-  };
-  const before = clone(def);
-  const result = generateSymbolMotionFrames(
-    def,
-    ['@base'],
-    0,
-    4,
-    'linear',
-    false,
-    true,
-    false,
-    undefined,
-    false,
-    true,
-  );
-  expect(result.timeline!.keys[1].shapes[0].gradient!.to).toEqual({ x: 50, y: 25 });
-  expect(result.timeline!.keys[1].shapes[0].gradient!.stops[0]).toEqual({
-    offset: 0.1,
-    color: '#800080',
-    opacity: 0.5,
-  });
-  expect(result.buttonStates).toEqual(def.buttonStates);
-  expect(def).toEqual(before);
-});
 
-it('preflights the existing aggregate symbol artwork capacity before cloning geometry', () => {
-  const a = shape();
-  const def: SymbolDefinition = {
-    id: 'motion',
-    name: 'Motion',
-    width: 100,
-    height: 100,
-    shapes: [a],
-    timeline: { duration: 3, keys: [{ frame: 2, shapes: [clone(a)] }] },
-  };
-  const other: SymbolDefinition = {
-    id: 'other',
-    name: 'Other',
-    width: 100,
-    height: 100,
-    shapes: Array(99997).fill(a),
-  };
-  const symbols = [def, other],
-    before = clone(def);
-  const result = generateSymbolMotionFrames(
-    def,
-    ['@base', '@base'],
-    0,
-    2,
-    'linear',
-    false,
-    false,
-    false,
-    undefined,
-    false,
-    false,
-    symbols,
-  );
-  expect(result.timeline!.keys.map((k) => k.frame)).toEqual([1, 2]);
-  expect(def).toEqual(before);
-  other.shapes.push(a);
-  let geometryReads = 0;
-  Object.defineProperty(a, 'nodes', {
-    enumerable: true,
-    get() {
-      geometryReads++;
-      throw new Error('geometry cloned before capacity check');
-    },
-  });
-  expect(() =>
-    generateSymbolMotionFrames(
-      def,
-      ['@base'],
-      0,
-      2,
-      'linear',
-      false,
-      false,
-      false,
-      undefined,
-      false,
-      false,
-      symbols,
-    ),
-  ).toThrow(/symbol artwork budget/);
-  expect(geometryReads).toBe(0);
-  expect(def.timeline!.keys).toHaveLength(1);
-  expect(other.shapes).toHaveLength(99998);
-});
-it('counts draft artwork and all selected symbol tracks before generating a batch', () => {
-  const a = shape();
-  const def: SymbolDefinition = {
-    id: 'motion',
-    name: 'Motion',
-    width: 100,
-    height: 100,
-    shapes: Array(10).fill(a),
-    timeline: {
-      duration: 6000,
-      keys: [{ frame: 5999, shapes: Array(10).fill(a) }],
-      layers: [
-        {
-          id: 'extra',
-          name: 'Extra',
-          visible: true,
-          locked: false,
-          drawingMode: 'object',
-          keys: [
-            { frame: 0, shapes: Array(10).fill(a) },
-            { frame: 5999, shapes: Array(10).fill(a) },
-          ],
-        },
-      ],
-    },
-  };
-  const before = clone(def);
-  expect(() => generateSymbolMotionFrames(def, ['@base', 'extra'], 0, 5999, 'linear')).toThrow(
-    /symbol artwork budget/,
-  );
-  expect(def).toEqual(before);
-});
 
 it('supports directed rotations and full turns without changing endpoint keys', () => {
   for (const direction of ['clockwise', 'counterclockwise'] as const) {
@@ -1056,41 +736,6 @@ it('supports directed rotations and full turns without changing endpoint keys', 
   expect(motionRotationDelta(-350, 350, { direction: 'counterclockwise', turns: 0 })).toBe(-20);
   expect(motionRotationDelta(720, -720, { direction: 'clockwise', turns: 2 })).toBe(720);
   expect(motionRotationDelta(720, -720, { direction: 'counterclockwise', turns: 2 })).toBe(-720);
-});
-it('uses combined affine orientation and easing for directed symbol turns', () => {
-  const p = fixture();
-  const first = p.layers[0].keys[0].shapes[0],
-    last = p.layers[0].keys[1].shapes[0];
-  first.rotation = last.rotation = 0;
-  first.transform = [1, 0, 0, 1];
-  last.transform = [-1, 0, 0, -1];
-  const def: SymbolDefinition = {
-    id: 's',
-    name: 's',
-    width: 100,
-    height: 100,
-    shapes: [first],
-    timeline: { duration: 10, keys: p.layers[0].keys.slice(1) },
-  };
-  const before = clone(def);
-  const result = generateSymbolMotionFrames(
-    def,
-    ['@base'],
-    0,
-    4,
-    'in',
-    true,
-    false,
-    false,
-    undefined,
-    false,
-    false,
-    [def],
-    { direction: 'clockwise', turns: 1 },
-  );
-  expect(result.timeline!.keys[1].shapes[0].rotation).toBe(135);
-  expect(result.timeline!.keys[1].shapes[0].transform).toEqual([1, 0, 0, 1]);
-  expect(def).toEqual(before);
 });
 it('rejects invalid turn settings atomically before generation', () => {
   for (const turns of [-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER]) {
@@ -1393,58 +1038,6 @@ it('rejects stationary tangent and malformed tangent modes before any track muta
     ),
   ).toThrow(/tangent/);
 });
-it('combines symbol tangent offsets with affine pose and directed rotation using eased progress', () => {
-  const p = fixture();
-  const definition: SymbolDefinition = {
-    id: 'tangent-symbol',
-    name: 'Tangent',
-    width: 100,
-    height: 100,
-    shapes: p.layers[0].keys[0].shapes,
-    timeline: { duration: 10, keys: p.layers[0].keys.slice(1) },
-  };
-  const before = clone(definition);
-  const path = { startX: 0, startY: 0, endX: 0, endY: 0, distance: true };
-  const rotation = { direction: 'clockwise' as const, turns: 1 };
-  const plain = generateSymbolMotionFrames(
-    definition,
-    ['@base'],
-    0,
-    4,
-    'in',
-    true,
-    false,
-    false,
-    path,
-    false,
-    false,
-    [definition],
-    rotation,
-  );
-  const oriented = generateSymbolMotionFrames(
-    definition,
-    ['@base'],
-    0,
-    4,
-    'in',
-    true,
-    false,
-    false,
-    { ...path, tangent: true },
-    false,
-    false,
-    [definition],
-    rotation,
-  );
-  for (let i = 0; i < 3; i++) {
-    const a = plain.timeline!.keys[i].shapes[0],
-      b = oriented.timeline!.keys[i].shapes[0];
-    expect(b.rotation - a.rotation).toBeCloseTo((Math.atan2(40, 80) * 180) / Math.PI, 10);
-    expect(b.transform).toEqual(a.transform);
-    expect(b.x).toEqual(a.x);
-  }
-  expect(definition).toEqual(before);
-});
 
 function stopFixture() {
   const p = fixture();
@@ -1547,65 +1140,6 @@ it('matches gradient ramps with clamped outer colors and preserves existing 32-s
   expect(stops).toHaveLength(32);
   expect(stops[0].color).toBe('#800000');
   expect(stops[31].color).toBe('#000080');
-});
-it('matches symbol stops without changing source definitions or endpoint keys', () => {
-  const p = stopFixture();
-  const definition: SymbolDefinition = {
-    id: 'matched',
-    name: 'Matched',
-    width: 100,
-    height: 100,
-    shapes: clone(p.layers[0].keys[0].shapes),
-    timeline: { duration: 10, keys: clone(p.layers[0].keys.slice(1)), layers: [] },
-  };
-  const before = clone(definition);
-  const result = generateSymbolMotionFrames(
-    definition,
-    ['@base'],
-    0,
-    4,
-    'linear',
-    false,
-    true,
-    false,
-    undefined,
-    false,
-    false,
-    [definition],
-    undefined,
-    false,
-    false,
-    true,
-  );
-  expect(result.timeline!.keys.find((k) => k.frame === 2)!.shapes[0].gradient!.stops).toHaveLength(
-    3,
-  );
-  expect(result.shapes).toEqual(before.shapes);
-  expect(result.timeline!.keys.find((k) => k.frame === 4)).toEqual(before.timeline!.keys[0]);
-  expect(definition).toEqual(before);
-  definition.shapes[0].gradient!.stops[0].opacity = NaN;
-  const invalid = structuredClone(definition);
-  expect(() =>
-    generateSymbolMotionFrames(
-      definition,
-      ['@base'],
-      0,
-      4,
-      'linear',
-      false,
-      true,
-      false,
-      undefined,
-      false,
-      false,
-      [definition],
-      undefined,
-      false,
-      false,
-      true,
-    ),
-  ).toThrow(/opacity/);
-  expect(definition).toEqual(invalid);
 });
 
 it('composes stop matching with eased radial geometry and independent gradient basis', () => {
@@ -1796,42 +1330,6 @@ it('rejects ambiguous ordered groups and disabled prerequisites atomically', () 
   expect(() => orderedMotion(p)).toThrow(/distinct stop groups/);
   expect(p).toEqual(before);
 });
-it('moves ordered groups in symbols while preserving exact source keys', () => {
-  const p = orderedStopFixture();
-  const definition: SymbolDefinition = {
-    id: 'ordered',
-    name: 'Ordered',
-    width: 100,
-    height: 100,
-    shapes: clone(p.layers[0].keys[0].shapes),
-    timeline: { duration: 10, keys: clone(p.layers[0].keys.slice(1)), layers: [] },
-  };
-  const before = clone(definition);
-  const result = generateSymbolMotionFrames(
-    definition,
-    ['@base'],
-    0,
-    4,
-    'in',
-    false,
-    true,
-    false,
-    undefined,
-    false,
-    true,
-    [definition],
-    undefined,
-    false,
-    false,
-    'ordered',
-  );
-  expect(
-    result.timeline!.keys.find((k) => k.frame === 2)!.shapes[0].gradient!.stops[1].offset,
-  ).toBeCloseTo(0.35);
-  expect(result.shapes).toEqual(before.shapes);
-  expect(result.timeline!.keys.find((k) => k.frame === 4)).toEqual(before.timeline!.keys[0]);
-  expect(definition).toEqual(before);
-});
 
 it('counts expanded ordered multiplicities against capacity before changing any keys', () => {
   const p = orderedStopFixture();
@@ -1925,49 +1423,6 @@ it('checks contour quadratics across translation, scale, winding and hole rings'
         expect([a, b]).toEqual(before);
       }
 });
-it('rejects polygon area failure before symbol cloning or checked-track mutation', () => {
-  const p = areaFixture();
-  const safe = clone(p.layers[0]);
-  safe.id = 'safe';
-  safe.keys[1].shapes = clone(safe.keys[0].shapes);
-  p.layers.unshift(safe);
-  const before = clone(p);
-  expect(() => areaMotion(p)).toThrow(/area collapses/);
-  expect(p).toEqual(before);
-  const definition: SymbolDefinition = {
-    id: 'area',
-    name: 'Area',
-    width: 100,
-    height: 100,
-    shapes: clone(p.layers[1].keys[0].shapes),
-    timeline: { duration: 10, layers: [], keys: clone(p.layers[1].keys.slice(1)) },
-  };
-  const generate = () =>
-    generateSymbolMotionFrames(
-      definition,
-      ['@base'],
-      0,
-      4,
-      'linear',
-      false,
-      false,
-      true,
-      undefined,
-      false,
-      false,
-      [definition],
-      undefined,
-      false,
-      false,
-      false,
-      true,
-    );
-  expect(generate).toThrow(/area collapses/);
-  definition.shapes[0].contours![0][0].x = NaN;
-  const invalid = structuredClone(definition);
-  expect(generate).toThrow(/finite coordinates/);
-  expect(definition).toEqual(invalid);
-});
 
 it('accepts safe guarded generation and rejects reversed contours or invalid handles', () => {
   const p = areaFixture();
@@ -2047,47 +1502,6 @@ it('detects curved off-frame collapse and accepts translated curves across orien
         );
         expect(() => validateMotionContourAreas(compound(first), compound(first))).not.toThrow();
       }
-});
-it('preflights Bezier handles before symbol cloning and preserves safe generated curves', () => {
-  const p = fixture();
-  p.layers[0].keys[0].shapes[0] = archShape(10, 8);
-  p.layers[0].keys[1].shapes[0] = archShape(20, 12);
-  const before = clone(p);
-  areaMotion(p);
-  expect(p.layers[0].keys.find((k) => k.frame === 2)!.shapes[0].nodes![0].out!.y).toBe(10);
-  expect(p.layers[0].keys[0]).toEqual(before.layers[0].keys[0]);
-  const definition: SymbolDefinition = {
-    id: 'arch',
-    name: 'Arch',
-    width: 100,
-    height: 100,
-    shapes: clone(before.layers[0].keys[0].shapes),
-    timeline: { duration: 10, layers: [], keys: clone(before.layers[0].keys.slice(1)) },
-  };
-  definition.shapes[0].nodes![0].out!.x = NaN;
-  const invalid = structuredClone(definition);
-  expect(() =>
-    generateSymbolMotionFrames(
-      definition,
-      ['@base'],
-      0,
-      4,
-      'linear',
-      false,
-      false,
-      true,
-      undefined,
-      false,
-      false,
-      [definition],
-      undefined,
-      false,
-      false,
-      false,
-      true,
-    ),
-  ).toThrow(/finite coordinates/);
-  expect(definition).toEqual(invalid);
 });
 
 function alphaMotion(
@@ -2171,54 +1585,6 @@ it('uses opacity-weighted sampling when matching missing gradient stops', () => 
     opacity: 0.75,
   });
 });
-it('validates weighted symbol stops before cloning and preserves symbol sources', () => {
-  const p = alphaFixture();
-  const d: SymbolDefinition = {
-    id: 'alpha',
-    name: 'Alpha',
-    width: 100,
-    height: 100,
-    shapes: p.layers[0].keys[0].shapes,
-    timeline: { duration: 6, keys: [p.layers[0].keys[1]], layers: [] },
-  };
-  const run = () =>
-    generateSymbolMotionFrames(
-      d,
-      ['@base'],
-      0,
-      4,
-      'linear',
-      false,
-      true,
-      false,
-      undefined,
-      false,
-      false,
-      [d],
-      undefined,
-      false,
-      false,
-      false,
-      false,
-      0,
-      false,
-      undefined,
-      true,
-    );
-  const before = clone(d),
-    result = run();
-  expect(result.timeline!.keys.find((k) => k.frame === 2)!.shapes[0].gradient!.stops[0].color).toBe(
-    '#0000ff',
-  );
-  expect(d).toEqual(before);
-  d.shapes[0].gradient!.stops[0].opacity = NaN;
-  expect(run).toThrow(/opacity/);
-  expect(Number.isNaN(d.shapes[0].gradient!.stops[0].opacity)).toBe(true);
-  const main = alphaFixture(),
-    original = clone(main);
-  expect(() => alphaMotion(main, true, false, false)).toThrow(/Enable paint/);
-  expect(main).toEqual(original);
-});
 
 it('composes weighted colors with ordered hard stops and missing opacity defaults', () => {
   const p = alphaFixture();
@@ -2256,86 +1622,7 @@ it('retains opacity-weighted color ratios at subnormal alpha scales', () => {
   }
 });
 
-it('rejects original symbol gradient geometry, basis and stroke numbers before cloning', () => {
-  for (const bad of [NaN, Infinity, -Infinity])
-    for (const mode of ['point', 'offset', 'basis', 'stroke', 'affine'] as const) {
-      const p = alphaFixture();
-      const shape = p.layers[0].keys[1].shapes[0];
-      if (mode === 'point') shape.gradient!.from.x = bad;
-      if (mode === 'offset') shape.gradient!.stops[0].offset = bad;
-      if (mode === 'basis') shape.gradient!.transform = [1, bad, 0, 1];
-      if (mode === 'stroke') shape.strokeWidth = bad;
-      if (mode === 'affine') shape.transform = [1, bad, 0, 1];
-      const d: SymbolDefinition = {
-        id: 'invalid-original',
-        name: 'Invalid',
-        width: 100,
-        height: 100,
-        shapes: p.layers[0].keys[0].shapes,
-        timeline: { duration: 6, keys: [p.layers[0].keys[1]], layers: [] },
-      };
-      const before = structuredClone(d);
-      expect(() =>
-        generateSymbolMotionFrames(
-          d,
-          ['@base'],
-          0,
-          4,
-          'linear',
-          mode === 'affine',
-          true,
-          false,
-          undefined,
-          false,
-          mode === 'point' || mode === 'offset',
-          [d],
-          undefined,
-          mode === 'stroke',
-          mode === 'basis',
-        ),
-      ).toThrow();
-      expect(d).toEqual(before);
-    }
-});
 
-it('detaches unselected symbol tracks and retains originals after later-track preflight failure', () => {
-  const p = alphaFixture();
-  const other = { ...newLayer('Other'), keys: clone(p.layers[0].keys) };
-  const d: SymbolDefinition = {
-    id: 'originals',
-    name: 'Originals',
-    width: 100,
-    height: 100,
-    shapes: p.layers[0].keys[0].shapes,
-    timeline: { duration: 10, keys: clone(p.layers[0].keys.slice(1)), layers: [other] },
-  };
-  const before = clone(d);
-  const result = generateSymbolMotionFrames(d, ['@base'], 0, 4, 'linear', false, true);
-  result.timeline!.layers![0].keys[0].shapes[0].gradient!.stops[0].color = '#abcdef';
-  result.shapes[0].x = 999;
-  expect(d).toEqual(before);
-  other.keys[1].shapes[0].strokeWidth = NaN;
-  const bad = structuredClone(d);
-  expect(() =>
-    generateSymbolMotionFrames(
-      d,
-      ['@base', other.id],
-      0,
-      4,
-      'linear',
-      false,
-      true,
-      false,
-      undefined,
-      false,
-      false,
-      [d],
-      undefined,
-      true,
-    ),
-  ).toThrow(/stroke widths/);
-  expect(d).toEqual(bad);
-});
 
 function edgeFixture() {
   const p = fixture();
@@ -2358,65 +1645,6 @@ function edgeFixture() {
   ring[1].x = 4;
   return p;
 }
-it('rejects off-frame edge collapse even when total contour area remains positive', () => {
-  const p = edgeFixture(),
-    before = clone(p);
-  const a = p.layers[0].keys[0].shapes[0],
-    b = p.layers[0].keys[1].shapes[0];
-  expect(() => validateMotionContourAreas(a, b)).not.toThrow();
-  expect(() =>
-    generateMotionFrames(
-      p,
-      [p.layers[0].id],
-      0,
-      4,
-      'linear',
-      false,
-      false,
-      true,
-      undefined,
-      false,
-      false,
-      undefined,
-      false,
-      false,
-      false,
-      'edges',
-    ),
-  ).toThrow(/segment collapses/);
-  expect(p).toEqual(before);
-  const d: SymbolDefinition = {
-    id: 'edges',
-    name: 'Edges',
-    width: 100,
-    height: 100,
-    shapes: [a],
-    timeline: { duration: 10, keys: [p.layers[0].keys[1]], layers: [] },
-  };
-  const original = clone(d);
-  expect(() =>
-    generateSymbolMotionFrames(
-      d,
-      ['@base'],
-      0,
-      4,
-      'linear',
-      false,
-      false,
-      true,
-      undefined,
-      false,
-      false,
-      [d],
-      undefined,
-      false,
-      false,
-      false,
-      'edges',
-    ),
-  ).toThrow(/segment collapses/);
-  expect(d).toEqual(original);
-});
 it('checks straight edges across scale and translation, accepting safe straight and curved motion', () => {
   for (const scale of [0.001, 1, 100])
     for (const origin of [-99900, 0, 99900]) {
@@ -2524,95 +1752,6 @@ it('detects whole cubic segment collapse without rejecting coincident-anchor loo
   expect(() => validateMotionContourEdges(loop, translated)).not.toThrow();
 });
 
-it('splits and merges explicitly paired unequal gradient groups with exact endpoints', () => {
-  for (const merge of [false, true]) {
-    const p = stopFixture();
-    const a = p.layers[0].keys[0].shapes[0].gradient!,
-      b = p.layers[0].keys[1].shapes[0].gradient!;
-    a.stops = [
-      { offset: 0, color: '#ff0000', opacity: 0 },
-      { offset: 1, color: '#0000ff' },
-    ];
-    b.stops = [
-      { offset: 0, color: '#000000' },
-      { offset: 0.5, color: '#000000' },
-      { offset: 0.5, color: '#ffffff' },
-      { offset: 1, color: '#ffffff' },
-    ];
-    if (merge) [a.stops, b.stops] = [b.stops, a.stops];
-    const mode = parseMotionGradientPairs(merge ? '0:0, 1:0, 2:1' : '0:0, 0:1, 1:2', true, true);
-    const before = clone(p);
-    const d: SymbolDefinition = {
-      id: 'paired',
-      name: 'Paired',
-      width: 100,
-      height: 100,
-      shapes: clone(p.layers[0].keys[0].shapes),
-      timeline: { duration: p.duration, keys: clone(p.layers[0].keys.slice(1)), layers: [] },
-    };
-    const original = clone(d);
-    generateMotionFrames(
-      p,
-      [p.layers[0].id],
-      0,
-      4,
-      'linear',
-      false,
-      true,
-      false,
-      undefined,
-      false,
-      true,
-      undefined,
-      false,
-      false,
-      mode,
-      false,
-      0,
-      false,
-      undefined,
-      true,
-    );
-    const result = generateSymbolMotionFrames(
-      d,
-      ['@base'],
-      0,
-      4,
-      'linear',
-      false,
-      true,
-      false,
-      undefined,
-      false,
-      true,
-      [d],
-      undefined,
-      false,
-      false,
-      mode,
-      false,
-      0,
-      false,
-      undefined,
-      true,
-    );
-    const stops = p.layers[0].keys.find((k) => k.frame === 2)!.shapes[0].gradient!.stops;
-    expect(stops).toEqual([
-      { offset: 0, color: '#000000', opacity: 0.5 },
-      { offset: 0.25, color: '#000000', opacity: 0.5 },
-      { offset: 0.25, color: '#ffffff', opacity: 0.5 },
-      { offset: 1, color: '#8080ff' },
-    ]);
-    expect(result.timeline!.keys.find((k) => k.frame === 2)!.shapes[0].gradient!.stops).toEqual(
-      stops,
-    );
-    for (const key of before.layers[0].keys)
-      expect(p.layers[0].keys.find((k) => k.frame === key.frame)).toEqual(key);
-    expect(d).toEqual(original);
-    stops[1].color = '#abcdef';
-    expect(p.layers[0].keys[0]).toEqual(before.layers[0].keys[0]);
-  }
-});
 it('rejects incomplete or excessive explicit gradient group pairings atomically', () => {
   for (const text of ['0:0,0:0', '1:0', '0:0,2:1', '0:0,1:1,0:2', '0:0,', '0:-1', '0:0.5'])
     expect(() => parseMotionGradientPairs(text, true, true)).toThrow(/group/);
@@ -2672,192 +1811,8 @@ it('rejects incomplete or excessive explicit gradient group pairings atomically'
   expect(large).toEqual(saved);
 });
 
-it.each([false, true])(
-  'generates waypoint motion in main and symbols with exact endpoints and atomic tangent rejection (curved %s)',
-  (curvedWaypoints) => {
-    const p = fixture(),
-      before = clone(p),
-      path = {
-        startX: 0,
-        startY: 0,
-        endX: 0,
-        endY: 0,
-        waypoints: [
-          { x: 30, y: 0 },
-          { x: 30, y: 40 },
-        ],
-        curvedWaypoints,
-        distance: !curvedWaypoints,
-      };
-    const d: SymbolDefinition = {
-      id: 'waypoints',
-      name: 'Waypoints',
-      width: 100,
-      height: 100,
-      shapes: clone(p.layers[0].keys[0].shapes),
-      timeline: { duration: p.duration, keys: clone(p.layers[0].keys.slice(1)), layers: [] },
-    };
-    expect(() =>
-      generateMotionFrames(p, [p.layers[0].id], 0, 4, 'linear', false, false, false, {
-        ...path,
-        curvedWaypoints: false,
-        waypoints: [{ x: 0, y: 0 }],
-        tangent: true,
-      }),
-    ).toThrow(/tangent/);
-    expect(p).toEqual(before);
-    expect(() =>
-      generateSymbolMotionFrames(d, ['@base'], 0, 4, 'linear', false, false, false, {
-        ...path,
-        curvedWaypoints: false,
-        waypoints: [{ x: 0, y: 0 }],
-        tangent: true,
-      }),
-    ).toThrow(/tangent/);
-    const original = clone(d);
-    generateMotionFrames(p, [p.layers[0].id], 0, 4, 'linear', false, false, false, path);
-    const result = generateSymbolMotionFrames(
-      d,
-      ['@base'],
-      0,
-      4,
-      'linear',
-      false,
-      false,
-      false,
-      path,
-    );
-    expect(d).toEqual(original);
-    for (const key of before.layers[0].keys)
-      expect(p.layers[0].keys.find((k) => k.frame === key.frame)).toEqual(key);
-    for (const key of result.timeline!.keys)
-      expect(key.shapes).toEqual(p.layers[0].keys.find((k) => k.frame === key.frame)!.shapes);
-  },
-);
 
-it('rejects unresolved waypoint distances in main and symbol generation without changing keys', () => {
-  const p = fixture();
-  for (const key of p.layers[0].keys.slice(0, 2)) {
-    key.shapes[0].x = 0;
-    key.shapes[0].y = 0;
-  }
-  p.layers[0].keys[1].shapes[0].x = 2;
-  p.layers[0].keys[1].shapes[0].y = 1e-20;
-  const path = {
-    startX: 0,
-    startY: 0,
-    endX: 0,
-    endY: 0,
-    waypoints: [
-      { x: 1, y: 0 },
-      { x: 1, y: 1e-20 },
-    ],
-    distance: true,
-  };
-  const before = clone(p);
-  const d: SymbolDefinition = {
-    id: 'tiny',
-    name: 'Tiny',
-    width: 100,
-    height: 100,
-    shapes: clone(p.layers[0].keys[0].shapes),
-    timeline: { duration: p.duration, keys: clone(p.layers[0].keys.slice(1)), layers: [] },
-  };
-  const original = clone(d);
-  expect(() =>
-    generateMotionFrames(p, [p.layers[0].id], 0, 4, 'linear', false, false, false, path),
-  ).toThrow(/unresolved/);
-  expect(p).toEqual(before);
-  expect(() =>
-    generateSymbolMotionFrames(d, ['@base'], 0, 4, 'linear', false, false, false, path),
-  ).toThrow(/unresolved/);
-  expect(d).toEqual(original);
-});
 
-it('automatically aligns unequal color groups deterministically in both directions', () => {
-  expect(parseMotionGradientPairs(' AUTO ', true, true)).toEqual({ pairs: 'auto' });
-  for (const merge of [false, true]) {
-    const p = stopFixture(),
-      a = p.layers[0].keys[0].shapes[0].gradient!,
-      b = p.layers[0].keys[1].shapes[0].gradient!;
-    a.stops = [
-      { offset: 0, color: '#000000' },
-      { offset: 1, color: '#ffffff' },
-    ];
-    b.stops = [
-      { offset: 0, color: '#000000' },
-      { offset: 0.4, color: '#000000' },
-      { offset: 1, color: '#ffffff' },
-    ];
-    if (merge) [a.stops, b.stops] = [b.stops, a.stops];
-    const manual = clone(p),
-      before = clone(p);
-    const run = (project: typeof p, mode: MotionGradientStops) =>
-      generateMotionFrames(
-        project,
-        [project.layers[0].id],
-        0,
-        4,
-        'linear',
-        false,
-        true,
-        false,
-        undefined,
-        false,
-        true,
-        undefined,
-        false,
-        false,
-        mode,
-      );
-    run(p, { pairs: 'auto' });
-    run(manual, {
-      pairs: merge
-        ? [
-            [0, 0],
-            [1, 0],
-            [2, 1],
-          ]
-        : [
-            [0, 0],
-            [0, 1],
-            [1, 2],
-          ],
-    });
-    expect(p).toEqual(manual);
-    for (const key of before.layers[0].keys)
-      expect(p.layers[0].keys.find((k) => k.frame === key.frame)).toEqual(key);
-    const d: SymbolDefinition = {
-      id: 'auto',
-      name: 'Auto',
-      width: 100,
-      height: 100,
-      shapes: before.layers[0].keys[0].shapes,
-      timeline: { duration: before.duration, keys: before.layers[0].keys.slice(1), layers: [] },
-    };
-    const original = clone(d);
-    const result = generateSymbolMotionFrames(
-      d,
-      ['@base'],
-      0,
-      4,
-      'linear',
-      false,
-      true,
-      false,
-      undefined,
-      false,
-      true,
-      [d],
-      undefined,
-      false,
-      false,
-      { pairs: 'auto' },
-    );
-    expect(result.timeline!.keys).toEqual(p.layers[0].keys.slice(1));
-    expect(d).toEqual(original);
-  }
-});
 it('automatic matching respects hard-group multiplicity and the expanded stop limit', () => {
   const p = orderedStopFixture();
   p.layers[0].keys[0].shapes[0].gradient!.stops = Array.from({ length: 17 }, () => ({
@@ -2932,6 +1887,216 @@ it('automatic correspondence ignores hidden RGB while retaining opacity differen
   expect(p).toEqual(manual);
 });
 
+it('rejects invalid custom controls atomically for shared motion generation', () => {
+  for (const key of ['x1', 'y1', 'x2', 'y2'])
+    for (const value of [-0.01, 1.01, NaN, Infinity]) {
+      const curve = { kind: 'cubic' as const, x1: 0, y1: 0, x2: 1, y2: 1, [key]: value };
+      const p = fixture(),
+        before = clone(p);
+      expect(() => generateMotionFrames(p, [p.layers[0].id], 0, 4, curve)).toThrow(
+        'between 0 and 1',
+      );
+      expect(p).toEqual(before);
+    }
+});
+
+it('rejects off-frame edge collapse even when total contour area remains positive', () => {
+  const p = edgeFixture(),
+    before = clone(p);
+  const a = p.layers[0].keys[0].shapes[0],
+    b = p.layers[0].keys[1].shapes[0];
+  expect(() => validateMotionContourAreas(a, b)).not.toThrow();
+  expect(() =>
+    generateMotionFrames(
+      p,
+      [p.layers[0].id],
+      0,
+      4,
+      'linear',
+      false,
+      false,
+      true,
+      undefined,
+      false,
+      false,
+      undefined,
+      false,
+      false,
+      false,
+      'edges',
+    ),
+  ).toThrow(/segment collapses/);
+  expect(p).toEqual(before);
+});
+
+it('splits and merges explicitly paired unequal gradient groups with exact endpoints', () => {
+  for (const merge of [false, true]) {
+    const p = stopFixture();
+    const a = p.layers[0].keys[0].shapes[0].gradient!,
+      b = p.layers[0].keys[1].shapes[0].gradient!;
+    a.stops = [
+      { offset: 0, color: '#ff0000', opacity: 0 },
+      { offset: 1, color: '#0000ff' },
+    ];
+    b.stops = [
+      { offset: 0, color: '#000000' },
+      { offset: 0.5, color: '#000000' },
+      { offset: 0.5, color: '#ffffff' },
+      { offset: 1, color: '#ffffff' },
+    ];
+    if (merge) [a.stops, b.stops] = [b.stops, a.stops];
+    const mode = parseMotionGradientPairs(merge ? '0:0, 1:0, 2:1' : '0:0, 0:1, 1:2', true, true);
+    const before = clone(p);
+    generateMotionFrames(
+      p,
+      [p.layers[0].id],
+      0,
+      4,
+      'linear',
+      false,
+      true,
+      false,
+      undefined,
+      false,
+      true,
+      undefined,
+      false,
+      false,
+      mode,
+      false,
+      0,
+      false,
+      undefined,
+      true,
+    );
+    const stops = p.layers[0].keys.find((k) => k.frame === 2)!.shapes[0].gradient!.stops;
+    expect(stops).toEqual([
+      { offset: 0, color: '#000000', opacity: 0.5 },
+      { offset: 0.25, color: '#000000', opacity: 0.5 },
+      { offset: 0.25, color: '#ffffff', opacity: 0.5 },
+      { offset: 1, color: '#8080ff' },
+    ]);
+    for (const key of before.layers[0].keys)
+      expect(p.layers[0].keys.find((k) => k.frame === key.frame)).toEqual(key);
+    stops[1].color = '#abcdef';
+    expect(p.layers[0].keys[0]).toEqual(before.layers[0].keys[0]);
+  }
+});
+
+it.each([false, true])(
+  'generates waypoint motion in the shared generator with exact endpoints and atomic tangent rejection (curved %s)',
+  (curvedWaypoints) => {
+    const p = fixture(),
+      before = clone(p),
+      path = {
+        startX: 0,
+        startY: 0,
+        endX: 0,
+        endY: 0,
+        waypoints: [
+          { x: 30, y: 0 },
+          { x: 30, y: 40 },
+        ],
+        curvedWaypoints,
+        distance: !curvedWaypoints,
+      };
+    expect(() =>
+      generateMotionFrames(p, [p.layers[0].id], 0, 4, 'linear', false, false, false, {
+        ...path,
+        curvedWaypoints: false,
+        waypoints: [{ x: 0, y: 0 }],
+        tangent: true,
+      }),
+    ).toThrow(/tangent/);
+    expect(p).toEqual(before);
+    generateMotionFrames(p, [p.layers[0].id], 0, 4, 'linear', false, false, false, path);
+    for (const key of before.layers[0].keys)
+      expect(p.layers[0].keys.find((k) => k.frame === key.frame)).toEqual(key);
+  },
+);
+
+it('rejects unresolved waypoint distances in shared motion generation without changing keys', () => {
+  const p = fixture();
+  for (const key of p.layers[0].keys.slice(0, 2)) {
+    key.shapes[0].x = 0;
+    key.shapes[0].y = 0;
+  }
+  p.layers[0].keys[1].shapes[0].x = 2;
+  p.layers[0].keys[1].shapes[0].y = 1e-20;
+  const path = {
+    startX: 0,
+    startY: 0,
+    endX: 0,
+    endY: 0,
+    waypoints: [
+      { x: 1, y: 0 },
+      { x: 1, y: 1e-20 },
+    ],
+    distance: true,
+  };
+  const before = clone(p);
+  expect(() =>
+    generateMotionFrames(p, [p.layers[0].id], 0, 4, 'linear', false, false, false, path),
+  ).toThrow(/unresolved/);
+  expect(p).toEqual(before);
+});
+
+it('automatically aligns unequal color groups deterministically in both directions', () => {
+  expect(parseMotionGradientPairs(' AUTO ', true, true)).toEqual({ pairs: 'auto' });
+  for (const merge of [false, true]) {
+    const p = stopFixture(),
+      a = p.layers[0].keys[0].shapes[0].gradient!,
+      b = p.layers[0].keys[1].shapes[0].gradient!;
+    a.stops = [
+      { offset: 0, color: '#000000' },
+      { offset: 1, color: '#ffffff' },
+    ];
+    b.stops = [
+      { offset: 0, color: '#000000' },
+      { offset: 0.4, color: '#000000' },
+      { offset: 1, color: '#ffffff' },
+    ];
+    if (merge) [a.stops, b.stops] = [b.stops, a.stops];
+    const manual = clone(p),
+      before = clone(p);
+    const run = (project: typeof p, mode: MotionGradientStops) =>
+      generateMotionFrames(
+        project,
+        [project.layers[0].id],
+        0,
+        4,
+        'linear',
+        false,
+        true,
+        false,
+        undefined,
+        false,
+        true,
+        undefined,
+        false,
+        false,
+        mode,
+      );
+    run(p, { pairs: 'auto' });
+    run(manual, {
+      pairs: merge
+        ? [
+            [0, 0],
+            [1, 0],
+            [2, 1],
+          ]
+        : [
+            [0, 0],
+            [0, 1],
+            [1, 2],
+          ],
+    });
+    expect(p).toEqual(manual);
+    for (const key of before.layers[0].keys)
+      expect(p.layers[0].keys.find((k) => k.frame === key.frame)).toEqual(key);
+  }
+});
+
 it('finds a feasible automatic correspondence when the unconstrained color optimum exceeds capacity', () => {
   const p = orderedStopFixture();
   for (const [side, key] of p.layers[0].keys.slice(0, 2).entries())
@@ -2964,33 +2129,4 @@ it('finds a feasible automatic correspondence when the unconstrained color optim
   expect(mid.every((s) => s.color === '#808080')).toBe(true);
   for (const key of before.layers[0].keys)
     expect(p.layers[0].keys.find((k) => k.frame === key.frame)).toEqual(key);
-  const d: SymbolDefinition = {
-    id: 'capacity-auto',
-    name: 'Capacity',
-    width: 100,
-    height: 100,
-    shapes: before.layers[0].keys[0].shapes,
-    timeline: { duration: before.duration, keys: before.layers[0].keys.slice(1), layers: [] },
-  };
-  const original = clone(d);
-  const result = generateSymbolMotionFrames(
-    d,
-    ['@base'],
-    0,
-    4,
-    'linear',
-    false,
-    true,
-    false,
-    undefined,
-    false,
-    true,
-    [d],
-    undefined,
-    false,
-    false,
-    { pairs: 'auto' },
-  );
-  expect(result.timeline!.keys.find((k) => k.frame === 2)!.shapes[0].gradient!.stops).toEqual(mid);
-  expect(d).toEqual(original);
 });

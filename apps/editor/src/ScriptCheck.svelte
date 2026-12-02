@@ -2,7 +2,7 @@
   import {onDestroy,onMount,tick} from 'svelte';
   import type {FrameDiagnostic} from '../../../packages/scripting/src/compile';
   import {isScriptSaveShortcut} from './script-workspace';
-  let {source=$bindable(''),frameNumber,scope='main',savedSource,shouldFocus=()=>true,apply,persist,remove,selection,panel=false}:{source:string;panel?:boolean;selection?:{source:string;line:number;column:number};frameNumber?:number;scope?:'main'|'symbol';savedSource?:string;shouldFocus?:()=>boolean;apply?:(source:string)=>void|Promise<void>;persist?:(source:string)=>void|Promise<void>;remove?:()=>void|Promise<void>}=$props();
+  let {source=$bindable(''),frameNumber,savedSource,shouldFocus=()=>true,apply,persist,remove,selection,panel=false}:{source:string;panel?:boolean;selection?:{source:string;line:number;column:number};frameNumber?:number;savedSource?:string;shouldFocus?:()=>boolean;apply?:(source:string)=>void|Promise<void>;persist?:(source:string)=>void|Promise<void>;remove?:()=>void|Promise<void>}=$props();
   let codeContainer=$state<HTMLDivElement>();
   let mode=$state<'loading'|'code'|'error'|'retrying'>('loading'),codeStatus=$state(''),composing=$state(false);
   let editor:ReturnType<typeof import('./source-code-editor').createSourceCodeEditor>|undefined;
@@ -44,7 +44,7 @@
     if(!alive||generation!==editorGeneration)return;
     savedInput=value;
     if(source===value)
-      saveFeedback=scope==='symbol'?'Frame changes saved to the symbol draft.':'Frame changes applied.';
+      saveFeedback='Frame changes applied.';
   }
   function reportSaveFailure(error:unknown,value:string,generation:number){
     if(alive&&generation===editorGeneration&&source===value)
@@ -129,7 +129,7 @@
         if(alive&&generation===editorGeneration){savedInput='';if(source===value)source='';}
       }else {await apply?.(value);if(alive&&generation===editorGeneration)savedInput=value;}
       saveFeedback='';
-      status=scope==='symbol'?(removing?'Local frame source removed from the draft.':'Local frame source applied to the draft. Apply the symbol timeline to keep it in the project.'):(removing?'Frame source removed.':'Frame source applied. Save the project to keep it on disk.');}
+      status=removing?'Frame source removed.':'Frame source applied. Save the project to keep it on disk.';}
     catch(error){status=error instanceof Error?error.message:'Could not update frame source.';}
   }
   function locate(location:{line:number;column:number}){
@@ -140,9 +140,8 @@
 
 <svelte:window onblur={leaveWindow} />
 
-{#if !panel}<h2>{frameNumber===undefined?'Check frame TypeScript':`TypeScript for ${scope} frame ${frameNumber}`}</h2>
+{#if !panel}<h2>{frameNumber===undefined?'Check frame TypeScript':`TypeScript for main frame ${frameNumber}`}</h2>
 {#if frameNumber===undefined}<p>Scratchpad only. Draft text stays here until you reload; it is not saved in the project or attached to a frame.</p>
-{:else if scope==='symbol'}<p>Edits save to the symbol draft when you leave the code editor. Apply the symbol timeline to keep the draft in the project.</p>
 {:else}<p>Edits save to the frame when you leave the code editor. Save the project to keep them on disk.</p>{/if}
 <p>Use <code>timeline</code> for playback commands and <code>state</code> for JSON values. Type checking covers JavaScript built-ins and the Splash scripting API. Browser dialogs such as <code>alert()</code> require a browser page.</p>{/if}
 <div class="code-editor" role="group" aria-label="Source code editor" bind:this={codeContainer} onfocusout={leaveEditor} onkeydowncapture={saveShortcut}></div>

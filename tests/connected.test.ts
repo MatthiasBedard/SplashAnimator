@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { id, clone, type Vector } from '../packages/document/src';
-import { symbolStrokeCandidates } from '../packages/geometry/src/symbol-artwork';
+import { symbolStrokeCandidates } from '../packages/geometry/src/connected-strokes';
 import { connectedPaint } from '../packages/geometry/src/connected';
 import { transformVectors, around } from '../packages/geometry/src';
 const box = (x: number, y = 0): Vector => ({
