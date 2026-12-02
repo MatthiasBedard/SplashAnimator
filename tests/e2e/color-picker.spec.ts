@@ -203,11 +203,23 @@ test('Accessibility preference labels wide swatches with color names, or basic c
   const swatch = (await grid.getByRole('button', { name: 'Palette #2389ED', exact: true }).boundingBox())!;
   expect(swatch.width).toBeGreaterThanOrEqual(70);
   await page.screenshot({ path: testInfo.outputPath('labelled-panel.png') });
+  // The selected color's name follows its hex code at the top of the Color panel.
+  await expect(panel.getByLabel('Paint hex', { exact: true })).toHaveValue('#6D5EFC');
+  await expect(panel.getByLabel('Paint hex', { exact: true })).toHaveAccessibleDescription('Purple');
+  await panel.getByRole('button', { name: 'Palette #000000', exact: true }).click();
+  await expect(panel.getByLabel('Paint hex', { exact: true })).toHaveAccessibleDescription('Black');
 
   // The picker uses the same labelled swatches.
   await page.getByLabel('Drawing fill', { exact: true }).click();
   const picker = page.getByRole('dialog', { name: 'Color picker', exact: true });
   await expect(picker.getByRole('button', { name: 'Picker palette #F34246', exact: true })).toHaveText('Red#F34246');
+  // And in the picker, the name updates with the color.
+  await expect(picker.getByLabel('Hex color', { exact: true })).toHaveAccessibleDescription('Black');
+  await picker.getByRole('button', { name: 'Picker palette #2389ED', exact: true }).click();
+  await expect(picker.getByLabel('Hex color', { exact: true })).toHaveAccessibleDescription('Blue');
+  await picker.getByLabel('Hex color', { exact: true }).fill('#6495ED');
+  await picker.getByLabel('Hex color', { exact: true }).press('Enter');
+  await expect(picker.getByLabel('Hex color', { exact: true })).toHaveAccessibleDescription('Cornflower Blue');
   await picker.screenshot({ path: testInfo.outputPath('labelled-picker.png') });
   await page.keyboard.press('Escape');
 

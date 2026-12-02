@@ -3,6 +3,8 @@
   import SwatchGrid from './SwatchGrid.svelte';
   import { palette } from './palette-store.svelte';
   import { accessibility } from './accessibility.svelte';
+  import { swatchLabel } from './color-names';
+  const nameId = $props.id();
   import {
     channelsToRgb, cmykToRgb, COLOR_MODES, hslToHsv, hsvFrom, hsvToHsl, hsvToRgb, paintAlpha, paintRgb, rgbChannels,
     rgbToCmyk, setPickedPaint, withPaintAlpha, type ColorMode, type Hsv,
@@ -206,7 +208,7 @@
   });
 </script>
 
-<div class="color-picker" popover="auto" bind:this={popup} role="dialog" tabindex="-1" aria-label="Color picker"
+<div class="color-picker" class:wide={accessibility.colorBlindSwatches} popover="auto" bind:this={popup} role="dialog" tabindex="-1" aria-label="Color picker"
   style:--hue={`hsl(${hsv.h} 100% 50%)`} style:--rgb={rgb}
   onkeydown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); popup?.hidePopover(); } }}
   ontoggle={event => { if (event.newState === 'closed') { if (dragging) commit(); dragging = false; target?.focus({ preventScroll: true }); target = null; } }}>
@@ -258,9 +260,12 @@
   </div>
   <div class="entry">
     <span class="preview" aria-hidden="true"><span style:background={paint}></span></span>
-    <label>Hex<input type="text" aria-label="Hex color" spellcheck="false" maxlength={withAlpha ? 9 : 7} bind:value={hexDraft}
+    <label>Hex<span class="hex-field"><input type="text" aria-label="Hex color" spellcheck="false" maxlength={withAlpha ? 9 : 7}
+      bind:value={hexDraft} aria-describedby={accessibility.colorBlindSwatches ? nameId : undefined}
+      title={accessibility.colorBlindSwatches ? swatchLabel(paint).name : undefined}
       onkeydown={event => { if (event.key === 'Enter') setHex(event.currentTarget.value); }}
-      onchange={event => setHex(event.currentTarget.value)} /></label>
+      onchange={event => setHex(event.currentTarget.value)} />{#if accessibility.colorBlindSwatches}<span
+        class="color-name" id={nameId}>{swatchLabel(paint).name}</span>{/if}</span></label>
     {#if typeof window !== 'undefined' && 'EyeDropper' in window}
       <button type="button" class="dropper" aria-label="Sample a color from the screen" title="Sample a color from the screen" onclick={sample}>
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M14 4l6 6-2 2-1-1-8 8H5v-4l8-8-1-1z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
@@ -284,6 +289,7 @@
     display: none; overflow: auto; border: 1px solid #555a6b; border-radius: 6px; background: #22252f; color: #dfe2ea;
     box-shadow: 0 10px 28px #0008; font-size: 12px; }
   .color-picker:popover-open { display: grid; gap: 8px; }
+  .color-picker.wide { width: 312px; }
   .modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; padding: 2px; border-radius: 4px; background: #181a21; }
   .modes button { padding: 3px 0; border: 0; border-radius: 3px; background: none; color: inherit; font-size: 11px; }
   .modes button[aria-selected='true'] { background: #3a3f50; color: #fff; }
@@ -306,7 +312,12 @@
   .unit { opacity: .7; }
   .entry { display: flex; align-items: end; gap: 6px; }
   .entry label { display: grid; gap: 2px; min-width: 0; flex: 1; }
-  .entry input[type='text'] { width: 100%; font-family: ui-monospace, monospace; }
+  .entry input[type='text'] { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; }
+  /* Color-blind mode names the color inside the hex field, after the code. */
+  .hex-field { position: relative; display: block; min-width: 0; }
+  .color-name { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); max-width: calc(100% - 11ch - 10px);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; font-size: 11px; font-weight: 600; opacity: .8; }
+
   .preview { width: 30px; height: 26px; flex: none; border: 1px solid #8888; border-radius: 3px; overflow: hidden;
     background: repeating-conic-gradient(#bbb 0 25%, #fff 0 50%) 0 0 / 8px 8px; }
   .preview span { display: block; width: 100%; height: 100%; }

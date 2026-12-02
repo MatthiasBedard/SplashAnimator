@@ -3,6 +3,9 @@
   import { normalizeSwatch, STARTER_SWATCHES, type ColorTarget } from './color-swatches';
   import { palette as store, savePalette, swapSwatches } from './palette-store.svelte';
   import SwatchGrid from './SwatchGrid.svelte';
+  import { accessibility } from './accessibility.svelte';
+  import { swatchLabel } from './color-names';
+  const nameId = $props.id();
   import { paintAlpha, paintRgb, withPaintAlpha } from '../../../packages/document/src/paint-color';
   import type { Gradient } from '../../../packages/document/src';
   import GradientBar from './GradientBar.svelte';
@@ -124,15 +127,20 @@
     <GradientBar {gradient} bind:selected={pointer} disabled={!paint?.setGradient} onchange={setGradient} />
   {/if}
   {#key `${scope}/${target.id}/${editing}/${slot}/${current}`}
-    <div class="color-entry">
+    <div class="color-entry" class:named={accessibility.colorBlindSwatches}>
       <input type="color" aria-label={editing ? 'Palette swatch color' : 'Paint color'} value={paintRgb(current)}
         disabled={!editing && !canApply} data-paint={alphaAllowed ? current : undefined}
         onchange={event => apply(pickedPaint(event.currentTarget, paintAlpha(current)))} />
       <label>Hex
-        <input type="text" aria-label={editing ? 'Palette swatch hex' : 'Paint hex'} value={current.toUpperCase()}
-          disabled={!editing && !canApply} spellcheck="false" maxlength={alphaAllowed ? 9 : 7}
-          oninput={() => invalid = false} onkeydown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}
-          onchange={event => { apply(event.currentTarget.value); }} />
+        <span class="hex-field">
+          <input type="text" aria-label={editing ? 'Palette swatch hex' : 'Paint hex'} value={current.toUpperCase()}
+            disabled={!editing && !canApply} spellcheck="false" maxlength={alphaAllowed ? 9 : 7}
+            aria-describedby={accessibility.colorBlindSwatches ? nameId : undefined}
+            title={accessibility.colorBlindSwatches ? swatchLabel(current).name : undefined}
+            oninput={() => invalid = false} onkeydown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+            onchange={event => { apply(event.currentTarget.value); }} />
+          {#if accessibility.colorBlindSwatches}<span class="color-name" id={nameId}>{swatchLabel(current).name}</span>{/if}
+        </span>
       </label>
       {#if alphaAllowed}
         <label class="alpha">Alpha %
@@ -191,9 +199,17 @@
   .target select, input[type='search'] { width: 100%; min-width: 0; }
   .color-entry { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr) auto; gap: .55rem; align-items: end; }
   .color-entry .alpha input { width: 4.2em; }
+  /* With color names on, the hex field takes the full row and Alpha % moves below it. */
+  .color-entry.named { grid-template-columns: 2.6rem minmax(0, 1fr); }
+  .color-entry.named .alpha { grid-column: 2; grid-template-columns: auto 4.2em; justify-content: start; align-items: center; gap: .5rem; }
   .color-entry label { display: grid; gap: .2rem; }
   .color-entry input { min-width: 0; width: 100%; height: 1.8rem; }
-  .color-entry input[type='text'] { font-family: ui-monospace, monospace; }
+  .color-entry input[type='text'] { font-family: ui-monospace, monospace; box-sizing: border-box; }
+  /* Color-blind mode names the color inside the hex field, after the code. */
+  .hex-field { position: relative; display: block; min-width: 0; }
+  .color-name { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); max-width: calc(100% - 11ch - 10px);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; font-size: 11px; font-weight: 600; opacity: .8; }
+
   .swatch-header, .palette-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
   .swatch-header { justify-content: space-between; }
   details > :not(summary) { margin-top: .4rem; }
