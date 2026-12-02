@@ -639,7 +639,7 @@ test('Windows tests Library audio from a symbol without placing a clip', async (
   }
 });
 
-test('Windows imports an external WAV directly at a symbol frame', async ({ playwright }) => {
+for (const batch of [false, true]) test(`Windows imports ${batch ? 'a batch of external WAVs' : 'an external WAV'} directly at a symbol frame`, async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-symbol-external-audio-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -666,17 +666,18 @@ test('Windows imports an external WAV directly at a symbol frame', async ({ play
     }
     await page.keyboard.press('Escape');
     await openNativeProject(app, folder);
-    await importAudioIntoSymbol(page, bytes, 'picker');
+    const harmony = batch ? pcm16WavFixture([Array(600).fill(8192)]) : undefined;
+    await importAudioIntoSymbol(page, bytes, 'picker', harmony);
     await page.keyboard.press('Control+s');
-    await expect.poll(async () => (await loadProject(store)).project.assets.length).toBe(2);
+    await expect.poll(async () => (await loadProject(store)).project.assets.length).toBe(batch ? 3 : 2);
     const saved = (await loadProject(store)).project;
-    const asset = saved.assets[1];
+    const assets = saved.assets.slice(1);
     expect(saved.audioClips).toBeUndefined();
-    expect(saved.symbols![0].timeline!.audioClips).toEqual([{
+    expect(saved.symbols![0].timeline!.audioClips).toEqual(assets.map(asset => ({
       id: expect.any(String), assetId: asset.id, layerId: '@base', startFrame: 1, offsetSamples: 0, gain: 1,
-    }]);
-    expect(await store.readAudio(assetPath)).toEqual(bytes);
-    expect(await store.readAudio(asset.path)).toEqual(bytes);
+    })));
+    expect(await Promise.all([assetPath, ...assets.map(asset => asset.path)].map(path => store.readAudio(path))))
+      .toEqual([bytes, bytes, ...(harmony ? [harmony] : [])]);
     await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
     await openNativeProject(app, folder);
     await page.getByRole('option', { name: 'Library item Sound button', exact: true }).dblclick();

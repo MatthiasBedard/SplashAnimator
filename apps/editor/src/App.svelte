@@ -364,43 +364,76 @@
     setLibraryLink(candidate, 'audio', assetId, suggestLibraryLink(candidate, name));
     if (destination) moveLibraryItem(candidate, 'audio', assetId, destination);
   }
+  function prepareScopedAudioImport(drafts: SuspendedSymbolDraft[], before: Project, assets: Asset[],
+      clips: readonly AudioClip[] | undefined, label: string) {
+    const candidate = clone(before);
+    addScopedAssets(candidate, assets);
+    if (clips) {
+      if (candidate.schemaVersion < 77) candidate.schemaVersion = 77;
+      setAudioClips(candidate, clips);
+    }
+    const draft = { ...drafts[0], state: { ...drafts[0].state, project: candidate, dirty: true } };
+    const next = [draft, ...drafts.slice(1)];
+    const root = next.at(-1)!.scope;
+    const definitions = finishSymbolDraftStack(next);
+    composeScopedSymbolProject(root.source.project, [...definitions.values()], symbolDraftAssets(next));
+    const commit = draft.state.history.prepareRecord(before, label);
+    return () => {
+      commit();
+      project = candidate;
+      historyTick++;
+      dirty = true;
+      status = label;
+    };
+  }
+  function audioImportDraftsCurrent(drafts: SuspendedSymbolDraft[]) {
+    const root = drafts.at(-1)?.scope;
+    return !root || (selectionTrajectoryStamp(root.source.project) === root.session.sourceStamp &&
+      drafts.every(draft => selectionTrajectoryStamp(draft.state.project) === draft.stamp));
+  }
   async function importAudioBatch(files: File[], signal: AbortSignal, placeOnTimeline: boolean) {
     const folder = timelineAudioFolder, owner = project, ownerHistory = history, revision = historyTick;
+    const scope = scopedSymbol;
     const target = audioImportPlacement, placement = placeOnTimeline ? target : undefined;
     const libraryOrigin = libraryFolder, folderOverride = audioImportFolderOverride;
     const destination = folderOverride ?? libraryOrigin;
-    if (!audioImportAvailable || !folder || busy || gesture || scopedSymbol || audioImportReplacement || modal !== 'audioImport')
+    if (!audioImportAvailable || !folder || busy || gesture || audioImportReplacement || modal !== 'audioImport')
       throw Error('Open audio import in a saved project before importing several files.');
-    if (placeOnTimeline && (!placement || !project.layers.some(layer => layer.id === placement.layerId && !layer.locked)))
+    if (placeOnTimeline && (!placement || !project.layers.some(layer =>
+      layer.id === placement.layerId && !layer.locked && (!scope || layer.visible))))
       throw Error('Choose an unlocked timeline layer before importing audio onto it.');
     if (placement && (project.audioClips?.length ?? 0) + files.length > 10000)
       throw Error('Audio import exceeds the timeline clip count.');
     const before = clone(project);
     const label = placement ? 'Import audio files onto timeline' : 'Import Library audio files';
+    const drafts = scope ? symbolDraftStack(captureSymbolDraft(scope)) : [];
     const current = () => {
       license.assertOutputAllowed();
       if (project !== owner || history !== ownerHistory || historyTick !== revision || timelineAudioFolder !== folder ||
-          scopedSymbol || modal !== 'audioImport' || audioImportPlacement !== target || audioImportReplacement ||
-          libraryFolder !== libraryOrigin || audioImportFolderOverride !== folderOverride)
+          scopedSymbol !== scope || modal !== 'audioImport' || audioImportPlacement !== target || audioImportReplacement ||
+          libraryFolder !== libraryOrigin || audioImportFolderOverride !== folderOverride || !audioImportDraftsCurrent(drafts))
         throw Error('Project or import dialog changed.');
       return project;
     };
     busy = true;
     try {
       const { importAudioLibraryBatch, AudioImportBatchPersistenceError } = await import('../../../packages/audio/src/import');
-      const clips: AudioClip[] = [];
-      const saved = await importAudioLibraryBatch(before, files, audioDirectory(folder), current, (candidate, assetId, name) => {
-        placeImportedSoundInLibrary(candidate, assetId, name, destination);
-        if (placement) {
-          clips.push({ id: id(), assetId, layerId: placement.layerId, startFrame: placement.frame, offsetSamples: 0, gain: 1 });
-          if (clips.length === files.length) appendTimelineAudio(candidate, clips, false);
-        }
+      let publishScoped: (() => void) | undefined;
+      const saved = await importAudioLibraryBatch(before, files, audioDirectory(folder), current, (candidate, assets) => {
+        if (placement) appendTimelineAudio(candidate, assets.map(asset => ({
+          id: id(), assetId: asset.id, layerId: placement.layerId, startFrame: placement.frame, offsetSamples: 0, gain: 1,
+        })), !!scope);
+        if (scope) publishScoped = prepareScopedAudioImport(drafts, before, assets, placement && candidate.audioClips, label);
+        else for (const asset of assets) placeImportedSoundInLibrary(candidate, asset.id, asset.audio!.name, destination);
       }, signal);
       try {
         signal.throwIfAborted();
         if (JSON.stringify(current()) !== saved.baseSignature) throw Error('Project changed.');
-        project = saved.nextProject;
-        changed(before, label);
+        if (publishScoped) publishScoped();
+        else {
+          project = saved.nextProject;
+          changed(before, label);
+        }
       } catch (cause) {
         throw new AudioImportBatchPersistenceError(saved.paths, cause);
       }
@@ -424,14 +457,12 @@
     const libraryOrigin = libraryFolder, folderOverride = audioImportFolderOverride;
     const destination = folderOverride ?? libraryOrigin;
     const drafts = scope ? symbolDraftStack(captureSymbolDraft(scope)) : [];
-    const root = drafts.at(-1)?.scope;
     const current = () => {
       license.assertOutputAllowed();
       if (scopedSymbol !== scope || project !== original || history !== owner || historyTick !== revision ||
           timelineAudioFolder !== folder || modal !== 'audioImport' || audioImportPlacement !== target ||
           audioImportReplacement !== replacement || libraryFolder !== libraryOrigin || audioImportFolderOverride !== folderOverride ||
-          (root && (selectionTrajectoryStamp(root.source.project) !== root.session.sourceStamp ||
-            drafts.some(draft => selectionTrajectoryStamp(draft.state.project) !== draft.stamp))))
+          !audioImportDraftsCurrent(drafts))
         throw Error('Project or import dialog changed.');
       return project;
     };
@@ -444,31 +475,13 @@
       current();
       const commitReplacement = replacement ? owner.prepareRecord(before, label) : undefined;
       const asset = prepared.nextProject.assets.find(asset => asset.id === prepared.assetId)!;
-      let scopedImport: { candidate: Project; commit: () => void } | undefined;
-      if (root) {
-        const candidate = clone(before);
-        addScopedAssets(candidate, [asset]);
-        if (clip) {
-          if (candidate.schemaVersion < 77) candidate.schemaVersion = 77;
-          setAudioClips(candidate, prepared.nextProject.audioClips!);
-        }
-        const draft = { ...drafts[0], state: { ...drafts[0].state, project: candidate, dirty: true } };
-        const next = [draft, ...drafts.slice(1)];
-        const definitions = finishSymbolDraftStack(next);
-        composeScopedSymbolProject(root.source.project, [...definitions.values()], symbolDraftAssets(next));
-        scopedImport = { candidate, commit: owner.prepareRecord(before, label) };
-      }
+      const publishScoped = scope && prepareScopedAudioImport(drafts, before, [asset], clip && prepared.nextProject.audioClips, label);
       const saved = await persistAudioImport(prepared, audioDirectory(folder), current, signal);
       try {
         signal.throwIfAborted();
         if (JSON.stringify(current()) !== saved.baseSignature) throw Error('Project changed.');
-        if (scopedImport) {
-          scopedImport.commit();
-          project = scopedImport.candidate;
-          historyTick++;
-          dirty = true;
-          status = label;
-        } else if (commitReplacement) {
+        if (publishScoped) publishScoped();
+        else if (commitReplacement) {
           commitReplacement();
           project = saved.nextProject;
           historyTick++;
@@ -10007,13 +10020,12 @@
       items.length===owner.keys.length&&items.length>0&&items.every(item=>item.kind==='audio')?'copy':'none';
   }
   function openDroppedAudioImport(files: File[], origin: HTMLCanvasElement, at: number, target: string) {
-    const allowBatch = !scopedSymbol;
     if (!audioImportAvailable || !timelineAudioFolder || !license.savingAllowed) {
       error = 'Save the project in a supported editor before importing audio.';
       return;
     }
-    if (!files.length || (!allowBatch && files.length !== 1) || files.some(file => !audioImportFormat(file.name))) {
-      error = `Drop ${allowBatch ? 'only' : 'one'} WAV, AIFF/AIFF-C, Sun AU, MP3, FLAC, or Ogg Opus/Vorbis audio ${allowBatch ? 'files' : 'file'}.`;
+    if (!files.length || files.some(file => !audioImportFormat(file.name))) {
+      error = 'Drop only WAV, AIFF/AIFF-C, Sun AU, MP3, FLAC, or Ogg Opus/Vorbis audio files.';
       return;
     }
     openAudioImport(files, origin, { frame: at, layerId: target });
@@ -22228,11 +22240,11 @@
     focus={libraryAudioFiles.length?'[data-import-audio]':'input[type="file"]'} onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissAudioImport();}}>
     {@const targetLayer = project.layers.find(layer => layer.id === audioImportPlacement?.layerId)}
-    {#if scopedSymbol}<p>Save the symbol to add the imported sound to the project Library.</p>{/if}
+    {#if scopedSymbol}<p>Save the symbol to add imported sounds to the project Library.</p>{/if}
     {#if audioImportFolderOverride!==undefined}
       <p>Library folder: {libraryFolders.find(folder => folder.id === audioImportFolderOverride)?.path ?? 'Library root'}</p>
     {/if}
-    <AudioImport importFile={importAudioFile} importBatch={!scopedSymbol&&!audioImportReplacement?importAudioBatch:undefined}
+    <AudioImport importFile={importAudioFile} importBatch={audioImportReplacement?undefined:importAudioBatch}
       replacement={project.assets.find(asset => asset.id === audioImportReplacement)?.audio}
       initialFiles={libraryAudioFiles} timelineFrame={audioImportPlacement?.frame}
       timelineLayerName={targetLayer?.name} placementDisabled={!targetLayer || targetLayer.locked || (!!scopedSymbol && !targetLayer.visible)}

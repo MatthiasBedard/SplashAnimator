@@ -1,4 +1,4 @@
-import {id,setAudioClips,validateProject,type Project,type AudioAsset} from '../../document/src';
+import {id,setAudioClips,validateProject,type Project,type AudioAsset,type Asset} from '../../document/src';
 import type {AudioAssetStore} from '../../document/src/storage';
 import {projectSceneData} from '../../document/src/scenes';
 import {decodePcm16WavAsync,decodePcmWavImportAsync,decodePcmAiffAsync,decodePcmAuAsync} from './wav-async';
@@ -183,7 +183,7 @@ async function prepareAudioPayload(file:Blob,name:string,remainingPcm:number,sig
 /** A batch updates the document only after every source validates and all WAV writes complete. */
 export async function importAudioLibraryBatch(
  project:Project, files:readonly File[], store:Pick<AudioAssetStore,'writeNewAudio'>,
- current:()=>Project, locate:(candidate:Project, assetId:string, name:string)=>void, signal:AbortSignal,
+ current:()=>Project, place:(candidate:Project, assets:Asset[])=>void, signal:AbortSignal,
 ) {
  signal.throwIfAborted();
  const candidate=validateProject(project),baseSignature=JSON.stringify(candidate);
@@ -196,6 +196,7 @@ export async function importAudioLibraryBatch(
  };
  check();
  const payloads:{path:string;payload:Blob}[]=[];
+ const originalAssetCount=candidate.assets.length;
  let remainingPcm=remainingAudioPcm(candidate),retainedBytes=0;
  const deadline=Date.now()+60000;
  for(const file of sources){
@@ -214,9 +215,9 @@ export async function importAudioLibraryBatch(
   const assetId=id(),path=`assets/audio/${assetId}.wav`;
   candidate.assets.push({id:assetId,path,audio:{name:file.name,format:'pcm16-wav',sampleRate:decoded.sampleRate,
    channels:decoded.channels,frames:decoded.frames}});
-  locate(candidate,assetId,file.name);
   payloads.push({path,payload:decoded.payload});
  }
+ place(candidate,candidate.assets.slice(originalAssetCount));
  const nextProject=validateProject(candidate);
  check();
  const paths:string[]=[];

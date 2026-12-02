@@ -1,5 +1,5 @@
 import {expect,it,vi} from 'vitest';
-import {newProject,clone,setAudioClips} from '../packages/document/src';
+import {newProject,clone,setAudioClips,type Asset,type Project} from '../packages/document/src';
 import {changeProjectScenes} from '../packages/document/src/scenes';
 import {pcm16WavFixture} from './wav-fixture';
 import {decodePcm16Wav} from '../packages/audio/src/wav';
@@ -44,6 +44,21 @@ it('validates every Library batch source before writing and reports incomplete p
  const result=await importBatch([first,second]);
  expect(result.nextProject.assets.map(item=>item.audio?.name)).toEqual(['first.wav','second.wav']);
  expect(result.nextProject.audioClips).toBeUndefined();
+ expect(project).toEqual(before);
+});
+it('admits the complete batch placement before persisting any WAV', async () => {
+ const project=newProject(),before=clone(project);
+ const files=['tone.wav','harmony.wav'].map(name=>new File([bytes()],name));
+ const writeNewAudio=vi.fn();
+ const place=vi.fn((candidate:Project,assets:Asset[])=>{
+  expect(assets.map(asset=>asset.audio?.name)).toEqual(files.map(file=>file.name));
+  expect(candidate.assets).toEqual(assets);
+  throw Error('Destination rejects the new clips');
+ });
+ await expect(importAudioLibraryBatch(project,files,{writeNewAudio},()=>project,place,new AbortController().signal))
+  .rejects.toThrow('Destination rejects the new clips');
+ expect(place).toHaveBeenCalledTimes(1);
+ expect(writeNewAudio).not.toHaveBeenCalled();
  expect(project).toEqual(before);
 });
 it('captures an unlocked layer before reading and persists versioned ownership atomically',async()=>{

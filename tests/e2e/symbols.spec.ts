@@ -1,5 +1,6 @@
 import { exportHtmlFromShortcut, openExportSettings } from './export-settings';
 import { readFile, writeFile } from 'node:fs/promises';
+import { pcm16WavFixture } from '../wav-fixture';
 import { openWebExport, readWebDownload } from './web-export-files';
 import { editSymbolBasicMotionSpan } from '../../packages/animation/src/motion-spans';
 import { generateMotionFrames } from '../../packages/animation/src/motion-frames';
@@ -235,7 +236,7 @@ test('places Library sounds from the symbol stage and frame menu', async ({ page
   expect(wav.subarray(44)).toEqual(expected);
 });
 
-test('imports an external WAV directly at a symbol frame', async ({ page }, testInfo) => {
+for (const batch of [false, true]) test(`imports ${batch ? 'a batch of external WAVs' : 'an external WAV'} directly at a symbol frame`, async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Requires the signed audio import and export fixture.');
   const { project, bytes } = symbolLibraryDropFixture();
@@ -267,17 +268,19 @@ test('imports an external WAV directly at a symbol frame', async ({ page }, test
   }, { project, folder, license });
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-  await importAudioIntoSymbol(page, bytes, 'drop');
+  const harmony = batch ? pcm16WavFixture([Array(600).fill(8192)]) : undefined;
+  await importAudioIntoSymbol(page, bytes, 'drop', harmony);
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
-  const asset = saved.assets[1];
+  const assets = saved.assets.slice(1), names = ['External tone.wav', ...(harmony ? ['External harmony.wav'] : [])];
+  const sources = [bytes, ...(harmony ? [harmony] : [])];
   expect(saved.audioClips).toBeUndefined();
-  expect(asset.audio).toMatchObject({ name: 'External tone.wav', sampleRate: 8000, frames: 600 });
-  expect(saved.libraryLinks).toContainEqual(expect.objectContaining({ kind: 'audio', id: asset.id }));
-  expect(saved.symbols![0].timeline!.audioClips).toEqual([{
+  expect(assets.map(asset => asset.audio)).toEqual(names.map(name => expect.objectContaining({ name, sampleRate: 8000, frames: 600 })));
+  for (const asset of assets) expect(saved.libraryLinks).toContainEqual(expect.objectContaining({ kind: 'audio', id: asset.id }));
+  expect(saved.symbols![0].timeline!.audioClips).toEqual(assets.map(asset => ({
     id: expect.any(String), assetId: asset.id, layerId: '@base', startFrame: 1, offsetSamples: 0, gain: 1,
-  }]);
+  })));
   expect(await page.evaluate(() => [...(Reflect.get(window, 'symbolAudioWrites') as Map<string, Uint8Array>)]
-    .map(([path, payload]) => [path, [...payload]]))).toEqual([[asset.path, [...bytes]]]);
+    .map(([path, payload]) => [path, [...payload]]))).toEqual(assets.map((asset, index) => [asset.path, [...sources[index]]]));
   const sceneTimeline = page.getByLabel('Timeline frames', { exact: true });
   await sceneTimeline.press('Control+z');
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project))
@@ -299,7 +302,7 @@ test('imports an external WAV directly at a symbol frame', async ({ page }, test
   const wav = await readFile(output);
   expect([wav.readUInt32LE(24), wav.readUInt16LE(22), wav.length]).toEqual([8000, 1, 44 + 19200 * 2]);
   const expected = Buffer.alloc(19200 * 2);
-  for (let sample = 400; sample < 1000; sample++) expected.writeInt16LE(4096, sample * 2);
+  for (let sample = 400; sample < 1000; sample++) expected.writeInt16LE(batch ? 12288 : 4096, sample * 2);
   expect(wav.subarray(44)).toEqual(expected);
 });
 
