@@ -1,6 +1,7 @@
 import { keyAt, type Point, type Project } from '@splash/document';
 import { evaluate } from '../../../packages/animation/src';
 import { type SymbolPaintItem } from '../../../packages/geometry/src/symbols';
+import { symbolSelectionArtwork } from '../../../packages/geometry/src/symbol-selection';
 import { drawShape } from '../../../packages/stage/src';
 import { paintSymbolItems } from '../../../packages/stage/src/symbol-mask-painter';
 import { hasMaskChain } from '../../../packages/document/src/layer-masks';
@@ -13,7 +14,10 @@ export function createMaskedPlacementHit() {
     const key = keyAt(layer, frame), placement = key.shapes.find(s => s.id === shapeId);
     if (!placement) return false;
     const items: SymbolPaintItem[] = [];
-    evaluate({ ...project, layers: [{ ...layer, keys: [{ ...key, shapes: [placement] }] }] }, frame, clocks, items);
+    if (checkSymbol && placement.kind === 'symbol')
+      symbolSelectionArtwork(project, placement, layerId, frame - key.frame, clocks, items);
+    else
+      evaluate({ ...project, layers: [{ ...layer, keys: [{ ...key, shapes: [placement] }] }] }, frame, clocks, items);
     const hasMasks = (items: SymbolPaintItem[]): boolean => items.some(item => item.kind === 'masked-symbol' &&
       (hasOwner || (checkSymbol ? item.masks.length > 0 || item.layers.some(layer => hasMasks(layer.items))
         : hasMaskChain(item.masks))));

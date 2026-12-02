@@ -61,6 +61,11 @@ it('picks a transformed nested Movie Clip using its sampled clock and leaf geome
   });
   const blank = symbolArtworkCorners(project, placement, layer.id, 0, { [address]: 2 });
   expect(selectionTransformFrame([placement], new Map([[placement, blank]]))).toBeNull();
+  parent.shapes[0].opacity = 0;
+  const transparent = { ...placement, opacity: 0 };
+  expect(hitSymbolArtwork(project, transparent, layer.id, 0, worldPoint(visible, { x: 10, y: 10 }), 0, clocks)).toBe(true);
+  expect(symbolArtworkCorners(project, transparent, layer.id, 0, clocks)).toEqual(corners);
+  expect(expandSymbols(project, [transparent])[0].opacity).toBe(0);
 });
 
 it('encloses the visible part of a symbol after clipping its internal mask', () => {
@@ -83,6 +88,10 @@ it('encloses the visible part of a symbol after clipping its internal mask', () 
   expect(selectionArtworkBounds([placement], new Map([
     [placement, symbolArtworkCorners(project, placement, 'main', 0)],
   ]))).toEqual({ left: 130, top: 100, right: 140, bottom: 140 });
+  const transparent = { ...placement, opacity: 0, instanceBlur: 2 };
+  expect(symbolArtworkEnclosed(project, transparent, 'main', 0, box(129, 141))).toBe(true);
+  expect(symbolArtworkCorners(project, transparent, 'main', 0))
+    .toEqual(symbolArtworkCorners(project, placement, 'main', 0));
 });
 it('validates nested definition edits together before publishing any replacement', () => {
   const p = newProject();

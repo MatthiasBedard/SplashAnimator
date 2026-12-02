@@ -9,15 +9,15 @@ import clipping, { intersectPaint } from './paint-clipping';
 import { worldStrokePolygons } from './strokes';
 import { expandSymbols, type SymbolPaintItem } from './symbols';
 
-function placementArtwork(project: Pick<Project, 'symbols'>, symbol: Vector, layer: string, age: number,
+export function symbolSelectionArtwork(project: Pick<Project, 'symbols'>, symbol: Vector, layer: string, age: number,
     clocks?: Record<string, number>, items?: SymbolPaintItem[]) {
   return expandSymbols(project, [symbol], age, child => clocks?.[`${layer}/${child.id}/${child.symbolId}`] ?? 0,
-    undefined, undefined, items);
+    undefined, undefined, items, undefined, { ignoreSymbolOpacity: true });
 }
 
 export function hitSymbolArtwork(project: Pick<Project, 'symbols'>, symbol: Vector, layer: string, age: number,
     point: Point, tolerance: number, clocks?: Record<string, number>) {
-  return placementArtwork(project, symbol, layer, age, clocks)
+  return symbolSelectionArtwork(project, symbol, layer, age, clocks)
     .some(shape => shape.opacity !== 0 && hit(shape, point, tolerance));
 }
 
@@ -65,7 +65,7 @@ function paintRegions(items: SymbolPaintItem[]): MultiPolygon {
 export function symbolArtworkCorners(project: Pick<Project, 'symbols'>, symbol: Vector, layer: string, age: number,
     clocks?: Record<string, number>) {
   const items: SymbolPaintItem[] = [];
-  placementArtwork(project, symbol, layer, age, clocks, items);
+  symbolSelectionArtwork(project, symbol, layer, age, clocks, items);
   const points: Point[] = [];
   function collect(artwork: SymbolPaintItem[]) {
     for (const item of artwork) {
@@ -89,7 +89,7 @@ export function symbolArtworkCorners(project: Pick<Project, 'symbols'>, symbol: 
 export function symbolArtworkEnclosed(project: Pick<Project, 'symbols'>, symbol: Vector, layer: string, age: number,
     ring: Point[], clocks?: Record<string, number>) {
   const items: SymbolPaintItem[] = [];
-  placementArtwork(project, symbol, layer, age, clocks, items);
+  symbolSelectionArtwork(project, symbol, layer, age, clocks, items);
   const artwork = paintRegions(items);
   return artwork.length > 0 && lassoContainsBoundaries(artwork.flatMap(polygon =>
     polygon.map(path => path.map(([x, y]) => ({ x, y })))), ring);

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { newLayer, newProject, type Project, type Vector } from '../../packages/document/src';
+import { newLayer, newProject, schemaVersionForSymbols, type Project, type Vector } from '../../packages/document/src';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { evaluate } from '../../packages/animation/src';
 import { objectBounds } from '../../packages/geometry/src';
@@ -67,15 +67,22 @@ for (const mode of ['active', 'visible'] as const)
     project.duration = 3;
     const ink: Vector = { id: 'ink', kind: 'rectangle', x: 0, y: 0, width: 80, height: 70,
       rotation: 0, fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [] };
+    const pose = { ...ink, x: 115, y: 40, width: 36, height: 26 };
+    const mask = newLayer('Internal mask');
+    mask.keys[0].shapes = [{ ...pose, id: 'mask-ink' }];
     const definition = {
       id: 'clip', name: 'Changing artwork', width: 80, height: 70, shapes: [ink],
-      timeline: { duration: 2, keys: [{ frame: 1, shapes: [{ ...ink, x: 115, y: 40, width: 36, height: 26 }] }] },
+      timeline: { duration: 2, keys: [{ frame: 1, shapes: mode === 'visible'
+        ? [pose, { ...pose, id: 'clipped-ink', x: 175 }] : [pose] }],
+        ...(mode === 'visible' && { layers: [mask], layerMasks: [{ maskLayerId: mask.id, layerIds: ['@base'] }] }) },
     };
     project.symbols = [definition];
+    project.schemaVersion = schemaVersionForSymbols(project.symbols, project.schemaVersion);
     const owner = mode === 'active' ? project.layers[0] : newLayer('Symbol');
     if (mode === 'visible') project.layers.push(owner);
     owner.drawingMode = 'object';
     const instance = symbolInstance(definition, 70, 60);
+    instance.opacity = mode === 'active' ? 1 : 0;
     instance.symbolPlayback = mode === 'active' ? { mode: 'loop', firstFrame: 0 } : { mode: 'movie', firstFrame: 1 };
     owner.keys[0].shapes = [instance];
     await page.addInitScript(project => localStorage.setItem('splash-recovery-v1',
@@ -91,18 +98,50 @@ for (const mode of ['active', 'visible'] as const)
     const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
     await timeline.click({ position: { x: 27, y: 10 } });
     await page.mouse.click(...at(203, 113));
+    const opacity = page.getByLabel('Object opacity', { exact: true });
+    const crossSelection = page.getByRole('status').filter({ hasText: '1 cross-layer members selected' });
+    const selection = mode === 'active' ? opacity : crossSelection;
+    if (mode === 'active') {
+      await opacity.fill('0');
+      await opacity.press('Tab');
+    }
+    const hidden = () => read().then(saved =>
+      saved.layers.find(layer => layer.id === owner.id)!.keys.flatMap(key => key.shapes)
+        .find(shape => shape.opacity === 0));
+    await expect.poll(hidden).toBeDefined();
+    await page.mouse.move(...at(221, 113));
+    await expect(stage).toHaveCSS('cursor', 'ew-resize', { timeout: 2000 });
+    await page.mouse.click(...at(320, 200));
+    await expect(selection).toHaveCount(0);
+    const pixel = () => stage.evaluate((canvas: HTMLCanvasElement) => [...canvas.getContext('2d')!.getImageData(
+      Math.round(canvas.width / 2 + 3 * devicePixelRatio),
+      Math.round(canvas.height / 2 - 37 * devicePixelRatio), 1, 1).data]);
+    await expect.poll(pixel).toEqual([255, 255, 255, 255]);
+    await page.mouse.click(...at(120, 113));
+    await expect(selection).toHaveCount(0);
+    if (mode === 'visible') {
+      await page.mouse.click(...at(260, 113));
+      await expect(selection).toHaveCount(0);
+    }
+    await page.mouse.click(...at(203, 113));
+    if (mode === 'active') await expect(opacity).toHaveValue('0');
+    else await expect(crossSelection).toBeVisible();
+    const transparent = await read();
     await page.mouse.move(...at(221, 113));
     await expect(stage).toHaveCSS('cursor', 'ew-resize', { timeout: 2000 });
     await page.mouse.down();
     await page.mouse.move(...at(257, 113), { steps: 5 });
-    expect(await read()).toEqual(project);
+    expect(await read()).toEqual(transparent);
     await page.mouse.up();
     await expect.poll(async () => {
       const saved = await read();
       return objectBounds(evaluate(saved, 1)[0]);
     }).toEqual({ left: 185, top: 100, right: 257, bottom: 126 });
+    expect((await hidden())?.opacity).toBe(0);
     expect((await read()).symbols).toEqual(project.symbols);
     await stage.press('Control+z');
+    await expect.poll(read).toEqual(transparent);
+    if (mode === 'active') await stage.press('Control+z');
     await expect.poll(read).toEqual(project);
   });
 

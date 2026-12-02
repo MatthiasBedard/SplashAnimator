@@ -28,6 +28,7 @@ export default defineConfig({
     'timeline-extend.spec.ts',
     'tween-scrub-performance.spec.ts',
     'symbol-workspace.spec.ts',
+    'symbol-artwork-picking.spec.ts',
     'text-authoring.spec.ts',
     'timeline-tween.spec.ts',
     'timeline-tween-automatic.spec.ts',

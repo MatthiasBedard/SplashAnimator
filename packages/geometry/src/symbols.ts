@@ -114,12 +114,13 @@ export function expandSymbols(
   preserveSymbol?: (shape: Vector, frame: number) => boolean,
   paintItems?: SymbolPaintItem[],
   buttonFrame?: (shape: Vector, container?: SymbolPaintItem[]) => number | undefined,
-  options?: { omitDefaultOpacity?: boolean },
+  options?: { omitDefaultOpacity?: boolean; ignoreSymbolOpacity?: boolean },
 ): Vector[] {
   const definitions = new Map((project.symbols ?? []).map((s) => [s.id, s]));
   const result: Vector[] = [];
   let visited = 0;
-  function expand(shapes: Vector[], frame: number, ancestry: string[], items?: SymbolPaintItem[], buttonOwner?: string) {
+  function expand(shapes: Vector[], frame: number, ancestry: string[], items?: SymbolPaintItem[], buttonOwner?: string,
+    ignoreSymbolOpacity = false) {
     for (const source of shapes) {
       if (++visited > 800000) throw new Error('Expanded symbol artwork exceeds the frame limit.');
       if (source.kind !== 'symbol') {
@@ -154,7 +155,10 @@ export function expandSymbols(
       const paintedLayers = masks?.length || blurRadius || blendMode || tint ? symbolLayers(definition).map(layer => ({
         id: layer.id, visible: layer.visible, items: [] as SymbolPaintItem[],
       })) : undefined;
-      if (paintedLayers) items!.push({ kind: 'masked-symbol', opacity: source.opacity ?? 1, masks:masks??[], ...(blurRadius?{blurRadius}:{}), ...(blendMode?{blendMode}:{}), ...(tint?{tint}:{}), layers: paintedLayers });
+      const instanceOpacity = ignoreSymbolOpacity ? 1 : source.opacity ?? 1;
+      if (paintedLayers) items!.push({ kind: 'masked-symbol', opacity: instanceOpacity, masks:masks??[], ...(blurRadius?{blurRadius}:{}), ...(blendMode?{blendMode}:{}), ...(tint?{tint}:{}), layers: paintedLayers });
+      // Mask sources still use their authored alpha when clipping selectable artwork.
+      const maskSources = ignoreSymbolOpacity && masks?.length ? new Set(masks.map(mask => mask.maskLayerId)) : undefined;
       for (const exposure of exposures) {
         const layerItems = paintedLayers?.find(l => l.id === exposure.layerId)?.items ?? items;
         const prefix = source.id + (exposure.layerId === '@base' ? '' : '/' + exposure.layerId);
@@ -179,7 +183,7 @@ export function expandSymbols(
           child.y = m[5];
           child.rotation = 0;
           child.transform = [m[0], m[1], m[2], m[3]];
-          const opacity = paintedLayers ? 1 : source.opacity ?? 1;
+          const opacity = paintedLayers ? 1 : instanceOpacity;
           if (!options?.omitDefaultOpacity || child.opacity !== undefined || opacity !== 1)
             child.opacity = (child.opacity ?? 1) * opacity;
           if(child.groupBlur)child.groupBlur.group=prefix+'/'+child.groupBlur.group;
@@ -188,7 +192,8 @@ export function expandSymbols(
             ...(child.groups ?? []).map((g) => prefix + '/' + g),
           ];
           if (child.kind === 'symbol') {
-            expand([child], exposure.age, [...ancestry, definition.id], layerItems, mapped === undefined ? buttonOwner : source.id);
+            expand([child], exposure.age, [...ancestry, definition.id], layerItems, mapped === undefined ? buttonOwner : source.id,
+              ignoreSymbolOpacity && !maskSources?.has(exposure.layerId));
           } else {
             result.push(child);
             layerItems?.push(child);
@@ -197,7 +202,7 @@ export function expandSymbols(
       }
     }
   }
-  expand(shapes, frame, [], paintItems);
+  expand(shapes, frame, [], paintItems, undefined, options?.ignoreSymbolOpacity);
   return result;
 }
 /** Flatten fixed graphic poses; retain movie and animated-parent boundaries. */
