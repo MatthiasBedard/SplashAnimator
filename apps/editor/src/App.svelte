@@ -1740,7 +1740,7 @@
   }
   type ScopedEditModal = 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | null;
   function scopedLibraryPlacementBlocked(expectedModal: ScopedEditModal = null) {
-    return !canLeaveSymbolScene() || modal !== expectedModal || playing || multiFrame ||
+    return !canLeaveSymbolScene() || modal !== expectedModal || playing || (multiFrame && !crossLayerMode) ||
       !!groupScope.length || activeLayer.locked || !activeLayer.visible || liveInputBlocked();
   }
   let placingScopedArtwork = false, scopedPlacementReentered = false;
@@ -1758,11 +1758,11 @@
       const scene = stack.at(-1)!.scope.source.project;
       const root = stack.at(-1)!.scope.session;
       const refresh = autoRefreshRemembered;
-      const selection = selectionTrajectoryStamp([selected, paintRegion]);
+      const selection = selectionTrajectoryStamp([selected, paintRegion, multiSelection]);
       const admit = () => {
         if (scopedPlacementReentered || scopedSymbol !== scope || project !== source || history !== owner || historyTick !== revision ||
             layerId !== track || frame !== at || autoRefreshRemembered !== refresh || scopedLibraryPlacementBlocked(expectedModal) ||
-            selectionTrajectoryStamp([selected,paintRegion]) !== selection || selectionTrajectoryStamp(scene) !== root.sourceStamp ||
+            selectionTrajectoryStamp([selected,paintRegion,multiSelection]) !== selection || selectionTrajectoryStamp(scene) !== root.sourceStamp ||
             stack.some(draft => selectionTrajectoryStamp(draft.state.project) !== draft.stamp))
           throw Error('The original artwork destination changed. Try the edit again.');
       };
@@ -1790,6 +1790,7 @@
         tool = 'select';
       }
       historyTick++;
+      if (edit.placed && crossLayerMode) selectPlacedArtwork(edit.selected);
       dirty = true;
       revealActiveLayer();
       error = warning;
@@ -3248,6 +3249,7 @@
       : null;
   });
   let selectionTransformMode=$state<TransformMode>('free'),selectionTransformPolicy=$state(0);
+  let crossSelectionTransformMode = $state<TransformMode>('free');
   let selectionTransformHover=$state.raw<TransformHit|null>(null);
   const ordinaryTransformFrame=$derived.by(()=>ordinaryPreview?{basis:multiply(ordinaryPreview.operation,ordinaryPreview.frame.basis),box:ordinaryPreview.frame.box}:paintDisplayFrame??selectionTransformFrame(shapes.filter(s=>selected.includes(s.id))));
   function ordinaryTransformView(r=canvas.getBoundingClientRect()){
@@ -3284,18 +3286,22 @@
   const ordinaryTransformContext=$derived.by(()=>JSON.stringify([project.id,layerId,frame,historyTick,ordinarySelectionStamp,camera.matrix,viewWidth,viewHeight,selectionTransformPolicy]));
   let ordinaryKeyCache:{context:string;rect:string;key:string}|undefined;
   function ordinaryTransformKey(){const r=canvas.getBoundingClientRect(),rect=JSON.stringify([r.left,r.top,r.width,r.height]),context=ordinaryTransformContext;if(ordinaryKeyCache?.context===context&&ordinaryKeyCache.rect===rect)return ordinaryKeyCache.key;const key=context+rect;ordinaryKeyCache={context,rect,key};return key;}
-  function chooseSelectionTransformMode(mode:TransformMode){if(gesture)cancelGesture();selectionTransformMode=mode;selectionTransformPolicy++;selectionTransformHover=null;tool='select';menu='';}
+  function chooseSelectionTransformMode(mode:TransformMode){
+    if(gesture)cancelGesture();
+    if(crossLayerMode)crossSelectionTransformMode=mode;
+    else selectionTransformMode=mode;
+    selectionTransformPolicy++;selectionTransformHover=null;tool='select';menu='';
+  }
   // The cross-layer cage follows the displayed members, so it moves and poses
-  // with the live preview exactly like the active-layer cage. It is always a
-  // free transform cage.
+  // with the live preview exactly like the active-layer cage.
   function crossTransformFrame():TransformFrame|null{
     if(!crossLayerMode||!multiHandles)return null;
     try{return selectionTransformFrame(multiFrameMembers(crossLayerDisplaySource(project),multiLayers,rangeStart,rangeEnd,multiSelection));}catch{return null;}
   }
   function crossTransformHit(p:Point,view:{x:number;y:number},forceSkew=false){
     const frame=crossTransformFrame();if(!frame)return null;
-    const picked=hitTransformCage(frame,{x:multiPivotX,y:multiPivotY},p,view,'free');
-    try{if(thinLineOnCageEdge(picked,p,'free',forceSkew,()=>multiFrameMembers(project,multiLayers,rangeStart,rangeEnd,multiSelection)))return null;}catch{return null;}
+    const picked=hitTransformCage(frame,{x:multiPivotX,y:multiPivotY},p,view,crossSelectionTransformMode);
+    try{if(thinLineOnCageEdge(picked,p,crossSelectionTransformMode,forceSkew,()=>multiFrameMembers(project,multiLayers,rangeStart,rangeEnd,multiSelection)))return null;}catch{return null;}
     return picked;
   }
   function crossTransformChange(matrix:Matrix,hit?:TransformHit):CrossLayerChange{
@@ -6205,6 +6211,29 @@
     if(!found||!directMember(found)||!connectsByStroke(found,p))return false;
     void selectConnectedArtwork(found.id,p);return true;
   }
+  function pickCrossStageSelection(point: Point, cycle = false) {
+    return pickMultiFrameGroup(currentLayerPointTracks(currentLayerKeys(project, frame), point),
+      (shape, track) => (!track.pointIds || track.pointIds.has(shape.id)) && hit(shape, point, 4 / zoom),
+      multiSelection, cycle);
+  }
+  function openCrossStageScope(e: MouseEvent) {
+    if (!crossLayerMode || modal || connectedPickBlocked(e) || crossLayerModeBlocked()) return false;
+    const picked = pickCrossStageSelection(stagePointer(e));
+    if (!picked.length) return false;
+    const [track, at, id] = JSON.parse(picked[0]) as [string, number, string];
+    const layer = project.layers.find(item => item.id === track);
+    if (!layer) return false;
+    const key = keyAt(layer, frame);
+    const shape = key.frame === at ? key.shapes.find(item => item.id === id) : undefined;
+    if (!shape || (!shape.groups?.length && (picked.length !== 1 || shape.kind !== 'symbol'))) return false;
+    setCrossLayerSelection(picked);
+    changeCrossLayerMode(false, true);
+    if (!crossLayerMode) {
+      if (shape.groups?.length) enterGroup();
+      else editSymbolInContext();
+    }
+    return true;
+  }
   // Across visible layers, double-clicking selects connected artwork on the clicked layer just
   // as on the active layer: a Merge Drawing fill takes the lines that touch it, and a line takes
   // the lines joined to it.
@@ -6558,7 +6587,17 @@
         selected = [];
       }
     }
-    if (surface === 'canvas' && !keyboardOrigin && !crossLayerMode) {
+    if (surface === 'canvas' && !keyboardOrigin && crossLayerMode) {
+      const point = stagePointer(e);
+      let picked = pickCrossStageSelection(point);
+      if (picked.length && multiSelection !== null && !picked.every(id => multiSelection?.includes(id))) {
+        if (liveCrossPaintSplit()) {
+          setCrossLayerSelection([]);
+          if (restoreCrossPaintSplit()) picked = pickCrossStageSelection(point);
+        }
+        setCrossLayerSelection(picked);
+      }
+    } else if (surface === 'canvas' && !keyboardOrigin) {
       const p = stagePointer(e);
       const shape = [...shapes].reverse().find((s) => hit(s, p, 5 / zoom));
       if (shape && !(paintRegion.length && regionContains(paintRegion,p)) && !selected.includes(shape.id) && !activeLayer.locked && activeLayer.visible) {
@@ -6567,17 +6606,29 @@
       }
     }
     const locked = activeLayer.locked || !activeLayer.visible;
+    const crossIds = surface === 'canvas' && crossLayerMode && multiSelection !== null ? new Set(multiSelection) : undefined;
+    const crossUnits = new SvelteSet<string>();
+    let crossGrouped = false;
+    if (surface === 'canvas' && crossLayerMode)
+      for (const { layer, keys: [key] } of currentLayerKeys(project, frame))
+        for (const shape of key.shapes) {
+          if (crossIds && !crossIds.has(multiFrameId(layer.id, key.frame, shape.id))) continue;
+          crossUnits.add(JSON.stringify([layer.id, selectionUnit(shape, 0)]));
+          crossGrouped ||= !!shape.groups?.length;
+        }
+    const hasCrossSelection = crossUnits.size > 0;
+    const canTransform = crossLayerMode ? hasCrossSelection : !locked && (!!selected.length || !!paintRegion.length);
     let items: ContextAction[];
     if (surface === 'canvas')
       items = [
         {
           label: 'Copy',
-          disabled: crossLayerMode?!multiSelection?.length:locked || (!selected.length && !paintRegion.length),
+          disabled: !canTransform,
           run: () => copySelection(),
         },
         {
           label: 'Cut',
-          disabled: crossLayerMode?!multiSelection?.length:locked || (!selected.length && !paintRegion.length),
+          disabled: !canTransform,
           run: () => copySelection(true),
         },
         {
@@ -6603,12 +6654,12 @@
         },
         {
           label: 'Duplicate',
-          disabled: crossLayerMode?!multiSelection?.length:locked || !selected.length,
+          disabled: crossLayerMode ? !hasCrossSelection : locked || !selected.length,
           run: () => duplicateSelection(),
         },
         {
           label: 'Delete',
-          disabled: crossLayerMode?!multiSelection?.length:locked || (!selected.length && !paintRegion.length),
+          disabled: !canTransform,
           run: crossLayerMode?deleteMultipleFrames:removeSelection,
         },
         {
@@ -6620,10 +6671,10 @@
             paintRegion = [];
           },
         },
-        {label:'Group selection…',disabled:crossLayerMode?(multiSelection!==null&&!multiSelection.length):locked||activeLayer.drawingMode==='merge'||selectedUnitCount<2,run:()=>groupSelection()},
-        {label:'Ungroup selection',disabled:crossLayerMode?(multiSelection!==null&&!multiSelection.length):locked||!groupedSelection,run:()=>groupSelection(true)},
-        {label:'Free transform selection',disabled:locked||(!selected.length&&!paintRegion.length),run:()=>chooseSelectionTransformMode('free')},
-        {label:'Rotate and skew selection',disabled:locked||(!selected.length&&!paintRegion.length),run:()=>chooseSelectionTransformMode('rotate-skew')},
+        {label:'Group selection…',disabled:crossLayerMode?crossUnits.size<2:locked||activeLayer.drawingMode==='merge'||selectedUnitCount<2,run:()=>groupSelection()},
+        {label:'Ungroup selection',disabled:crossLayerMode?!crossGrouped:locked||!groupedSelection,run:()=>groupSelection(true)},
+        {label:'Free transform selection',disabled:!canTransform,run:()=>chooseSelectionTransformMode('free')},
+        {label:'Rotate and skew selection',disabled:!canTransform,run:()=>chooseSelectionTransformMode('rotate-skew')},
         { label: 'Convert to symbol…', disabled:symbolConversionBlocked, run:()=>openSymbolConversion('graphic') },
         { label: 'Convert to movie clip…', disabled:symbolConversionBlocked, run:()=>openSymbolConversion('movie') },
         { label: 'Fit stage', run: fit },
@@ -7302,9 +7353,7 @@
         // Across layers, pressing on artwork selects and moves it like the active
         // layer. Empty space starts the chosen marquee or lasso.
         const pickAcross = () => crossLayerMode && multiPick
-          ? pickMultiFrameGroup(currentLayerPointTracks(currentLayerKeys(project, rangeStart), p),
-              (shape, track) => (!track.pointIds || track.pointIds.has(shape.id)) && hit(shape, p, 4 / zoom),
-              multiSelection, e.altKey)
+          ? pickCrossStageSelection(p, e.altKey)
           : undefined;
         let crossPick = pickAcross();
         // Picking other artwork drops a partial paint selection, so the click takes the
@@ -9794,7 +9843,7 @@
   function stageDropBlocked(importing = false) {
     return busy && !importing || pendingDrawingJobs || gesture || penDraft || modal || symbolEditing ||
       stageText || preview || playing || timelineDrag || liveCurveConfig || sampledStageMode || liveInputBlocked() ||
-      multiFrame || groupScope.length || !activeLayer.visible || activeLayer.locked ||
+      (multiFrame && !crossLayerMode) || groupScope.length || !activeLayer.visible || activeLayer.locked ||
       activeLayer.liveMotionSpans?.some(span => span.start <= frame && frame <= span.end) ||
       activeLayer.motionSpans?.some(span => span.start <= frame && frame <= span.end) ||
       keyAt(activeLayer, frame).openMotionTween;
@@ -9942,6 +9991,12 @@
     return { layer: layer.id, selected: artwork.map(shape => shape.id), placed: true };
   }
   type DroppedArtworkPlacement = ReturnType<typeof placeDroppedArtwork>;
+  function selectPlacedArtwork(ids: string[]) {
+    const at = keyAt(activeLayer, frame).frame;
+    selected = [];
+    multiSelectionScope = currentMultiSelectionScope();
+    setCrossLayerSelection(ids.map(id => multiFrameId(layerId, at, id)));
+  }
   function publishStageDrop(before: Project, candidate: Project, placement: DroppedArtworkPlacement, current: () => void, label: string) {
     validateProject(candidate);
     validateLiveGraphicData(candidate);
@@ -9958,6 +10013,7 @@
       revealActiveLayer();
     }
     historyTick++;
+    if (placement.placed && crossLayerMode) selectPlacedArtwork(placement.selected);
     dirty = true;
     status = label;
     try { writeProjectRecovery(recovery); }
@@ -10885,7 +10941,7 @@
     else{layerId=kept.layer.id;selected=kept.ids;}
   }
   $effect(()=>{
-    if(selectionLayers!=='visible'||crossLayerMode||multiFrame||tool!=='select'||groupScope.length||crossLayerModeBlocked()||gesture)return;
+    if(selectionLayers!=='visible'||scopedSymbol||crossLayerMode||multiFrame||tool!=='select'||groupScope.length||crossLayerModeBlocked()||gesture)return;
     untrack(()=>changeCrossLayerMode(true,true));
   });
   function crossLayerIds(source=project){return currentLayerKeys(source,frame).flatMap(t=>t.keys[0].shapes.map(s=>multiFrameId(t.layer.id,t.keys[0].frame,s.id)));}
@@ -16793,7 +16849,7 @@
       paintTransformCage(ordinaryTransformFrame,selectionPivot,!activeLayer.locked,selectionTransformMode);
     if (crossLayerMode && multiHandles && !playing && tool === 'select') {
       const frame=crossTransformFrame();
-      if(frame)paintTransformCage(frame,{x:multiPivotX,y:multiPivotY},true,'free');
+      if(frame)paintTransformCage(frame,{x:multiPivotX,y:multiPivotY},true,crossSelectionTransformMode);
     } else if (multiFrame && multiHandles && !playing && tool === 'select') {
       const b = multiBounds();
       if (b) {
@@ -18431,6 +18487,7 @@
             if(polygonLasso.length){if(polygonLasso.length>=3)finishPolygonLasso();else polygonLasso=[];return;}
             if(!liveCurveConfig&&!sampledStageMode&&!liveInputBlocked()&&tool==='select'&&!stageText&&editTextAt(point(e as unknown as PointerEvent)))return;
             if(pickConnectedStrokes(e))return;
+            if(openCrossStageScope(e))return;
             if(pickCrossConnected(e))return;
             if(!liveCurveConfig&&!sampledStageMode&&!liveInputBlocked()&&tool==='select'&&primary?.kind==='symbol'&&selected.length===1&&directMember(primary)){editSymbolInContext();return;}
             if(!liveCurveConfig&&!sampledStageMode&&canTransformSelection&&ordinaryTransformHit(ordinaryTransformPoint(e),ordinaryTransformView())?.kind==='pivot'){setPivot();return;}

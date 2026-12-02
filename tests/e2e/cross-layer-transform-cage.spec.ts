@@ -89,7 +89,7 @@ for (const [name, from, to] of gestures)
     expect(shapes.find(s => s.id === 'line')!.strokeWidth).toBe(4);
   });
 
-test('a visible-layers selection always uses free transform', async ({ page }) => {
+test('a visible-layers selection defaults to free transform', async ({ page }) => {
   const active = await open(page, false);
   await active.drag(se, { x: se.x + 40, y: se.y + 20 });
   await expect.poll(async () => JSON.stringify(await active.read()) !== JSON.stringify([box, line])).toBe(true);
@@ -104,6 +104,26 @@ test('a visible-layers selection always uses free transform', async ({ page }) =
     const a = expected.find(s => s.id === id)!, b = shapes.find(s => s.id === id)!;
     for (const field of ['x', 'y'] as const) expect(b[field]).toBeCloseTo(a[field], 6);
     (b.transform ?? [1, 0, 0, 1]).forEach((n, i) => expect(n).toBeCloseTo((a.transform ?? [1, 0, 0, 1])[i], 6));
+  }
+});
+
+test('the visible-layers context menu switches the cage to rotate and skew', async ({ page }) => {
+  const active = await open(page, false, true);
+  await active.drag(ne, around(ne, 30));
+  await expect.poll(async () => (await active.read())[0].transform).toBeDefined();
+  const expected = await active.read();
+
+  const cross = await open(page, true);
+  const [x, y] = await cross.at({ x: 90, y: 85 });
+  await page.mouse.click(x, y, { button: 'right' });
+  await page.getByRole('menuitem', { name: 'Rotate and skew selection', exact: true }).click();
+  await cross.drag(ne, around(ne, 30));
+  await expect.poll(async () => (await cross.read())[0].transform).toBeDefined();
+  const actual = await cross.read();
+  for (const [i, shape] of actual.entries()) {
+    expect(shape.x).toBeCloseTo(expected[i].x, 6);
+    expect(shape.y).toBeCloseTo(expected[i].y, 6);
+    shape.transform!.forEach((value, axis) => expect(value).toBeCloseTo(expected[i].transform![axis], 6));
   }
 });
 
