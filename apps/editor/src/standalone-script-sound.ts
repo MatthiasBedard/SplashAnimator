@@ -22,6 +22,10 @@ export function createStandaloneScriptSound(packed:readonly PackedScriptSound[])
       await context.resume();
       if(context.state!=='running')throw Error('Press a playback control to enable audio.');
     },
+    currentTime() {
+      if (!context || closed) throw Error('Published audio is not active.');
+      return context.currentTime;
+    },
     pause(){stop();if(context)void context.suspend().catch(()=>{});},
     close(){closed=true;stop();buffers.clear();if(context)void context.close().catch(()=>{});},
     prepare(state:ScriptState,tick:number,fps:number){

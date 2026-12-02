@@ -29,16 +29,17 @@ void (async()=>{try {
   const url = URL.createObjectURL(new Blob([program.worker], { type: 'text/javascript' }));
   let ready = false, playing = false, closed = false,soundNeedsSync=true;
   let pending: AbortController | undefined, timer: ReturnType<typeof setTimeout> | undefined;
+  let playbackOrigin: { tick: number; time: number } | undefined;
+  const playbackTime = () => audio ? audio.currentTime() : performance.now() / 1000;
   const controls = () => {
     play.disabled = !ready || closed;
     step.disabled = send.disabled = !ready || closed || !!pending || playing;
     play.textContent = playing ? 'Pause scripts' : 'Play scripts';
   };
-  const stop = () => { playing = false; clearTimeout(timer); };
+  const stop = () => { playing = false; playbackOrigin = undefined; clearTimeout(timer); };
   const label = (frame: number, tick: number) => `Frame ${frame + 1} · Tick ${tick}`;
   async function advance(input?: ScriptState, changePlaying?: boolean) {
     if (!ready || closed || pending) return;
-    const started = performance.now();
     const current = session.checkpoint().timeline;
     const before=session.checkpoint();
     const job = new AbortController();
@@ -57,10 +58,15 @@ void (async()=>{try {
       const publish=audio&&(result.soundCues?.length||soundNeedsSync)?audio.prepare(result.checkpoint.state,next.tick,program.config.fps):undefined;
       job.signal.throwIfAborted();publish?.();
       soundNeedsSync=false;
+      if (playing && next.playing) playbackOrigin ??= { tick: next.tick, time: playbackTime() };
       canvas.splashPresentScriptFrame!(next.frame, next.tick);
       status.textContent = label(next.frame, next.tick);
       if (!next.playing) stop();
-      if (playing) timer = setTimeout(() => void advance(), Math.max(0, 1000 / program.config.fps - (performance.now() - started)));
+      if (playbackOrigin) {
+        // Schedule against one clock origin so browser delays do not compound across ticks.
+        const due = playbackOrigin.time + (next.tick - playbackOrigin.tick + 1) / program.config.fps;
+        timer = setTimeout(() => void advance(), Math.max(0, (due - playbackTime()) * 1000));
+      }
     } catch (error) {
       session.restore(before);audio?.pause();soundNeedsSync=true;
       stop();

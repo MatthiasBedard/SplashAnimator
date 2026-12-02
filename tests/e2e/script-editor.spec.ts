@@ -1735,6 +1735,130 @@ test('isolates distinct scripted sound sources in preview, replay and offline in
   expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(recovery);
 });
 
+test('published looping voices stay in time with fractional script ticks', async ({ page }, testInfo) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing fixture.');
+  test.setTimeout(60000);
+  const project = newProject();
+  project.name = 'Script sound clock';
+  project.width = 32;
+  project.height = 24;
+  project.duration = 2;
+  project.fps = 29.97;
+  const sources = [
+    { name: 'Bed', id: 'bed', rate: 8000, frames: 3961, levels: [.25] },
+    { name: 'Cue', id: 'cue', rate: 16000, frames: 6661, levels: [.5, -.25] },
+  ];
+  project.assets = sources.map(({ id, name, rate, frames, levels }) => ({
+    id, path: `assets/audio/${id}.wav`, audio: {
+      name, format: 'pcm16-wav', sampleRate: rate, frames, channels: levels.length === 1 ? 1 : 2,
+    },
+  }));
+  project.libraryLinks = sources.map(({ id, name }) => ({ id, kind: 'audio', name: `fx.${name}` }));
+  project.frameScripts = [{ frame: 0, source: `
+    const sound = stage?.sound;
+    if (sound && !state.started) {
+      sound.playLooped("fx.Bed", .5);
+      sound.channel("cue").playLooped("fx.Cue", .25);
+      state.started = true;
+    }
+  ` }];
+  await page.addInitScript(({ project, license }) => {
+    if (window !== window.top || !license) return;
+    localStorage.setItem('splash-license-v1', license);
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+  }, { project, license });
+  await openReplayProject(page);
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview saved scripts…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Preview saved scripts', exact: true });
+  await dialog.getByLabel('Enable scripted sound').check();
+  for (const { id, rate, name, frames, levels } of sources) {
+    const wav = encodePcm16Wav(levels.map(level => new Float32Array(frames).fill(level)), rate);
+    await dialog.getByLabel(`WAV for fx.${name}`, { exact: true }).setInputFiles({
+      name: `${id}.wav`, mimeType: 'audio/wav', buffer: Buffer.from(wav),
+    });
+  }
+  const [download] = await Promise.all([page.waitForEvent('download'),
+    dialog.getByRole('button', { name: 'Download interactive script HTML', exact: true }).click()]);
+  const output = testInfo.outputPath('script-sound-clock.html');
+  await download.saveAs(output);
+
+  const offline = await page.context().browser()!.newContext({ offline: true });
+  try {
+    const player = await offline.newPage();
+    await player.addInitScript(() => {
+      const Context = window.AudioContext;
+      const contexts: AudioContext[] = [];
+      const starts: { rate: number; when: number; offset: number }[] = [];
+      const samples: { tick: number; time: number; starts: number }[] = [];
+      const live = new Set<AudioBufferSourceNode>();
+      let delayed = 0;
+      window.AudioContext = class extends Context {
+        constructor() { super(); contexts.push(this); }
+      };
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (when = 0, offset = 0, duration?: number) {
+        starts.push({ rate: this.buffer!.sampleRate, when, offset });
+        live.add(this);
+        return duration === undefined ? start.call(this, when, offset) : start.call(this, when, offset, duration);
+      };
+      const disconnect = AudioBufferSourceNode.prototype.disconnect;
+      AudioBufferSourceNode.prototype.disconnect = function (...args: unknown[]) {
+        live.delete(this);
+        Reflect.apply(disconnect, this, args);
+      };
+      const schedule = window.setTimeout.bind(window);
+      Reflect.set(window, 'setTimeout', (callback: TimerHandler, delay = 0, ...args: unknown[]) => {
+        if (delay >= 0 && delay < 40) {
+          delayed++;
+          return schedule(callback, delay + 5, ...args);
+        }
+        return schedule(callback, delay, ...args);
+      });
+      addEventListener('DOMContentLoaded', () => {
+        const status = document.getElementById('script-status')!;
+        new MutationObserver(() => {
+          const tick = Number(status.textContent?.match(/Tick (\d+)/)?.[1]);
+          const context = contexts[0];
+          if (tick && context) samples.push({ tick, time: context.currentTime, starts: starts.length });
+        }).observe(status, { childList: true });
+      });
+      Reflect.set(window, 'scriptClockProbe', () => ({ starts, samples, live: live.size, context: contexts[0]?.state, delayed }));
+    });
+    await player.goto(pathToFileURL(output).href);
+    const probe = () => player.evaluate(() => Reflect.get(window, 'scriptClockProbe')() as {
+      starts: { rate: number; when: number; offset: number }[];
+      samples: { tick: number; time: number; starts: number }[];
+      live: number; context?: AudioContextState; delayed: number;
+    });
+    await expect(player.getByRole('status')).toContainText('Ready. Press Play scripts');
+    expect(await probe()).toMatchObject({ starts: [], live: 0, context: undefined });
+    await player.getByRole('button', { name: 'Play scripts', exact: true }).click();
+    await expect.poll(async () => (await probe()).samples.at(-1)?.tick ?? 0, { timeout: 35000 }).toBeGreaterThanOrEqual(601);
+    const running = await probe();
+    const checkpoint = running.samples.find(sample => sample.tick === 601)!;
+    const drift = checkpoint.time - running.starts[0].when - (checkpoint.tick - 1) / project.fps;
+    await writeFile(testInfo.outputPath('script-clock-evidence.json'), JSON.stringify({ checkpoint, starts: running.starts, drift, delayed: running.delayed }, null, 2));
+    expect(running.delayed).toBeGreaterThan(500);
+    expect(running.starts.map(start => start.rate)).toEqual([8000, 16000]);
+    expect(Math.abs(drift)).toBeLessThan(.1);
+    await player.getByRole('button', { name: 'Pause scripts', exact: true }).click();
+    await expect.poll(probe).toMatchObject({ live: 0, context: 'suspended' });
+    await player.getByRole('button', { name: 'Play scripts', exact: true }).click();
+    await expect.poll(async () => (await probe()).starts.length).toBe(4);
+    const resumed = await probe(), resumeTick = resumed.samples.find(sample => sample.starts === 4)!.tick;
+    for (const [index, { rate, frames }] of sources.entries()) {
+      const phase = (Math.floor((resumeTick - 1) * rate / project.fps) % frames) / rate;
+      expect(resumed.starts[index + 2].offset).toBeCloseTo(phase, 8);
+    }
+    await player.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide')));
+    await expect.poll(probe).toMatchObject({ live: 0, context: 'closed' });
+  } finally {
+    await offline.close();
+  }
+});
+
 test('script replay HTML paints spawned Graphics, bitmaps and timeline clocks at committed ticks', async ({page})=>{
   test.skip(!process.env.SPLASH_TEST_LICENSE,'Download requires the licensed browser fixture.');
   const dataUrl=await page.evaluate(()=>{
