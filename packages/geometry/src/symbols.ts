@@ -114,6 +114,7 @@ export function expandSymbols(
   preserveSymbol?: (shape: Vector, frame: number) => boolean,
   paintItems?: SymbolPaintItem[],
   buttonFrame?: (shape: Vector, container?: SymbolPaintItem[]) => number | undefined,
+  options?: { omitDefaultOpacity?: boolean },
 ): Vector[] {
   const definitions = new Map((project.symbols ?? []).map((s) => [s.id, s]));
   const result: Vector[] = [];
@@ -178,7 +179,9 @@ export function expandSymbols(
           child.y = m[5];
           child.rotation = 0;
           child.transform = [m[0], m[1], m[2], m[3]];
-          child.opacity = (child.opacity ?? 1) * (paintedLayers ? 1 : source.opacity ?? 1);
+          const opacity = paintedLayers ? 1 : source.opacity ?? 1;
+          if (!options?.omitDefaultOpacity || child.opacity !== undefined || opacity !== 1)
+            child.opacity = (child.opacity ?? 1) * opacity;
           if(child.groupBlur)child.groupBlur.group=prefix+'/'+child.groupBlur.group;
           child.groups = [
             ...(source.groups ?? []),
@@ -405,33 +408,22 @@ export function breakSymbol(
   if (instance.kind !== 'symbol') throw new Error('Select a symbol instance.');
   const definitions = new Map(project.symbols?.map(definition => [definition.id, definition]));
   const ages = new Map<string, number>();
-  const parts = expandSymbols(project, [instance], frame, movieFrame, undefined, (shape, age) => {
-    if (shape === instance) return false;
+  // Resolve the parent's pose and transform without compositing its instance effects.
+  const placement = { ...instance, opacity: 1 };
+  const parts = expandSymbols(project, [placement], frame, movieFrame, undefined, (shape, age) => {
+    if (shape === placement) return false;
     ages.set(shape.id, age);
     return true;
-  }, undefined, (shape) => definitions.get(shape.symbolId!)?.buttonStates?.up);
-  const inheritEffects = !definitions.get(instance.symbolId!)?.buttonStates;
+  }, undefined, (shape) => definitions.get(shape.symbolId!)?.buttonStates?.up, { omitDefaultOpacity: true });
   for (const part of parts) {
-    if (part.kind === 'symbol') {
-      const definition = definitions.get(part.symbolId!);
-      if (definition?.buttonStates) continue;
-      if (definition?.timeline) {
-        const playback = part.symbolPlayback;
-        const age = playback?.mode === 'movie' ? movieFrame?.(part) ?? 0 : ages.get(part.id) ?? 0;
-        if (age)
-          part.symbolPlayback = { ...playback, mode: playback?.mode ?? 'loop',
-            firstFrame: symbolLocalFrame(definition.timeline.duration, age, playback) };
-      }
-      if (inheritEffects) {
-        if (part.instanceBlur === undefined && hasBlur(instance.instanceBlur)) part.instanceBlur = instance.instanceBlur;
-        if (part.instanceTint === undefined && instance.instanceTint?.amount) part.instanceTint = instance.instanceTint;
-        if (part.instanceBlend === undefined && instance.instanceBlend) part.instanceBlend = instance.instanceBlend;
-      }
-    } else if (inheritEffects && part.kind !== 'text' && !part.brush?.opacityProfile) {
-      if (part.blurRadius === undefined && hasBlur(instance.instanceBlur)) part.blurRadius = instance.instanceBlur;
-      if (part.tint === undefined && instance.instanceTint?.amount) part.tint = instance.instanceTint;
-      if (part.blendMode === undefined && instance.instanceBlend) part.blendMode = instance.instanceBlend;
-    }
+    if (part.kind !== 'symbol') continue;
+    const definition = definitions.get(part.symbolId!);
+    if (!definition?.timeline || definition.buttonStates) continue;
+    const playback = part.symbolPlayback;
+    const age = playback?.mode === 'movie' ? movieFrame?.(part) ?? 0 : ages.get(part.id) ?? 0;
+    if (age)
+      part.symbolPlayback = { ...playback, mode: playback?.mode ?? 'loop',
+        firstFrame: symbolLocalFrame(definition.timeline.duration, age, playback) };
   }
   const scope = instance.groups ?? [];
   return copyVectors(parts, scope.length, scope, { x: 0, y: 0 });

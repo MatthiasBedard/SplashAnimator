@@ -73,9 +73,15 @@ it('resolves nested graphic holds, blanks, parent-key restart, offsets and movie
   expect(evaluate(p, 2)[0].fill).toBe('#0000ff');
   const instance = p.layers[0].keys[0].shapes[0];
   instance.symbolPlayback = { mode: 'movie', firstFrame: 0 };
+  instance.instanceBlur = 10;
+  instance.opacity = 0.5;
+  parent.timeline!.keys[0].shapes[0].instanceTint = { color: '#00ff00', amount: 0.25 };
   expect(expandSymbols(p, [instance], 0, () => 4)[0].fill).toBe('#0000ff');
   const released = breakSymbol(p, instance, 0, () => 4);
-  expect(released[0]).toMatchObject({ kind: 'symbol', symbolId: nested.symbolId });
+  expect(released[0]).toMatchObject({ kind: 'symbol', symbolId: nested.symbolId,
+    instanceTint: { color: '#00ff00', amount: 0.25 } });
+  expect(released[0].instanceBlur).toBeUndefined();
+  expect(released[0].opacity).toBeUndefined();
   expect(expandSymbols(p, released)[0].fill).toBe('#0000ff');
   expect(symbolUsed(p, 'leaf')).toBe(true);
   delete parent.timeline;

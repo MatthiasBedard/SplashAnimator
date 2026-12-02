@@ -1869,17 +1869,10 @@
         binding.shapeId === instance.id && binding.start < end && binding.end >= key.frame) ?? [];
       if (channels.some(binding => binding.start < key.frame || binding.end >= end))
         throw Error('A saved opacity channel needs this symbol across multiple exposures.');
-      const detached = breakSymbol(candidate, channels.length ? { ...artwork[index], opacity: 1 } : artwork[index],
+      const detached = breakSymbol(candidate, artwork[index],
         frame - key.frame, shape => authoringMovieFrames?.[layer.id + '/' + shape.id + '/' + shape.symbolId] ?? 0);
       if (channels.length) {
-        const released = detached.flatMap(part => {
-          const opacity = part.opacity ?? 1;
-          part.opacity = opacity * (instance.opacity ?? 1);
-          return channels.map(binding => ({
-            ...binding, shapeId: part.id, keys: binding.keys.map(key => ({ ...key, opacity: key.opacity * opacity })),
-          }));
-        });
-        candidate.opacityBindings = candidate.opacityBindings!.filter(binding => !channels.includes(binding)).concat(released);
+        candidate.opacityBindings = candidate.opacityBindings!.filter(binding => !channels.includes(binding));
         if (!candidate.opacityBindings.length) delete candidate.opacityBindings;
       }
       artwork.splice(index, 1, ...detached);

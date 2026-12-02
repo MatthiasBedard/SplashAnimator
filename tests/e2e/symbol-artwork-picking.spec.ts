@@ -58,7 +58,7 @@ for (const mode of ['active', 'visible'] as const)
   });
 
 for (const mode of ['active', 'visible'] as const)
-  test(`Break apart releases filtered symbol artwork in place in ${mode} layer mode`, async ({ page }) => {
+  test(`Break apart removes parent effects and releases artwork in place in ${mode} layer mode`, async ({ page }) => {
     const project = newProject();
     project.width = 400;
     project.height = 300;
@@ -104,7 +104,6 @@ for (const mode of ['active', 'visible'] as const)
       Math.round(canvas.height / 2 - 57 * devicePixelRatio), 1, 1).data]));
 
     await expect.poll(async () => (await pixels()).every(pixel => pixel.some(channel => channel < 255))).toBe(true);
-    const originalPixels = await pixels();
     await stage.click({ button: 'right', position: position(115, 93) });
     const breakApart = page.getByRole('menuitem', { name: 'Break apart', exact: true });
     await expect(breakApart).toBeVisible({ timeout: 2500 });
@@ -113,20 +112,17 @@ for (const mode of ['active', 'visible'] as const)
       ['rectangle', 100, 85], ['rectangle', 205, 85],
     ]);
     const pieces = await artwork();
-    for (const piece of pieces) expect(piece).toMatchObject({
-      groups: [], opacity: .8 * instance.opacity!, blurRadius: instance.instanceBlur,
-      tint: instance.instanceTint, blendMode: instance.instanceBlend, transform: [1.5, 0, 0, 1],
-    });
+    for (const piece of pieces) {
+      expect(piece).toMatchObject({ groups: [], opacity: .8, transform: [1.5, 0, 0, 1] });
+      expect(piece.blurRadius).toBeUndefined();
+      expect(piece.tint).toBeUndefined();
+      expect(piece.blendMode).toBeUndefined();
+    }
     expect((await saved()).symbols).toEqual(project.symbols);
 
-    await expect.poll(async () => Math.max(...(await pixels()).flatMap((pixel, i) =>
-      pixel.map((channel, j) => Math.abs(channel - originalPixels[i][j]))))).toBeLessThanOrEqual(2);
+    await expect.poll(pixels).toEqual([[255, 51, 51, 255], [51, 51, 255, 255]]);
     if (mode === 'active') {
-      expect((await saved()).opacityBindings).toEqual(pieces.map(piece => ({
-        layerId: owner.id, shapeId: piece.id, start: 0, end: 2, keys: [
-          { frame: 0, opacity: .5 * .8 }, { frame: 2, opacity: .75 * .8 },
-        ],
-      })));
+      expect((await saved()).opacityBindings).toBeUndefined();
     } else {
       await stage.click({ position: position(330, 210) });
       await stage.click({ position: position(220, 93) });

@@ -251,12 +251,13 @@ it('creates shared symbols while retaining affine artwork and instance identity'
   expect(broken[0].fill).toBe('#0000ff');
   expect(instance.symbolId).toBe(def.id);
 });
-it('breaks a filtered movie pose into valid detached artwork with the same transforms and owned effects', () => {
+it('breaks a filtered movie pose in place and keeps only the effects owned by its children', () => {
   const project = newProject();
   const layer = project.layers[0];
   layer.drawingMode = 'object';
   const art: Vector = { ...artwork(), groups: ['pair'], groupBlur: { group: 'pair', radius: { x: 2, y: 7 } }, opacity: 0.8 };
-  const second = { ...art, id: 'blue', x: 160, fill: '#0000ff' };
+  const second: Vector = { ...art, id: 'blue', x: 160, fill: '#0000ff', blurRadius: 3,
+    tint: { color: '#ffffff', amount: 0.2 }, blendMode: 'screen' };
   const clip = {
     id: 'clip', name: 'Clip', width: 180, height: 140, defaultPlayback: 'movie' as const,
     shapes: [], timeline: { duration: 3, keys: [{ frame: 2, shapes: [art, second] }] },
@@ -277,10 +278,14 @@ it('breaks a filtered movie pose into valid detached artwork with the same trans
     expected.map(s => worldPoint(s, { x: 11, y: -3 })));
   expect(pieces[0].groups).toEqual(pieces[1].groups);
   for (const part of pieces) {
-    expect(part).toMatchObject({ opacity: .4, blurRadius: { x: 8, y: 0 }, tint: instance.instanceTint, blendMode: 'multiply' });
+    expect(part.opacity).toBe(0.8);
     expect(part.groupBlur).toEqual({ group: part.groups![0], radius: art.groupBlur!.radius });
     expect(part.groups![0]).not.toBe('pair');
   }
+  expect(pieces[0].blurRadius).toBeUndefined();
+  expect(pieces[0].tint).toBeUndefined();
+  expect(pieces[0].blendMode).toBeUndefined();
+  expect(pieces[1]).toMatchObject({ blurRadius: second.blurRadius, tint: second.tint, blendMode: second.blendMode });
   expect(new Set(pieces.map(s => s.id)).size).toBe(2);
   layer.keys[0].shapes = pieces;
   expect(validateProject(project)).toEqual(project);
