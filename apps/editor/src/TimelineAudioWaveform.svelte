@@ -2,7 +2,7 @@
   import {untrack} from 'svelte';
   import {clone,type Project} from '../../../packages/document/src';
   import {audioDirectory} from './storage';
-  import {audioWaveformPath,graphicWaveformSpan,skippedTimelineAudioStarts,timelineWaveformSampleRate,waveformClipSamples,waveformGraphicCues,waveformProjectRange,waveformRepeatMarks,waveformSilenceReason,waveformStopMarkers,type MovieWaveformPlan} from './audio-waveform';
+  import {audioWaveformPaths,graphicWaveformSpan,skippedTimelineAudioStarts,timelineWaveformSampleRate,waveformClipSamples,waveformGraphicCues,waveformProjectRange,waveformRepeatMarks,waveformSilenceReason,waveformStopMarkers,type MovieWaveformPlan} from './audio-waveform';
   import {DEFAULT_FRAME_WIDTH} from './timeline-zoom';
   import {movieSoundtrackCuesInRange} from '../../../packages/audio/src/movie-soundtrack';
   import {audioSampleRange} from '../../../packages/audio/src/pcm';
@@ -64,7 +64,9 @@
     if(next===undefined)return;
     event.preventDefault();event.stopPropagation();moveTo(next);
   }
-  let path=$state(''),waveState=$state('loading'),message=$state('Preparing waveform…'),retry=$state(0);
+  const emptyWaveform = {combined:'',left:'',right:''};
+  let waveformPaths=$state.raw(emptyWaveform),showStereo=$state(false);
+  let waveState=$state('loading'),message=$state('Preparing waveform…'),retry=$state(0);
   let clippingWarning=$state('');
   const descriptionId=`audio-clips-${crypto.randomUUID()}`;
   const pixels=$derived(Math.max(1,Math.min(8192,Math.ceil(width))));
@@ -111,8 +113,8 @@
     const snapshot=untrack(()=>clone(project)),owner=folder,first=frameStart,end=last,count=pixels,cell=cellWidth,rate=sampleRate;
     const graphic=untrack(()=>graphicAudio),movie=untrack(()=>movieAudio),movieError=untrack(()=>moviePlan.error);
     const controller=new AbortController(),signal=controller.signal;
-    stopAudition();auditionCache=undefined;path='';clippingWarning='';waveState='loading';message='Preparing waveform…';
-    const timeout=setTimeout(()=>{path='';waveState='error';message='Waveform preparation timed out. Refresh to retry.';controller.abort();},15000);
+    stopAudition();auditionCache=undefined;waveformPaths=emptyWaveform;clippingWarning='';waveState='loading';message='Preparing waveform…';
+    const timeout=setTimeout(()=>{waveformPaths=emptyWaveform;waveState='error';message='Waveform preparation timed out. Refresh to retry.';controller.abort();},15000);
     const timer=setTimeout(()=>{void (async()=>{
       try{
         if(graphic.error||movieError)throw Error(graphic.error||movieError);
@@ -127,8 +129,8 @@
           {signal,startFrame:first,endFrame:end,sampleRate:rate,channelCount:2,skipSilentSources:true,
             ...(graphic.cues.length||movie.length?{sceneAudioBaseRate:rate,graphicViewport:{},
               includeMovieAudio:movie.length>0,movieViewport:{}}:{})});
-        const next=await audioWaveformPath(mixed.channels,mixed.sampleRate,snapshot.fps,first,cell,count,signal);
-        signal.throwIfAborted();path=next;waveState='ready';message='Combined scene audio. Solid outlines show enabled clips. Dashed outlines show clips silenced by mix controls or skipped starts. Brighter outlines mark clips at the playhead. Bottom ticks mark repeats when zoom allows.';
+        const next=await audioWaveformPaths(mixed.channels,mixed.sampleRate,snapshot.fps,first,cell,count,signal,true);
+        signal.throwIfAborted();waveformPaths=next;waveState='ready';message='Combined scene audio. Solid outlines show enabled clips. Dashed outlines show clips silenced by mix controls or skipped starts. Brighter outlines mark clips at the playhead. Bottom ticks mark repeats when zoom allows.';
         if(includeMovieAudio)message+=' Movie Clip audio follows the first scene pass.';
         if(mixed.clippedSamples){
           clippingWarning=`Visible frames ${first+1}–${end}: ${mixed.clippedSamples} clipped channel samples at ${mixed.sampleRate} Hz (peak ${mixed.peak.toFixed(3)}). Lower clip or scene master volume. Other ranges and output rates may differ.`;
@@ -137,7 +139,7 @@
         if(retain)auditionCache={channels:mixed.channels,sampleRate:mixed.sampleRate,first,end,fps:snapshot.fps};
       }catch(cause){
         if(signal.aborted)return;
-        path='';waveState='error';message=String(cause);
+        waveformPaths=emptyWaveform;waveState='error';message=String(cause);
       }finally{clearTimeout(timeout);}
     })();},120);
     return ()=>{clearTimeout(timer);clearTimeout(timeout);controller.abort();stopAudition();auditionCache=undefined;};
@@ -146,13 +148,24 @@
 <svelte:window onblur={interruptSeek}/>
 <svelte:document onvisibilitychange={()=>{if(document.hidden)interruptSeek();}}/>
 <div class="audio-lane" data-waveform-state={waveState} data-start-frame={frameStart} title={message}>
-  <div class="audio-label"><div class="audio-edit"><button aria-label="Edit timeline audio clips" title="Edit audio placement, volume, source in points and fades" onclick={edit}>{includeMovieAudio?'Scene audio · first pass':'Scene audio'}</button>{#if waveState==='ready'&&clippingWarning}<button class="clipping-warning" aria-label="Edit clipped timeline audio" title={clippingWarning} onclick={edit}>Clipping</button>{/if}</div><span aria-label="Visible audio clips at current frame" aria-describedby={descriptionId} title={currentDescription}>{currentSpans.length} clips</span><button aria-label="Audition timeline seeking" aria-pressed={audibleSeek} data-audition-ready={!!auditionCache} title="Audition each frame when dragging the ruler or seeking this waveform. Uses the scene mix; moving again replaces the sound. Does not change exports." onclick={()=>{stopAudition();audibleSeek=!audibleSeek;}}>♪</button><button aria-label="Refresh audio waveform" onclick={()=>{retry++;refresh?.();}}>↻</button></div>
+  <div class="audio-label">
+    <div class="audio-edit">
+      <button aria-label="Edit timeline audio clips" title="Edit audio placement, volume, source in points and fades" onclick={edit}>{includeMovieAudio?'Scene audio · first pass':'Scene audio'}</button>
+      {#if waveState==='ready'&&clippingWarning}<button class="clipping-warning" aria-label="Edit clipped timeline audio" title={clippingWarning} onclick={edit}>Clipping</button>{/if}
+    </div>
+    <div class="waveform-tools">
+      <span aria-label="Visible audio clips at current frame" aria-describedby={descriptionId} title={currentDescription}>{currentSpans.length} clips</span>
+      <button aria-label="Separate left and right waveforms" aria-pressed={showStereo} title="Show left above right in the scene waveform" onclick={()=>showStereo=!showStereo}>L/R</button>
+      <button aria-label="Audition timeline seeking" aria-pressed={audibleSeek} data-audition-ready={!!auditionCache} title="Audition each frame when dragging the ruler or seeking this waveform. Uses the scene mix; moving again replaces the sound. Does not change exports." onclick={()=>{stopAudition();audibleSeek=!audibleSeek;}}>♪</button>
+      <button aria-label="Refresh audio waveform" onclick={()=>{retry++;refresh?.();}}>↻</button>
+    </div>
+  </div>
   <span id={descriptionId} class="audio-description">{currentDescription}</span>
   <div class="waveform" role="slider" tabindex="0" aria-label="Audio waveform timeline position" aria-valuemin="1" aria-valuemax={project.duration} aria-valuenow={frame+1} aria-valuetext={`Frame ${frame+1} of ${project.duration}`} title={audibleSeek?'Click or drag to seek, pause and audition one prepared frame. Frames outside the prepared view stay silent.':'Click or drag to seek and pause the timeline. Enable the musical-note button for audible seeking.'} onkeydown={seekKey} data-context="sceneAudio" oncontextmenu={openMenu}
     onpointerdown={beginSeek} onpointermove={event=>{if(seekPointer===event.pointerId)seekAtPointer(event);}}
     onpointerup={endSeek} onpointercancel={cancelSeek} onlostpointercapture={cancelSeek}>
     <svg aria-label="Scene audio waveform" role="img" {width} height="46" viewBox={`0 0 ${Math.max(1,width)} 46`}>
-      <title>{message}{stopMarkers.length ? ' Square markers show where clips stop.' : ''}</title>
+      <title>{message}{showStereo ? ' Left channel above right channel.' : ''}{stopMarkers.length ? ' Square markers show where clips stop.' : ''}</title>
       <g>
         <title>Solid outlines: clips enabled by mix controls. Dashed outlines: muted, excluded by Solo, skipped starts or zero volume. Source silence, fades and envelopes may also produce silence.</title>
         <path d={enabledBoundaries} class="bounds" data-enabled-audio-spans/>
@@ -160,8 +173,16 @@
         <path d={currentSpans.filter(span=>!span.silence).map(span=>span.path).join('')} class="current-bounds" data-current-enabled-audio-spans/>
         <path d={currentSpans.filter(span=>!!span.silence).map(span=>span.path).join('')} class="current-bounds silent-bounds" data-current-silent-audio-spans/>
       </g>
-      <path d={`M0,23H${width}`} class="baseline"/>
-      <path d={path} class="samples" data-waveform-samples/>
+      {#if showStereo}
+        <path d={`M0,11.5H${width}M0,34.5H${width}`} class="baseline"/>
+        <path d={waveformPaths.left} class="channel-samples" transform="scale(1,.5)" data-waveform-channel="left"/>
+        <path d={waveformPaths.right} class="channel-samples" transform="translate(0,23) scale(1,.5)" data-waveform-channel="right"/>
+        <text x={width-4} y="9" text-anchor="end">L</text>
+        <text x={width-4} y="32" text-anchor="end">R</text>
+      {:else}
+        <path d={`M0,23H${width}`} class="baseline"/>
+        <path d={waveformPaths.combined} class="samples" data-waveform-samples/>
+      {/if}
       <path d={repeatMarks} transform="translate(0,38) scale(1,6)" class="repeat-marks" data-waveform-repeat-marks/>
       {#each stopMarkers as marker (marker.frame)}
         <rect x={marker.x} y="3" width="6" height="6" class="stop-marker" data-waveform-stop-frame={marker.frame}>
@@ -177,9 +198,13 @@
 <style>
   .audio-description{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   .audio-lane{height:48px;box-sizing:border-box;display:flex;border-top:1px solid var(--border,#494c56);border-bottom:1px solid var(--border,#494c56);color:var(--accent-text,#8ac7ff)}
-  .audio-edit{display:flex;flex-direction:column;align-items:flex-start;gap:1px}
-  .clipping-warning{color:var(--accent-text,#8ac7ff);font-weight:bold;text-decoration:underline}
-  .audio-label{width:var(--timeline-layer-width,210px);box-sizing:border-box;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;padding:0 6px;border-right:1px solid var(--border,#494c56);font-size:11px}
+  .audio-label{width:var(--timeline-layer-width,210px);box-sizing:border-box;flex-shrink:0;display:grid;grid-template-rows:1fr 1fr;align-items:center;padding:0 4px;border-right:1px solid var(--border,#494c56);font-size:11px}
+  .audio-edit,.waveform-tools{display:flex;align-items:center;gap:3px;min-width:0}
+  .audio-label button{min-height:20px;padding:0 4px;font-size:11px}
+  .audio-edit button:first-child,.waveform-tools span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .waveform-tools span{margin-right:auto}
+  .clipping-warning{flex-shrink:0;color:var(--accent-text,#8ac7ff);font-weight:bold;text-decoration:underline}
+  .channel-samples{vector-effect:non-scaling-stroke}
   .waveform{flex:1;min-width:0;overflow:hidden;cursor:crosshair}.waveform:focus-visible{outline:2px solid currentColor;outline-offset:-2px}svg{display:block;max-width:100%;overflow:hidden}path{fill:none;stroke:currentColor;stroke-width:1}.bounds{opacity:.35}.baseline{opacity:.2}.playhead{stroke:#ff7d87}.corner{flex:0 0 17px}text{fill:currentColor;font-size:11px}
   @media(forced-colors:active){.playhead{stroke:Highlight}.bounds{opacity:1}}
   .current-bounds{stroke-width:2}

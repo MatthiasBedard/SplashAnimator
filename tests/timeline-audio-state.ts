@@ -409,3 +409,60 @@ async function verifyRootAudioSeeking(page:Page){
  expect(await starts()).toBe(beforeBlur + 4);
  await toggle.click();
 }
+
+export function stereoTimelineWaveformFixture() {
+ const project = newProject();
+ project.fps = 100;
+ project.duration = 180;
+ project.schemaVersion = 63;
+ const path = 'assets/audio/stereo.wav';
+ project.assets = [{ id: 'stereo', path, audio: { name: 'Stereo tone', format: 'pcm16-wav', sampleRate: 48000, channels: 2, frames: 1440 } }];
+ project.audioClips = [{ id: 'stereo-clip', assetId: 'stereo', layerId: project.layers[0].id,
+  startFrame: 6, offsetSamples: 480, gain: 1 }];
+ const left = [...Array(480).fill(24576), ...Array(480).fill(8192), ...Array(480).fill(0)];
+ const right = [...Array(480).fill(-24576), ...Array(480).fill(0), ...Array(480).fill(-16384)];
+ return { project, path, bytes: pcm16WavFixture([left, right], 48000) };
+}
+
+export async function verifyStereoTimelineWaveform(page: Page, checkReads?: () => Promise<number>) {
+ const timeline = page.getByRole('region', { name: 'Timeline', exact: true });
+ const lane = timeline.locator('[data-waveform-state]');
+ const toggle = lane.getByRole('button', { name: 'Separate left and right waveforms', exact: true });
+ const left = lane.locator('[data-waveform-channel="left"]');
+ const right = lane.locator('[data-waveform-channel="right"]');
+ const combined = lane.locator('[data-waveform-samples]');
+ const waves = timeline.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+ const position = lane.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
+ const path = (first: number, width: number, extent: string) =>
+  Array.from({ length: width }, (_, pixel) => 'M' + (first + pixel + .5) + ',' + extent).join('');
+ await expect(lane).toHaveAttribute('data-waveform-state', 'ready');
+ await expect(waves).toHaveAttribute('data-layer-audio-state', 'ready');
+ await expect(combined).toHaveAttribute('d', path(108, 18, '18.00V23.00') + path(126, 18, '23.00V33.00'));
+ const reads = await checkReads?.();
+ await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+ await toggle.press('Enter');
+ await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+ await expect(left).toHaveAttribute('d', path(108, 18, '18.00V23.00'));
+ await expect(right).toHaveAttribute('d', path(126, 18, '23.00V33.00'));
+ await expect(combined).toHaveCount(0);
+ await toggle.press('Enter');
+ await expect(combined).toHaveAttribute('d', path(108, 18, '18.00V23.00') + path(126, 18, '23.00V33.00'));
+ await toggle.press('Space');
+ await expect(left).toHaveAttribute('d', path(108, 18, '18.00V23.00'));
+ expect(await checkReads?.()).toBe(reads);
+
+ const canvas = timeline.getByLabel('Timeline frames', { exact: true });
+ const box = (await canvas.boundingBox())!;
+ await page.mouse.move(box.x + 1, box.y + 10);
+ await page.mouse.wheel(0, -100);
+ await expect(left).toHaveAttribute('d', path(144, 24, '18.00V23.00'));
+ const rail = timeline.getByRole('scrollbar', { name: 'Timeline scroll', exact: true });
+ await rail.evaluate(element => { element.scrollLeft = 6 * 24; });
+ await expect(lane).toHaveAttribute('data-start-frame', '6');
+ await expect(left).toHaveAttribute('d', path(0, 24, '18.00V23.00'));
+ await expect(right).toHaveAttribute('d', path(24, 24, '23.00V33.00'));
+ await position.click({ position: { x: 25, y: 34 } });
+ await expect(position).toHaveAttribute('aria-valuenow', '8');
+ await expect(lane.locator('[data-current-enabled-audio-spans]')).toHaveAttribute('d', 'M0,2H48V44H0Z');
+ return lane;
+}

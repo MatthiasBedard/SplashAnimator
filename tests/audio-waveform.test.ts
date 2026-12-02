@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {audioWaveformPath,skippedTimelineAudioStarts,timelineWaveformSampleRate,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformStopMarkers} from '../apps/editor/src/audio-waveform';
+import {audioWaveformPath,audioWaveformPaths,skippedTimelineAudioStarts,timelineWaveformSampleRate,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformStopMarkers} from '../apps/editor/src/audio-waveform';
 import {newProject,clone} from '../packages/document/src';
 import {mixTimelinePcm} from '../packages/audio/src/pcm';
 import {automaticProjectAudioSampleRate} from '../packages/audio/src/clip-timing';
@@ -141,6 +141,14 @@ describe('timeline waveform envelopes',()=>{
     const left=new Float32Array(80),right=new Float32Array(80);
     left[1]=.5;right[20]=-1;right[50]=1;
     expect(await audioWaveformPath([left,right],8000,100,0,2,2,signal())).toBe('M0.5,13.00V43.00M1.5,3.00V23.00');
+  });
+  it('draws combined and separate stereo paths from the same signed samples',async()=>{
+    const left=new Float32Array(80),right=new Float32Array(80);
+    left[20]=.5;right[20]=-1;right[40]=.25;
+    expect(await audioWaveformPaths([left,right],8000,100,0,2,2,signal(),true)).toEqual({
+      combined:'M0.5,13.00V43.00M1.5,18.00V23.00',
+      left:'M0.5,13.00V23.00',right:'M0.5,23.00V43.00M1.5,18.00V23.00',
+    });
   });
   it('uses absolute sample boundaries when the viewport starts at a fractional-rate frame',async()=>{
     const rate=8000,fps=29.97,first=7,base=Math.round(first*rate/fps);

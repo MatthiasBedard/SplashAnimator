@@ -3,7 +3,7 @@ import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from 
 import {dropAudioOnStage,dropFlacOnTimeline,importAudioIntoLibraryFolder,openLibraryAudioBatch,dropLibraryAudioBatch,dropAudioBatch} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline,moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
-import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,prepareRangeBeforeMissingAudio,prepareRangeWithManualWav,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
+import {stereoTimelineWaveformFixture,verifyStereoTimelineWaveform,timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,prepareRangeBeforeMissingAudio,prepareRangeWithManualWav,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
 import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWaveformFixture,selectedHighRateOpusFixture,verifyDenseEnvelopeWaveforms,verifyDenseEnvelopeWav,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import {test,expect,type Page} from '@playwright/test';
@@ -1587,6 +1587,40 @@ for (const stereo of [false, true]) test(stereo
  }, { bytes: [...output], samples: expectedSamples });
  expect(decoded).toEqual({ frames: 6406, rate: 8000, channels: expectedSamples.map(() => true) });
  expect(await recovery(page)).toEqual(expected);
+});
+
+test('separates the left and right scene waveforms without rereading audio', async ({ page }, testInfo) => {
+ const { project, bytes } = stereoTimelineWaveformFixture();
+ const folder = 'C:/SplashTests/StereoTimelineWaveform.spl', license = process.env.SPLASH_TEST_LICENSE;
+ test.skip(!license, 'Run with the isolated licensing fixture.');
+ await page.addInitScript(({ project, bytes, folder, license }) => {
+  if (window !== window.top) return;
+  localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+  let reads = 0;
+  Reflect.set(window, 'stereoWaveformReads', () => reads);
+  Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+   invoke: async (command: string, args?: unknown) => {
+    if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+    if (command === 'read_license') return license;
+    if (command === 'project_audio_read') { reads++; return Uint8Array.from(bytes).buffer; }
+    return null;
+   },
+  });
+ }, { project, bytes: [...bytes], folder, license });
+ await page.goto('/');
+ await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+ const lane = await verifyStereoTimelineWaveform(page, () => page.evaluate(() => Reflect.get(window, 'stereoWaveformReads')()));
+ await lane.screenshot({ path: testInfo.outputPath('stereo-scene-waveform.png') });
+ await page.getByRole('button', { name: 'Control', exact: true }).click();
+ await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+ const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+ await preview.getByLabel('Use project folder WAV files').check();
+ await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+ await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+ const [download] = await Promise.all([page.waitForEvent('download'),
+  preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click()]);
+ await download.saveAs(testInfo.outputPath('stereo-scene.wav'));
+ expect(await recovery(page)).toEqual(project);
 });
 
 for (const mixed of [false, true]) test(mixed
