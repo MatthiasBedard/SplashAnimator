@@ -11,18 +11,20 @@ export function decodePcm16Wav(bytes:Uint8Array,options:WavDecodeOptions={}){
   return {channels,sampleRate,frames};
 }
 type WavBitDepth = 8|16|24|32|64;
-type WaveSpeakerLayout = { channels: number; centers: number; surroundPairs: number; firstSurround?: number };
-// WAVEFORMATEXTENSIBLE orders the front pair and center channels before the surround pairs.
+type WaveSpeakerLayout = { channels: number; centers: readonly number[]; surroundPairs: number; firstSurround?: number };
+// Channel indices follow WAVEFORMATEXTENSIBLE mask order. LFE never feeds stereo.
 const waveSpeakerLayouts: ReadonlyMap<number, WaveSpeakerLayout> = new Map([
-  [0x007, { channels: 3, centers: 1, surroundPairs: 0 }], // Front center
-  [0x103, { channels: 3, centers: 1, surroundPairs: 0 }], // Back center
-  [0x107, { channels: 4, centers: 2, surroundPairs: 0 }], // Front and back centers
-  [0x033, { channels: 4, centers: 0, surroundPairs: 1, firstSurround: 2 }], // Quadraphonic
-  [0x037, { channels: 5, centers: 1, surroundPairs: 1, firstSurround: 3 }],
-  [0x607, { channels: 5, centers: 1, surroundPairs: 1, firstSurround: 3 }],
-  [0x03f, { channels: 6, centers: 1, surroundPairs: 1, firstSurround: 4 }], // Skip LFE
-  [0x60f, { channels: 6, centers: 1, surroundPairs: 1, firstSurround: 4 }],
-  [0x63f, { channels: 8, centers: 1, surroundPairs: 2, firstSurround: 4 }],
+  [0x007, { channels: 3, centers: [2], surroundPairs: 0 }], // Front center
+  [0x103, { channels: 3, centers: [2], surroundPairs: 0 }], // Back center
+  [0x00f, { channels: 4, centers: [2], surroundPairs: 0 }], // 3.1
+  [0x107, { channels: 4, centers: [2, 3], surroundPairs: 0 }], // Front and back centers
+  [0x10f, { channels: 5, centers: [2, 4], surroundPairs: 0 }], // 4.1
+  [0x033, { channels: 4, centers: [], surroundPairs: 1, firstSurround: 2 }], // Quadraphonic
+  [0x037, { channels: 5, centers: [2], surroundPairs: 1, firstSurround: 3 }],
+  [0x607, { channels: 5, centers: [2], surroundPairs: 1, firstSurround: 3 }],
+  [0x03f, { channels: 6, centers: [2], surroundPairs: 1, firstSurround: 4 }],
+  [0x60f, { channels: 6, centers: [2], surroundPairs: 1, firstSurround: 4 }],
+  [0x63f, { channels: 8, centers: [2], surroundPairs: 2, firstSurround: 4 }],
 ]);
 const extendedSize = 0xffffffff;
 function readPcm24(view: DataView, at: number, littleEndian: boolean) {
@@ -39,11 +41,11 @@ function downmixPcmToStereo(view: DataView, start: number, frames: number, layou
   const { channels, centers, surroundPairs, firstSurround = 0 } = layout;
   const centerGain = Math.SQRT1_2;
   const surroundGain = surroundPairs === 2 ? 0.5 : Math.SQRT1_2;
-  const headroom = (1 + centers * centerGain + surroundPairs * surroundGain) * 2 ** (bits - 16);
+  const headroom = (1 + centers.length * centerGain + surroundPairs * surroundGain) * 2 ** (bits - 16);
   const quantize = (sample: number) => Math.min(32767, Math.max(-32768, Math.round(sample / headroom))) / 32768 || 0;
   for (let frame = 0, at = start; frame < frames; frame++, at += channels * width) {
     let center = 0;
-    for (let channel = 0; channel < centers; channel++) center += centerGain * read(at + (2 + channel) * width);
+    for (const channel of centers) center += centerGain * read(at + channel * width);
     let leftSurround = 0, rightSurround = 0;
     for (let pair = 0; pair < surroundPairs; pair++) {
       const offset = at + (firstSurround + pair * 2) * width;
@@ -144,7 +146,7 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
         }
         const monoOrStereo=channels===1?(mask===0||mask===4):channels===2&&(mask===0||mask===3);
         if(!monoOrStereo&&!downmix)
-          throw new Error('Extensible WAV requires mono center or stereo left/right channels, or a supported 3.0, 4.0, quadraphonic, 5.0, 5.1, or 7.1 speaker mask with full-width PCM16, PCM24 or PCM32.');
+          throw new Error('Extensible WAV requires mono center or stereo left/right channels, or a supported 3.0, 3.1, 4.0, 4.1, quadraphonic, 5.0, 5.1, or 7.1 speaker mask with full-width PCM16, PCM24 or PCM32.');
       }
       if (bw64 && encoding !== 1) throw Error('BW64 WAV supports integer PCM only.');
       const validPcm=encoding===1&&(bits===16||(!pcm16Only&&(bits===24||bits===32||(bits===8&&!extensible))));
