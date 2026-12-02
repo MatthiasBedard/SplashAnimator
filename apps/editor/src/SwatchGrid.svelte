@@ -1,5 +1,17 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import { accessibility } from './accessibility.svelte';
+  import { swatchLabel } from './color-names';
+
+  /** Dark or light text, whichever reads better on the swatch (translucent swatches sit on a light checkerboard). */
+  function ink(color: string) {
+    const alpha = color.length === 9 ? parseInt(color.slice(7), 16) / 255 : 1;
+    const [r, g, b] = [1, 3, 5].map(i => {
+      const value = (parseInt(color.slice(i, i + 2), 16) * alpha + 225 * (1 - alpha)) / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.22 ? '#111' : '#fff';
+  }
 
   /**
    * A grid of color swatches, shared by the Color panel and the color picker.
@@ -81,16 +93,23 @@
   }
 </script>
 
-<div class="swatches" class:compact class:reordering={!!reorder} role="group" aria-label={label} bind:this={grid}>
+<div class="swatches" class:compact class:reordering={!!reorder} class:labelled={accessibility.colorBlindSwatches}
+  role="group" aria-label={label} bind:this={grid}>
   {#each colors as color, index (color)}
+    {@const text = swatchLabel(color)}
     <button type="button" class="swatch" class:drop-target={drag?.moved && drag.over === index && drag.index !== index}
       class:dragging={drag?.moved && drag.index === index}
-      style:--swatch={color} title={color.toUpperCase()} data-swatch-index={index}
+      style:--swatch={color} style:--ink={ink(color)} data-swatch-index={index}
+      title={text.hex ? `${text.name} · ${text.hex}` : `${text.name} · ${color.toUpperCase()}`}
       aria-label={`${prefix} ${color.toUpperCase()}`} aria-pressed={pressed?.(color, index) ?? false} {disabled}
       onclick={() => { if (suppressClick) { suppressClick = false; return; } onpick(color, index); }}
       oncontextmenu={event => { if (!menu) return; event.preventDefault(); openMenu(index, event.clientX, event.clientY); }}
       onpointerdown={event => press(event, index)} onpointermove={move} onpointerup={release}
-      onpointercancel={() => drag = null} onkeydown={event => key(event, index)}></button>
+      onpointercancel={() => drag = null} onkeydown={event => key(event, index)}>
+      {#if accessibility.colorBlindSwatches}
+        <span class="swatch-name">{text.name}</span>{#if text.hex}<span class="swatch-hex">{text.hex}</span>{/if}
+      {/if}
+    </button>
   {/each}
 </div>
 {#if menu && opened}
@@ -119,6 +138,12 @@
   button.swatch { min-width: 0; aspect-ratio: 1.16; padding: 0; border: 1px solid #8888; border-radius: 2px;
     background: linear-gradient(var(--swatch), var(--swatch)), repeating-conic-gradient(#bbb 0 25%, #fff 0 50%) 0 0 / 8px 8px; }
   .compact button.swatch { aspect-ratio: 1; }
+  /* Color-blind palette: wide swatches labeled with the color's name, or basic color and hex. */
+  .swatches.labelled, .swatches.labelled.compact { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 4px; }
+  .labelled button.swatch { aspect-ratio: auto; min-height: 36px; padding: 3px 4px; display: grid; align-content: center;
+    justify-items: center; gap: 1px; color: var(--ink); line-height: 1.15; overflow: hidden; }
+  .swatch-name { font-size: 11px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .swatch-hex { font: 10px ui-monospace, monospace; opacity: .9; }
   button.swatch:hover:not(:disabled) { border-color: #fff; }
   button.swatch[aria-pressed='true'] { outline: 1px solid currentColor; outline-offset: 1px; }
   button.swatch:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }

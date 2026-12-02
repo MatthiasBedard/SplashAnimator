@@ -4,10 +4,10 @@
   import { MediaQuery } from 'svelte/reactivity';
   import { wrapDialogTab } from './dialog-focus';
 
-  const categories = ['General', 'Touch', 'Pen & Brush', 'Pencil', 'Workspace', 'Themes', 'Code Editor', 'Keyboard Shortcuts', 'Plugins'] as const;
+  const categories = ['General', 'Touch', 'Pen & Brush', 'Pencil', 'Workspace', 'Themes', 'Accessibility', 'Code Editor', 'Keyboard Shortcuts', 'Plugins'] as const;
   let page = $state<(typeof categories)[number]>('General');
   const compact = new MediaQuery('(max-width: 480px)');
-  let { general, touch, pen, pencil, workspace, codeEditor, shortcuts, themes, plugins, desktop, close }: {
+  let { general, touch, pen, pencil, workspace, codeEditor, shortcuts, themes, accessibility, plugins, desktop, close }: {
     general: Snippet;
     touch: Snippet;
     pen: Snippet;
@@ -16,13 +16,14 @@
     codeEditor: Snippet;
     shortcuts: Snippet;
     themes: Snippet;
+    accessibility: Snippet;
     plugins: Snippet;
     desktop: boolean;
     close: () => void;
   } = $props();
   const pages = $derived(categories.filter(category => desktop || category !== 'Plugins'));
   const content = $derived(({ General: general, Touch: touch, 'Pen & Brush': pen, Pencil: pencil,
-    Workspace: workspace, 'Code Editor': codeEditor, 'Keyboard Shortcuts': shortcuts, Themes: themes, Plugins: plugins })[page]);
+    Workspace: workspace, 'Code Editor': codeEditor, 'Keyboard Shortcuts': shortcuts, Themes: themes, Accessibility: accessibility, Plugins: plugins })[page]);
 
   function categoryKeys(event: KeyboardEvent & { currentTarget: HTMLButtonElement }, index: number) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;

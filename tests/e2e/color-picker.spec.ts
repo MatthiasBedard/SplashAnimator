@@ -47,7 +47,10 @@ test('color wells open the shared picker with hue, alpha slider and hex, one und
   await picker.getByLabel('Alpha percent', { exact: true }).press('Tab');
   await expect.poll(async () => (await read())[0].fill).toMatch(/^#[\da-f]{6}$/);
   await page.keyboard.press('Escape');
+  // Each choice is one undo step: first the alpha change, then the drag.
   await canvas.press('Control+z');
+  await expect.poll(async () => (await read())[0].fill).toMatch(/^#f[\da-f]{5}66$/);
+  expect((await read())[0].fill).not.toBe('#ff000066');
   await canvas.press('Control+z');
   await expect.poll(async () => (await read())[0].fill).toBe('#ff000066');
 
@@ -175,4 +178,40 @@ test('Color panel swatches: right-click to edit or remove, and drag to swap in e
   await page.keyboard.press('Alt+ArrowRight');
   await expect.poll(async () => (await names()).slice(0, 2)).toEqual(['Palette #12345680', 'Palette #AAAAAA']);
   await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('Accessibility preference labels wide swatches with color names, or basic color and hex', async ({ page }, testInfo) => {
+  await page.goto('/');
+  const panel = page.locator('#dock-body-color');
+  const grid = panel.getByRole('group', { name: 'Palette swatches', exact: true });
+  await expect(grid.locator('.swatch-name')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('button', { name: 'Preferences…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Preferences', exact: true });
+  await dialog.getByRole('tab', { name: 'Accessibility', exact: true }).click();
+  await dialog.getByLabel('Color-blind color palette', { exact: true }).check();
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+
+  // Named colors show only their name; other colors show their basic color, then the hex code.
+  await grid.scrollIntoViewIfNeeded();
+  await expect(grid.getByRole('button', { name: 'Palette #FFFFFF', exact: true })).toHaveText('White');
+  await expect(grid.getByRole('button', { name: 'Palette #000000', exact: true })).toHaveText('Black');
+  await expect(grid.getByRole('button', { name: 'Palette #2389ED', exact: true })).toHaveText('Blue#2389ED');
+  await expect(grid.getByRole('button', { name: 'Palette #743811', exact: true })).toHaveText('Brown#743811');
+  // Swatches are wide enough for the text.
+  const swatch = (await grid.getByRole('button', { name: 'Palette #2389ED', exact: true }).boundingBox())!;
+  expect(swatch.width).toBeGreaterThanOrEqual(70);
+  await page.screenshot({ path: testInfo.outputPath('labelled-panel.png') });
+
+  // The picker uses the same labelled swatches.
+  await page.getByLabel('Drawing fill', { exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Color picker', exact: true });
+  await expect(picker.getByRole('button', { name: 'Picker palette #F34246', exact: true })).toHaveText('Red#F34246');
+  await picker.screenshot({ path: testInfo.outputPath('labelled-picker.png') });
+  await page.keyboard.press('Escape');
+
+  // The preference is remembered.
+  await page.reload();
+  await expect(page.locator('#dock-body-color').getByRole('button', { name: 'Palette #FFFFFF', exact: true })).toHaveText('White');
 });

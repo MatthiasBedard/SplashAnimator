@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
   import SwatchGrid from './SwatchGrid.svelte';
   import { palette } from './palette-store.svelte';
+  import { accessibility } from './accessibility.svelte';
   import {
     channelsToRgb, cmykToRgb, COLOR_MODES, hslToHsv, hsvFrom, hsvToHsl, hsvToRgb, paintAlpha, paintRgb, rgbChannels,
     rgbToCmyk, setPickedPaint, withPaintAlpha, type ColorMode, type Hsv,
@@ -266,7 +267,7 @@
       </button>
     {/if}
   </div>
-  <div class="swatch-scroll">
+  <div class="swatch-scroll" class:labelled={accessibility.colorBlindSwatches}>
     <span class="heading">Palette</span>
     <SwatchGrid colors={palette.colors} label="Picker palette" prefix="Picker palette" compact
       pressed={color => color === paint} onpick={choose} />
@@ -312,5 +313,6 @@
   .dropper { padding: 4px; line-height: 0; }
   /* All palette and project colors, scrolling when they do not fit. */
   .swatch-scroll { display: grid; gap: 4px; max-height: 118px; overflow-y: auto; padding-right: 2px; overscroll-behavior: contain; }
+  .swatch-scroll.labelled { max-height: 190px; }
   .heading { font-size: 10px; letter-spacing: .04em; text-transform: uppercase; opacity: .7; }
 </style>

@@ -12,6 +12,7 @@
   import RegisterDialog from './RegisterDialog.svelte';
   import PluginPreferences from './PluginPreferences.svelte';
   import ThemePreferences from './ThemePreferences.svelte';
+  import AccessibilityPreferences from './AccessibilityPreferences.svelte';
   import { desktopUpdate } from './desktop-update';
   import PluginsDialog from './PluginsDialog.svelte';
   import UpdateDialog from './UpdateDialog.svelte';
@@ -17696,6 +17697,7 @@
   <PreferencesWindow close={closePreferences} {desktop}>
     {#snippet plugins()}<PluginPreferences />{/snippet}
     {#snippet themes()}<ThemePreferences />{/snippet}
+    {#snippet accessibility()}<AccessibilityPreferences />{/snippet}
     {#snippet general()}
       <div class="preference-fields">
         <label>Zoom with the mouse wheel <input type="checkbox" bind:checked={wheelZoomByDefault} /></label>
