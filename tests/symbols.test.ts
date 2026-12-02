@@ -251,6 +251,41 @@ it('creates shared symbols while retaining affine artwork and instance identity'
   expect(broken[0].fill).toBe('#0000ff');
   expect(instance.symbolId).toBe(def.id);
 });
+it('breaks a filtered movie pose into valid detached artwork with the same transforms and owned effects', () => {
+  const project = newProject();
+  const layer = project.layers[0];
+  layer.drawingMode = 'object';
+  const art: Vector = { ...artwork(), groups: ['pair'], groupBlur: { group: 'pair', radius: { x: 2, y: 7 } }, opacity: 0.8 };
+  const second = { ...art, id: 'blue', x: 160, fill: '#0000ff' };
+  const clip = {
+    id: 'clip', name: 'Clip', width: 180, height: 140, defaultPlayback: 'movie' as const,
+    shapes: [], timeline: { duration: 3, keys: [{ frame: 2, shapes: [art, second] }] },
+  };
+  project.symbols = [clip];
+  const instance = {
+    ...symbolInstance(clip, 90, 120), width: 240, rotation: 30, transform: [1, 0.1, 0.2, 1] as const,
+    opacity: .5, instanceBlur: { x: 8, y: 0 }, instanceTint: { color: '#00ff00', amount: .25 },
+    instanceBlend: 'multiply' as const,
+  };
+  const source: Vector = { ...instance, transform: [...instance.transform] };
+  layer.keys[0].shapes = [source];
+  const before = structuredClone(project);
+  const pieces = breakSymbol(project, source, 0, () => 2);
+  expect(project).toEqual(before);
+  const expected = expandSymbols(project, [source], 0, () => 2);
+  expect(pieces.map(s => worldPoint(s, { x: 11, y: -3 }))).toEqual(
+    expected.map(s => worldPoint(s, { x: 11, y: -3 })));
+  expect(pieces[0].groups).toEqual(pieces[1].groups);
+  for (const part of pieces) {
+    expect(part).toMatchObject({ opacity: .4, blurRadius: { x: 8, y: 0 }, tint: instance.instanceTint, blendMode: 'multiply' });
+    expect(part.groupBlur).toEqual({ group: part.groups![0], radius: art.groupBlur!.radius });
+    expect(part.groups![0]).not.toBe('pair');
+  }
+  expect(new Set(pieces.map(s => s.id)).size).toBe(2);
+  layer.keys[0].shapes = pieces;
+  expect(validateProject(project)).toEqual(project);
+});
+
 it('rejects partial stacks, missing definitions and cycles without mutating the source', () => {
   const p = newProject(),
     layer = p.layers[0];

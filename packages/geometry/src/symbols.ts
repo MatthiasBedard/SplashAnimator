@@ -14,6 +14,7 @@ import {
 import { objectBounds } from './layout';
 import { projectSceneData } from '../../document/src/scenes';
 import { hasBlur, sameBlur } from '../../document/src/blur';
+import { copyVectors } from '../../document/src/groups';
 import { matrix, multiply } from './affine';
 
 export function symbolInstance(definition: SymbolDefinition, x: number, y: number): Vector {
@@ -395,18 +396,45 @@ export function replaceSymbolArtwork(
   validateProject({ ...project, symbols });
   project.symbols = symbols;
 }
-export function breakSymbol(project: Project, instance: Vector, frame = 0): Vector[] {
+export function breakSymbol(
+  project: Project,
+  instance: Vector,
+  frame = 0,
+  movieFrame?: Parameters<typeof expandSymbols>[3],
+): Vector[] {
   if (instance.kind !== 'symbol') throw new Error('Select a symbol instance.');
-  const parts = expandSymbols(project, [instance], frame),
-    groups = new Map<string, string>();
-  return parts.map((s) => ({
-    ...s,
-    id: id(),
-    groups: s.groups?.map((g) => {
-      if (!groups.has(g)) groups.set(g, id());
-      return groups.get(g)!;
-    }),
-  }));
+  const definitions = new Map(project.symbols?.map(definition => [definition.id, definition]));
+  const ages = new Map<string, number>();
+  const parts = expandSymbols(project, [instance], frame, movieFrame, undefined, (shape, age) => {
+    if (shape === instance) return false;
+    ages.set(shape.id, age);
+    return true;
+  }, undefined, (shape) => definitions.get(shape.symbolId!)?.buttonStates?.up);
+  const inheritEffects = !definitions.get(instance.symbolId!)?.buttonStates;
+  for (const part of parts) {
+    if (part.kind === 'symbol') {
+      const definition = definitions.get(part.symbolId!);
+      if (definition?.buttonStates) continue;
+      if (definition?.timeline) {
+        const playback = part.symbolPlayback;
+        const age = playback?.mode === 'movie' ? movieFrame?.(part) ?? 0 : ages.get(part.id) ?? 0;
+        if (age)
+          part.symbolPlayback = { ...playback, mode: playback?.mode ?? 'loop',
+            firstFrame: symbolLocalFrame(definition.timeline.duration, age, playback) };
+      }
+      if (inheritEffects) {
+        if (part.instanceBlur === undefined && hasBlur(instance.instanceBlur)) part.instanceBlur = instance.instanceBlur;
+        if (part.instanceTint === undefined && instance.instanceTint?.amount) part.instanceTint = instance.instanceTint;
+        if (part.instanceBlend === undefined && instance.instanceBlend) part.instanceBlend = instance.instanceBlend;
+      }
+    } else if (inheritEffects && part.kind !== 'text' && !part.brush?.opacityProfile) {
+      if (part.blurRadius === undefined && hasBlur(instance.instanceBlur)) part.blurRadius = instance.instanceBlur;
+      if (part.tint === undefined && instance.instanceTint?.amount) part.tint = instance.instanceTint;
+      if (part.blendMode === undefined && instance.instanceBlend) part.blendMode = instance.instanceBlend;
+    }
+  }
+  const scope = instance.groups ?? [];
+  return copyVectors(parts, scope.length, scope, { x: 0, y: 0 });
 }
 
 /** Edit in definition coordinates; retain registration and every instance's mapping. */

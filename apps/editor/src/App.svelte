@@ -1836,19 +1836,65 @@
       true,
     );
   }
+  function breakApartTarget() {
+    if (busy || pendingDrawingJobs || playing || preview || gesture || timelineDrag || penDraft ||
+        stageText || liveInputBlocked() || sampledStageMode || liveCurveConfig || (multiFrame && !crossLayerMode))
+      return;
+    if (crossLayerMode ? multiSelection?.length !== 1 : selected.length !== 1 || !!paintRegion.length)
+      return;
+    const [track, exposure, id] = crossLayerMode
+      ? JSON.parse(multiSelection![0]) as [string, number, string]
+      : [layerId, keyAt(activeLayer, frame).frame, selected[0]] as const;
+    const layer = project.layers.find(item => item.id === track);
+    if (!layer?.visible || layer.locked) return;
+    const key = keyAt(layer, frame);
+    const instance = key.frame === exposure ? key.shapes.find(item => item.id === id) : undefined;
+    if (instance?.kind !== 'symbol' || !directMember(instance)) return;
+    return { layer, key, instance };
+  }
+
   function breakSelectedSymbol() {
-    if (!primary || primary.kind !== 'symbol' || activeLayer.locked || groupScope.length) return;
-    const source = primary;
-    edit(
-      'Break apart symbol',
-      () => {
-        const pieces = breakSymbol(project, source, frame - keyAt(activeLayer, frame).frame),
-          index = shapes.findIndex((s) => s.id === source.id);
-        shapes.splice(index, 1, ...pieces);
-        selected = pieces.map((s) => s.id);
-      },
-      true,
-    );
+    const target = breakApartTarget();
+    if (!target) return;
+    const { layer, key, instance } = target;
+    let ids: string[] = [];
+    const before = edit('Break apart symbol', () => {
+      if (key.openMotionTween || [...layer.liveMotionSpans ?? [], ...layer.motionSpans ?? []]
+        .some(span => span.start <= key.frame && key.frame <= span.end))
+        throw Error('Remove the tween on this keyframe before breaking apart the symbol.');
+      const end = layer.keys.find(item => item.frame > key.frame)?.frame ?? project.duration;
+      const candidate = clone(project);
+      const track = candidate.layers.find(item => item.id === layer.id)!;
+      const artwork = keyAt(track, frame).shapes;
+      const index = artwork.findIndex(item => item.id === instance.id);
+      const channels = candidate.opacityBindings?.filter(binding => binding.layerId === layer.id &&
+        binding.shapeId === instance.id && binding.start < end && binding.end >= key.frame) ?? [];
+      if (channels.some(binding => binding.start < key.frame || binding.end >= end))
+        throw Error('Shorten the keyed opacity channel to this exposure before breaking apart the symbol.');
+      const detached = breakSymbol(candidate, channels.length ? { ...artwork[index], opacity: 1 } : artwork[index],
+        frame - key.frame, shape => authoringMovieFrames?.[layer.id + '/' + shape.id + '/' + shape.symbolId] ?? 0);
+      if (channels.length) {
+        const released = detached.flatMap(part => {
+          const opacity = part.opacity ?? 1;
+          part.opacity = opacity * (instance.opacity ?? 1);
+          return channels.map(binding => ({
+            ...binding, shapeId: part.id, keys: binding.keys.map(key => ({ ...key, opacity: key.opacity * opacity })),
+          }));
+        });
+        candidate.opacityBindings = candidate.opacityBindings!.filter(binding => !channels.includes(binding)).concat(released);
+        if (!candidate.opacityBindings.length) delete candidate.opacityBindings;
+      }
+      artwork.splice(index, 1, ...detached);
+      validateProject(candidate);
+      project = candidate;
+      ids = detached.map(item => item.id);
+    }, true);
+    if (!before) return;
+    paintRegion = []; nodeSelection = null; nodeIndices = [];
+    if (crossLayerMode) {
+      multiSelectionScope = currentMultiSelectionScope();
+      setCrossLayerSelection(ids.map(id => multiFrameId(layer.id, key.frame, id)));
+    } else selected = ids;
   }
 
   function outlineSelectedText() {
@@ -6638,7 +6684,8 @@
     const hasCrossSelection = crossUnits.size > 0;
     const canTransform = crossLayerMode ? hasCrossSelection : !locked && (!!selected.length || !!paintRegion.length);
     let items: ContextAction[];
-    if (surface === 'canvas')
+    if (surface === 'canvas') {
+      const breakApart = breakApartTarget();
       items = [
         {
           label: 'Copy',
@@ -6696,8 +6743,10 @@
         {label:'Rotate and skew selection',disabled:!canTransform,run:()=>chooseSelectionTransformMode('rotate-skew')},
         { label: 'Convert to symbol…', disabled:symbolConversionBlocked, run:()=>openSymbolConversion('graphic') },
         { label: 'Convert to movie clip…', disabled:symbolConversionBlocked, run:()=>openSymbolConversion('movie') },
+        ...(breakApart ? [{ label: 'Break apart', run: breakSelectedSymbol }] : []),
         { label: 'Fit stage', run: fit },
       ];
+    }
     else if (surface === 'bitmap') {
       const asset = project.assets.find((a) => a.id === target);
       if (!asset?.bitmap) return;
@@ -20359,7 +20408,7 @@
               editSymbolInstance(instance, 'Make symbol instance unique', () =>
                 makeSymbolUnique(project, layerId, frame, instance.id)
               )}>Make instance unique</button>
-            <button disabled={disabled || !!groupScope.length} onclick={breakSelectedSymbol}>Break apart symbol</button>
+            <button disabled={disabled || !breakApartTarget()} onclick={breakSelectedSymbol}>Break apart symbol</button>
           {/key}
         </DockPanel>
       {/if}
