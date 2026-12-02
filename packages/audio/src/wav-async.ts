@@ -13,10 +13,13 @@ export async function decodePcmAiffAsync(bytes:Uint8Array,job:WavWorkerOptions={
 export async function decodePcmAuAsync(bytes:Uint8Array,job:WavWorkerOptions={}):Promise<WavResult>{
  return decodePcm16Async(bytes,job,'au');
 }
+export async function decodeSoundDesignerIIAsync(bytes:Uint8Array,job:WavWorkerOptions={}):Promise<WavResult>{
+ return decodePcm16Async(bytes,job,'sd2');
+}
 export async function decodePcmWavImportAsync(bytes:Uint8Array,job:WavWorkerOptions={}):Promise<WavResult>{
  return decodePcm16Async(bytes,job,'wav-import');
 }
-async function decodePcm16Async(bytes:Uint8Array,job:WavWorkerOptions,format:'wav'|'aiff'|'au'|'wav-import'):Promise<WavResult>{
+async function decodePcm16Async(bytes:Uint8Array,job:WavWorkerOptions,format:'wav'|'aiff'|'au'|'sd2'|'wav-import'):Promise<WavResult>{
   const {signal,timeoutMs=10000,maxInputBytes=64*1024*1024,maxPcmBytes=128*1024*1024,maxChunks=10000}=job;
   signal?.throwIfAborted();
   if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000)throw new Error('Invalid WAV worker deadline.');

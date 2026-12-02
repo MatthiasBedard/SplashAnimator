@@ -10118,7 +10118,7 @@
       return;
     }
     if (!files.length || files.some(file => !audioImportFormat(file.name))) {
-      error = 'Drop only WAV, AIFF/AIFF-C, Sun AU, MP3, FLAC, or Ogg Opus/Vorbis audio files.';
+      error = 'Drop only WAV, AIFF/AIFF-C, Sun AU, Sound Designer II, MP3, FLAC, or Ogg Opus/Vorbis audio files.';
       return;
     }
     openAudioImport(files, origin, { frame: at, layerId: target });

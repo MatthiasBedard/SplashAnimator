@@ -15,6 +15,7 @@ import {decodePcm16Wav} from '../../packages/audio/src/wav';
 import { setLibraryLink } from '../../packages/document/src/library';
 import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture,g711WavFixture,rifxWavFixture,rf64WavFixture,bw64WavFixture,surroundPcm16WavFixture} from '../wav-fixture';
 import {auFixture} from '../au-fixture';
+import {soundDesignerFixture} from '../sound-designer-fixture';
 import {withOggSerial} from '../ogg-link-fixture';
 import {flacWithoutSampleTotal} from '../flac-fixture';
 import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,taggedPcmAifcFixture,twosPcmAifcFixture,unsignedPcmAifcFixture,sdx2AifcFixture} from '../aiff-fixture';
@@ -247,6 +248,69 @@ test('Stream synchronization follows the next authored keyframe in the waveform 
   ]);
   const files = await readWebDownload(webDownload);
   expect(files.get('assets/audio/soundtrack.wav')).toEqual(saved);
+});
+
+test('imports Sound Designer II with both AppleSingle forks onto the timeline', async ({ page }, testInfo) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing fixture.');
+  const project = newProject(), folder = 'C:/SplashTests/LegacySound.spl';
+  await page.addInitScript(({ project, folder, license }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    const stored = new Map<string, Uint8Array>();
+    Reflect.set(window, 'legacySoundAssets', stored);
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'read_license') return license;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        if (command === 'project_audio_write') {
+          const payload = args as ArrayBuffer, length = new DataView(payload).getUint32(0, true);
+          const { path } = JSON.parse(new TextDecoder().decode(new Uint8Array(payload, 4, length)));
+          stored.set(path, new Uint8Array(payload.slice(4 + length)));
+        }
+        if (command === 'project_audio_read') {
+          const { path } = (args as { owner: { path: string } }).owner;
+          return stored.get(path)?.slice().buffer;
+        }
+        return null;
+      },
+    });
+  }, { project, folder, license });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Import audio...', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Import audio', exact: true });
+  const input = dialog.getByLabel('Audio file'), submit = dialog.getByRole('button', { name: 'Import audio asset', exact: true });
+  await expect(input).toHaveAttribute('accept', /\.sd2/);
+  await dialog.getByLabel('Place on timeline at frame 1', { exact: true }).check();
+  const levels = [[-16384, -2048, 8192, 30000], [16000, 4096, 0, -30000]];
+  const source = soundDesignerFixture(levels.map(channel =>
+    Array.from({ length: 2400 }, (_, frame) => channel[frame % channel.length] * 256)), 24, 48000);
+  const dataStart = new DataView(source.buffer).getUint32(42);
+  await input.setInputFiles({ name: 'MissingFork.SD2', mimeType: 'application/octet-stream', buffer: Buffer.from(source.subarray(dataStart)) });
+  await submit.click();
+  await expect(dialog.getByRole('alert')).toContainText('both Macintosh forks');
+  expect((await recovery(page) as Project).assets).toEqual([]);
+  expect(await page.evaluate(() => Reflect.get(window, 'legacySoundAssets').size)).toBe(0);
+  await input.setInputFiles({ name: 'Legacy.SD2', mimeType: 'application/octet-stream', buffer: Buffer.from(source) });
+  await submit.click();
+  await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
+  const authored = await recovery(page) as Project, [asset] = authored.assets;
+  expect(asset.audio).toEqual({ name: 'Legacy.SD2', format: 'pcm16-wav', sampleRate: 48000, channels: 2, frames: 2400 });
+  expect(authored.audioClips?.[0]).toMatchObject({ assetId: asset.id, layerId: project.layers[0].id, startFrame: 0 });
+  const wav = Uint8Array.from(await page.evaluate(path => Array.from(Reflect.get(window, 'legacySoundAssets').get(path) as Uint8Array), asset.path));
+  expect(decodePcm16Wav(wav).channels.map(channel => Array.from(channel, value => value * 32768))).toEqual(
+    levels.map(channel => Array.from({ length: 2400 }, (_, frame) => channel[frame % channel.length])),
+  );
+  await writeFile(testInfo.outputPath('sd2-source.as'), source);
+  await writeFile(testInfo.outputPath('sd2-import.wav'), wav);
+  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state', 'ready');
+  await page.getByLabel('Timeline frames', { exact: true }).press('Control+z');
+  await expect.poll(async () => (await recovery(page) as Project).assets.length).toBe(0);
+  await page.getByLabel('Timeline frames', { exact: true }).press('Control+Shift+z');
+  await expect.poll(() => recovery(page)).toEqual(authored);
 });
 
 test('edits independent left and right volume curves and exports the authored stereo mix', async ({ page }, testInfo) => {

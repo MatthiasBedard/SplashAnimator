@@ -1,7 +1,7 @@
 import {id,setAudioClips,validateProject,type Project,type AudioAsset,type Asset} from '../../document/src';
 import type {AudioAssetStore} from '../../document/src/storage';
 import {projectSceneData} from '../../document/src/scenes';
-import {decodePcm16WavAsync,decodePcmWavImportAsync,decodePcmAiffAsync,decodePcmAuAsync} from './wav-async';
+import {decodePcm16WavAsync,decodePcmWavImportAsync,decodePcmAiffAsync,decodePcmAuAsync,decodeSoundDesignerIIAsync} from './wav-async';
 import {resamplePcm} from './resample';
 import {averageStereoChannels} from './pcm';
 import {encodePcm16WavAsync} from './wav-encode-async';
@@ -127,9 +127,9 @@ async function prepareAudioPayload(file:Blob,name:string,remainingPcm:number,sig
    const {transcodeCompressedAudio}=await wait(import('./compressed-audio-async'));
    // Do not transfer a caller's retained input buffer.
    preparedAudio=await wait(transcodeCompressedAudio(buffer.slice(0),format,remainingPcm,deadline,controller.signal));
-  }else if(format==='aiff'||format==='au'){
+  }else if(format==='aiff'||format==='au'||format==='sd2'){
    const left=deadline-Date.now();if(left<1)throw new Error('Audio import timed out.');
-   const decode=format==='au'?decodePcmAuAsync:decodePcmAiffAsync;
+   const decode=format==='au'?decodePcmAuAsync:format==='sd2'?decodeSoundDesignerIIAsync:decodePcmAiffAsync;
    const decoded=await wait(decode(new Uint8Array(buffer),{signal:controller.signal,timeoutMs:left,maxPcmBytes:remainingPcm}));
    const encodeLeft=deadline-Date.now();if(encodeLeft<1)throw new Error('Audio import timed out.');
    const wav=await wait(encodePcm16WavAsync(decoded.channels,decoded.sampleRate,{signal:controller.signal,timeoutMs:encodeLeft}));

@@ -1,0 +1,93 @@
+import type { WavDecodeOptions } from './wav';
+
+type Fork = { offset: number; end: number };
+
+function appleSingleForks(view: DataView, maxEntries: number) {
+  if (view.byteLength < 26 || view.getUint32(0) !== 0x00051600 || view.getUint32(4) !== 0x00020000)
+    throw Error('Sound Designer II import requires an AppleSingle v2 file containing both Macintosh forks.');
+  const count = view.getUint16(24);
+  const headerEnd = 26 + count * 12;
+  if (count > maxEntries || headerEnd > view.byteLength) throw Error('Invalid Sound Designer II AppleSingle directory.');
+  const entries = new Map<number, Fork>();
+  for (let at = 26; at < headerEnd; at += 12) {
+    const id = view.getUint32(at), offset = view.getUint32(at + 4), size = view.getUint32(at + 8);
+    const end = offset + size;
+    if (!id || entries.has(id) || (size > 0 && offset < headerEnd) || end > view.byteLength)
+      throw Error('Invalid Sound Designer II AppleSingle entry bounds.');
+    entries.set(id, { offset, end });
+  }
+  const occupied = [...entries.values()].filter(fork => fork.end > fork.offset).sort((a, b) => a.offset - b.offset);
+  if (occupied.some((fork, index) => index > 0 && fork.offset < occupied[index - 1].end))
+    throw Error('Overlapping Sound Designer II AppleSingle entries.');
+  const pcm = entries.get(1), resource = entries.get(2);
+  if (!pcm || pcm.end === pcm.offset || !resource || resource.end === resource.offset)
+    throw Error('Sound Designer II requires both the audio data fork and the resource fork.');
+  return { pcm, resource: new DataView(view.buffer, view.byteOffset + resource.offset, resource.end - resource.offset) };
+}
+
+function soundDesignerMetadata(view: DataView, maxEntries: number) {
+  const invalid = () => Error('Invalid Sound Designer II resource map.');
+  if (view.byteLength < 16) throw invalid();
+  const data = view.getUint32(0), map = view.getUint32(4);
+  const dataEnd = data + view.getUint32(8), mapEnd = map + view.getUint32(12);
+  if (data < 16 || map < 16 || dataEnd > view.byteLength || mapEnd > view.byteLength ||
+      mapEnd - map < 28 || (map < dataEnd && data < mapEnd)) throw invalid();
+  const types = map + view.getUint16(map + 24);
+  if (types < map + 28 || types + 2 > mapEnd) throw invalid();
+  const typeCount = view.getUint16(types) + 1;
+  const refsStart = types + 2 + typeCount * 8;
+  if (typeCount > maxEntries || refsStart > mapEnd) throw invalid();
+  const fields = new Map<number, number>();
+  let foundStrings = false;
+  for (let type = types + 2; type < refsStart; type += 8) {
+    if (view.getUint32(type) !== 0x53545220) continue; // 'STR '
+    const count = view.getUint16(type + 4) + 1;
+    const first = types + view.getUint16(type + 6), last = first + count * 12;
+    if (foundStrings || count > maxEntries || first < refsStart || last > mapEnd) throw invalid();
+    foundStrings = true;
+    for (let ref = first; ref < last; ref += 12) {
+      const id = view.getUint16(ref);
+      if (id < 1000 || id > 1002) continue;
+      const start = data + (view.getUint32(ref + 4) & 0xffffff);
+      if (fields.has(id) || start + 5 > dataEnd) throw invalid();
+      const size = view.getUint32(start), length = view.getUint8(start + 4);
+      if (size !== length + 1 || start + 4 + size > dataEnd) throw invalid();
+      const value = String.fromCharCode(...new Uint8Array(view.buffer, view.byteOffset + start + 5, length));
+      if (!/^\d{1,6}(?:\.0+)?$/.test(value)) throw Error('Invalid Sound Designer II audio metadata.');
+      fields.set(id, Number(value));
+    }
+  }
+  const width = fields.get(1000), sampleRate = fields.get(1001), count = fields.get(1002);
+  if (width === undefined || sampleRate === undefined || count === undefined)
+    throw Error('Sound Designer II resource fork is missing audio metadata.');
+  if (width < 1 || width > 4 || sampleRate < 8000 || sampleRate > 192000 || (count !== 1 && count !== 2))
+    throw Error('Sound Designer II requires mono or stereo PCM8/16/24/32 at 8000–192000 Hz.');
+  return { width, sampleRate, count };
+}
+
+/** Read Sound Designer II PCM from an AppleSingle file carrying both original forks. */
+export function decodeSoundDesignerII(bytes: Uint8Array, options: WavDecodeOptions = {}) {
+  const { maxInputBytes = 64 * 1024 * 1024, maxPcmBytes = 128 * 1024 * 1024, maxChunks = 10000 } = options;
+  for (const [value, limit] of [[maxInputBytes, 64 * 1024 * 1024], [maxPcmBytes, 128 * 1024 * 1024], [maxChunks, 10000]])
+    if (!Number.isSafeInteger(value) || value < 1 || value > limit) throw Error('Invalid Sound Designer II decode budget.');
+  if (!(bytes instanceof Uint8Array) || bytes.length > maxInputBytes) throw Error('Invalid or oversized Sound Designer II input.');
+  try { Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')!.get!.call(bytes.buffer); }
+  catch { throw Error('Sound Designer II input must use a nonshared buffer.'); }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const { pcm, resource } = appleSingleForks(view, maxChunks);
+  const { width, sampleRate, count } = soundDesignerMetadata(resource, maxChunks);
+  const frames = (pcm.end - pcm.offset) / (count * width);
+  if (!Number.isSafeInteger(frames) || frames < 1) throw Error('Sound Designer II audio data is not frame-aligned.');
+  if (frames * count * 4 > maxPcmBytes) throw Error('Sound Designer II decoded PCM exceeds the byte budget.');
+  const channels = Array.from({ length: count }, () => new Float32Array(frames));
+  let at = pcm.offset;
+  for (let frame = 0; frame < frames; frame++) {
+    for (const channel of channels) {
+      const sample = width === 1 ? view.getInt8(at) * 256 : width === 2 ? view.getInt16(at) :
+        width === 3 ? (view.getInt8(at) * 65536 + view.getUint16(at + 1)) / 256 : view.getInt32(at) / 65536;
+      channel[frame] = Math.min(32767, Math.round(sample)) / 32768 || 0;
+      at += width;
+    }
+  }
+  return { frames, sampleRate, channels };
+}
