@@ -1945,6 +1945,65 @@ test('reuses the saved sound across visible layer waveforms and reloads it on Re
   expect(await recovery(page)).toEqual(project);
 });
 
+test('keeps waveforms aligned and source reads bounded when scrolling a large audio timeline', async ({ page }) => {
+  const project = newProject(), folder = 'C:/SplashTests/LargeWaveform.spl';
+  const path = 'assets/audio/shared.wav';
+  project.schemaVersion = 63;
+  project.duration = 240;
+  project.layers = Array.from({ length: 96 }, (_, row) => newLayer(`Sound layer ${row + 1}`));
+  project.assets = [{ id: 'shared', path, audio: {
+    name: 'Shared', format: 'pcm16-wav', sampleRate: 8000, channels: 1, frames: 2000,
+  } }];
+  project.audioClips = project.layers.flatMap((layer, row) => Array.from({ length: 8 }, (_, block) => ({
+    id: `clip-${row}-${block}`, layerId: layer.id, assetId: 'shared', startFrame: block * 30 + (row % 4) * 6,
+    offsetSamples: 0, gain: .25,
+  })));
+  const bytes = [...pcm16WavFixture([Array<number>(2000).fill(8192)])];
+  await page.addInitScript(({ project, folder, path, bytes }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    const source = { reads: 0 };
+    Reflect.set(window, 'largeWaveSource', source);
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: { request?: { op: string }; owner?: { path: string } }) => {
+        if (command === 'project_operation') return args?.request?.op === 'select' ? folder : false;
+        if (command !== 'project_audio_read') return null;
+        if (args?.owner?.path !== path) throw Error('Unexpected waveform source.');
+        source.reads++;
+        return Uint8Array.from(bytes).buffer;
+      },
+    });
+  }, { project, folder, path, bytes });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const mix = page.locator('[data-waveform-state]');
+  const overlay = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+  const waveform = (row: number) => overlay.locator(`[data-layer-audio="${project.layers[row].id}"] [data-layer-audio-samples]`);
+  const reads = () => page.evaluate(() => Number(Reflect.get(window, 'largeWaveSource').reads));
+  await expect(overlay).toHaveAttribute('data-layer-audio-state', 'ready');
+  await expect(mix).toHaveAttribute('data-waveform-state', 'ready');
+  await expect(waveform(95)).toHaveAttribute('d', /^M324\.5,/);
+  await expect(waveform(0)).toHaveCount(0);
+  expect(await reads()).toBe(2);
+
+  await page.getByLabel('Timeline layer scroll', { exact: true }).press('End');
+  await expect(waveform(95)).toHaveCount(0);
+  await expect(waveform(0)).toHaveAttribute('d', /^M0\.5,/);
+  await expect(overlay).toHaveAttribute('data-layer-audio-state', 'ready');
+  expect(await reads()).toBe(3);
+
+  const rail = page.getByLabel('Timeline scroll', { exact: true });
+  await rail.evaluate(element => { element.scrollLeft = 123 * 18; });
+  await expect(overlay).toHaveAttribute('data-start-frame', '123');
+  await expect(mix).toHaveAttribute('data-start-frame', '123');
+  await expect(overlay).toHaveAttribute('data-layer-audio-state', 'ready');
+  await expect(mix).toHaveAttribute('data-waveform-state', 'ready');
+  await expect(waveform(0)).toHaveAttribute('d', /^M0\.5,/);
+  await expect(waveform(1)).toHaveAttribute('d', /^M54\.5,/);
+  expect(await reads()).toBe(5);
+  expect(await recovery(page)).toEqual(project);
+});
+
 test('a missing audio source leaves healthy layer waveforms visible and can be retried', async ({ page }, testInfo) => {
  const { project, sources } = unavailableLayerAudioFixture(), folder = 'C:/SplashTests/PartialWaveforms.spl';
  const license = process.env.SPLASH_TEST_LICENSE;
