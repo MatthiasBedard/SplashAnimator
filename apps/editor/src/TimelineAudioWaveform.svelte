@@ -6,7 +6,7 @@
   import {DEFAULT_FRAME_WIDTH} from './timeline-zoom';
   import {movieSoundtrackCuesInRange} from '../../../packages/audio/src/movie-soundtrack';
   import {audioSampleRange} from '../../../packages/audio/src/pcm';
-  let {project,folder,width,frame,frameStart,cellWidth,edit,seek,refresh,openMenu,auditionAllowed=true,includeGraphicAudio=false,includeMovieAudio=false,moviePlan}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void;seek:(frame:number)=>boolean;refresh?:()=>void;openMenu:(event:MouseEvent)=>void;auditionAllowed?:boolean;includeGraphicAudio?:boolean;includeMovieAudio?:boolean;moviePlan:MovieWaveformPlan}=$props();
+  let {project,folder,width,frame,frameStart,cellWidth,edit,seek,refresh,openMenu,auditionAllowed=true,includeGraphicAudio=false,includeMovieAudio=false,showStereo=$bindable(false),moviePlan}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void;seek:(frame:number)=>boolean;refresh?:()=>void;openMenu:(event:MouseEvent)=>void;auditionAllowed?:boolean;includeGraphicAudio?:boolean;includeMovieAudio?:boolean;showStereo?:boolean;moviePlan:MovieWaveformPlan}=$props();
   let audibleSeek=$state(false);
   let auditionCache=$state.raw<{channels:Float32Array[];sampleRate:number;first:number;end:number;fps:number}|undefined>();
   let auditionContext:AudioContext|undefined,auditionSource:AudioBufferSourceNode|undefined,auditionFrame=-1;
@@ -65,7 +65,7 @@
     event.preventDefault();event.stopPropagation();moveTo(next);
   }
   const emptyWaveform = {combined:'',left:'',right:''};
-  let waveformPaths=$state.raw(emptyWaveform),showStereo=$state(false);
+  let waveformPaths=$state.raw(emptyWaveform);
   let waveState=$state('loading'),message=$state('Preparing waveform…'),retry=$state(0);
   let clippingWarning=$state('');
   const descriptionId=`audio-clips-${crypto.randomUUID()}`;
@@ -155,7 +155,7 @@
     </div>
     <div class="waveform-tools">
       <span aria-label="Visible audio clips at current frame" aria-describedby={descriptionId} title={currentDescription}>{currentSpans.length} clips</span>
-      <button aria-label="Separate left and right waveforms" aria-pressed={showStereo} title="Show left above right in the scene waveform" onclick={()=>showStereo=!showStereo}>L/R</button>
+      <button aria-label="Separate left and right waveforms" aria-pressed={showStereo} title="Show the left channel above the right channel in timeline waveforms" onclick={()=>showStereo=!showStereo}>L/R</button>
       <button aria-label="Audition timeline seeking" aria-pressed={audibleSeek} data-audition-ready={!!auditionCache} title="Audition each frame when dragging the ruler or seeking this waveform. Uses the scene mix; moving again replaces the sound. Does not change exports." onclick={()=>{stopAudition();audibleSeek=!audibleSeek;}}>♪</button>
       <button aria-label="Refresh audio waveform" onclick={()=>{retry++;refresh?.();}}>↻</button>
     </div>

@@ -502,6 +502,7 @@
     } finally { busy = false; }
   }
   let layerAudioRefresh=$state(0);
+  let showStereoWaveforms=$state(false);
   let audioClipSnapshot=$state<Project|undefined>();
   let audioClipFrame=$state<number|undefined>();
   let audioClipFocus=$state<string|undefined>();
@@ -4359,6 +4360,7 @@
     return scope?.source.projectFolder ?? projectFolder;
   });
   const timelineAudioLaneHeight=$derived(!scopedSymbol&&(sceneTimelineHasAudio||sceneHasMovieAudio)&&workspace.timelineContent>=105?48:0);
+  const layerWaveformsAvailable=$derived(sceneHasGraphicAudio || (!scopedSymbol && sceneHasMovieAudio) || project.audioClips?.some(clip => clip.layerId !== undefined));
   const timelineArtworkHeight=$derived(workspace.timelineContent-timelineAudioLaneHeight);
   const timelineArtworkRows=$derived(Math.max(1,Math.floor((timelineArtworkHeight-25)/28)));
   const visibleLayers = $derived(expandedLayers.slice(layerStart, layerStart + timelineArtworkRows));
@@ -18793,12 +18795,19 @@
         context={e=>openContext(e,'timeline')} layerContext={e=>openContext(e,'layer',layerId)} cancel={e=>{timelineEdit.cancel(e.pointerId);endTimelineScrub(e.pointerId);}} blur={()=>{endTimelineScrub();timelineEdit.cancel();}}
         listOver={e=>{if(hierarchyDrag)hierarchyPointerY=e.clientY;}} listLeave={e=>{if(!(e.relatedTarget instanceof Node)||!(e.currentTarget as HTMLDivElement).contains(e.relatedTarget)){hierarchyPointerY=null;hierarchyDrop=null;}}}
         rootOver={e=>{if(hierarchyDrag)e.preventDefault();}} rootDrop={e=>dropHierarchy(e)}>
+        {#snippet extras()}
+          {#if layerWaveformsAvailable && !timelineAudioLaneHeight}
+            <button aria-label="Separate left and right waveforms" aria-pressed={showStereoWaveforms}
+              class:active={showStereoWaveforms} title="Show the left channel above the right channel in layer waveforms"
+              onclick={()=>showStereoWaveforms=!showStereoWaveforms}>L/R</button>
+          {/if}
+        {/snippet}
         {#snippet audioLane(width)}
-          {#if timelineAudioLaneHeight}<TimelineAudioWaveform bind:this={timelineWaveform} {project} folder={projectFolder} {width} {frame} {frameStart} {cellWidth} includeGraphicAudio={sceneHasGraphicAudio} includeMovieAudio={sceneHasMovieAudio} moviePlan={sceneMovieWaveform} edit={openAudioClips} openMenu={event=>openContext(event,'sceneAudio')} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>{/if}
+          {#if timelineAudioLaneHeight}<TimelineAudioWaveform bind:this={timelineWaveform} bind:showStereo={showStereoWaveforms} {project} folder={projectFolder} {width} {frame} {frameStart} {cellWidth} includeGraphicAudio={sceneHasGraphicAudio} includeMovieAudio={sceneHasMovieAudio} moviePlan={sceneMovieWaveform} edit={openAudioClips} openMenu={event=>openContext(event,'sceneAudio')} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>{/if}
         {/snippet}
         {#snippet frameOverlay(width)}
-          {#if sceneHasGraphicAudio || (!scopedSymbol && sceneHasMovieAudio) || project.audioClips?.some(clip => clip.layerId !== undefined)}
-            <TimelineLayerAudio refresh={layerAudioRefresh} {project} folder={timelineAudioFolder} {width}
+          {#if layerWaveformsAvailable}
+            <TimelineLayerAudio refresh={layerAudioRefresh} showStereo={showStereoWaveforms} {project} folder={timelineAudioFolder} {width}
               height={timelineArtworkHeight} {frame} {frameStart} {cellWidth} includeGraphicAudio={sceneHasGraphicAudio}
               moviePlan={scopedSymbol ? undefined : sceneMovieWaveform} layerIds={visibleLayers.map(layer => layer.folderRowId ? null : layer.id)}
               label={scopedSymbol ? 'Symbol timeline layer audio waveforms' : 'Timeline layer audio waveforms'} />

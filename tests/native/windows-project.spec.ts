@@ -527,6 +527,7 @@ test('Windows draws saved symbol waveforms in both timeline views', async ({ pla
     await store.writeNewAudio(assetPath, bytes);
     await saveProject(store, project, null);
     app = await launchNative(playwright.chromium, root, 'symbol-waveforms');
+    await app.page.setViewportSize({ width: 1440, height: 1000 });
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await openNativeProject(app, folder);
     await verifySymbolWaveforms(app.page);
@@ -1937,7 +1938,7 @@ for (const mode of ['clip', 'sound', 'start', 'high-rate-start'] as const) test(
   }
 });
 
-test('Windows draws separate left and right scene waveforms', async ({ playwright }) => {
+test('Windows draws separate left and right scene and layer waveforms', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-stereo-waveform-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -1951,6 +1952,7 @@ test('Windows draws separate left and right scene waveforms', async ({ playwrigh
     await saveProject(store, project, null);
     app = await launchNative(playwright.chromium, root, 'stereo-waveform');
     const { page } = app;
+    await page.setViewportSize({ width: 1440, height: 1000 });
     await page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await page.getByRole('button', { name: 'Help', exact: true }).click();
     await page.getByRole('button', { name: 'Register…', exact: true }).click();

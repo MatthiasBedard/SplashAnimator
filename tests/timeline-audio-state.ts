@@ -432,6 +432,9 @@ export async function verifyStereoTimelineWaveform(page: Page, checkReads?: () =
  const right = lane.locator('[data-waveform-channel="right"]');
  const combined = lane.locator('[data-waveform-samples]');
  const waves = timeline.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+ const rowLeft = waves.locator('[data-layer-audio-channel="left"]');
+ const rowRight = waves.locator('[data-layer-audio-channel="right"]');
+ const rowCombined = waves.locator('[data-layer-audio-samples]');
  const position = lane.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
  const path = (first: number, width: number, extent: string) =>
   Array.from({ length: width }, (_, pixel) => 'M' + (first + pixel + .5) + ',' + extent).join('');
@@ -444,6 +447,9 @@ export async function verifyStereoTimelineWaveform(page: Page, checkReads?: () =
  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
  await expect(left).toHaveAttribute('d', path(108, 18, '18.00V23.00'));
  await expect(right).toHaveAttribute('d', path(126, 18, '23.00V33.00'));
+ await expect(rowLeft).toHaveAttribute('d', path(108, 18, '18.00V23.00'), { timeout: 4000 });
+ await expect(rowRight).toHaveAttribute('d', path(126, 18, '23.00V33.00'));
+ await expect(rowCombined).toHaveCount(0);
  await expect(combined).toHaveCount(0);
  await toggle.press('Enter');
  await expect(combined).toHaveAttribute('d', path(108, 18, '18.00V23.00') + path(126, 18, '23.00V33.00'));
@@ -461,8 +467,15 @@ export async function verifyStereoTimelineWaveform(page: Page, checkReads?: () =
  await expect(lane).toHaveAttribute('data-start-frame', '6');
  await expect(left).toHaveAttribute('d', path(0, 24, '18.00V23.00'));
  await expect(right).toHaveAttribute('d', path(24, 24, '23.00V33.00'));
+ await expect(rowLeft).toHaveAttribute('d', path(0, 24, '18.00V23.00'));
+ await expect(rowRight).toHaveAttribute('d', path(24, 24, '23.00V33.00'));
  await position.click({ position: { x: 25, y: 34 } });
+ await expect(waves.locator('[data-layer-audio-active]')).toHaveAttribute('d', 'M0,2H48V26H0Z');
+ await toggle.press('Enter');
+ await expect(rowCombined).toHaveAttribute('d', path(0, 24, '18.00V23.00') + path(24, 24, '23.00V33.00'));
+ await toggle.press('Enter');
+ await expect(rowRight).toHaveAttribute('d', path(24, 24, '23.00V33.00'));
  await expect(position).toHaveAttribute('aria-valuenow', '8');
  await expect(lane.locator('[data-current-enabled-audio-spans]')).toHaveAttribute('d', 'M0,2H48V44H0Z');
- return lane;
+ return timeline;
 }

@@ -670,6 +670,7 @@
     visibleLayers = $derived(orderedLayers.slice(layerStart, layerStart + rowCount));
   const waveformProject = $derived(symbolAudioProject(draft, fps, assets, symbols));
   let waveformRefresh = $state(0);
+  let showStereoWaveforms = $state(false);
   type PointerOwner = {
     pointer: number;
     source: SymbolDefinition;
@@ -1527,14 +1528,19 @@
           />{/if}{/snippet}
       {#snippet frameOverlay(width)}
         {#if waveformProject && width > 0}
-          <TimelineLayerAudio project={waveformProject} loadAudio={loadButtonSound} refresh={waveformRefresh}
+          <TimelineLayerAudio project={waveformProject} loadAudio={loadButtonSound} refresh={waveformRefresh} showStereo={showStereoWaveforms}
             {width} height={timelineContent} {frame} {frameStart} {cellWidth} layerIds={visibleLayers.map(layer => layer.id)}
             label="Symbol timeline layer audio waveforms" includeGraphicAudio={!!waveformProject.symbols?.length} />
         {/if}
       {/snippet}
       {#snippet extras()}
-        {#if waveformProject}<button aria-label="Refresh symbol audio waveforms" title="Refresh symbol audio waveforms"
-          onclick={() => waveformRefresh++}>↻</button>{/if}
+        {#if waveformProject}
+          <button aria-label="Separate left and right waveforms" aria-pressed={showStereoWaveforms}
+            class:active={showStereoWaveforms} title="Show the left channel above the right channel in layer waveforms"
+            onclick={() => showStereoWaveforms = !showStereoWaveforms}>L/R</button>
+          <button aria-label="Refresh symbol audio waveforms" title="Refresh symbol audio waveforms"
+            onclick={() => waveformRefresh++}>↻</button>
+        {/if}
         <button
           aria-label="Undo symbol timeline change"
           title="Undo symbol timeline change"

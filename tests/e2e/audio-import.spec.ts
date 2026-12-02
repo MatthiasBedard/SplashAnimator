@@ -1608,7 +1608,7 @@ for (const stereo of [false, true]) test(stereo
  expect(await recovery(page)).toEqual(expected);
 });
 
-test('separates the left and right scene waveforms without rereading audio', async ({ page }, testInfo) => {
+test('separates the left and right scene and layer waveforms without rereading audio', async ({ page }, testInfo) => {
  const { project, bytes } = stereoTimelineWaveformFixture();
  const folder = 'C:/SplashTests/StereoTimelineWaveform.spl', license = process.env.SPLASH_TEST_LICENSE;
  test.skip(!license, 'Run with the isolated licensing fixture.');
@@ -1628,8 +1628,8 @@ test('separates the left and right scene waveforms without rereading audio', asy
  }, { project, bytes: [...bytes], folder, license });
  await page.goto('/');
  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
- const lane = await verifyStereoTimelineWaveform(page, () => page.evaluate(() => Reflect.get(window, 'stereoWaveformReads')()));
- await lane.screenshot({ path: testInfo.outputPath('stereo-scene-waveform.png') });
+ const timeline = await verifyStereoTimelineWaveform(page, () => page.evaluate(() => Reflect.get(window, 'stereoWaveformReads')()));
+ await timeline.screenshot({ path: testInfo.outputPath('stereo-timeline-waveforms.png') });
  await page.getByRole('button', { name: 'Control', exact: true }).click();
  await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
  const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });

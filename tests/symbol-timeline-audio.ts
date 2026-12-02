@@ -1047,6 +1047,12 @@ export async function verifySymbolLibraryDrop(page: Page) {
   await sound.dragTo(timeline, { targetPosition: { x: 26, y: 65 } });
   await expect(overlay).toHaveAttribute('data-layer-audio-state', 'ready', { timeout: 4000 });
   await expect(waveform).toHaveAttribute('d', /^M18\.5,/);
+  const stereo = workspace.getByRole('button', { name: 'Separate left and right waveforms', exact: true });
+  await stereo.press('Enter');
+  for (const channel of ['left', 'right'])
+    await expect(overlay.locator(`[data-layer-audio-channel="${channel}"]`)).toHaveAttribute('d', /^M18\.5,/);
+  await stereo.press('Space');
+  await expect(waveform).toHaveAttribute('d', /^M18\.5,/);
   await expect(overlay.locator('[data-layer-audio="locked-sound"]')).toHaveCount(0);
   await timeline.press('Control+z');
   await expect(overlay).toHaveCount(0);
@@ -1362,6 +1368,13 @@ export async function verifySymbolWaveforms(page: Page) {
   const track = panel.getByLabel('Timeline frames', { exact: true });
   const rail = panel.getByRole('scrollbar', { name: 'Timeline scroll', exact: true });
   await expect(rows).toHaveAttribute('data-layer-audio-state', 'ready', { timeout: 4500 });
+  await expect(wave).toHaveAttribute('d', waveformFor(5, 0, 18));
+  const stereo = panel.getByRole('button', { name: 'Separate left and right waveforms', exact: true });
+  await stereo.press('Enter');
+  await expect(stereo).toHaveAttribute('aria-pressed', 'true');
+  for (const channel of ['left', 'right'])
+    await expect(rows.locator(`[data-layer-audio-channel="${channel}"]`)).toHaveAttribute('d', waveformFor(5, 0, 18));
+  await stereo.press('Space');
   await expect(wave).toHaveAttribute('d', waveformFor(5, 0, 18));
   await expect(active).toHaveAttribute('d', '');
   const bounds = (await track.boundingBox())!;

@@ -5,11 +5,11 @@
  import type {LayerSymbolAudioCue} from '../../../packages/audio/src/graphic-symbol-audio';
  import {audioDirectory} from './storage';
  import {movieSoundtrackCuesInRange} from '../../../packages/audio/src/movie-soundtrack';
- import {audioWaveformPath,graphicWaveformSpan,skippedTimelineAudioStarts,timelineWaveformSampleRate,waveformClipSamples,waveformGraphicCues,waveformProjectRange,waveformRepeatMarks,waveformSilenceReason,waveformStopMarkers,type MovieWaveformPlan} from './audio-waveform';
- let {project,folder=null,loadAudio,width,height,frame,frameStart,cellWidth,layerIds,refresh=0,rowOrigin=25,rowStep=28,label='Timeline layer audio waveforms',includeGraphicAudio=false,moviePlan={cues:[],error:''}}:{
-   project:Project;folder?:string|null;loadAudio?:(path:string,signal:AbortSignal)=>Promise<Uint8Array>;width:number;height:number;frame:number;frameStart:number;cellWidth:number;layerIds:(string|null)[];refresh?:number;rowOrigin?:number;rowStep?:number;label?:string;includeGraphicAudio?:boolean;moviePlan?:MovieWaveformPlan;
+ import {audioWaveformPaths,graphicWaveformSpan,skippedTimelineAudioStarts,timelineWaveformSampleRate,waveformClipSamples,waveformGraphicCues,waveformProjectRange,waveformRepeatMarks,waveformSilenceReason,waveformStopMarkers,type MovieWaveformPlan} from './audio-waveform';
+ let {project,folder=null,loadAudio,width,height,frame,frameStart,cellWidth,layerIds,refresh=0,rowOrigin=25,rowStep=28,label='Timeline layer audio waveforms',includeGraphicAudio=false,showStereo=false,moviePlan={cues:[],error:''}}:{
+   project:Project;folder?:string|null;loadAudio?:(path:string,signal:AbortSignal)=>Promise<Uint8Array>;width:number;height:number;frame:number;frameStart:number;cellWidth:number;layerIds:(string|null)[];refresh?:number;rowOrigin?:number;rowStep?:number;label?:string;includeGraphicAudio?:boolean;showStereo?:boolean;moviePlan?:MovieWaveformPlan;
  }=$props();
- let paths=$state.raw(new SvelteMap<string,string>()),failures=$state.raw(new SvelteMap<string,string>());
+ let paths=$state.raw(new SvelteMap<string,Awaited<ReturnType<typeof audioWaveformPaths>>>()),failures=$state.raw(new SvelteMap<string,string>());
  let waveState=$state('loading'),message=$state('Preparing layer audio'),globalFailure=$state('');
  const pixels=$derived(Math.max(1,Math.min(8192,Math.ceil(width))));
  const last=$derived(Math.min(project.duration,frameStart+Math.ceil(pixels/cellWidth)));
@@ -139,7 +139,7 @@
              {signal,startFrame:first,endFrame:end,sampleRate:rate,channelCount:2,skipSilentSources:true,
               ...(symbolCues.has(id)?{sceneAudioBaseRate:rate,graphicViewport:{layerId:id},
                 includeMovieAudio:!!symbolCues.get(id)?.movie,movieViewport:{layerId:id}}:{})});
-           const path=await audioWaveformPath(mixed.channels,mixed.sampleRate,snapshot.fps,first,cell,count,signal);
+           const path=await audioWaveformPaths(mixed.channels,mixed.sampleRate,snapshot.fps,first,cell,count,signal,true);
            signal.throwIfAborted();
            paths.set(id, path);
          } catch (cause) {
@@ -156,7 +156,7 @@
  });
 </script>
 <svg class="layer-audio" {width} {height} viewBox={`0 0 ${Math.max(1,width)} ${height}`} role="img" aria-label={label} data-layer-audio-state={waveState} data-start-frame={frameStart}>
- <title>{message}</title>
+ <title>{message}{showStereo ? ' Left channel above right channel.' : ''}</title>
  {#each rows as row (row.id)}
  {@const failure = failures.get(row.id) ?? globalFailure}
  <g transform={`translate(0,${rowOrigin+row.index*rowStep})`} data-layer-audio={row.id} aria-label={`${row.name}${row.clips.length ? ': ' + row.clips.map(clip=>clip.name).join(', ') : ''}${failure ? '. Audio unavailable. ' + failure : ''}`}>
@@ -164,7 +164,13 @@
   <path d={row.clips.filter(clip=>!clip.silence).map(clip=>clip.path).join('')} class="bounds"/>
   <path d={row.clips.filter(clip=>clip.silence).map(clip=>clip.path).join('')} class="silent-bounds" data-layer-audio-silent/>
   <path d={row.clips.filter(({silence,timing})=>!silence&&timing.start<currentEnd&&timing.end>currentStart).map(clip=>clip.path).join('')} class="active" data-layer-audio-active/>
-  <path d={paths.get(row.id)??''} transform="translate(0,10) scale(1,.35)" class="samples" data-layer-audio-samples/>
+  {#if showStereo}
+    <path d={`M0,8.75H${width}M0,19.75H${width}`} class="channel-baseline"/>
+    <path d={paths.get(row.id)?.left??''} transform="translate(0,3) scale(1,.25)" class="samples" data-layer-audio-channel="left"/>
+    <path d={paths.get(row.id)?.right??''} transform="translate(0,14) scale(1,.25)" class="samples" data-layer-audio-channel="right"/>
+  {:else}
+    <path d={paths.get(row.id)?.combined??''} transform="translate(0,10) scale(1,.35)" class="samples" data-layer-audio-samples/>
+  {/if}
   <path d={row.repeatMarks} transform="translate(0,21) scale(1,5)" class="repeat-marks" data-layer-audio-repeat-marks/>
   {#each row.stopMarkers as marker (marker.frame)}
     <rect x={marker.x} y="3" width="6" height="6" class="stop-marker" data-layer-audio-stop-frame={marker.frame}>
@@ -178,6 +184,7 @@
 <style>
  .layer-audio{position:absolute;left:0;top:0;pointer-events:none;overflow:hidden;color:var(--accent-text,#8ac7ff)}
  path{fill:none;stroke:currentColor;stroke-width:1}.bounds,.silent-bounds{opacity:.45}.active{stroke-width:2}.samples{vector-effect:non-scaling-stroke}text{fill:currentColor;font-size:10px}
+ .channel-baseline{opacity:.2}
  .silent-bounds{stroke-dasharray:4 3}
  .repeat-marks{vector-effect:non-scaling-stroke;stroke-width:1.5;stroke-linecap:round}
  .stop-marker{fill:currentColor}
