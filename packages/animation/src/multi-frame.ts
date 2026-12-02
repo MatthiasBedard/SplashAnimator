@@ -3,6 +3,7 @@ import { expandSelection } from '../../document/src/groups';
 import { transformVectors, type Matrix } from '../../geometry/src/affine';
 import { lassoContains, combineSelection, type SelectionMode } from '../../geometry/src/lasso';
 import type { Point } from '../../document/src';
+import { symbolArtworkEnclosed } from '../../geometry/src/symbol-selection';
 
 /** Frontmost-first object/group picking across exposure-scoped identities. */
 export function pickMultiFrameGroup<Track extends ReturnType<typeof multiFrameKeys>[number]>(
@@ -51,7 +52,8 @@ export function selectMultiFrames(
       all.push(...key.shapes.map((s) => multiFrameId(layer.id, key.frame, s.id)));
       const ids = expandSelection(
         key.shapes,
-        key.shapes.filter((s) => lassoContains(s, ring)).map((s) => s.id),
+        key.shapes.filter(s => s.kind === 'symbol'
+          ? symbolArtworkEnclosed(project, s, layer.id, 0, ring) : lassoContains(s, ring)).map(s => s.id),
         [],
       );
       hits.push(...ids.map((id) => multiFrameId(layer.id, key.frame, id)));

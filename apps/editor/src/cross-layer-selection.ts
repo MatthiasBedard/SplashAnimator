@@ -25,6 +25,7 @@ import { connectedMergeIndices, mergeControlBounds, mergeDrawingComponent } from
 import { containsPoint, worldPaths } from '../../../packages/geometry/src/drawing';
 import { evenOddPaint, intersectPaint, nonzeroPaint } from '../../../packages/geometry/src/paint-clipping';
 import { regionContains, type PaintRegion } from '../../../packages/geometry/src/paint-region';
+import { symbolArtworkEnclosed } from '../../../packages/geometry/src/symbol-selection';
 
 type MaskBounds = ReturnType<typeof mergeControlBounds>;
 type ClipMask = { bounds: MaskBounds; region?: PaintRegion };
@@ -233,6 +234,7 @@ export function selectCurrentLayers(
   ring: Point[],
   previous: string[] | null,
   mode: SelectionMode,
+  clocks?: Record<string, number>,
 ) {
   if (ring.length > 1024 || ring.some((p) => ![p.x, p.y].every(Number.isFinite)))
     throw Error('Selection requires at most 1,024 finite points.');
@@ -247,6 +249,8 @@ export function selectCurrentLayers(
     all.push(...key.shapes.map((s) => multiFrameId(layer.id, key.frame, s.id)));
     const picked = key.shapes.filter(shape => {
       const footprint = mask?.footprints?.get(shape.id);
+      if (shape.kind === 'symbol' && !footprint)
+        return symbolArtworkEnclosed(project, shape, layer.id, frame - key.frame, ring, clocks);
       if (Array.isArray(footprint)) {
         const boundaries = footprint.flatMap(polygon =>
           polygon.map(contour => contour.map(([x, y]) => ({ x, y }))));

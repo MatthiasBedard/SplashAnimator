@@ -8,13 +8,16 @@ import { hasMaskChain } from '../../../packages/document/src/layer-masks';
 export function createMaskedPlacementHit() {
   let probe: CanvasRenderingContext2D | undefined;
   return (project: Project, frame: number, clocks: Record<string, number> | undefined,
-    layerId: string, shapeId: string, sources: string[], hasOwner: boolean, checkScene: boolean, point: Point) => {
+    layerId: string, shapeId: string, sources: string[], hasOwner: boolean, checkScene: boolean, point: Point, checkSymbol = false) => {
     const layer = project.layers.find(l => l.id === layerId)!;
     const key = keyAt(layer, frame), placement = key.shapes.find(s => s.id === shapeId);
     if (!placement) return false;
     const items: SymbolPaintItem[] = [];
     evaluate({ ...project, layers: [{ ...layer, keys: [{ ...key, shapes: [placement] }] }] }, frame, clocks, items);
-    if (!checkScene && !items.some(item => item.kind === 'masked-symbol' && (hasOwner || hasMaskChain(item.masks)))) return true;
+    const hasMasks = (items: SymbolPaintItem[]): boolean => items.some(item => item.kind === 'masked-symbol' &&
+      (hasOwner || (checkSymbol ? item.masks.length > 0 || item.layers.some(layer => hasMasks(layer.items))
+        : hasMaskChain(item.masks))));
+    if (!checkScene && !hasMasks(items)) return true;
     const layers = [{ id: layerId, visible: true, items }];
     const masks = [];
     let member = layerId;

@@ -16,6 +16,7 @@ import {
 } from '../packages/geometry/src/symbols';
 import { worldPoint } from '../packages/geometry/src';
 import { evaluate } from '../packages/animation/src';
+import { hitSymbolArtwork, symbolArtworkEnclosed } from '../packages/geometry/src/symbol-selection';
 const artwork = (): Vector => ({
   id: 'art',
   kind: 'rectangle',
@@ -29,6 +30,47 @@ const artwork = (): Vector => ({
   stroke: '#000000',
   strokeWidth: 0,
   points: [],
+});
+
+it('picks a transformed nested Movie Clip using its sampled clock and leaf geometry', () => {
+  const ink = { ...artwork(), x: 0, y: 0, width: 20, height: 20, rotation: 0, transform: undefined, kind: 'ellipse' as const };
+  const child = {
+    id: 'child', name: 'Child', width: 60, height: 60, defaultPlayback: 'movie' as const, shapes: [ink],
+    timeline: { duration: 3, keys: [{ frame: 1, shapes: [{ ...ink, x: 80 }] }, { frame: 2, shapes: [] }] },
+  };
+  const parent = { id: 'parent', name: 'Parent', width: 60, height: 60, shapes: [symbolInstance(child, 10, 5)] };
+  const project = newProject();
+  project.symbols = [parent, child];
+  const layer = project.layers[0];
+  const placement = { ...symbolInstance(parent, 150, 150), transform: [-1, 0.2, 0.3, 1] as Vector['transform'] };
+  layer.keys[0].shapes = [placement];
+  const address = `${layer.id}/${placement.id}/${parent.shapes[0].id}/${child.id}`;
+  const clocks = { [address]: 1 };
+  const [visible] = evaluate(project, 0, clocks);
+  const [initial] = evaluate(project, 0);
+  expect(hitSymbolArtwork(project, placement, layer.id, 0, worldPoint(visible, { x: 10, y: 10 }), 0, clocks)).toBe(true);
+  expect(hitSymbolArtwork(project, placement, layer.id, 0, worldPoint(initial, { x: 10, y: 10 }), 0, clocks)).toBe(false);
+  expect(hitSymbolArtwork(project, placement, layer.id, 0, worldPoint(visible, { x: 0, y: 0 }), 0, clocks)).toBe(false);
+  expect(hitSymbolArtwork(project, placement, layer.id, 0, worldPoint(visible, { x: 10, y: 10 }), 0, { [address]: 2 })).toBe(false);
+});
+
+it('encloses the visible part of a symbol after clipping its internal mask', () => {
+  const ink = { ...artwork(), x: 0, y: 0, width: 60, height: 40, rotation: 0, transform: undefined };
+  const definition = {
+    id: 'masked', name: 'Masked', width: 60, height: 40, shapes: [ink],
+    timeline: {
+      duration: 1, keys: [],
+      layers: [{ id: 'mask', name: 'Mask', visible: true, locked: true, keys: [{ frame: 0, shapes: [{ ...ink, id: 'clip', x: 30, width: 10 }] }] }],
+      layerMasks: [{ maskLayerId: 'mask', layerIds: ['@base'] }],
+    },
+  };
+  const placement = symbolInstance(definition, 100, 100);
+  const project = { symbols: [definition] };
+  const box = (left: number, right: number) => [
+    { x: left, y: 99 }, { x: right, y: 99 }, { x: right, y: 141 }, { x: left, y: 141 },
+  ];
+  expect(symbolArtworkEnclosed(project, placement, 'main', 0, box(129, 141))).toBe(true);
+  expect(symbolArtworkEnclosed(project, placement, 'main', 0, box(99, 129))).toBe(false);
 });
 it('validates nested definition edits together before publishing any replacement', () => {
   const p = newProject();

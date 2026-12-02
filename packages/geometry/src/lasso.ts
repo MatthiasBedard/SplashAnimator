@@ -38,7 +38,7 @@ export function lassoContainsBoundaries(boundaries: Point[][], ring: Point[]): b
   if (area < epsilon) return false;
   const containsEdge = (corners: Point[], a: Point, i: number) => {
     if (!inside(ring, a)) return false;
-    const b = corners[(i + 1) % 4],
+    const b = corners[(i + 1) % corners.length],
       d = sub(b, a),
       length2 = d.x * d.x + d.y * d.y;
     if (length2 < epsilon * epsilon) return true;

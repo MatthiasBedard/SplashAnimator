@@ -1019,6 +1019,7 @@
     rangePivotDrag,
   } from '../../../packages/geometry/src/range-handles';
   import { expandSymbols, hasInstanceBlur } from '../../../packages/geometry/src/symbols';
+  import { hitSymbolArtwork, symbolArtworkEnclosed } from '../../../packages/geometry/src/symbol-selection';
   import {
     multiFrameKeys as legacyMultiFrameKeys,
     pickMultiFrameGroup,
@@ -2300,7 +2301,6 @@
   import {dissolveContourAnchor} from '../../../packages/geometry/src/simplify-contour-spans';
   import {
     lassoContains,
-    lassoTouches,
     selectionOutlinePicks,
     combineSelection,
     type SelectionMode,
@@ -2784,7 +2784,7 @@
           current: clone(paintCutMask()),
           polygon: clone(points),
           mode: lassoSelectionMode,
-        },shapes.filter(directMember).map(s=>s.id),job.signal,previousOmissions ? [...previousOmissions] : undefined);
+        },shapes.filter(s => s.kind !== 'symbol' && directMember(s)).map(s=>s.id),job.signal,previousOmissions ? [...previousOmissions] : undefined);
         if (
           paintSelectionJob===job&&!job.signal.aborted&&project===source&&projectRenderSignature===signature&&historyTick===revision&&paintRegion===selection&&
           context === lassoContext() &&
@@ -2801,11 +2801,12 @@
           selected = 'whole' in result ? result.whole ?? [] : [];
           // Text is never cut. When the outline selects no paint, touched text
           // is selected whole; a paint region and objects cannot move together.
-          const texts = shapes.filter(s => s.kind === 'text' && directMember(s) && lassoTouches(s, points)).map(s => s.id);
-          if (texts.length && !paintRegion.length)
+          const whole = shapes.filter(s => directMember(s) &&
+            (s.kind === 'text' || s.kind === 'symbol') && stageOutlinePicks(s, points)).map(s => s.id);
+          if (whole.length && !paintRegion.length)
             selected = expandSelection(shapes, lassoSelectionMode === 'replace'
-              ? [...new Set([...selected, ...texts])]
-              : combineSelection(selectedBefore, texts, lassoSelectionMode), groupScope);
+              ? [...new Set([...selected, ...whole])]
+              : combineSelection(selectedBefore, whole, lassoSelectionMode), groupScope);
           error = '';
           status = omitted?.length ? (paintRegion.length
             ? 'Selected the paint that could be resolved. Some drawings were too fine to cut and were left out.'
@@ -2823,7 +2824,7 @@
     }
     const hits = expandSelection(
       shapes,
-      shapes.filter((s) => inScope(s, groupScope) && selectionOutlinePicks(s, points)).map((s) => s.id),
+      shapes.filter((s) => inScope(s, groupScope) && stageOutlinePicks(s, points)).map((s) => s.id),
       groupScope,
     );
     selected = combineSelection(selected, hits, lassoSelectionMode);
@@ -5850,6 +5851,22 @@
   const graphicBlurPresent=$derived(hasInstanceBlur(project));
   const hasLocalMasks = $derived(project.symbols?.some(d => d.timeline?.layerMasks?.length));
   const hasSceneChain = $derived(hasMaskChain(project.layerMasks));
+  function stageOutlinePicks(shape: Vector, ring: Point[]) {
+    return shape.kind === 'symbol'
+      ? symbolArtworkEnclosed(project, shape, layerId, frame - keyAt(activeLayer, frame).frame, ring, authoringMovieFrames)
+      : selectionOutlinePicks(shape, ring);
+  }
+  function stageArtworkHit(shape: Vector, layer: Project['layers'][number], point: Point, radius: number) {
+    const symbol = shape.kind === 'symbol';
+    if (symbol ? !hitSymbolArtwork(project, shape, layer.id, frame - keyAt(layer, frame).frame, point, radius, authoringMovieFrames)
+      : !hit(shape, point, radius)) return false;
+    if (!hasSceneChain && !(symbol && hasLocalMasks)) return true;
+    const owners = maskAncestors(project.layerMasks ?? [], layer.id);
+    const checkScene = hasSceneChain && owners.length > 0;
+    return !(checkScene || (symbol && hasLocalMasks)) ||
+      maskedPlacementHit(stagePaintProject(frame), frame, authoringMovieFrames, layer.id, shape.id,
+        maskAncestors(stageMasks, layer.id), owners.length > 0, checkScene, point, symbol);
+  }
   function stagePick(p: Point, editable: boolean, radius: number, direct: boolean) {
     if(liveVisibleInterior){try{if(!liveStageReady||liveStagePainter?.foregroundSampled(frame,p,4/zoom))return;}catch(cause){error=String(cause);return;}}
     for (const layer of [...project.layers].reverse()) {
@@ -5857,16 +5874,12 @@
       if (groupScope.length && layer.id !== layerId) continue;
       if (!layer.visible || (editable && layer.locked)) continue;
       if (layer.id!==layerId && project.layerMasks?.some(m=>m.maskLayerId===layer.id)) continue;
-      const owners = (hasLocalMasks || hasSceneChain) ? maskAncestors(project.layerMasks ?? [], layer.id) : [];
       const found = [...keyAt(layer, frame).shapes]
         .reverse()
         .find(
           (s) =>
             inScope(s, groupScope) &&
-            (!direct || directMember(s)) && hit(s, p, radius) &&
-            (!((hasSceneChain && owners.length) || (hasLocalMasks && s.kind === 'symbol')) ||
-              maskedPlacementHit(stagePaintProject(frame), frame, authoringMovieFrames, layer.id, s.id,
-                maskAncestors(stageMasks, layer.id), owners.length > 0, !!(owners.length && hasSceneChain), p)),
+            (!direct || directMember(s)) && stageArtworkHit(s, layer, p, radius),
         );
       if (found) {
         if(liveVisibleInterior&&editable){try{liveStagePainter?.authored(frame,[layer.id]);}catch(cause){error=String(cause);return;}}
@@ -6213,7 +6226,7 @@
   }
   function pickCrossStageSelection(point: Point, cycle = false) {
     return pickMultiFrameGroup(currentLayerPointTracks(currentLayerKeys(project, frame), point),
-      (shape, track) => (!track.pointIds || track.pointIds.has(shape.id)) && hit(shape, point, 4 / zoom),
+      (shape, track) => (!track.pointIds || track.pointIds.has(shape.id)) && stageArtworkHit(shape, track.layer, point, 4 / zoom),
       multiSelection, cycle);
   }
   function openCrossStageScope(e: MouseEvent) {
@@ -6243,7 +6256,7 @@
     let found:{track:ReturnType<typeof currentLayerPointTracks>[number];shape:Vector}|undefined;
     try{
       for(const track of [...currentLayerPointTracks(currentLayerKeys(project,frame),p)].sort((a,b)=>b.order-a.order)){
-        const shape=[...track.keys[0].shapes].reverse().find(s=>(!track.pointIds||track.pointIds.has(s.id))&&hit(s,p,4/zoom));
+        const shape=[...track.keys[0].shapes].reverse().find(s=>(!track.pointIds||track.pointIds.has(s.id))&&stageArtworkHit(s,track.layer,p,4/zoom));
         if(shape){found={track,shape};break;}
       }
     }catch{return false;}
@@ -6599,7 +6612,7 @@
       }
     } else if (surface === 'canvas' && !keyboardOrigin) {
       const p = stagePointer(e);
-      const shape = [...shapes].reverse().find((s) => hit(s, p, 5 / zoom));
+      const shape = [...shapes].reverse().find((s) => inScope(s, groupScope) && stageArtworkHit(s, activeLayer, p, 5 / zoom));
       if (shape && !(paintRegion.length && regionContains(paintRegion,p)) && !selected.includes(shape.id) && !activeLayer.locked && activeLayer.visible) {
         selected = expandSelection(shapes, [shape.id], groupScope);
         paintRegion = [];
@@ -7407,8 +7420,9 @@
             crossLayerMode
               ? currentLayerPointTracks(currentLayerKeys(project, rangeStart), p)
               : legacyMultiFrameKeys(project, multiLayers, rangeStart, rangeEnd),
-            (shape, track) => (!('pointIds' in track) || !track.pointIds ||
-              track.pointIds.has(shape.id)) && hit(shape, p, 4 / zoom),
+            (shape, track) => (!track.pointIds || track.pointIds.has(shape.id)) &&
+              (shape.kind === 'symbol' ? hitSymbolArtwork(project, shape, track.layer.id, 0, p, 4 / zoom)
+                : hit(shape, p, 4 / zoom)),
             multiSelection,
             e.altKey,
           );
@@ -8632,8 +8646,8 @@
         else if (lassoSelectionMode === 'replace') paintRegion = [];
       } else
         selected = shapes
-          .filter((s) => s.kind === 'text'
-            ? lassoTouches(s, [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }])
+          .filter((s) => s.kind === 'text' || s.kind === 'symbol'
+            ? stageOutlinePicks(s, [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }])
             : authoringCorners(s)
               .every(
                 (p) =>
@@ -11025,7 +11039,7 @@
     const ringBox={left:Math.min(...xs),top:Math.min(...ys),right:Math.max(...xs),bottom:Math.max(...ys)};
     const crossedTracks=(source:Project,masks?:Map<string,PaintRegion>)=>paintTracks(source).filter(({layer,keys:[key]})=>
       (mode!=='replace'&&masks?.has(layer.id))||key.shapes.some(shape=>{
-        if(shape.groups?.length||shape.kind==='text'||lassoContains(shape,ring))return false;
+        if(shape.groups?.length||shape.kind==='text'||shape.kind==='symbol'||lassoContains(shape,ring))return false;
         const b=objectBounds(shape);
         return b.left<ringBox.right&&b.right>ringBox.left&&b.top<ringBox.bottom&&b.bottom>ringBox.top;
       }));
@@ -11049,18 +11063,18 @@
       // Pieces of an earlier split are carried by its masks; everything else stays whole.
       const previousWhole=previous.filter(id=>!split?.created.has((JSON.parse(id) as [string,number,string])[2]));
       const kept=new Set(previousWhole),tracks=crossedTracks(base,split?.masks),paintLayers=new Set(tracks.map(t=>t.layer.id));
-      const objects=selectCurrentLayers(base,at,ring,previousWhole,mode).filter(id=>{
+      const objects=selectCurrentLayers(base,at,ring,previousWhole,mode,authoringMovieFrames).filter(id=>{
         const [layer,,shape]=JSON.parse(id) as [string,number,string];
         if(!paintLayers.has(layer)||kept.has(id))return true;
         const track=tracks.find(t=>t.layer.id===layer)!,picked=track.keys[0].shapes.find(s=>s.id===shape);
         // Grouped artwork and text stay whole beside the paint that is cut.
-        return !!picked?.groups?.length||picked?.kind==='text';
+        return !!picked?.groups?.length||picked?.kind==='text'||picked?.kind==='symbol';
       });
       const replaced:[string,Vector[]][]=[],masks:[string,PaintRegion][]=[],omittedByLayer:[string,string[]][]=[],created:string[]=[];
       const chosen=[...objects];let omittedAny=false;
       for(const {layer,keys:[key]} of tracks){
         const shapesInKey=$state.snapshot(key.shapes) as Vector[];
-        const eligible=shapesInKey.filter(s=>!s.groups?.length&&!kept.has(multiFrameId(layer.id,key.frame,s.id))).map(s=>s.id);
+        const eligible=shapesInKey.filter(s=>s.kind!=='symbol'&&!s.groups?.length&&!kept.has(multiFrameId(layer.id,key.frame,s.id))).map(s=>s.id);
         const before=mode==='replace'?[]:split?.masks.get(layer.id)??[];
         if(!eligible.length||(mode!=='replace'&&mode!=='add'&&!before.length))continue;
         const result=await selectPaintRegionInWorker(clone(shapesInKey),{current:clone(before),polygon:clone(ring),mode},eligible,job.signal,
@@ -11173,7 +11187,7 @@
   }
   function multiFrameKeys(...args:Parameters<typeof legacyMultiFrameKeys>){return crossLayerMode?currentLayerKeys(args[0],args[2]):legacyMultiFrameKeys(...args);}
   function multiFrameMembers(...args:Parameters<typeof legacyMultiFrameMembers>){return crossLayerMode?currentLayerMembers(args[0],args[2],args[4]??null):legacyMultiFrameMembers(...args);}
-  function selectMultiFrames(...args:Parameters<typeof legacySelectMultiFrames>){return crossLayerMode?selectCurrentLayers(args[0],args[2],args[4],args[5],args[6]):legacySelectMultiFrames(...args);}
+  function selectMultiFrames(...args:Parameters<typeof legacySelectMultiFrames>){return crossLayerMode?selectCurrentLayers(args[0],args[2],args[4],args[5],args[6],authoringMovieFrames):legacySelectMultiFrames(...args);}
   function deleteMultiFrames(...args:Parameters<typeof legacyDeleteMultiFrames>){return crossLayerMode?prepareCurrentLayerChange(args[0],args[2],args[4]??crossLayerIds(args[0]),{kind:'delete'}):legacyDeleteMultiFrames(...args);}
   function translateMultiFrames(...args:Parameters<typeof legacyTranslateMultiFrames>){return crossLayerMode?prepareCurrentLayerChange(args[0],args[2],args[6]??crossLayerIds(args[0]),{kind:'move',x:args[4],y:args[5]}):legacyTranslateMultiFrames(...args);}
   function transformMultiFrames(...args:Parameters<typeof legacyTransformMultiFrames>){return crossLayerMode?prepareCurrentLayerChange(args[0],args[2],args[5]??crossLayerIds(args[0]),{kind:'transform',matrix:args[4]}):legacyTransformMultiFrames(...args);}
