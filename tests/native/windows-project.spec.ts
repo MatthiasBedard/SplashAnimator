@@ -1118,8 +1118,9 @@ test('Windows finds each Library sound use on the timeline without editing it', 
   } finally { await app?.close(); }
 });
 
-for (const atCell of [false, true]) test(atCell
+for (const placement of ['same', 'separate', 'cell'] as const) test(placement === 'cell'
   ? 'Windows saves and reopens a Library sound placed from a timeline cell'
+  : placement === 'separate' ? 'Windows saves and reopens Library sounds on separate layers'
   : 'Windows saves and reopens a group of sounds placed from the Library', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-library-audio-'));
@@ -1133,6 +1134,7 @@ for (const atCell of [false, true]) test(atCell
     await saveProject(store, project, null);
     app = await launchNative(playwright.chromium, root, 'library-audio-placement');
     const { page } = app;
+    await page.setViewportSize({ width: 1440, height: 1000 });
     await page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await page.getByRole('button', { name: 'Help', exact: true }).click();
     await page.getByRole('button', { name: 'Register…', exact: true }).click();
@@ -1145,13 +1147,15 @@ for (const atCell of [false, true]) test(atCell
     }
     await page.keyboard.press('Escape');
     await openNativeProject(app, folder);
-    const expected = atCell ? await placeLibraryAudioAtCell(page, project) : await placeLibraryAudioSelection(page, project);
+    const atCell = placement === 'cell';
+    const expected = atCell ? await placeLibraryAudioAtCell(page, project) : await placeLibraryAudioSelection(page, project, placement === 'separate');
     await page.keyboard.press('Control+s');
     await expect.poll(async () => (await loadProject(store)).project).toEqual(expected);
     await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
     await openNativeProject(app, folder);
     const waves = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
-    await expect(waves.locator(`[data-layer-audio="${project.layers[0].id}"] [data-layer-audio-samples]`)).toHaveAttribute('d', /^M108\.5,/);
+    for (const owner of new Set(expected.audioClips!.map(clip => clip.layerId)))
+      await expect(waves.locator(`[data-layer-audio="${owner}"] [data-layer-audio-samples]`)).toHaveAttribute('d', /^M108\.5,/);
     if (atCell) {
       expect((await loadProject(store)).project).toEqual(expected);
       for (const [index, asset] of project.assets.entries()) expect(await store.readAudio(asset.path)).toEqual(files[index]);

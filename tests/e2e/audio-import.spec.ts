@@ -459,7 +459,9 @@ test('places a Library sound from an empty timeline cell', async ({ page }) => {
   expect(await page.evaluate(() => Reflect.get(window, 'unexpectedAudioWrite'))).toBeUndefined();
 });
 
-for (const mixedRates of [false, true]) test(`places selected Library sounds on the timeline in one edit${mixedRates ? ' with mixed sample rates' : ''}`, async ({ page }, testInfo) => {
+for (const [mixedRates, separateLayers] of [[false, false], [true, false], [false, true]]) test(separateLayers
+  ? 'places selected Library sounds on separate layers in one edit'
+  : `places selected Library sounds on the timeline in one edit${mixedRates ? ' with mixed sample rates' : ''}`, async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing test fixture.');
   const sampleRate = mixedRates ? 48000 : 8000;
@@ -483,10 +485,10 @@ for (const mixedRates of [false, true]) test(`places selected Library sounds on 
   }, { project, files: files.map(file => [...file]), license, folder });
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-  const placed = await placeLibraryAudioSelection(page, project);
+  const placed = await placeLibraryAudioSelection(page, project, separateLayers);
   const waves = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
-  const target = waves.locator(`[data-layer-audio="${project.layers[0].id}"] [data-layer-audio-samples]`);
-  await expect(target).toHaveAttribute('d', /^M108\.5,/);
+  for (const owner of new Set(placed.audioClips!.map(clip => clip.layerId)))
+    await expect(waves.locator(`[data-layer-audio="${owner}"] [data-layer-audio-samples]`)).toHaveAttribute('d', /^M108\.5,/);
   await page.getByRole('button', { name: 'Control', exact: true }).click();
   await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
   const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });

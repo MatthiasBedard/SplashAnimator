@@ -176,12 +176,12 @@ export async function placeLibraryAudioAtCell(page: Page, original: Project) {
   return placed;
 }
 
-export async function placeLibraryAudioSelection(page: Page, original: Project) {
+export async function placeLibraryAudioSelection(page: Page, original: Project, separateLayers = false) {
   const timeline = page.getByLabel('Timeline frames', { exact: true });
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1') ?? 'null')?.project as Project | undefined);
   const bell = page.getByRole('option', { name: 'Library item Bell', exact: true });
   const drum = page.getByRole('option', { name: 'Library item Drum', exact: true });
-  const place = page.getByRole('menuitem', { name: 'Place selected audio on timeline', exact: true });
+  const place = page.getByRole('menuitem', { name: separateLayers ? 'Place selected audio on separate layers' : 'Place selected audio on timeline', exact: true });
   const selectFrame = (y: number) => timeline.click({ position: { x: 6 * 18 + 8, y } });
 
   const before = await read();
@@ -200,11 +200,17 @@ export async function placeLibraryAudioSelection(page: Page, original: Project) 
   await expect(drum).toBeFocused();
   await expect(bell).toHaveAttribute('aria-selected', 'true');
   await expect(drum).toHaveAttribute('aria-selected', 'true');
-  const audioClips = original.assets.map(asset => ({
-    id: expect.any(String), assetId: asset.id, startFrame: 6, layerId: original.layers[0].id,
+  if (separateLayers) await expect.poll(async () => (await read())?.layers.length).toBe(original.layers.length + original.assets.length);
+  const layers = (await read())!.layers;
+  const newLayers = separateLayers ? layers.slice(original.layers.length).reverse() : [];
+  expect(newLayers).toEqual(separateLayers ? original.assets.map(asset => ({
+    id: expect.any(String), name: asset.audio!.name, visible: true, locked: false, keys: [{ frame: 0, shapes: [] }],
+  })) : []);
+  const audioClips = original.assets.map((asset, i) => ({
+    id: expect.any(String), assetId: asset.id, startFrame: 6, layerId: newLayers[i]?.id ?? original.layers[0].id,
     offsetSamples: 0, gain: 1,
   }));
-  const expected = { ...original, schemaVersion: Math.max(63, original.schemaVersion), audioClips };
+  const expected = { ...original, layers: [...original.layers, ...[...newLayers].reverse()], schemaVersion: Math.max(63, original.schemaVersion), audioClips };
   await expect.poll(read).toEqual(expected);
   const placed = await read();
   if (!placed) throw Error('Missing project recovery after audio placement.');

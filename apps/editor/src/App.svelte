@@ -1356,11 +1356,19 @@
     if(picked.length)actions.push({label:'Duplicate',disabled:picked.some(i=>i.kind!=='symbol'),run:run(()=>duplicateLibrary(keys))},{label:'Move to folder…',run:run(()=>{libraryMoveTarget=libraryFolder;libraryMoving={keys,source,revision};})},{label:'Delete',disabled:picked.some(libraryUsed),run:run(()=>deleteLibrary(keys))});
     actions.push({label:'Select all',disabled:!libraryItems.length,run:()=>librarySelection={selected:libraryItems.map(libraryKey),anchor:libraryItems[0]?libraryKey(libraryItems[0]):undefined}},{label:'Select unused items',run:()=>librarySelection={selected:libraryItems.filter(i=>!libraryUsed(i)).map(libraryKey)}});
     }
-    if (audioIds.length) actions.unshift({
-      label: audioIds.length === 1 ? 'Place audio on timeline' : 'Place selected audio on timeline',
-      disabled: activeLayer.locked || (project.audioClips?.length ?? 0) + audioIds.length > 10000,
-      run: run(() => placeLibraryAudio(audioIds, target.frame, target.layerId)),
-    });
+    if (audioIds.length) {
+      const disabled = activeLayer.locked || (project.audioClips?.length ?? 0) + audioIds.length > 10000;
+      if (!scope) actions.unshift({
+        label: audioIds.length === 1 ? 'Place audio on new layer' : 'Place selected audio on separate layers',
+        disabled: disabled || project.layers.length + audioIds.length > 1000,
+        run: run(() => placeLibraryAudioOnNewLayers(audioIds, target.frame, target.layerId)),
+      });
+      actions.unshift({
+        label: audioIds.length === 1 ? 'Place audio on timeline' : 'Place selected audio on timeline',
+        disabled,
+        run: run(() => placeLibraryAudio(audioIds, target.frame, target.layerId)),
+      });
+    }
     if (item?.kind === 'audio') actions.unshift({
       label: 'Find next use on timeline',
       disabled: !project.audioClips?.some(clip => clip.assetId === item.id),
@@ -10010,6 +10018,26 @@
       return { layer: layerId, selected: [...selected], placed: false };
     }, expectedModal);
     return historyTick !== revision;
+  }
+  function placeLibraryAudioOnNewLayers(assetIds: string[], at: number, owner: string) {
+    edit(assetIds.length === 1 ? 'Place Library audio on a new layer' : 'Place Library audio on separate layers', () => {
+      const anchor = project.layers.find(layer => layer.id === owner);
+      if (!anchor || anchor.locked) throw Error('Choose an unlocked timeline layer before placing audio.');
+      if (project.layers.length + assetIds.length > 1000) throw Error('There is not enough room for new audio layers.');
+      const assets = new Map(project.assets.map(asset => [asset.id, asset.audio]));
+      const layers = assetIds.map(assetId => {
+        const audio = assets.get(assetId);
+        if (!audio) throw Error('A selected Library sound is no longer available.');
+        const layer = newLayer(audio.name.trim().slice(0, 80) || 'Audio');
+        if (anchor.folderId) layer.folderId = anchor.folderId;
+        return layer;
+      });
+      // Append above the existing stack so masks keep their contiguous targets.
+      project.layers.push(...[...layers].reverse());
+      appendTimelineAudio(project, assetIds.map((assetId, index) => ({
+        id: id(), assetId, layerId: layers[index].id, startFrame: at, offsetSamples: 0, gain: 1,
+      })), false);
+    }, true);
   }
   function appendTimelineAudio(candidate: Project, clips: AudioClip[], scoped: boolean) {
     if (!clips.length) return;
