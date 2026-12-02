@@ -5070,6 +5070,7 @@ type DesktopAudioProfile = {
   start: number;
   end: number;
   full: boolean;
+  stream?: boolean;
   mono?: boolean;
   clipping?: boolean;
   output?: 'mono' | 'stereo';
@@ -5173,6 +5174,7 @@ const desktopAudioProfiles: DesktopAudioProfile[] = [
   {name:'mono animated balance full timeline',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:0,end:6,full:true,mono:true},
   {name:'mono animated balance selected range',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:2,end:5,full:false,mono:true},
   {name:'Matroska full timeline',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:0,end:6,full:true},
+  {name:'Matroska Stream curves selected range',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:2,end:5,full:false,stream:true},
   {name:'clipping-protected Matroska selection',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:2,end:5,full:false,clipping:true},
   {name:'mono output Matroska',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:2,end:5,full:false,output:'mono'},
   {name:'stereo output Matroska from mono',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:0,end:6,full:true,mono:true,output:'stereo'},
@@ -5219,6 +5221,12 @@ for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='ma
       {id:'muted',assetId:'tone',startFrame:0,offsetSamples:0,gain:16,muted:true},
       {id:'excluded',assetId:'tone',startFrame:0,offsetSamples:0,gain:16},
     ];
+    if (profile.stream) setAudioClips(project, [{
+      id:'cue', assetId:'tone', layerId:project.layers[0].id, startFrame:1, startMode:'stream',
+      offsetSamples:400, endSamples:2000, gain:.75, loopToEnd:true,
+      leftVolumeEnvelope:[{sample:0,gain:1},{sample:1599,gain:0}],
+      rightVolumeEnvelope:[{sample:0,gain:.25},{sample:1599,gain:.75}],
+    }]);
     if (mono) for (const clip of project.audioClips) {
       delete clip.balance;
       if (channelChoice === 'stereo') delete clip.balanceEnvelope;
@@ -5321,6 +5329,7 @@ for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='ma
     expect(times).toHaveLength(frameCount);times.forEach((time:number,i:number)=>expect(Math.abs(time-base-i/fps)).toBeLessThanOrEqual(tolerance));
     const {stdout:pcm}=await exec(ffmpeg!,['-v','error','-i',output,'-map','0:a:0','-f','s16le','pipe:1'],{encoding:'buffer',maxBuffer:4*1024*1024});
     const first = Math.round(profile.start * 48000 / fps), last = Math.round(profile.end * 48000 / fps);
+    const streamCutoff = Math.round(3 * 48000 / fps);
     if (aac) {
       expect(audioStream.duration_ts).toBe(last - first);
       expect(pcm.length).toBeGreaterThanOrEqual((last - first) * outputChannels * 2);
@@ -5332,14 +5341,17 @@ for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='ma
       for(const clip of project.audioClips){
         if(clip.muted||(project.audioClips.some(c=>c.solo)&&!clip.solo))continue;
         const elapsed=first+i-Math.round(clip.startFrame*48000/fps),span=clip.endSamples!-clip.offsetSamples;
+        if(clip.startMode==='stream'&&first+i>=streamCutoff)continue;
         if(elapsed<0||(!clip.loopToEnd&&elapsed>=span*(clip.repeatCount??1)))continue;
         const age=elapsed%span,fadeIn=clip.fadeInSamples?Math.min(1,age/(clip.fadeInSamples-1)):1,fadeOut=clip.fadeOutSamples?Math.min(1,(span-1-age)/(clip.fadeOutSamples-1)):1;
         // Fixture-specific independent formula: the cue sweeps left to right
         // over its first 800 trimmed samples, then holds right until it loops.
         const balance=clip.balanceEnvelope?Math.min(1,-1+age/400):(clip.balance??0);
         const sourceSample = clip.offsetSamples + age;
-        const left = source[0][sourceSample] / 32768 * (1 - Math.max(0, balance));
-        const right = source[mono ? 0 : 1][sourceSample] / 32768 * (1 + Math.min(0, balance));
+        const left = source[0][sourceSample] / 32768 * (1 - Math.max(0, balance)) *
+          (clip.leftVolumeEnvelope ? 1 - age / (span - 1) : 1);
+        const right = source[mono ? 0 : 1][sourceSample] / 32768 * (1 + Math.min(0, balance)) *
+          (clip.rightVolumeEnvelope ? .25 + .5 * age / (span - 1) : 1);
         const value = outputChannels === 1 ? (left + right) / 2 : channel === 0 ? left : right;
         sum += value * (clip.gain * project.audioMasterGain!) * fadeIn * fadeOut *
           (clip.volumeEnvelope ? Math.min(1, .25 + .75 * age / 800) : 1);
