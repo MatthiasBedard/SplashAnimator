@@ -128,6 +128,16 @@ test('looping Test Movie retriggers a still-playing Event sound', async ({ page 
   expect(await recovery(page)).toEqual(project);
 });
 
+const speakerPixel = [222, 237, 255, 255];
+
+function audioMarkerPixel(page: Page, frame: number, row: number) {
+  return page.getByLabel('Timeline frames', { exact: true }).evaluate((canvas: HTMLCanvasElement, { frame, row }) => {
+    const x = Math.floor((frame * 18 + 4) * canvas.width / canvas.clientWidth);
+    const y = Math.floor((31 + row * 28) * canvas.height / canvas.clientHeight);
+    return Array.from(canvas.getContext('2d')!.getImageData(x, y, 1, 1).data);
+  }, { frame, row });
+}
+
 test('keyframe Event sound finishes after one-pass Test Movie', async ({ page }, testInfo) => {
   const { project, event, bytes } = testMovieEventFixture();
   const folder = 'C:/SplashTests/EventTail.spl', license = process.env.SPLASH_TEST_LICENSE;
@@ -154,8 +164,10 @@ test('keyframe Event sound finishes after one-pass Test Movie', async ({ page },
   await sound.getByRole('button', { name: 'Add sound', exact: true }).click();
   const expected = { ...project, schemaVersion: 75, audioClips: [...project.audioClips!, { ...event, id: expect.any(String) }] };
   await expect.poll(() => recovery(page)).toEqual(expected);
+  await expect.poll(() => audioMarkerPixel(page, 6, 0)).toEqual(speakerPixel);
   await timeline.press('Control+z');
   await expect.poll(() => recovery(page)).toEqual(project);
+  await expect.poll(() => audioMarkerPixel(page, 6, 0)).not.toEqual(speakerPixel);
   await timeline.press('Control+Shift+z');
   await expect.poll(() => recovery(page)).toEqual(expected);
   await verifyMovieEventTail(page);
@@ -455,7 +467,10 @@ test('places a Library sound from an empty timeline cell', async ({ page }) => {
   }, { project, files: files.map(file => [...file]), folder });
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect.poll(() => audioMarkerPixel(page, 6, 1)).not.toEqual(speakerPixel);
   await placeLibraryAudioAtCell(page, project);
+  await expect.poll(() => audioMarkerPixel(page, 6, 1)).toEqual(speakerPixel);
+  expect(await audioMarkerPixel(page, 7, 1)).not.toEqual(speakerPixel);
   expect(await page.evaluate(() => Reflect.get(window, 'unexpectedAudioWrite'))).toBeUndefined();
 });
 

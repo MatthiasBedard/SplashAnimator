@@ -17236,7 +17236,7 @@
   function renderTimeline() {
     if(!timelineCanvas || bottomCollapsed || activeBottomTab !== 'workspace')return;
     paintTimeline(timelineCanvas,{width:timelineWidth,height:timelineArtworkHeight,layers:visibleLayers,duration:project.duration,frame,frameLabels:project.frameLabels,frameComments:project.frameComments,frameScripts:project.frameScripts,frameStart,cellWidth,layerId,start:futureTimelineBlock?.start??rangeStart,end:futureTimelineBlock?.end??rangeEnd,selectedTracks:selectedBatchLayers,blockSelected:timelineBlockSelected,multiTrack:dragBatchFrames||timelineBlockSelected,hideGeneratedKeyMarkers:!!scopedSymbol,
-      timelineDrag:timelineDrag?{...timelineDrag,targets:timelineDrag.block?timelineBlockMappings(timelineDrag,expandedLayers).map(m=>m.targetId):undefined}:null,timelineContextCell:(contextMenu?timelineContextCell:null)??futureTimelineCell});
+      audioClips:project.audioClips,timelineDrag:timelineDrag?{...timelineDrag,targets:timelineDrag.block?timelineBlockMappings(timelineDrag,expandedLayers).map(m=>m.targetId):undefined}:null,timelineContextCell:(contextMenu?timelineContextCell:null)??futureTimelineCell});
   }
 
   $effect(() => {

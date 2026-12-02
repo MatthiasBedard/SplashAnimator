@@ -1,5 +1,5 @@
 import { createSubscriber } from 'svelte/reactivity';
-import { type FrameComment, type FrameLabel, type Layer } from '../../../packages/document/src';
+import { type AudioClip, type FrameComment, type FrameLabel, type Layer } from '../../../packages/document/src';
 import { hasAnnotationKey } from '../../../packages/document/src/frame-annotation-owner';
 import { timelineHeldKey, timelineTweenCell, tweenCellKind } from './timeline-tween-cell';
 import { DEFAULT_FRAME_WIDTH } from './timeline-zoom';
@@ -20,6 +20,7 @@ export type TimelinePaint = {
   frameLabels?: readonly FrameLabel[];
   frameComments?: readonly FrameComment[];
   frameScripts?: readonly { frame: number; layerId?: string }[];
+  audioClips?: readonly AudioClip[];
   frameStart: number;
   cellWidth: number;
   layerId: string;
@@ -52,6 +53,7 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
     frameLabels,
     frameComments,
     frameScripts,
+    audioClips,
     frameStart,
     cellWidth,
     layerId,
@@ -235,18 +237,58 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
       }
     }
   }
+  const audioStarts = new Map<number, Set<number>>();
+  for (const { layerId: owner, startFrame } of audioClips ?? []) {
+    if (!owner || startFrame < frameStart || startFrame >= frameStart + count || startFrame >= duration) continue;
+    const row = layers.findIndex(layer => layer.id === owner && !layer.folderRowId);
+    if (row < 0) continue;
+    const starts = audioStarts.get(row) ?? new Set<number>();
+    starts.add(startFrame);
+    audioStarts.set(row, starts);
+  }
+  const compact = cellWidth < DEFAULT_FRAME_WIDTH;
+  const compactScriptCells = new Set<string>();
   ctx.font = 'bold 8px monospace';
   for (const script of frameScripts ?? []) {
     const at = script.frame;
     if (at < frameStart || at >= frameStart + count || at >= duration) continue;
     const row = annotationRow(script);
     if (row < 0) continue;
-    const top = 27 + row * 28;
+    const sharesAudio = compact && audioStarts.get(row)?.has(at);
+    if (sharesAudio) compactScriptCells.add(`${row}:${at}`);
+    const top = 25 + row * 28 + (sharesAudio ? 0 : 2);
     const left = (at - frameStart) * cellWidth + Math.max(0, cellWidth - 8);
     ctx.fillStyle = '#164e63';
     ctx.fillRect(left, top, 7, 9);
     ctx.fillStyle = '#ecfeff';
     ctx.fillText('S', left + 1, top + 7);
+  }
+  for (const [row, starts] of audioStarts) {
+    for (const at of starts) {
+      const aboveAudio = compactScriptCells.has(`${row}:${at}`);
+      const left = (at - frameStart) * cellWidth + (compact ? 2 : 1);
+      const top = 25 + row * 28 + (aboveAudio ? 9 : 2);
+      const size = compact ? 5 : 8;
+      ctx.save();
+      ctx.translate(left, top);
+      ctx.scale(size / 8, size / 8);
+      ctx.fillStyle = forcedColors ? 'Canvas' : '#243042';
+      ctx.fillRect(0, 0, 8, 8);
+      ctx.fillStyle = ctx.strokeStyle = forcedColors ? 'CanvasText' : '#deedff';
+      ctx.beginPath();
+      ctx.moveTo(1, 3);
+      ctx.lineTo(2.5, 3);
+      ctx.lineTo(4.5, 1);
+      ctx.lineTo(4.5, 7);
+      ctx.lineTo(2.5, 5);
+      ctx.lineTo(1, 5);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(5.75, 2);
+      ctx.quadraticCurveTo(8, 4, 5.75, 6);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
   for (const comment of frameComments ?? []) {
     const at = comment.frame;
@@ -255,6 +297,9 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
     if (row < 0) continue;
     const left = (at - frameStart) * cellWidth;
     ctx.fillStyle = colors.timelineComment;
-    ctx.fillRect(left + 2, 25 + row * 28 + (cellWidth < 14 ? 12 : 2), Math.min(6, cellWidth - 3), 3);
+    const sharesAudio = audioStarts.get(row)?.has(at);
+    const besideAudio = compactScriptCells.has(`${row}:${at}`);
+    const top = sharesAudio ? 11 : cellWidth < 14 ? 12 : 2;
+    ctx.fillRect(left + (besideAudio ? 0 : 2), 25 + row * 28 + top, besideAudio ? 2 : Math.min(6, cellWidth - 3), 3);
   }
 }
