@@ -250,7 +250,7 @@ test('Stream synchronization follows the next authored keyframe in the waveform 
   expect(files.get('assets/audio/soundtrack.wav')).toEqual(saved);
 });
 
-for (const wrapper of ['AppleSingle', 'MacBinary III'] as const)
+for (const wrapper of ['AppleSingle v1', 'AppleSingle v2', 'MacBinary III'] as const)
 test(`imports Sound Designer II with both ${wrapper} forks onto the timeline`, async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
@@ -288,7 +288,7 @@ test(`imports Sound Designer II with both ${wrapper} forks onto the timeline`, a
   await dialog.getByLabel('Place on timeline at frame 1', { exact: true }).check();
   const levels = [[-16384, -2048, 8192, 30000], [16000, 4096, 0, -30000]];
   const source = soundDesignerFixture(levels.map(channel =>
-    Array.from({ length: 2400 }, (_, frame) => channel[frame % channel.length] * 256)), 24, 48000);
+    Array.from({ length: 2400 }, (_, frame) => channel[frame % channel.length] * 256)), 24, 48000, wrapper === 'AppleSingle v1' ? 1 : 2);
   const dataStart = new DataView(source.buffer).getUint32(42);
   await input.setInputFiles({ name: 'MissingFork.SD2', mimeType: 'application/octet-stream', buffer: Buffer.from(source.subarray(dataStart)) });
   await submit.click();
@@ -303,6 +303,11 @@ test(`imports Sound Designer II with both ${wrapper} forks onto the timeline`, a
     await input.setInputFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(corrupt) });
     await submit.click();
     await expect(dialog.getByRole('alert')).toContainText('checksum');
+    expect(await page.evaluate(() => Reflect.get(window, 'legacySoundAssets').size)).toBe(0);
+  } else if (wrapper === 'AppleSingle v1') {
+    await input.setInputFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(wrapped.subarray(0, -1)) });
+    await submit.click();
+    await expect(dialog.getByRole('alert')).toContainText('AppleSingle entry bounds');
     expect(await page.evaluate(() => Reflect.get(window, 'legacySoundAssets').size)).toBe(0);
   }
   await input.setInputFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(wrapped) });

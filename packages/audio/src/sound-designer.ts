@@ -6,8 +6,10 @@ const soundDesignerType = 0x53643266; // 'Sd2f'
 const paddedBlock = (length: number) => Math.ceil(length / 128) * 128;
 
 function appleSingleForks(view: DataView, maxEntries: number) {
-  if (view.byteLength < 26 || view.getUint32(0) !== 0x00051600 || view.getUint32(4) !== 0x00020000)
-    throw Error('Sound Designer II requires an AppleSingle v2 or MacBinary II/III file containing both Macintosh forks.');
+  const version = view.byteLength >= 26 ? view.getUint32(4) : 0;
+  if ((version !== 0x00010000 && version !== 0x00020000) || view.getUint32(0) !== 0x00051600)
+    throw Error('Sound Designer II requires an AppleSingle v1/v2 or MacBinary II/III file containing both Macintosh forks.');
+  // The v1 home file system field and v2 filler have the same width.
   const count = view.getUint16(24);
   const headerEnd = 26 + count * 12;
   if (count > maxEntries || headerEnd > view.byteLength) throw Error('Invalid Sound Designer II AppleSingle directory.');

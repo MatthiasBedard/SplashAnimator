@@ -1,5 +1,5 @@
-/** Build a Sound Designer II recording with both Macintosh forks in AppleSingle v2. */
-export function soundDesignerFixture(channels: number[][], bits: 8 | 16 | 24 | 32, rate = 44100) {
+/** Build a Sound Designer II recording with both Macintosh forks in AppleSingle. */
+export function soundDesignerFixture(channels: number[][], bits: 8 | 16 | 24 | 32, rate = 44100, version: 1 | 2 = 2) {
   const width = bits / 8;
   const strings = [String(width), rate.toFixed(6), String(channels.length)];
   const dataLength = strings.reduce((total, field) => total + 5 + field.length, 0);
@@ -28,7 +28,8 @@ export function soundDesignerFixture(channels: number[][], bits: 8 | 16 | 24 | 3
   const start = 50 + resource.length, dataSize = channels[0].length * channels.length * width;
   const bytes = new Uint8Array(start + dataSize), view = new DataView(bytes.buffer);
   view.setUint32(0, 0x00051600);
-  view.setUint32(4, 0x00020000);
+  view.setUint32(4, version * 65536);
+  if (version === 1) bytes.set(new TextEncoder().encode('Macintosh'.padEnd(16)), 8);
   view.setUint16(24, 2);
   view.setUint32(26, 2);
   view.setUint32(30, 50);

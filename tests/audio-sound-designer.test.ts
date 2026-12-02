@@ -41,6 +41,20 @@ it('admits only named Sound Designer inputs with intact, bounded forks', () => {
   expect(() => decodeSoundDesignerII(soundDesignerFixture([[0], [0], [0]], 16))).toThrow(/mono or stereo/);
 });
 
+it('imports AppleSingle v1 with the Macintosh home file system field and bounded forks', () => {
+  const samples = [[-32768, 3, 0, 32767], [32767, 0, -1, -32768]];
+  const source = soundDesignerFixture(samples, 16, 32000, 1), original = source.slice();
+  const result = decodeSoundDesignerII(source);
+  expect(result).toMatchObject({ sampleRate: 32000, frames: 4 });
+  expect(result.channels.map(channel => Array.from(channel, sample => sample * 32768))).toEqual(samples);
+  expect(source).toEqual(original);
+  expect(() => decodeSoundDesignerII(source, { maxPcmBytes: 31 })).toThrow(/budget/);
+  expect(() => decodeSoundDesignerII(source.subarray(0, -1))).toThrow(/entry bounds/);
+  const unknownVersion = source.slice();
+  new DataView(unknownVersion.buffer).setUint32(4, 0x00030000);
+  expect(() => decodeSoundDesignerII(unknownVersion)).toThrow(/AppleSingle/);
+});
+
 it.each([129, 130] as const)('imports Sound Designer II from MacBinary version %i', version => {
   const appleSingle = soundDesignerFixture([[-8388608, 256, 768], [4194304, 512, -256]], 24, 44100);
   const source = macBinarySoundDesignerFixture(appleSingle, version, version === 130);
