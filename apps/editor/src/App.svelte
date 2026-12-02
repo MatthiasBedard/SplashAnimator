@@ -10,6 +10,8 @@
   import RegisterDialog from './RegisterDialog.svelte';
   import PluginPreferences from './PluginPreferences.svelte';
   import ThemePreferences from './ThemePreferences.svelte';
+  import AccessibilityPreferences from './AccessibilityPreferences.svelte';
+  import { loadKnownColors } from './known-colors.svelte';
   import { desktopUpdate } from './desktop-update';
   import PluginsDialog from './PluginsDialog.svelte';
   import UpdateDialog from './UpdateDialog.svelte';
@@ -41,6 +43,8 @@
   import DockPanel from './DockPanel.svelte';
   import ColorPanel from './ColorPanel.svelte';
   import ColorAlphaInput from './ColorAlphaInput.svelte';
+  import ColorPickerHost from './ColorPickerHost.svelte';
+  import { pickedPaint } from './color-picker';
   import { paintAlpha, paintRgb, withPaintAlpha } from '../../../packages/document/src/paint-color';
   import { collectProjectSwatches, type ColorTarget, type PaintStyle, type PaintType } from './color-swatches';
   import { defaultGradient, fitGradient, lockedGradient } from './gradient-style';
@@ -65,6 +69,8 @@
   let workspaceManagerOpen=$state(false);
   let shortcutsOpen=$state(false);
   const initialPreferences = loadEditorPreferences();
+  // User color names (resources/known-colors.json beside the desktop executable).
+  void loadKnownColors();
   let pinchZoom = $state(initialPreferences.pinchZoom);
   let singleTouch = $state<TouchMode>(initialPreferences.singleTouch);
   let wheelZoomByDefault = $state(initialPreferences.wheelZoom);
@@ -9292,10 +9298,6 @@
             },
     });
   }
-  function gradientStop(index: number, color: string) {
-    if (!primary?.gradient) return;
-    setStyle({ gradient: editGradientStop(primary.gradient, index, { color }) });
-  }
   /** Set a stop from a paint color: RGB becomes the stop color, alpha its opacity. */
   function gradientStopPaint(index: number, paint: string) {
     if (!primary?.gradient) return;
@@ -17664,6 +17666,7 @@
 
 {#if crossGroupDraft}<CrossLayerGroup project={crossGroupDraft.project} frame={crossGroupDraft.frame} preferred={crossGroupDraft.preferred} selection={crossGroupDraft.selection} maskedLayer={crossGroupDraft.maskedLayer} apply={async(request,admit)=>{await publishCrossLayerChange(request,undefined,admit);}} cancel={dismissCrossLayerGroup}/>{/if}
 <svelte:window ondragover={preventFileDropNavigation} ondrop={preventFileDropNavigation} onscroll={()=>{if(sampledStageDrag?.groupCurve||sampledStageDrag?.rootCurve||sampledStageDrag?.rootWaypoint||sampledStageDrag?.group||sampledStageDrag?.node||sampledStageDrag?.tangent||sampledStageDrag?.compound||sampledStageDrag?.compoundNode||sampledStageDrag?.pivot)cancelSampledStageDrag();}} onblur={()=>{endRegrab();timelineEdit.cancel();spaceHand=false;temporarySelectionHeld=false;hoverShift=false;canvasTouch.end();endCanvasPan();stageDispatch.blurAuthored();cancelSampledStageDrag();cancelHierarchyDrag();}} onkeydown={keyboard} onpaste={pasteCanvasArtwork} onkeyup={(e) => {hoverAlt=e.altKey;hoverShift=e.shiftKey;if(e.key===' ')spaceHand=false;if(!e.ctrlKey&&!e.metaKey)temporarySelectionHeld=false;}} />
+<ColorPickerHost {projectColors} />
 {#if modal === 'symbolButtonPreview' && symbolButtonPreview}
   <SymbolButtonPreview definition={symbolButtonPreview.definition} assets={project.assets}
     symbols={project.symbols ?? []} fps={project.fps} loadButtonSound={symbolButtonPreview.loadAudio}
@@ -17687,6 +17690,7 @@
   <PreferencesWindow close={closePreferences} {desktop}>
     {#snippet plugins()}<PluginPreferences />{/snippet}
     {#snippet themes()}<ThemePreferences />{/snippet}
+    {#snippet accessibility()}<AccessibilityPreferences />{/snippet}
     {#snippet general()}
       <div class="preference-fields">
         <label>Zoom with the mouse wheel <input type="checkbox" bind:checked={wheelZoomByDefault} /></label>
@@ -18205,10 +18209,11 @@
           title="Eyedropper: Alt-click samples rendered artwork into this fill"
           aria-label="Drawing fill"
           value={paintRgb(fill)}
-          onchange={(e) => { fill = withPaintAlpha(e.currentTarget.value, paintAlpha(fill)); }}
+          data-paint={fill}
+          onchange={(e) => { fill = pickedPaint(e.currentTarget, paintAlpha(fill)); }}
         /></label
       ><label class="swatch stroke-swatch" class:no-shape-stroke={noShapeStroke} title={noShapeStroke ? 'Choose a stroke color to restore shape outlines' : 'Stroke'}
-        ><input type="color" aria-label="Drawing stroke" value={paintRgb(stroke)} onchange={(e) => setDrawingStrokeColor(withPaintAlpha(e.currentTarget.value, paintAlpha(stroke)))} /></label
+        ><input type="color" aria-label="Drawing stroke" value={paintRgb(stroke)} data-paint={stroke} onchange={(e) => setDrawingStrokeColor(pickedPaint(e.currentTarget, paintAlpha(stroke)))} /></label
       ><button type="button" class="no-stroke-tool" class:chosen={noShapeStroke} aria-pressed={noShapeStroke}
         aria-label="No stroke for shapes" title="No stroke for new shapes" onclick={() => noShapeStroke = !noShapeStroke}>
         <svg aria-hidden="true" focusable="false" width="22" height="22" viewBox="0 0 24 24" fill="none">
@@ -20499,7 +20504,8 @@
                   type="color"
                   aria-label={`Gradient color ${index + 1}`}
                   value={stop.color}
-                  onchange={(e) => gradientStop(index, e.currentTarget.value)}
+                  data-paint={withPaintAlpha(stop.color, stop.opacity ?? 1)}
+                  onchange={(e) => gradientStopPaint(index, pickedPaint(e.currentTarget, stop.opacity ?? 1))}
                 /></label
               ><label class="property-line"
                 >Position %<input

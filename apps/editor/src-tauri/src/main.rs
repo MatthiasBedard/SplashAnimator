@@ -10,6 +10,7 @@ mod export_file;
 mod desktop_plugins;
 mod desktop_themes;
 mod desktop_update;
+mod known_colors;
 mod font_catalog;
 mod web_folder_export;
 mod still_export;
@@ -586,7 +587,7 @@ fn main() {
                 if label.starts_with("script-panel-") || label == "documentation" { let _ = panel.close(); }
             }
         }
-    }).manage(Projects::default()).manage(native_ffmpeg::FFmpeg::default()).invoke_handler(tauri::generate_handler![script_panel_window, documentation_window, project_operation, audio_export::export_audio_file, audio_storage::project_audio_read, audio_storage::project_audio_write, font_catalog::installed_font_families, read_license, write_license, desktop_plugins::desktop_plugins_discover, desktop_plugins::desktop_plugins_choose_folder, desktop_themes::desktop_theme_catalog, desktop_themes::desktop_theme_choose_folder, desktop_themes::desktop_theme_select, desktop_update::desktop_update_check, desktop_update::desktop_update_download, desktop_update::desktop_update_install, native_ffmpeg::ffmpeg_choose, native_ffmpeg::ffmpeg_choose_capture, native_ffmpeg::ffmpeg_push_frame, native_ffmpeg::ffmpeg_push_audio, native_ffmpeg::ffmpeg_encode, native_ffmpeg::ffmpeg_publish, native_ffmpeg::ffmpeg_cancel]).run(tauri::generate_context!()).expect("Unable to start Splash Animator");
+    }).manage(Projects::default()).manage(native_ffmpeg::FFmpeg::default()).invoke_handler(tauri::generate_handler![script_panel_window, documentation_window, project_operation, audio_export::export_audio_file, audio_storage::project_audio_read, audio_storage::project_audio_write, font_catalog::installed_font_families, read_license, write_license, desktop_plugins::desktop_plugins_discover, desktop_plugins::desktop_plugins_choose_folder, desktop_themes::desktop_theme_catalog, desktop_themes::desktop_theme_choose_folder, desktop_themes::desktop_theme_select, known_colors::desktop_known_colors, desktop_update::desktop_update_check, desktop_update::desktop_update_download, desktop_update::desktop_update_install, native_ffmpeg::ffmpeg_choose, native_ffmpeg::ffmpeg_choose_capture, native_ffmpeg::ffmpeg_push_frame, native_ffmpeg::ffmpeg_push_audio, native_ffmpeg::ffmpeg_encode, native_ffmpeg::ffmpeg_publish, native_ffmpeg::ffmpeg_cancel]).run(tauri::generate_context!()).expect("Unable to start Splash Animator");
 }
 #[cfg(test)]
 mod tests {

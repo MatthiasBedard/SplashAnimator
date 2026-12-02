@@ -34,7 +34,8 @@
     "targets": "all",
     "resources": {
       "resources/plugins/": "plugins/",
-      "resources/themes/": "themes/"
+      "resources/themes/": "themes/",
+      "resources/known-colors.json": "resources/known-colors.json"
     },
     "icon": [
       "icons/32x32.png",
