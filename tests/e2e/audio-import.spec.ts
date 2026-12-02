@@ -209,7 +209,7 @@ test('Stream synchronization follows the next authored keyframe in the waveform 
   const edited = await recovery(page) as Project;
   const web = await page.context().newPage();
   await web.addInitScript(({ project, license }) => {
-    if (window !== window.top) return;
+    if (window !== window.top || !license) return;
     localStorage.setItem('splash-license-v1', license);
     localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
   }, { project: edited, license });

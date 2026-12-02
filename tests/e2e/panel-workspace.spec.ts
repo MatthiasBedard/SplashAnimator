@@ -730,7 +730,7 @@ test('tabbed controls retain live sampled read-only admission', async ({ page })
   expect(await read()).toEqual(original);
 });
 
-test('Effects exposes object opacity without the old channel controls', async ({
+test('Effects exposes symbol opacity without the old channel controls', async ({
   page,
 }) => {
   const p = newProject();
@@ -750,7 +750,9 @@ test('Effects exposes object opacity without the old channel controls', async ({
       points: [],
     },
   ];
-  p.opacityBindings = [{ layerId: p.layers[0].id, shapeId: 'art', start: 0, end: 0, keys: [{ frame: 0, opacity: 0.5 }] }];
+  const art = p.layers[0].keys[0].shapes[0];
+  p.symbols = [{ id: 'symbol', name: 'Art', width: art.width, height: art.height, shapes: [{ ...art, x: 0, y: 0 }] }];
+  p.layers[0].keys[0].shapes = [{ ...art, kind: 'symbol', symbolId: 'symbol', opacity: 1 }];
   const read = await setup(page, p);
   await page.getByLabel('Drawing stage', { exact: true }).focus();
   await page.keyboard.press('Control+a');

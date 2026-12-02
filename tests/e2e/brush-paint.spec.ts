@@ -172,10 +172,8 @@ test('layered Brush patches match a full redraw and keep backing paint editable'
   await page.getByRole('group', { name: 'Layer row Backing artwork', exact: true })
     .locator('button.layer-name').click();
   await page.mouse.click(centerX, centerY);
-  const opacity = page.getByLabel('Object opacity', { exact: true });
-  await opacity.fill('50');
-  await opacity.press('Tab');
-  await expect.poll(async () => (await saved()).layers[2].keys[0].shapes[0].opacity).toBe(0.5);
+  await page.getByLabel('Selected fill', { exact: true }).fill('#ffee99');
+  await expect.poll(async () => (await saved()).layers[2].keys[0].shapes[0].fill).toBe('#ffee99');
   expect((await saved()).layers.slice(0, 2)).toEqual(edited.layers.slice(0, 2));
   await stage.press('Control+z');
   await expect.poll(saved).toEqual(edited);
@@ -260,11 +258,9 @@ test('a merged Brush stage patch matches every pixel of a full redraw', async ({
   await fill.fill('#9933ff');
   await expect.poll(saved).not.toBe(edited);
   const recolored = await saved();
-  const opacity = page.getByLabel('Object opacity', { exact: true });
-  await opacity.fill('40');
-  await opacity.press('Tab');
+  await fill.fill('#6633cc');
   await expect.poll(async () => (JSON.parse((await saved())!).project as Project)
-    .layers[0].keys[0].shapes.find(shape => shape.fill === '#9933ff')?.opacity).toBe(0.4);
+    .layers[0].keys[0].shapes.some(shape => shape.fill === '#6633cc')).toBe(true);
   await stage.press('Control+z');
   await expect.poll(saved).toBe(recolored);
   await stage.press('Control+z');

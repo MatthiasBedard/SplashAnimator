@@ -284,11 +284,10 @@ test('resizing each pane preserves the selected artwork and property controls', 
     canvas = page.getByLabel('Drawing stage', { exact: true });
   const b = (await canvas.boundingBox())!;
   await page.mouse.click(b.x + b.width / 2 - 50, b.y + b.height / 2 - 10);
-  await expect(page.getByLabel('Object opacity', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Selected fill', { exact: true })).toBeVisible();
   await f.drag('tools', 40);
   await f.drag('inspector', -80);
   await f.drag('timeline', 0, -56);
-  await expect(page.getByLabel('Object opacity', { exact: true })).toHaveValue('100');
   await expect(page.getByLabel('Selected fill', { exact: true })).toHaveValue('#ff0000');
   expect(await f.read()).toEqual(f.project);
 });

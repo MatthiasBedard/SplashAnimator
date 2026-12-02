@@ -2,11 +2,9 @@
   import splashMark from './logo_s.svg';
   import DesktopWindowControls from './DesktopWindowControls.svelte';
   import { applicationMenuNames } from './application-menu';
-  import { blendModes, isBlendMode } from '../../../packages/document/src/blend-modes';
   import { revealToolbarFocus } from './toolbar-focus';
   import AboutDialog from './AboutDialog.svelte';
   import SymbolEffectsPanel from './SymbolEffectsPanel.svelte';
-  import BlurControls from './BlurControls.svelte';
   import { MAX_BLUR_RADIUS } from '../../../packages/document/src/blur';
   import { applySymbolEffectPatch, type SymbolEffectId } from '../../../packages/document/src/symbol-effects';
   import RegisterDialog from './RegisterDialog.svelte';
@@ -29,7 +27,6 @@
   import { fontFamilyForRendering } from '../../../packages/geometry/src/font-family';
   import ToolIcon from './ToolIcon.svelte';
   import {freezeSnapshot} from '../../../packages/document/src/immutable-snapshot';
-  import TintControls from './TintControls.svelte';
   import NumberSlider from './NumberSlider.svelte';
   import GradientRamp from './GradientRamp.svelte';
   import LibraryHeader from './LibraryHeader.svelte';
@@ -3238,15 +3235,6 @@
       shapes.filter((s) => selected.includes(s.id)).map((s) => selectionUnit(s, groupScope.length)),
     ).size,
   );
-  const blurGroup = $derived.by(() => {
-    if (!groupedSelection || activeLayer.drawingMode !== 'object' || crossLayerMode || multiFrame) return;
-    const ids = new Set(selected), first = shapes.find(s=>ids.has(s.id));
-    const group = first?.groups?.[groupScope.length];
-    if (!group) return;
-    const members = shapes.filter(s=>s.groups?.includes(group));
-    if (members.length === ids.size && members.every(s=>ids.has(s.id) && s.kind!=='text' && s.kind!=='symbol' && (!s.groupBlur || s.groupBlur.group===group)))
-      return {group, members};
-  });
   /** One ungrouped text object selected in Visible unlocked layers mode, which
    * otherwise has no active-layer selection to inspect. Its layer is unlocked. */
   const crossText = $derived.by(() => {
@@ -9405,16 +9393,7 @@
         apply: artworkBlocked ? undefined : color => gradientStopPaint(index, color) }));
       if (object.kind === 'text' && hasTextRange) targets.push({ id:'text-range', label:'Text range', color:rangeColor, alpha: true,
         apply: artworkBlocked ? undefined : color => { rangeColor = color; formatSelection({ color }); } });
-      if (object.tint) targets.push({ id:'drawing-tint', label:'Drawing tint', color:object.tint.color,
-        apply: artworkBlocked ? undefined : color => edit('Change drawing tint', () => {
-          for (const shape of shapes) if (selected.includes(shape.id) && shape.tint) shape.tint.color = color;
-        }, true) });
     }
-    const groupTint = blurGroup?.members[0]?.groupBlur?.tint;
-    if (groupTint) targets.push({ id:'group-tint', label:'Group tint', color:groupTint.color,
-      apply: artworkBlocked ? undefined : color => edit('Change group tint', () => {
-        for (const member of blurGroup?.members ?? []) if (member.groupBlur?.tint) member.groupBlur.tint.color = color;
-      }, true) });
     targets.push({id:'drawing-fill', label:'Drawing fill', color:fill, alpha: true, apply: color => { fill = color; noShapeFill = false; },
       paint: { type: noShapeFill ? 'none' : fillGradient?.kind ?? 'solid', types: PAINT_TYPES, gradient: fillGradient,
         setType: next => {
@@ -19848,44 +19827,6 @@
         </DockPanel>
       {/if}
       {#if groupedSelection}<DockPanel id="group" heading="GROUP SELECTION" blocked={liveInputBlocked()||!!liveCurveConfig}>
-        {#if blurGroup}
-          <TintControls label="Group" tint={blurGroup.members[0].groupBlur?.tint} disabled={activeLayer.locked} scope={inspectorPropertyScope} onchange={patch=>{
-            const target=blurGroup;
-            if(!target||activeLayer.locked)return;
-            edit('Change group tint',()=>{
-              for(const member of target.members){
-                const effect=member.groupBlur??{group:target.group,radius:0};
-                if(patch)member.groupBlur={...effect,tint:{color:'#ffffff',amount:0,...effect.tint,...patch}};
-                else if(effect.radius||effect.blendMode)delete effect.tint;
-                else delete member.groupBlur;
-              }
-            },true);
-          }}/>
-          <label class="property-line">Blend<select aria-label="Group blend mode" value={blurGroup.members[0].groupBlur?.blendMode??'normal'} disabled={activeLayer.locked} onchange={e=>{
-            const target=blurGroup, mode=e.currentTarget.value;
-            if(!target || activeLayer.locked || (mode!=='normal' && !isBlendMode(mode)))return;
-            edit('Change group blend mode',()=>{
-              for(const member of target.members){
-                const radius=member.groupBlur?.radius??0;
-                if(mode!=='normal')member.groupBlur={...member.groupBlur,group:target.group,radius,blendMode:mode};
-                else if(member.groupBlur && (radius||member.groupBlur.tint))delete member.groupBlur.blendMode;
-                else delete member.groupBlur;
-              }
-            },true);
-          }}><option value="normal">Normal</option>{#each blendModes as [value, label] (value)}<option {value}>{label}</option>{/each}</select></label>
-          <BlurControls label="Group blur" caption="Group blur (px)" max={maxBlur}
-            value={blurGroup.members[0].groupBlur?.radius??0} disabled={activeLayer.locked} scope={inspectorPropertyScope}
-            onchange={value=>{
-              const target=blurGroup;
-              if(!target || activeLayer.locked)return;
-              edit('Change group blur',()=>{
-                for(const member of target.members){
-                  if(value || member.groupBlur?.blendMode || member.groupBlur?.tint)member.groupBlur={...member.groupBlur,group:target.group,radius:value};
-                  else delete member.groupBlur;
-                }
-              },true);
-            }}/>
-        {/if}
           <p>{selected.length} vectors selected. Drag or use arrow keys to move together.</p>
           <button onclick={enterGroup} disabled={activeLayer.locked}>Edit group</button>
           <button onclick={() => groupSelection(true)} disabled={activeLayer.locked}>Ungroup</button
@@ -20509,27 +20450,21 @@
           {/key}
         </DockPanel>
       {/if}
-      {#if primary && (primary.kind === 'symbol' ? selected.length === 1 : !crossText)}
+      {#if primary?.kind === 'symbol' && selected.length === 1}
+        {@const instance = primary}
+        {@const definition = project.symbols?.find(item => item.id === instance.symbolId)}
+        {@const disabled = !canEditSymbolInstance(instance)}
         <DockPanel id="effects" heading="EFFECTS" blocked={liveInputBlocked() || !!liveCurveConfig}>
-          {#if primary.kind === 'symbol' && selected.length === 1}
-            {@const instance = primary}
-            {@const definition = project.symbols?.find(item => item.id === instance.symbolId)}
-            {@const disabled = !canEditSymbolInstance(instance)}
-            {#key instance}
-              <SymbolEffectsPanel {instance} button={!!definition?.buttonStates} {disabled} {maxBlur} scope={inspectorPropertyScope}
-                collapsed={collapsedEffects} oncollapse={id => {
-                  collapsedEffects = collapsedEffects.includes(id) ? collapsedEffects.filter(effect => effect !== id) : [...collapsedEffects, id];
-                }}
-                onchange={(patch,label) => {
-                  if (gesture || !canEditSymbolInstance(instance)) return;
-                  edit(label, () => applySymbolEffectPatch(instance, patch), true, true);
-                }}/>
-            {/key}
-          {:else if primary.kind !== 'symbol' && !crossText}
-            <NumberSlider label="Object opacity" caption="Opacity" value={(primary.opacity ?? 1) * 100}
-              min={0} max={100} disabled={activeLayer.locked} scope={inspectorPropertyScope}
-              onchange={value => setStyle({ opacity: Math.max(0, Math.min(1, value / 100)) })} />
-          {/if}
+          {#key instance}
+            <SymbolEffectsPanel {instance} button={!!definition?.buttonStates} {disabled} {maxBlur} scope={inspectorPropertyScope}
+              collapsed={collapsedEffects} oncollapse={id => {
+                collapsedEffects = collapsedEffects.includes(id) ? collapsedEffects.filter(effect => effect !== id) : [...collapsedEffects, id];
+              }}
+              onchange={(patch,label) => {
+                if (gesture || !canEditSymbolInstance(instance)) return;
+                edit(label, () => applySymbolEffectPatch(instance, patch), true, true);
+              }}/>
+          {/key}
         </DockPanel>
       {/if}
       {#if primary}
@@ -20702,46 +20637,6 @@
               onchange={(e) => setStyle({ fillEnabled: e.currentTarget.checked })}
             /></label
           >
-          {#if shapes.filter(s=>selected.includes(s.id)).every(s=>(activeLayer.drawingMode==='object'||s.blurRadius||s.blendMode||s.tint)&&s.kind!=='text'&&s.kind!=='symbol'&&!s.brush?.opacityProfile)}
-            <TintControls label="Drawing" tint={primary.tint} disabled={activeLayer.locked} scope={inspectorPropertyScope} onchange={patch=>{
-              if(activeLayer.locked)return;
-              const ids=new Set(selected);
-              edit('Change drawing tint',()=>{
-                for(const member of shapes)if(ids.has(member.id)){
-                  if(patch)member.tint={color:'#ffffff',amount:0,...member.tint,...patch};
-                  else delete member.tint;
-                }
-              },true);
-            }}/>
-            <label class="property-line">Blend<select aria-label="Drawing blend mode" value={primary.blendMode??'normal'} disabled={activeLayer.locked} onchange={e=>{
-              const mode=e.currentTarget.value;
-              if(activeLayer.locked||(mode!=='normal'&&!isBlendMode(mode)))return;
-              const ids=new Set(selected);
-              edit('Change drawing blend mode',()=>{
-                for(const shape of shapes)if(ids.has(shape.id)){
-                  if(mode==='normal')delete shape.blendMode;
-                  else shape.blendMode=mode;
-                }
-              },true);
-            }}><option value="normal">Normal</option>{#each blendModes as [value, label] (value)}<option {value}>{label}</option>{/each}</select></label>
-            <BlurControls caption="Blur (px)" value={primary.blurRadius} max={maxBlur} disabled={activeLayer.locked} scope={inspectorPropertyScope} onchange={value=>{
-              if(activeLayer.locked)return;
-              const ids=new Set(selected);
-              edit('Change drawing blur',()=>{
-                for(const s of shapes)if(ids.has(s.id)){if(value)s.blurRadius=value;else delete s.blurRadius;}
-              },true);
-            }}/>
-          {/if}
-          <NumberSlider label="Paint brightness" caption="Paint brightness" value={(primary.paintBrightness??0)*100} min={-100} max={100} disabled={activeLayer.locked} scope={inspectorPropertyScope} onchange={value=>{
-            if (!Number.isFinite(value) || Math.abs(value)>100 || activeLayer.locked) return;
-            const ids=new Set(selected);
-            edit('Change paint brightness',()=>{
-              for (const shape of shapes) if (ids.has(shape.id) && shape.kind!=='symbol') {
-                if (value) shape.paintBrightness=value/100;
-                else delete shape.paintBrightness;
-              }
-            },true);
-          }}/>
           <label class="property-line"
             >Cap<select
               aria-label="Stroke cap"

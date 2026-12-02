@@ -3,7 +3,7 @@ import { newProject, type Project } from '../../packages/document/src';
 import { exportHTML } from '../../packages/export-web/src';
 import { blendModes } from '../../packages/document/src/blend-modes';
 
-async function setup(page: Page, mode: 'object' | 'merge' = 'object', symbols = false, blendBackdrop = false, graphic: boolean | 'movie' | 'group' | 'saved-effects' | 'blend-group' | 'tint-group' = false, keyedBlend: boolean | 'tint' = false) {
+async function setup(page: Page, mode: 'object' | 'merge' = 'object', symbols = false, blendBackdrop = false, graphic: boolean | 'movie' | 'group' | 'saved-effects' | 'blend-group' | 'tint-group' = false, keyedBlend: boolean | 'tint' = false, prepare?: (project: Project) => void) {
   const p = newProject();
   p.width = 400;
   p.height = 260;
@@ -109,6 +109,7 @@ async function setup(page: Page, mode: 'object' | 'merge' = 'object', symbols = 
     layer.keys[0].shapes.unshift(back);
     layer.keys.push({frame:2,shapes:[{...back},{...instance,instanceBlend:graphic==='movie'?'multiply':'screen'}]});
   }
+  prepare?.(p);
   await page.addInitScript(
     (p) => {
       if (!localStorage.getItem('splash-recovery-v1')) localStorage.setItem(
@@ -145,11 +146,35 @@ async function startDrag(page: Page, slider: Locator, to = 0.4) {
   await page.mouse.down();
   await page.mouse.move(b.x + 8 + (b.width - 16) * to, b.y + b.height / 2, { steps: 12 });
 }
-for (const mode of ['object', 'merge'] as const)
-  test(`${mode} opacity slider links the number during drag, then commits one selected edit on release`, async ({
+test('only symbol selections show the Effects panel', async ({ page }) => {
+  const f = await setup(page, 'object', false, false, true, true, project => {
+    project.layers[0].keys[0].shapes[0].x = 210;
+  });
+  const effects = page.locator('#dock-body-effects');
+  await f.select();
+  await expect(effects.getByRole('region', { name: 'Opacity effect', exact: true })).toBeVisible();
+  const box = (await f.canvas.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2 + 40, box.y + box.height / 2 - 30);
+  await expect(page.getByLabel('Selected fill', { exact: true })).toHaveValue('#00ffff');
+  await expect(effects).toHaveCount(0);
+  await expect(page.getByLabel('Object opacity', { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Drawing blend mode', { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Blur radius', { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Drawing tint color', { exact: true })).toHaveCount(0);
+  await f.select();
+  await expect(effects.getByLabel('Object opacity', { exact: true })).toHaveValue('50');
+  expect(await f.read()).toEqual(f.p);
+});
+function setupSymbolOpacity(page: Page) {
+  return setup(page, 'object', false, false, true, false, project => {
+    project.layers[0].keys[0].shapes[0].opacity = 1;
+  });
+}
+
+test('symbol opacity slider links the number during drag, then commits one selected edit on release', async ({
     page,
   }) => {
-    const f = await setup(page, mode);
+    const f = await setupSymbolOpacity(page);
     await f.select();
     const effects = page.locator('#dock-body-effects');
     const slider = effects.getByRole('slider', { name: 'Object opacity slider', exact: true }),
@@ -169,8 +194,6 @@ for (const mode of ['object', 'merge'] as const)
     await number.press('Tab');
     await f.settle();
     await expect(slider).toHaveValue('75');
-    if (mode === 'object')
-      await effects.screenshot({ path: 'test-results/opacity-controls.png' });
     await f.canvas.focus();
     await page.keyboard.press('Control+z');
     await expect.poll(f.read).toEqual(saved);
@@ -183,7 +206,7 @@ for (const mode of ['object', 'merge'] as const)
 test('Escape cancels slider adjustment without clearing selection or adding history', async ({
   page,
 }) => {
-  const f = await setup(page);
+  const f = await setupSymbolOpacity(page);
   await f.select();
   const slider = page.getByRole('slider', { name: 'Object opacity slider', exact: true });
   await startDrag(page, slider);
@@ -200,7 +223,7 @@ test('Escape cancels slider adjustment without clearing selection or adding hist
 });
 
 test('source changes during a slider drag cannot apply the stale value', async ({ page }) => {
-  const f = await setup(page);
+  const f = await setupSymbolOpacity(page);
   await f.select();
   const slider = page.getByRole('slider', { name: 'Object opacity slider', exact: true });
   await startDrag(page, slider);
@@ -316,10 +339,10 @@ test('symbol gradient opacity slider preserves local Cancel and Apply history', 
   await expect.poll(f.read).toEqual(f.p);
 });
 
-test('returning the slider to its original value does not materialize opacity or history', async ({
+test('returning the symbol opacity slider to its original value leaves the project intact', async ({
   page,
 }) => {
-  const f = await setup(page);
+  const f = await setupSymbolOpacity(page);
   await f.select();
   const slider = page.getByRole('slider', { name: 'Object opacity slider', exact: true });
   await startDrag(page, slider, 0.2);
@@ -354,21 +377,16 @@ test('blank gradient opacity remains a rejected numeric edit and allows correcti
   expect((await f.read()).layers[0].keys[0].shapes[0].gradient!.stops[0].opacity).toBe(0.5);
 });
 
-test('paint brightness keeps authored paint through history, recovery and standalone playback',async({page})=>{
-  const f=await setup(page);
+test('saved paint brightness retains authored paint through recovery and standalone playback',async({page})=>{
+  const f = await setup(page, 'object', false, false, false, false, project => {
+    project.layers[0].keys[0].shapes[0].paintBrightness = .5;
+  });
   await f.select();
-  const field=page.getByLabel('Paint brightness',{exact:true});
-  await field.fill('50'); await field.press('Tab');
-  const expected=structuredClone(f.p);
-  expected.layers[0].keys[0].shapes[0].paintBrightness=.5;
-  await expect.poll(f.read).toEqual(expected);
+  await expect(page.getByLabel('Paint brightness', { exact: true })).toHaveCount(0);
+  await expect.poll(f.read).toEqual(f.p);
   const stage=()=>f.canvas.evaluate((c:HTMLCanvasElement)=>Array.from(c.getContext('2d')!.getImageData(
     Math.round(c.width/2-120*devicePixelRatio),Math.round(c.height/2-30*devicePixelRatio),1,1).data));
   await expect.poll(stage).toEqual([255,128,128,255]);
-  await field.fill('0'); await field.press('Tab');
-  await expect.poll(f.read).toEqual(f.p);
-  await f.canvas.press('Control+z');
-  await expect.poll(f.read).toEqual(expected);
   await page.reload();
   await page.getByRole('button',{name:'Recover changes',exact:true}).click();
   await page.getByRole('combobox',{name:'Zoom',exact:true}).selectOption('1');
@@ -381,18 +399,11 @@ test('paint brightness keeps authored paint through history, recovery and standa
   } finally { await output.close(); }
 });
 
-test('blur on an isolated drawing retains its halo, source paint and opacity through recovery and export', async ({page})=>{
-  const f=await setup(page);
-  await f.select();
-  const field=page.getByLabel('Blur radius',{exact:true});
-  await field.fill('4'); await field.press('Tab');
-  const expected=structuredClone(f.p);
-  expected.layers[0].keys[0].shapes[0].blurRadius=4;
-  await expect.poll(f.read).toEqual(expected);
-  await field.fill('0'); await field.press('Tab');
-  await expect.poll(f.read).toEqual(f.p);
-  await f.canvas.press('Control+z');
-  await expect.poll(f.read).toEqual(expected);
+test('saved drawing blur retains its halo, source paint and opacity through recovery and export', async ({page})=>{
+  const f = await setup(page, 'object', false, false, false, false, project => {
+    project.layers[0].keys[0].shapes[0].blurRadius = 4;
+  });
+  const expected = structuredClone(f.p);
   await page.reload();
   await page.getByRole('button',{name:'Recover changes',exact:true}).click();
   await page.getByRole('combobox',{name:'Zoom',exact:true}).selectOption('1');
@@ -410,13 +421,14 @@ test('blur on an isolated drawing retains its halo, source paint and opacity thr
 });
 
 test('changes the blur maximum and renders horizontal-only blur on stage and in exports', async ({ page }) => {
-  const f = await setup(page);
+  const f = await setupSymbolOpacity(page);
   await f.select();
-  const radius = page.getByRole('spinbutton', { name: 'Blur radius', exact: true });
+  await page.getByLabel('Add effect', { exact: true }).selectOption('blur');
+  const radius = page.getByRole('spinbutton', { name: 'Graphic blur radius', exact: true });
   await expect(radius).toHaveAttribute('max', '100');
   await radius.fill('100');
   await radius.press('Tab');
-  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes[0].blurRadius).toBe(100);
+  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes[0].instanceBlur).toBe(100);
 
   await page.getByRole('button', { name: 'File', exact: true }).press('Enter');
   await page.getByRole('button', { name: 'Preferences…', exact: true }).press('Enter');
@@ -427,17 +439,17 @@ test('changes the blur maximum and renders horizontal-only blur on stage and in 
   await preferences.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(radius).toHaveAttribute('max', '150');
 
-  const mode = page.getByRole('combobox', { name: 'Blur mode', exact: true });
+  const mode = page.getByRole('combobox', { name: 'Graphic blur mode', exact: true });
   await mode.selectOption('xy');
-  const x = page.getByRole('spinbutton', { name: 'Blur X', exact: true });
-  const y = page.getByRole('spinbutton', { name: 'Blur Y', exact: true });
+  const x = page.getByRole('spinbutton', { name: 'Graphic blur X', exact: true });
+  const y = page.getByRole('spinbutton', { name: 'Graphic blur Y', exact: true });
   await expect(y).toHaveValue('100');
   await expect(x).toHaveAttribute('max', '150');
   await y.fill('0');
   await y.press('Tab');
   await x.fill('130');
   await x.press('Tab');
-  const saved = () => f.read().then(project => project.layers[0].keys[0].shapes[0].blurRadius);
+  const saved = () => f.read().then(project => project.layers[0].keys[0].shapes[0].instanceBlur);
   await expect.poll(saved).toEqual({ x: 130, y: 0 });
   await mode.selectOption('radius');
   await expect.poll(saved).toBe(130);
@@ -458,7 +470,7 @@ test('changes the blur maximum and renders horizontal-only blur on stage and in 
     [[30, 100], [90, 50]].map(([x, y]) => canvas.getContext('2d')!.getImageData(
       Math.round(canvas.width / 2 + (x - 200) * devicePixelRatio),
       Math.round(canvas.height / 2 + (y - 130) * devicePixelRatio), 1, 1).data[1]));
-  await expect.poll(stage).toEqual([157, 255]);
+  await expect.poll(stage).toEqual([148, 255]);
 
   const project = await f.read();
   const output = await page.context().newPage();
@@ -466,7 +478,7 @@ test('changes the blur maximum and renders horizontal-only blur on stage and in 
     await output.setContent(exportHTML(project, 0, true));
     await expect.poll(() => output.locator('canvas').first().evaluate((canvas: HTMLCanvasElement) =>
       [[30, 100], [90, 50]].map(([x, y]) => canvas.getContext('2d')!.getImageData(x, y, 1, 1).data[3])))
-      .toEqual([98, 0]);
+      .toEqual([107, 0]);
   } finally {
     await output.close();
   }
@@ -486,7 +498,7 @@ test('changes the blur maximum and renders horizontal-only blur on stage and in 
       bitmap.close();
     }
   }, project);
-  expect(alpha).toEqual([98, 0]);
+  expect(alpha).toEqual([107, 0]);
 });
 
 test('collapses and reorders symbol effect cards without changing their settings', async ({ page }) => {
@@ -586,19 +598,11 @@ for(const blend of [undefined,'multiply','screen','subtract'] as const) test(`mi
   expect(pixels[4][3]).toBeGreaterThan(64);
 });
 
-for(const blend of ['multiply','screen','subtract'] as const) test(`${blend} blends isolated fill and stroke once with the backdrop through undo, recovery and export`,async({page})=>{
-  const f=await setup(page,'object',false,true);
-  await f.select();
-  const field=page.getByLabel('Drawing blend mode',{exact:true});
-  await expect(field.locator('option')).toHaveText(['Normal', ...blendModes.map(([, label]) => label)]);
-  await field.selectOption(blend);
-  const expected=structuredClone(f.p);
-  expected.layers[0].keys[0].shapes[1].blendMode=blend;
-  await expect.poll(f.read).toEqual(expected);
-  await field.selectOption('normal');
-  await expect.poll(f.read).toEqual(f.p);
-  await f.canvas.press('Control+z');
-  await expect.poll(f.read).toEqual(expected);
+for(const blend of ['multiply','screen','subtract'] as const) test(`${blend} blends saved isolated fill and stroke once with the backdrop through recovery and export`,async({page})=>{
+  const f = await setup(page, 'object', false, true, false, false, project => {
+    project.layers[0].keys[0].shapes[1].blendMode = blend;
+  });
+  const expected = f.p;
   await page.reload();
   await page.getByRole('button',{name:'Recover changes',exact:true}).click();
   await page.getByRole('combobox',{name:'Zoom',exact:true}).selectOption('1');
@@ -649,21 +653,22 @@ async function pngFixture(){
 }
 
 for (const scope of ['Group', 'Instance'] as const) {
-  test(`${scope} offers the full blend list and exports Linear Dodge once per composite`, async ({ page }) => {
+  test(`${scope} exports Linear Dodge once per composite`, async ({ page }) => {
     const group = scope === 'Group';
-    const f = await setup(page, 'object', false, false, group ? 'blend-group' : true, !group);
-    await f.select();
-    if (!group) await page.getByLabel('Add effect', { exact: true }).selectOption('blend');
-    const select = page.getByLabel(`${scope} blend mode`, { exact: true });
-    await expect(select.locator('option')).toHaveText(['Normal', ...blendModes.map(([, label]) => label)]);
-    await select.selectOption('linear-dodge');
+    const f = await setup(page, 'object', false, false, group ? 'blend-group' : true, !group, project => {
+      if (group) {
+        for (const shape of project.layers[0].keys[0].shapes.filter(member => member.groups?.includes('pair')))
+          shape.groupBlur = { group: 'pair', radius: 0, blendMode: 'linear-dodge' };
+      }
+    });
     const expected = structuredClone(f.p);
-    const shapes = expected.layers[0].keys[0].shapes;
-    if (group) {
-      for (const shape of shapes.filter(member => member.groups?.includes('pair')))
-        shape.groupBlur = { group: 'pair', radius: 0, blendMode: 'linear-dodge' };
-    } else {
-      shapes[1].instanceBlend = 'linear-dodge';
+    if (!group) {
+      await f.select();
+      await page.getByLabel('Add effect', { exact: true }).selectOption('blend');
+      const select = page.getByLabel('Instance blend mode', { exact: true });
+      await expect(select.locator('option')).toHaveText(['Normal', ...blendModes.map(([, label]) => label)]);
+      await select.selectOption('linear-dodge');
+      expected.layers[0].keys[0].shapes[1].instanceBlend = 'linear-dodge';
     }
     await expect.poll(f.read).toEqual(expected);
     const x = group ? 105 : 80;
@@ -764,21 +769,17 @@ test('movie clip blur preserves nested clocks in the stage, Test Movie and expor
   }finally{await output.close();}
 });
 
-test('drawing group blur paints the shared edge once and retains selection and stacking',async({page})=>{
-  const f=await setup(page,'object',false,false,'group');
+test('saved drawing group blur paints the shared edge once and retains stacking',async({page})=>{
+  const f = await setup(page, 'object', false, false, 'group', false, project => {
+    for (const shape of project.layers[0].keys[0].shapes.slice(0, 2)) shape.groupBlur = { group: 'pair', radius: 4 };
+  });
+  const expected = f.p;
   await f.select();
-  const field=page.getByLabel('Group blur radius',{exact:true});
-  await field.fill('4');await field.press('Tab');
-  const expected=structuredClone(f.p);
-  for(const s of expected.layers[0].keys[0].shapes.slice(0,2))s.groupBlur={group:'pair',radius:4};
-  await expect.poll(f.read).toEqual(expected);
-  await expect(field).toHaveValue('4');
-  await f.canvas.press('Control+z');await expect.poll(f.read).toEqual(f.p);
-  await f.canvas.press('Control+Shift+z');await expect.poll(f.read).toEqual(expected);
-  await f.select();
-  await field.fill('0');await field.press('Tab');
-  await expect.poll(f.read).toEqual(f.p);
-  await f.canvas.press('Control+z');await expect.poll(f.read).toEqual(expected);
+  await expect(page.getByRole('button', { name: 'Edit group', exact: true })).toBeVisible();
+  await expect(page.locator('#dock-body-effects')).toHaveCount(0);
+  await expect(page.getByLabel('Group blur radius', { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Group blend mode', { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Group tint color', { exact: true })).toHaveCount(0);
   await page.reload();await page.getByRole('button',{name:'Recover changes',exact:true}).click();
   await page.getByRole('combobox',{name:'Zoom',exact:true}).selectOption('1');
   const colors=[[255,198,198,255],[113,0,142,255],[0,255,0,255]];
@@ -808,15 +809,12 @@ test('drawing group blur paints the shared edge once and retains selection and s
   expect(captured).toEqual([[255,0,0,57],colors[1],colors[2]]);
 });
 
-test('project folder reopens editable blur on a complete drawing group',async({page,baseURL})=>{
+test('project folder preserves saved effects on a complete drawing group',async({page,baseURL})=>{
   test.skip(new URL(baseURL!).port!=='1420' || !process.env.SPLASH_TEST_LICENSE,'Requires the licensed local folder bridge');
-  const f=await setup(page,'object',false,false,'saved-effects');
-  await f.select();
-  const field=page.getByLabel('Group blur radius',{exact:true});
-  await field.fill('4');await field.press('Tab');
-  await page.getByLabel('Group blend mode').selectOption('multiply');
-  await page.getByLabel('Group tint color').fill('#ff0000');
-  await page.getByLabel('Group tint amount',{exact:true}).fill('100');await page.getByLabel('Group tint amount',{exact:true}).press('Tab');
+  const f = await setup(page, 'object', false, false, 'saved-effects', false, project => {
+    for (const shape of project.layers[0].keys[0].shapes.slice(0, 2))
+      shape.groupBlur = { group: 'pair', radius: 4, blendMode: 'multiply', tint: { color: '#ff0000', amount: 1 } };
+  });
   const name='Filter-roundtrip-'+Date.now();
   await f.canvas.press('Control+s');
   await page.getByLabel('Project name').fill(name);
@@ -833,16 +831,6 @@ test('project folder reopens editable blur on a complete drawing group',async({p
     const canvas=opened.getByLabel('Drawing stage',{exact:true});
     await expect.poll(()=>canvas.evaluate((c:HTMLCanvasElement)=>Array.from(c.getContext('2d')!.getImageData(
       Math.round(c.width/2-110*devicePixelRatio),Math.round(c.height/2-40*devicePixelRatio),1,1).data))).toEqual([255,0,0,255]);
-    const box=(await canvas.boundingBox())!;
-    await opened.mouse.click(box.x+box.width/2-120,box.y+box.height/2-30);
-    const reopened=opened.getByLabel('Group blur radius',{exact:true});
-    await expect(reopened).toHaveValue('4');
-    const blend=opened.getByLabel('Group blend mode');
-    await expect(blend).toHaveValue('multiply');
-    await blend.selectOption('normal');
-    await expect(opened.getByLabel('Group tint amount',{exact:true})).toHaveValue('100');
-    await opened.getByRole('button',{name:'Reset tint',exact:true}).click();
-    await reopened.fill('0');await reopened.press('Tab');
     await expect.poll(()=>opened.evaluate(()=>JSON.parse(localStorage.getItem('splash-recovery-v1')!).project.layers[0].keys[0].shapes))
       .toEqual(f.p.layers[0].keys[0].shapes);
     expect(await opened.evaluate(()=>JSON.parse(localStorage.getItem('splash-recovery-v1')!).project.symbols)).toEqual(f.p.symbols);
@@ -898,19 +886,11 @@ for(const movie of [false,true])test('instance blend respects child overlap, opa
 });
 
 test('drawing group blends its composed children once, with independent blur and keyed playback',async({page})=>{
-  const f=await setup(page,'object',false,false,'blend-group');
-  await f.select();
-  const mode=page.getByLabel('Group blend mode'),radius=page.getByLabel('Group blur radius',{exact:true});
-  await mode.selectOption('multiply');await radius.fill('4');await radius.press('Tab');
-  await mode.selectOption('normal');await expect(radius).toHaveValue('4');
-  await mode.selectOption('multiply');await radius.fill('0');await radius.press('Tab');
-  await expect(mode).toHaveValue('multiply');
-  const expected=structuredClone(f.p);
-  for(const member of expected.layers[0].keys[0].shapes)if(member.groups?.includes('pair'))
-    member.groupBlur={group:'pair',radius:0,blendMode:'multiply'};
-  await expect.poll(f.read).toEqual(expected);
-  await mode.selectOption('normal');await expect.poll(f.read).toEqual(f.p);
-  await f.canvas.press('Control+z');await expect.poll(f.read).toEqual(expected);
+  const f = await setup(page, 'object', false, false, 'blend-group', false, project => {
+    for (const member of project.layers[0].keys[0].shapes)
+      if (member.groups?.includes('pair')) member.groupBlur = { group: 'pair', radius: 0, blendMode: 'multiply' };
+  });
+  const expected = f.p;
   await page.reload();await page.getByRole('button',{name:'Recover changes',exact:true}).click();
   await page.getByRole('combobox',{name:'Zoom',exact:true}).selectOption('1');
   const stagePixel=()=>f.canvas.evaluate((c:HTMLCanvasElement)=>Array.from(c.getContext('2d')!.getImageData(
@@ -994,19 +974,15 @@ for(const movie of [false,true]) test('placement tint preserves overlapping and 
   }
 });
 
-for(const group of [false,true])test('drawing tint can be edited, undone and exported (group='+group+')',async({page})=>{
-  const f=await setup(page,'object',false,!group,group?'tint-group':false);
-  await f.select();
-  const label=group?'Group':'Drawing',color=page.getByLabel(label+' tint color'),amount=page.getByLabel(label+' tint amount',{exact:true});
-  await color.fill('#00ff00');await amount.fill('50');await amount.press('Tab');
-  const expected=structuredClone(f.p),tint={color:'#00ff00',amount:.5};
-  for(const s of expected.layers[0].keys[0].shapes){
-    if(group && s.groups?.includes('pair'))s.groupBlur={group:'pair',radius:0,tint};
-    else if(!group && s.id==='art')s.tint=tint;
-  }
-  await expect.poll(f.read).toEqual(expected);
-  await page.getByRole('button',{name:'Reset tint',exact:true}).click();await expect.poll(f.read).toEqual(f.p);
-  await f.canvas.press('Control+z');await expect.poll(f.read).toEqual(expected);
+for(const group of [false,true])test('saved drawing tint survives recovery and export (group='+group+')',async({page})=>{
+  const f = await setup(page, 'object', false, !group, group ? 'tint-group' : false, false, project => {
+    const tint = { color: '#00ff00', amount: .5 };
+    for (const shape of project.layers[0].keys[0].shapes) {
+      if (group && shape.groups?.includes('pair')) shape.groupBlur = { group: 'pair', radius: 0, tint };
+      else if (!group && shape.id === 'art') shape.tint = tint;
+    }
+  });
+  const expected = f.p;
   await page.reload();await page.getByRole('button',{name:'Recover changes',exact:true}).click();
   await page.getByRole('combobox',{name:'Zoom',exact:true}).selectOption('1');
   const points=group?[80,105,125,150]:[42,80,120];
