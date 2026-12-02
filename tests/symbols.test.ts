@@ -14,9 +14,10 @@ import {
   updateSymbolTimelines,
   symbolFrame,
 } from '../packages/geometry/src/symbols';
-import { worldPoint } from '../packages/geometry/src';
+import { objectBounds, worldPoint } from '../packages/geometry/src';
 import { evaluate } from '../packages/animation/src';
-import { hitSymbolArtwork, symbolArtworkEnclosed } from '../packages/geometry/src/symbol-selection';
+import { hitSymbolArtwork, symbolArtworkCorners, symbolArtworkEnclosed } from '../packages/geometry/src/symbol-selection';
+import { selectionArtworkBounds, selectionTransformFrame } from '../apps/editor/src/selection-transform';
 const artwork = (): Vector => ({
   id: 'art',
   kind: 'rectangle',
@@ -52,6 +53,14 @@ it('picks a transformed nested Movie Clip using its sampled clock and leaf geome
   expect(hitSymbolArtwork(project, placement, layer.id, 0, worldPoint(initial, { x: 10, y: 10 }), 0, clocks)).toBe(false);
   expect(hitSymbolArtwork(project, placement, layer.id, 0, worldPoint(visible, { x: 0, y: 0 }), 0, clocks)).toBe(false);
   expect(hitSymbolArtwork(project, placement, layer.id, 0, worldPoint(visible, { x: 10, y: 10 }), 0, { [address]: 2 })).toBe(false);
+  const corners = symbolArtworkCorners(project, placement, layer.id, 0, clocks);
+  expect(selectionArtworkBounds([placement], new Map([[placement, corners]]))).toEqual(objectBounds(visible));
+  const frame = selectionTransformFrame([placement], new Map([[placement, corners]]));
+  expect(frame?.box).toEqual({
+    left: expect.closeTo(90), top: expect.closeTo(5), right: expect.closeTo(110), bottom: expect.closeTo(25),
+  });
+  const blank = symbolArtworkCorners(project, placement, layer.id, 0, { [address]: 2 });
+  expect(selectionTransformFrame([placement], new Map([[placement, blank]]))).toBeNull();
 });
 
 it('encloses the visible part of a symbol after clipping its internal mask', () => {
@@ -71,6 +80,9 @@ it('encloses the visible part of a symbol after clipping its internal mask', () 
   ];
   expect(symbolArtworkEnclosed(project, placement, 'main', 0, box(129, 141))).toBe(true);
   expect(symbolArtworkEnclosed(project, placement, 'main', 0, box(99, 129))).toBe(false);
+  expect(selectionArtworkBounds([placement], new Map([
+    [placement, symbolArtworkCorners(project, placement, 'main', 0)],
+  ]))).toEqual({ left: 130, top: 100, right: 140, bottom: 140 });
 });
 it('validates nested definition edits together before publishing any replacement', () => {
   const p = newProject();

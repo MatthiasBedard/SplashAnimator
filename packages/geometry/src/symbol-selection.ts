@@ -60,6 +60,31 @@ function paintRegions(items: SymbolPaintItem[]): MultiPolygon {
   return regions;
 }
 
+/** Bounds inputs follow the displayed pose and retain each child's affine box.
+ * For masked artwork, use the clipped outlines instead of the mask's own box. */
+export function symbolArtworkCorners(project: Pick<Project, 'symbols'>, symbol: Vector, layer: string, age: number,
+    clocks?: Record<string, number>) {
+  const items: SymbolPaintItem[] = [];
+  placementArtwork(project, symbol, layer, age, clocks, items);
+  const points: Point[] = [];
+  function collect(artwork: SymbolPaintItem[]) {
+    for (const item of artwork) {
+      if (item.opacity === 0) continue;
+      if (item.kind !== 'masked-symbol') {
+        points.push(...authoringCorners(item));
+      } else if (item.masks.length) {
+        for (const polygon of paintRegions([item]))
+          for (const ring of polygon)
+            for (const [x, y] of ring) points.push({ x, y });
+      } else {
+        for (const layer of item.layers) if (layer.visible) collect(layer.items);
+      }
+    }
+  }
+  collect(items);
+  return points;
+}
+
 /** A symbol is enclosed only when the outline encloses all of its displayed artwork. */
 export function symbolArtworkEnclosed(project: Pick<Project, 'symbols'>, symbol: Vector, layer: string, age: number,
     ring: Point[], clocks?: Record<string, number>) {

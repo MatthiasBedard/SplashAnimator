@@ -1021,7 +1021,7 @@
     rangePivotDrag,
   } from '../../../packages/geometry/src/range-handles';
   import { expandSymbols, hasInstanceBlur } from '../../../packages/geometry/src/symbols';
-  import { hitSymbolArtwork, symbolArtworkEnclosed } from '../../../packages/geometry/src/symbol-selection';
+  import { hitSymbolArtwork, symbolArtworkCorners, symbolArtworkEnclosed } from '../../../packages/geometry/src/symbol-selection';
   import {
     multiFrameKeys as legacyMultiFrameKeys,
     pickMultiFrameGroup,
@@ -2282,7 +2282,7 @@
   import LayerProperties from './LayerProperties.svelte';
   import {paintRegionBounds,transformPaintRegion,preparePaintRegionTransform} from '../../../packages/geometry/src/paint-region-transform';
   import { transformSelectionVectors, transformStrokePath } from '../../../packages/geometry/src/stroke-transform';
-  import {selectionTransformFrame,framePoint,transformHandles,hitSelectionTransform,selectionTransformOperation,selectionTransformCursor,type TransformMode,type TransformHit,type TransformFrame} from './selection-transform';
+  import {selectionArtworkBounds,selectionTransformFrame,framePoint,transformHandles,hitSelectionTransform,selectionTransformOperation,selectionTransformCursor,type TransformMode,type TransformHit,type TransformFrame} from './selection-transform';
   import {movieLayerView} from '../../../packages/document/src';
   import {prepareMaskLayer,prepareMaskMember} from '../../../packages/document/src/mask-authoring';
   import {compositeLayerMasks} from '../../../packages/stage/src/layer-mask-compositor';
@@ -2644,7 +2644,11 @@
     if(!g||multiFrame||project.opacityBindings?.length||
       liveVisibleInterior||
       !selected.length||(g.kind!=='move'&&(g.kind!=='resize'||!g.transform?.free||g.transform.free.hit.kind==='pivot'||g.transform.free.region)))return;
-    const chosen=new Set(selected),originals=keyAt(g.before.layers.find(l=>l.id===layerId)!,frame).shapes.filter(s=>chosen.has(s.id)),cage=selectionTransformFrame(originals);
+    const layer = g.before.layers.find(item => item.id === layerId)!;
+    const key = keyAt(layer, frame);
+    const chosen = new Set(selected), originals = key.shapes.filter(shape => chosen.has(shape.id));
+    const cage = g.transform?.free?.frame ?? selectionTransformFrame(originals,
+      displayedSymbolArtwork(g.before, originals, [{ layer, keys: [key] }], frame));
     if (project.layers.some(l=>l.liveMotionSpans?.length) &&
         !(g.kind === 'move' && keepsTweenPaintContours()) &&
         !originals.some(shape => shape.kind === 'symbol')) return;
@@ -3277,23 +3281,31 @@
   const paintDisplayFrame=$derived(paintTransformBase?(paintDisplayOperation?{basis:multiply(paintDisplayOperation,paintTransformBase.basis),box:paintTransformBase.box}:paintTransformBase):null);
   const canTransformSelection=$derived(!stageText&&((tool==='select'&&!polygonLasso.length)||(tool==='lasso'&&(!!paintRegion.length||(lassoTransformReady&&!!selected.length))&&!polygonLasso.length)));
   const canDragTransformSelection=$derived(canTransformSelection&&(tool!=='lasso'||dragPaintRegion||selectionMode==='replace'));
+  function displayedSymbolArtwork(source: Project, members: readonly Vector[],
+    tracks: { layer: { id: string }; keys: Project['layers'][number]['keys'] }[], at?: number) {
+    const symbols = new Set(members.filter(shape => shape.kind === 'symbol'));
+    if (!symbols.size) return undefined;
+    const artwork = new Map<Vector, Point[]>();
+    for (const { layer, keys } of tracks)
+      for (const key of keys)
+        for (const shape of key.shapes)
+          if (symbols.has(shape))
+            artwork.set(shape, symbolArtworkCorners(source, shape, layer.id,
+              at === undefined ? 0 : at - key.frame, at === undefined ? undefined : authoringMovieFrames));
+    return artwork;
+  }
+  const ordinaryTransformMembers = $derived(shapes.filter(shape => selected.includes(shape.id)));
+  const ordinarySymbolArtwork = $derived(displayedSymbolArtwork(project, ordinaryTransformMembers,
+    [{ layer: activeLayer, keys: [keyAt(activeLayer, frame)] }], frame));
   const selectionBounds = $derived.by(() => {
     if(ordinaryPreview){const points=['nw','ne','se','sw'].map(n=>mapPoint(ordinaryPreview!.operation,framePoint(ordinaryPreview!.frame,n)));return {left:Math.min(...points.map(p=>p.x)),top:Math.min(...points.map(p=>p.y)),right:Math.max(...points.map(p=>p.x)),bottom:Math.max(...points.map(p=>p.y))};}
     if(paintDisplayFrame){const points=['nw','ne','se','sw'].map(n=>framePoint(paintDisplayFrame,n));return {left:Math.min(...points.map(p=>p.x)),top:Math.min(...points.map(p=>p.y)),right:Math.max(...points.map(p=>p.x)),bottom:Math.max(...points.map(p=>p.y))};}
-    const boxes = shapes.filter((s) => selected.includes(s.id)).map(objectBounds);
-    return boxes.length
-      ? {
-          left: Math.min(...boxes.map((b) => b.left)),
-          right: Math.max(...boxes.map((b) => b.right)),
-          top: Math.min(...boxes.map((b) => b.top)),
-          bottom: Math.max(...boxes.map((b) => b.bottom)),
-        }
-      : null;
+    return selectionArtworkBounds(ordinaryTransformMembers, ordinarySymbolArtwork);
   });
   let selectionTransformMode=$state<TransformMode>('free'),selectionTransformPolicy=$state(0);
   let crossSelectionTransformMode = $state<TransformMode>('free');
   let selectionTransformHover=$state.raw<TransformHit|null>(null);
-  const ordinaryTransformFrame=$derived.by(()=>ordinaryPreview?{basis:multiply(ordinaryPreview.operation,ordinaryPreview.frame.basis),box:ordinaryPreview.frame.box}:paintDisplayFrame??selectionTransformFrame(shapes.filter(s=>selected.includes(s.id))));
+  const ordinaryTransformFrame=$derived.by(()=>ordinaryPreview?{basis:multiply(ordinaryPreview.operation,ordinaryPreview.frame.basis),box:ordinaryPreview.frame.box}:paintDisplayFrame??selectionTransformFrame(ordinaryTransformMembers,ordinarySymbolArtwork));
   function ordinaryTransformView(r=canvas.getBoundingClientRect()){
     const scale=deformedStageView?1:zoom;
     return {x:scale*r.width/viewWidth,y:scale*r.height/viewHeight};
@@ -3338,7 +3350,7 @@
   // with the live preview exactly like the active-layer cage.
   function crossTransformFrame():TransformFrame|null{
     if(!crossLayerMode||!multiHandles)return null;
-    try{return selectionTransformFrame(multiFrameMembers(crossLayerDisplaySource(project),multiLayers,rangeStart,rangeEnd,multiSelection));}catch{return null;}
+    return multiTransformGeometry?.cage ?? null;
   }
   function crossTransformHit(p:Point,view:{x:number;y:number},forceSkew=false){
     const frame=crossTransformFrame();if(!frame)return null;
@@ -3369,6 +3381,7 @@
       points.every((p) => p && Math.hypot(p.x - points[0]!.x, p.y - points[0]!.y) < 1e-5)
     )
       return points[0];
+    if (ordinarySymbolArtwork && ordinaryTransformFrame) return framePoint(ordinaryTransformFrame, '');
     const b = selectionBounds;
     return b ? { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 } : { x: 0, y: 0 };
   });
@@ -11250,21 +11263,21 @@
   let multiFrame = $state(false);
   let multiHandles = $state(false);
   let multiOperation = $state<Matrix | null>(null);
+  const multiTransformGeometry = $derived.by(() => {
+    if (!multiFrame) return null;
+    try {
+      const source = crossLayerDisplaySource(project), start = crossLayerMode ? frame : rangeStart;
+      const members = multiFrameMembers(source, multiLayers, start, rangeEnd, multiSelection);
+      const artwork = members.some(shape => shape.kind === 'symbol') ? displayedSymbolArtwork(source, members,
+        multiFrameKeys(source, multiLayers, start, rangeEnd), crossLayerMode ? frame : undefined) : undefined;
+      return { bounds: selectionArtworkBounds(members, artwork),
+        cage: crossLayerMode ? selectionTransformFrame(members, artwork) : null, artwork };
+    } catch { return null; }
+  });
   function multiBounds(): Bounds | null {
     if (gesture?.kind === 'multi-transform' && gesture.transform?.handle === 'pivot')
       return gesture.transform.bounds;
-    try {
-      const boxes = multiFrameMembers(
-        crossLayerDisplaySource(project),
-        multiLayers,
-        rangeStart,
-        rangeEnd,
-        multiSelection,
-      ).map(objectBounds);
-      return boxes.length?boxes.reduce((box,b)=>({left:Math.min(box.left,b.left),right:Math.max(box.right,b.right),top:Math.min(box.top,b.top),bottom:Math.max(box.bottom,b.bottom)})):null;
-    } catch {
-      return null;
-    }
+    return multiTransformGeometry?.bounds ?? null;
   }
   function rangeHandles(b: Bounds) {
     const all = handles(b);
@@ -11278,6 +11291,13 @@
   }
   function centerMultiPivot() {
     if (gesture) return;
+    const geometry = multiTransformGeometry;
+    if (geometry?.cage && geometry.artwork) {
+      const center = framePoint(geometry.cage, '');
+      multiPivotX = center.x;
+      multiPivotY = center.y;
+      return;
+    }
     const b = multiBounds();
     if (b) {
       multiPivotX = (b.left + b.right) / 2;

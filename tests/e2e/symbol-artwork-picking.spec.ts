@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { newLayer, newProject, type Project, type Vector } from '../../packages/document/src';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
+import { evaluate } from '../../packages/animation/src';
+import { objectBounds } from '../../packages/geometry/src';
 
 for (const mode of ['active', 'visible'] as const)
   test(`Movie Clip selection follows displayed artwork in ${mode} layer mode`, async ({ page }) => {
@@ -55,6 +57,53 @@ for (const mode of ['active', 'visible'] as const)
     await page.mouse.up();
     await stage.press('Delete');
     await expect.poll(saved).toEqual([]);
+  });
+
+for (const mode of ['active', 'visible'] as const)
+  test(`symbol transform handles follow the displayed artwork in ${mode} layer mode`, async ({ page }) => {
+    const project = newProject();
+    project.width = 400;
+    project.height = 300;
+    project.duration = 3;
+    const ink: Vector = { id: 'ink', kind: 'rectangle', x: 0, y: 0, width: 80, height: 70,
+      rotation: 0, fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [] };
+    const definition = {
+      id: 'clip', name: 'Changing artwork', width: 80, height: 70, shapes: [ink],
+      timeline: { duration: 2, keys: [{ frame: 1, shapes: [{ ...ink, x: 115, y: 40, width: 36, height: 26 }] }] },
+    };
+    project.symbols = [definition];
+    const owner = mode === 'active' ? project.layers[0] : newLayer('Symbol');
+    if (mode === 'visible') project.layers.push(owner);
+    owner.drawingMode = 'object';
+    const instance = symbolInstance(definition, 70, 60);
+    instance.symbolPlayback = mode === 'active' ? { mode: 'loop', firstFrame: 0 } : { mode: 'movie', firstFrame: 1 };
+    owner.keys[0].shapes = [instance];
+    await page.addInitScript(project => localStorage.setItem('splash-recovery-v1',
+      JSON.stringify({ project, folder: null, manifest: null })), project);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
+    await page.getByLabel('Selection layers', { exact: true }).selectOption(mode);
+    const stage = page.getByLabel('Drawing stage', { exact: true });
+    const timeline = page.getByLabel('Timeline frames', { exact: true });
+    const box = (await stage.boundingBox())!;
+    const at = (x: number, y: number) => [box.x + box.width / 2 - 200 + x, box.y + box.height / 2 - 150 + y] as const;
+    const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+    await timeline.click({ position: { x: 27, y: 10 } });
+    await page.mouse.click(...at(203, 113));
+    await page.mouse.move(...at(221, 113));
+    await expect(stage).toHaveCSS('cursor', 'ew-resize', { timeout: 2000 });
+    await page.mouse.down();
+    await page.mouse.move(...at(257, 113), { steps: 5 });
+    expect(await read()).toEqual(project);
+    await page.mouse.up();
+    await expect.poll(async () => {
+      const saved = await read();
+      return objectBounds(evaluate(saved, 1)[0]);
+    }).toEqual({ left: 185, top: 100, right: 257, bottom: 126 });
+    expect((await read()).symbols).toEqual(project.symbols);
+    await stage.press('Control+z');
+    await expect.poll(read).toEqual(project);
   });
 
 for (const mode of ['active', 'visible'] as const)

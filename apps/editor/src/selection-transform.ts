@@ -16,7 +16,41 @@ export type TransformMode = 'free' | 'rotate-skew';
 export type TransformHit = { kind: 'scale' | 'rotate' | 'skew' | 'pivot'; handle: string };
 export type TransformFrame = { basis: Matrix; box: Bounds };
 export type TransformView = { x: number; y: number };
+type DisplayedArtwork = ReadonlyMap<Vector, readonly Point[]>;
 const names = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
+
+function pointBounds(points: readonly Point[], basis?: Matrix): Bounds | null {
+  if (!points.length) return null;
+  const box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+  for (const point of points) {
+    const { x, y } = basis ? mapPoint(basis, point) : point;
+    box.left = Math.min(box.left, x);
+    box.right = Math.max(box.right, x);
+    box.top = Math.min(box.top, y);
+    box.bottom = Math.max(box.bottom, y);
+  }
+  return box;
+}
+
+function combineBounds(boxes: (Bounds | null)[]): Bounds | null {
+  let bounds: Bounds | null = null;
+  for (const box of boxes) {
+    if (!box) continue;
+    bounds = bounds ? {
+      left: Math.min(bounds.left, box.left), top: Math.min(bounds.top, box.top),
+      right: Math.max(bounds.right, box.right), bottom: Math.max(bounds.bottom, box.bottom),
+    } : box;
+  }
+  return bounds && Object.values(bounds).every(Number.isFinite) ? bounds : null;
+}
+
+export function selectionArtworkBounds(members: readonly Vector[], artwork?: DisplayedArtwork) {
+  return combineBounds(members.map(shape => {
+    const points = artwork?.get(shape);
+    return points ? pointBounds(points) : objectBounds(shape);
+  }));
+}
+
 export function framePoint(frame: TransformFrame, name: string): Point {
   const b = frame.box;
   return mapPoint(frame.basis, {
@@ -26,7 +60,7 @@ export function framePoint(frame: TransformFrame, name: string): Point {
 }
 /** An affine authoring cage in the first original member's basis. Applying the
  * same world transform to every member therefore transforms the cage as well. */
-export function selectionTransformFrame(members: readonly Vector[]): TransformFrame | null {
+export function selectionTransformFrame(members: readonly Vector[], artwork?: DisplayedArtwork): TransformFrame | null {
   if (!members.length) return null;
   const basis = matrix(members[0]),
     det = basis[0] * basis[3] - basis[1] * basis[2];
@@ -34,7 +68,9 @@ export function selectionTransformFrame(members: readonly Vector[]): TransformFr
   const inv: Matrix = [basis[3] / det, -basis[1] / det, -basis[2] / det, basis[0] / det, 0, 0];
   inv[4] = -inv[0] * basis[4] - inv[2] * basis[5];
   inv[5] = -inv[1] * basis[4] - inv[3] * basis[5];
-  const boxes = members.map((s, index) => {
+  const box = combineBounds(members.map((s, index) => {
+    const points = artwork?.get(s);
+    if (points) return pointBounds(points, inv);
     if (index === 0 && s.controlBounds === true) return localAuthoringBounds(s);
     const m = multiply(inv, matrix(s));
     return objectBounds({
@@ -44,14 +80,8 @@ export function selectionTransformFrame(members: readonly Vector[]): TransformFr
       rotation: 0,
       transform: [m[0], m[1], m[2], m[3]],
     });
-  });
-  const box = {
-    left: Math.min(...boxes.map((b) => b.left)),
-    right: Math.max(...boxes.map((b) => b.right)),
-    top: Math.min(...boxes.map((b) => b.top)),
-    bottom: Math.max(...boxes.map((b) => b.bottom)),
-  };
-  return Object.values(box).every(Number.isFinite) ? { basis, box } : null;
+  }));
+  return box ? { basis, box } : null;
 }
 export function transformHandles(
   frame: TransformFrame,
