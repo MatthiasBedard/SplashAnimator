@@ -3,7 +3,7 @@ import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from 
 import {dropAudioOnStage,dropFlacOnTimeline,importAudioIntoLibraryFolder,openLibraryAudioBatch,dropLibraryAudioBatch,dropAudioBatch} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline,moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
-import {stereoTimelineWaveformFixture,verifyStereoTimelineWaveform,timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,prepareRangeBeforeMissingAudio,prepareRangeWithManualWav,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
+import {largeDistinctAudioFixture,stereoTimelineWaveformFixture,verifyStereoTimelineWaveform,timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,prepareRangeBeforeMissingAudio,prepareRangeWithManualWav,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
 import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWaveformFixture,selectedHighRateOpusFixture,verifyDenseEnvelopeWaveforms,verifyDenseEnvelopeWav,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyHighPrecisionWav,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import {test,expect,type Page} from '@playwright/test';
@@ -2432,25 +2432,7 @@ test('keeps waveforms aligned when scrolling and seeking with touch and pen on a
 test('reopens a large timeline with distinct audio assets and regenerates the saved range', async ({ page, context }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
-  const project = newProject();
-  project.name = 'Distinct Audio';
-  project.fps = 20;
-  project.duration = 1920;
-  const starts = (row: number) => Math.floor(row / 12) * 240;
-  const level = (row: number) => 1024 + row * 64;
-  project.layers = Array.from({ length: 96 }, (_, row) => {
-    const layer = newLayer(`Sound layer ${row + 1}`);
-    if (starts(row)) layer.keys.push({ frame: starts(row), shapes: [] });
-    return layer;
-  });
-  project.assets = project.layers.map((_, row) => ({
-    id: `audio-${row}`, path: `assets/audio/tone-${row}.wav`,
-    audio: { name: `Tone ${row + 1}`, format: 'pcm16-wav', sampleRate: 8000, channels: 1, frames: 400 },
-  }));
-  setAudioClips(project, project.layers.flatMap((layer, row) => Array.from({ length: 8 }, (_, clip) => ({
-    id: `clip-${row}-${clip}`, layerId: layer.id, assetId: project.assets[row].id, startFrame: starts(row) + clip * 6,
-    offsetSamples: 0, gain: .125,
-  }))));
+  const { project, level, lateFrame } = largeDistinctAudioFixture();
   await mkdir(testInfo.outputDir, { recursive: true });
   const folder = testInfo.outputPath('Distinct Audio.spl');
   await createDirectory(folder);
@@ -2488,7 +2470,6 @@ test('reopens a large timeline with distinct audio assets and regenerates the sa
     });
   }, license);
 
-  const lateFrame = starts(95);
   const pathSet = (paths: string[]) => [...new Set(paths)].sort();
   const openFolder = async (tab: Page) => {
     reads.length = 0;

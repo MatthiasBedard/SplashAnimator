@@ -29,6 +29,7 @@ import {
   type Vector,
 } from '../../packages/document/src';
 import { NodeDirectoryStore } from '../../packages/document/src/node-store';
+import { largeDistinctAudioFixture } from '../timeline-audio-state';
 import { loadProject, saveProject } from '../../packages/document/src/storage';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { addDenseTimeline, denseDrawingProject } from '../e2e/dense-drawing-project';
@@ -49,6 +50,89 @@ const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
 const license = process.env.SPLASH_NATIVE_PROJECT_TEST_LICENSE_FILE;
 const fixtureName = 'Native project acceptance';
+
+test('Windows saves and reopens a large audio timeline and exports the edited range', async ({ playwright }, testInfo) => {
+  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
+  await mkdir(testInfo.outputDir, { recursive: true });
+  const root = await mkdtemp(path.join(testInfo.outputDir, 'native-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const { project, lateFrame, level } = largeDistinctAudioFixture(fixtureName);
+    const folder = path.join(root, fixtureName + '.spl');
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    const files = project.assets.map((_, row) => pcm16WavFixture([Array<number>(400).fill(level(row))]));
+    for (const [row, asset] of project.assets.entries()) await store.writeNewAudio(asset.path, files[row]);
+    await saveProject(store, project, null);
+    app = await launchNative(playwright.chromium, root, 'audio-timeline-profile');
+    const { page, owner } = app;
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('button', { name: 'Register…', exact: true }).click();
+    const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+    const code = registration.getByLabel('Signed license code');
+    await expect(code.or(registration.getByRole('button', { name: 'Replace license', exact: true }))).toBeVisible();
+    if (await code.isVisible()) {
+      await code.fill(await readFile(license!, 'utf8'));
+      await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+      await expect(registration.getByRole('status')).toContainText('License registered.');
+    }
+    await page.keyboard.press('Escape');
+    const timeline = page.getByLabel('Timeline frames', { exact: true });
+    const mix = page.locator('[data-waveform-state]');
+    const overlay = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+    const wave = overlay.locator(`[data-layer-audio="${project.layers[95].id}"] [data-layer-audio-samples]`);
+    const volume = page.getByLabel('Volume (%) for Tone 96', { exact: true });
+    const openLateRange = async () => {
+      await openNativeProject(app!, folder);
+      await expect(mix).toHaveAttribute('data-waveform-state', 'ready');
+      await page.getByLabel('Timeline scroll', { exact: true }).evaluate((element, frame) => { element.scrollLeft = frame * 18; }, lateFrame);
+      await expect(overlay).toHaveAttribute('data-start-frame', String(lateFrame));
+      await expect(overlay).toHaveAttribute('data-layer-audio-state', 'ready');
+      await expect(wave).toHaveAttribute('d', /^M0\.5,/);
+      await timeline.click({ position: { x: 8, y: 40 } });
+    };
+    await openLateRange();
+    await expect(volume).toHaveValue('12.5');
+    const originalWave = (await wave.getAttribute('d'))!;
+    await volume.fill('25');
+    await volume.press('Tab');
+    await expect(wave).not.toHaveAttribute('d', originalWave);
+    await expect(wave).toHaveAttribute('d', /^M0\.5,/);
+    const editedWave = (await wave.getAttribute('d'))!;
+    project.audioClips!.find(clip => clip.id === 'clip-95-0')!.gain = .25;
+    await timeline.press('Control+s');
+    await expect.poll(async () => (await loadProject(store)).project).toEqual(project);
+    await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
+    await openLateRange();
+    await expect(volume).toHaveValue('25');
+    await expect(wave).toHaveAttribute('d', editedWave);
+    await page.evaluate(() => Reflect.set(window, 'showSaveFilePicker', undefined));
+    await page.getByRole('button', { name: 'Control', exact: true }).click();
+    await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+    const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+    await preview.getByLabel('Use project folder WAV files').check();
+    await preview.getByLabel('Audio output sample rate').selectOption('8000');
+    await preview.getByLabel('Audio range first frame').fill(String(lateFrame + 1));
+    await preview.getByLabel('Audio range last frame').fill(String(lateFrame + 1));
+    await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+    await expect(preview.getByText(/Audio prepared\. Playback starts/)).toBeVisible();
+    const save = preview.getByRole('button', { name: 'Save prepared WAV to file...', exact: true });
+    await Promise.all([selectFolder(owner, 'Save WAV audio', root), save.press('Enter')]);
+    await expect(preview.getByRole('status')).toContainText('WAV file saved.');
+    const exported = await readFile(path.join(root, 'splash-audio.wav'));
+    const expected = project.assets.slice(84).reduce((sum, _, index) => sum + level(index + 84) / 8, level(95) / 8);
+    expect(decodePcm16Wav(exported)).toEqual({ sampleRate: 8000, frames: 400,
+      channels: [new Float32Array(400).fill(expected / 32768)] });
+    await writeFile(testInfo.outputPath('native-reopened-range.wav'), exported);
+    expect((await loadProject(store)).project).toEqual(project);
+    for (const [row, asset] of project.assets.entries()) expect(await store.readAudio(asset.path)).toEqual(files[row]);
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
 
 test('Windows Gradient ramp and Gradient Transform edit paint independently', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');

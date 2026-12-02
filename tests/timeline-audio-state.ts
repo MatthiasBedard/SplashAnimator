@@ -1,7 +1,29 @@
 import {expect,test,type Page} from '@playwright/test';
-import {newLayer,newProject,type Project} from '../packages/document/src';
+import {newLayer,newProject,setAudioClips,type Project} from '../packages/document/src';
 import {pcm16WavFixture} from './wav-fixture';
 import {audioFadeFixture} from './audio-fade-preset';
+
+export function largeDistinctAudioFixture(name = 'Distinct Audio') {
+  const project = newProject(name);
+  project.fps = 20;
+  project.duration = 1920;
+  const starts = (row: number) => Math.floor(row / 12) * 240;
+  const level = (row: number) => 1024 + row * 64;
+  project.layers = Array.from({ length: 96 }, (_, row) => {
+    const layer = newLayer(`Sound layer ${row + 1}`);
+    if (starts(row)) layer.keys.push({ frame: starts(row), shapes: [] });
+    return layer;
+  });
+  project.assets = project.layers.map((_, row) => ({
+    id: `audio-${row}`, path: `assets/audio/tone-${row}.wav`,
+    audio: { name: `Tone ${row + 1}`, format: 'pcm16-wav', sampleRate: 8000, channels: 1, frames: 400 },
+  }));
+  setAudioClips(project, project.layers.flatMap((layer, row) => Array.from({ length: 8 }, (_, clip) => ({
+    id: `clip-${row}-${clip}`, layerId: layer.id, assetId: project.assets[row].id, startFrame: starts(row) + clip * 6,
+    offsetSamples: 0, gain: .125,
+  }))));
+  return { project, level, lateFrame: starts(95) };
+}
 
 export function unavailableLayerAudioFixture() {
  const project = newProject();
