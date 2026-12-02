@@ -5,7 +5,7 @@ import { createBasicMotionSpan } from '../../packages/animation/src/motion-spans
 
 async function setup(
   page: Page,
-  mode: 'object' | 'merge' | 'symbol' | 'movie' = 'object',
+  mode: 'object' | 'merge' | 'symbol' | 'movie' | 'clips' | 'nested-clips' = 'object',
   end = true,
   one = false,
   shapePaint = false,
@@ -92,7 +92,7 @@ async function setup(
     ];
     shapes = [{ ...art, bitmap: { assetId: 'bitmap', x: 0, y: 0, width: 40, height: 40 } }];
   }
-  if (mode === 'symbol' || mode === 'movie') {
+  if (mode === 'symbol' || mode === 'movie' || mode === 'clips' || mode === 'nested-clips') {
     const definition = {
       id: 'existing',
       name: 'Existing',
@@ -105,8 +105,23 @@ async function setup(
     };
     p.symbols = [definition];
     const instance = symbolInstance(definition, 20, 30);
-    instance.symbolPlayback = { mode: mode === 'movie' ? 'movie' : animatedGraphic ? 'loop' : 'single', firstFrame: 0 };
+    instance.symbolPlayback = { mode: mode === 'symbol' ? (animatedGraphic ? 'loop' : 'single') : 'movie', firstFrame: 0 };
     shapes = [instance];
+    if (mode === 'clips' || mode === 'nested-clips') {
+      const other = {
+        ...definition, id: 'other-clip', name: 'Other Clip',
+        shapes: [{ ...definition.shapes[0], fill: '#0000ff' }],
+      };
+      p.symbols.push(other);
+      const second = symbolInstance(other, 75, 30);
+      second.symbolPlayback = { mode: 'movie', firstFrame: 0 };
+      shapes.push(second);
+      if (mode === 'nested-clips') {
+        const parent = { id: 'parent', name: 'Parent', width: 120, height: 80, shapes };
+        p.symbols.push(parent);
+        shapes = [symbolInstance(parent, 0, 0)];
+      }
+    }
   }
   p.layers[0].drawingMode = mode === 'merge' ? 'merge' : 'object';
   p.layers[0].keys = [
@@ -117,8 +132,8 @@ async function setup(
             frame: 8,
             shapes: shapes.map((s) => ({
               ...structuredClone(s),
-              x: 100,
-              y: 70,
+              x: mode === 'clips' ? s.x + 80 : 100,
+              y: mode === 'clips' ? s.y + 40 : 70,
               ...(shapePaint ? { width: 80, height: 60, fill: '#0000ff' } : {}),
             })),
           },
@@ -224,6 +239,46 @@ test('a blank selected layer rejects the whole tween conversion', async ({ page 
   await f.convert('motion', 4, 0);
   await expect(page.getByRole('alert')).toContainText('Other');
   expect(await f.read()).toEqual(f.p);
+});
+
+test('wraps multiple Movie Clips in one editable motion tween', async ({ page }) => {
+  const f = await setup(page, 'clips');
+  await f.convert('motion');
+  await expect.poll(async () => (await f.read()).symbols?.length).toBe(3);
+  const converted = await f.read();
+  const wrapper = converted.symbols![2];
+  expect(converted.symbols!.slice(0, 2)).toEqual(f.p.symbols);
+  expect(wrapper.shapes.map(shape => shape.symbolId)).toEqual(['existing', 'other-clip']);
+  expect(converted.layers[0].keys.slice(0, 2).map(key => key.shapes.map(shape => shape.symbolId)))
+    .toEqual([[wrapper.id], [wrapper.id]]);
+  await f.timeline.click({ position: { x: 4 * 18 + 9, y: 10 } });
+  await expect.poll(() => f.pixel(80, 70)).toEqual([255, 0, 0, 255]);
+  await expect.poll(() => f.pixel(135, 70)).toEqual([0, 0, 255, 255]);
+  await f.timeline.press('Control+z');
+  await expect.poll(f.read).toEqual(f.p);
+  await f.timeline.press('Control+Shift+z');
+  await expect.poll(f.read).toEqual(converted);
+});
+
+test('saves a tween wrapper created inside a symbol in the shared editor', async ({ page }) => {
+  const f = await setup(page, 'nested-clips', false);
+  const stage = (await f.canvas.boundingBox())!;
+  await page.mouse.dblclick(stage.x + stage.width / 2 - 110, stage.y + stage.height / 2 - 50);
+  const save = page.getByRole('button', { name: 'Save and return to scene', exact: true });
+  await expect(save).toBeVisible();
+  await f.convert('motion', 0, 0);
+  const end = await f.point(4, 0);
+  await page.mouse.click(end.x, end.y, { button: 'right' });
+  await page.getByRole('menuitem', { name: 'Insert keyframe', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await save.click();
+  await expect.poll(async () => (await f.read()).symbols?.length).toBe(4);
+  const result = await f.read();
+  const [parent, wrapper] = result.symbols!.slice(2);
+  expect(parent.shapes.map(shape => shape.symbolId)).toEqual([wrapper.id]);
+  expect(parent.timeline?.motionSpans?.map(({ start, end }) => [start, end])).toEqual([[0, 4]]);
+  expect(wrapper.shapes.map(shape => shape.symbolId)).toEqual(['existing', 'other-clip']);
+  expect(result.layers).toEqual(f.p.layers);
 });
 
 for (const [mode, remembered] of [['symbol', false], ['movie', false], ['symbol', true]] as const) {

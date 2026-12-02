@@ -96,7 +96,10 @@ export function prepareAutomaticTimelineTween(
       current();
       return candidate;
     }
-    const open = kind === 'motion' ? keyAt(layer, range.start).openMotionTween : undefined;
+    const startKey = keyAt(layer, range.start);
+    const open = kind === 'motion' ? startKey.openMotionTween : undefined;
+    const wrapArtwork = symbolId === undefined ||
+      (startKey.shapes.length > 1 && startKey.shapes.some(shape => shape.kind === 'symbol'));
     const result = prepareTimelineTween(
       candidate,
       layerId,
@@ -106,7 +109,7 @@ export function prepareAutomaticTimelineTween(
         affine: existing ? (existing.options?.affine ?? false) : (open?.affine ?? true),
         createEndpoints: kind === 'shape',
         ease: structuredClone(existing?.ease ?? open?.ease ?? 'linear'),
-        ...(kind === 'motion' && symbolId === undefined ? { symbolize: true } : {}),
+        ...(kind === 'motion' && wrapArtwork ? { symbolize: true } : {}),
       },
       current,
       symbolId,

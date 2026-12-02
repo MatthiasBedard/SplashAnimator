@@ -6358,9 +6358,10 @@
       const recovery=symbolScope?undefined:JSON.stringify({project:candidate,folder,manifest:savedManifest});
       admit();validateProject(candidate);validateLiveGraphicData(candidate);
       if(symbolScope){
-        const definition=finishSymbolScene(symbolScope.session.definition,symbolScope.initial,candidate);
-        const enclosing=symbolScope.source.project;
-        validateProject({...enclosing,assets:candidate.assets,symbols:enclosing.symbols!.map(item=>item.id===definition.id?definition:item)});
+        const draft = captureSymbolDraft(symbolScope);
+        const drafts = symbolDraftStack({ ...draft, state: { ...draft.state, project: candidate, dirty: true } });
+        composeScopedSymbolProject(drafts.at(-1)!.scope.source.project,
+          [...finishSymbolDraftStack(drafts).values()], symbolDraftAssets(drafts));
       }
       if(selectionTrajectoryStamp(candidate)!==output||JSON.stringify(candidate)!==serialized||selectionTrajectoryStamp(before)!==stamp)throw Error('Tween conversion candidate changed.');
       admitEnclosing();admit();
@@ -6412,9 +6413,10 @@
           if((timingOnly || hintId) && output===stamp){admitScope();dismissTimelineTween();return;}
           const commit=sourceHistory.prepareRecord(before,label),recovery=symbolScope?undefined:JSON.stringify({project:candidate,folder,manifest:savedManifest});
           if(symbolScope){
-            const definition=finishSymbolScene(symbolScope.session.definition,symbolScope.initial,candidate);
-            const enclosing=symbolScope.source.project;
-            validateProject({...enclosing,assets:candidate.assets,symbols:enclosing.symbols!.map(item=>item.id===definition.id?definition:item)});
+            const draft = captureSymbolDraft(symbolScope);
+            const drafts = symbolDraftStack({ ...draft, state: { ...draft.state, project: candidate, dirty: true } });
+            composeScopedSymbolProject(drafts.at(-1)!.scope.source.project,
+              [...finishSymbolDraftStack(drafts).values()], symbolDraftAssets(drafts));
           }
           admit();validateProject(candidate);validateLiveGraphicData(candidate);if(selectionTrajectoryStamp(candidate)!==output||JSON.stringify(candidate)!==serialized||selectionTrajectoryStamp(before)!==stamp)throw Error('Tween conversion candidate changed.');admitScope();
           commit();project=candidate;

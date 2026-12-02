@@ -57,6 +57,7 @@ export function symbolizeTweenEndpoints(
   layerId: string,
   a: Keyframe,
   b?: Keyframe,
+  scoped = false,
 ) {
   if (
     a.shapes.length === 1 &&
@@ -64,10 +65,6 @@ export function symbolizeTweenEndpoints(
     (!b || (b.shapes.length === 1 && b.shapes[0].kind === 'symbol'))
   )
     return;
-  if (a.shapes.some((s) => s.kind === 'symbol') || b?.shapes.some((s) => s.kind === 'symbol'))
-    throw Error(
-      'Use one existing symbol per motion tween, or separate mixed symbol artwork onto its own layer.',
-    );
   const operation = b && sharedTransform(a.shapes, b.shapes),
     layer = project.layers.find((l) => l.id === layerId)!;
   const original = a.shapes.map((s) => ({ id: s.id, fixed: fixed(s), matrix: matrix(s) }));
@@ -94,13 +91,9 @@ export function symbolizeTweenEndpoints(
     )
   )
     throw Error('Converted symbol artwork changed.');
-  setLibraryLink(
-    project,
-    'symbol',
-    instance.symbolId!,
-    suggestLibraryLink(project, 'Tween ' + index),
-  );
-  if (!b || !operation) return;
+  if (!scoped)
+    setLibraryLink(project, 'symbol', definition.id, suggestLibraryLink(project, definition.name));
+  if (!b || !operation) return definition.id;
   const instanceStamp = selectionTrajectoryStamp(instance);
   const end = structuredClone(instance),
     m = multiply(operation, matrix(instance));
@@ -129,5 +122,13 @@ export function symbolizeTweenEndpoints(
     instance.rotation === 0
   )
     delete end.transform;
+  if (definition.timeline) {
+    const next = layer.keys.find(key => key.frame > b.frame)?.frame ?? project.duration;
+    definition.timeline.duration = Math.min(10000, Math.max(definition.timeline.duration, next - b.frame));
+    // The original end exposure restarted its children from their authored offsets.
+    if ((b.frame - a.frame) % definition.timeline.duration !== 0)
+      end.symbolPlayback = { mode: 'loop', firstFrame: 0, keyframeCut: true };
+  }
   b.shapes = [end];
+  return definition.id;
 }

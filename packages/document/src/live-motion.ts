@@ -133,7 +133,7 @@ export type LiveMotionSpan = Omit<BasicMotionSpan, 'baseline' | 'autoRefresh'> &
   strokeColorKeys?: readonly LiveColorKey[];
   fillColorKeys?: readonly LiveColorKey[];
   guide?: { layerId: string; frame: number; shapeId: string; offset?: { x: number; y: number }; tangent?: true; interval?: { start: number; end: number } };
-  nestedGraphicMovies?: true | 'members-and-descendants';
+  nestedGraphicMovies?: true | 'members-and-descendants' | 'single-graphic';
   symbolContinuity?: 'graphics' | 'movies' | 'movie-trees';
   groupPaths?: readonly GroupMotionPath[];
 };
@@ -246,9 +246,12 @@ export function validateNestedGraphicMovies(recipe: Pick<LiveMotionSpan,'nestedG
   if (!('nestedGraphicMovies' in recipe)) return;
   validateLiveGraphicData(recipe);
   const field = Object.getOwnPropertyDescriptor(recipe,'nestedGraphicMovies');
-  if (!field?.enumerable || !('value' in field) || (field.value !== true && field.value !== 'members-and-descendants') ||
-      recipe.symbolContinuity !== 'graphics' || !recipe.rotation?.rigidGroups || !recipe.rotation.savedGroupPivots)
-    throw Error('Independent movie descendants require a graphic group with a saved pivot.');
+  if (!field?.enumerable || !('value' in field) || recipe.symbolContinuity !== 'graphics' ||
+      (field.value === 'single-graphic'
+        ? recipe.rotation?.rigidGroups
+        : (field.value !== true && field.value !== 'members-and-descendants') ||
+          !recipe.rotation?.rigidGroups || !recipe.rotation.savedGroupPivots))
+    throw Error('Independent movie descendants require graphic continuity and a saved pivot for grouped motion.');
 }
 export function validateGuideBinding(span: Pick<LiveMotionSpan, 'guide' | 'path' | 'symbolContinuity' | 'rotation' | 'groupPaths' | 'xKeys' | 'yKeys' | 'rotationKeys'>, duration: number) {
   if (!('guide' in span)) return;
@@ -400,8 +403,11 @@ export function requireGroupMovieMember(from: Vector, to: Vector) {
 
 /** Grouped graphics retain their playback clock during translation or a saved-pivot orbit. */
 export function validateGraphicGroupMotion(
-  first: Vector[], last: Vector[], span: Pick<LiveMotionSpan, 'rotation' | 'path' | 'options'>,
+  first: Vector[], last: Vector[], span: Pick<LiveMotionSpan, 'rotation' | 'path' | 'options' | 'nestedGraphicMovies'>,
 ) {
+  if (span.nestedGraphicMovies === 'single-graphic' &&
+      (first.length !== 1 || last.length !== 1 || first[0].kind !== 'symbol' || last[0].kind !== 'symbol'))
+    throw Error('Choose one graphic symbol at each endpoint for independent movie descendants.');
   const rotation = span.rotation;
   if (!rotation?.rigidGroups) return;
   const scales = rotation.uniformGroupScale || rotation.axisGroupScale;

@@ -12,7 +12,7 @@ import { expandSymbols, symbolInstance } from '../packages/geometry/src/symbols'
 import { matrix, transformVectors, around } from '../packages/geometry/src/affine';
 import { prepareTimelineTween } from '../apps/editor/src/timeline-tween';
 import { worldPaths } from '../packages/geometry/src/drawing';
-import { prepareSymbolScene, finishSymbolScene } from '../apps/editor/src/symbol-scene-scope';
+import { prepareSymbolScene, finishSymbolScene, scopedNestedDefinitions, composeScopedSymbolProject } from '../apps/editor/src/symbol-scene-scope';
 import { prepareTimelineFrameInsertion } from '../apps/editor/src/timeline-keyframe';
 
 function fixture(end = true): Project {
@@ -105,6 +105,98 @@ function samePoints(a: Vector[], b: Vector[]) {
     expect(y[i].y).toBeCloseTo(p.y, 8);
   });
 }
+
+function multipleSymbols(withEnd: boolean, movie: boolean) {
+  const project = fixture(withEnd);
+  const layer = project.layers[0];
+  const ink = { ...layer.keys[0].shapes[0], x: 0, y: 0 };
+  project.symbols = ['red', 'blue'].map((id, index) => ({
+    id, name: id, width: 40, height: 40, shapes: [{ ...ink, fill: index ? '#0000ff' : '#ff0000' }],
+    ...(movie ? { defaultPlayback: 'movie' as const, timeline: { duration: 2, keys: [{ frame: 1, shapes: [{ ...ink, y: 5 }] }] } } : {}),
+  }));
+  layer.keys[0].shapes = project.symbols.map((definition, index) => symbolInstance(definition, 30 + index * 50, 40));
+  if (withEnd) layer.keys[1].shapes = layer.keys[0].shapes.map(shape => ({ ...shape, x: shape.x + 80, y: shape.y + 40 }));
+  return project;
+}
+
+for (const movie of [false, true])
+  for (const withEnd of [false, true])
+    it(`wraps multiple ${movie ? 'Movie Clips' : 'graphic symbols'} in a ${withEnd ? 'bounded' : 'new'} motion tween`, () => {
+      const p = multipleSymbols(withEnd, movie);
+      const before = structuredClone(p);
+      const [layer] = p.layers;
+      const q = convert(p, layer.id, 0, 'motion');
+      expect(p).toEqual(before);
+      expect(q.symbols!.slice(0, 2)).toEqual(p.symbols);
+      const [wrapper] = q.symbols!.slice(2);
+      expect(wrapper.shapes.map(shape => [shape.symbolId, shape.symbolPlayback])).toEqual(
+        layer.keys[0].shapes.map(shape => [shape.symbolId, shape.symbolPlayback]));
+      const from = q.layers[0].keys[0].shapes;
+      expect(from).toHaveLength(1);
+      expect(from[0].symbolId).toBe(wrapper.id);
+      samePoints(expandSymbols(q, from), expandSymbols(p, layer.keys[0].shapes));
+      if (withEnd) {
+        const to = q.layers[0].keys[1].shapes;
+        expect(to).toHaveLength(1);
+        expect(to[0].symbolId).toBe(wrapper.id);
+        samePoints(expandSymbols(q, to), expandSymbols(p, layer.keys[1].shapes));
+        expect(q.layers[0].liveMotionSpans?.map(span => [span.start, span.end])).toEqual([[0, 8]]);
+        samePoints(geometry(q, 3), expandSymbols(p, layer.keys[0].shapes.map(shape => ({
+          ...shape, x: shape.x + 30, y: shape.y + 15,
+        })), 3));
+      } else {
+        expect(q.layers[0].keys[0].openMotionTween).toBeDefined();
+        const completed = prepareTimelineFrameInsertion(q, layer.id, 8, 'key');
+        expect(completed.layers[0].keys.at(-1)?.shapes[0].symbolId).toBe(wrapper.id);
+      }
+    });
+
+it('keeps a new tween wrapper owned by the containing symbol draft until it is applied', () => {
+  const scene = multipleSymbols(false, true);
+  const parent = {
+    id: 'parent', name: 'Parent', width: 120, height: 100, shapes: scene.layers[0].keys[0].shapes,
+  };
+  scene.symbols!.push(parent);
+  const { project, original } = prepareSymbolScene(scene, parent)!;
+  const open = convert(project, '@base', 0, 'motion', undefined, undefined, parent.id);
+  const [wrapper] = scopedNestedDefinitions(original, open);
+  expect(wrapper.shapes.map(shape => shape.symbolId)).toEqual(['red', 'blue']);
+  expect(open.layers[0].keys[0].shapes.map(shape => shape.symbolId)).toEqual([wrapper.id]);
+  expect(open.libraryLinks).toEqual(original.libraryLinks);
+  const completed = prepareTimelineFrameInsertion(open, '@base', 4, 'key', undefined, parent.id);
+  const definition = finishSymbolScene(parent, original, completed);
+  const saved = composeScopedSymbolProject(scene, [definition, ...scopedNestedDefinitions(original, completed)]);
+  expect(saved.symbols!.find(symbol => symbol.id === parent.id)?.timeline?.motionSpans).toHaveLength(1);
+  expect(saved.symbols!.find(symbol => symbol.id === wrapper.id)).toEqual(wrapper);
+  expect(project).toEqual(original);
+  expect(scene.symbols).toHaveLength(3);
+});
+
+it('preserves animated Graphic playback alongside a Movie Clip through an authored endpoint', () => {
+  const p = multipleSymbols(true, true);
+  const layer = p.layers[0];
+  p.duration = 21;
+  layer.keys.pop();
+  const [graphic] = p.symbols!;
+  delete graphic.defaultPlayback;
+  for (const key of layer.keys)
+    key.shapes[0].symbolPlayback = { mode: 'loop', firstFrame: 0 };
+  const q = convert(p, layer.id, 0, 'motion');
+  const [from, to] = q.layers[0].keys;
+  const sampler = createMotionFrameSampler(q, layer.id, q.layers[0].liveMotionSpans![0]);
+  try {
+    const interior = expandSymbols(q, sampler.sample(3), 0, () => 1);
+    const expected = expandSymbols(p, layer.keys[0].shapes, 3, () => 1)
+      .map(shape => ({ ...shape, x: shape.x + 30, y: shape.y + 15 }));
+    samePoints(interior, expected);
+  } finally {
+    sampler.dispose();
+  }
+  expect(to.shapes[0].symbolId).toBe(from.shapes[0].symbolId);
+  expect(to.shapes[0].symbolPlayback).toEqual({ mode: 'loop', firstFrame: 0, keyframeCut: true });
+  for (const age of [0, 1, 10, 11])
+    samePoints(expandSymbols(q, to.shapes, age, () => 1), expandSymbols(p, layer.keys[1].shapes, age, () => 1));
+});
 for (const mode of ['object', 'merge'] as const)
   it(`automatically wraps ${mode} artwork in one shared symbol with exact endpoint/world motion and detached source`, () => {
     const p = fixture();

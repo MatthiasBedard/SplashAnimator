@@ -20,6 +20,7 @@ import {
 } from '../../../packages/animation/src/motion-ownership';
 import { selectionTrajectoryStamp } from '../../../packages/animation/src/selection-trajectory';
 import { symbolizeTweenEndpoints } from './tween-symbol';
+import { ownScopedSymbolCreation } from './symbol-scene-scope';
 import { motionSymbolPlayback } from '../../../packages/animation/src/motion-symbols';
 import { createBasicMotionSpan } from '../../../packages/animation/src/motion-spans';
 
@@ -144,7 +145,7 @@ export function prepareTimelineTween(
     validateMotionEase(ease);
     let candidate = structuredClone(project);
     current();
-    if (symbolId !== undefined && (symbolize || !candidate.symbols?.some(symbol => symbol.id === symbolId) ||
+    if (symbolId !== undefined && (!candidate.symbols?.some(symbol => symbol.id === symbolId) ||
       candidate.duration > 10000 || candidate.layers.some(track => track.liveMotionSpans)))
       throw Error('Choose a valid symbol timeline of at most 10,000 frames.');
     if (symbolize && selectionTrajectoryStamp(candidate) !== source)
@@ -206,7 +207,10 @@ export function prepareTimelineTween(
       if ([...(layer.liveMotionSpans ?? []), ...(layer.motionSpans ?? [])].some(span =>
         span.start <= start && start < span.end))
         throw Error('Choose an authored exposure outside another tween.');
-      if (symbolize) symbolizeTweenEndpoints(candidate, layerId, startKey);
+      if (symbolize) {
+        const wrapper = symbolizeTweenEndpoints(candidate, layerId, startKey, undefined, symbolId !== undefined);
+        if (wrapper && symbolId !== undefined) ownScopedSymbolCreation(project, project, candidate, wrapper);
+      }
       startKey.openMotionTween = { affine, ease };
       validateProject(candidate);
       validateLiveGraphicData(candidate);
@@ -278,7 +282,8 @@ export function prepareTimelineTween(
     const a = layer.keys.find((k) => k.frame === start)!,
       b = layer.keys.find((k) => k.frame === end)!;
     if (symbolize) {
-      symbolizeTweenEndpoints(candidate, layerId, a, b);
+      const wrapper = symbolizeTweenEndpoints(candidate, layerId, a, b, symbolId !== undefined);
+      if (wrapper && symbolId !== undefined) ownScopedSymbolCreation(project, project, candidate, wrapper);
       current();
     }
     delete a.openMotionTween;
@@ -371,15 +376,19 @@ export function prepareTimelineTween(
       current();
       return candidate;
     }
-    const symbolModes = [undefined, 'graphics', 'movies', 'movie-trees'] as const;
+    const symbolModes = [undefined, 'graphics', 'graphic-with-movies', 'movies', 'movie-trees'] as const;
     const continuity = (old as LiveMotionSpan | undefined)?.symbolContinuity;
     let result: Project | undefined, last: unknown, first: unknown;
     for (const mode of continuity ? [continuity] : symbolModes) {
       if (mode !== undefined && !a.shapes.some((s) => s.kind === 'symbol')) continue;
+      if (mode === 'graphic-with-movies' && (a.shapes.length !== 1 || span.rotation?.rigidGroups)) continue;
       try {
+        const playback = mode === 'graphic-with-movies'
+          ? { symbolContinuity: 'graphics', nestedGraphicMovies: 'single-graphic' } as const
+          : mode ? { symbolContinuity: mode } : {};
         result = prepareCreateLiveMotionSpans(
           candidate,
-          [{ layerId, span: { ...span, ...(mode ? { symbolContinuity: mode } : {}) } }],
+          [{ layerId, span: { ...span, ...playback } }],
           { validate: current },
         );
         break;

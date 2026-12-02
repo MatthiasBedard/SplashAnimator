@@ -244,6 +244,9 @@ export function prepareTimelineFrameInsertion(
                 end: at,
                 ease: 'linear',
                 ...(previous.options ? { options: previous.options } : {}),
+                ...(tween.live?.nestedGraphicMovies
+                  ? { nestedGraphicMovies: tween.live.nestedGraphicMovies }
+                  : {}),
                 ...(nodes ? { correspondence: { nodes } } : {}),
                 ...(previous.rotation?.rigidGroups
                   ? { rotation: { direction: 'shortest', turns: 0, rigidGroups: true } }
