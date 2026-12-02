@@ -33,6 +33,12 @@ export function extensibleWavFixture(samples:number[][],rate=8000,bits:16|24|32|
   bytes.set([floating?3:1,0,0,0,0,0,16,0,128,0,0,170,0,56,155,113],44);
   return bytes;
 }
+export function surround51WavFixture(samples: number[][], sampleRate = 48000, mask = 0x60f) {
+  const bytes = extensibleWavFixture(samples, sampleRate, 16);
+  new DataView(bytes.buffer).setUint32(40, mask, true);
+  return bytes;
+}
+
 /** Wrap standard fmt/data chunks in an RF64 container, with an optional extended JUNK size. */
 export function rf64WavFixture(riff: Uint8Array, frames: number, extendedChunk = false) {
   const input = new DataView(riff.buffer, riff.byteOffset, riff.byteLength);
