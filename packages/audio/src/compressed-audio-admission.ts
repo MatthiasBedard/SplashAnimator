@@ -3,11 +3,13 @@ import {inspectFlac} from './flac-admission';
 import {inspectVorbis} from './vorbis-admission';
 
 export const compressedImportSampleRate = 48_000;
+export const maxOpusLinks = 64;
 export interface CompressedAudioAdmission {
   channels: 1 | 2;
   maxFrames: number;
   minFrames?: number;
   exactFrames?: number;
+  opusLinks?: { end: number; frames: number }[];
 }
 
 const wavByteLimit = 64 * 1024 * 1024;
@@ -74,14 +76,14 @@ function opusDuration(first: number, second: number, size: number) {
   return count * frame;
 }
 
-function inspectOpus(bytes: Uint8Array, maxPcmBytes: number): CompressedAudioAdmission {
+function inspectOpusLink(bytes: Uint8Array, start: number, maxPcmBytes: number) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let at = 0, serial = 0, page = 0, ended = false, packet = 0, size = 0;
+  let at = start, serial = 0, page = 0, ended = false, packet = 0, size = 0;
   // Only the identification bytes and packet TOC are needed for preflight.
   const prefix = new Uint8Array(19);
   let channels: 1 | 2 = 1, preSkip = 0, total = 0, granule = 0, lastPacket = 0;
-  while (at < bytes.length) {
-    if (ended || at + 27 > bytes.length || !matches(bytes, at, 'OggS') || bytes[at + 4] !== 0)
+  while (at < bytes.length && !ended) {
+    if (at + 27 > bytes.length || !matches(bytes, at, 'OggS') || bytes[at + 4] !== 0)
       throw Error('Invalid Ogg Opus stream.');
     const flags = bytes[at + 5], laces = bytes[at + 26], first = at + 27;
     const nextGranule = view.getBigInt64(at + 6, true);
@@ -89,7 +91,7 @@ function inspectOpus(bytes: Uint8Array, maxPcmBytes: number): CompressedAudioAdm
     if (page === 0) serial = stream;
     if (first + laces > bytes.length || stream !== serial || view.getUint32(at + 18, true) !== page ||
         flags > 7 || !!(flags & 2) !== (page === 0) || !!(flags & 1) !== (size > 0))
-      throw Error('Invalid, chained, or multiplexed Ogg Opus stream.');
+      throw Error('Invalid or multiplexed Ogg Opus stream.');
     ended = !!(flags & 4);
     let body = first + laces;
     const firstPacket = packet;
@@ -134,7 +136,28 @@ function inspectOpus(bytes: Uint8Array, maxPcmBytes: number): CompressedAudioAdm
   if (!ended || size || packet < 3 || granule <= preSkip) throw Error('Incomplete Ogg Opus stream.');
   const exactFrames = granule - preSkip;
   frameBudget(exactFrames, channels, maxPcmBytes);
-  return { channels, maxFrames: exactFrames, exactFrames };
+  return { channels, frames: exactFrames, end: at, serial };
+}
+
+function inspectOpus(bytes: Uint8Array, maxPcmBytes: number): CompressedAudioAdmission {
+  const links: NonNullable<CompressedAudioAdmission['opusLinks']> = [];
+  const serials = new Set<number>();
+  let channels: 1 | 2 | undefined, frames = 0, end = 0;
+  while (end < bytes.length) {
+    if (links.length === maxOpusLinks) throw Error('Ogg Opus link count exceeds the import budget.');
+    const link = inspectOpusLink(bytes, end, maxPcmBytes - frames * (channels ?? 1) * 4);
+    if (serials.has(link.serial)) throw Error('Repeated Ogg Opus stream serial.');
+    if (channels !== undefined && link.channels !== channels)
+      throw Error('Ogg Opus links must have the same mono or stereo channel count.');
+    serials.add(link.serial);
+    channels = link.channels;
+    frames += link.frames;
+    end = link.end;
+    links.push({ end, frames: link.frames });
+  }
+  if (channels === undefined) throw Error('Incomplete Ogg Opus stream.');
+  frameBudget(frames, channels, maxPcmBytes);
+  return { channels, maxFrames: frames, exactFrames: frames, ...(links.length > 1 ? { opusLinks: links } : {}) };
 }
 
 export function inspectCompressedAudio(bytes: Uint8Array, format: CompressedAudioFormat, maxPcmBytes: number) {
