@@ -1,4 +1,5 @@
-import { hasAudioPlaybackWindow, type Asset, type AudioClip } from '../../document/src';
+import { hasAudioPlaybackWindow, type Asset, type AudioClip, type Project } from '../../document/src';
+import { boundStreamAudioClip } from './clip-timing';
 import { audioClipPlaybackBounds, audioExportSampleRates, audioSampleRange } from './pcm';
 
 type Point = { sample: number };
@@ -25,6 +26,7 @@ function sliceEnvelope<T extends Point, K extends 'gain' | 'balance'>(
 }
 
 type ClipSource = { sampleRate: number; frames: number };
+type ClipScope = Pick<Project, 'duration' | 'layers'>;
 
 export function audioClipCutRates(assets: readonly Asset[]) {
   const rates = new Set<number>(audioExportSampleRates);
@@ -36,16 +38,18 @@ type SplitPlan = { offset: number; window?: true } | string;
 
 function splitOffset(
   clip: AudioClip, metadata: ClipSource, fps: number, frame: number, outputRates: Iterable<number>,
+  scope?: ClipScope,
 ): SplitPlan {
   if (clip.startMode === 'if-idle') return 'Allow overlap before splitting or trimming this Start clip.';
+  const effectiveClip = scope ? boundStreamAudioClip(clip, scope) : clip;
   if (!Number.isSafeInteger(frame) || frame <= clip.startFrame ||
-      (clip.playbackFrames !== undefined && frame >= clip.startFrame + clip.playbackFrames))
+      (effectiveClip.playbackFrames !== undefined && frame >= clip.startFrame + effectiveClip.playbackFrames))
     return 'Choose a frame inside the clip.';
   const rate = metadata.sampleRate;
   const out = clip.endSamples ?? metadata.frames;
   const length = out - clip.offsetSamples;
   const at = Math.round(frame * rate / fps);
-  const { start, end } = audioClipPlaybackBounds(clip, 0, fps, rate, length, Infinity);
+  const { start, end } = audioClipPlaybackBounds(effectiveClip, 0, fps, rate, length, Infinity);
   if (length <= 0 || at <= start || at >= end) return 'Choose a frame inside the clip.';
   const offset = at - start;
   const window = (eventError: string): SplitPlan => {
@@ -54,7 +58,9 @@ function splitOffset(
       return 'The cut exceeds the limit for the retained playback offset.';
     return { offset, window: true };
   };
-  if (hasAudioPlaybackWindow(clip)) return window('Choose timeline synchronization before splitting this clip.');
+  // Stream cuts retain source phase when the frame boundary lands between source samples.
+  if (clip.startMode === 'stream' || hasAudioPlaybackWindow(clip))
+    return window('Choose timeline synchronization before splitting this clip.');
   const totalPlays = clip.repeatCount ?? 1;
   if (clip.loopToEnd || totalPlays > 1) {
     const plays = offset / length;
@@ -80,9 +86,9 @@ function splitOffset(
 
 export function canSplitAudioClip(
   clip: AudioClip, metadata: ClipSource, fps: number, frame: number,
-  outputRates: Iterable<number> = audioExportSampleRates,
+  outputRates: Iterable<number> = audioExportSampleRates, scope?: ClipScope,
 ) {
-  return typeof splitOffset(clip, metadata, fps, frame, outputRates) !== 'string';
+  return typeof splitOffset(clip, metadata, fps, frame, outputRates, scope) !== 'string';
 }
 
 function copySplitEnvelopes(clip: AudioClip, left: AudioClip, right: AudioClip): [AudioClip, AudioClip] {
@@ -95,9 +101,9 @@ function copySplitEnvelopes(clip: AudioClip, left: AudioClip, right: AudioClip):
 
 export function splitAudioClip(
   clip: AudioClip, metadata: ClipSource, fps: number, frame: number, rightId: string,
-  outputRates: Iterable<number> = audioExportSampleRates,
+  outputRates: Iterable<number> = audioExportSampleRates, scope?: ClipScope,
 ): [AudioClip, AudioClip] {
-  const plan = splitOffset(clip, metadata, fps, frame, outputRates);
+  const plan = splitOffset(clip, metadata, fps, frame, outputRates, scope);
   if (typeof plan === 'string') throw Error(plan);
   const { offset: at } = plan;
   if (plan.window) {

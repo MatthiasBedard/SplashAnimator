@@ -98,7 +98,7 @@
      const audio = assets.find(asset => asset.id === clip.assetId)?.audio;
      if (!audio) throw Error('The clip source is unavailable.');
      const rightId = action === 'split' ? crypto.randomUUID() : clip.id;
-     const [before, after] = splitAudioClip(draft[index], audio, snapshot.fps, at, rightId, audioClipCutRates(snapshot.assets));
+     const [before, after] = splitAudioClip(draft[index], audio, snapshot.fps, at, rightId, audioClipCutRates(snapshot.assets), candidate);
      const replacement = action === 'split' ? [before, after] : [action === 'start' ? after : before];
      setAudioMix(candidate, [...draft.slice(0, index), ...replacement, ...draft.slice(index + 1)], masterVolume / 100);
      clips.splice(index, 1, ...replacement);

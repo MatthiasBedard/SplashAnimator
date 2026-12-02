@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { AudioClip } from '../packages/document/src';
-import { skippedTimelineAudioStarts } from '../packages/audio/src/clip-timing';
+import { boundStreamAudioClip, skippedTimelineAudioStarts } from '../packages/audio/src/clip-timing';
 import { mixTimelinePcm } from '../packages/audio/src/pcm';
 import { canSplitAudioClip, splitAudioClip } from '../packages/audio/src/split-clip';
 
@@ -11,6 +11,39 @@ const clip: AudioClip = {
   volumeEnvelope: [{ sample: 0, gain: .4 }, { sample: 1900, gain: 1 }, { sample: 2600, gain: .2 }],
   balanceEnvelope: [{ sample: 500, balance: -1 }, { sample: 2000, balance: 1 }],
 };
+
+it('splits Stream without changing its phase or turning an authored boundary into a stop', () => {
+  const stream: AudioClip = { ...clip, startMode: 'stream', loopToEnd: true };
+  const layer = { id: 'layer', name: 'Sound', visible: true, locked: false,
+    keys: [{ frame: 0, shapes: [] }, { frame: 8, shapes: [] }] };
+  const scope = { duration: 14, layers: [layer] };
+  const fps = 29.97;
+  expect(canSplitAudioClip(stream, metadata, fps, 8, undefined, scope)).toBe(false);
+  const [left, right] = splitAudioClip(stream, metadata, fps, 3, 'right', undefined, scope);
+  expect(left).toEqual({ ...stream, playbackWindowFrames: 2 });
+  expect(right).toEqual({ ...stream, id: 'right', startFrame: 3, playbackOffsetFrames: 2 });
+  const explicitStop = splitAudioClip({ ...stream, playbackFrames: 5 }, metadata, fps, 3, 'stop', undefined, scope)[1];
+  expect(explicitStop.playbackFrames).toBe(3);
+  for (const rate of [8000, 44100, 48000]) {
+    const map = (sample: number) => Math.round(sample * rate / metadata.sampleRate);
+    const offset = map(clip.offsetSamples), end = map(clip.endSamples!);
+    const channels = [Float32Array.from({ length: map(metadata.frames) }, (_, i) => ((i % 99) - 49) / 100)];
+    const mix = (clips: AudioClip[]) => mixTimelinePcm(clips.map(part => ({
+      ...boundStreamAudioClip(part, scope), channels, sampleRate: rate,
+      offsetSamples: offset, endSamples: end,
+      fadeInSamples: map(clip.offsetSamples + clip.fadeInSamples!) - offset,
+      fadeOutSamples: end - map(clip.endSamples! - clip.fadeOutSamples!),
+      volumeEnvelope: part.volumeEnvelope?.map(point => ({ ...point, sample: map(clip.offsetSamples + point.sample) - offset })),
+      balanceEnvelope: part.balanceEnvelope?.map(point => ({ ...point, sample: map(clip.offsetSamples + point.sample) - offset })),
+    })), { startFrame: 0, endFrame: scope.duration, fps, sampleRate: rate, channelCount: 2, convertChannels: true }).channels;
+    layer.keys[1].frame = 8;
+    const beforeMove = mix([left, right]);
+    expect(beforeMove).toEqual(mix([stream]));
+    layer.keys[1].frame = 10;
+    expect(mix([left, right])).toEqual(mix([stream]));
+    expect(mix([left, right])).not.toEqual(beforeMove);
+  }
+});
 
 it('keeps every native-rate PCM sample when splitting a trimmed clip between fades', () => {
   const before = structuredClone(clip);

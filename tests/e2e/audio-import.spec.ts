@@ -206,7 +206,26 @@ test('Stream synchronization follows the next authored keyframe in the waveform 
     ...Array(2400).fill(0), ...Array(4800).fill(.25), ...Array(21600).fill(0),
   ]);
 
+  await preview.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await timeline.click({ position: { x: 3 * 18 + 8, y: 40 } });
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
+  const clips = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
+  await clips.getByRole('button', { name: 'Split clip 1 at frame 4', exact: true }).click();
+  await expect(clips.getByText(/Choose a frame inside the clip/)).toBeVisible();
+  await clips.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  const beforeCut = await recovery(page) as Project;
+  await timeline.click({ button: 'right', position: { x: 2 * 18 + 8, y: 40 } });
+  await page.getByRole('menuitem', { name: 'Split audio', exact: true }).click();
   const edited = await recovery(page) as Project;
+  const [head, continuation] = edited.audioClips!;
+  expect(head).toMatchObject({ startMode: 'stream', startFrame: 1, playbackWindowFrames: 1 });
+  expect(continuation).toMatchObject({ startMode: 'stream', startFrame: 2, offsetSamples: 0, playbackOffsetFrames: 1 });
+  expect(continuation.playbackFrames).toBeUndefined();
+  await timeline.press('Control+z');
+  await expect.poll(() => recovery(page)).toEqual(beforeCut);
+  await timeline.press('Control+Shift+z');
+  await expect.poll(() => recovery(page)).toEqual(edited);
   const web = await page.context().newPage();
   await web.addInitScript(({ project, license }) => {
     if (window !== window.top || !license) return;
