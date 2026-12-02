@@ -2,7 +2,7 @@ import {expect,it} from 'vitest';
 import {decodePcm16Wav,decodePcmWav} from '../packages/audio/src/wav';
 import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture,g711WavFixture,rifxWavFixture,rf64WavFixture,bw64WavFixture,surroundPcm16WavFixture} from './wav-fixture';
 
-it.each([[3, 0x7], [4, 0x33], [6, 0x3f], [6, 0x60f], [8, 0x63f]])(
+it.each([[3, 0x7], [4, 0x33], [5, 0x37], [5, 0x607], [6, 0x3f], [6, 0x60f], [8, 0x63f]])(
   'imports %i-channel PCM24 WAV with mask %i and keeps the PCM16 mix coefficients', (count, mask) => {
     const pcm16 = Array.from({ length: count }, (_, channel) =>
       [...Array.from({ length: count }, (_, frame) => frame === channel ? 32767 : 0), 32767, -32768]);
@@ -53,6 +53,24 @@ it('downmixes 3.0 PCM16 WAV with an explicit front-center speaker to stereo', ()
   expect(() => decodePcmWav(source, { maxPcmBytes: 59 })).toThrow(/budget/);
   for (const mask of [0, 0xb, 0x3f]) {
     expect(() => decodePcmWav(surroundPcm16WavFixture(speakers, 44100, mask))).toThrow(/speaker mask/);
+  }
+});
+
+it.each([0x37, 0x607])('downmixes explicitly mapped 5.0 PCM16 WAV mask %i to stereo', mask => {
+  const pulses = Array.from({ length: 5 }, (_, channel) =>
+    [...Array.from({ length: 5 }, (_, frame) => frame === channel ? 32767 : 0), 32767, -32768]);
+  const source = surroundPcm16WavFixture(pulses, 44100, mask), original = source.slice();
+  const result = decodePcmWav(source);
+  expect(result).toMatchObject({ frames: 7, sampleRate: 44100, bitsPerSample: 16, extensible: true });
+  expect(result.channels.map(channel => Array.from(channel, value => value * 32768))).toEqual([
+    [13573, 0, 9597, 9597, 0, 32767, -32768],
+    [0, 13573, 9597, 0, 9597, 32767, -32768],
+  ]);
+  expect(source).toEqual(original);
+  expect(() => decodePcm16Wav(source)).toThrow();
+  expect(() => decodePcmWav(source, { maxPcmBytes: 7 * 5 * 4 - 1 })).toThrow(/budget/);
+  for (const badMask of [0, 0x3f, 0x10f]) {
+    expect(() => decodePcmWav(surroundPcm16WavFixture(pulses, 44100, badMask))).toThrow(/speaker mask/);
   }
 });
 
