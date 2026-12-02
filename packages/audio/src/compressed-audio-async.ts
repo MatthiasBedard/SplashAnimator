@@ -2,17 +2,20 @@ import { compressedImportSampleRate, maxOggLinks, type CompressedAudioAdmission 
 import type { CompressedAudioFormat } from './import-formats';
 import { encodePcm16WavAsync } from './wav-encode-async';
 
-function validOggLinks(admission: CompressedAudioAdmission, size: number, format: CompressedAudioFormat) {
+function validOggLinks(admission: CompressedAudioAdmission, buffer: ArrayBuffer, format: CompressedAudioFormat, unwrappedFlac: boolean) {
   const links = admission.oggLinks;
   if (links === undefined) return true;
-  if ((format !== 'opus' && format !== 'ogg') || !Array.isArray(links) || links.length < 2 ||
+  if ((!unwrappedFlac && format !== 'opus' && format !== 'ogg') || !Array.isArray(links) || links.length < 2 ||
       links.length > maxOggLinks) return false;
+  const size = buffer.byteLength, view = new DataView(buffer);
+  const minimumBytes = unwrappedFlac ? 42 : 27;
   let end = 0, minFrames = 0, maxFrames = 0;
   for (const link of links) {
-    if (!link || !Number.isSafeInteger(link.end) || link.end < end + 27 || link.end > size ||
+    if (!link || !Number.isSafeInteger(link.end) || link.end < end + minimumBytes || link.end > size ||
         !Number.isSafeInteger(link.minFrames) || link.minFrames < 1 ||
         !Number.isSafeInteger(link.maxFrames) || link.maxFrames < link.minFrames ||
         link.maxFrames > admission.maxFrames - maxFrames) return false;
+    if (view.getUint32(end) !== (unwrappedFlac ? 0x664c6143 : 0x4f676753)) return false;
     end = link.end;
     minFrames += link.minFrames;
     maxFrames += link.maxFrames;
@@ -57,7 +60,7 @@ function preflight(buffer: ArrayBuffer, format: CompressedAudioFormat, maxPcmByt
               (result.exactFrames!==undefined&&result.exactFrames!==result.maxFrames)||
               (format==='opus'&&result.exactFrames!==result.maxFrames)||
               ((format==='ogg'||format==='flac')&&result.exactFrames===undefined&&result.minFrames===undefined) ||
-              (response.unwrappedFlac && result.oggLinks !== undefined) || !validOggLinks(result, size, format))
+              !validOggLinks(result, response.buffer, format, response.unwrappedFlac === true))
             throw Error('Invalid audio import preflight response.');
           cleanup();
           resolve({ buffer: response.buffer, admission: result });

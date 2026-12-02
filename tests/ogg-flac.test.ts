@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { isOggFlac, prepareOggFlac } from '../packages/audio/src/ogg-flac';
+import { withOggSerial } from './ogg-link-fixture';
 
 const audio = new Uint8Array(readFileSync(new URL('./fixtures/import-tone-ogg-flac.oga', import.meta.url)));
 const maximum = 11520 * 2 * 4;
@@ -43,7 +44,7 @@ it('counts audio samples and metadata packets when both totals are omitted', () 
   expect(prepareOggFlac(copy, maximum).admission).toEqual(prepareOggFlac(audio, maximum).admission);
 });
 
-it('rejects damaged, truncated and chained Ogg FLAC pages', () => {
+it('rejects damaged, truncated and repeated-serial Ogg FLAC pages', () => {
   const corrupted = audio.slice();
   corrupted[corrupted.length - 1] ^= 1;
   expect(() => prepareOggFlac(corrupted, maximum)).toThrow(/Ogg FLAC/);
@@ -52,7 +53,26 @@ it('rejects damaged, truncated and chained Ogg FLAC pages', () => {
   const chained = new Uint8Array(audio.length * 2);
   chained.set(audio);
   chained.set(audio, audio.length);
-  expect(() => prepareOggFlac(chained, maximum)).toThrow(/Ogg FLAC/);
+  expect(() => prepareOggFlac(chained, maximum * 2)).toThrow(/Ogg FLAC/);
+});
+
+it('extracts both FLAC links and accounts for their combined PCM budget', () => {
+  const nextSerial = (new DataView(audio.buffer).getUint32(14, true) + 1) >>> 0;
+  const chained = Buffer.concat([audio, withOggSerial(audio, nextSerial)]);
+  const single = new Uint8Array(prepareOggFlac(audio, maximum).buffer);
+  const result = prepareOggFlac(chained, maximum * 2);
+  expect(new Uint8Array(result.buffer)).toEqual(Uint8Array.from([...single, ...single]));
+  expect(result.admission).toEqual({
+    channels: 2, minFrames: 23040, maxFrames: 23040,
+    oggLinks: [
+      { end: single.length, minFrames: 11520, maxFrames: 11520 },
+      { end: single.length * 2, minFrames: 11520, maxFrames: 11520 },
+    ],
+  });
+  expect(() => prepareOggFlac(chained, maximum * 2 - 1)).toThrow(/budget/);
+  const damaged = Uint8Array.from(chained);
+  damaged[damaged.length - 1] ^= 1;
+  expect(() => prepareOggFlac(damaged, maximum * 2)).toThrow(/Ogg FLAC/);
 });
 
 it('accepts a packet continued across pages and verifies its final sample position', () => {

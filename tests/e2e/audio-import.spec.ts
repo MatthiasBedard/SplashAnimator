@@ -2456,13 +2456,15 @@ for(const bits of [8,16,24,32,'raw','in24','in32','42n1','23ni','twos','sowt8','
  await expect.poll(async()=>(await recovery(page)).assets.length).toBe(0);await page.keyboard.press('Control+Shift+z');
  await expect.poll(async()=>(await recovery(page)).assets.length).toBe(1);
 });
-for (const codec of ['Opus', 'Vorbis'] as const) test(`imports chained Ogg ${codec} onto the timeline after admitting every link`, async ({ page }, testInfo) => {
+for (const codec of ['Opus', 'Vorbis', 'FLAC'] as const) test(`imports chained Ogg ${codec} onto the timeline after admitting every link`, async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
   const project = newProject(), folder = `C:/SplashTests/Chained${codec}.spl`;
-  const opus = codec === 'Opus', extension = opus ? 'opus' : 'ogg';
-  const linkFrames = opus ? 11520 : 11392;
-  const first = Uint8Array.from(await readFile(new URL(`../fixtures/import-tone.${extension}`, import.meta.url)));
+  const opus = codec === 'Opus', flac = codec === 'FLAC', extension = opus ? 'opus' : flac ? 'oga' : 'ogg';
+  const name = flac ? 'chained.flac' : 'chained.ogg';
+  const linkFrames = codec === 'Vorbis' ? 11392 : 11520;
+  const fixture = flac ? 'import-tone-ogg-flac.oga' : `import-tone.${extension}`;
+  const first = Uint8Array.from(await readFile(new URL(`../fixtures/${fixture}`, import.meta.url)));
   const serial = new DataView(first.buffer).getUint32(14, true);
   const second = withOggSerial(first, (serial + 1) >>> 0, opus ? -6 * 256 : undefined);
   const chain = Buffer.concat([first, second]);
@@ -2502,18 +2504,18 @@ for (const codec of ['Opus', 'Vorbis'] as const) test(`imports chained Ogg ${cod
   await dialog.getByLabel('Place on timeline at frame 1', { exact: true }).check();
   await input.setInputFiles({ name: `truncated.${extension}`, mimeType: 'audio/ogg', buffer: chain.subarray(0, chain.length - 1) });
   await submit.click();
-  await expect(dialog.getByRole('alert')).toContainText(`Truncated Ogg ${codec} page`);
+  await expect(dialog.getByRole('alert')).toContainText(flac ? 'Invalid or unsupported Ogg FLAC stream' : `Truncated Ogg ${codec} page`);
   const counts = () => page.evaluate(() => ({
     writes: Reflect.get(window, 'opusChainWrites').size, decodes: Reflect.get(window, 'opusChainDecodes'),
   }));
   expect(await counts()).toEqual({ writes: 0, decodes: 0 });
-  await input.setInputFiles({ name: 'chained.ogg', mimeType: 'audio/ogg', buffer: chain });
+  await input.setInputFiles({ name, mimeType: 'audio/ogg', buffer: chain });
   await submit.click();
   await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
   expect(await counts()).toEqual({ writes: 1, decodes: 2 });
   const loaded = await recovery(page) as Project;
   const asset = loaded.assets[0];
-  expect(asset.audio).toMatchObject({ name: 'chained.ogg', channels: 2, frames: linkFrames * 2, sampleRate: 48000 });
+  expect(asset.audio).toMatchObject({ name, channels: 2, frames: linkFrames * 2, sampleRate: 48000 });
   expect(loaded.audioClips).toEqual([expect.objectContaining({ startFrame: 0, layerId: project.layers[0].id, assetId: asset.id })]);
   const stored = Uint8Array.from(await page.evaluate(path => Array.from(
     Reflect.get(window, 'opusChainWrites').get(path) as Uint8Array), asset.path));

@@ -1,4 +1,5 @@
 import { inspectFlac } from './flac-admission';
+import { maxOggLinks, type CompressedAudioAdmission } from './compressed-audio-admission';
 
 const inputLimit = 64 * 1024 * 1024;
 const crcTable = Uint32Array.from({ length: 256 }, (_, index) => {
@@ -16,11 +17,9 @@ export function isOggFlac(bytes: Uint8Array) {
     bytes[body] === 0x7f && view.getUint32(body + 1) === 0x464c4143;
 }
 
-/** Extract one version 1.0 logical stream. Decode the reconstructed native FLAC
- * so host Ogg-container support does not determine FLAC import support. */
-export function prepareOggFlac(bytes: Uint8Array, maxPcmBytes: number) {
+function extractFlacLink(bytes: Uint8Array, output: Uint8Array, maxPcmBytes: number) {
   const fail = (): never => { throw Error('Invalid or unsupported Ogg FLAC stream.'); };
-  if (bytes.length < 79 || bytes.length > inputLimit || !isOggFlac(bytes)) fail();
+  if (bytes.length < 79 || !isOggFlac(bytes)) fail();
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const serial = view.getUint32(14, true);
   if (bytes[26] !== 1 || bytes[27] !== 51) fail();
@@ -29,11 +28,10 @@ export function prepareOggFlac(bytes: Uint8Array, maxPcmBytes: number) {
   if (bytes[firstPacket + 5] !== 1 || bytes[firstPacket + 6] !== 0 ||
       view.getUint32(firstPacket + 9) !== 0x664c6143 ||
       view.getUint32(firstPacket + 13) !== 34 || headerPackets > 9999) fail();
-  const output = new Uint8Array(bytes.length);
   let at = 0, page = 0, written = 0, packetStart = 0, metadataCount = 0;
   let metadataComplete = false, ended = false, completedAudio = false, finalGranule = 0n;
-  while (at < bytes.length) {
-    if (ended || at + 27 > bytes.length || view.getUint32(at) !== 0x4f676753 || bytes[at + 4] !== 0) fail();
+  while (at < bytes.length && !ended) {
+    if (at + 27 > bytes.length || view.getUint32(at) !== 0x4f676753 || bytes[at + 4] !== 0) fail();
     const flags = bytes[at + 5], segments = bytes[at + 26], start = at + 27;
     const granule = view.getBigInt64(at + 6, true), body = start + segments;
     if (flags > 7 || body > bytes.length || !segments || view.getUint32(at + 14, true) !== serial ||
@@ -91,5 +89,34 @@ export function prepareOggFlac(bytes: Uint8Array, maxPcmBytes: number) {
   if (!ended || !metadataComplete || !completedAudio || packetStart !== written) fail();
   const admission = inspectFlac(output.subarray(0, written), maxPcmBytes);
   if (BigInt(admission.sourceFrames) !== finalGranule) fail();
+  return { admission, serial, consumed: at, written };
+}
+
+/** Extract version 1.0 links into one bounded native FLAC buffer with link boundaries. */
+export function prepareOggFlac(bytes: Uint8Array, maxPcmBytes: number) {
+  if (bytes.length < 79 || bytes.length > inputLimit || !isOggFlac(bytes))
+    throw Error('Invalid or unsupported Ogg FLAC stream.');
+  const output = new Uint8Array(bytes.length);
+  const links: NonNullable<CompressedAudioAdmission['oggLinks']> = [];
+  const serials = new Set<number>();
+  let first: ReturnType<typeof inspectFlac> | undefined;
+  let at = 0, written = 0, minFrames = 0, maxFrames = 0;
+  while (at < bytes.length) {
+    if (links.length === maxOggLinks) throw Error('Ogg FLAC link count exceeds the import budget.');
+    const link = extractFlacLink(bytes.subarray(at), output.subarray(written), maxPcmBytes - maxFrames * (first?.channels ?? 1) * 4);
+    if (serials.has(link.serial)) throw Error('Repeated Ogg FLAC stream serial.');
+    serials.add(link.serial);
+    first ??= link.admission;
+    if (link.admission.channels !== first.channels)
+      throw Error('Ogg FLAC links must have the same mono or stereo channel count.');
+    at += link.consumed;
+    written += link.written;
+    minFrames += link.admission.minFrames;
+    maxFrames += link.admission.maxFrames;
+    links.push({ end: written, minFrames: link.admission.minFrames, maxFrames: link.admission.maxFrames });
+  }
+  if (!first) throw Error('Incomplete Ogg FLAC stream.');
+  if (maxFrames * first.channels * 2 + 44 > inputLimit) throw Error('Decoded Ogg FLAC exceeds the project WAV byte budget.');
+  const admission = links.length === 1 ? first : { channels: first.channels, minFrames, maxFrames, oggLinks: links };
   return { admission, buffer: output.buffer.slice(0, written) };
 }
