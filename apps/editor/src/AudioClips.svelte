@@ -1,12 +1,17 @@
 <script lang="ts">
  import {tick,untrack} from 'svelte';
  import {SvelteSet} from 'svelte/reactivity';
- import {clone,hasAudioPlaybackWindow,setAudioMix,type Project,type AudioClip} from '../../../packages/document/src';
+ import {audioChannelEnvelopeFields,clone,hasAudioPlaybackWindow,setAudioMix,type Project,type AudioClip} from '../../../packages/document/src';
  import {audioClipCutRates,splitAudioClip} from '../../../packages/audio/src/split-clip';
  import {sceneSoundtrackClips} from '../../../packages/audio/src/graphic-symbol-audio';
  import AudioPreview from './AudioPreview.svelte';
  import AudioEnvelope from './AudioEnvelope.svelte';
  import AudioSourceTrim from './AudioSourceTrim.svelte';
+ type GainField = 'volumeEnvelope' | typeof audioChannelEnvelopeFields[number];
+ const channelEnvelopes = [
+   { field: 'leftVolumeEnvelope', name: 'Left', mode: 'left volume' },
+   { field: 'rightVolumeEnvelope', name: 'Right', mode: 'right volume' },
+ ] as const;
  let {snapshot,currentFrame,symbolLayerId,apply,loadSaved}:{snapshot:Project;currentFrame?:number;symbolLayerId?:string;apply:(clips:AudioClip[],masterGain:number)=>void;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>}=$props();
  const timelineKind=$derived(symbolLayerId ? 'symbol' : 'scene');
  const placementFrame=$derived(typeof currentFrame==='number'&&Number.isSafeInteger(currentFrame)&&currentFrame>=0&&currentFrame<snapshot.duration?currentFrame:undefined);
@@ -126,19 +131,20 @@
  }
  function clearEffects(clip:AudioClip){
    delete clip.fadeInSamples;delete clip.fadeOutSamples;delete clip.volumeEnvelope;
+   for(const field of audioChannelEnvelopeFields)delete clip[field];
    delete clip.balance;delete clip.balanceEnvelope;
    status='Clip effects cleared in this draft. Placement, trim, volume, mute, Solo and loops are retained.';
  }
- function addEnvelopePoint(clip:AudioClip){
+ function addEnvelopePoint(clip:AudioClip,field:GainField='volumeEnvelope'){
    const audio=assets.find(asset=>asset.id===clip.assetId)?.audio;
-   const span=(clip.endSamples??audio?.frames??0)-clip.offsetSamples,points=clip.volumeEnvelope??[];
+   const span=(clip.endSamples??audio?.frames??0)-clip.offsetSamples,points=clip[field]??[];
    if(!Number.isSafeInteger(span)||span<1||points.length>=8)return;
    const sample=points.length?points[points.length-1].sample+1:0;
    if(!Number.isSafeInteger(sample)||sample<0||sample>=span){error='Make room after the last envelope point within the trimmed source before adding a point.';return;}
-   clip.volumeEnvelope=[...points,{sample,gain:1}];error='';status='Unapplied changes.';
+   clip[field]=[...points,{sample,gain:1}];error='';status='Unapplied changes.';
  }
- function removeEnvelopePoint(clip:AudioClip,index:number){
-   clip.volumeEnvelope?.splice(index,1);if(!clip.volumeEnvelope?.length)delete clip.volumeEnvelope;
+ function removeEnvelopePoint(clip:AudioClip,index:number,field:GainField='volumeEnvelope'){
+   clip[field]?.splice(index,1);if(!clip[field]?.length)delete clip[field];
    status='Unapplied changes.';
  }
  function addBalancePoint(clip:AudioClip){
@@ -282,7 +288,8 @@
          {clip} {masterVolume} invalidGain={!!invalidVolumes[clip.id]} clipNumber={i+1}
          first={clip.offsetSamples} end={clip.endSamples??audio.frames}
          minimum={Math.max(1,clip.fadeInSamples??0,clip.fadeOutSamples??0,
-           (clip.volumeEnvelope?.at(-1)?.sample??-1)+1,(clip.balanceEnvelope?.at(-1)?.sample??-1)+1)}
+           (clip.volumeEnvelope?.at(-1)?.sample??-1)+1,(clip.balanceEnvelope?.at(-1)?.sample??-1)+1,
+           ...audioChannelEnvelopeFields.map(field=>(clip[field]?.at(-1)?.sample??-1)+1))}
          load={loadSaved} change={(edge,sample)=>{
            if(edge==='in') {
              if(clip.offsetSamples===sample)return;
@@ -349,6 +356,37 @@
  <label>Clip {i+1} envelope point {j+1} volume (%) <input type="number" min="0" max="100" step="any" value={point.gain*100} oninput={event=>{point.gain=event.currentTarget.valueAsNumber/100;status='Unapplied changes.';}}/></label>
  <button onclick={()=>removeEnvelopePoint(clip,j)}>Remove clip {i+1} envelope point {j+1}</button>
  {/each}
+ {#if audio}
+ <details>
+   <summary>Left and right volume curves</summary>
+   <p>Each curve multiplies its channel’s volume together with the clip’s volume, fades and balance.</p>
+   {#each channelEnvelopes as { field, name, mode } (field)}
+     {@const span = (clip.endSamples ?? audio.frames) - clip.offsetSamples}
+     <fieldset>
+       <legend>{name} channel</legend>
+       <button disabled={(clip[field]?.length ?? 0) >= 8 || span <= 0} onclick={() => addEnvelopePoint(clip, field)}>
+         Add clip {i + 1} {mode} point
+       </button>
+       <AudioEnvelope {mode} points={clip[field] ?? []} {span} clipNumber={i + 1} disabled={locked}
+         change={(index, sample, gain) => {
+           const point = clip[field]?.[index];
+           if (point) { point.sample = sample; point.gain = gain; status = 'Unapplied changes.'; }
+         }} />
+       {#each clip[field] ?? [] as point, j}
+         <label>Clip {i + 1} {mode} point {j + 1} sample
+           <input type="number" min="0" step="1" value={point.sample}
+             oninput={event => { point.sample = event.currentTarget.valueAsNumber; status = 'Unapplied changes.'; }} />
+         </label>
+         <label>Clip {i + 1} {mode} point {j + 1} (%)
+           <input type="number" min="0" max="100" step="any" value={point.gain * 100}
+             oninput={event => { point.gain = event.currentTarget.valueAsNumber / 100; status = 'Unapplied changes.'; }} />
+         </label>
+         <button onclick={() => removeEnvelopePoint(clip, j, field)}>Remove clip {i + 1} {mode} point {j + 1}</button>
+       {/each}
+     </fieldset>
+   {/each}
+ </details>
+ {/if}
  <label>Clip {i+1} fade in samples <input type="number" min="0" step="1" value={clip.fadeInSamples??0} oninput={e=>clip.fadeInSamples=e.currentTarget.valueAsNumber}/></label>
  <label>Clip {i+1} fade out samples <input type="number" min="0" step="1" value={clip.fadeOutSamples??0} oninput={e=>clip.fadeOutSamples=e.currentTarget.valueAsNumber}/></label>
  <button onclick={()=>fadeAcross(clip,'fadeInSamples')}>Fade in across clip {i+1}</button>

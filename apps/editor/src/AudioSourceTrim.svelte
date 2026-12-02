@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { AudioClip } from '../../../packages/document/src';
+  import { needsStereoClipMix } from '../../../packages/audio/src/clip-timing';
   import { audioWaveformPath } from './audio-waveform';
 
   let { path, audio, fps, timeUnit = $bindable(), clip, masterVolume, invalidGain, clipNumber, first, end, minimum, load, change }: {
@@ -47,6 +48,8 @@
     balance: clip.balance,
     balanceEnvelope: clip.balanceEnvelope?.map(({ sample, balance }) => ({ sample, balance })),
     volumeEnvelope: clip.volumeEnvelope?.map(({ sample, gain }) => ({ sample, gain })),
+    leftVolumeEnvelope: clip.leftVolumeEnvelope?.map(({ sample, gain }) => ({ sample, gain })),
+    rightVolumeEnvelope: clip.rightVolumeEnvelope?.map(({ sample, gain }) => ({ sample, gain })),
     fadeInSamples: clip.fadeInSamples,
     fadeOutSamples: clip.fadeOutSamples,
   });
@@ -93,7 +96,7 @@
         stopAudition();
       }, 10000);
       const length = settings.endSamples - settings.offsetSamples;
-      const stereo = channels.length === 2 || !!settings.balance || !!settings.balanceEnvelope;
+      const stereo = channels.length === 2 || needsStereoClipMix(settings);
       const [, mixed] = await Promise.all([
         context.resume(),
         import('../../../packages/audio/src/pcm-async').then(({ mixTimelinePcmAsync }) =>

@@ -1,15 +1,15 @@
-import {validateProject,type AudioClip,type Project} from '../../document/src';
+import {validateProject,type AudioClip,type AudioGainPoint,type Project} from '../../document/src';
 import {audioSampleRange,type TimelinePcmClip} from './pcm';
 import {decodePcm16WavAsync} from './wav-async';
 import {mixTimelinePcmAsync} from './pcm-async';
-import {audioClipStopFrame,boundStreamAudioClip,hasIndependentSceneAudio,skippedTimelineAudioStarts,timelineClipSamples,timelinePlaybackSampleRate} from './clip-timing';
+import {audioClipStopFrame,boundStreamAudioClip,hasIndependentSceneAudio,needsStereoClipMix,skippedTimelineAudioStarts,timelineClipSamples,timelinePlaybackSampleRate} from './clip-timing';
 import {graphicClipSamples,planSceneGraphicAudio} from './graphic-symbol-audio';
 import {movieLoopSampleRate,movieSoundtrackCuesInRange,planLoopingMovieSoundtrack,planMovieSoundtrack,planMovieSoundtrackWithEvents} from './movie-soundtrack';
 
 /** Select the authored mix layout without changing the strict preparation defaults. */
 export function authoredProjectAudioChannels(project: Pick<Project, 'audioClips' | 'assets'>): 1 | 2 {
   const clips = project.audioClips ?? [];
-  if (clips.some(clip => (clip.balance ?? 0) !== 0 || clip.balanceEnvelope !== undefined)) return 2;
+  if (clips.some(needsStereoClipMix)) return 2;
   const referenced = new Set(clips.map(clip => clip.assetId));
   return project.assets.some(asset => referenced.has(asset.id) && asset.audio?.channels === 2) ? 2 : 1;
 }
@@ -75,7 +75,7 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   if(!clips.length&&!scenePlayback)throw new Error('Project has no audio clips.');
   const assets=new Map(snapshot.assets.map(a=>[a.id,a]));
   const first=clips.length?assets.get(clips[0].assetId)!.audio!:undefined;
-  const balanced=clips.some(clip=>(clip.balance??0)!==0||clip.balanceEnvelope!==undefined);
+  const balanced=clips.some(needsStereoClipMix);
   const audio = { assets: snapshot.assets, audioClips: clips };
   const channelCount=job.channelCount!==undefined?job.channelCount:
     scenePlayback?authoredProjectAudioChannels(audio):balanced?2:first!.channels;
@@ -196,12 +196,17 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
       const metadata=assets.get(clip.assetId)!.audio!,map=(sample:number)=>Math.round(sample*sampleRate/metadata.sampleRate),offsetSamples=map(clip.offsetSamples),end=clip.endSamples??metadata.frames;
       const exposure=exposed[index-timelineClips.length]?.exposure;
       const gain=gains[index];
-      const volumeEnvelope=clip.volumeEnvelope?.map(point=>({sample:map(clip.offsetSamples+point.sample)-offsetSamples,gain:point.gain}));
-      if(volumeEnvelope?.some((point,i)=>point.sample>=map(end)-offsetSamples||(i>0&&point.sample<=volumeEnvelope[i-1].sample)))throw Error('Volume envelope points are too close for the output sample rate. Space them farther apart or choose a higher sample rate.');
+      const mapGainPoints = (points: AudioGainPoint[] | undefined) => {
+        const mapped = points?.map(point => ({ sample: map(clip.offsetSamples + point.sample) - offsetSamples, gain: point.gain }));
+        if (mapped?.some((point, i) => point.sample >= map(end) - offsetSamples || (i > 0 && point.sample <= mapped[i - 1].sample)))
+          throw Error('Volume envelope points are too close for the output sample rate. Space them farther apart or choose a higher sample rate.');
+        return mapped;
+      };
       const balanceEnvelope=clip.balanceEnvelope?.map(point=>({sample:map(clip.offsetSamples+point.sample)-offsetSamples,balance:point.balance}));
       if(balanceEnvelope?.some((point,i)=>point.sample>=map(end)-offsetSamples||(i>0&&point.sample<=balanceEnvelope[i-1].sample)))throw Error('Balance envelope points are too close for the output sample rate. Space them farther apart or choose a higher sample rate.');
       // Map only versioned document fields; extra metadata must not enable PCM-only features.
-      return {startFrame:clip.startFrame,exposure,gain:gain/playbackGain,offsetSamples,endSamples:map(end),repeatCount:clip.repeatCount,loopToEnd:clip.loopToEnd,playbackFrames:clip.playbackFrames,playbackOffsetFrames:clip.playbackOffsetFrames,playbackWindowFrames:clip.playbackWindowFrames,balance:clip.balance,balanceEnvelope,volumeEnvelope,
+      return {startFrame:clip.startFrame,exposure,gain:gain/playbackGain,offsetSamples,endSamples:map(end),repeatCount:clip.repeatCount,loopToEnd:clip.loopToEnd,playbackFrames:clip.playbackFrames,playbackOffsetFrames:clip.playbackOffsetFrames,playbackWindowFrames:clip.playbackWindowFrames,balance:clip.balance,balanceEnvelope,
+        volumeEnvelope:mapGainPoints(clip.volumeEnvelope),leftVolumeEnvelope:mapGainPoints(clip.leftVolumeEnvelope),rightVolumeEnvelope:mapGainPoints(clip.rightVolumeEnvelope),
         fadeInSamples:clip.fadeInSamples===undefined?undefined:map(clip.offsetSamples+clip.fadeInSamples)-offsetSamples,
         fadeOutSamples:clip.fadeOutSamples===undefined?undefined:map(end)-map(end-clip.fadeOutSamples),
         channels:decoded.get(clip.assetId)!.channels,sampleRate};

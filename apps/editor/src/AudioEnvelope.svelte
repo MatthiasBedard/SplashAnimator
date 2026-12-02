@@ -1,6 +1,6 @@
 <script lang="ts">
  type Point={sample:number;gain:number};
- let {points,span,clipNumber,disabled=false,mode='volume',change}:{points:Point[];span:number;clipNumber:number;disabled?:boolean;mode?:'volume'|'balance';change:(index:number,sample:number,gain:number)=>void}=$props();
+ let {points,span,clipNumber,disabled=false,mode='volume',change}:{points:Point[];span:number;clipNumber:number;disabled?:boolean;mode?:'volume'|'balance'|'left volume'|'right volume';change:(index:number,sample:number,gain:number)=>void}=$props();
  const balanced=$derived(mode==='balance');
  const percent=(gain:number)=>Math.round((balanced?gain*2-1:gain)*100);
  let plot=$state<HTMLDivElement>();
@@ -49,7 +49,7 @@
    </svg>
    {#each points as point,index}
     <button type="button" {disabled} class="handle" style:left={`${point.sample/extent*100}%`} style:top={`${100-point.gain*100}%`}
-     aria-label={`Clip ${clipNumber} ${balanced?'balance ':''}envelope point ${index+1} graph handle, sample ${point.sample}, ${mode} ${percent(point.gain)} percent`}
+     aria-label={`Clip ${clipNumber} ${mode==='volume'?'':mode+' '}envelope point ${index+1} graph handle, sample ${point.sample}, ${mode} ${percent(point.gain)} percent`}
      title={`Point ${index+1}: sample ${point.sample}, ${percent(point.gain)}%`}
      onpointerdown={event=>start(event,index)} onpointermove={move} onpointerup={end} onpointercancel={end} onlostpointercapture={end} onkeydown={event=>key(event,index)}>{index+1}</button>
    {/each}

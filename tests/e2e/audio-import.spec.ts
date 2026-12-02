@@ -247,6 +247,82 @@ test('Stream synchronization follows the next authored keyframe in the waveform 
   expect(files.get('assets/audio/soundtrack.wav')).toEqual(saved);
 });
 
+test('edits independent left and right volume curves and exports the authored stereo mix', async ({ page }, testInfo) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing fixture.');
+  const project = newProject(), folder = 'C:/SplashTests/ChannelCurves.spl';
+  project.fps = 100;
+  project.duration = 2;
+  project.assets = [{ id: 'tone', path: 'assets/audio/tone.wav', audio: {
+    name: 'Tone', format: 'pcm16-wav', sampleRate: 8000, channels: 1, frames: 120,
+  } }];
+  setAudioClips(project, [{ id: 'cue', assetId: 'tone', layerId: project.layers[0].id, startFrame: 0,
+    offsetSamples: 20, endSamples: 100, gain: 1, repeatCount: 2 }]);
+  const bytes = [...pcm16WavFixture([Array<number>(120).fill(16384)])];
+  await page.addInitScript(({ project, folder, bytes, license }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'read_license') return license;
+        if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        return null;
+      },
+    });
+  }, { project, folder, bytes, license });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
+  await editor.getByText('Left and right volume curves', { exact: true }).click();
+  for (const [side, first, last] of [['left', '0', '100'], ['right', '100', '50']] as const) {
+    const add = editor.getByRole('button', { name: `Add clip 1 ${side} volume point`, exact: true });
+    await add.click();
+    await editor.getByLabel(`Clip 1 ${side} volume point 1 (%)`, { exact: true }).fill(first);
+    await add.click();
+    await editor.getByLabel(`Clip 1 ${side} volume point 2 sample`, { exact: true }).fill('79');
+    await editor.getByLabel(`Clip 1 ${side} volume point 2 (%)`, { exact: true }).fill(last);
+  }
+  await editor.getByRole('button', { name: /Clip 1 right volume envelope point 2 graph handle/ }).press('ArrowDown');
+  await expect(editor.getByLabel('Clip 1 right volume point 2 (%)', { exact: true })).toHaveValue('49');
+  await editor.getByRole('button', { name: /Clip 1 right volume envelope point 2 graph handle/ }).press('ArrowUp');
+  await editor.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
+  await expect.poll(async () => (await recovery(page) as Project).schemaVersion).toBe(80);
+  const saved = await recovery(page) as Project;
+  expect(saved.audioClips?.[0]).toEqual({ ...project.audioClips![0],
+    leftVolumeEnvelope: [{ sample: 0, gain: 0 }, { sample: 79, gain: 1 }],
+    rightVolumeEnvelope: [{ sample: 0, gain: 1 }, { sample: 79, gain: .5 }],
+  });
+  await editor.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  await timeline.press('Control+z');
+  await expect.poll(() => recovery(page)).toEqual(project);
+  await timeline.press('Control+Shift+z');
+  await expect.poll(() => recovery(page)).toEqual(saved);
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+  await preview.getByLabel('Audio output sample rate').selectOption('8000');
+  await preview.getByLabel('Use project folder WAV files').check();
+  await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await expect(preview.getByText(/Audio prepared./)).toBeVisible();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'), preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click(),
+  ]);
+  const wav = await readFile((await download.path())!);
+  await writeFile(testInfo.outputPath('channel-curves.wav'), wav);
+  const decoded = decodePcm16Wav(wav);
+  expect(decoded.channels).toHaveLength(2);
+  expect(decoded.frames).toBe(160);
+  for (let index = 0; index < 160; index++) {
+    const fraction = (index % 80) / 79;
+    expect(Math.abs(decoded.channels[0][index] * 32768 - fraction * 16384)).toBeLessThanOrEqual(1);
+    expect(Math.abs(decoded.channels[1][index] * 32768 - (1 - fraction / 2) * 16384)).toBeLessThanOrEqual(1);
+  }
+});
+
 test('keyframe Event sound finishes after one-pass Test Movie', async ({ page }, testInfo) => {
   const { project, event, bytes } = testMovieEventFixture();
   const folder = 'C:/SplashTests/EventTail.spl', license = process.env.SPLASH_TEST_LICENSE;

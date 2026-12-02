@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addScopedAssets, scopedAssets, composeScopedSymbolProject, finishSymbolScene, ownScopedSymbolCreation, prepareSymbolScene, scopedNestedDefinitions, setSymbolSceneButtonFrame, stageScopedNestedDefinitions, symbolSceneButtonStates } from '../apps/editor/src/symbol-scene-scope';
-import { newProject, validateProject, type SymbolDefinition, type Vector } from '../packages/document/src';
+import { newProject, setAudioClips, validateProject, type SymbolDefinition, type Vector } from '../packages/document/src';
 import { symbolEditContext } from '../packages/geometry/src/symbol-context';
 import { symbolInstance } from '../packages/geometry/src/symbols';
 import { prepareTimelineFrameInsertion } from '../apps/editor/src/timeline-keyframe';
@@ -93,7 +93,7 @@ describe('shared symbol scene scope', () => {
     expect(() => finishSymbolScene(definition, parent.original, staged)).toThrow(/unowned library assets/);
   });
 
-  it('promotes a child audio asset and its clip together without changing the enclosing drafts', () => {
+  it.each([false, true])('promotes a child audio clip and asset without changing the enclosing drafts (channel curves: %s)', curves => {
     const { definition, source } = fixture();
     const parent = prepareSymbolScene(source, definition)!;
     const child = prepareSymbolScene(parent.project, definition)!;
@@ -102,10 +102,13 @@ describe('shared symbol scene scope', () => {
     } };
     addScopedAssets(child.project, [audio]);
     child.project.schemaVersion = 77;
-    child.project.audioClips = [{ id: 'cue', assetId: audio.id, layerId: '@base', startFrame: 0, offsetSamples: 0, gain: 1 }];
+    setAudioClips(child.project, [{ id: 'cue', assetId: audio.id, layerId: '@base', startFrame: 0, offsetSamples: 0, gain: 1,
+      ...(curves ? { leftVolumeEnvelope: [{ sample: 0, gain: 0 }], rightVolumeEnvelope: [{ sample: 17, gain: .5 }] } : {}),
+    }]);
     const edited = finishSymbolScene(definition, child.original, child.project);
     const staged = stageScopedNestedDefinitions(parent.original, parent.project, [edited], scopedAssets(child.original, child.project));
     const result = composeScopedSymbolProject(source, [edited], scopedAssets(parent.original, staged));
+    expect(result.schemaVersion).toBe(curves ? 80 : 77);
     expect(result.assets).toEqual([audio]);
     expect(result.symbols![0].timeline!.audioClips).toEqual(child.project.audioClips);
     expect(result.audioClips).toBeUndefined();

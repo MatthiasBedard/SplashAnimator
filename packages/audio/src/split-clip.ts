@@ -1,4 +1,4 @@
-import { hasAudioPlaybackWindow, type Asset, type AudioClip, type Project } from '../../document/src';
+import { audioChannelEnvelopeFields, hasAudioPlaybackWindow, type Asset, type AudioClip, type Project } from '../../document/src';
 import { boundStreamAudioClip } from './clip-timing';
 import { audioClipPlaybackBounds, audioExportSampleRates, audioSampleRange } from './pcm';
 
@@ -93,7 +93,8 @@ export function canSplitAudioClip(
 
 function copySplitEnvelopes(clip: AudioClip, left: AudioClip, right: AudioClip): [AudioClip, AudioClip] {
   for (const part of [left, right]) {
-    if (clip.volumeEnvelope) part.volumeEnvelope = clip.volumeEnvelope.map(point => ({ ...point }));
+    for (const field of ['volumeEnvelope', ...audioChannelEnvelopeFields] as const)
+      if (clip[field]) part[field] = clip[field].map(point => ({ ...point }));
     if (clip.balanceEnvelope) part.balanceEnvelope = clip.balanceEnvelope.map(point => ({ ...point }));
   }
   return [left, right];
@@ -136,7 +137,8 @@ export function splitAudioClip(
   delete left.fadeOutSamples;
   delete right.fadeInSamples;
   for (const [part, first, last] of [[left, 0, at - 1], [right, at, length - 1]] as const) {
-    if (clip.volumeEnvelope) part.volumeEnvelope = sliceEnvelope(clip.volumeEnvelope, 'gain', first, last);
+    for (const field of ['volumeEnvelope', ...audioChannelEnvelopeFields] as const)
+      if (clip[field]) part[field] = sliceEnvelope(clip[field], 'gain', first, last);
     if (clip.balanceEnvelope) part.balanceEnvelope = sliceEnvelope(clip.balanceEnvelope, 'balance', first, last);
   }
   return [left, right];

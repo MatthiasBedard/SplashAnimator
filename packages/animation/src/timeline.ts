@@ -16,7 +16,7 @@ import { prepareRootOpacityBindings } from '../../document/src/opacity-bindings'
 import { validateLiveGraphicData, type LiveMotionSpan } from '../../document/src/live-motion';
 import {
   clone,
-  hasAudioPlaybackWindow,
+  hasAudioPlaybackWindow, hasAudioChannelEnvelopes,
   id,
   insertKey,
   keyAt,
@@ -1263,7 +1263,8 @@ export function pasteLayerFrames(project: Project, at: number, clipboard: LayerF
       ? planAudioFrameAnchors(project.audioClips??[],inserting,project.duration,candidate.duration,{kind:'insert',at,count})
       : project.audioClips??[];
     publishAudioClips(candidate,[...shifted,...incoming]);
-    if (candidate.schemaVersion < 79 && incoming.some(clip => clip.startMode === 'stream')) candidate.schemaVersion = 79;
+    if (candidate.schemaVersion < 80 && incoming.some(hasAudioChannelEnvelopes)) candidate.schemaVersion = 80;
+    else if (candidate.schemaVersion < 79 && incoming.some(clip => clip.startMode === 'stream')) candidate.schemaVersion = 79;
     else if (candidate.schemaVersion < 78 && incoming.some(hasAudioPlaybackWindow)) candidate.schemaVersion = 78;
     else if (candidate.schemaVersion < 75 && incoming.some(clip => clip.startMode === 'event')) candidate.schemaVersion = 75;
     else if (candidate.schemaVersion < 74 && incoming.some(clip => clip.startMode !== undefined)) candidate.schemaVersion = 74;

@@ -174,6 +174,7 @@
   import {hasAudioPlaybackWindow,setAudioClips,setAudioMix,type Asset,type AudioClip,type ButtonSoundState,setFrameScript} from '../../../packages/document/src';
   import { movieButtonSoundDefinitions, prepareButtonSoundPreview } from './button-sound-preview';
   import { audioClipCutRates, canSplitAudioClip, splitAudioClip } from '../../../packages/audio/src/split-clip';
+  import { needsStereoClipMix } from '../../../packages/audio/src/clip-timing';
   import { audioSampleRange, averageStereoChannels } from '../../../packages/audio/src/pcm';
   import { hasSceneGraphicAudio, sceneSoundtrackAssets } from '../../../packages/audio/src/graphic-symbol-audio';
   import { hasPlacedMovieAudio, movieLoopSampleRate, offlineSceneSoundtrack, planLoopingMovieSoundtrack, planMovieSoundtrack } from '../../../packages/audio/src/movie-soundtrack';
@@ -12673,7 +12674,7 @@
       const referenced=new Set(clips.map(clip=>clip.assetId));
       const store=folder&&referenced.size?audioDirectory(folder):undefined;
       const audio=store?{
-        channels:(clips.some(clip=>(clip.balance??0)!==0||clip.balanceEnvelope!==undefined)||snapshot.assets.some(asset=>asset.audio?.channels===2&&referenced.has(asset.id)))?2 as const:1 as const,
+        channels:(clips.some(needsStereoClipMix)||snapshot.assets.some(asset=>asset.audio?.channels===2&&referenced.has(asset.id)))?2 as const:1 as const,
         load:async(path:string,signal:AbortSignal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}),
       }:undefined;
       nativeCapture={snapshot,range:{start,end},scale,transparent,hasSoundtrack:clips.length>0,audioError,audio,audioFormat,validate:()=>{

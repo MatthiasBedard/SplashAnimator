@@ -249,7 +249,9 @@ export type Layer = {
 };
 export type BitmapAsset = { name: string; width: number; height: number; dataUrl?: string };
 export type AudioAsset = {name:string;format:'pcm16-wav';sampleRate:number;channels:1|2;frames:number};
-export type AudioClip = {id:string;assetId:string;layerId?:string;startFrame:number;offsetSamples:number;endSamples?:number;gain:number;muted?:boolean;solo?:boolean;repeatCount?:number;loopToEnd?:boolean;playbackFrames?:number;playbackOffsetFrames?:number;playbackWindowFrames?:number;startMode?:'if-idle'|'event'|'stream';balance?:number;balanceEnvelope?:{sample:number;balance:number}[];volumeEnvelope?:{sample:number;gain:number}[];fadeInSamples?:number;fadeOutSamples?:number};
+export type AudioGainPoint = { sample: number; gain: number };
+export const audioChannelEnvelopeFields = ['leftVolumeEnvelope', 'rightVolumeEnvelope'] as const;
+export type AudioClip = {id:string;assetId:string;layerId?:string;startFrame:number;offsetSamples:number;endSamples?:number;gain:number;muted?:boolean;solo?:boolean;repeatCount?:number;loopToEnd?:boolean;playbackFrames?:number;playbackOffsetFrames?:number;playbackWindowFrames?:number;startMode?:'if-idle'|'event'|'stream';balance?:number;balanceEnvelope?:{sample:number;balance:number}[];volumeEnvelope?:AudioGainPoint[];leftVolumeEnvelope?:AudioGainPoint[];rightVolumeEnvelope?:AudioGainPoint[];fadeInSamples?:number;fadeOutSamples?:number};
 export type SymbolAudioClip = AudioClip & { layerId: string };
 export type Asset = { id: string; path: string; bitmap?: BitmapAsset; audio?:AudioAsset; font?:EmbeddedFont };
 export type ButtonStates = { up: number; over: number; down: number; hit: number };
@@ -316,7 +318,12 @@ export function symbolArtworks(definition: SymbolDefinition): Vector[][] {
 export function hasAudioPlaybackWindow(clip: AudioClip) {
   return clip.playbackOffsetFrames !== undefined || clip.playbackWindowFrames !== undefined;
 }
+export function hasAudioChannelEnvelopes(clip: Pick<AudioClip, typeof audioChannelEnvelopeFields[number]>) {
+  return clip.leftVolumeEnvelope !== undefined || clip.rightVolumeEnvelope !== undefined;
+}
 export function schemaVersionForSymbols(symbols: readonly SymbolDefinition[], base: Project['schemaVersion'] = 59): Project['schemaVersion'] {
+  if (base < 80 && symbols.some(symbol => symbol.timeline?.audioClips?.some(hasAudioChannelEnvelopes))) return 80;
+  if (base < 79 && symbols.some(symbol => symbol.timeline?.audioClips?.some(clip => clip.startMode === 'stream'))) return 79;
   if (base < 78 && symbols.some(symbol => symbol.timeline?.audioClips?.some(hasAudioPlaybackWindow))) return 78;
   if (base < 77 && symbols.some(symbol => symbol.timeline?.audioClips !== undefined)) return 77;
   if (base < 76 && symbols.some(symbol => symbol.buttonSounds !== undefined)) return 76;
@@ -347,7 +354,7 @@ export type Project = {
   multiFramePivot?: { x: number; y: number };
   symbols?: SymbolDefinition[];
   folders?: LayerFolder[];
-  schemaVersion: 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71 | 72 | 73 | 74 | 75 | 76 | 77 | 78 | 79;
+  schemaVersion: 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71 | 72 | 73 | 74 | 75 | 76 | 77 | 78 | 79 | 80;
   scenes?: SceneCatalog;
   id: string;
   name: string;
@@ -470,7 +477,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
   const p = input as Project;
   validateLibraryOrganization(p);
   preflightLiveGraphicSource(p);
-  assert(Number.isInteger(p.schemaVersion) && p.schemaVersion >= 59 && p.schemaVersion <= 79, 'unsupported schema version');
+  assert(Number.isInteger(p.schemaVersion) && p.schemaVersion >= 59 && p.schemaVersion <= 80, 'unsupported schema version');
   validateSavedLayerMasks(p);
   assert(!('restrictedArc' in p), 'restricted arc timing belongs to independent group bindings');
   assert(!('liveMotionSpans' in p), 'live motion spans belong to root layers');
@@ -1827,11 +1834,14 @@ function validateAudioClips(clips:unknown,duration:number,assets:Asset[],schemaV
         previous=point.sample;
       }
     }
-    if(clip.volumeEnvelope!==undefined){
-      assert(schemaVersion>=67,'audio volume envelopes require schema 67');
-      assert(Array.isArray(clip.volumeEnvelope)&&clip.volumeEnvelope.length>=1&&clip.volumeEnvelope.length<=8,'audio volume envelope point count');
+    for(const field of ['volumeEnvelope', ...audioChannelEnvelopeFields] as const){
+      const points=clip[field];
+      if(points===undefined)continue;
+      const minSchema=field==='volumeEnvelope'?67:80;
+      assert(schemaVersion>=minSchema,`audio volume envelopes require schema ${minSchema}`);
+      assert(Array.isArray(points)&&points.length>=1&&points.length<=8,'audio volume envelope point count');
       let previous=-1;
-      for(const point of clip.volumeEnvelope){
+      for(const point of points){
         assert(point&&typeof point==='object'&&!Array.isArray(point)&&Number.isSafeInteger(point.sample)&&point.sample>previous&&point.sample>=0&&point.sample<end-clip.offsetSamples&&typeof point.gain==='number'&&Number.isFinite(point.gain)&&point.gain>=0&&point.gain<=1,'audio volume envelope points must be ordered within the trimmed source, with volume from 0% to 100%');
         previous=point.sample;
       }
@@ -1842,7 +1852,7 @@ function validateAudioClips(clips:unknown,duration:number,assets:Asset[],schemaV
 /** Validates the original project and proposed references before the only write. */
 export function setAudioClips(project:Project,clips:readonly AudioClip[]):void {
   validateProject(project);
-  const required=clips.some(clip=>clip.startMode==='stream')?79:clips.some(hasAudioPlaybackWindow)?78:clips.some(clip=>clip.startMode==='event')?75:clips.some(clip=>clip.startMode!==undefined)?74:clips.some(clip=>clip.playbackFrames!==undefined)?73:clips.some(clip=>clip.balanceEnvelope!==undefined)?71:clips.some(clip=>clip.loopToEnd!==undefined)?70:clips.some(clip=>clip.solo!==undefined)?68:clips.some(clip=>clip.volumeEnvelope!==undefined)?67:clips.some(clip=>clip.balance!==undefined)?66:clips.some(clip=>clip.repeatCount!==undefined)?65:clips.some(clip=>clip.muted!==undefined)?64:clips.some(clip=>clip.layerId!==undefined)?63:clips.some(clip=>clip.endSamples!==undefined)?62:project.schemaVersion;
+  const required=clips.some(hasAudioChannelEnvelopes)?80:clips.some(clip=>clip.startMode==='stream')?79:clips.some(hasAudioPlaybackWindow)?78:clips.some(clip=>clip.startMode==='event')?75:clips.some(clip=>clip.startMode!==undefined)?74:clips.some(clip=>clip.playbackFrames!==undefined)?73:clips.some(clip=>clip.balanceEnvelope!==undefined)?71:clips.some(clip=>clip.loopToEnd!==undefined)?70:clips.some(clip=>clip.solo!==undefined)?68:clips.some(clip=>clip.volumeEnvelope!==undefined)?67:clips.some(clip=>clip.balance!==undefined)?66:clips.some(clip=>clip.repeatCount!==undefined)?65:clips.some(clip=>clip.muted!==undefined)?64:clips.some(clip=>clip.layerId!==undefined)?63:clips.some(clip=>clip.endSamples!==undefined)?62:project.schemaVersion;
   const schemaVersion=required>project.schemaVersion?required:project.schemaVersion;
   const next=validateProject({...project,schemaVersion,audioClips:clips});
   if(next.audioClips!.length)project.audioClips=next.audioClips;else delete project.audioClips;

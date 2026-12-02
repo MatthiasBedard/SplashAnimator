@@ -1,3 +1,5 @@
+import type { AudioGainPoint } from '../../document/src';
+
 export const audioExportSampleRates: readonly number[] = [8000, 11025, 16000, 22050, 44100, 48000, 96000];
 
 /** Average the two channels of a validated planar stereo source. */
@@ -21,7 +23,9 @@ export type PcmExposure = { startFrame: number; endFrame: number; localFrame: nu
 export interface TimelinePcmClip {
   /** Up to eight linear volume points relative to the trimmed source in point.
    * Values multiply clip gain/fades; outer values hold and repeats restart them. */
-  volumeEnvelope?:readonly {sample:number;gain:number}[];
+  volumeEnvelope?:readonly AudioGainPoint[];
+  leftVolumeEnvelope?:readonly AudioGainPoint[];
+  rightVolumeEnvelope?:readonly AudioGainPoint[];
   /** Root-timeline start; source offset is measured at the declared output sample rate. */
   startFrame:number;
   exposure?: PcmExposure;
@@ -53,6 +57,32 @@ export interface TimelinePcmClip {
   /** Mono or stereo planar PCM. Rates must match; channel conversion requires explicit opt-in. */
   channels:readonly Float32Array[];
   sampleRate:number;
+}
+
+function gainPoints(points: readonly AudioGainPoint[] | undefined, span: number) {
+  if (points === undefined) return [];
+  if (!Array.isArray(points) || points.length < 1 || points.length > 8)
+    throw Error('Invalid audio volume envelope.');
+  let previous = -1;
+  return Array.from(points, (point: AudioGainPoint) => {
+    if (!point || typeof point !== 'object' || Array.isArray(point) || !Number.isSafeInteger(point.sample) ||
+        point.sample <= previous || point.sample >= span || !Number.isFinite(point.gain) || point.gain < 0 || point.gain > 1)
+      throw Error('Invalid audio volume envelope point.');
+    previous = point.sample;
+    return { sample: point.sample, gain: point.gain };
+  });
+}
+
+function envelopeGainAt(points: readonly AudioGainPoint[], age: number) {
+  if (!points.length) return 1;
+  let point = points[0];
+  for (let index = 1; index < points.length && age > point.sample; index++) {
+    const next = points[index];
+    if (age < next.sample)
+      return point.gain + (next.gain - point.gain) * (age - point.sample) / (next.sample - point.sample);
+    point = next;
+  }
+  return point.gain;
 }
 export interface TimelinePcmOptions {
   startFrame:number;endFrame:number;fps:number;sampleRate:number;channelCount:1|2;
@@ -110,25 +140,18 @@ export function mixTimelinePcm(clips:readonly TimelinePcmClip[],options:Timeline
     if(!Number.isSafeInteger(repeatCount)||repeatCount<1||repeatCount>10000)throw new Error('Invalid audio clip repeat count.');
     if(clip.loopToEnd!==undefined&&typeof clip.loopToEnd!=='boolean')throw new Error('Invalid audio clip loop flag.');
     if(clip.loopToEnd&&endSamples===offset)throw new Error('Audio looping requires a nonempty source span.');
-    const rawEnvelope=clip.volumeEnvelope;
-    if(rawEnvelope!==undefined&&(!Array.isArray(rawEnvelope)||rawEnvelope.length<1||rawEnvelope.length>8))throw new Error('Invalid audio volume envelope.');
-    const envelope=(rawEnvelope??[]).map((point:{sample:number;gain:number})=>{
-      if(!point||typeof point!=='object'||Array.isArray(point))throw new Error('Invalid audio volume envelope point.');
-      return {sample:point.sample,gain:point.gain};
-    });
-    let previous=-1;
-    for(const point of envelope){
-      if(!point||typeof point!=='object'||Array.isArray(point)||!Number.isSafeInteger(point.sample)||point.sample<=previous||point.sample<0||point.sample>=endSamples-offset||typeof point.gain!=='number'||!Number.isFinite(point.gain)||point.gain<0||point.gain>1)throw new Error('Invalid audio volume envelope point.');
-      previous=point.sample;
-    }
-    work+=length*channelCount*envelope.length;
+    const span = endSamples - offset;
+    const envelope = gainPoints(clip.volumeEnvelope, span);
+    const leftEnvelope = gainPoints(clip.leftVolumeEnvelope, span);
+    const rightEnvelope = gainPoints(clip.rightVolumeEnvelope, span);
+    work += length * (channelCount * envelope.length + leftEnvelope.length + rightEnvelope.length);
     const rawBalance=clip.balanceEnvelope;
     if(rawBalance!==undefined&&(!Array.isArray(rawBalance)||rawBalance.length<1||rawBalance.length>8))throw new Error('Invalid audio balance envelope.');
     const balanceEnvelope=(rawBalance??[]).map((point:{sample:number;balance:number})=>{
       if(!point||typeof point!=='object'||Array.isArray(point))throw new Error('Invalid audio balance envelope point.');
       return {sample:point.sample,balance:point.balance};
     });
-    previous=-1;
+    let previous=-1;
     for(const point of balanceEnvelope){
       if(!Number.isSafeInteger(point.sample)||point.sample<=previous||point.sample<0||point.sample>=endSamples-offset||typeof point.balance!=='number'||!Number.isFinite(point.balance)||Math.abs(point.balance)>1)throw new Error('Invalid audio balance envelope point.');
       previous=point.sample;
@@ -152,11 +175,10 @@ export function mixTimelinePcm(clips:readonly TimelinePcmClip[],options:Timeline
     for (const count of [clip.playbackFrames, clip.playbackOffsetFrames, clip.playbackWindowFrames])
       if (count !== undefined && (!Number.isSafeInteger(count) || count < 1 || count > 100000))
         throw Error('Invalid audio clip playback length.');
-    const span = endSamples - offset;
     const { start, phaseStart, end } = audioClipPlaybackBounds(clip, frameShift, fps, sampleRate, span, range.end);
     if (![start, phaseStart, end, phaseStart + span * repeatCount].every(Number.isSafeInteger))
       throw new Error('Audio clip exceeds numeric timing limits.');
-    return {channels,gain,offset,fadeIn,fadeOut,at:phaseStart,first:Math.max(windowStart,start),span,balance,balanceEnvelope,envelope,end:Math.min(end,windowEnd)};
+    return {channels,gain,offset,fadeIn,fadeOut,at:phaseStart,first:Math.max(windowStart,start),span,balance,balanceEnvelope,envelope,leftEnvelope,rightEnvelope,end:Math.min(end,windowEnd)};
   });
   if(!Number.isSafeInteger(work)||work>maxWorkSamples)throw new Error('Audio mixing exceeds the synchronous work budget.');
   for(const clip of prepared)for(const channel of clip.channels)for(const sample of channel)
@@ -183,7 +205,8 @@ export function mixTimelinePcm(clips:readonly TimelinePcmClip[],options:Timeline
             point=next;balance=point.balance;
           }
         }
-        const left=balance>0?1-balance:1,right=balance<0?1+balance:1;
+        const left=(balance>0?1-balance:1) * (channelCount===1||c===0?envelopeGainAt(clip.leftEnvelope,age):1);
+        const right=(balance<0?1+balance:1) * (channelCount===1||c===1?envelopeGainAt(clip.rightEnvelope,age):1);
         const value=channelCount===2
           ?clip.channels[clip.channels.length===1?0:c][index]*(c===0?left:right)
           :clip.channels.length===1?clip.channels[0][index]*(left+right)/2
@@ -191,15 +214,7 @@ export function mixTimelinePcm(clips:readonly TimelinePcmClip[],options:Timeline
         const remaining=clip.span-1-age;
         const fadeIn=clip.fadeIn===0?1:clip.fadeIn===1?(age===0?0:1):Math.min(1,age/(clip.fadeIn-1));
         const fadeOut=clip.fadeOut===0?1:clip.fadeOut===1?(remaining===0?0:1):Math.min(1,remaining/(clip.fadeOut-1));
-        let envelopeGain=1;
-        if(clip.envelope.length){
-          let point=clip.envelope[0];envelopeGain=point.gain;
-          for(let n=1;n<clip.envelope.length&&age>point.sample;n++){
-            const next=clip.envelope[n];
-            if(age<next.sample){envelopeGain=point.gain+(next.gain-point.gain)*(age-point.sample)/(next.sample-point.sample);break;}
-            point=next;envelopeGain=point.gain;
-          }
-        }
+        const envelopeGain = envelopeGainAt(clip.envelope, age);
         sample+=value*clip.gain*fadeIn*fadeOut*envelopeGain;
       }
       peak=Math.max(peak,Math.abs(sample));if(Math.abs(sample)>1)clippedSamples++;

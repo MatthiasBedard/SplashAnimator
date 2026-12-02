@@ -11,6 +11,30 @@ import {hasPlacedMovieAudio,offlineSceneSoundtrack,planMovieSoundtrack} from '..
 import {authoredProjectAudioChannels,prepareProjectAudio} from '../packages/audio/src/project-preview';
 const fixture=()=>{const p=newProject();p.fps=100;p.duration=2;p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:160}}];p.audioClips=[{id:'c',assetId:'a',startFrame:0,offsetSamples:0,gain:1}];return p;};
 const blob=()=>new Blob([pcm16WavFixture([Array(160).fill(16384)])]);
+it('applies independent channel curves after pan and before mono folding across repeated trims', async () => {
+ const project = fixture();
+ const clip = project.audioClips![0];
+ setAudioClips(project, [{
+  ...clip, offsetSamples: 20, endSamples: 100, repeatCount: 2, gain: .5, balance: .5,
+  fadeInSamples: 4, fadeOutSamples: 5, volumeEnvelope: [{ sample: 0, gain: .5 }],
+  leftVolumeEnvelope: [{ sample: 0, gain: 1 }, { sample: 79, gain: 0 }],
+  rightVolumeEnvelope: [{ sample: 0, gain: .25 }, { sample: 79, gain: .75 }],
+ }]);
+ expect(project.schemaVersion).toBe(80);
+ expect(authoredProjectAudioChannels(project)).toBe(2);
+ const stereo = await prepareProjectAudio(project, async () => blob());
+ const selected = await prepareProjectAudio(project, async () => blob(), { startFrame: 1, endFrame: 2, channelCount: 1 });
+ for (let index = 0; index < 80; index++) {
+  const fraction = index / 79;
+  const level = .5 * .5 * .5 * Math.min(1, index / 3) * Math.min(1, (79 - index) / 4);
+  const left = level * (1 - fraction) * .5, right = level * (.25 + fraction * .5);
+  expect(stereo.channels[0][index]).toBeCloseTo(left, 7);
+  expect(stereo.channels[1][index]).toBeCloseTo(right, 7);
+  expect(stereo.channels[0][index + 80]).toBe(stereo.channels[0][index]);
+  expect(stereo.channels[1][index + 80]).toBe(stereo.channels[1][index]);
+  expect(selected.channels[0][index]).toBeCloseTo((left + right) / 2, 7);
+ }
+});
 it('limits a Stream to changing authored layer boundaries without extending or suppressing a later Start', async () => {
  const p=fixture(), layer=p.layers[0], sound=p.audioClips![0];
  p.duration=5;

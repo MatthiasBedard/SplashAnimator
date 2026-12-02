@@ -1,8 +1,12 @@
-import type { Asset, AudioClip, Project } from '../../document/src';
+import { audioChannelEnvelopeFields, hasAudioChannelEnvelopes, type Asset, type AudioClip, type Project } from '../../document/src';
 
 import { audioClipPlaybackBounds } from './pcm';
 
 type ProjectAudio = Pick<Project, 'assets' | 'audioClips'>;
+
+export function needsStereoClipMix(clip: Pick<AudioClip, 'balance' | 'balanceEnvelope' | typeof audioChannelEnvelopeFields[number]>) {
+  return (clip.balance ?? 0) !== 0 || clip.balanceEnvelope !== undefined || hasAudioChannelEnvelopes(clip);
+}
 
 function rateForEdits(clips: readonly AudioClip[], assets: ReadonlyMap<string, Asset['audio']>, rate: number) {
   let highest = rate;
@@ -22,7 +26,8 @@ function rateForEdits(clips: readonly AudioClip[], assets: ReadonlyMap<string, A
         const current = map(clip.offsetSamples + sample);
         return current >= end || index > 0 && current === map(clip.offsetSamples + points[index - 1].sample);
       });
-    needsHigherRate = map(clip.offsetSamples) === end || !!collapsed(clip.volumeEnvelope) || !!collapsed(clip.balanceEnvelope);
+    needsHigherRate = map(clip.offsetSamples) === end || !!collapsed(clip.volumeEnvelope) || !!collapsed(clip.balanceEnvelope) ||
+      audioChannelEnvelopeFields.some(field => collapsed(clip[field]));
   }
   return needsHigherRate ? highest : rate;
 }
