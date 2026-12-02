@@ -20,14 +20,16 @@ function readPcm24(view: DataView, at: number, littleEndian: boolean) {
 /** Mix in the source precision, then round once to the project's PCM16 precision. */
 function downmixPcmToStereo(view: DataView, start: number, frames: number, channels: MultichannelPcm, bits: number) {
   const left = new Float32Array(frames), right = new Float32Array(frames);
-  const width = bits === 16 ? 2 : 3;
-  const read = width === 2 ? (at: number) => view.getInt16(at, true) : (at: number) => readPcm24(view, at, true);
+  const width = bits / 8;
+  const read = bits === 16 ? (at: number) => view.getInt16(at, true)
+    : bits === 24 ? (at: number) => readPcm24(view, at, true)
+    : (at: number) => view.getInt32(at, true);
   const surroundPairs = channels === 3 ? 0 : channels === 8 ? 2 : 1;
   const centerGain = channels === 4 ? 0 : Math.SQRT1_2;
   const surroundGain = surroundPairs === 2 ? 0.5 : Math.SQRT1_2;
   // Skip the front pair, center if present, and LFE if present.
   const firstSurround = channels === 4 ? 2 : channels === 5 ? 3 : 4;
-  const headroom = (1 + centerGain + surroundPairs * surroundGain) * (width === 2 ? 1 : 256);
+  const headroom = (1 + centerGain + surroundPairs * surroundGain) * 2 ** (bits - 16);
   const quantize = (sample: number) => Math.min(32767, Math.max(-32768, Math.round(sample / headroom))) / 32768 || 0;
   for (let frame = 0, at = start; frame < frames; frame++, at += channels * width) {
     const center = centerGain ? centerGain * read(at + 2 * width) : 0;
@@ -125,7 +127,7 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
         const pcmGuid=[encoding,0,0,0,0,0,16,0,128,0,0,170,0,56,155,113];
         if(pcmGuid.some((value,index)=>bytes[start+24+index]!==value))throw new Error('Invalid extensible WAV subformat GUID.');
         const mask=view.getUint32(start+20,true);
-        if (encoding === 1 && (bits === 16 || bits === 24) && validBits === bits) {
+        if (encoding === 1 && (bits === 16 || bits === 24 || bits === 32) && validBits === bits) {
           if (channels === 3 && mask === 0x7) downmixChannels = channels;
           if (channels === 4 && mask === 0x33) downmixChannels = channels;
           if (channels === 5 && (mask === 0x37 || mask === 0x607)) downmixChannels = channels;
@@ -134,7 +136,7 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
         }
         const monoOrStereo=channels===1?(mask===0||mask===4):channels===2&&(mask===0||mask===3);
         if(!monoOrStereo&&!downmixChannels)
-          throw new Error('Extensible WAV requires mono center or stereo left/right channels, or a supported 3.0, quadraphonic, 5.0, 5.1, or 7.1 speaker mask with full-width PCM16 or PCM24.');
+          throw new Error('Extensible WAV requires mono center or stereo left/right channels, or a supported 3.0, quadraphonic, 5.0, 5.1, or 7.1 speaker mask with full-width PCM16, PCM24 or PCM32.');
       }
       if (bw64 && encoding !== 1) throw Error('BW64 WAV supports integer PCM only.');
       const validPcm=encoding===1&&(bits===16||(!pcm16Only&&(bits===24||bits===32||(bits===8&&!extensible))));

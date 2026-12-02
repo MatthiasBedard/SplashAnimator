@@ -2,21 +2,25 @@ import {expect,it} from 'vitest';
 import {decodePcm16Wav,decodePcmWav} from '../packages/audio/src/wav';
 import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture,g711WavFixture,rifxWavFixture,rf64WavFixture,bw64WavFixture,surroundPcm16WavFixture} from './wav-fixture';
 
-it.each([[3, 0x7], [4, 0x33], [5, 0x37], [5, 0x607], [6, 0x3f], [6, 0x60f], [8, 0x63f]])(
-  'imports %i-channel PCM24 WAV with mask %i and keeps the PCM16 mix coefficients', (count, mask) => {
+const surroundMasks = [[3, 0x7], [4, 0x33], [5, 0x37], [5, 0x607], [6, 0x3f], [6, 0x60f], [8, 0x63f]];
+it.each(([24, 32] as const).flatMap(bits => surroundMasks.map(([count, mask]) => [bits, count, mask] as const)))(
+  'imports PCM%i WAV with %i channels and mask %i at full precision', (bits, count, mask) => {
     const pcm16 = Array.from({ length: count }, (_, channel) =>
       [...Array.from({ length: count }, (_, frame) => frame === channel ? 32767 : 0), 32767, -32768]);
-    const pcm24 = pcm16.map((samples, channel) => [
-      ...samples.map(sample => sample * 256), 8388607, channel === 0 ? 129 : 0, 129,
+    const scale = 2 ** (bits - 16), halfStep = scale / 2;
+    const pcm = pcm16.map((samples, channel) => [
+      ...samples.map(sample => sample * scale), 32768 * scale - 1, channel === 0 ? halfStep + 1 : 0,
+      halfStep + 1, halfStep - 1,
     ]);
-    const source = extensibleWavFixture(pcm24, 48000, 24, false, 24, mask), original = source.slice();
+    const source = extensibleWavFixture(pcm, 48000, bits, false, bits, mask), original = source.slice();
     const result = decodePcmWav(source);
     const reference = decodePcmWav(surroundPcm16WavFixture(pcm16, 48000, mask));
-    expect(result).toMatchObject({ frames: count + 5, sampleRate: 48000, bitsPerSample: 24 });
-    expect(result.channels).toEqual(reference.channels.map(channel => Float32Array.from([...channel, 32767 / 32768, 0, 1 / 32768])));
+    expect(result).toMatchObject({ frames: count + 6, sampleRate: 48000, bitsPerSample: bits });
+    expect(result.channels).toEqual(reference.channels.map(channel => Float32Array.from([...channel, 32767 / 32768, 0, 1 / 32768, 0])));
     expect(source).toEqual(original);
-    expect(() => decodePcmWav(source, { maxPcmBytes: (count + 5) * count * 4 - 1 })).toThrow(/budget/);
-    expect(() => decodePcmWav(extensibleWavFixture(pcm24, 48000, 24, false, 20, mask))).toThrow(/speaker mask/);
+    expect(() => decodePcmWav(source, { maxPcmBytes: (count + 6) * count * 4 - 1 })).toThrow(/budget/);
+    expect(() => decodePcmWav(extensibleWavFixture(pcm, 48000, bits, false, bits - 4, mask))).toThrow(/speaker mask/);
+    expect(() => decodePcmWav(extensibleWavFixture(pcm, 48000, bits, false, bits, 0))).toThrow(/speaker mask/);
   },
 );
 
