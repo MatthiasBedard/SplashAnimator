@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { loadSwatches, normalizeSwatch, STARTER_SWATCHES, SWATCH_KEY, type ColorTarget } from './color-swatches';
+  import { tick } from 'svelte';
+  import { normalizeSwatch, STARTER_SWATCHES, type ColorTarget } from './color-swatches';
+  import { palette as store, savePalette, swapSwatches } from './palette-store.svelte';
+  import SwatchGrid from './SwatchGrid.svelte';
   import { paintAlpha, paintRgb, withPaintAlpha } from '../../../packages/document/src/paint-color';
   import type { Gradient } from '../../../packages/document/src';
   import GradientBar from './GradientBar.svelte';
@@ -11,7 +14,7 @@
     scope: string;
     projectColors: () => string[];
   } = $props();
-  let palette = $state(loadSwatches(localStorage));
+  const palette = $derived(store.colors);
   let choice = $state('');
   let editing = $state(false);
   let slot = $state(0);
@@ -36,10 +39,24 @@
   const hits = $derived(projectPalette.filter(color => color.includes(search.trim().toLowerCase())));
   let invalid = $state(false);
 
-  function save(next: string[]) {
-    palette = next;
-    try { localStorage.setItem(SWATCH_KEY, JSON.stringify(next)); }
-    catch { /* Keep session swatches available when storage is unavailable. */ }
+  const save = savePalette;
+  let panel = $state<HTMLDivElement>();
+  /** Right-click Edit: select the swatch in edit mode and open the picker on it. */
+  async function editSwatch(index: number) {
+    editing = true;
+    slot = index;
+    invalid = false;
+    await tick();
+    panel?.querySelector<HTMLInputElement>('input[aria-label="Palette swatch color"]')?.click();
+  }
+  function removeSwatch(index: number) {
+    save(palette.filter((_, i) => i !== index));
+    if (slot > index || slot >= palette.length) slot = Math.max(0, slot - 1);
+  }
+  function swap(from: number, to: number) {
+    save(swapSwatches(palette, from, to));
+    if (slot === from) slot = to;
+    else if (slot === to) slot = from;
   }
   function apply(raw: string) {
     let color = normalizeSwatch(raw);
@@ -61,7 +78,7 @@
   }
 </script>
 
-<div class="color-panel" role="group" aria-label="Color controls">
+<div class="color-panel" role="group" aria-label="Color controls" bind:this={panel}>
   <label class="target">Edit color for
     <select aria-label="Color target" value={target.id} disabled={editing} onchange={event => {
       choice = event.currentTarget.value;
@@ -138,13 +155,11 @@
       {editing ? 'Done editing' : 'Edit swatches'}
     </button>
   </div>
-  <div class="swatches" role="group" aria-label="Palette swatches">
-    {#each palette as color, index (color)}
-      <button type="button" class="swatch" style:--swatch={color} title={color.toUpperCase()}
-        aria-label={`Palette ${color.toUpperCase()}`} aria-pressed={editing ? slot === index : current === color}
-        disabled={!editing && !canApply} onclick={() => { if (editing) { slot = index; invalid = false; } else apply(color); }}></button>
-    {/each}
-  </div>
+  <SwatchGrid colors={palette} label="Palette swatches" prefix="Palette"
+    pressed={(color, index) => editing ? slot === index : current === color} disabled={!editing && !canApply}
+    onpick={(color, index) => { if (editing) { slot = index; invalid = false; } else apply(color); }}
+    menu={{ edit: editSwatch, remove: removeSwatch }} reorder={editing ? swap : undefined} />
+  {#if editing}<p class="hint">Drag a swatch onto another to swap them (Alt+arrow keys with the keyboard). Right-click a swatch to edit or remove it.</p>{/if}
   <div class="palette-actions">
     {#if editing}
       <button type="button" disabled={!palette.length} onclick={() => {
@@ -162,13 +177,10 @@
     {#if projectOpen}
       <input type="search" aria-label="Search project colors" placeholder="Search hex colors" bind:value={search}
         oninput={() => visibleCount = 64} />
-      <div class="swatches" role="group" aria-label="Project swatches">
-        {#each hits.slice(0, visibleCount) as color (color)}
-          <button type="button" class="swatch" style:--swatch={color} title={color.toUpperCase()}
-            aria-label={`Project ${color.toUpperCase()}`} aria-pressed={current === color}
-            disabled={!editing && !canApply} onclick={() => apply(color)}></button>
-        {:else}<p class="color-error">{search ? 'No matching colors.' : 'No project colors yet.'}</p>{/each}
-      </div>
+      {#if hits.length}
+        <SwatchGrid colors={hits.slice(0, visibleCount)} label="Project swatches" prefix="Project"
+          pressed={color => current === color} disabled={!editing && !canApply} onpick={color => apply(color)} />
+      {:else}<p class="color-error">{search ? 'No matching colors.' : 'No project colors yet.'}</p>{/if}
       {#if hits.length > visibleCount}<button type="button" onclick={() => visibleCount += 64}>Show more colors</button>{/if}
     {/if}
   </details>
@@ -185,13 +197,7 @@
   .color-entry input[type='text'] { font-family: ui-monospace, monospace; }
   .swatch-header, .palette-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
   .swatch-header { justify-content: space-between; }
-  .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(19px, 1fr)); gap: 4px; }
-  /* Transparent swatches show a checkerboard behind their color. */
-  button.swatch { min-width: 0; aspect-ratio: 1.16; padding: 0; border: 1px solid #8888; border-radius: 2px;
-    background: linear-gradient(var(--swatch), var(--swatch)), repeating-conic-gradient(#bbb 0 25%, #fff 0 50%) 0 0 / 8px 8px; }
-  button.swatch:hover:not(:disabled) { background: linear-gradient(var(--swatch), var(--swatch)), repeating-conic-gradient(#bbb 0 25%, #fff 0 50%) 0 0 / 8px 8px; border-color: #fff; }
-  button.swatch[aria-pressed='true'] { outline: 1px solid currentColor; outline-offset: 1px; }
-  button.swatch:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+  .hint { margin: 0; font-size: .85em; opacity: .75; }
   details > :not(summary) { margin-top: .4rem; }
   .gradient-options { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem; }
   .flow { display: flex; align-items: center; gap: .2rem; }

@@ -92,3 +92,11 @@ export function collectProjectSwatches(projects: readonly Project[]): string[] {
   }
   return [...colors];
 }
+
+/** Swap two swatches, as dropping one swatch on another does. */
+export function swapSwatches(colors: readonly string[], from: number, to: number) {
+  const next = [...colors];
+  if (from === to || !(from in next) || !(to in next)) return next;
+  [next[from], next[to]] = [next[to], next[from]];
+  return next;
+}
