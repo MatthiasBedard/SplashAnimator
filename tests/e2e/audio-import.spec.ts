@@ -2352,7 +2352,7 @@ for(const bits of [8,16,24,32,'raw','in24','in32','42n1','23ni','ima4','AIFC32',
  await expect.poll(async()=>(await recovery(page)).assets.length).toBe(0);await page.keyboard.press('Control+Shift+z');
  await expect.poll(async()=>(await recovery(page)).assets.length).toBe(1);
 });
-test('loops the selected timeline range with the saved audio mix and restores the selection on Stop', async ({ page }) => {
+test('loops selected timeline audio, restores the selection on Stop and plays the mix in reverse', async ({ page }) => {
  const project = newProject(), folder = 'C:/SplashTests/SelectedLoop.spl';
  project.duration = 12;
  project.fps = 29.97;
@@ -2445,6 +2445,21 @@ test('loops the selected timeline range with the saved audio mix and restores th
  })).toEqual({ stopped: 1, closed: 1 });
  await control.click();
  await expect(command).toBeEnabled();
+ const reverse = page.getByRole('button', { name: 'Play timeline audio in reverse', exact: true });
+ await clock(0);
+ await reverse.click();
+ await expect.poll(async () => (await records()).length).toBe(2);
+ const reverseSamples = Array.from({ length: 1335 }, (_, sample) => {
+   const source = 1334 - sample;
+   return source < 267 ? 0 : samples[100 + (source - 267) % 600] / 65536;
+ });
+ expect((await records())[1]).toEqual({ samples: reverseSamples, loop: false, offset: 0 });
+ await expect(waveform).toHaveAttribute('aria-valuenow', '5');
+ await clock((267 + .25) / 8000);
+ await expect(waveform).toHaveAttribute('aria-valuenow', '4');
+ await clock((1335 + .25) / 8000);
+ await expect(waveform).toHaveAttribute('aria-valuenow', '1');
+ await expect.poll(() => page.evaluate(() => Reflect.get(window, 'selectionAudioClock').closed)).toBe(2);
  expect(await recovery(page)).toEqual(project);
 });
 

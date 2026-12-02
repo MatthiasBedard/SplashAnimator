@@ -1101,11 +1101,21 @@ export async function playSharedSymbolAudio(page: Page) {
   await stop.click();
   await expect(frame).toHaveText('Frame 3 / 4');
 
-  await play.click();
+  await control.click();
+  await page.getByRole('button', { name: 'Play timeline audio in reverse', exact: true }).click();
   await expect.poll(async () => (await clock()).records.length).toBe(3);
+  expect((await clock()).records[2]).toMatchObject({ samples: expected.slice(0, 1200).reverse(), loop: false, offset: 0 });
+  await setTime(.303);
+  await expect(frame).toHaveText('Frame 2 / 4');
+  await setTime(.403);
+  await expect(frame).toHaveText('Frame 1 / 4');
+  await expect.poll(async () => (await clock()).closed).toBe(3);
+
+  await play.click();
+  await expect.poll(async () => (await clock()).records.length).toBe(4);
   await workspace.getByRole('button', { name: 'Cancel symbol editing', exact: true }).click();
   await expect(workspace).toHaveCount(0);
-  expect(await clock()).toMatchObject({ stopped: 3, closed: 3 });
+  expect(await clock()).toMatchObject({ stopped: 4, closed: 4 });
   expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(before);
 }
 

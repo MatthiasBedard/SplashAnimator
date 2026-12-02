@@ -91,6 +91,29 @@ it('loops only a selected fractional-rate range on the absolute frame boundaries
  loop.stop();
 });
 
+it('plays owned stereo samples backwards across fractional frame boundaries', () => {
+ const {context,nodes}=fixture();
+ const left=Float32Array.from({length:801},(_,i)=>i/801),right=Float32Array.from(left,sample=>-sample);
+ const channels=[left,right].map(channel=>new Float32Array(channel.length));
+ context.createBuffer.mockImplementation(()=>({numberOfChannels:2,
+   copyToChannel:(source:Float32Array,channel:number)=>channels[channel].set(source),
+   getChannelData:(channel:number)=>channels[channel]}) as never);
+ const playback=startTimelineAudioPlayback(context as unknown as AudioContext,[left,right],
+   {fps:29.97,startFrame:2,endFrame:5,firstFrame:3,loop:false,reverse:true});
+ expect(nodes[0].start).toHaveBeenCalledWith(0,267/8000);
+ expect(channels[0][800]).toBe(left[0]);
+ expect(channels[1][0]).toBe(right[800]);
+ expect(left[0]).toBe(0);
+ expect(playback.position()).toEqual({frame:3,absoluteFrame:3,ended:false});
+ context.currentTime=(267-.25)/8000;
+ expect(playback.position()).toEqual({frame:3,absoluteFrame:3,ended:false});
+ context.currentTime=(267+.25)/8000;
+ expect(playback.position()).toEqual({frame:2,absoluteFrame:4,ended:false});
+ context.currentTime=534/8000;
+ expect(playback.position()).toEqual({frame:2,absoluteFrame:4,ended:true});
+ playback.stop();
+});
+
 it('tracks the timeline loop with the buffer rate when the device rate differs', () => {
  const {context,nodes}=fixture();
  context.createBuffer.mockClear();

@@ -201,6 +201,7 @@
     movieSession?: number;
     includeMovieAudio: boolean;
     loop: boolean;
+    reverse?: boolean;
     finishingTail?: boolean;
     playback?: TimelineAudioPlayback;
   };
@@ -268,10 +269,13 @@
     if(!audioImportAvailable||!folder||!sceneTimelineHasAudio||sampledStageMode||preview){playing=true;return;}
     startTimelineAudio(folder);
   }
-  function canLoopSelectedTimelineAudio(){
+  function canStartTimelineAudio(){
     return !!(audioImportAvailable&&timelineAudioFolder&&sceneTimelineHasAudio&&!sampledStageMode&&!preview&&
       !playing&&!timelineAudio&&!busy&&!gesture&&!timelineDrag&&!timelineScrub.active&&!timelineEdit.active&&
-      !penDraft&&!modal&&!pendingDrawingJobs&&!futureTimelineBlock&&rangeStart<rangeEnd&&rangeEnd<project.duration);
+      !penDraft&&!modal&&!pendingDrawingJobs&&!futureTimelineBlock);
+  }
+  function canLoopSelectedTimelineAudio(){
+    return canStartTimelineAudio()&&rangeStart<rangeEnd&&rangeEnd<project.duration;
   }
   function loopSelectedTimelineAudio(){
     const folder=timelineAudioFolder;
@@ -279,13 +283,19 @@
     startTimelineAudio(folder,{startFrame:rangeStart,endFrame:rangeEnd+1});
     menu='';
   }
-  function startTimelineAudio(folder: string, range?: TimelineAudioRange, movieSession?: number, loop=true, includeMovieAudio=false){
+  function playTimelineAudioInReverse(){
+    const folder=timelineAudioFolder;
+    if(!folder||!canStartTimelineAudio()||frame>=project.duration)return;
+    startTimelineAudio(folder,undefined,undefined,false,false,true);
+    menu='';
+  }
+  function startTimelineAudio(folder: string, range?: TimelineAudioRange, movieSession?: number, loop=true, includeMovieAudio=false, reverse=false){
     if(busy||gesture||timelineDrag||penDraft||modal)return;
     try{
       const snapshot=clone($state.snapshot(project));
       const context=new AudioContext();
       const owner:TimelineAudioJob={context,controller:new AbortController(),source:project,scope:scopedSymbol,folder,revision:historyTick,
-        first:range?.startFrame??(loop&&!includeMovieAudio?frame:0),cursor:frame,range,movieSession,loop,includeMovieAudio};
+        first:range?.startFrame??(reverse||(loop&&!includeMovieAudio)?frame:0),cursor:frame,range,movieSession,loop,includeMovieAudio,reverse};
       timelineAudio=owner;
       error='';
       status='Preparing timeline audio…';
@@ -295,6 +305,7 @@
   }
   async function prepareTimelineAudio(owner:TimelineAudioJob,resumed:Promise<void>,snapshot:Project){
     const signal=owner.controller.signal;
+    const range=owner.reverse?{startFrame:0,endFrame:owner.first+1}:owner.range;
     const active=()=>{signal.throwIfAborted();if(!ownsTimelineAudio(owner))throw Error('Timeline audio source changed.');};
     const timeout=setTimeout(()=>{if(timelineAudio===owner){stopTimelineAudio();reportTimelineAudioFailure('Timeline audio preparation timed out.',owner.movieSession);}},60000);
     try{
@@ -310,7 +321,7 @@
         },{signal,timeoutMs:60000,sceneAudioBaseRate:owner.context.sampleRate,
           separateEvents:owner.movieSession!==undefined,dynamicStarts:owner.movieSession!==undefined,
           includeMovieAudio:owner.includeMovieAudio,loopMovieAudio:owner.includeMovieAudio&&owner.loop,
-          loopMovieEvents:owner.movieSession!==undefined&&owner.includeMovieAudio&&owner.loop,...owner.range});
+          loopMovieEvents:owner.movieSession!==undefined&&owner.includeMovieAudio&&owner.loop,...range});
       };
       const [mixed]=await Promise.all([prepare(),resumed]);
       active();
@@ -322,8 +333,8 @@
         })
         :startTimelineAudioPlayback(owner.context,mixed.channels,{
           fps:snapshot.fps,firstFrame:owner.first,sampleRate:mixed.sampleRate,loop:owner.loop,
-          ...(owner.range??{startFrame:0,endFrame:mixed.movieLoop?.endFrame??snapshot.duration}),
-          movieLoop,
+          ...(range??{startFrame:0,endFrame:mixed.movieLoop?.endFrame??snapshot.duration}),
+          movieLoop,reverse:owner.reverse,
         });
       playing=true;status='Playing timeline audio.';
     }catch(cause){
@@ -18087,6 +18098,7 @@
                 </button>
               {/if}
               <button disabled={!canLoopSelectedTimelineAudio()} onclick={loopSelectedTimelineAudio}>Loop selected frames with audio</button>
+              <button disabled={!canStartTimelineAudio() || frame >= project.duration} onclick={playTimelineAudioInReverse}>Play timeline audio in reverse</button>
               <button disabled={pendingDrawingJobs} onclick={()=>testMovie(false,applicationMenuTrigger('Control')??undefined)}>Test movie{#if shortcutLabel('testMovie')} <kbd>{shortcutLabel('testMovie')}</kbd>{/if}</button>
               <button disabled={busy||!!timelineDrag||!!penDraft||!!pendingDrawingJobs} onclick={()=>testMovie(true,applicationMenuTrigger('Control')??undefined)}>Test remembered movie…</button>
               <button onclick={openScriptScratch}>Check frame TypeScript…</button>

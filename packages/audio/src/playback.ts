@@ -80,14 +80,17 @@ export function createAudioPlayback(context:AudioContext,channels:readonly Float
 /** A shared audio clock keeps visual wrap or completion aligned with the soundtrack. */
 export function startTimelineAudioPlayback(
  context:AudioContext,channels:readonly Float32Array[],
- {fps,startFrame,endFrame,firstFrame,sampleRate=context.sampleRate,loop=true,movieLoop}:Pick<AudioTransportConfig,'fps'|'startFrame'|'endFrame'|'loop'>&{
-  firstFrame:number;sampleRate?:number;movieLoop?:MovieAudioLoop;
+ {fps,startFrame,endFrame,firstFrame,sampleRate=context.sampleRate,loop=true,movieLoop,reverse=false}:Pick<AudioTransportConfig,'fps'|'startFrame'|'endFrame'|'loop'>&{
+  firstFrame:number;sampleRate?:number;movieLoop?:MovieAudioLoop;reverse?:boolean;
  },
 ):TimelineAudioPlayback{
  const rate=sampleRate,range=audioSampleRange(startFrame,endFrame,fps,rate),frames=range.end-range.start;
  if(context.state!=='running'||fps>rate||!Number.isSafeInteger(firstFrame)||firstFrame<startFrame||firstFrame>=endFrame)
   throw Error('Invalid timeline audio playback position or context.');
- const firstSample=Math.round(firstFrame*rate/fps)-range.start;
+ if(reverse&&(loop||movieLoop))throw Error('Reverse timeline playback requires a finite range.');
+ const firstSample=reverse
+  ? range.end-Math.round((firstFrame+1)*rate/fps)
+  : Math.round(firstFrame*rate/fps)-range.start;
  if(movieLoop&&(!loop||startFrame!==0||firstFrame!==0||!Number.isSafeInteger(movieLoop.sceneFrames)||movieLoop.sceneFrames<1||
    !Number.isSafeInteger(movieLoop.startFrame)||movieLoop.startFrame<0||movieLoop.startFrame>=endFrame||
    movieLoop.startFrame%movieLoop.sceneFrames||endFrame%movieLoop.sceneFrames))
@@ -97,6 +100,7 @@ export function startTimelineAudioPlayback(
  // Web Audio resamples the buffer for the device. The playhead uses the
  // source buffer's sample grid on the same elapsed context clock.
  const buffer=playbackBuffer(context,channels,frames,rate);
+ if(reverse)for(let channel=0;channel<buffer.numberOfChannels;channel++)buffer.getChannelData(channel).reverse();
  const node=context.createBufferSource();
  node.buffer=buffer;
  node.loop=loop;
@@ -115,8 +119,9 @@ export function startTimelineAudioPlayback(
    const ended=!loop&&absolute>=frames;
    const passes=loop&&absolute>=frames?1+Math.floor((absolute-frames)/repeatLength):0;
    const sample=passes?repeatSample+(absolute-frames)%repeatLength:Math.min(absolute,frames-1);
-   const frame=audioFrameAtSample(range.start+sample,startFrame,endFrame,fps,rate);
-   const absoluteFrame=passes*(endFrame-(movieLoop?.startFrame??startFrame))+frame;
+   const sourceSample=reverse?range.end-1-sample:range.start+sample;
+   const frame=audioFrameAtSample(sourceSample,startFrame,endFrame,fps,rate);
+   const absoluteFrame=reverse?firstFrame+(firstFrame-frame):passes*(endFrame-(movieLoop?.startFrame??startFrame))+frame;
    return {frame:movieLoop?frame%movieLoop.sceneFrames:frame,absoluteFrame,ended};
   },
   stop(){
