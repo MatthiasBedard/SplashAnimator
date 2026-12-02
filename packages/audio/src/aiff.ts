@@ -25,12 +25,13 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
    if(format||(!aifc&&size!==18)||(aifc&&size<24))throw new Error('Invalid or duplicate AIFF/AIFF-C common chunk.');
    const encoding=aifc?text(start+18):'NONE';
    const unsigned = encoding === 'raw ';
-   const little=encoding==='sowt'||encoding==='42n1'||encoding==='23ni',floatBits=encoding==='fl32'?32:encoding==='fl64'?64:undefined;
+   const little=encoding==='sowt'||encoding==='42n1'||encoding==='23ni';
+   const floatBits=encoding==='fl32'||encoding==='FL32'?32:encoding==='fl64'||encoding==='FL64'?64:undefined;
    const ima4 = encoding === 'ima4';
    const taggedPcmBits = encoding === 'in24' || encoding === '42n1' ? 24 : encoding === 'in32' || encoding === '23ni' ? 32 : undefined;
    const g711=encoding==='alaw'||encoding==='ALAW'?'alaw':encoding==='ulaw'||encoding==='ULAW'?'ulaw':undefined;
    if(aifc){
-    if(encoding!=='NONE'&&!unsigned&&!little&&!taggedPcmBits&&!floatBits&&!g711&&!ima4)throw new Error('Unsupported AIFF-C encoding. Use NONE, raw, sowt, in24, in32, 42n1, 23ni, fl32, fl64, ima4 or G.711 A-law/μ-law.');
+    if(encoding!=='NONE'&&!unsigned&&!little&&!taggedPcmBits&&!floatBits&&!g711&&!ima4)throw new Error('Unsupported AIFF-C encoding. Use NONE, raw, sowt, in24, in32, 42n1, 23ni, fl32/FL32, fl64/FL64, ima4 or G.711 A-law/μ-law.');
     const nameSize=1+bytes[start+22],padded=nameSize+nameSize%2;
     if(size!==22+padded||(nameSize%2&&bytes[start+22+nameSize]!==0))throw new Error('Invalid AIFF-C compression name or padding.');
    }

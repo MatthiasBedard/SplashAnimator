@@ -2164,7 +2164,7 @@ test('timeline playback preserves animated stereo balance on a mono source',asyn
  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
  await verifyTimelinePanPlayback(page);expect(await recovery(page)).toEqual(project);
 });
-for(const bits of [8,16,24,32,'raw','in24','in32','42n1','23ni','ima4','AIFC32','AIFCFloat','AIFCFloat64','AIFCMuLaw','AIFCALaw','WavALaw','WavMuLaw','FLAC','FLACUnknownLength','OggFLAC','AIFC_LE','AIFC','PCM32','ExtensiblePCM32','ExtensibleFloat','Float32','Float64','ExtensibleFloat64','WAV8','WAV24','RIFX16','RF64','BW64','Extensible16','Extensible20','Extensible24','Vorbis','AU'] as const)test(`imports ${bits==='AU'?'Sun AU':bits==='WavALaw'?'A-law WAV':bits==='WavMuLaw'?'mu-law WAV':bits==='AIFCALaw'?'A-law AIFF-C':bits==='AIFCMuLaw'?'mu-law AIFF-C':bits==='AIFCFloat'?'float32 AIFF-C fl32':bits==='AIFCFloat64'?'float64 AIFF-C fl64':bits==='AIFC32'?'PCM32 AIFF-C NONE':bits==='raw'?'unsigned PCM8 AIFF-C raw':bits==='ima4'?'AIFF-C ima4':bits==='in24'||bits==='in32'||bits==='42n1'||bits==='23ni'?`AIFF-C ${bits}`:bits==='FLAC'?'FLAC':bits==='FLACUnknownLength'?'FLAC without a sample total':bits==='OggFLAC'?'Ogg FLAC':bits==='AIFC_LE'?'AIFF-C sowt':bits==='AIFC'?'AIFF-C NONE':bits==='PCM32'?'PCM32 WAV':bits==='ExtensiblePCM32'?'extensible PCM32 WAV':bits==='ExtensibleFloat'?'extensible float32 WAV':bits==='Float32'?'float32 WAV':bits==='Float64'?'float64 WAV':bits==='ExtensibleFloat64'?'extensible float64 WAV':bits==='BW64'?'BW64 PCM16 WAV':bits==='RF64'?'RF64 PCM16 WAV':bits==='RIFX16'?'big-endian RIFX PCM16 WAV':bits==='WAV8'?'PCM8 WAV':bits==='Vorbis'?'Ogg Vorbis':bits==='WAV24'?'PCM24 WAV':bits==='Extensible16'?'extensible PCM16 WAV':bits==='Extensible20'?'extensible 20-bit-in-24-bit PCM WAV':bits==='Extensible24'?'extensible PCM24 WAV':`PCM${bits} AIFF`} onto the timeline as normalized WAV and rejects malformed AIFF-C without writes`,async({page})=>{
+for(const bits of [8,16,24,32,'raw','in24','in32','42n1','23ni','ima4','AIFC32','AIFCFloat','AIFCFloat64','FL32','FL64','AIFCMuLaw','AIFCALaw','WavALaw','WavMuLaw','FLAC','FLACUnknownLength','OggFLAC','AIFC_LE','AIFC','PCM32','ExtensiblePCM32','ExtensibleFloat','Float32','Float64','ExtensibleFloat64','WAV8','WAV24','RIFX16','RF64','BW64','Extensible16','Extensible20','Extensible24','Vorbis','AU'] as const)test(`imports ${bits==='AU'?'Sun AU':bits==='WavALaw'?'A-law WAV':bits==='WavMuLaw'?'mu-law WAV':bits==='AIFCALaw'?'A-law AIFF-C':bits==='AIFCMuLaw'?'mu-law AIFF-C':bits==='AIFCFloat'?'float32 AIFF-C fl32':bits==='AIFCFloat64'?'float64 AIFF-C fl64':bits==='FL32'||bits==='FL64'?'AIFF-C '+bits:bits==='AIFC32'?'PCM32 AIFF-C NONE':bits==='raw'?'unsigned PCM8 AIFF-C raw':bits==='ima4'?'AIFF-C ima4':bits==='in24'||bits==='in32'||bits==='42n1'||bits==='23ni'?`AIFF-C ${bits}`:bits==='FLAC'?'FLAC':bits==='FLACUnknownLength'?'FLAC without a sample total':bits==='OggFLAC'?'Ogg FLAC':bits==='AIFC_LE'?'AIFF-C sowt':bits==='AIFC'?'AIFF-C NONE':bits==='PCM32'?'PCM32 WAV':bits==='ExtensiblePCM32'?'extensible PCM32 WAV':bits==='ExtensibleFloat'?'extensible float32 WAV':bits==='Float32'?'float32 WAV':bits==='Float64'?'float64 WAV':bits==='ExtensibleFloat64'?'extensible float64 WAV':bits==='BW64'?'BW64 PCM16 WAV':bits==='RF64'?'RF64 PCM16 WAV':bits==='RIFX16'?'big-endian RIFX PCM16 WAV':bits==='WAV8'?'PCM8 WAV':bits==='Vorbis'?'Ogg Vorbis':bits==='WAV24'?'PCM24 WAV':bits==='Extensible16'?'extensible PCM16 WAV':bits==='Extensible20'?'extensible 20-bit-in-24-bit PCM WAV':bits==='Extensible24'?'extensible PCM24 WAV':`PCM${bits} AIFF`} onto the timeline as normalized WAV and rejects malformed AIFF-C without writes`,async({page})=>{
  const license=process.env.SPLASH_TEST_LICENSE;test.skip(!license,'Run with the isolated licensing fixture.');
  const project=newProject(),folder='C:/SplashTests/Aiff.spl';
  await page.addInitScript(({license,project,folder})=>{
@@ -2197,11 +2197,17 @@ for(const bits of [8,16,24,32,'raw','in24','in32','42n1','23ni','ima4','AIFC32',
  const g711=bits==='AIFCALaw'||bits==='WavALaw'?'alaw':bits==='AIFCMuLaw'||bits==='WavMuLaw'?'ulaw':undefined;
  const codes=g711==='alaw'?[0,15,85,127,128,143,213,255]:[0,15,126,127,128,143,254,255];
  const decodedG711=g711==='alaw'?[-5504,-6784,-8,-848,5504,6784,8,848]:[-32124,-16764,-8,0,32124,16764,8,0];
- const floatAifc = bits === 'AIFCFloat64' ? float64AifcFixture : bits === 'AIFCFloat' ? float32AifcFixture : undefined;
+ const floatAifc64 = bits === 'AIFCFloat64' || bits === 'FL64';
+ const floatAifcSource = floatAifc64 ? float64AifcFixture : bits === 'AIFCFloat' || bits === 'FL32' ? float32AifcFixture : undefined;
+ const floatAifc = floatAifcSource && ((channels: number[][], offset?: number) => {
+  const source = floatAifcSource(channels, offset);
+  if (bits === 'FL32' || bits === 'FL64') source.set(new TextEncoder().encode(bits), 38);
+  return source;
+ });
  const partialPcm = bits === 'Extensible20';
  const extensiblePcm24 = partialPcm || bits === 'Extensible24';
  const float64Wav = bits === 'Float64' || bits === 'ExtensibleFloat64';
- const doublePrecision = float64Wav || bits === 'AIFCFloat64';
+ const doublePrecision = float64Wav || floatAifc64;
  const floating = !!floatAifc || float64Wav || bits === 'Float32' || bits === 'ExtensibleFloat';
  const ima4 = bits === 'ima4';
  const taggedPcm = bits === 'in24' || bits === '42n1' ? 24 : bits === 'in32' || bits === '23ni' ? 32 : undefined;

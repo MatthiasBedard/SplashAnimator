@@ -148,6 +148,18 @@ it('imports signed PCM32 AIFF and AIFF-C NONE without double rounding',()=>{
  expect(()=>decodePcmAiff(pcmAifcFixture([[0]],32,0,true))).toThrow(/16-bit/);
 });
 
+it.each([[32, float32AifcFixture], [64, float64AifcFixture]] as const)(
+  'accepts uppercase FL%d with the same PCM and width checks as the lowercase tag',
+  (bits, fixture) => {
+    const source = fixture([[-1, -.25, 0, .5, 1], [.5, .25, -.5, 0, -1]], 3);
+    const lowercase = decodePcmAiff(source);
+    source.set(new TextEncoder().encode(`FL${bits}`), 38);
+    expect(decodePcmAiff(source)).toEqual(lowercase);
+    new DataView(source.buffer).setUint16(26, 16);
+    expect(() => decodePcmAiff(source)).toThrow(`FL${bits} requires ${bits}-bit floating-point samples`);
+  },
+);
+
 it('rounds float64 AIFF-C directly to PCM16 and validates the original double precision samples', () => {
   const delta = 2 ** -45, half = 1 / 65536;
   const left = [-1, 1, half - delta, half, half + delta, -half - delta, -half, -half + delta];
