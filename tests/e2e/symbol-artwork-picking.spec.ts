@@ -4,6 +4,83 @@ import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { evaluate } from '../../packages/animation/src';
 import { objectBounds } from '../../packages/geometry/src';
 
+test('Visible unlocked layers uses the shared object and symbol Properties panels', async ({ page }) => {
+  const project = newProject();
+  project.width = 400;
+  project.height = 300;
+  const active = project.layers[0], owner = newLayer('Other layer');
+  active.locked = true;
+  owner.drawingMode = 'object';
+  const shape: Vector = { id: 'rectangle', kind: 'rectangle', x: 35, y: 45, width: 65, height: 45,
+    fill: '#ff0000', stroke: '#000000', strokeWidth: 0, rotation: 0, points: [] };
+  const definition = { id: 'mark', name: 'Mark', width: 65, height: 45, shapes: [{ ...shape, x: 0, y: 0 }] };
+  const instance = { ...symbolInstance(definition, 160, 80), opacity: 0.5 };
+  project.symbols = [definition];
+  const merge = newLayer('Merge paint');
+  merge.drawingMode = 'merge';
+  merge.keys[0].shapes = [{ ...shape, id: 'merge-fill', x: 30, y: 180 }];
+  project.layers.push(owner, merge);
+  owner.keys[0].shapes = [shape, instance];
+  await page.addInitScript(project => localStorage.setItem('splash-recovery-v1',
+    JSON.stringify({ project, folder: null, manifest: null })), project);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
+  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  const stage = page.getByLabel('Drawing stage', { exact: true });
+  const at = async (x: number, y: number) => {
+    const box = (await stage.boundingBox())!;
+    return [box.x + box.width / 2 - 200 + x, box.y + box.height / 2 - 150 + y] as const;
+  };
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+  await page.mouse.click(...await at(65, 65));
+  const position = page.getByRole('region', { name: 'Position and size', exact: true });
+  await expect(position).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Transform', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Group hierarchy', exact: true })).toBeVisible();
+  const x = position.getByLabel('Shape X', { exact: true });
+  await x.fill('50');
+  await x.press('Tab');
+  await page.getByLabel('Fill type', { exact: true }).selectOption('linear');
+  await expect(page.getByLabel('Gradient position 1', { exact: true })).toBeEnabled();
+  await expect.poll(async () => (await read()).layers[1].keys[0].shapes[0]).toMatchObject({ x: 50, gradient: { kind: 'linear' } });
+  await page.getByRole('button', { name: 'Flip horizontal', exact: true }).click();
+  await expect.poll(async () => (await read()).layers[1].keys[0].shapes[0].transform?.[0]).toBe(-1);
+
+  await page.mouse.click(...await at(55, 200));
+  await expect(x).toHaveValue('30');
+  await x.fill('45');
+  await x.press('Tab');
+  await expect.poll(async () => objectBounds((await read()).layers[2].keys[0].shapes[0]).left).toBe(45);
+  await expect(position).toBeVisible();
+
+  await page.mouse.click(...await at(183, 105));
+  await expect(position).toHaveCount(0);
+  await expect(page.getByLabel('Fill type', { exact: true })).toHaveCount(0);
+  const panel = page.getByRole('region', { name: 'Symbol instance', exact: true });
+  await expect(panel.getByLabel('Swap symbol')).toHaveValue('mark');
+  const name = panel.getByLabel('Symbol instance name');
+  await name.fill('Named from Properties');
+  await name.press('Tab');
+  await panel.getByLabel('Symbol playback').selectOption('single');
+  const effect = page.getByLabel('Object opacity', { exact: true });
+  await expect(effect).toHaveValue('50');
+  await effect.fill('30');
+  await effect.press('Tab');
+  await expect.poll(async () => (await read()).layers[1].keys[0].shapes[1]).toMatchObject({
+    instanceName: 'Named from Properties', symbolPlayback: { mode: 'single' }, opacity: .3,
+  });
+  await page.getByRole('button', { name: 'Opacity effect visibility', exact: true }).click();
+  await expect.poll(async () => (await read()).layers[1].keys[0].shapes[1].instanceHiddenEffects).toEqual(['opacity']);
+  expect((await read()).layers[0]).toEqual(active);
+  await page.mouse.click(...await at(320, 200));
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Document settings', exact: true })).toBeVisible();
+  await page.mouse.click(...await at(183, 105));
+  await page.getByRole('button', { name: 'Edit symbol in stage context', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Save and return to scene', exact: true })).toBeVisible();
+});
+
 for (const kind of ['Graphic', 'Movie clip', 'Button'] as const)
   test(`${kind} rotation point is saved independently of symbol artwork`, async ({ page }) => {
     const project = newProject();

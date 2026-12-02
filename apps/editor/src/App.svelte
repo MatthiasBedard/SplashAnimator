@@ -1499,35 +1499,35 @@
     openSharedSymbolScene();
   }
   function canEditSymbolInstance(instance: Vector) {
-    return primary === instance && selected.length === 1 && instance.kind === 'symbol' &&
-      shapes.some(shape => shape === instance) && activeLayer.visible && !activeLayer.locked &&
+    return inspectorObject === instance && inspectorCount === 1 && instance.kind === 'symbol' &&
+      inspectorMembers.includes(instance) && inspectorLayer.visible && !inspectorLocked &&
       !penDraft && !busy && !pendingDrawingJobs && !playing && !liveInputBlocked() &&
       !sampledStageMode && !liveCurveConfig;
   }
   function editSymbolInstance(instance: Vector, label: string, update: () => void) {
     if (gesture || !canEditSymbolInstance(instance)) return;
-    edit(label, update, true);
+    editInspected(label, update, true);
   }
   function setSymbolPlayback(instance: Vector, mode: NonNullable<Vector['symbolPlayback']>['mode'], firstFrame: number) {
     if (!['loop', 'once', 'single', 'movie'].includes(mode) ||
         !Number.isInteger(firstFrame) || firstFrame < 0 || firstFrame >= 10000) return;
     if (mode === (instance.symbolPlayback?.mode ?? 'loop') && firstFrame === (instance.symbolPlayback?.firstFrame ?? 0)) return;
     editSymbolInstance(instance, 'Change symbol playback', () => {
-      const key = keyAt(activeLayer, frame);
-      const graphicSpans = activeLayer.liveMotionSpans?.filter(span => span.symbolContinuity === 'graphics') ?? [];
+      const layer = inspectorLayer, key = keyAt(layer, frame);
+      const graphicSpans = layer.liveMotionSpans?.filter(span => span.symbolContinuity === 'graphics') ?? [];
       instance.symbolPlayback = { mode, firstFrame };
       if (mode !== 'movie') {
         if (graphicSpans.some(span => span.end === key.frame))
           instance.symbolPlayback.keyframeCut = true;
         const outgoing = graphicSpans.find(span => span.start === key.frame);
         if (outgoing) {
-          const next = activeLayer.keys.find(key => key.frame === outgoing.end)?.shapes.find(shape => shape.id === instance.id);
+          const next = layer.keys.find(key => key.frame === outgoing.end)?.shapes.find(shape => shape.id === instance.id);
           if (!next || next.kind !== 'symbol' || next.symbolId !== instance.symbolId)
             throw Error('The next graphic tween key changed.');
           next.symbolPlayback = { ...(next.symbolPlayback ?? { mode: 'loop', firstFrame: 0 }), keyframeCut: true };
         }
       }
-      if (activeLayer.liveMotionSpans?.length) validateProject(project);
+      if (layer.liveMotionSpans?.length) validateProject(project);
     });
   }
   function renameSymbolInstance(instance: Vector, value: string) {
@@ -1577,6 +1577,7 @@
     }
   }
   function editSymbolInContext() {
+    if (crossSymbol && !symbolEditing) changeCrossLayerMode(false, true);
     if (symbolEditing || !primary || selected.length !== 1 || !directMember(primary)) return;
     if (scopedSymbol) {
       const instanceId = primary.id, location = { layerId, frame }, groups = [...groupScope];
@@ -1907,10 +1908,10 @@
   }
 
   function outlineSelectedText() {
-    const owner = primary, source = project, layer = activeLayer, at = frame, revision = historyTick;
-    if (!owner?.text || selected.length !== 1 || !directMember(owner) || stageText ||
+    const owner = inspectorObject, source = project, layer = inspectorLayer, at = frame, revision = historyTick;
+    if (!owner?.text || inspectorCount !== 1 || !directMember(owner) || stageText ||
         !layer.visible || layer.locked || playing || preview || busy || gesture || pendingDrawingJobs ||
-        liveInputBlocked() || sampledStageMode || multiFrame || symbolEditing && !scopedSymbol) return;
+        liveInputBlocked() || sampledStageMode || multiFrame && !crossLayerMode || symbolEditing && !scopedSymbol) return;
     error = '';
     try {
       if (layer.motionSpans?.length || layer.liveMotionSpans?.length)
@@ -1926,14 +1927,14 @@
       if (!font) throw Error('Choose an embedded project font before outlining text.');
       key.shapes[index] = outlineEmbeddedText(canvas.getContext('2d')!, text, font);
       validateProject(candidate);
-      if (project !== source || activeLayer !== layer || frame !== at || historyTick !== revision ||
-          primary !== owner || selected.length !== 1 || !directMember(owner) || stageText ||
+      if (project !== source || inspectorLayer !== layer || frame !== at || historyTick !== revision ||
+          inspectorObject !== owner || inspectorCount !== 1 || !directMember(owner) || stageText ||
           playing || preview || busy || gesture || pendingDrawingJobs || liveInputBlocked() ||
           projectRenderSignature !== signature)
         throw Error('The original text selection changed before outlining.');
-      edit('Convert text to outlines', () => {
+      editInspected('Convert text to outlines', () => {
         project = candidate;
-        selected = [owner.id];
+        if (!crossLayerMode) selected = [owner.id];
         tool = 'select';
       }, true);
     } catch (cause) { error = String(cause); }
@@ -3257,8 +3258,11 @@
   const primary = $derived(
     stageTextPreview ?? crossText?.shape ?? (groupedSelection ? undefined : nodeDisplayShapes.find((s) => tool==='subselect' && selected.includes(nodeOwner) ? s.id===nodeOwner : selected.includes(s.id))),
   );
-  /** Whether the inspected artwork's layer is locked. */
-  const inspectorLocked = $derived(crossText ? false : activeLayer.locked);
+  const inspectorObject = $derived(stageTextPreview ?? crossInspectorSelection?.shape ?? primary);
+  const inspectorLayer = $derived(crossInspectorSelection?.layer ?? activeLayer);
+  const inspectorCount = $derived(crossInspectorSelection ? 1 : selected.length);
+  const inspectorMembers = $derived.by(() => crossInspectorSelection ? [crossInspectorSelection.shape] : ordinaryTransformMembers);
+  const inspectorLocked = $derived(inspectorLayer.locked);
   const textCharacterStyle=$derived(stageText ? stageTextStyle : primary?.text);
   const hasTextRange = $derived(
     !!primary?.text &&
@@ -3320,6 +3324,8 @@
   let crossSelectionTransformMode = $state<TransformMode>('free');
   let selectionTransformHover=$state.raw<TransformHit|null>(null);
   const ordinaryTransformFrame=$derived.by(()=>ordinaryPreview?{basis:multiply(ordinaryPreview.operation,ordinaryPreview.frame.basis),box:ordinaryPreview.frame.box}:paintDisplayFrame??selectionTransformFrame(ordinaryTransformMembers,ordinarySymbolArtwork));
+  const inspectorTransformBounds = $derived.by(() => crossInspectorSelection ? multiTransformGeometry?.bounds
+    : canTransformSelection ? selectionBounds : null);
   function ordinaryTransformView(r=canvas.getBoundingClientRect()){
     const scale=deformedStageView?1:zoom;
     return {x:scale*r.width/viewWidth,y:scale*r.height/viewHeight};
@@ -3426,6 +3432,11 @@
     return hit?.kind === 'skew' || hit?.kind === 'scale';
   }
   function transformSelection(operation: Matrix, label = 'Transform selection', strokeOperation?: Matrix) {
+    if (crossLayerMode) {
+      void publishCrossLayerChange(strokeOperation ? { kind: 'transform', matrix: operation, strokeMatrix: strokeOperation }
+        : { kind: 'transform', matrix: operation });
+      return;
+    }
     if (activeLayer.locked) return;
     if(paintRegion.length){void regionClipboard('transform',{x:0,y:0},undefined,operation,strokeOperation);return;}
     edit(label, () => {
@@ -3445,7 +3456,7 @@
     const r = (transformAngle * Math.PI) / 180,
       x = Math.tan((skewX * Math.PI) / 180),
       y = Math.tan((skewY * Math.PI) / 180);
-    const p = selectionPivot;
+    const p = inspectorPivot();
     const rotation = around(p, Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r));
     const scale = around(p, transformX / 100, 0, 0, transformY / 100);
     const op = multiply(
@@ -3463,6 +3474,16 @@
     skewY = 0;
   }
   function setPivot(p?: Point) {
+    if (crossInspectorSelection) {
+      const { shape } = crossInspectorSelection, pivot = p && localPoint(shape, p);
+      if (shape.kind === 'symbol') setSymbolPivot(shape, pivot);
+      else if (!pivot || [pivot.x, pivot.y].every(value => Number.isFinite(value) && Math.abs(value) <= 1e8))
+        editInspected('Move transform pivot', () => {
+          if (pivot) shape.pivot = pivot;
+          else delete shape.pivot;
+        }, true);
+      return;
+    }
     if (activeLayer.locked) return;
     if(paintRegion.length&&paintTransformBase){if(busy||gesture)return;const point=p??framePoint(paintTransformBase,'');if(![point.x,point.y].every(Number.isFinite))return;paintTransformState={selection:paintRegion,frame:paintTransformBase,pivot:{...point}};return;}
     if (primary?.kind === 'symbol' && selected.length === 1) {
@@ -3474,6 +3495,9 @@
         s.pivot = p ? localPoint(s, p) : undefined;
     });
   }
+  function inspectorPivot() {
+    return crossLayerMode ? crossCagePivot() : selectionPivot;
+  }
   function canSetSymbolPivot(instance: Vector) {
     return crossSymbol?.shape === instance
       ? !crossLayerModeBlocked() && !liveInputBlocked()
@@ -3484,7 +3508,7 @@
     if (pivot && ![pivot.x, pivot.y].every(value => Number.isFinite(value) && Math.abs(value) <= 1e8)) return;
     const across = crossSymbol?.shape === instance;
     const revision = historyTick;
-    edit(pivot ? 'Move symbol rotation point' : 'Reset symbol rotation point', () => {
+    editInspected(pivot ? 'Move symbol rotation point' : 'Reset symbol rotation point', () => {
       if (pivot) instance.pivot = pivot;
       else delete instance.pivot;
       validateProject(project);
@@ -3523,11 +3547,12 @@
   let groupDestination = $state('[]');
   let groupPlacement = $state<'append' | 'before' | 'after'>('append');
   let groupAnchor = $state('');
-  const groupAnchors = $derived(shapes.filter((item) => inScope(item, JSON.parse(groupDestination))));
+  const hierarchyArtwork = $derived(crossInspectorSelection ? keyAt(inspectorLayer, frame).shapes : shapes);
+  const groupAnchors = $derived(hierarchyArtwork.filter((item) => inScope(item, JSON.parse(groupDestination))));
   const groupDestinations = $derived.by(() => {
     const paths = new SvelteMap<string, string>();
     paths.set('[]', 'Root');
-    for (const shape of shapes) {
+    for (const shape of hierarchyArtwork) {
       for (let depth = 1; depth <= (shape.groups?.length ?? 0); depth++) {
         const path = shape.groups!.slice(0, depth);
         paths.set(JSON.stringify(path), path.join(' / '));
@@ -3537,7 +3562,7 @@
   });
   const hierarchyEntries=$derived(groupDestinations.map(entry=>{
     const path=JSON.parse(entry.value) as string[],seen=new SvelteSet<string>();
-    const anchors=shapes.filter(shape=>{
+    const anchors=hierarchyArtwork.filter(shape=>{
       if(!inScope(shape,path))return false;
       const unit=selectionUnit(shape,path.length);
       if(seen.has(unit))return false;
@@ -3545,8 +3570,8 @@
     }).map(shape=>({id:shape.id,label:(shape.groups?.[path.length]?'Group '+shape.groups[path.length]:shape.kind+' · '+shape.id)}));
     return {...entry,path,anchors};
   }));
-  const hierarchyBlocked=$derived.by(()=>activeLayer.locked || !activeLayer.visible || activeLayer.drawingMode==='merge' ||
-    !selected.length || busy || playing || !!timelineDrag || !!penDraft || !!pendingDrawingJobs ||
+  const hierarchyBlocked=$derived.by(()=>inspectorLocked || !inspectorLayer.visible || inspectorLayer.drawingMode==='merge' ||
+    !inspectorCount || busy || playing || !!timelineDrag || !!penDraft || !!pendingDrawingJobs ||
     fitPending || inkNetworkPending || sampledStageMode || !!preview || !!symbolEditing || !!modal);
   let objectHierarchyDrag=$state.raw<EditorHierarchyDrag | null>(null);
   function cancelHierarchyDrag(){objectHierarchyDrag=null;}
@@ -3555,12 +3580,12 @@
     const snapshot=structuredClone($state.snapshot(project));
     validateProject(snapshot);
     return {token:crypto.randomUUID(),source:project,snapshot,signature:JSON.stringify(snapshot),
-      at:frame,layer:layerId,scope:[...groupScope],ids:[...selected]};
+      at:frame,layer:inspectorLayer.id,scope:[...groupScope],ids:crossInspectorSelection ? [crossInspectorSelection.shape.id] : [...selected]};
   }
   function objectHierarchyDragCurrent(job:NonNullable<typeof objectHierarchyDrag>){
     return !hierarchyBlocked && !gesture && project===job.source && projectRenderSignature===job.signature &&
-      frame===job.at && layerId===job.layer && JSON.stringify(groupScope)===JSON.stringify(job.scope) &&
-      JSON.stringify(selected)===JSON.stringify(job.ids);
+      frame===job.at && inspectorLayer.id===job.layer && JSON.stringify(groupScope)===JSON.stringify(job.scope) &&
+      JSON.stringify(crossInspectorSelection ? [crossInspectorSelection.shape.id] : selected)===JSON.stringify(job.ids);
   }
   $effect(()=>{
     if(objectHierarchyDrag && !objectHierarchyDragCurrent(objectHierarchyDrag))cancelHierarchyDrag();
@@ -3591,8 +3616,16 @@
     validateProject(candidate);
     if(!objectHierarchyDragCurrent(job))throw new Error('Hierarchy source changed before placement.');
     cancelHierarchyDrag();
-    project=candidate;selected=ids;groupScope=destination;nodeSelection=null;nodeIndices=[];
+    if (crossLayerMode && destination.length) {
+      changeCrossLayerMode(false, true);
+      if (crossLayerMode) return;
+    }
+    project=candidate;nodeSelection=null;nodeIndices=[];
     recordChange(job.snapshot,'Move hierarchy selection');error='';
+    if (crossLayerMode) {
+      multiSelectionScope = currentMultiSelectionScope();
+      setCrossLayerSelection(ids.map(id => multiFrameId(layer.id, keyAt(layer, frame).frame, id)));
+    } else { selected = ids; groupScope = destination; }
   }
   function dropHierarchyDrag(event:DragEvent,target:HierarchyTarget){
     event.preventDefault();
@@ -3627,6 +3660,12 @@
     }catch(cause){error=String(cause);}
   }
   function moveSelectionToGroup() {
+    if (crossInspectorSelection) {
+      const destination: string[] = JSON.parse(groupDestination);
+      if (destination.length || groupPlacement !== 'append')
+        placeHierarchySelection({ destination, ...(groupPlacement === 'append' ? {} : { anchor: groupAnchor, side: groupPlacement }) });
+      return;
+    }
     if (activeLayer.locked || activeLayer.drawingMode === 'merge' ||
         gesture || busy || playing || penDraft || !selected.length) return;
     try {
@@ -4851,7 +4890,8 @@
 
   // Retain the before-image until the edit can be published. Merge artwork
   // changes may need a geometry rebuild before they become one Undo entry.
-  function edit(label: string, apply: () => void, preserveMergeGeometry = false, refreshRemembered = false) {
+  function edit(label: string, apply: () => void, preserveMergeGeometry = false, refreshRemembered = false,
+    crossOwner?: NonNullable<typeof crossInspectorSelection>) {
     if (liveInputBlocked() && !editsAllowedDuringLiveSampling.has(label)) {
       error = 'Live sampled artwork is read-only. Insert a preserved live tween key first.';
       return;
@@ -4859,31 +4899,68 @@
     if (gesture || busy) return;
 
     const before = clone(project);
-    const crossTextBefore = crossText ? multiSelection?.[0] : undefined;
+    const crossPick = crossInspectorSelection ? multiSelection?.[0] : undefined;
+    const split = crossOwner && liveCrossPaintSplit();
+    const historyBefore = split ? clone(split.original) : before;
     try {
       apply();
-      if (before.layerMasks?.length || project.layerMasks?.length) validateProject(project);
+      if (crossOwner || before.layerMasks?.length || project.layerMasks?.length) validateProject(project);
     } catch (cause) {
       project = before;
       error = String(cause);
       return;
     }
-    const oldLayer = before.layers.find((l) => l.id === layerId);
+    const layer = crossOwner?.layer ?? activeLayer;
+    const oldLayer = before.layers.find((l) => l.id === layer.id);
     if (
       !preserveMergeGeometry &&
-      activeLayer.drawingMode === 'merge' &&
+      layer.drawingMode === 'merge' &&
       oldLayer &&
-      JSON.stringify(keyAt(oldLayer, frame).shapes) !== JSON.stringify(shapes)
+      JSON.stringify(keyAt(oldLayer, frame).shapes) !== JSON.stringify(keyAt(layer, frame).shapes)
     ) {
-      void rebuildMerge(before, label);
+      if (crossOwner) void rebuildInspectedMerge(before, historyBefore, label, crossOwner);
+      else void rebuildMerge(before, label);
       return;
     }
-    changed(before, label, undefined, refreshRemembered);
-    // A property edit of the single text selected across visible layers keeps
-    // that selection: the edit changes the text, not which artwork is picked.
-    if (crossTextBefore && crossLayerMode && multiSelection?.length === 1 &&
-        multiSelection[0] === crossTextBefore) multiSelectionScope = currentMultiSelectionScope();
+    if (split && JSON.stringify(before) === projectRenderSignature) return before;
+    changed(historyBefore, label, undefined, refreshRemembered);
+    if (crossPick && crossLayerMode && multiSelection?.length === 1 && multiSelection[0] === crossPick)
+      multiSelectionScope = currentMultiSelectionScope();
     return before;
+  }
+  function editInspected(label: string, apply: () => void, preserveMergeGeometry = false, refreshRemembered = false) {
+    if (inspectorLocked || !inspectorLayer.visible || crossLayerMode && !crossInspectorSelection) return;
+    return edit(label, apply, preserveMergeGeometry, refreshRemembered, crossInspectorSelection);
+  }
+  function editInspectorCurve(label: string, apply: () => void) {
+    if (!crossLayerMode) return editCurve(label, apply);
+    editInspected(label, () => {
+      apply();
+      validateLiveGraphicData(project);
+    }, true);
+  }
+  async function rebuildInspectedMerge(before: Project, historyBefore: Project, label: string,
+    owner: NonNullable<typeof crossInspectorSelection>) {
+    const source = project, at = frame, revision = historyTick, signature = projectRenderSignature;
+    const key = keyAt(owner.layer, at), candidates = clone(key.shapes);
+    const current = () => project === source && frame === at && historyTick === revision &&
+      crossInspectorSelection?.shape === owner.shape && projectRenderSignature === signature;
+    busy = true;
+    try {
+      const curves = candidates.some(shape => shape.kind === 'bezier' && shape.fillEnabled === false);
+      const result = await mergeSelectedArtworkInWorker(candidates, [owner.shape.id], curves);
+      if (!current()) throw Error('Selection changed before merge completion.');
+      validateRetainedDrawing(owner.layer, key, result.artwork);
+      key.shapes = result.artwork;
+      changed(historyBefore, label);
+      multiSelectionScope = currentMultiSelectionScope();
+      setCrossLayerSelection(result.selected.map(id => multiFrameId(owner.layer.id, key.frame, id)));
+    } catch (cause) {
+      if (current()) project = before;
+      error = String(cause);
+    } finally {
+      busy = false;
+    }
   }
   function editCurve(label: string, fn: () => void) {
     const revision = historyTick;
@@ -6055,6 +6132,13 @@
     // Run drops before incoming drawing, while allowing Bucket clicks and
     // strokes to enter the same queue during the worker's turn.
     for (const drop of drops) enqueueDrawing({ kind: 'paint-drop', drop });
+  }
+  function beginInspectorTool(next: Tool) {
+    if (crossInspectorSelection) {
+      changeCrossLayerMode(false, true);
+      if (crossLayerMode) return;
+    }
+    chooseTool(next);
   }
   function continuePath(source: Vector, index: number) {
     if (
@@ -8645,9 +8729,9 @@
       if (g.kind === 'multi-transform') {
         if (crossLayerMode) {
           if (operation) publishCrossLayerChange(crossTransformChange(operation, g.transform?.free?.hit), context);
-          else if (g.transform?.handle === 'pivot' && crossSymbol &&
+          else if (g.transform?.handle === 'pivot' && crossInspectorSelection &&
               (multiPivotX !== g.transform.pivot.x || multiPivotY !== g.transform.pivot.y))
-            setSymbolPivot(crossSymbol.shape, localPoint(crossSymbol.shape, { x: multiPivotX, y: multiPivotY }));
+            setPivot({ x: multiPivotX, y: multiPivotY });
           return;
         }
         if (operation)
@@ -9210,19 +9294,19 @@
     field: 'x' | 'y' | 'width' | 'height' | 'rotation' | 'strokeWidth' | 'fill' | 'stroke',
     value: string,
   ) {
-    if (activeLayer.locked) return;
+    if (inspectorLocked) return;
     if (
       ['fill', 'stroke', 'strokeWidth'].includes(field) &&
-      shapes.some((s) => selected.includes(s.id) && s.kind === 'symbol')
+      inspectorMembers.some(s => s.kind === 'symbol')
     ) {
       status = 'Break apart the symbol before changing its paint.';
       return;
     }
-    const targets = shapes.filter(s => selected.includes(s.id));
+    const targets = inspectorMembers, layer = inspectorLayer, cross = crossInspectorSelection;
     const textOnly = targets.length > 0 && targets.every(s => s.kind === 'text');
     const preserveContours = field === 'fill' || textOnly || !!scopedSymbol && selected.length === 1 &&
       (field === 'x' || field === 'y') && keepsTweenPaintContours();
-    edit(`Change ${field}`, () => {
+    editInspected(`Change ${field}`, () => {
       const recolored: string[] = [];
       for (const s of targets) {
         if (field === 'fill' || field === 'stroke') {
@@ -9247,17 +9331,21 @@
         }
       }
       if (recolored.length) {
-        const key = keyAt(activeLayer, frame);
-        const joined = joinLayerFills(activeLayer, key, key.shapes, recolored);
+        const key = keyAt(layer, frame);
+        const joined = joinLayerFills(layer, key, key.shapes, recolored);
         if (joined) {
           settleContainedPaintDrops(key, joined);
           key.shapes = joined.artwork;
           const retained = new Set(joined.artwork.map(s => s.id));
-          selected = selected.filter(id => retained.has(id));
+          if (cross) {
+            const id = joined.absorbed.get(cross.shape.id) ?? cross.shape.id;
+            setCrossLayerSelection(retained.has(id) ? [multiFrameId(layer.id, key.frame, id)] : []);
+          } else selected = selected.filter(id => retained.has(id));
         }
       }
       if (textOnly) validateProject(project);
     }, preserveContours);
+    if (cross) multiSelectionScope = currentMultiSelectionScope();
   }
   function matchPaint(part: PaintPart) {
     if (!primary || activeLayer.locked || !activeLayer.visible || gesture || busy) return;
@@ -9289,14 +9377,14 @@
     );
   }
   function setStyle(patch: Partial<Vector>, preserveMergeGeometry = false) {
-    const targets = shapes.filter(s => selected.includes(s.id));
+    const targets = inspectorMembers;
     if (targets.some(s => s.kind === 'symbol')) {
       status = 'Break apart the symbol before changing its paint.';
       return;
     }
-    if (activeLayer.locked) return;
+    if (inspectorLocked) return;
     const textOnly = targets.length > 0 && targets.every(s => s.kind === 'text');
-    edit('Change vector style', () => {
+    editInspected('Change vector style', () => {
       for (const s of targets) {
         Object.assign(s, patch);
         if (patch.gradient) s.gradient = clone(patch.gradient);
@@ -9309,7 +9397,7 @@
     }, textOnly || preserveMergeGeometry);
   }
   function setGradient(kind: string) {
-    if (!primary) return;
+    if (!inspectorObject) return;
     setStyle({
       bitmap: undefined,
       gradient:
@@ -9317,18 +9405,18 @@
           ? undefined
           : {
               kind: kind === 'radial' ? 'radial' : 'linear',
-              ...(primary.gradient?.transform
-                ? { transform: [...primary.gradient.transform] as [number, number, number, number] }
+              ...(inspectorObject.gradient?.transform
+                ? { transform: [...inspectorObject.gradient.transform] as [number, number, number, number] }
                 : {}),
               from: {
-                x: kind === 'radial' ? primary.width / 2 : 0,
-                y: kind === 'radial' ? primary.height / 2 : 0,
+                x: kind === 'radial' ? inspectorObject.width / 2 : 0,
+                y: kind === 'radial' ? inspectorObject.height / 2 : 0,
               },
-              to: { x: Math.max(1, primary.width), y: kind === 'radial' ? primary.height / 2 : 0 },
-              stops: primary.gradient
-                ? clone(primary.gradient.stops)
+              to: { x: Math.max(1, inspectorObject.width), y: kind === 'radial' ? inspectorObject.height / 2 : 0 },
+              stops: inspectorObject.gradient
+                ? clone(inspectorObject.gradient.stops)
                 : [
-                    { offset: 0, color: primary.fill },
+                    { offset: 0, color: inspectorObject.fill },
                     { offset: 1, color: '#ffffff' },
                   ],
             },
@@ -9336,8 +9424,8 @@
   }
   /** Set a stop from a paint color: RGB becomes the stop color, alpha its opacity. */
   function gradientStopPaint(index: number, paint: string) {
-    if (!primary?.gradient) return;
-    setStyle({ gradient: editGradientStop(primary.gradient, index, { color: paintRgb(paint), opacity: paintAlpha(paint) }) });
+    if (!inspectorObject?.gradient) return;
+    setStyle({ gradient: editGradientStop(inspectorObject.gradient, index, { color: paintRgb(paint), opacity: paintAlpha(paint) }) });
   }
   /** Local box that new paint is fitted to, as Flash sizes gradients to the shape. */
   function paintBox(s: Vector) {
@@ -9407,20 +9495,20 @@
     const targets: ColorTarget[] = [];
     const blocked = !!(busy || pendingDrawingJobs || playing || preview || canvasResize ||
       stageText || liveInputBlocked() || sampledStageMode || liveCurveConfig);
-    const artworkBlocked = blocked || activeLayer.locked || !activeLayer.visible;
-    if (primary?.kind === 'symbol') {
-      const instance = primary;
+    const artworkBlocked = blocked || inspectorLocked || !inspectorLayer.visible;
+    if (inspectorObject?.kind === 'symbol') {
+      const instance = inspectorObject;
       if (instance.instanceTint) targets.push({ id: 'instance-tint', label: 'Instance tint', color: instance.instanceTint.color,
         apply: !blocked && canEditSymbolInstance(instance) ? color => {
           const tint = instance.instanceTint;
           if (tint && canEditSymbolInstance(instance))
-            edit('Change instance tint', () => applySymbolEffectPatch(instance, { instanceTint: { ...tint, color } }), true, true);
+            editInspected('Change instance tint', () => applySymbolEffectPatch(instance, { instanceTint: { ...tint, color } }), true, true);
         } : undefined });
-    } else if (primary && !shapes.some(shape => shape.kind === 'symbol' && selected.includes(shape.id))) {
-      const object = primary;
+    } else if (inspectorObject && !inspectorMembers.some(shape => shape.kind === 'symbol')) {
+      const object = inspectorObject;
       targets.push({ id: 'selection-fill', label: object.kind === 'text' ? 'Text fill' : 'Selection fill', color: object.fill, alpha: true,
         apply: artworkBlocked ? undefined : color => {
-          if (object.kind === 'text' && selected.length === 1) setTextColor(color);
+          if (object.kind === 'text' && inspectorCount === 1) setTextColor(color);
           else setShape('fill', color);
         }, paint: fillPaintStyle(object, !artworkBlocked) });
       if (object.kind !== 'text' && object.kind !== 'brush') targets.push({ id:'selection-stroke', label:'Selection stroke', color:object.stroke, alpha: true,
@@ -9467,23 +9555,23 @@
     });
   }
   function gradientPosition(index: number, percent: number) {
-    if (!primary?.gradient || !Number.isFinite(percent)) return;
-    setStyle({ gradient: editGradientStop(primary.gradient, index, { offset: percent / 100 }) });
+    if (!inspectorObject?.gradient || !Number.isFinite(percent)) return;
+    setStyle({ gradient: editGradientStop(inspectorObject.gradient, index, { offset: percent / 100 }) });
   }
   function applyGradientShape() {
-    if (!primary?.gradient || activeLayer.locked) return;
+    if (!inspectorObject?.gradient || inspectorLocked) return;
     try {
-      setStyle({ gradient: shapeGradient(primary.gradient, gradientAspect / 100, gradientSkew) });
+      setStyle({ gradient: shapeGradient(inspectorObject.gradient, gradientAspect / 100, gradientSkew) });
     } catch (e) {
       error = String(e);
     }
   }
   function applyGradientTransform() {
-    if (!primary?.gradient || activeLayer.locked) return;
+    if (!inspectorObject?.gradient || inspectorLocked) return;
     try {
       setStyle({
         gradient: transformGradient(
-          primary.gradient,
+          inspectorObject.gradient,
           gradientMoveX,
           gradientMoveY,
           gradientRotation,
@@ -9495,8 +9583,8 @@
     }
   }
   function gradientOpacity(index: number, percent: number) {
-    if (!primary?.gradient || !Number.isFinite(percent)) return;
-    setStyle({ gradient: editGradientStop(primary.gradient, index, { opacity: percent / 100 }) });
+    if (!inspectorObject?.gradient || !Number.isFinite(percent)) return;
+    setStyle({ gradient: editGradientStop(inspectorObject.gradient, index, { opacity: percent / 100 }) });
   }
   // Last chosen box colors, offered when a background or border is turned on.
   let textBoxBackground = $state('#ffffff'), textBoxBorder = $state({ color: '#000000', width: 1 });
@@ -9583,27 +9671,27 @@
   function pressureIndex() {
     return Math.max(
       0,
-      Math.min((primary?.points.length ?? 1) - 1, Math.floor(Number(pressureSample) || 1) - 1),
+      Math.min((inspectorObject?.points.length ?? 1) - 1, Math.floor(Number(pressureSample) || 1) - 1),
     );
   }
   function setNib(field: 'aspect' | 'angle', value: number) {
-    if (!primary?.brush || !Number.isFinite(value)) return;
+    if (!inspectorObject?.brush || !Number.isFinite(value)) return;
     setStyle({
       brush: {
-        ...primary.brush,
+        ...inspectorObject.brush,
         [field]:
           field === 'aspect' ? Math.max(0.1, Math.min(1, value)) : ((value % 360) + 360) % 360,
       },
     });
   }
   function setPressureResponse(value: number) {
-    if (!primary?.brush || !Number.isFinite(value)) return;
-    setStyle({ brush: { ...primary.brush, response: Math.max(0.25, Math.min(4, value)) } });
+    if (!inspectorObject?.brush || !Number.isFinite(value)) return;
+    setStyle({ brush: { ...inspectorObject.brush, response: Math.max(0.25, Math.min(4, value)) } });
   }
   function setBrushOpacityProfile(enabled: boolean, minimum = 0.2, response = 1) {
-    const source = primary;
-    if (!source?.brush || source.kind !== 'brush' || selected.length !== 1 ||
-        activeLayer.locked || activeLayer.drawingMode === 'merge') return;
+    const source = inspectorObject;
+    if (!source?.brush || source.kind !== 'brush' || inspectorCount !== 1 ||
+        inspectorLocked || inspectorLayer.drawingMode === 'merge') return;
     try {
       brushContactOpacity(0, minimum, response);
       const brush = { ...source.brush };
@@ -9611,15 +9699,15 @@
         brush.opacityProfile = { minimum, response };
         brushOpacityParts({ ...source, brush });
       } else delete brush.opacityProfile;
-      edit('Change stroke opacity profile', () => { source.brush = brush; }, true);
+      editInspected('Change stroke opacity profile', () => { source.brush = brush; }, true);
     } catch (cause) {
       error = String(cause);
     }
   }
   function editBrushPressure(label: string, prepare: (source: Vector) => Vector) {
-    const source = primary;
-    if (source?.kind !== 'brush' || !source.points.length || activeLayer.locked || !activeLayer.visible) return;
-    editCurve(label, () => {
+    const source = inspectorObject;
+    if (source?.kind !== 'brush' || !source.points.length || inspectorLocked || !inspectorLayer.visible) return;
+    editInspectorCurve(label, () => {
       const next = prepare(source);
       source.points = next.points;
       source.brush = next.brush;
@@ -9636,14 +9724,15 @@
   }
   function convertPath() {
     if (
-      !primary ||
-      primary.contours ||
-      activeLayer.locked ||
-      ['brush', 'text', 'bezier'].includes(primary.kind)
+      !inspectorObject ||
+      inspectorObject.contours ||
+      inspectorLocked ||
+      ['brush', 'text', 'bezier'].includes(inspectorObject.kind)
     )
       return;
-    edit('Convert to editable Bézier path', () => {
-      const s = primary!,
+    const across = !!crossInspectorSelection;
+    const before = editInspected('Convert to editable Bézier path', () => {
+      const s = inspectorObject!,
         nodes: NonNullable<Vector['nodes']> = [];
       for (const c of pathCommands(s)) {
         if (c[0] === 'M' || c[0] === 'L') nodes.push({ x: c[1], y: c[2] });
@@ -9662,20 +9751,23 @@
       s.nodes = nodes;
       s.points = [];
       normalizeVector(s);
-      tool = 'subselect';
+      if (!across) tool = 'subselect';
       nodeSelection = null;
       nodeIndices = [];
     });
+    if (across && before && inspectorObject?.kind === 'bezier') beginInspectorTool('subselect');
   }
   async function convertStroke() {
-    if (busy || gesture || activeLayer.locked || activeLayer.drawingMode === 'merge') return;
+    if (busy || gesture || inspectorLocked || inspectorLayer.drawingMode === 'merge') return;
+    const cross = crossInspectorSelection;
     const before = clone(project),
-      key = keyAt(activeLayer, frame),
-      ids = [...selected];
+      key = keyAt(inspectorLayer, frame),
+      ids = inspectorMembers.map(shape => shape.id);
     busy = true;
     try {
       key.shapes = await mergeInWorker(clone(key.shapes), undefined, ids);
-      selected = [];
+      if (cross) setCrossLayerSelection([]);
+      else selected = [];
       changed(before, 'Convert stroke to fill');
     } catch (e) {
       project = before;
@@ -9812,9 +9904,9 @@
     });
   }
   function smoothSelection(straight = false) {
-    if (activeLayer.locked || !activeLayer.visible) return;
-    editCurve(straight ? 'Straighten paths' : 'Smooth paths', () => {
-      for (const s of shapes.filter((s) => selected.includes(s.id))) {
+    if (inspectorLocked || !inspectorLayer.visible) return;
+    editInspectorCurve(straight ? 'Straighten paths' : 'Smooth paths', () => {
+      for (const s of inspectorMembers) {
         smoothPath(s, straight);
         normalizeVector(s);
       }
@@ -9895,19 +9987,15 @@
   }
   let fitTolerance = $state(0.1);
   const fitEligible = $derived(
-    selected.length > 0 &&
-      selected.length <= 64 &&
-      selected.every((id) => {
-        const s = shapes.find((shape) => shape.id === id);
-        return (
-          s?.kind === 'polygon' &&
+    inspectorCount > 0 && inspectorCount <= 64 && inspectorMembers.length === inspectorCount &&
+      inspectorMembers.every(s => (
+          s.kind === 'polygon' &&
           s.fillRule === 'evenodd' &&
           s.fillEnabled !== false &&
           s.strokeWidth === 0 &&
           !!s.contours?.length &&
           !s.contours.some((ring) => ring.some((n) => n.in || n.out))
-        );
-      }) &&
+      )) &&
       Number.isFinite(Number(fitTolerance)) &&
       Number(fitTolerance) > 0 &&
       Number(fitTolerance) <= 2,
@@ -9954,7 +10042,7 @@
     if (fitContext && fitContext !== contourContext()) cancelContourFit();
   });
   async function previewContourFit() {
-    if (busy || gesture || playing || activeLayer.locked || !activeLayer.visible || !fitEligible)
+    if (busy || gesture || playing || inspectorLocked || !inspectorLayer.visible || !fitEligible)
       return;
     cancelContourFit();
     const controller = new AbortController();
@@ -9964,8 +10052,8 @@
     fitPending = true;
     try {
       const result = await fitContoursInWorker(
-        clone(shapes),
-        [...selected],
+        clone(keyAt(inspectorLayer, frame).shapes),
+        inspectorMembers.map(shape => shape.id),
         Number(fitTolerance),
         controller.signal,
       );
@@ -9979,32 +10067,30 @@
     }
   }
   function applyContourFit() {
-    if (!fitCandidate || fitContext !== contourContext() || activeLayer.locked || busy || gesture) {
+    if (!fitCandidate || fitContext !== contourContext() || inspectorLocked || busy || gesture) {
       cancelContourFit();
       return;
     }
-    const before = clone(project),
-      result = fitCandidate;
+    const result = fitCandidate;
     cancelContourFit();
-    keyAt(activeLayer, frame).shapes = clone(result.shapes);
     // Deliberately do not rebuildMerge: that would immediately flatten the fit.
     // Future paint operations retain their existing polygon normalization.
-    changed(before, 'Fit selected contours');
+    editInspected('Fit selected contours', () => { keyAt(inspectorLayer, frame).shapes = clone(result.shapes); }, true);
   }
   function simplifySelection() {
-    if (activeLayer.locked || !activeLayer.visible) return;
-    edit('Simplify paths', () => {
-      for (const s of shapes.filter((s) => selected.includes(s.id))) {
+    if (inspectorLocked || !inspectorLayer.visible) return;
+    editInspected('Simplify paths', () => {
+      for (const s of inspectorMembers) {
         if (simplifyPath(s, Number(simplifyTolerance))) normalizeVector(s);
       }
     });
   }
   function editBitmapTransform(reset = false, fit = false) {
-    if (activeLayer.locked || !activeLayer.visible) return;
-    edit(
+    if (inspectorLocked || !inspectorLayer.visible) return;
+    editInspected(
       reset ? 'Reset bitmap paint transform' : fit ? 'Fit bitmap paint' : 'Transform bitmap paint',
       () => {
-        for (const s of shapes.filter((s) => selected.includes(s.id) && s.bitmap)) {
+        for (const s of inspectorMembers.filter(s => s.bitmap)) {
           s.bitmap = reset
             ? { ...s.bitmap!, transform: undefined }
             : fit
@@ -10710,12 +10796,12 @@
   }
   let fontImportRevision = 0;
   function traceableBitmap() {
-    const shape = primary, mapping = shape?.bitmap;
-    if (!shape || !mapping || !isFullBitmapPlacement(shape) || selected.length !== 1 ||
-        !directMember(shape) || paintRegion.length || scopedSymbol || symbolEditing || multiFrame ||
-        activeLayer.locked || !activeLayer.visible || activeLayer.motionSpans?.length ||
-        activeLayer.liveMotionSpans?.length || project.opacityBindings?.some(binding =>
-          binding.layerId === layerId && binding.shapeId === shape.id)) return;
+    const shape = inspectorObject, mapping = shape?.bitmap, layer = inspectorLayer;
+    if (!shape || !mapping || !isFullBitmapPlacement(shape) || inspectorCount !== 1 ||
+        !directMember(shape) || paintRegion.length || scopedSymbol || symbolEditing || (multiFrame && !crossLayerMode) ||
+        layer.locked || !layer.visible || layer.motionSpans?.length ||
+        layer.liveMotionSpans?.length || project.opacityBindings?.some(binding =>
+          binding.layerId === layer.id && binding.shapeId === shape.id)) return;
     const asset = project.assets.find(item => item.id === mapping.assetId)?.bitmap;
     if (asset?.dataUrl) return { shape, asset };
   }
@@ -10730,8 +10816,8 @@
         sampledStageMode || liveCurveConfig || liveInputBlocked() || fitCandidate || fitPending) return;
     const origin = document.activeElement instanceof HTMLElement ? document.activeElement : canvas;
     try {
-      const source = project, sourceHistory = history, revision = historyTick, at = frame, track = layerId;
-      const exposure = keyAt(activeLayer, at).frame, folder = projectFolder, savedManifest = manifest;
+      const source = project, sourceHistory = history, revision = historyTick, at = frame, track = inspectorLayer.id;
+      const across = !!crossInspectorSelection, exposure = keyAt(inspectorLayer, at).frame, folder = projectFolder, savedManifest = manifest;
       const context = lassoContext(), stamp = selectionTrajectoryStamp(source);
       validateLiveGraphicData(source); validateProject(source);
       const before = structuredClone($state.snapshot(source)) as Project;
@@ -10742,7 +10828,7 @@
       const current = () => {
         const selection = traceableBitmap();
         if (bitmapTraceDialog !== owner || modal !== 'traceBitmap' || project !== source ||
-            history !== sourceHistory || historyTick !== revision || frame !== at || layerId !== track ||
+            history !== sourceHistory || historyTick !== revision || frame !== at || inspectorLayer.id !== track ||
             lassoContext() !== context || selection?.shape !== picked.shape || selection?.asset !== picked.asset ||
             projectFolder !== folder || manifest !== savedManifest || busy || gesture || pendingDrawingJobs ||
             playing || preview || sampledStageMode || liveCurveConfig || liveInputBlocked() ||
@@ -10776,8 +10862,12 @@
             const commit = sourceHistory.prepareRecord(before, 'Trace bitmap');
             const recovery = JSON.stringify({ project: candidate, folder, manifest: savedManifest });
             current();
-            commit(); project = candidate; selected = artwork.map(shape => shape.id);
+            commit(); project = candidate;
             historyTick++; dirty = true; error = ''; status = 'Traced bitmap';
+            if (across) {
+              multiSelectionScope = currentMultiSelectionScope();
+              setCrossLayerSelection(artwork.map(shape => multiFrameId(track, exposure, shape.id)));
+            } else selected = artwork.map(shape => shape.id);
             modal = null; bitmapTraceDialog = null;
             void restoreFileCommandFocus(canvas);
             try { writeProjectRecovery(recovery); }
@@ -11447,8 +11537,11 @@
     }
   }
   function crossCagePivot() {
-    if (crossSymbol && !(gesture?.kind === 'multi-transform' && gesture.transform?.handle === 'pivot'))
-      return worldPoint(crossSymbol.shape, symbolLocalPivot(crossSymbol.shape));
+    if (!(gesture?.kind === 'multi-transform' && gesture.transform?.handle === 'pivot')) {
+      if (crossSymbol) return worldPoint(crossSymbol.shape, symbolLocalPivot(crossSymbol.shape));
+      const shape = crossInspectorSelection?.shape;
+      if (shape?.pivot) return worldPoint(shape, shape.pivot);
+    }
     return { x: multiPivotX, y: multiPivotY };
   }
   let multiPick = $state(false);
@@ -14314,7 +14407,8 @@
     JSON.stringify(project),
   );
   const liveStageSourceStamp=$derived.by(()=>{void projectRenderSignature;void historyTick;return selectionTrajectoryStamp(project);});
-  const inspectorPropertyScope=$derived({source:projectRenderSignature,revision:historyTick,layer:layerId,frame,tool,scope:JSON.stringify(groupScope),selection:JSON.stringify(selected)});
+  const inspectorPropertyScope=$derived({source:projectRenderSignature,revision:historyTick,layer:inspectorLayer.id,frame,tool,
+    scope:JSON.stringify(groupScope),selection:JSON.stringify(crossLayerMode ? multiSelection : selected)});
   let liveStagePainter=$state.raw<ReturnType<typeof createLiveStagePainter>>(),liveStageReady=$state(false),liveStageMessage=$state(''),liveStageRevision=$state(0),liveStageSerial=0,liveStagePaintSerial=0,liveStageResourceRevision=$state(0);
   $effect(()=>{
     const signature=projectRenderSignature,revision=historyTick,source=project;
@@ -16526,12 +16620,12 @@
         ctx.restore();
       }
     }
-    const paintArtwork=(target:CanvasRenderingContext2D,original:Vector,maskSource=false)=>{
+    const paintArtwork=(target:CanvasRenderingContext2D,original:Vector,maskSource:boolean,layer:string)=>{
       const ctx=target;
       const s =
         penSource && penDraft && original.id === penSource.initial.id
           ? penDraft
-          : (fitted?.get(original.id) ?? original);
+          : (layer === inspectorLayer.id ? fitted?.get(original.id) ?? original : original);
       ctx.save();
       if (!maskSource && groupScope.length && !inScope(s, groupScope)) ctx.globalAlpha = 0.2;
       const outline=maskSource?undefined:outlineOwners.get(original);
@@ -16544,9 +16638,9 @@
     const decoded = masks.length || hasSymbolMasks ? project.assets.reduce((n,a)=>n+(a.bitmap?a.bitmap.width*a.bitmap.height:0),0) : 0;
     const reserved = decoded + (hasSymbolMasks || scopedSymbol && masks.length ? area * (scopedSymbol?.stage?.enclosingMask ? 4 : 1) : 0);
     const paintTrack = (target: CanvasRenderingContext2D, track: typeof layerArtwork[number], maskSource: boolean) => {
-      if (!track.items) { for (const s of track.art) paintArtwork(target,s,maskSource); return; }
+      if (!track.items) { for (const s of track.art) paintArtwork(target,s,maskSource,track.layer.id); return; }
       const reserve = reserved + (masks.length ? 3 * area : 0);
-      paintSymbolItems(target, track.items, (dest,s)=>paintArtwork(dest,s,maskSource), reserve);
+      paintSymbolItems(target, track.items, (dest,s)=>paintArtwork(dest,s,maskSource,track.layer.id), reserve);
     };
     if(masks.length)compositeLayerMasks(ctx,layerSource.layers,masks,(target,id)=>{
       const track=layerArtwork.find(t=>t.layer.id===id);
@@ -19818,14 +19912,14 @@
             apply={editBonePair} />
         {/key}
       {/if}
-      {#if canTransformSelection && selectionBounds}
+      {#if inspectorTransformBounds}
         <DockPanel id="transform" heading="TRANSFORM" blocked={liveInputBlocked()||!!liveCurveConfig}>
           <p class="hint">
-            Bounds {Math.round(selectionBounds.right - selectionBounds.left)} × {Math.round(
-              selectionBounds.bottom - selectionBounds.top,
+            Bounds {Math.round(inspectorTransformBounds.right - inspectorTransformBounds.left)} × {Math.round(
+              inspectorTransformBounds.bottom - inspectorTransformBounds.top,
             )}. Drag outside a corner to rotate and between handles to skew. Shift uses the View angle increment or scales proportionally. Alt switches the transform origin.
           </p>
-          <label>Mode<select aria-label="Selection transform mode" value={selectionTransformMode} onchange={e=>chooseSelectionTransformMode(e.currentTarget.value as TransformMode)}><option value="free">Free transform</option><option value="rotate-skew">Rotate and skew</option></select></label>
+          <label>Mode<select aria-label="Selection transform mode" value={crossLayerMode ? crossSelectionTransformMode : selectionTransformMode} onchange={e=>chooseSelectionTransformMode(e.currentTarget.value as TransformMode)}><option value="free">Free transform</option><option value="rotate-skew">Rotate and skew</option></select></label>
           <div class="property-grid">
             <label
               >Scale X %<input
@@ -19867,16 +19961,16 @@
               /></label
             >
           </div>
-          <button disabled={activeLayer.locked} onclick={applyTransform}>Apply transform</button>
+          <button disabled={inspectorLocked} onclick={applyTransform}>Apply transform</button>
           <button
-            disabled={activeLayer.locked}
+            disabled={inspectorLocked}
             onclick={() =>
-              transformSelection(around(selectionPivot, -1, 0, 0, 1), 'Flip horizontal')}
+              transformSelection(around(inspectorPivot(), -1, 0, 0, 1), 'Flip horizontal')}
             >Flip horizontal</button
           >
           <button
-            disabled={activeLayer.locked}
-            onclick={() => transformSelection(around(selectionPivot, 1, 0, 0, -1), 'Flip vertical')}
+            disabled={inspectorLocked}
+            onclick={() => transformSelection(around(inspectorPivot(), 1, 0, 0, -1), 'Flip vertical')}
             >Flip vertical</button
           >
           <details>
@@ -19886,24 +19980,24 @@
                 >X<input
                   aria-label="Pivot X"
                   type="number"
-                  value={Math.round(selectionPivot.x * 100) / 100}
-                  disabled={activeLayer.locked}
+                  value={Math.round(inspectorPivot().x * 100) / 100}
+                  disabled={inspectorLocked}
                   onchange={(e) =>
-                    setPivot({ x: Number(e.currentTarget.value), y: selectionPivot.y })}
+                    setPivot({ x: Number(e.currentTarget.value), y: inspectorPivot().y })}
                 /></label
               >
               <label
                 >Y<input
                   aria-label="Pivot Y"
                   type="number"
-                  value={Math.round(selectionPivot.y * 100) / 100}
-                  disabled={activeLayer.locked}
+                  value={Math.round(inspectorPivot().y * 100) / 100}
+                  disabled={inspectorLocked}
                   onchange={(e) =>
-                    setPivot({ x: selectionPivot.x, y: Number(e.currentTarget.value) })}
+                    setPivot({ x: inspectorPivot().x, y: Number(e.currentTarget.value) })}
                 /></label
               >
             </div>
-            <button disabled={activeLayer.locked} onclick={() => setPivot()}
+            <button disabled={inspectorLocked} onclick={() => setPivot()}
               >Reset pivot to center</button
             >
           </details>
@@ -19919,11 +20013,11 @@
             whole group; the crosshair controls its pivot.
           </p>
         </DockPanel>{/if}
-      {#if selected.length && activeLayer.drawingMode !== 'merge'}
+      {#if inspectorCount && inspectorLayer.drawingMode !== 'merge'}
         <DockPanel id="hierarchy" heading="GROUP HIERARCHY" blocked={liveInputBlocked()||!!liveCurveConfig}>
           <label class="property-line hierarchy-field">Destination group
             <select aria-label="Destination group" bind:value={groupDestination}
-              disabled={activeLayer.locked || foregroundBusy || playing || !!penDraft}>
+              disabled={inspectorLocked || foregroundBusy || playing || !!penDraft}>
               {#each groupDestinations as destination}
                 <option value={destination.value}>{destination.label}</option>
               {/each}
@@ -19931,7 +20025,7 @@
           </label>
           <label class="property-line hierarchy-field">Stack placement
             <select aria-label="Group stack placement" bind:value={groupPlacement}
-              disabled={activeLayer.locked || foregroundBusy || playing || !!penDraft}>
+              disabled={inspectorLocked || foregroundBusy || playing || !!penDraft}>
               <option value="append">Above all destination children</option>
               <option value="before">Below anchor unit</option>
               <option value="after">Above anchor unit</option>
@@ -19940,7 +20034,7 @@
           {#if groupPlacement !== 'append'}
             <label class="property-line hierarchy-field">Anchor artwork
               <select aria-label="Group placement anchor" bind:value={groupAnchor}
-                disabled={activeLayer.locked || foregroundBusy || playing || !!penDraft}>
+                disabled={inspectorLocked || foregroundBusy || playing || !!penDraft}>
                 <option value="">Choose destination artwork</option>
                 {#each groupAnchors as item (item.id)}
                   <option value={item.id}>{item.kind} · {item.id}</option>
@@ -19949,7 +20043,7 @@
             </label>
           {/if}
           <button onclick={moveSelectionToGroup}
-            disabled={activeLayer.locked || foregroundBusy || playing || !!penDraft ||
+            disabled={inspectorLocked || foregroundBusy || playing || !!penDraft ||
               (groupPlacement === 'append' ? groupDestination === JSON.stringify(groupScope) : !groupAnchor)}>
             Move selection to group
           </button>
@@ -19980,15 +20074,15 @@
         </DockPanel>
       {/if}
       <div class="inspector-title">
-        <span class="object-icon">{primary ? '◇' : '▣'}</span>
+        <span class="object-icon">{inspectorObject ? '◇' : '▣'}</span>
         <div>
           <strong
-            >{primary
-              ? selected.length > 1
-                ? `${selected.length} objects`
-                : primary.kind
+            >{inspectorObject
+              ? inspectorCount > 1
+                ? `${inspectorCount} objects`
+                : inspectorObject.kind
               : 'Document'}</strong
-          ><small>{primary ? 'Editable vector · object drawing' : 'Splash Animator project'}</small>
+          ><small>{inspectorObject ? 'Editable vector · object drawing' : 'Splash Animator project'}</small>
         </div>
       </div>
       {#if tool === 'eyedropper'}<DockPanel id="eyedropper" heading="Eyedropper" blocked={liveInputBlocked()||!!liveCurveConfig}>
@@ -20458,8 +20552,8 @@
           </p>
         </DockPanel>
       {/if}
-      {#if primary?.kind === 'symbol' && selected.length === 1}
-        {@const instance = primary}
+      {#if inspectorObject?.kind === 'symbol' && inspectorCount === 1}
+        {@const instance = inspectorObject}
         {@const definition = project.symbols?.find(item => item.id === instance.symbolId)}
         {@const mode = instance.symbolPlayback?.mode ?? 'loop'}
         {@const firstFrame = instance.symbolPlayback?.firstFrame ?? 0}
@@ -20528,7 +20622,7 @@
             <button disabled={disabled || !directMember(instance)} onclick={editSymbolInContext}>Edit symbol in stage context</button>
             <button disabled={disabled || !!groupScope.length} onclick={() =>
               editSymbolInstance(instance, 'Make symbol instance unique', () =>
-                makeSymbolUnique(project, layerId, frame, instance.id)
+                makeSymbolUnique(project, inspectorLayer.id, frame, instance.id)
               )}>Make instance unique</button>
             <button disabled={disabled || !breakApartTarget()} onclick={breakSelectedSymbol}>Break apart symbol</button>
           {/key}
@@ -20538,8 +20632,8 @@
           {#key crossSymbol.shape}{@render symbolRotationPoint(crossSymbol.shape)}{/key}
         </DockPanel>
       {/if}
-      {#if primary?.kind === 'symbol' && selected.length === 1}
-        {@const instance = primary}
+      {#if inspectorObject?.kind === 'symbol' && inspectorCount === 1}
+        {@const instance = inspectorObject}
         {@const definition = project.symbols?.find(item => item.id === instance.symbolId)}
         {@const disabled = !canEditSymbolInstance(instance)}
         <DockPanel id="effects" heading="EFFECTS" blocked={liveInputBlocked() || !!liveCurveConfig}>
@@ -20551,43 +20645,44 @@
               onvisibility={(id, visible) => {
                 if (gesture || !canEditSymbolInstance(instance)) return;
                 const before = clone(project);
-                setSymbolEffectVisibility(activeLayer, instance.id, id, visible);
+                setSymbolEffectVisibility(inspectorLayer, instance.id, id, visible);
                 recordChange(before, visible ? 'Show symbol effect' : 'Hide symbol effect');
+                if (crossSymbol) multiSelectionScope = currentMultiSelectionScope();
               }}
               onchange={(patch,label) => {
                 if (gesture || !canEditSymbolInstance(instance)) return;
-                edit(label, () => applySymbolEffectPatch(instance, patch), true, true);
+                editInspected(label, () => applySymbolEffectPatch(instance, patch), true, true);
               }}/>
           {/key}
         </DockPanel>
       {/if}
-      {#if primary}
-        {#if !crossText && (primary.kind !== 'symbol' || selected.length !== 1)}<DockPanel id="position" heading="POSITION AND SIZE" blocked={liveInputBlocked()||!!liveCurveConfig}>
-          {@render artworkDimensions(primary, activeLayer.locked)}
+      {#if inspectorObject}
+        {#if (inspectorObject.kind !== 'symbol' || inspectorCount !== 1)}<DockPanel id="position" heading="POSITION AND SIZE" blocked={liveInputBlocked()||!!liveCurveConfig}>
+          {@render artworkDimensions(inspectorObject, inspectorLocked)}
           <p class="hint">
             Use Selection handles to transform. These fields describe the local geometry and
             additional rotation; Transform shows the resulting stage bounds.
           </p>
         </DockPanel>{/if}
-        {#if !crossText && primary.kind !== 'symbol'}<DockPanel id="paint" heading="FILL AND STROKE" blocked={liveInputBlocked()||!!liveCurveConfig}>
+        {#if inspectorObject.kind !== 'symbol'}<DockPanel id="paint" heading="FILL AND STROKE" blocked={liveInputBlocked()||!!liveCurveConfig}>
           <label class="property-line"
             >Fill type<select
               aria-label="Fill type"
-              value={primary.bitmap ? 'bitmap' : (primary.gradient?.kind ?? 'solid')}
+              value={inspectorObject.bitmap ? 'bitmap' : (inspectorObject.gradient?.kind ?? 'solid')}
               onchange={(e) => setGradient(e.currentTarget.value)}
-              >{#if primary.bitmap}<option value="bitmap" disabled>Bitmap</option>{/if}<option
+              >{#if inspectorObject.bitmap}<option value="bitmap" disabled>Bitmap</option>{/if}<option
                 value="solid">Solid</option
               ><option value="linear">Linear gradient</option><option value="radial"
                 >Radial gradient</option
               ></select
             ></label
           >
-          {#if primary.gradient}
-            {#key primary.id}
-              <GradientRamp gradient={primary.gradient} disabled={activeLayer.locked}
+          {#if inspectorObject.gradient}
+            {#key inspectorObject.id}
+              <GradientRamp gradient={inspectorObject.gradient} disabled={inspectorLocked}
                 onchange={gradient => setStyle({ gradient }, true)} />
             {/key}
-            {#each primary.gradient.stops as stop, index}<label
+            {#each inspectorObject.gradient.stops as stop, index}<label
                 class="property-line"
                 >Stop {index + 1}<input
                   type="color"
@@ -20604,23 +20699,23 @@
                   max="100"
                   step="0.1"
                   value={stop.offset * 100}
-                  disabled={activeLayer.locked}
+                  disabled={inspectorLocked}
                   onchange={(e) => gradientPosition(index, e.currentTarget.valueAsNumber)}
                 /></label
               >
-              <NumberSlider emptyValue={NaN} label={`Gradient opacity ${index+1}`} caption="Opacity %" value={(stop.opacity??1)*100} min={0} max={100} disabled={activeLayer.locked} scope={inspectorPropertyScope} onchange={value=>gradientOpacity(index,value)}/>
+              <NumberSlider emptyValue={NaN} label={`Gradient opacity ${index+1}`} caption="Opacity %" value={(stop.opacity??1)*100} min={0} max={100} disabled={inspectorLocked} scope={inspectorPropertyScope} onchange={value=>gradientOpacity(index,value)}/>
               <button
                 aria-label={`Remove gradient stop ${index + 1}`}
-                disabled={activeLayer.locked || primary.gradient.stops.length <= 2}
+                disabled={inspectorLocked || inspectorObject.gradient.stops.length <= 2}
                 onclick={() =>
-                  primary?.gradient &&
-                  setStyle({ gradient: removeGradientStop(primary.gradient, index) })}
+                  inspectorObject?.gradient &&
+                  setStyle({ gradient: removeGradientStop(inspectorObject.gradient, index) })}
                 >Remove stop {index + 1}</button
               >
             {/each}<button
-              disabled={activeLayer.locked || primary.gradient.stops.length >= 32}
+              disabled={inspectorLocked || inspectorObject.gradient.stops.length >= 32}
               onclick={() =>
-                primary?.gradient && setStyle({ gradient: addGradientStop(primary.gradient) })}
+                inspectorObject?.gradient && setStyle({ gradient: addGradientStop(inspectorObject.gradient) })}
               >Add gradient stop</button
             >
             <details>
@@ -20656,7 +20751,7 @@
                 /></label
               >
               <button
-                disabled={activeLayer.locked ||
+                disabled={inspectorLocked ||
                   ![gradientMoveX, gradientMoveY, gradientRotation, gradientScale].every(
                     Number.isFinite,
                   ) ||
@@ -20682,15 +20777,15 @@
                   bind:value={gradientSkew}
                 /></label
               >
-              <button disabled={activeLayer.locked} onclick={applyGradientShape}
+              <button disabled={inspectorLocked} onclick={applyGradientShape}
                 >Apply gradient shape</button
               >
 
               <button
-                disabled={activeLayer.locked}
+                disabled={inspectorLocked}
                 onclick={() =>
-                  primary?.gradient &&
-                  setStyle({ gradient: { ...clone(primary.gradient), transform: [1, 0, 0, 1] } })}
+                  inspectorObject?.gradient &&
+                  setStyle({ gradient: { ...clone(inspectorObject.gradient), transform: [1, 0, 0, 1] } })}
                 >Reset gradient axes</button
               >
               <p class="hint">
@@ -20705,13 +20800,13 @@
               </p>
             </details>
 
-            <button onclick={() => chooseTool('gradient')}>Transform gradient (F)</button>{/if}
+            <button onclick={() => beginInspectorTool('gradient')}>Transform gradient (F)</button>{/if}
           <label class="property-line"
-            >Fill<ColorAlphaInput label="Selected fill" value={primary.fill}
+            >Fill<ColorAlphaInput label="Selected fill" value={inspectorObject.fill}
               onchange={(color) => setShape('fill', color)}
             /></label
           ><label class="property-line"
-            >Stroke<ColorAlphaInput label="Selected stroke" value={primary.stroke}
+            >Stroke<ColorAlphaInput label="Selected stroke" value={inspectorObject.stroke}
               onchange={(color) => setShape('stroke', color)}
             /></label
           ><label class="property-line"
@@ -20720,7 +20815,7 @@
               type="number"
               min="0"
               max="200"
-              value={primary.strokeWidth}
+              value={inspectorObject.strokeWidth}
               onchange={(e) => setShape('strokeWidth', e.currentTarget.value)}
             /></label
           >
@@ -20728,14 +20823,14 @@
             >Fill enabled<input
               aria-label="Fill enabled"
               type="checkbox"
-              checked={primary.fillEnabled !== false}
+              checked={inspectorObject.fillEnabled !== false}
               onchange={(e) => setStyle({ fillEnabled: e.currentTarget.checked })}
             /></label
           >
           <label class="property-line"
             >Cap<select
               aria-label="Stroke cap"
-              value={primary.strokeCap ?? 'round'}
+              value={inspectorObject.strokeCap ?? 'round'}
               onchange={(e) =>
                 setStyle({ strokeCap: e.currentTarget.value as Vector['strokeCap'] })}
               ><option>round</option><option>butt</option><option>square</option></select
@@ -20744,30 +20839,30 @@
           <label class="property-line"
             >Join<select
               aria-label="Stroke join"
-              value={primary.strokeJoin ?? 'round'}
+              value={inspectorObject.strokeJoin ?? 'round'}
               onchange={(e) =>
                 setStyle({ strokeJoin: e.currentTarget.value as Vector['strokeJoin'] })}
               ><option>round</option><option>bevel</option><option>miter</option></select
             ></label
           >
-          {#if primary.kind === 'brush'}<label
+          {#if inspectorObject.kind === 'brush'}<label
               >Response<input
                 aria-label="Selected pressure response"
                 type="number"
                 min="0.25"
                 max="4"
                 step="0.25"
-                value={primary.brush?.response ?? 1}
-                disabled={activeLayer.locked}
+                value={inspectorObject.brush?.response ?? 1}
+                disabled={inspectorLocked}
                 onchange={(e) => setPressureResponse(e.currentTarget.valueAsNumber)}
               /></label
             >
             <div class="button-row">
-              <button disabled={activeLayer.locked} onclick={() => setPressureResponse(0.5)}
+              <button disabled={inspectorLocked} onclick={() => setPressureResponse(0.5)}
                 >Soft response</button
-              ><button disabled={activeLayer.locked} onclick={() => setPressureResponse(1)}
+              ><button disabled={inspectorLocked} onclick={() => setPressureResponse(1)}
                 >Linear response</button
-              ><button disabled={activeLayer.locked} onclick={() => setPressureResponse(2)}
+              ><button disabled={inspectorLocked} onclick={() => setPressureResponse(2)}
                 >Firm response</button
               >
             </div>
@@ -20775,37 +20870,37 @@
               >Stroke pressure<input
                 aria-label="Selected stroke pressure"
                 type="checkbox"
-                checked={primary.brush?.pressure}
+                checked={inspectorObject.brush?.pressure}
                 onchange={(e) =>
-                  setStyle({ brush: { ...primary!.brush!, pressure: e.currentTarget.checked } })}
+                  setStyle({ brush: { ...inspectorObject!.brush!, pressure: e.currentTarget.checked } })}
               /></label
             >{/if}
-          {#if primary.cornerRadius !== undefined}<label class="property-line"
+          {#if inspectorObject.cornerRadius !== undefined}<label class="property-line"
               >Radius<input
                 aria-label="Selected corner radius"
                 type="number"
                 min="0"
-                value={primary.cornerRadius}
+                value={inspectorObject.cornerRadius}
                 onchange={(e) =>
                   setStyle({ cornerRadius: Math.max(0, Number(e.currentTarget.value) || 0) })}
               /></label
             >{/if}
         </DockPanel>
         {/if}
-        {#if primary.kind === 'brush' && primary.points.length}<DockPanel id="pressure" heading="PRESSURE PROFILE" blocked={liveInputBlocked()||!!liveCurveConfig}>
-            {#if selected.length === 1 && activeLayer.drawingMode !== 'merge'}
-              {@const opacityProfile = primary.brush?.opacityProfile}
+        {#if inspectorObject.kind === 'brush' && inspectorObject.points.length}<DockPanel id="pressure" heading="PRESSURE PROFILE" blocked={liveInputBlocked()||!!liveCurveConfig}>
+            {#if inspectorCount === 1 && inspectorLayer.drawingMode !== 'merge'}
+              {@const opacityProfile = inspectorObject.brush?.opacityProfile}
               <label><input type="checkbox" aria-label="Pressure varies opacity along stroke"
-                disabled={activeLayer.locked} checked={!!opacityProfile}
+                disabled={inspectorLocked} checked={!!opacityProfile}
                 onchange={e=>setBrushOpacityProfile(e.currentTarget.checked)} />Pressure varies opacity along stroke</label>
               {#if opacityProfile}
                 <label>Minimum opacity %<input type="number" min="0" max="100" step="1"
                   aria-label="Selected stroke minimum opacity" value={opacityProfile.minimum*100}
-                  disabled={activeLayer.locked}
+                  disabled={inspectorLocked}
                   onchange={e=>setBrushOpacityProfile(true,e.currentTarget.valueAsNumber/100,opacityProfile.response)} /></label>
                 <label>Opacity response<input type="number" min="0.25" max="4" step="0.25"
                   aria-label="Selected stroke opacity response" value={opacityProfile.response}
-                  disabled={activeLayer.locked}
+                  disabled={inspectorLocked}
                   onchange={e=>setBrushOpacityProfile(true,opacityProfile.minimum,e.currentTarget.valueAsNumber)} /></label>
               {/if}
             {/if}
@@ -20820,14 +20915,14 @@
               /></label
             >
             <button
-              disabled={activeLayer.locked}
+              disabled={inspectorLocked}
               onclick={() =>
-                edit('Smooth brush samples', () => {
-                  primary!.points = smoothBrushSamples(
-                    primary!.points,
+                editInspected('Smooth brush samples', () => {
+                  inspectorObject!.points = smoothBrushSamples(
+                    inspectorObject!.points,
                     Math.max(0, Math.min(1, (Number(selectedSmoothing) || 0) / 100)),
                   );
-                  normalizeVector(primary!);
+                  normalizeVector(inspectorObject!);
                 })}>Smooth selected brush</button
             >
 
@@ -20838,8 +20933,8 @@
                 min="0.1"
                 max="1"
                 step="0.1"
-                value={primary.brush?.aspect ?? 1}
-                disabled={activeLayer.locked}
+                value={inspectorObject.brush?.aspect ?? 1}
+                disabled={inspectorLocked}
                 onchange={(e) => setNib('aspect', e.currentTarget.valueAsNumber)}
               /></label
             >
@@ -20847,8 +20942,8 @@
               >Nib angle<input
                 aria-label="Selected nib angle"
                 type="number"
-                value={primary.brush?.angle ?? 0}
-                disabled={activeLayer.locked}
+                value={inspectorObject.brush?.angle ?? 0}
+                disabled={inspectorLocked}
                 onchange={(e) => setNib('angle', e.currentTarget.valueAsNumber)}
               /></label
             >
@@ -20856,27 +20951,27 @@
               >Tilt shapes nib<input
                 aria-label="Selected nib tilt"
                 type="checkbox"
-                checked={primary.brush?.tilt ?? false}
-                disabled={activeLayer.locked}
+                checked={inspectorObject.brush?.tilt ?? false}
+                disabled={inspectorLocked}
                 onchange={(e) =>
-                  setStyle({ brush: { ...primary!.brush!, tilt: e.currentTarget.checked } })}
+                  setStyle({ brush: { ...inspectorObject!.brush!, tilt: e.currentTarget.checked } })}
               /></label
             >
             <label
               >Twist rotates nib<input
                 aria-label="Selected nib twist"
                 type="checkbox"
-                checked={primary.brush?.twist ?? false}
-                disabled={activeLayer.locked}
+                checked={inspectorObject.brush?.twist ?? false}
+                disabled={inspectorLocked}
                 onchange={(e) =>
-                  setStyle({ brush: { ...primary!.brush!, twist: e.currentTarget.checked } })}
+                  setStyle({ brush: { ...inspectorObject!.brush!, twist: e.currentTarget.checked } })}
               /></label
             >
             <button
-              disabled={activeLayer.locked}
+              disabled={inspectorLocked}
               onclick={() =>
                 setStyle({
-                  brush: { ...primary!.brush!, aspect: 1, angle: 0, tilt: false, twist: false },
+                  brush: { ...inspectorObject!.brush!, aspect: 1, angle: 0, tilt: false, twist: false },
                 })}>Reset nib</button
             >
 
@@ -20885,7 +20980,7 @@
                 aria-label="Pressure sample"
                 type="number"
                 min="1"
-                max={primary.points.length}
+                max={inspectorObject.points.length}
                 bind:value={pressureSample}
               /></label
             >
@@ -20895,8 +20990,8 @@
                 type="number"
                 min="0"
                 max="100"
-                value={(primary.points[pressureIndex()].pressure ?? 1) * 100}
-                disabled={activeLayer.locked}
+                value={(inspectorObject.points[pressureIndex()].pressure ?? 1) * 100}
+                disabled={inspectorLocked}
                 onchange={(e) => editPressure(e.currentTarget.valueAsNumber)}
               /></label
             >
@@ -20927,23 +21022,23 @@
                 bind:value={profileEnd}
               /></label
             >
-            <button disabled={activeLayer.locked} onclick={() => editPressure()}
+            <button disabled={inspectorLocked} onclick={() => editPressure()}
               >Apply pressure profile</button
             >
             <button
-              disabled={activeLayer.locked}
+              disabled={inspectorLocked}
               onclick={() => {
-                tool = 'subselect';
+                beginInspectorTool('subselect');
                 status = 'Drag the selected pressure sample handle';
               }}>Edit width on canvas</button
             >
             <button
-              disabled={activeLayer.locked}
+              disabled={inspectorLocked}
               onclick={() => editBrushPressure('Reverse pressure profile', reversePressure)}
               >Reverse pressure profile</button
             >
             <button
-              disabled={activeLayer.locked}
+              disabled={inspectorLocked}
               onclick={() => editBrushPressure('Uniform pressure', source => applyPressureProfile(source, 1, 1, 1))}
               >Uniform pressure</button
             >
@@ -20955,9 +21050,9 @@
               samples.
             </p>
           </DockPanel>{/if}
-        {#if primary.text}<DockPanel id="text" heading={primary.text.input ? 'INPUT TEXT' : primary.text.dynamicBinding ? 'DYNAMIC TEXT' : 'STATIC TEXT'} blocked={liveInputBlocked()||!!liveCurveConfig}>
-            {#key primary?.id}
-              <DynamicTextBinding value={primary.text.dynamicBinding} input={primary.text.input}
+        {#if inspectorObject.text}<DockPanel id="text" heading={inspectorObject.text.input ? 'INPUT TEXT' : inspectorObject.text.dynamicBinding ? 'DYNAMIC TEXT' : 'STATIC TEXT'} blocked={liveInputBlocked()||!!liveCurveConfig}>
+            {#key inspectorObject?.id}
+              <DynamicTextBinding value={inspectorObject.text.dynamicBinding} input={inspectorObject.text.input}
                 disabled={inspectorLocked} change={setTextBinding} />
             {/key}
 
@@ -20967,7 +21062,7 @@
                 type="number"
                 min="0"
                 max="100000"
-                value={primary.text.wrapWidth ?? 0}
+                value={inspectorObject.text.wrapWidth ?? 0}
                 onchange={(e) => setText({ wrapWidth: e.currentTarget.valueAsNumber })}
               /></label
             >
@@ -20980,7 +21075,7 @@
                 type="number"
                 min="50"
                 max="500"
-                value={(primary.text.lineHeight ?? 1.2) * 100}
+                value={(inspectorObject.text.lineHeight ?? 1.2) * 100}
                 onchange={(e) => setText({ lineHeight: e.currentTarget.valueAsNumber / 100 })}
               /></label
             >
@@ -20991,7 +21086,7 @@
                 min="-20"
                 max="200"
                 step="0.5"
-                value={stageText ? stageTextStyle.letterSpacing : (primary.text.letterSpacing ?? 0)}
+                value={stageText ? stageTextStyle.letterSpacing : (inspectorObject.text.letterSpacing ?? 0)}
                 onchange={(e) => setText({ letterSpacing: e.currentTarget.valueAsNumber })}
               /></label
             >
@@ -21002,14 +21097,14 @@
                 min="-20"
                 max="200"
                 step="0.5"
-                value={stageText ? stageTextStyle.wordSpacing : (primary.text.wordSpacing ?? 0)}
+                value={stageText ? stageTextStyle.wordSpacing : (inspectorObject.text.wordSpacing ?? 0)}
                 onchange={(e) => setText({ wordSpacing: e.currentTarget.valueAsNumber })}
               /></label
             >
             <label class="property-line"
               >Direction<select
                 aria-label="Text direction"
-                value={primary.text.direction ?? 'ltr'}
+                value={inspectorObject.text.direction ?? 'ltr'}
                 onchange={(e) => setText({ direction: e.currentTarget.value as 'ltr' | 'rtl' })}
                 ><option value="ltr">Left to right</option><option value="rtl">Right to left</option
                 ></select
@@ -21018,7 +21113,7 @@
             <label class="property-line"
               >Kerning<select
                 aria-label="Text kerning"
-                value={stageText ? stageTextStyle.kerning : (primary.text.kerning ?? 'auto')}
+                value={stageText ? stageTextStyle.kerning : (inspectorObject.text.kerning ?? 'auto')}
                 onchange={(e) =>
                   setText({ kerning: e.currentTarget.value as 'auto' | 'normal' | 'none' })}
                 ><option value="auto">Automatic</option><option value="normal">Normal</option
@@ -21028,7 +21123,7 @@
             <TextFontControls font={textCharacterStyle?.font} disabled={inspectorLocked}
               embedded={project.assets.flatMap(a => a.font?.dataUrl ? [a.font.family] : [])}
               change={font=>setText({font})} />
-            <button disabled={!!stageText || inspectorLocked || selected.length !== 1}
+            <button disabled={!!stageText || inspectorLocked || inspectorCount !== 1}
               onclick={outlineSelectedText}>Convert text to outlines</button>
             <p class="hint">
               Use an installed family, a project font or a comma-separated fallback list.
@@ -21039,7 +21134,7 @@
               onselect={(e) => captureTextSelection(e.currentTarget)}
               onkeyup={(e) => captureTextSelection(e.currentTarget)}
               onpointerup={(e) => captureTextSelection(e.currentTarget)}
-              value={primary.text.content}
+              value={inspectorObject.text.content}
               onchange={(e) => {setText({ content: e.currentTarget.value.slice(0, 10000) });if(stageText)stageTextEditor?.finish();}}
             ></textarea>
             <details>
@@ -21151,7 +21246,7 @@
                     kerning: undefined,
                   })}>Clear selected formatting</button
               >
-              <button disabled={!primary.text.runs?.length} onclick={() => setText({ runs: [] })}
+              <button disabled={!inspectorObject.text.runs?.length} onclick={() => setText({ runs: [] })}
                 >Clear all range formatting</button
               >
             </details>
@@ -21202,11 +21297,11 @@
                 checked={textCharacterStyle?.italic ?? false} indeterminate={!!stageText && textCharacterStyle?.italic === undefined}
                 onchange={(e) => setText({ italic: e.currentTarget.checked })}
               /></label
-            ><label class="property-line">Text color<ColorAlphaInput label="Text color" value={stageText ? (stageTextStyle.color ?? '#000000') : (typeof primary.fill==='string' ? primary.fill : '#000000')} title={stageText && stageTextStyle.color===undefined ? 'Mixed colors' : 'Character color'} onchange={color=>setTextColor(color)} /></label
+            ><label class="property-line">Text color<ColorAlphaInput label="Text color" value={stageText ? (stageTextStyle.color ?? '#000000') : (typeof inspectorObject.fill==='string' ? inspectorObject.fill : '#000000')} title={stageText && stageTextStyle.color===undefined ? 'Mixed colors' : 'Character color'} onchange={color=>setTextColor(color)} /></label
             ><label class="property-line"
               >Align<select
                 aria-label="Text alignment"
-                value={primary.text.align}
+                value={inspectorObject.text.align}
                 onchange={(e) =>
                   setText({ align: e.currentTarget.value as 'left' | 'center' | 'right' })}
                 ><option>left</option><option>center</option><option>right</option></select
@@ -21214,24 +21309,24 @@
             >
             <!-- The box behind the text: no background and no border by default. -->
             <label class="property-line" title="Fill the text box with a solid color. Off by default.">
-              <input aria-label="Text background" type="checkbox" disabled={inspectorLocked} checked={!!primary.text.background}
+              <input aria-label="Text background" type="checkbox" disabled={inspectorLocked} checked={!!inspectorObject.text.background}
                 onchange={e => setText({ background: e.currentTarget.checked ? textBoxBackground : undefined })} />Background
-              <ColorAlphaInput label="Text background color" disabled={inspectorLocked || !primary.text.background}
-                value={primary.text.background ?? textBoxBackground}
+              <ColorAlphaInput label="Text background color" disabled={inspectorLocked || !inspectorObject.text.background}
+                value={inspectorObject.text.background ?? textBoxBackground}
                 onchange={color => { textBoxBackground = color; setText({ background: textBoxBackground }); }} /></label>
             <label class="property-line" title="Outline the text box. Off by default.">
-              <input aria-label="Text border" type="checkbox" disabled={inspectorLocked} checked={!!primary.text.border}
+              <input aria-label="Text border" type="checkbox" disabled={inspectorLocked} checked={!!inspectorObject.text.border}
                 onchange={e => setText({ border: e.currentTarget.checked ? { ...textBoxBorder } : undefined })} />Border
-              <ColorAlphaInput label="Text border color" disabled={inspectorLocked || !primary.text.border}
-                value={primary.text.border?.color ?? textBoxBorder.color}
-                onchange={color => { textBoxBorder = { ...textBoxBorder, color }; setText({ border: { ...(primary?.text?.border ?? textBoxBorder), color } }); }} />
-              <input aria-label="Text border width" type="number" min="0.1" max="100" step="0.5" disabled={inspectorLocked || !primary.text.border}
-                value={primary.text.border?.width ?? textBoxBorder.width}
+              <ColorAlphaInput label="Text border color" disabled={inspectorLocked || !inspectorObject.text.border}
+                value={inspectorObject.text.border?.color ?? textBoxBorder.color}
+                onchange={color => { textBoxBorder = { ...textBoxBorder, color }; setText({ border: { ...(inspectorObject?.text?.border ?? textBoxBorder), color } }); }} />
+              <input aria-label="Text border width" type="number" min="0.1" max="100" step="0.5" disabled={inspectorLocked || !inspectorObject.text.border}
+                value={inspectorObject.text.border?.width ?? textBoxBorder.width}
                 onchange={e => { const width = e.currentTarget.valueAsNumber;
-                  if (!(width > 0 && width <= 100)) { e.currentTarget.value = String(primary?.text?.border?.width ?? textBoxBorder.width); return; }
-                  textBoxBorder = { ...textBoxBorder, width }; setText({ border: { ...(primary?.text?.border ?? textBoxBorder), width } }); }} /> px</label>
+                  if (!(width > 0 && width <= 100)) { e.currentTarget.value = String(inspectorObject?.text?.border?.width ?? textBoxBorder.width); return; }
+                  textBoxBorder = { ...textBoxBorder, width }; setText({ border: { ...(inspectorObject?.text?.border ?? textBoxBorder), width } }); }} /> px</label>
           </DockPanel>{/if}
-        {#if primary.bitmap}<DockPanel id="bitmap" heading="BITMAP PAINT" blocked={liveInputBlocked()||!!liveCurveConfig}>
+        {#if inspectorObject.bitmap}<DockPanel id="bitmap" heading="BITMAP PAINT" blocked={liveInputBlocked()||!!liveCurveConfig}>
           {#if traceableBitmap()}<button onclick={openBitmapTrace}>Trace bitmap…</button>{/if}
 
 
@@ -21240,18 +21335,18 @@
               ><input
                 aria-label="Repeat bitmap fill"
                 type="checkbox"
-                checked={primary.bitmap.repeat ?? false}
+                checked={inspectorObject.bitmap.repeat ?? false}
                 onchange={(e) =>
-                  setStyle({ bitmap: { ...primary!.bitmap!, repeat: e.currentTarget.checked } })}
+                  setStyle({ bitmap: { ...inspectorObject!.bitmap!, repeat: e.currentTarget.checked } })}
               />Repeat bitmap fill</label
             >
             <button
               onclick={() => {
-                const a = project.assets.find((a) => a.id === primary!.bitmap!.assetId)?.bitmap;
+                const a = project.assets.find((a) => a.id === inspectorObject!.bitmap!.assetId)?.bitmap;
                 if (a)
                   setStyle({
                     bitmap: {
-                      ...primary!.bitmap!,
+                      ...inspectorObject!.bitmap!,
                       x: 0,
                       y: 0,
                       width: a.width,
@@ -21264,7 +21359,7 @@
 
             <details>
               <summary>Bitmap paint transform</summary>
-              <button onclick={() => chooseTool('gradient')}>Transform bitmap on canvas (F)</button>
+              <button onclick={() => beginInspectorTool('gradient')}>Transform bitmap on canvas (F)</button>
               <p class="hint">
                 Drag O to move paint. Drag X/Y to scale, rotate or skew its axes. Alt bypasses
                 snapping; Escape cancels.
@@ -21331,9 +21426,9 @@
               </p>
             </details>
           </DockPanel>{/if}
-        {#if primary.kind !== 'text' && primary.kind !== 'brush' && primary.kind !== 'symbol'}<DockPanel id="path" heading="EDITABLE PATH" blocked={liveInputBlocked()||!!liveCurveConfig}>
+        {#if inspectorObject.kind !== 'text' && inspectorObject.kind !== 'brush' && inspectorObject.kind !== 'symbol'}<DockPanel id="path" heading="EDITABLE PATH" blocked={liveInputBlocked()||!!liveCurveConfig}>
 
-            {#if primary.contours}
+            {#if inspectorObject.contours}
               <label class="property-line"
                 >Fit tolerance<input
                   aria-label="Contour fit tolerance"
@@ -21346,7 +21441,7 @@
                 /></label
               >
               <button
-                disabled={activeLayer.locked || foregroundBusy || fitPending || !fitEligible}
+                disabled={inspectorLocked || foregroundBusy || fitPending || !fitEligible}
                 onclick={previewContourFit}>Preview fitted contours</button
               >
               {#if fitPending || fitCandidate}
@@ -21389,7 +21484,7 @@
               </p>
             {/if}
 
-            {#if primary.kind === 'path' && !primary.closed && !primary.contours}
+            {#if inspectorObject.kind === 'path' && !inspectorObject.closed && !inspectorObject.contours}
               <label class="property-line"
                 >Tolerance<input
                   aria-label="Path simplification tolerance"
@@ -21400,7 +21495,7 @@
                   bind:value={simplifyTolerance}
                 /></label
               >
-              <button disabled={activeLayer.locked} onclick={simplifySelection}
+              <button disabled={inspectorLocked} onclick={simplifySelection}
                 >Simplify path</button
               >
               <p class="hint">
@@ -21409,21 +21504,21 @@
               </p>
             {/if}
             <button
-              disabled={activeLayer.locked ||
-                activeLayer.drawingMode === 'merge' ||
-                !primary.strokeWidth}
+              disabled={inspectorLocked ||
+                inspectorLayer.drawingMode === 'merge' ||
+                !inspectorObject.strokeWidth}
               onclick={convertStroke}>Convert stroke to fill</button
             >
-            {#if primary.kind !== 'bezier' && !primary.contours}<button onclick={convertPath}
+            {#if inspectorObject.kind !== 'bezier' && !inspectorObject.contours}<button onclick={convertPath}
                 >Convert to editable path</button
-              >{/if}{#if primary.nodes || primary.kind === 'path'}<button
+              >{/if}{#if inspectorObject.nodes || inspectorObject.kind === 'path'}<button
                 onclick={() => smoothSelection()}>Smooth</button
               ><button onclick={() => smoothSelection(true)}>Straighten</button
-              >{/if}{#if primary.kind === 'bezier'}<label class="property-line"
+              >{/if}{#if inspectorObject.kind === 'bezier'}<label class="property-line"
                 >Closed<input
                   aria-label="Closed path"
                   type="checkbox"
-                  checked={primary.closed}
+                  checked={inspectorObject.closed}
                   onchange={(e) => setStyle({ closed: e.currentTarget.checked })}
                 /></label
               >
