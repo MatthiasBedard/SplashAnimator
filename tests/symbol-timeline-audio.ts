@@ -1034,6 +1034,47 @@ export function expectLibrarySoundsOnSeparateSymbolLayers(saved: Project, origin
   })));
 }
 
+export function dedicatedSymbolPlaybackFixture(name?: string) {
+  const fixture = symbolLibraryDropFixture(name);
+  fixture.project.schemaVersion = 77;
+  fixture.project.symbols![0].timeline!.audioClips = [
+    { id: 'local-clip', assetId: 'beep', layerId: '@base', startFrame: 1, offsetSamples: 100, endSamples: 500, gain: .5 },
+  ];
+  return fixture;
+}
+
+export async function playDedicatedSymbolAudio(page: Page) {
+  const clock = await installMovieAudioClock(page, 8000);
+  const item = page.getByRole('option', { name: 'Library item Sound button', exact: true });
+  await item.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Edit timeline', exact: true }).click();
+  const panel = page.locator('#symbol-timeline-panel');
+  const timeline = panel.getByLabel('Timeline frames', { exact: true });
+  const play = panel.getByRole('button', { name: 'Play animation', exact: true });
+  const frame = panel.locator('.frame-readout');
+  const before = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+  await timeline.click({ position: { x: 26, y: 65 } });
+  await play.click();
+  await expect.poll(async () => (await clock()).records.length, { timeout: 4000 }).toBe(1);
+  const expected = Array.from({ length: 1600 }, (_, i) => i >= 400 && i < 800 ? .0625 : 0);
+  expect((await clock()).records[0]).toMatchObject({ samples: expected, rate: 8000, loop: true, offset: .05 });
+  await expect(frame).toHaveText('Frame 2 / 4');
+  await page.evaluate(() => { Reflect.get(window, 'movieAudioClock').time = .051; });
+  await expect(frame).toHaveText('Frame 3 / 4');
+  await page.evaluate(() => { Reflect.get(window, 'movieAudioClock').time = .151; });
+  await expect(frame).toHaveText('Frame 1 / 4');
+  await timeline.press('Escape');
+  await expect(play).toBeVisible();
+  expect(await clock()).toMatchObject({ stopped: 1, closed: 1 });
+
+  await play.click();
+  await expect.poll(async () => (await clock()).records.length).toBe(2);
+  await page.getByRole('button', { name: 'Cancel symbol editing', exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  expect(await clock()).toMatchObject({ stopped: 2, closed: 2 });
+  expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(before);
+}
+
 export async function playSharedSymbolAudio(page: Page) {
   const clock = await installMovieAudioClock(page, 8000);
   await page.getByRole('option', { name: 'Library item Sound button', exact: true }).dblclick();

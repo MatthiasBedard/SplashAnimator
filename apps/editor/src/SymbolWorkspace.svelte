@@ -33,6 +33,7 @@
   import { selectionTrajectoryStamp as stamp } from '../../../packages/animation/src/selection-trajectory';
   import { refreshChangedSymbolMotionSpans } from '../../../packages/animation/src/motion-spans';
   import { createSymbolPreviewClock } from '../../../packages/animation/src/symbol-preview-clock';
+  import { startTimelineAudioPlayback, type TimelineAudioPlayback } from '../../../packages/audio/src/playback';
   import { expandSymbols } from '../../../packages/geometry/src/symbols';
   import {
     copySymbolTracks,
@@ -121,6 +122,7 @@
   let alive = true;
   onDestroy(() => {
     stopTimelineGesture();
+    stopPlayback();
     alive = false;
   });
   type Snapshot = { definition: SymbolDefinition; frame: number; layerId: string };
@@ -1081,20 +1083,72 @@
   }
   type PlaybackTrack = { artwork: Vector[]; outlineColor?: string };
   let playbackTracks = $state.raw<PlaybackTrack[]>([]);
-  let playbackSession:
-    | {
-        draft: SymbolDefinition;
-        clock: ReturnType<typeof createSymbolPreviewClock>;
-        base: number;
-        start?: number;
-        frame?: number;
-        movieSignature?: string;
-      }
-    | undefined;
+  type PlaybackAudio = {
+    context: AudioContext;
+    controller: AbortController;
+    timeout?: ReturnType<typeof setTimeout>;
+    playback?: TimelineAudioPlayback;
+  };
+  type PlaybackSession = {
+    draft: SymbolDefinition;
+    clock: ReturnType<typeof createSymbolPreviewClock>;
+    base: number;
+    audio?: PlaybackAudio;
+    start?: number;
+    frame?: number;
+    movieSignature?: string;
+  };
+  let playbackSession: PlaybackSession | undefined;
   function stopPlayback() {
+    const audio = playbackSession?.audio;
     playbackSession = undefined;
     playbackTracks = [];
     playing = false;
+    if (audio) {
+      clearTimeout(audio.timeout);
+      audio.controller.abort();
+      audio.playback?.stop();
+      void audio.context.close().catch(() => {});
+    }
+  }
+  async function preparePlaybackAudio(session: PlaybackSession, audio: PlaybackAudio, project: Project,
+      readAudio: NonNullable<typeof loadButtonSound>) {
+    const signal = audio.controller.signal;
+    const active = () => {
+      signal.throwIfAborted();
+      if (!alive || playbackSession !== session || draft !== session.draft)
+        throw Error('The symbol draft changed during audio preparation.');
+    };
+    audio.timeout = setTimeout(() => {
+      if (playbackSession !== session) return;
+      stopPlayback();
+      error = 'Symbol timeline audio preparation timed out.';
+    }, 60000);
+    try {
+      const resumed = audio.context.resume();
+      const prepare = async () => {
+        const { prepareProjectAudio } = await import('../../../packages/audio/src/project-preview');
+        active();
+        return prepareProjectAudio(project, async (path, loadSignal) => {
+          active();
+          const bytes = await readAudio(path, loadSignal);
+          active();
+          return new Blob([new Uint8Array(bytes)], { type: 'audio/wav' });
+        }, { signal, timeoutMs: 60000, sceneAudioBaseRate: audio.context.sampleRate });
+      };
+      const [mixed] = await Promise.all([prepare(), resumed]);
+      active();
+      current();
+      audio.playback = startTimelineAudioPlayback(audio.context, mixed.channels, {
+        fps: project.fps, sampleRate: mixed.sampleRate, firstFrame: session.base, startFrame: 0, endFrame: project.duration,
+      });
+    } catch (cause) {
+      if (playbackSession !== session) return;
+      stopPlayback();
+      error = String(cause);
+    } finally {
+      clearTimeout(audio.timeout);
+    }
   }
   function togglePlayback() {
     stopTimelineGesture();
@@ -1107,13 +1161,17 @@
       current();
       const clock = createSymbolPreviewClock(draft, symbols, fps, 0, duration - 1);
       current();
-      playbackSession = { draft, clock, base: frame };
+      const project = waveformProject, readAudio = loadButtonSound;
+      const audio = project && readAudio ? { context: new AudioContext(), controller: new AbortController() } : undefined;
+      const session: PlaybackSession = { draft, clock, base: audio ? frame % duration : frame, audio };
+      playbackSession = session;
       futureCell = null;
       blockSelected = false;
       selectedTracks = [layerId];
       playing = true;
       updatePlayback(performance.now());
       error = '';
+      if (audio && project && readAudio) void preparePlaybackAudio(session, audio, project, readAudio);
     } catch (cause) {
       stopPlayback();
       error = String(cause);
@@ -1130,9 +1188,11 @@
     )
       throw Error('The original symbol timeline changed during playback.');
     session.start ??= time;
-    const seconds = Math.max(0, time - session.start) / 1000;
-    const position = session.base + Math.floor(seconds * fps);
-    const next = position % duration;
+    const audioPosition = session.audio?.playback?.position();
+    const elapsed = session.audio ? 0 : Math.max(0, time - session.start) / 1000;
+    const position = audioPosition?.absoluteFrame ?? session.base + Math.floor(elapsed * fps);
+    const next = audioPosition?.frame ?? position % duration;
+    const seconds = audioPosition ? (position - session.base) / fps : elapsed;
     const movies = session.clock.sample(next, seconds, position);
     const signature = JSON.stringify(movies);
     if (session.frame === next && session.movieSignature === signature) return;
@@ -1174,7 +1234,6 @@
     raf = requestAnimationFrame(tick);
     return () => {
       active = false;
-      playbackSession = undefined;
       cancelAnimationFrame(raf);
     };
   });
