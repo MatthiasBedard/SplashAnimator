@@ -4,6 +4,84 @@ import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { evaluate } from '../../packages/animation/src';
 import { objectBounds } from '../../packages/geometry/src';
 
+for (const kind of ['Graphic', 'Movie clip', 'Button'] as const)
+  test(`${kind} rotation point is saved independently of symbol artwork`, async ({ page }) => {
+    const project = newProject();
+    project.width = 400;
+    project.height = 300;
+    const ink: Vector = { id: 'ink', kind: 'rectangle', x: 20, y: 10, width: 45, height: 32,
+      fill: '#ff0000', stroke: '#000000', strokeWidth: 0, rotation: 0, points: [] };
+    const definition = {
+      id: 'pivot-test', name: 'Pivot test', width: 90, height: 80, shapes: [ink],
+      ...(kind === 'Graphic' ? {} : { timeline: { duration: 1, keys: [] } }),
+      ...(kind === 'Movie clip' ? { defaultPlayback: 'movie' as const } : {}),
+      ...(kind === 'Button' ? { buttonStates: { up: 0, over: 0, down: 0, hit: 0 } } : {}),
+    };
+    project.symbols = [definition];
+    project.layers[0].drawingMode = 'object';
+    const instance = symbolInstance(definition, 100, 90);
+    project.layers[0].keys[0].shapes = [instance];
+    await page.addInitScript(project => {
+      if (!sessionStorage.getItem('symbol-pivot-seeded')) {
+        sessionStorage.setItem('symbol-pivot-seeded', '1');
+        localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+      }
+    }, project);
+    const stage = page.getByLabel('Drawing stage', { exact: true });
+    const open = async () => {
+      await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+      await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
+      await page.getByLabel('Selection layers', { exact: true }).selectOption(kind === 'Movie clip' ? 'visible' : 'active');
+    };
+    await page.goto('/');
+    await open();
+    const at = async (x: number, y: number) => {
+      const box = (await stage.boundingBox())!;
+      return [box.x + box.width / 2 - 200 + x, box.y + box.height / 2 - 150 + y] as const;
+    };
+    const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+    const pivot = async () => (await read()).layers[0].keys[0].shapes[0].pivot;
+    const panel = page.getByRole('region', { name: 'Symbol instance', exact: true });
+    const x = panel.getByLabel('Rotation point X', { exact: true });
+    const y = panel.getByLabel('Rotation point Y', { exact: true });
+    await page.mouse.click(...await at(125, 110));
+    await expect(x).toHaveValue('45');
+    await expect(y).toHaveValue('40');
+    await page.mouse.move(...await at(145, 130));
+    await expect(stage).toHaveCSS('cursor', 'move');
+    await page.mouse.down();
+    await page.mouse.move(...await at(85, 70), { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(pivot).toEqual({ x: -15, y: -20 });
+    await expect(x).toHaveValue('-15');
+    await x.fill('-30');
+    await x.press('Tab');
+    await expect.poll(pivot).toEqual({ x: -30, y: -20 });
+    await page.mouse.move(...await at(70, 70));
+    await expect(stage).toHaveCSS('cursor', 'move');
+
+    await page.mouse.dblclick(...await at(125, 110));
+    const save = page.getByRole('button', { name: 'Save and return to scene', exact: true });
+    await expect(save).toBeVisible();
+    await page.mouse.click(...await at(125, 110));
+    await stage.press('ArrowRight');
+    await save.click();
+    await expect.poll(async () => (await read()).symbols![0].shapes[0].x).toBeGreaterThan(20);
+    await expect.poll(pivot).toEqual({ x: -30, y: -20 });
+
+    await page.reload();
+    await open();
+    await page.mouse.click(...await at(127, 110));
+    await expect(x).toHaveValue('-30');
+    await expect(y).toHaveValue('-20');
+    await panel.getByRole('button', { name: 'Reset rotation point', exact: true }).click();
+    await expect.poll(pivot).toBeUndefined();
+    await expect(x).toHaveValue('45');
+    await expect(y).toHaveValue('40');
+    await stage.press('Control+z');
+    await expect.poll(pivot).toEqual({ x: -30, y: -20 });
+  });
+
 for (const mode of ['active', 'visible'] as const)
   test(`Movie Clip selection follows displayed artwork in ${mode} layer mode`, async ({ page }) => {
     const project = newProject();

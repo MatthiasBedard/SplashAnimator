@@ -1038,7 +1038,7 @@
     rangeHandlePose,
     rangePivotDrag,
   } from '../../../packages/geometry/src/range-handles';
-  import { expandSymbols, hasInstanceBlur } from '../../../packages/geometry/src/symbols';
+  import { expandSymbols, hasInstanceBlur, symbolLocalPivot } from '../../../packages/geometry/src/symbols';
   import { hitSymbolArtwork, symbolArtworkCorners, symbolArtworkEnclosed } from '../../../packages/geometry/src/symbol-selection';
   import {
     multiFrameKeys as legacyMultiFrameKeys,
@@ -3242,17 +3242,18 @@
       shapes.filter((s) => selected.includes(s.id)).map((s) => selectionUnit(s, groupScope.length)),
     ).size,
   );
-  /** One ungrouped text object selected in Visible unlocked layers mode, which
-   * otherwise has no active-layer selection to inspect. Its layer is unlocked. */
-  const crossText = $derived.by(() => {
+  /** A single ungrouped object selected in Visible unlocked layers mode. */
+  const crossInspectorSelection = $derived.by(() => {
     if (!crossLayerMode || multiSelection?.length !== 1) return;
     const [track, at, id] = JSON.parse(multiSelection[0]) as [string, number, string];
     const layer = project.layers.find(l => l.id === track);
     if (!layer || layer.locked || !layer.visible) return;
     const key = keyAt(layer, frame);
     const shape = key.frame === at ? key.shapes.find(s => s.id === id) : undefined;
-    return shape?.kind === 'text' && !shape.groups?.length ? { layer, shape } : undefined;
+    return shape && !shape.groups?.length ? { layer, shape } : undefined;
   });
+  const crossText = $derived(crossInspectorSelection?.shape.kind === 'text' ? crossInspectorSelection : undefined);
+  const crossSymbol = $derived(crossInspectorSelection?.shape.kind === 'symbol' ? crossInspectorSelection : undefined);
   const primary = $derived(
     stageTextPreview ?? crossText?.shape ?? (groupedSelection ? undefined : nodeDisplayShapes.find((s) => tool==='subselect' && selected.includes(nodeOwner) ? s.id===nodeOwner : selected.includes(s.id))),
   );
@@ -3367,7 +3368,7 @@
   }
   function crossTransformHit(p:Point,view:{x:number;y:number},forceSkew=false){
     const frame=crossTransformFrame();if(!frame)return null;
-    const picked=hitTransformCage(frame,{x:multiPivotX,y:multiPivotY},p,view,crossSelectionTransformMode);
+    const picked=hitTransformCage(frame,crossCagePivot(),p,view,crossSelectionTransformMode);
     try{if(thinLineOnCageEdge(picked,p,crossSelectionTransformMode,forceSkew,()=>multiFrameMembers(project,multiLayers,rangeStart,rangeEnd,multiSelection)))return null;}catch{return null;}
     return picked;
   }
@@ -3388,6 +3389,7 @@
     if(ordinaryPreview)return mapPoint(ordinaryPreview.operation,ordinaryPreview.pivot);
     if(paintTransformBase){const pivot=paintTransformState?.selection===paintRegion?paintTransformState.pivot:framePoint(paintTransformBase,'');return paintDisplayOperation?mapPoint(paintDisplayOperation,pivot):pivot;}
     const members = shapes.filter((s) => selected.includes(s.id));
+    if (members.length === 1 && members[0].kind === 'symbol') return worldPoint(members[0], symbolLocalPivot(members[0]));
     const points = members.map((s) => (s.pivot ? worldPoint(s, s.pivot) : null));
     if (
       points[0] &&
@@ -3463,10 +3465,32 @@
   function setPivot(p?: Point) {
     if (activeLayer.locked) return;
     if(paintRegion.length&&paintTransformBase){if(busy||gesture)return;const point=p??framePoint(paintTransformBase,'');if(![point.x,point.y].every(Number.isFinite))return;paintTransformState={selection:paintRegion,frame:paintTransformBase,pivot:{...point}};return;}
+    if (primary?.kind === 'symbol' && selected.length === 1) {
+      setSymbolPivot(primary, p && localPoint(primary, p));
+      return;
+    }
     edit('Move transform pivot', () => {
       for (const s of shapes.filter((s) => selected.includes(s.id)))
         s.pivot = p ? localPoint(s, p) : undefined;
     });
+  }
+  function canSetSymbolPivot(instance: Vector) {
+    return crossSymbol?.shape === instance
+      ? !crossLayerModeBlocked() && !liveInputBlocked()
+      : canEditSymbolInstance(instance);
+  }
+  function setSymbolPivot(instance: Vector, pivot?: Point) {
+    if (gesture || !canSetSymbolPivot(instance)) return;
+    if (pivot && ![pivot.x, pivot.y].every(value => Number.isFinite(value) && Math.abs(value) <= 1e8)) return;
+    const across = crossSymbol?.shape === instance;
+    const revision = historyTick;
+    edit(pivot ? 'Move symbol rotation point' : 'Reset symbol rotation point', () => {
+      if (pivot) instance.pivot = pivot;
+      else delete instance.pivot;
+      validateProject(project);
+      validateLiveGraphicData(project);
+    }, true);
+    if (across && historyTick !== revision) multiSelectionScope = currentMultiSelectionScope();
   }
   let groupScopeOwner: { projectId: string; layerId: string; frame: number } | undefined;
   $effect(() => {
@@ -7392,6 +7416,11 @@
           let handle = frame ? crossTransformHit(pickup, ordinaryTransformView(), e.ctrlKey || e.metaKey) : null;
           if (handle?.kind === 'scale' && handle.handle.length === 1 && (e.ctrlKey || e.metaKey)) handle = { ...handle, kind: 'skew' };
           if (handle && frame && box) {
+            const pivot = crossCagePivot();
+            if (handle.kind === 'pivot') {
+              multiPivotX = pivot.x;
+              multiPivotY = pivot.y;
+            }
             multiContext = {
               layers: [...multiLayers],
               start: rangeStart,
@@ -7407,7 +7436,7 @@
               transform: {
                 handle: handle.kind === 'pivot' ? 'pivot' : handle.kind === 'rotate' ? 'rotate' : handle.handle,
                 bounds: box,
-                pivot: { x: multiPivotX, y: multiPivotY },
+                pivot,
                 originals: handle.kind === 'pivot' ? [] : clone(multiFrameMembers(project, multiLayers, rangeStart, rangeEnd, multiSelection)),
                 free: { frame: clone(frame), hit: handle, key: '' },
               },
@@ -8614,7 +8643,13 @@
         return;
       }
       if (g.kind === 'multi-transform') {
-        if(crossLayerMode){if(operation)publishCrossLayerChange(crossTransformChange(operation,g.transform?.free?.hit),context);return;}
+        if (crossLayerMode) {
+          if (operation) publishCrossLayerChange(crossTransformChange(operation, g.transform?.free?.hit), context);
+          else if (g.transform?.handle === 'pivot' && crossSymbol &&
+              (multiPivotX !== g.transform.pivot.x || multiPivotY !== g.transform.pivot.y))
+            setSymbolPivot(crossSymbol.shape, localPoint(crossSymbol.shape, { x: multiPivotX, y: multiPivotY }));
+          return;
+        }
         if (operation)
           edit(
             'Transform multi-frame artwork',
@@ -11392,6 +11427,12 @@
   }
   function centerMultiPivot() {
     if (gesture) return;
+    if (crossSymbol) {
+      const center = worldPoint(crossSymbol.shape, symbolLocalPivot(crossSymbol.shape));
+      multiPivotX = center.x;
+      multiPivotY = center.y;
+      return;
+    }
     const geometry = multiTransformGeometry;
     if (geometry?.cage && geometry.artwork) {
       const center = framePoint(geometry.cage, '');
@@ -11404,6 +11445,11 @@
       multiPivotX = (b.left + b.right) / 2;
       multiPivotY = (b.top + b.bottom) / 2;
     }
+  }
+  function crossCagePivot() {
+    if (crossSymbol && !(gesture?.kind === 'multi-transform' && gesture.transform?.handle === 'pivot'))
+      return worldPoint(crossSymbol.shape, symbolLocalPivot(crossSymbol.shape));
+    return { x: multiPivotX, y: multiPivotY };
   }
   let multiPick = $state(false);
   let multiPickForm = $state<'point' | 'box' | 'lasso'>('point');
@@ -11465,7 +11511,7 @@
       scale = multiScale / 100;
     const c = Math.cos(radians) * scale,
       n = Math.sin(radians) * scale;
-    if(crossLayerMode){publishCrossLayerChange({kind:'transform',matrix:around({x:multiPivotX,y:multiPivotY},c,n,-n,c)});return;}
+    if(crossLayerMode){publishCrossLayerChange({kind:'transform',matrix:around(crossCagePivot(),c,n,-n,c)});return;}
     edit(
       'Transform multi-frame artwork',
       () => {
@@ -16991,7 +17037,7 @@
       paintTransformCage(ordinaryTransformFrame,selectionPivot,!activeLayer.locked,selectionTransformMode);
     if (crossLayerMode && multiHandles && !playing && tool === 'select') {
       const frame=crossTransformFrame();
-      if(frame)paintTransformCage(frame,{x:multiPivotX,y:multiPivotY},true,crossSelectionTransformMode);
+      if(frame)paintTransformCage(frame,crossCagePivot(),true,crossSelectionTransformMode);
     } else if (multiFrame && multiHandles && !playing && tool === 'select') {
       const b = multiBounds();
       if (b) {
@@ -18638,6 +18684,18 @@
             // A double-click on the first corner closes the outline with its first click; the
             // single corner its second click started is dropped, keeping the new selection.
             if(polygonLasso.length){if(polygonLasso.length>=3)finishPolygonLasso();else polygonLasso=[];return;}
+            if (!liveCurveConfig && !sampledStageMode && !liveInputBlocked()) {
+              const pointer = ordinaryTransformPoint(e), view = ordinaryTransformView();
+              if (crossSymbol?.shape.pivot && crossTransformHit(pointer, view)?.kind === 'pivot') {
+                setSymbolPivot(crossSymbol.shape);
+                return;
+              }
+              if (primary?.kind === 'symbol' && primary.pivot && canTransformSelection &&
+                  ordinaryTransformHit(pointer, view)?.kind === 'pivot') {
+                setSymbolPivot(primary);
+                return;
+              }
+            }
             if(!liveCurveConfig&&!sampledStageMode&&!liveInputBlocked()&&tool==='select'&&!stageText&&editTextAt(point(e as unknown as PointerEvent)))return;
             if(pickConnectedStrokes(e))return;
             if(openCrossStageScope(e))return;
@@ -18844,6 +18902,25 @@
           <button onclick={event => openSymbolButtonPreview(event.currentTarget)}>Test button states</button>
         </fieldset>
       {/if}
+      {#snippet symbolRotationPoint(instance: Vector)}
+        {@const disabled = !canSetSymbolPivot(instance)}
+        <fieldset>
+          <legend>Rotation point</legend>
+          {#each (['x', 'y'] as const) as axis}
+            <label class="property-line">{axis.toUpperCase()}<input
+              aria-label={`Rotation point ${axis.toUpperCase()}`}
+              type="number" step="any" min="-100000000" max="100000000"
+              value={symbolLocalPivot(instance)[axis]} {disabled}
+              onchange={event => {
+                setSymbolPivot(instance, { ...symbolLocalPivot(instance), [axis]: event.currentTarget.valueAsNumber });
+                event.currentTarget.value = String(symbolLocalPivot(instance)[axis]);
+              }}
+            /></label>
+          {/each}
+          <button type="button" disabled={disabled || !instance.pivot} onclick={() => setSymbolPivot(instance)}>Reset rotation point</button>
+          <p class="hint">Coordinates are relative to the symbol instance origin.</p>
+        </fieldset>
+      {/snippet}
       {#snippet artworkDimensions(artwork: Vector, disabled: boolean)}
         <div class="property-grid">
           {#each [['x', 'X'], ['y', 'Y'], ['width', 'W'], ['height', 'H'], ['rotation', 'Rotation']] as [field, label]}
@@ -20447,6 +20524,7 @@
               /></label>
             {/if}
             {@render artworkDimensions(instance, disabled)}
+            {@render symbolRotationPoint(instance)}
             <button disabled={disabled || !directMember(instance)} onclick={editSymbolInContext}>Edit symbol in stage context</button>
             <button disabled={disabled || !!groupScope.length} onclick={() =>
               editSymbolInstance(instance, 'Make symbol instance unique', () =>
@@ -20454,6 +20532,10 @@
               )}>Make instance unique</button>
             <button disabled={disabled || !breakApartTarget()} onclick={breakSelectedSymbol}>Break apart symbol</button>
           {/key}
+        </DockPanel>
+      {:else if crossSymbol}
+        <DockPanel id="symbol-instance" heading="SYMBOL INSTANCE" blocked={liveInputBlocked() || !!liveCurveConfig}>
+          {#key crossSymbol.shape}{@render symbolRotationPoint(crossSymbol.shape)}{/key}
         </DockPanel>
       {/if}
       {#if primary?.kind === 'symbol' && selected.length === 1}

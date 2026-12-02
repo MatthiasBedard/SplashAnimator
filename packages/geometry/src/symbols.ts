@@ -8,6 +8,7 @@ import {
   MAX_SYMBOL_ARTWORK,
   validateProject,
   type Project,
+  type Point,
   type Vector,
   type SymbolDefinition,
 } from '../../document/src';
@@ -35,6 +36,11 @@ export function symbolInstance(definition: SymbolDefinition, x: number, y: numbe
     strokeWidth: 0,
     points: [],
   };
+}
+
+/** The instance's rotation point lives in placement coordinates, independent of its artwork. */
+export function symbolLocalPivot(instance: Vector): Point {
+  return instance.pivot ?? { x: instance.width / 2, y: instance.height / 2 };
 }
 export function symbolFrame(
   definition: SymbolDefinition,
