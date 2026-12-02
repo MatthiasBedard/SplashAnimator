@@ -12,6 +12,7 @@ import {
   type Vector,
 } from '../../packages/document/src';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
+import { objectBounds } from '../../packages/geometry/src/layout';
 import { createBasicMotionSpan } from '../../packages/animation/src/motion-spans';
 const errors = new WeakMap<Page, string[]>();
 test.afterEach(async ({ page }) => expect(errors.get(page) ?? []).toEqual([]));
@@ -1091,6 +1092,34 @@ test('shared scene editor remaps Button frames with local history and one docume
   await scene.getByRole('button', { name: 'Cancel symbol editing', exact: true }).click();
   await f.stage.press('Control+z');
   await expect.poll(f.read).toEqual(f.p);
+});
+
+test('Library symbol edit commands reuse the scene stage, timeline and toolbar', async ({ page }) => {
+  const f = await setup(page);
+  const row = page.getByRole('option', { name: `Library item ${f.definition.name}`, exact: true });
+  const editor = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
+  const controls = [
+    f.stage,
+    page.getByLabel('Timeline frames', { exact: true }),
+    page.getByLabel('Drawing tools', { exact: true }),
+  ];
+  const original = await Promise.all(controls.map(control => control.elementHandle()));
+  for (const open of [
+    () => row.dblclick(),
+    () => row.press('Enter'),
+    ...['Edit', 'Edit timeline'].map(name => async () => {
+      await row.click({ button: 'right' });
+      await page.getByRole('menuitem', { name, exact: true }).click();
+    }),
+  ]) {
+    await open();
+    await expect(editor).toBeVisible();
+    for (const [index, control] of controls.entries())
+      expect(await control.evaluate((element, initial) => element === initial, original[index])).toBe(true);
+    await editor.getByRole('button', { name: 'Cancel symbol editing', exact: true }).click();
+    await expect(editor).toHaveCount(0);
+  }
+  expect(await f.read()).toEqual(f.p);
 });
 
 test('shared scene editor opens from the Library and cancels a drawing without publishing it', async ({ page }) => {
@@ -2275,9 +2304,8 @@ test('a grouped child symbol restores the parent symbol frame, its group and sel
   const saved = await f.read();
   expect(saved.layers).toEqual(f.p.layers);
   expect(saved.symbols![0]).toEqual(f.p.symbols![0]);
-  expect(saved.symbols![1].shapes).toContainEqual(expect.objectContaining({
-    fill: '#00ccff', fillEnabled: true, x: 20, y: 50, width: 20, height: 18,
-  }));
+  const paint = saved.symbols![1].shapes.filter(shape => shape.fill === '#00ccff' && shape.fillEnabled);
+  expect(paint.map(objectBounds)).toEqual([{ left: 20, top: 50, right: 40, bottom: 68 }]);
   await f.stage.press('Control+z');
   await expect.poll(f.read).toEqual(f.p);
 });
