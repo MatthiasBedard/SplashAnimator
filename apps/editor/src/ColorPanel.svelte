@@ -3,6 +3,7 @@
   import { paintAlpha, paintRgb, withPaintAlpha } from '../../../packages/document/src/paint-color';
   import type { Gradient } from '../../../packages/document/src';
   import GradientBar from './GradientBar.svelte';
+  import { pickedPaint } from './color-picker';
   import { gradientCss } from './gradient-style';
 
   let { targets, scope, projectColors }: {
@@ -108,7 +109,8 @@
   {#key `${scope}/${target.id}/${editing}/${slot}/${current}`}
     <div class="color-entry">
       <input type="color" aria-label={editing ? 'Palette swatch color' : 'Paint color'} value={paintRgb(current)}
-        disabled={!editing && !canApply} onchange={event => apply(withPaintAlpha(event.currentTarget.value, paintAlpha(current)))} />
+        disabled={!editing && !canApply} data-paint={alphaAllowed ? current : undefined}
+        onchange={event => apply(pickedPaint(event.currentTarget, paintAlpha(current)))} />
       <label>Hex
         <input type="text" aria-label={editing ? 'Palette swatch hex' : 'Paint hex'} value={current.toUpperCase()}
           disabled={!editing && !canApply} spellcheck="false" maxlength={alphaAllowed ? 9 : 7}

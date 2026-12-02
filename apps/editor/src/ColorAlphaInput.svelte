@@ -1,5 +1,6 @@
 <script lang="ts">
   import { isPaintColor, paintAlpha, paintRgb, withPaintAlpha } from '../../../packages/document/src/paint-color';
+  import { pickedPaint } from './color-picker';
 
   /** A color well with an Alpha % field, for artwork paint (#RRGGBB or #RRGGBBAA).
    * The color input keeps the given aria-label; the alpha field adds " alpha". */
@@ -24,8 +25,8 @@
 </script>
 
 <span class="color-alpha" {title}>
-  <input type="color" aria-label={label} value={rgb} {disabled}
-    onchange={(event) => { const next = withPaintAlpha(event.currentTarget.value, valid ? paintAlpha(value) : 1); if (next !== value) onchange(next); }} />
+  <input type="color" aria-label={label} value={rgb} {disabled} data-paint={valid ? value : rgb}
+    onchange={(event) => { const next = pickedPaint(event.currentTarget, valid ? paintAlpha(value) : 1); if (next !== value) onchange(next); }} />
   <input type="number" class="alpha" aria-label={`${label} alpha`} title="Alpha %" min="0" max="100" step="1"
     value={alpha} {disabled} onchange={(event) => setAlpha(event.currentTarget)} /><span class="unit">%</span>
 </span>
