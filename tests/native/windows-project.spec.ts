@@ -1310,7 +1310,9 @@ for (const precision of [16, 32, 'float32'] as const) test(`Windows saves prepar
   }
 });
 
-for (const destination of ['timeline', 'Stage'] as const) test(`Windows drops multiple external sounds onto the timeline from the ${destination} and reopens them`, async ({ playwright }) => {
+for (const [destination, separateLayers] of [['timeline', false], ['Stage', false], ['Stage', true]] as const) test(separateLayers
+  ? 'Windows imports a Stage drop onto separate audio layers and reopens them'
+  : `Windows drops multiple external sounds onto the timeline from the ${destination} and reopens them`, async ({ playwright }, testInfo) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-timeline-batch-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -1323,14 +1325,19 @@ for (const destination of ['timeline', 'Stage'] as const) test(`Windows drops mu
     const store = new NodeDirectoryStore(folder);
     await saveProject(store, project, null);
     app = await launchNative(playwright.chromium, root, 'timeline-batch');
-    const { page } = app;
+    const { page, owner } = app;
+    await page.setViewportSize({ width: 1440, height: 1000 });
     await page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await page.getByRole('button', { name: 'Help', exact: true }).click();
     await page.getByRole('button', { name: 'Register…', exact: true }).click();
     const register = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
-    await register.getByLabel('Signed license code').fill(await readFile(license!, 'utf8'));
-    await register.getByRole('button', { name: 'Register license', exact: true }).click();
-    await expect(register.getByRole('status')).toContainText('License registered.');
+    const code = register.getByLabel('Signed license code');
+    await expect(code.or(register.getByRole('button', { name: 'Replace license', exact: true }))).toBeVisible();
+    if (await code.isVisible()) {
+      await code.fill(await readFile(license!, 'utf8'));
+      await register.getByRole('button', { name: 'Register license', exact: true }).click();
+      await expect(register.getByRole('status')).toContainText('License registered.');
+    }
     await page.keyboard.press('Escape');
     await openNativeProject(app, folder);
 
@@ -1346,12 +1353,17 @@ for (const destination of ['timeline', 'Stage'] as const) test(`Windows drops mu
     }
     await dropAudioBatch(origin, first, second, isStage ? undefined : 6);
     await expect(dialog.getByLabel('Place on timeline at frame 7', { exact: true })).toBeChecked();
+    if (separateLayers) await dialog.getByLabel('Place each sound on a separate layer', { exact: true }).check();
     await dialog.getByRole('button', { name: 'Import audio assets', exact: true }).press('Enter');
-    await expect(dialog.getByRole('status')).toHaveText('2 audio assets imported. Placed on the timeline at frame 7.');
+    const where = separateLayers ? 'on separate layers' : 'on the timeline';
+    await expect(dialog.getByRole('status')).toHaveText(`2 audio assets imported. Placed ${where} at frame 7.`);
     const imported = await projectSnapshot(page);
-    expect(imported.assets.map(asset => asset.audio?.name)).toEqual(['drop-first.wav', 'drop-second.wav']);
-    expect(imported.audioClips).toEqual(imported.assets.map(asset => ({
-      id: expect.any(String), assetId: asset.id, layerId: layer.id, startFrame: 6, offsetSamples: 0, gain: 1,
+    const names = ['drop-first.wav', 'drop-second.wav'];
+    expect(imported.assets.map(asset => asset.audio?.name)).toEqual(names);
+    const newLayers = imported.layers.slice(project.layers.length).reverse();
+    expect(newLayers.map(layer => layer.name)).toEqual(separateLayers ? names : []);
+    expect(imported.audioClips).toEqual(imported.assets.map((asset, i) => ({
+      id: expect.any(String), assetId: asset.id, layerId: newLayers[i]?.id ?? layer.id, startFrame: 6, offsetSamples: 0, gain: 1,
     })));
     await page.keyboard.press('Escape');
     await expect(origin).toBeFocused();
@@ -1359,8 +1371,22 @@ for (const destination of ['timeline', 'Stage'] as const) test(`Windows drops mu
     await expect.poll(async () => (await loadProject(store)).project).toEqual(imported);
     await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
     await openNativeProject(app, folder);
-    await expect(page.locator(`[data-layer-audio="${layer.id}"] [data-layer-audio-samples]`)).toHaveAttribute('d', /^M108\.5,/);
+    for (const row of newLayers.length ? newLayers : [layer])
+      await expect(page.locator(`[data-layer-audio="${row.id}"] [data-layer-audio-samples]`)).toHaveAttribute('d', /^M108\.5,/);
     expect(await Promise.all(imported.assets.map(asset => store.readAudio(asset.path)))).toEqual([first, second]);
+    if (separateLayers) {
+      await page.evaluate(() => Reflect.set(window, 'showSaveFilePicker', undefined));
+      await page.getByRole('button', { name: 'Control', exact: true }).click();
+      await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+      const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+      await preview.getByLabel('Use project folder WAV files').check();
+      await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+      await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+      const save = preview.getByRole('button', { name: 'Save prepared WAV to file...', exact: true });
+      await Promise.all([selectFolder(owner, 'Save WAV audio', root), save.press('Enter')]);
+      await expect(preview.getByRole('status')).toContainText('WAV file saved.');
+      await writeFile(testInfo.outputPath('timeline-batch.wav'), await readFile(path.join(root, 'splash-audio.wav')));
+    }
   } finally {
     await app?.close();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

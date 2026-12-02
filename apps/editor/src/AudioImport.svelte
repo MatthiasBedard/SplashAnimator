@@ -1,15 +1,21 @@
+<script module lang="ts">
+ export type AudioBatchPlacement = 'library' | 'layer' | 'separate-layers';
+</script>
+
 <script lang="ts">
  import {onDestroy,tick,untrack} from 'svelte';
  import {audioImportAccept} from '../../../packages/audio/src/import-formats';
  import type {AudioAsset} from '../../../packages/document/src';
- let {importFile,importBatch,initialFiles,timelineFrame,timelineLayerName,placementDisabled=false,initialPlaceOnTimeline=false,replacement}:{
-  initialFiles?:readonly File[];timelineFrame?:number;timelineLayerName?:string;placementDisabled?:boolean;initialPlaceOnTimeline?:boolean;
+ let {importFile,importBatch,initialFiles,timelineFrame,timelineLayerName,placementDisabled=false,initialPlaceOnTimeline=false,allowSeparateLayers=false,replacement}:{
+  initialFiles?:readonly File[];timelineFrame?:number;timelineLayerName?:string;placementDisabled?:boolean;initialPlaceOnTimeline?:boolean;allowSeparateLayers?:boolean;
   importFile:(file:File,signal:AbortSignal,placeOnTimeline:boolean)=>Promise<void>;
-  importBatch?:(files:File[],signal:AbortSignal,placeOnTimeline:boolean)=>Promise<void>;
+  importBatch?:(files:File[],signal:AbortSignal,placement:AudioBatchPlacement)=>Promise<void>;
   replacement?:AudioAsset;
  }=$props();
  let placeOnTimeline=$state(untrack(()=>initialPlaceOnTimeline));
+ let separateLayers=$state(false);
  let files=$state.raw<File[]>(untrack(()=>[...(initialFiles??[])])),running=$state(false),message=$state(''),error=$state('');
+ const showSeparateLayers=$derived(allowSeparateLayers&&!!importBatch&&files.length>1&&placeOnTimeline&&!placementDisabled);
  let controller:AbortController|undefined,alive=true;
  let input:HTMLInputElement,importButton:HTMLButtonElement;
  let cancelButton=$state<HTMLButtonElement>();
@@ -25,8 +31,10 @@
   try{
    if(selected.length>1){
     if(!importBatch)throw Error('Choose one audio file for this import.');
-    await importBatch(selected,job.signal,placed);
-    message=`${selected.length} audio assets imported.${placed ? ` Placed on the timeline at frame ${at!+1}.` : ''}`;
+    const placement:AudioBatchPlacement=placed?(showSeparateLayers&&separateLayers?'separate-layers':'layer'):'library';
+    await importBatch(selected,job.signal,placement);
+    const where=placement==='separate-layers'?'on separate layers':'on the timeline';
+    message=`${selected.length} audio assets imported.${placed ? ` Placed ${where} at frame ${at!+1}.` : ''}`;
    }else{
     await importFile(selected[0],job.signal,placed);
     message=replacement?'Library sound replaced.':placed?`Audio asset imported. Placed on the timeline at frame ${at!+1}.`:'Audio asset imported. Use Edit audio clips to place it on the timeline.';
@@ -54,7 +62,17 @@
  onchange={event=>{files=Array.from(event.currentTarget.files??[]);message='';error='';}} /></label>
 {#if files.length===1}<p>Selected: {files[0].name}</p>
 {:else if files.length>1}<p>{files.length} audio files selected</p>{/if}
-{#if timelineFrame!==undefined}<label><input type="checkbox" bind:checked={placeOnTimeline} disabled={running||placementDisabled}/> Place on timeline at frame {timelineFrame+1}</label><p>{placementDisabled?'Choose an unlocked layer to place imported audio. Library-only import is still available.':`Timeline layer: ${timelineLayerName}. ${files.length>1?'The clips will':'The clip will'} follow this layer during frame edits.`}</p>{/if}
+{#if timelineFrame!==undefined}
+ <label><input type="checkbox" bind:checked={placeOnTimeline} disabled={running||placementDisabled}/> Place on timeline at frame {timelineFrame+1}</label>
+ {#if showSeparateLayers}<label><input type="checkbox" bind:checked={separateLayers} disabled={running}/> Place each sound on a separate layer</label>{/if}
+ {#if placementDisabled}
+  <p>Choose an unlocked layer to place imported audio. Library-only import is still available.</p>
+ {:else if showSeparateLayers&&separateLayers}
+  <p>Timeline layer: {timelineLayerName}. New layers use this layer’s folder.</p>
+ {:else}
+  <p>Timeline layer: {timelineLayerName}. {files.length>1?'The clips will':'The clip will'} follow this layer during frame edits.</p>
+ {/if}
+{/if}
 <button data-import-audio bind:this={importButton} disabled={!files.length||running} onclick={run}>{replacement?'Replace sound':files.length>1?'Import audio assets':'Import audio asset'}</button>
 {#if running}<button bind:this={cancelButton} onclick={()=>controller?.abort()}>{replacement?'Cancel replacement':'Cancel audio import'}</button>{/if}
 <p role="status">{message}</p>{#if error}<p role="alert">{error}</p>{/if}

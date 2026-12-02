@@ -517,7 +517,9 @@ for (const [mixedRates, separateLayers] of [[false, false], [true, false], [fals
   expect(await page.evaluate(() => Reflect.get(window, 'unexpectedAudioWrite'))).toBeUndefined();
 });
 
-for (const destination of ['timeline', 'Stage'] as const) test(`drops multiple external sounds on one timeline layer and frame from the ${destination}`, async ({ page }, testInfo) => {
+for (const [destination, separateLayers] of [['timeline', false], ['Stage', false], ['timeline', true]] as const) test(separateLayers
+  ? 'imports a timeline drop onto separate named layers'
+  : `drops multiple external sounds on one timeline layer and frame from the ${destination}`, async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
   const project = newProject(), target = newLayer('Audio target');
@@ -555,9 +557,16 @@ for (const destination of ['timeline', 'Stage'] as const) test(`drops multiple e
   const isStage = destination === 'Stage';
   const origin = isStage ? page.getByLabel('Drawing stage', { exact: true }) : timeline;
   if (isStage) await timeline.click({ position: { x: 117, y: 37 } });
-  const drop = (file: Uint8Array) => dropAudioBatch(origin, first, file, isStage ? undefined : 6);
+  const drop = async (file: Uint8Array) => {
+    await dropAudioBatch(origin, first, file, isStage ? undefined : 6);
+    if (separateLayers) {
+      const separate = dialog.getByLabel('Place each sound on a separate layer', { exact: true });
+      await expect(separate).not.toBeChecked();
+      await separate.check();
+    }
+  };
   await drop(second);
-  await expect(action).toBeFocused({ timeout: 3500 });
+  if (!separateLayers) await expect(action).toBeFocused({ timeout: 3500 });
   await expect(dialog.getByLabel('Place on timeline at frame 7', { exact: true })).toBeChecked();
   await expect(dialog.getByText(/Timeline layer: Audio target/)).toBeVisible();
   await page.keyboard.press('Escape');
@@ -571,21 +580,29 @@ for (const destination of ['timeline', 'Stage'] as const) test(`drops multiple e
   await page.keyboard.press('Escape');
   await drop(second);
   await action.press('Enter');
-  await expect(dialog.getByRole('status')).toHaveText('2 audio assets imported. Placed on the timeline at frame 7.');
+  const where = separateLayers ? 'on separate layers' : 'on the timeline';
+  await expect(dialog.getByRole('status')).toHaveText(`2 audio assets imported. Placed ${where} at frame 7.`);
   const after = await recovery(page) as Project;
-  expect(after.assets.map(asset => asset.audio?.name)).toEqual(['drop-first.wav', 'drop-second.wav']);
-  expect(after.audioClips).toEqual(after.assets.map(asset => ({
-    id: expect.any(String), assetId: asset.id, startFrame: 6, layerId: target.id, offsetSamples: 0, gain: 1,
+  const names = ['drop-first.wav', 'drop-second.wav'];
+  expect(after.assets.map(asset => asset.audio?.name)).toEqual(names);
+  expect(after.layers.slice(0, project.layers.length)).toEqual(project.layers);
+  const newLayers = after.layers.slice(project.layers.length).reverse();
+  expect(newLayers.map(layer => layer.name)).toEqual(separateLayers ? names : []);
+  expect(after.audioClips).toEqual(after.assets.map((asset, i) => ({
+    id: expect.any(String), assetId: asset.id, startFrame: 6, layerId: newLayers[i]?.id ?? target.id, offsetSamples: 0, gain: 1,
   })));
   await page.keyboard.press('Escape');
   await expect(origin).toBeFocused();
-  const waveform = page.locator(`[data-layer-audio="${target.id}"] [data-layer-audio-samples]`);
-  await expect(waveform).toHaveAttribute('d', /^M108\.5,/);
+  const verifyWaveforms = async () => {
+    for (const layer of newLayers.length ? newLayers : [target])
+      await expect(page.locator(`[data-layer-audio="${layer.id}"] [data-layer-audio-samples]`)).toHaveAttribute('d', /^M108\.5,/);
+  };
+  await verifyWaveforms();
   await timeline.press('Control+z');
   await expect.poll(() => recovery(page)).toEqual(project);
   await timeline.press('Control+Shift+z');
   await expect.poll(() => recovery(page)).toEqual(after);
-  await expect(waveform).toHaveAttribute('d', /^M108\.5,/);
+  await verifyWaveforms();
   await page.getByRole('button', { name: 'Control', exact: true }).click();
   await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
   const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });

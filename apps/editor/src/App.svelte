@@ -174,7 +174,7 @@
   import VideoAudioExport from './VideoAudioExport.svelte';
   import AudioClips from './AudioClips.svelte';
   import KeyframeAudio from './KeyframeAudio.svelte';
-  import AudioImport from './AudioImport.svelte';
+  import AudioImport, { type AudioBatchPlacement } from './AudioImport.svelte';
   import { readValidatedLibraryWav } from './audio-asset-buffer';
   import TimelineAudioWaveform from './TimelineAudioWaveform.svelte';
   import TimelineLayerAudio from './TimelineLayerAudio.svelte';
@@ -391,9 +391,10 @@
     return !root || (selectionTrajectoryStamp(root.source.project) === root.session.sourceStamp &&
       drafts.every(draft => selectionTrajectoryStamp(draft.state.project) === draft.stamp));
   }
-  async function importAudioBatch(files: File[], signal: AbortSignal, placeOnTimeline: boolean) {
+  async function importAudioBatch(files: File[], signal: AbortSignal, placementMode: AudioBatchPlacement) {
     const folder = timelineAudioFolder, owner = project, ownerHistory = history, revision = historyTick;
     const scope = scopedSymbol;
+    const placeOnTimeline = placementMode !== 'library', separateLayers = placementMode === 'separate-layers';
     const target = audioImportPlacement, placement = placeOnTimeline ? target : undefined;
     const libraryOrigin = libraryFolder, folderOverride = audioImportFolderOverride;
     const destination = folderOverride ?? libraryOrigin;
@@ -402,10 +403,12 @@
     if (placeOnTimeline && (!placement || !project.layers.some(layer =>
       layer.id === placement.layerId && !layer.locked && (!scope || layer.visible))))
       throw Error('Choose an unlocked timeline layer before importing audio onto it.');
+    if (separateLayers && (scope || project.layers.length + files.length > 1000))
+      throw Error('Choose an existing layer or import fewer sounds. There is not enough room for separate audio layers here.');
     if (placement && (project.audioClips?.length ?? 0) + files.length > 10000)
       throw Error('Audio import exceeds the timeline clip count.');
     const before = clone(project);
-    const label = placement ? 'Import audio files onto timeline' : 'Import Library audio files';
+    const label = separateLayers ? 'Import audio onto separate layers' : placement ? 'Import audio files onto timeline' : 'Import Library audio files';
     const drafts = scope ? symbolDraftStack(captureSymbolDraft(scope)) : [];
     const current = () => {
       license.assertOutputAllowed();
@@ -420,7 +423,8 @@
       const { importAudioLibraryBatch, AudioImportBatchPersistenceError } = await import('../../../packages/audio/src/import');
       let publishScoped: (() => void) | undefined;
       const saved = await importAudioLibraryBatch(before, files, audioDirectory(folder), current, (candidate, assets) => {
-        if (placement) appendTimelineAudio(candidate, assets.map(asset => ({
+        if (placement && separateLayers) appendAudioOnNewLayers(candidate, assets, placement.frame, placement.layerId);
+        else if (placement) appendTimelineAudio(candidate, assets.map(asset => ({
           id: id(), assetId: asset.id, layerId: placement.layerId, startFrame: placement.frame, offsetSamples: 0, gain: 1,
         })), !!scope);
         if (scope) publishScoped = prepareScopedAudioImport(drafts, before, assets, placement && candidate.audioClips, label);
@@ -10021,23 +10025,29 @@
   }
   function placeLibraryAudioOnNewLayers(assetIds: string[], at: number, owner: string) {
     edit(assetIds.length === 1 ? 'Place Library audio on a new layer' : 'Place Library audio on separate layers', () => {
-      const anchor = project.layers.find(layer => layer.id === owner);
-      if (!anchor || anchor.locked) throw Error('Choose an unlocked timeline layer before placing audio.');
-      if (project.layers.length + assetIds.length > 1000) throw Error('There is not enough room for new audio layers.');
-      const assets = new Map(project.assets.map(asset => [asset.id, asset.audio]));
-      const layers = assetIds.map(assetId => {
-        const audio = assets.get(assetId);
-        if (!audio) throw Error('A selected Library sound is no longer available.');
-        const layer = newLayer(audio.name.trim().slice(0, 80) || 'Audio');
-        if (anchor.folderId) layer.folderId = anchor.folderId;
-        return layer;
-      });
-      // Append above the existing stack so masks keep their contiguous targets.
-      project.layers.push(...[...layers].reverse());
-      appendTimelineAudio(project, assetIds.map((assetId, index) => ({
-        id: id(), assetId, layerId: layers[index].id, startFrame: at, offsetSamples: 0, gain: 1,
-      })), false);
+      const assets = new Map(project.assets.map(asset => [asset.id, asset]));
+      appendAudioOnNewLayers(project, assetIds.map(assetId => {
+        const asset = assets.get(assetId);
+        if (!asset) throw Error('A selected Library sound is no longer available.');
+        return asset;
+      }), at, owner);
     }, true);
+  }
+  function appendAudioOnNewLayers(candidate: Project, assets: Asset[], at: number, owner: string) {
+    const anchor = candidate.layers.find(layer => layer.id === owner);
+    if (!anchor || anchor.locked) throw Error('Choose an unlocked timeline layer before placing audio.');
+    if (candidate.layers.length + assets.length > 1000) throw Error('There is not enough room for new audio layers.');
+    const layers = assets.map(({ audio }) => {
+      if (!audio) throw Error('A selected Library sound is no longer available.');
+      const layer = newLayer(audio.name.trim().slice(0, 80) || 'Audio');
+      if (anchor.folderId) layer.folderId = anchor.folderId;
+      return layer;
+    });
+    // Append above the existing stack so masks keep their contiguous targets.
+    candidate.layers.push(...[...layers].reverse());
+    appendTimelineAudio(candidate, assets.map(({ id: assetId }, index) => ({
+      id: id(), assetId, layerId: layers[index].id, startFrame: at, offsetSamples: 0, gain: 1,
+    })), false);
   }
   function appendTimelineAudio(candidate: Project, clips: AudioClip[], scoped: boolean) {
     if (!clips.length) return;
@@ -22290,7 +22300,7 @@
       replacement={project.assets.find(asset => asset.id === audioImportReplacement)?.audio}
       initialFiles={libraryAudioFiles} timelineFrame={audioImportPlacement?.frame}
       timelineLayerName={targetLayer?.name} placementDisabled={!targetLayer || targetLayer.locked || (!!scopedSymbol && !targetLayer.visible)}
-      initialPlaceOnTimeline={audioImportOnTimeline} />
+      initialPlaceOnTimeline={audioImportOnTimeline} allowSeparateLayers={!scopedSymbol} />
   </PopupWindow>
 {:else if modal==='maskPreview' && maskPreviewConfig}
   {#key maskPreviewConfig.id}
