@@ -1,6 +1,6 @@
 import {audioTailFixture,removeArtworkTail,removeFramesBeforeAudio,shiftedAudioTailFixture} from '../audio-tail-removal';
 import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from '../audio-reduce-clipping';
-import {dropAudioOnStage,dropFlacOnTimeline,importAudioIntoLibraryFolder,dropLibraryAudioBatch} from '../audio-file-drop';
+import {dropAudioOnStage,dropFlacOnTimeline,importAudioIntoLibraryFolder,dropLibraryAudioBatch,dropTimelineAudioBatch} from '../audio-file-drop';
 import { prepareSelectedAudioExport } from '../e2e/export-settings';
 import {flacWithoutSampleTotal} from '../flac-fixture';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline} from '../audio-clip-position';
@@ -1286,6 +1286,57 @@ test('Windows saves prepared WAV and Opus through the native audio picker', asyn
     }
     expect((await loadProject(store)).project).toEqual(project);
     expect(await store.readAudio(assetPath)).toEqual(bytes);
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test('Windows drops multiple external sounds onto the timeline and reopens them', async ({ playwright }) => {
+  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-timeline-batch-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    const project = newProject(fixtureName);
+    const layer = project.layers[0];
+    layer.name = 'Audio target';
+    const folder = path.join(root, fixtureName + '.spl');
+    await mkdir(folder);
+    const store = new NodeDirectoryStore(folder);
+    await saveProject(store, project, null);
+    app = await launchNative(playwright.chromium, root, 'timeline-batch');
+    const { page } = app;
+    await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('button', { name: 'Register…', exact: true }).click();
+    const register = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+    await register.getByLabel('Signed license code').fill(await readFile(license!, 'utf8'));
+    await register.getByRole('button', { name: 'Register license', exact: true }).click();
+    await expect(register.getByRole('status')).toContainText('License registered.');
+    await page.keyboard.press('Escape');
+    await openNativeProject(app, folder);
+
+    const timeline = page.getByLabel('Timeline frames', { exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Import audio', exact: true });
+    const first = pcm16WavFixture([Array(2400).fill(4096)], 48000);
+    const second = pcm16WavFixture([Array(2400).fill(8192), Array(2400).fill(-4096)], 48000);
+    await dropTimelineAudioBatch(timeline, first, second, 6);
+    await expect(dialog.getByLabel('Place on timeline at frame 7', { exact: true })).toBeChecked();
+    await dialog.getByRole('button', { name: 'Import audio assets', exact: true }).press('Enter');
+    await expect(dialog.getByRole('status')).toHaveText('2 audio assets imported. Placed on the timeline at frame 7.');
+    const imported = await projectSnapshot(page);
+    expect(imported.assets.map(asset => asset.audio?.name)).toEqual(['drop-first.wav', 'drop-second.wav']);
+    expect(imported.audioClips).toEqual(imported.assets.map(asset => ({
+      id: expect.any(String), assetId: asset.id, layerId: layer.id, startFrame: 6, offsetSamples: 0, gain: 1,
+    })));
+    await page.keyboard.press('Escape');
+    await expect(timeline).toBeFocused();
+    await timeline.press('Control+s');
+    await expect.poll(async () => (await loadProject(store)).project).toEqual(imported);
+    await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
+    await openNativeProject(app, folder);
+    await expect(page.locator(`[data-layer-audio="${layer.id}"] [data-layer-audio-samples]`)).toHaveAttribute('d', /^M108\.5,/);
+    expect(await Promise.all(imported.assets.map(asset => store.readAudio(asset.path)))).toEqual([first, second]);
   } finally {
     await app?.close();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

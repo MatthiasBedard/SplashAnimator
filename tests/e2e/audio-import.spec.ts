@@ -1,6 +1,6 @@
 import {audioTailFixture,removeArtworkTail,removeFramesBeforeAudio,shiftedAudioTailFixture} from '../audio-tail-removal';
 import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from '../audio-reduce-clipping';
-import {dropAudioOnStage,dropFlacOnTimeline,importAudioIntoLibraryFolder,openLibraryAudioBatch,dropLibraryAudioBatch} from '../audio-file-drop';
+import {dropAudioOnStage,dropFlacOnTimeline,importAudioIntoLibraryFolder,openLibraryAudioBatch,dropLibraryAudioBatch,dropTimelineAudioBatch} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline,moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
 import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,prepareRangeBeforeMissingAudio,prepareRangeWithManualWav,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
@@ -513,6 +513,90 @@ for (const mixedRates of [false, true]) test(`places selected Library sounds on 
   }
   expect(await recovery(page)).toEqual(placed);
   expect(await page.evaluate(() => Reflect.get(window, 'unexpectedAudioWrite'))).toBeUndefined();
+});
+
+test('drops multiple external sounds on one timeline layer and frame', async ({ page }, testInfo) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing fixture.');
+  const project = newProject(), target = newLayer('Audio target');
+  project.layers.push(target);
+  const folder = 'C:/SplashTests/TimelineAudioBatch.spl';
+  await page.addInitScript(({ project, folder, license }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    const audio = new Map<string, Uint8Array>();
+    Reflect.set(window, 'timelineBatch', audio);
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'read_license') return license;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        if (command === 'project_audio_write') {
+          const bytes = new Uint8Array(args as ArrayBuffer);
+          const end = 4 + new DataView(bytes.buffer).getUint32(0, true);
+          const owner = JSON.parse(new TextDecoder().decode(bytes.subarray(4, end)));
+          if (owner.project !== folder || audio.has(owner.path)) throw Error('Unexpected audio asset write.');
+          audio.set(owner.path, bytes.slice(end));
+        }
+        if (command === 'project_audio_read') return audio.get((args as { owner: { path: string } }).owner.path)!.slice().buffer;
+        return null;
+      },
+    });
+  }, { project, folder, license });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Import audio', exact: true });
+  const action = dialog.getByRole('button', { name: 'Import audio assets', exact: true });
+  const writes = () => page.evaluate(() => (Reflect.get(window, 'timelineBatch') as Map<string, Uint8Array>).size);
+  const first = pcm16WavFixture([Array(2400).fill(4096)], 48000);
+  const second = pcm16WavFixture([Array(2400).fill(8192), Array(2400).fill(-4096)], 48000);
+  const drop = (file: Uint8Array) => dropTimelineAudioBatch(timeline, first, file, 6);
+  await drop(second);
+  await expect(action).toBeFocused({ timeout: 3500 });
+  await expect(dialog.getByLabel('Place on timeline at frame 7', { exact: true })).toBeChecked();
+  await expect(dialog.getByText(/Timeline layer: Audio target/)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(timeline).toBeFocused();
+  expect(await writes()).toBe(0);
+  await drop(new Uint8Array(44));
+  await action.press('Enter');
+  await expect(dialog.getByRole('alert')).toContainText('drop-second.wav');
+  expect(await writes()).toBe(0);
+  expect(await recovery(page)).toEqual(project);
+  await page.keyboard.press('Escape');
+  await drop(second);
+  await action.press('Enter');
+  await expect(dialog.getByRole('status')).toHaveText('2 audio assets imported. Placed on the timeline at frame 7.');
+  const after = await recovery(page) as Project;
+  expect(after.assets.map(asset => asset.audio?.name)).toEqual(['drop-first.wav', 'drop-second.wav']);
+  expect(after.audioClips).toEqual(after.assets.map(asset => ({
+    id: expect.any(String), assetId: asset.id, startFrame: 6, layerId: target.id, offsetSamples: 0, gain: 1,
+  })));
+  await page.keyboard.press('Escape');
+  await expect(timeline).toBeFocused();
+  const waveform = page.locator(`[data-layer-audio="${target.id}"] [data-layer-audio-samples]`);
+  await expect(waveform).toHaveAttribute('d', /^M108\.5,/);
+  await timeline.press('Control+z');
+  await expect.poll(() => recovery(page)).toEqual(project);
+  await timeline.press('Control+Shift+z');
+  await expect.poll(() => recovery(page)).toEqual(after);
+  await expect(waveform).toHaveAttribute('d', /^M108\.5,/);
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+  await preview.getByLabel('Use project folder WAV files').check();
+  await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'), preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click(),
+  ]);
+  const exported = await readFile((await download.path())!);
+  await writeFile(testInfo.outputPath('timeline-batch.wav'), exported);
+  const { channels, sampleRate } = decodePcm16Wav(exported);
+  expect(sampleRate).toBe(48000);
+  expect(channels.map(channel => Array.from(channel.slice(11999, 14401)))).toEqual([
+    [0, ...Array(2400).fill(0.375), 0], Array(2402).fill(0),
+  ]);
 });
 
 test('imports audio from an empty timeline cell onto its unlocked layer', async ({ page }, testInfo) => {
@@ -3276,7 +3360,9 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await dropWav('unsupported.txt');
   await expect(dialog).not.toBeVisible();
   await dropWav('dropped.wav',2);
-  await expect(dialog).not.toBeVisible();
+  await expect(dialog.getByText('2 audio files selected', { exact: true })).toBeVisible();
+  await expect(dialog.getByLabel('Place on timeline at frame 13',{exact:true})).toBeChecked();
+  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
   expect(await recovery(page)).toEqual(beforeDrop);
   expect(await writes()).toHaveLength(2);
   await dropWav();

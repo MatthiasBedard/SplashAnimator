@@ -57,6 +57,16 @@ export async function dropLibraryAudioBatch(target: Locator, first: Uint8Array, 
  }, { first: [...first], second: [...second], mixed });
 }
 
+export async function dropTimelineAudioBatch(timeline: Locator, first: Uint8Array, second: Uint8Array, frame: number) {
+ await timeline.evaluate((element, { first, second, frame }) => {
+  const dataTransfer = new DataTransfer(), box = element.getBoundingClientRect();
+  dataTransfer.items.add(new File([Uint8Array.from(first)], 'drop-first.wav', { type: 'audio/wav' }));
+  dataTransfer.items.add(new File([Uint8Array.from(second)], 'drop-second.wav', { type: 'audio/wav' }));
+  element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer,
+   clientX: box.x + frame * 18 + 9, clientY: box.y + 37 }));
+ }, { first: [...first], second: [...second], frame });
+}
+
 export async function openLibraryAudioBatch(page: Page) {
  const fileMenu = page.getByRole('button', { name: 'File', exact: true });
  await fileMenu.click();

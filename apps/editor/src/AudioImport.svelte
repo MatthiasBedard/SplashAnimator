@@ -5,7 +5,7 @@
  let {importFile,importBatch,initialFiles,timelineFrame,timelineLayerName,placementDisabled=false,initialPlaceOnTimeline=false,replacement}:{
   initialFiles?:readonly File[];timelineFrame?:number;timelineLayerName?:string;placementDisabled?:boolean;initialPlaceOnTimeline?:boolean;
   importFile:(file:File,signal:AbortSignal,placeOnTimeline:boolean)=>Promise<void>;
-  importBatch?:(files:File[],signal:AbortSignal)=>Promise<void>;
+  importBatch?:(files:File[],signal:AbortSignal,placeOnTimeline:boolean)=>Promise<void>;
   replacement?:AudioAsset;
  }=$props();
  let placeOnTimeline=$state(untrack(()=>initialPlaceOnTimeline));
@@ -25,8 +25,8 @@
   try{
    if(selected.length>1){
     if(!importBatch)throw Error('Choose one audio file for this import.');
-    await importBatch(selected,job.signal);
-    message=`${selected.length} audio assets imported.`;
+    await importBatch(selected,job.signal,placed);
+    message=`${selected.length} audio assets imported.${placed ? ` Placed on the timeline at frame ${at!+1}.` : ''}`;
    }else{
     await importFile(selected[0],job.signal,placed);
     message=replacement?'Library sound replaced.':placed?`Audio asset imported. Placed on the timeline at frame ${at!+1}.`:'Audio asset imported. Use Edit audio clips to place it on the timeline.';
@@ -54,7 +54,7 @@
  onchange={event=>{files=Array.from(event.currentTarget.files??[]);message='';error='';}} /></label>
 {#if files.length===1}<p>Selected: {files[0].name}</p>
 {:else if files.length>1}<p>{files.length} audio files selected</p>{/if}
-{#if timelineFrame!==undefined}<label><input type="checkbox" bind:checked={placeOnTimeline} disabled={running||placementDisabled}/> Place on timeline at frame {timelineFrame+1}</label><p>{placementDisabled?'Choose an unlocked layer to place imported audio. Library-only import is still available.':`Timeline layer: ${timelineLayerName}. The clip will follow this layer during frame edits.`}</p>{/if}
+{#if timelineFrame!==undefined}<label><input type="checkbox" bind:checked={placeOnTimeline} disabled={running||placementDisabled}/> Place on timeline at frame {timelineFrame+1}</label><p>{placementDisabled?'Choose an unlocked layer to place imported audio. Library-only import is still available.':`Timeline layer: ${timelineLayerName}. ${files.length>1?'The clips will':'The clip will'} follow this layer during frame edits.`}</p>{/if}
 <button data-import-audio bind:this={importButton} disabled={!files.length||running} onclick={run}>{replacement?'Replace sound':files.length>1?'Import audio assets':'Import audio asset'}</button>
 {#if running}<button bind:this={cancelButton} onclick={()=>controller?.abort()}>{replacement?'Cancel replacement':'Cancel audio import'}</button>{/if}
 <p role="status">{message}</p>{#if error}<p role="alert">{error}</p>{/if}
