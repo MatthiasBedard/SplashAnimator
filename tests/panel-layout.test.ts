@@ -34,6 +34,28 @@ describe('workspace panel preferences', () => {
       groups: [],
     });
   });
+  it('drops the retired Opacity panel while keeping the existing Effects and unrelated layout', () => {
+    const layout = readPanelLayout(JSON.stringify({
+      ...defaultPanelLayout(),
+      sidebarDock: 'left',
+      hidden: ['opacity', 'library'],
+      collapsed: ['opacity', 'paint'],
+      groups: [
+        { id: 'g1', panels: ['opacity', 'layer', 'paint'], active: 'opacity' },
+        { id: 'g2', panels: ['effects', 'library'], active: 'effects' },
+      ],
+    }), true);
+    expect(layout).toEqual({
+      ...defaultPanelLayout(),
+      sidebarDock: 'left',
+      hidden: ['library'],
+      collapsed: ['paint'],
+      groups: [
+        { id: 'g1', panels: ['layer', 'paint'], active: 'layer' },
+        { id: 'g2', panels: ['effects', 'library'], active: 'effects' },
+      ],
+    });
+  });
   it('groups panels, selects the moved panel and preserves independent hidden/collapse choices', () => {
     let p = togglePanel(defaultPanelLayout(), 'paint', 'hidden');
     p = togglePanel(p, 'layer', 'collapsed');

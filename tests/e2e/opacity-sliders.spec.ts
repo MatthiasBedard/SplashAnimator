@@ -151,8 +151,9 @@ for (const mode of ['object', 'merge'] as const)
   }) => {
     const f = await setup(page, mode);
     await f.select();
-    const slider = page.getByRole('slider', { name: 'Object opacity slider', exact: true }),
-      number = page.getByLabel('Object opacity', { exact: true });
+    const effects = page.locator('#dock-body-effects');
+    const slider = effects.getByRole('slider', { name: 'Object opacity slider', exact: true }),
+      number = effects.getByLabel('Object opacity', { exact: true });
     await startDrag(page, slider);
     const amount = Number(await slider.inputValue());
     expect(amount).toBeGreaterThan(20);
@@ -169,9 +170,7 @@ for (const mode of ['object', 'merge'] as const)
     await f.settle();
     await expect(slider).toHaveValue('75');
     if (mode === 'object')
-      await page
-        .locator('#dock-body-paint')
-        .screenshot({ path: 'test-results/opacity-controls.png' });
+      await effects.screenshot({ path: 'test-results/opacity-controls.png' });
     await f.canvas.focus();
     await page.keyboard.press('Control+z');
     await expect.poll(f.read).toEqual(saved);

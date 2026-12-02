@@ -7,7 +7,6 @@ export const PANEL_CATALOG = [
   ['transform', 'Transform'],
   ['group', 'Group selection'],
   ['hierarchy', 'Group hierarchy'],
-  ['opacity', 'Opacity channel'],
   ['junction', 'Shared motion endpoint'],
   ['eyedropper', 'Eyedropper'],
   ['brush', 'Brush'],
@@ -33,6 +32,7 @@ export const PANEL_CATALOG = [
   ['library', 'Library'],
 ] as const;
 export type PanelId = (typeof PANEL_CATALOG)[number][0];
+type StoredPanelId = PanelId | 'symbols' | 'bitmaps' | 'opacity';
 export interface PanelGroup {
   id: string;
   panels: PanelId[];
@@ -57,11 +57,15 @@ export const defaultPanelLayout = (): PanelLayout => ({
   collapsed: [],
   groups: [],
 });
-const known = (id: unknown): id is PanelId =>
-  PANEL_CATALOG.some(([key]) => key === id) || id === 'symbols' || id === 'bitmaps';
+const known = (id: unknown): id is StoredPanelId =>
+  PANEL_CATALOG.some(([key]) => key === id) || id === 'symbols' || id === 'bitmaps' || id === 'opacity';
 export function readPanelLayout(value: string | null, strict = false): PanelLayout {
   try {
-    const data = JSON.parse(value ?? '') as PanelLayout;
+    const data = JSON.parse(value ?? '') as Omit<PanelLayout, 'hidden' | 'collapsed' | 'groups'> & {
+      hidden: StoredPanelId[];
+      collapsed: StoredPanelId[];
+      groups: { id: string; panels: StoredPanelId[]; active: StoredPanelId }[];
+    };
     if (
       data.sizes !== undefined &&
       (!data.sizes ||
@@ -77,7 +81,7 @@ export function readPanelLayout(value: string | null, strict = false): PanelLayo
         ))
     )
       throw Error('Invalid workspace sizes.');
-    const validList = (list: unknown): list is PanelId[] =>
+    const validList = (list: unknown): list is StoredPanelId[] =>
       Array.isArray(list) && list.every(known) && new Set(list).size === list.length;
     if (
       data.version !== 1 ||
@@ -90,7 +94,7 @@ export function readPanelLayout(value: string | null, strict = false): PanelLayo
       !Array.isArray(data.groups)
     )
       throw Error();
-    const members = new Set<PanelId>(),
+    const members = new Set<StoredPanelId>(),
       ids = new Set<string>();
     for (const group of data.groups) {
       if (
@@ -109,26 +113,29 @@ export function readPanelLayout(value: string | null, strict = false): PanelLayo
         members.add(id);
       }
     }
-    // Older workspaces had two library panels. Preserve unrelated preferences
-    // and coalesce both old IDs into one reachable Library tab.
-    const canonical = (id: PanelId): PanelId =>
-      ['symbols', 'bitmaps'].includes(id) ? 'library' : id;
-    const unique = (list: PanelId[]) => [...new Set(list.map(canonical))];
+    // Coalesce the two old library panels and retire the standalone Opacity tab
+    // when reading saved workspace layouts.
+    const canonical = (id: StoredPanelId): PanelId | undefined => {
+      if (id === 'opacity') return undefined;
+      return id === 'symbols' || id === 'bitmaps' ? 'library' : id;
+    };
+    const unique = (list: StoredPanelId[]) =>
+      [...new Set(list.map(canonical).filter((id): id is PanelId => id !== undefined))];
     const used = new Set<PanelId>();
     const groups = data.groups
       .map((group) => {
         const panels = unique(group.panels).filter((id) => !used.has(id));
         panels.forEach((id) => used.add(id));
         const active = canonical(group.active);
-        return { ...group, panels, active: panels.includes(active) ? active : panels[0] };
+        return { ...group, panels, active: active && panels.includes(active) ? active : panels[0] };
       })
       .filter((group) => group.panels.length >= 2);
-    const mergedVisibility = (list: PanelId[]) =>
+    const mergedVisibility = (list: StoredPanelId[]) =>
       unique(list).filter(
         (id) =>
           id !== 'library' ||
           list.some((p) => p === 'library') ||
-          ['symbols', 'bitmaps'].every((legacy) => list.some((p) => String(p) === legacy)),
+          list.includes('symbols') && list.includes('bitmaps'),
       );
     return {
       ...data,

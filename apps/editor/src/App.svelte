@@ -19794,17 +19794,6 @@
 
         </DockPanel>
       {/if}
-      {#if canAuthorOpacity && primary}
-        <DockPanel id="opacity" heading="OPACITY CHANNEL" blocked={liveInputBlocked()||!!liveCurveConfig}>
-        {#key project}
-          {#key JSON.stringify([historyTick, layerId, primary?.id, frame, groupScope])}
-            <OpacityChannel {frame} duration={project.duration} opacity={primary.opacity ?? 1}
-              binding={selectedOpacityChannels.length === 1 ? selectedOpacityChannels[0] : undefined}
-              onapply={applyOpacityChannel} />
-          {/key}
-        {/key}
-        </DockPanel>
-      {/if}
       {#if onMotionJunction && selected.length && activeLayer.drawingMode !== 'merge'}
         <DockPanel id="junction" heading="SHARED MOTION ENDPOINT" blocked={liveInputBlocked()||!!liveCurveConfig}>
         <section aria-label="Shared motion endpoint">
@@ -20373,17 +20362,37 @@
             <button disabled={disabled || !!groupScope.length} onclick={breakSelectedSymbol}>Break apart symbol</button>
           {/key}
         </DockPanel>
+      {/if}
+      {#if primary && (canAuthorOpacity || (primary.kind === 'symbol' ? selected.length === 1 : !crossText))}
         <DockPanel id="effects" heading="EFFECTS" blocked={liveInputBlocked() || !!liveCurveConfig}>
-          {#key instance}
-            <SymbolEffectsPanel {instance} button={!!definition?.buttonStates} {disabled} {maxBlur} scope={inspectorPropertyScope}
-              collapsed={collapsedEffects} oncollapse={id => {
-                collapsedEffects = collapsedEffects.includes(id) ? collapsedEffects.filter(effect => effect !== id) : [...collapsedEffects, id];
-              }}
-              onchange={(patch,label) => {
-                if (gesture || !canEditSymbolInstance(instance)) return;
-                edit(label, () => applySymbolEffectPatch(instance, patch), true, true);
-              }}/>
-          {/key}
+          {#if primary.kind === 'symbol' && selected.length === 1}
+            {@const instance = primary}
+            {@const definition = project.symbols?.find(item => item.id === instance.symbolId)}
+            {@const disabled = !canEditSymbolInstance(instance)}
+            {#key instance}
+              <SymbolEffectsPanel {instance} button={!!definition?.buttonStates} {disabled} {maxBlur} scope={inspectorPropertyScope}
+                collapsed={collapsedEffects} oncollapse={id => {
+                  collapsedEffects = collapsedEffects.includes(id) ? collapsedEffects.filter(effect => effect !== id) : [...collapsedEffects, id];
+                }}
+                onchange={(patch,label) => {
+                  if (gesture || !canEditSymbolInstance(instance)) return;
+                  edit(label, () => applySymbolEffectPatch(instance, patch), true, true);
+                }}/>
+            {/key}
+          {:else if primary.kind !== 'symbol' && !crossText}
+            <NumberSlider label="Object opacity" caption="Opacity" value={(primary.opacity ?? 1) * 100}
+              min={0} max={100} disabled={activeLayer.locked} scope={inspectorPropertyScope}
+              onchange={value => setStyle({ opacity: Math.max(0, Math.min(1, value / 100)) })} />
+          {/if}
+          {#if canAuthorOpacity}
+            {#key project}
+              {#key JSON.stringify([historyTick, layerId, primary.id, frame, groupScope])}
+                <OpacityChannel {frame} duration={project.duration} opacity={primary.opacity ?? 1}
+                  binding={selectedOpacityChannels.length === 1 ? selectedOpacityChannels[0] : undefined}
+                  onapply={applyOpacityChannel} />
+              {/key}
+            {/key}
+          {/if}
         </DockPanel>
       {/if}
       {#if primary}
@@ -20561,7 +20570,6 @@
               onchange={(e) => setStyle({ fillEnabled: e.currentTarget.checked })}
             /></label
           >
-          <NumberSlider label="Object opacity" caption="Opacity" value={(primary.opacity??1)*100} min={0} max={100} disabled={activeLayer.locked} scope={inspectorPropertyScope} onchange={value=>setStyle({opacity:Math.max(0,Math.min(1,value/100))})}/>
           {#if shapes.filter(s=>selected.includes(s.id)).every(s=>(activeLayer.drawingMode==='object'||s.blurRadius||s.blendMode||s.tint)&&s.kind!=='text'&&s.kind!=='symbol'&&!s.brush?.opacityProfile)}
             <TintControls label="Drawing" tint={primary.tint} disabled={activeLayer.locked} scope={inspectorPropertyScope} onchange={patch=>{
               if(activeLayer.locked)return;
