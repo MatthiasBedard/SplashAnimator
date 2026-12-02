@@ -1,6 +1,6 @@
 import { test, expect, type Download, type Page } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
-import { newProject, setAudioClips, validateProject } from '../../packages/document/src';
+import { newLayer, newProject, setAudioClips, validateProject } from '../../packages/document/src';
 import { prepareCreateLiveMotionSpans } from '../../packages/animation/src/live-motion';
 import { encodePcm16Wav } from '../../packages/audio/src/wav-encode';
 import { exportHTML } from '../../packages/export-web/src';
@@ -12,23 +12,34 @@ import { exportHtmlFromShortcut, openHtmlShortcut } from './export-settings';
 import { audioClippingFixture } from '../audio-reduce-clipping';
 import { addRememberedEventArtwork, testMovieEventFixture } from '../test-movie-audio';
 
-for (const mode of ['standard-event', 'high-rate-event', 'high-rate-mix', 'remembered-event'] as const) test(mode === 'remembered-event'
+for (const mode of ['standard-event', 'stream-event', 'high-rate-event', 'high-rate-mix', 'remembered-event'] as const) test(mode === 'remembered-event'
   ? 'remembered HTML exports independent WAV Events with re-evaluated artwork'
   : mode === 'standard-event'
   ? 'HTML WAV Event option publishes independent cues for an offline viewer'
+  : mode === 'stream-event'
+  ? 'HTML WAV Events stay independent of the stereo Stream soundtrack'
   : mode === 'high-rate-event' ? 'HTML Event WAV preserves adjacent 96 kHz envelope points'
     : 'HTML mixed WAV preserves adjacent 96 kHz envelope points', async ({ page }, testInfo) => {
   const token = process.env.SPLASH_TEST_LICENSE;
   test.skip(!token, 'Run with the isolated licensing test fixture.');
   const { project, event } = testMovieEventFixture(undefined, true);
   const remembered = mode === 'remembered-event';
+  const stream = mode === 'stream-event';
   if (remembered) addRememberedEventArtwork(project);
-  const rate = mode === 'standard-event' ? 48000 : 96000, expectedFrames = rate * .8;
-  const sourceFrames = mode === 'standard-event' ? 46000 : 92000;
+  const rate = mode === 'standard-event' || stream ? 48000 : 96000, expectedFrames = rate * .8;
+  const sourceFrames = rate === 48000 ? 46000 : 92000;
   Object.assign(project.assets[0].audio!, { sampleRate: rate, frames: sourceFrames });
   const hasEvents = mode !== 'high-rate-mix';
   const clip = rate === 48000 ? event : { ...event, offsetSamples: 1, volumeEnvelope: [{ sample: 0, gain: .25 }, { sample: 1, gain: 1 }] };
-  setAudioClips(project, [...project.audioClips!, clip]);
+  const timelineClip = { ...project.audioClips![0] };
+  if (stream) {
+    const layer = newLayer('Stream');
+    layer.keys = [0, 6, 7].map(frame => ({ frame, shapes: [] }));
+    project.layers.push(layer);
+    Object.assign(timelineClip, { layerId: layer.id, startMode: 'stream',
+      leftVolumeEnvelope: [{ sample: 0, gain: 1 }], rightVolumeEnvelope: [{ sample: 0, gain: .5 }] });
+  }
+  setAudioClips(project, [timelineClip, clip]);
   await page.addInitScript(({ project, token }) => {
     if (window !== window.top) return;
     localStorage.setItem('splash-license-v1', token!);
@@ -78,8 +89,17 @@ for (const mode of ['standard-event', 'high-rate-event', 'high-rate-mix', 'remem
     expect(files.get('data/animation.js')!.toString()).not.toContain('unexpectedRememberedEventScript');
   }
   const main = files.get('assets/audio/soundtrack.wav')!;
-  expect(main.length).toBe(44 + expectedFrames * 2);
+  expect(main.length).toBe(44 + expectedFrames * (stream ? 4 : 2));
   expect(main.readUInt32LE(24)).toBe(rate);
+  if (stream) {
+    expect(main.readUInt16LE(22)).toBe(2);
+    const expected = Buffer.alloc(expectedFrames * 4);
+    for (let frame = 28800; frame < 33600; frame++) {
+      expected.writeInt16LE(8192, frame * 4);
+      expected.writeInt16LE(4096, frame * 4 + 2);
+    }
+    expect(main.subarray(44)).toEqual(expected);
+  }
   await writeFile(testInfo.outputPath('published-main.wav'), main);
   if (!hasEvents) {
     const pair = 44 + Math.round(.6 * rate) * 2;
@@ -98,8 +118,12 @@ for (const mode of ['standard-event', 'high-rate-event', 'high-rate-mix', 'remem
     return;
   }
   const cue = files.get('assets/audio/event-1.wav')!;
-  expect(cue.length).toBe(44 + (sourceFrames - (rate === 48000 ? 0 : 1)) * 2);
+  expect(cue.length).toBe(44 + (sourceFrames - (rate === 48000 ? 0 : 1)) * (stream ? 4 : 2));
   expect(cue.readUInt32LE(24)).toBe(rate);
+  if (stream) {
+    expect(cue.readUInt16LE(22)).toBe(2);
+    expect(cue.subarray(44)).toEqual(Buffer.alloc(sourceFrames * 4, Buffer.from([0, 32])));
+  }
   if (rate > 48000) expect([cue.readInt16LE(44), cue.readInt16LE(46)]).toEqual([2048, 8192]);
   await writeFile(testInfo.outputPath('published-event.wav'), cue);
   const local = await extractWebDownload(download, testInfo.outputPath('event folder'));
@@ -148,6 +172,7 @@ for (const mode of ['standard-event', 'high-rate-event', 'high-rate-mix', 'remem
   await play.click();
   await time(1.36);
   await expect.poll(async () => (await starts()).length).toBe(4);
+  if (stream) expect((await starts())[2].offset).toBeCloseTo(.65, 10);
   expect((await starts())[3].when).toBeCloseTo(1.5, 10);
   const stopEvents = viewer.getByRole('button', { name: 'Stop Event sounds', exact: true });
   await time(1.52);
