@@ -36,6 +36,9 @@ export function transformStrokePath(source: Vector, operation: Matrix, strokeOpe
   if (source.gradient) edited.gradient = {
     ...source.gradient, from: { ...source.gradient.from }, to: { ...source.gradient.to },
   };
+  if (source.strokeGradient) edited.strokeGradient = {
+    ...source.strokeGradient, from: { ...source.strokeGradient.from }, to: { ...source.strokeGradient.to },
+  };
   normalizeVector(edited);
   transformedMatrix(edited, identity);
   if (!Number.isFinite(edited.width) || !Number.isFinite(edited.height))

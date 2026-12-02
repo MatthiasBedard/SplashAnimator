@@ -95,11 +95,11 @@ async function setup(
     await page.getByLabel('Symbol canvas tool').selectOption(tool.toLowerCase());
     if (tool === 'Pencil') {
       await page.getByLabel('Symbol pencil smoothing', { exact: true }).selectOption('raw');
-      await page.getByLabel('New symbol line color').fill('#ff0000');
+      await page.getByLabel('New symbol line color', { exact: true }).fill('#ff0000');
       await page.getByLabel('New symbol line width').fill('2');
     } else {
       await page.getByText('Smooth symbol brush', { exact: true }).uncheck();
-      await page.getByLabel('New symbol drawing fill').fill('#ff0000');
+      await page.getByLabel('New symbol drawing fill', { exact: true }).fill('#ff0000');
     }
   } else {
     await page.getByRole('button', { name: tool, exact: true }).click();

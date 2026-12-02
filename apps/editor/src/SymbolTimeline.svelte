@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ColorAlphaInput from './ColorAlphaInput.svelte';
   import PopupWindow from './PopupWindow.svelte';
   import { symbolAudioProject } from './symbol-audio-project';
   import AudioPreview from './AudioPreview.svelte';
@@ -2397,7 +2398,8 @@
     <button onclick={()=>{keyFrame=rangeStart+key.offset;if('color' in key)keyColor=key.color;else keyNumber=key.value*(keyProperty==='opacityKeys'?100:1);existingPaintRevision++}}>Frame {rangeStart+key.offset} · {'color' in key?key.color:keyProperty==='opacityKeys'?key.value*100+'%':key.value}</button>
   {/each}
   <label>Symbol property key frame<input type="number" min={rangeStart+1} max={rangeEnd-1} bind:value={keyFrame} oninput={()=>existingPaintRevision++}/></label>
-  {#if colorProperty}<label>Symbol key color<input type="color" bind:value={keyColor} oninput={()=>existingPaintRevision++}/></label>
+  {#if colorProperty && keyProperty==='gradient'}<label>Symbol key color<input type="color" bind:value={keyColor} oninput={()=>existingPaintRevision++}/></label>
+  {:else if colorProperty}<label>Symbol key color<ColorAlphaInput label="Symbol key color" value={keyColor} onchange={color=>{keyColor=color;existingPaintRevision++;}}/></label>
   {:else}<label>Symbol key value<input type="number" step="any" bind:value={keyNumber} oninput={()=>existingPaintRevision++}/></label>{/if}
   <button disabled={rememberedBatch&&!selectedTracks.length} onclick={()=>editRememberedPaint(false,true)}>Set symbol property key</button>
   <button disabled={rememberedBatch&&!selectedTracks.length} onclick={()=>editRememberedPaint(true,true)}>Remove symbol property key</button>

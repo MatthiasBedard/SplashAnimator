@@ -1,5 +1,6 @@
 <script module lang="ts">
   import PopupWindow from './PopupWindow.svelte';
+  import ColorAlphaInput from './ColorAlphaInput.svelte';
   let artworkClipboard = $state<import('../../../packages/document/src').Vector[]>([]);
 </script>
 
@@ -98,11 +99,9 @@
     removeGradientStop,
     transformGradient,
     shapeGradient,
-    gradientPoint,
-    gradientStopPoint,
-    moveGradientStop,
-    gradientAxis,
-    moveGradientAxis,
+    gradientHandles,
+    dragGradientHandle,
+    type GradientHandle,
   } from '../../../packages/geometry/src/gradient';
   import {
     transformBitmap,
@@ -598,32 +597,27 @@
     start: { x: number; y: number };
     before: Snapshot;
     original: Vector;
-    part: 'origin' | 'x' | 'y' | number;
+    part: 'origin' | 'x' | 'y' | GradientHandle;
     view: typeof view;
   } | null = null;
-  function paintHandle(s: Vector, part: 'origin' | 'x' | 'y' | number) {
-    if (typeof part === 'number') return gradientStopPoint(s.gradient!, part);
-    if (s.gradient)
-      return part === 'origin'
-        ? s.gradient.from
-        : part === 'x'
-          ? gradientPoint(s.gradient, s.gradient.to)
-          : gradientAxis(s.gradient);
-    return bitmapHandle(s.bitmap!, part);
+  const GRADIENT_PARTS = ['center', 'focal', 'width', 'size', 'rotate'] as const;
+  /** Flash Gradient Transform handles for gradients; origin and axes for bitmaps. */
+  function paintHandle(s: Vector, part: 'origin' | 'x' | 'y' | GradientHandle) {
+    if (s.gradient) {
+      const handles = gradientHandles(s.gradient);
+      return handles[part as GradientHandle] ?? handles.center;
+    }
+    return bitmapHandle(s.bitmap!, part as 'origin' | 'x' | 'y');
   }
   function bitmapDown(e: PointerEvent) {
     if (!shape || (canvasTool === 'gradient' ? !shape.gradient : !shape.bitmap)) return;
     const p = point(e);
-    const parts: ('origin' | 'x' | 'y' | number)[] = [
-      ...(shape.gradient ? shape.gradient.stops.map((_, i) => i).reverse() : []),
-      'origin',
-      'x',
-      'y',
-    ];
+    const handles = shape.gradient && gradientHandles(shape.gradient);
+    const parts: ('origin' | 'x' | 'y' | GradientHandle)[] = handles
+      ? GRADIENT_PARTS.filter(part => handles[part]) : ['origin', 'x', 'y'];
     const part = parts.find((part) => {
       const q = worldPoint(shape, paintHandle(shape, part));
-      if (typeof part === 'number') q.y += 14 / view.scale;
-      return Math.hypot(q.x - p.x, q.y - p.y) < (typeof part === 'number' ? 6 : 8) / view.scale;
+      return Math.hypot(q.x - p.x, q.y - p.y) < (part === 'center' ? 4 : 9) / view.scale;
     });
     if (part === undefined) return;
     paintGesture = {
@@ -642,7 +636,8 @@
     const g = paintGesture;
     if (!g || g.pointer !== e.pointerId) return;
     const p = point(e);
-    if (e.shiftKey) {
+    // Shift constrains bitmap handles to an axis and gradient rotation to 45° steps.
+    if (e.shiftKey && !g.original.gradient) {
       if (Math.abs(p.x - g.start.x) >= Math.abs(p.y - g.start.y)) p.y = g.start.y;
       else p.x = g.start.x;
     }
@@ -653,24 +648,9 @@
       const next = clone(g.before.artwork),
         target = next.find((s) => s.id === g.original.id)!;
       const destination = { x: original.x + end.x - start.x, y: original.y + end.y - start.y };
-      if (g.original.gradient) {
-        const gradient = g.original.gradient;
-        if (typeof g.part === 'number')
-          target.gradient = moveGradientStop(gradient, g.part, destination);
-        else if (g.part === 'origin')
-          target.gradient = transformGradient(gradient, end.x - start.x, end.y - start.y, 0, 1);
-        else if (g.part === 'y') target.gradient = moveGradientAxis(gradient, destination);
-        else {
-          const to = gradientPoint(gradient, destination, true);
-          if (
-            ![to.x, to.y].every((v) => Number.isFinite(v) && Math.abs(v) <= 100000) ||
-            Math.hypot(to.x - gradient.from.x, to.y - gradient.from.y) < 1e-6
-          )
-            throw new Error('Gradient endpoint must remain finite and distinct from its origin.');
-          target.gradient = { ...clone(gradient), to };
-        }
-      } else if (typeof g.part !== 'number')
-        target.bitmap = moveBitmapHandle(g.original.bitmap!, g.part, destination);
+      if (g.original.gradient)
+        target.gradient = dragGradientHandle(g.original.gradient, g.part as GradientHandle, original, destination, e.shiftKey);
+      else target.bitmap = moveBitmapHandle(g.original.bitmap!, g.part as 'origin' | 'x' | 'y', destination);
       artwork = next;
       error = '';
     } catch (e) {
@@ -2751,33 +2731,47 @@
       shape &&
       ((canvasTool === 'bitmap' && shape.bitmap) || (canvasTool === 'gradient' && shape.gradient))
     ) {
-      const points = (['origin', 'x', 'y'] as const).map((part) =>
-        worldPoint(shape, paintHandle(shape, part)),
-      );
       ctx.setLineDash([]);
       ctx.strokeStyle = '#db2777';
       ctx.fillStyle = '#ffffff';
       ctx.lineWidth = 1 / scale;
-      ctx.beginPath();
-      ctx.moveTo(points[1].x, points[1].y);
-      ctx.lineTo(points[0].x, points[0].y);
-      ctx.lineTo(points[2].x, points[2].y);
-      ctx.stroke();
-      points.forEach((p) => {
-        ctx.fillRect(p.x - 4 / scale, p.y - 4 / scale, 8 / scale, 8 / scale);
-        ctx.strokeRect(p.x - 4 / scale, p.y - 4 / scale, 8 / scale, 8 / scale);
-      });
-      if (shape.gradient)
-        shape.gradient.stops.forEach((stop, i) => {
-          const p = worldPoint(shape!, gradientStopPoint(shape!.gradient!, i));
-          p.y += 14 / scale;
+      if (shape.gradient) {
+        // Flash handles: the paint box, then center, focal, width, size and rotate.
+        const handles = gradientHandles(shape.gradient);
+        const box = handles.box.map(p => worldPoint(shape!, p));
+        ctx.strokeStyle = '#171b27';
+        ctx.beginPath();
+        if (shape.gradient.kind === 'linear') {
+          ctx.moveTo(box[0].x, box[0].y); ctx.lineTo(box[3].x, box[3].y);
+          ctx.moveTo(box[1].x, box[1].y); ctx.lineTo(box[2].x, box[2].y);
+        } else box.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+        ctx.stroke();
+        for (const part of GRADIENT_PARTS) {
+          const local = handles[part];
+          if (!local) continue;
+          const p = worldPoint(shape, local), r = (part === 'center' ? 4 : 5) / scale;
           ctx.beginPath();
-          ctx.arc(p.x, p.y, 4 / scale, 0, Math.PI * 2);
-          ctx.fillStyle = stop.color;
+          if (part === 'width') ctx.rect(p.x - r, p.y - r, 2 * r, 2 * r);
+          else if (part === 'focal') { ctx.moveTo(p.x - r, p.y - r); ctx.lineTo(p.x + r, p.y - r); ctx.lineTo(p.x, p.y + r); ctx.closePath(); }
+          else ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          ctx.fillStyle = part === 'rotate' ? '#e5d9ff' : '#ffffff';
           ctx.fill();
-          ctx.strokeStyle = '#171b27';
           ctx.stroke();
+        }
+      } else {
+        const points = (['origin', 'x', 'y'] as const).map((part) =>
+          worldPoint(shape, paintHandle(shape, part)),
+        );
+        ctx.beginPath();
+        ctx.moveTo(points[1].x, points[1].y);
+        ctx.lineTo(points[0].x, points[0].y);
+        ctx.lineTo(points[2].x, points[2].y);
+        ctx.stroke();
+        points.forEach((p) => {
+          ctx.fillRect(p.x - 4 / scale, p.y - 4 / scale, 8 / scale, 8 / scale);
+          ctx.strokeRect(p.x - 4 / scale, p.y - 4 / scale, 8 / scale, 8 / scale);
         });
+      }
     }
     if(canvasTool==='hierarchy-scale' || canvasTool==='hierarchy-skew'){
       const handles=hierarchyScaleHandles();
@@ -3347,17 +3341,11 @@
   {/if}
   <div class="fields">
     <label
-      >New fill<input
-        type="color"
-        aria-label="New symbol drawing fill"
-        bind:value={newFill}
+      >New fill<ColorAlphaInput label="New symbol drawing fill" value={newFill} onchange={(color) => { newFill = color; }}
       /></label
     >
     <label
-      >New line color<input
-        type="color"
-        aria-label="New symbol line color"
-        bind:value={newStroke}
+      >New line color<ColorAlphaInput label="New symbol line color" value={newStroke} onchange={(color) => { newStroke = color; }}
       /></label
     >
     <label
@@ -3660,10 +3648,7 @@
             >Apply selected symbol text size</button
           >
           <label
-            >Color<input
-              aria-label="Selected symbol text color"
-              type="color"
-              bind:value={rangeColor}
+            >Color<ColorAlphaInput label="Selected symbol text color" value={rangeColor} onchange={(color) => { rangeColor = color; }}
             /></label
           >
           <button disabled={!hasTextRange} onclick={() => styleTextRange({ color: rangeColor })}
@@ -3700,7 +3685,7 @@
             onchange={(e) => setText({ italic: e.currentTarget.checked })}
           />Italic</label
         >
-        <label>Text color<input aria-label="Symbol text color" type="color" value={inlineText ? (inlineTextStyle.color ?? '#000000') : (typeof shape.fill==='string' ? shape.fill : '#000000')} title={inlineText && inlineTextStyle.color===undefined ? 'Mixed colors' : 'Character color'} onchange={e=>setTextColor(e.currentTarget.value)} /></label>
+        <label>Text color<ColorAlphaInput label="Symbol text color" value={inlineText ? (inlineTextStyle.color ?? '#000000') : (typeof shape.fill==='string' ? shape.fill : '#000000')} title={inlineText && inlineTextStyle.color===undefined ? 'Mixed colors' : 'Character color'} onchange={color=>setTextColor(color)} /></label>
         <label
           >Alignment<select
             aria-label="Symbol text alignment"
@@ -3803,15 +3788,13 @@
       {/each}
       {#if shape.kind !== 'symbol'}
         <label
-          >Base fill<input
-            type="color"
-            aria-label="Symbol artwork fill"
+          >Base fill<ColorAlphaInput label="Symbol artwork fill"
             value={shape.fill}
             disabled={!!shape.gradient || !!shape.bitmap}
-            onchange={(e) =>
+            onchange={(color) =>
               change((s) => {
-                const recolored = s.fill !== e.currentTarget.value;
-                s.fill = e.currentTarget.value;
+                const recolored = s.fill !== color;
+                s.fill = color;
                 if (recolored && s.drawingMode === 'merge') {
                   const joined = joinRecoloredFills(artwork, [s.id]);
                   if (joined !== artwork) {
@@ -3824,13 +3807,11 @@
           /></label
         >
         <label
-          >Stroke<input
-            type="color"
-            aria-label="Symbol artwork stroke"
+          >Stroke<ColorAlphaInput label="Symbol artwork stroke"
             value={shape.stroke}
-            onchange={(e) =>
+            onchange={(color) =>
               change((s) => {
-                s.stroke = e.currentTarget.value;
+                s.stroke = color;
               })}
           /></label
         >

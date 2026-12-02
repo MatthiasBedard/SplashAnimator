@@ -229,7 +229,7 @@ test('numeric resize preserves skewed radial paint and rejects collapsed dimensi
   expect(await read()).toEqual(before);
 });
 
-test('canvas stop dragging preserves opacity, cancels and samples exported paint', async ({
+test('gradient width handle preserves stops, cancels and samples exported paint', async ({
   page,
 }) => {
   await page.goto('/');
@@ -262,19 +262,24 @@ test('canvas stop dragging preserves opacity, cancels and samples exported paint
       x: before.gradient!.from.x + (before.gradient!.to.x - before.gradient!.from.x) * t,
       y: 0,
     });
-  const start = at(0.5),
+  // Flash's width handle sits at the end of the ramp; dragging it in narrows the
+  // gradient about its center, leaving the stops untouched.
+  const start = worldPoint(before, before.gradient!.to),
     end = at(0.75);
   await page.getByRole('button', { name: 'Gradient transform', exact: true }).click();
   async function drag() {
-    await page.mouse.move(o.x + start.x * z, o.y + start.y * z + 14);
+    await page.mouse.move(o.x + start.x * z, o.y + start.y * z);
     await page.mouse.down();
-    await page.mouse.move(o.x + end.x * z, o.y + end.y * z + 14, { steps: 8 });
+    await page.mouse.move(o.x + end.x * z, o.y + end.y * z, { steps: 8 });
   }
   await drag();
   await page.mouse.up();
   const changed = await read();
-  expect(changed.gradient!.stops[1].offset).toBeCloseTo(0.75, 2);
-  expect(changed.gradient!.stops[1].opacity).toBe(0.5);
+  const width = (g: NonNullable<typeof before.gradient>) => g.to.x - g.from.x;
+  expect(width(changed.gradient!)).toBeCloseTo(width(before.gradient!) / 2, 1);
+  expect((changed.gradient!.from.x + changed.gradient!.to.x) / 2)
+    .toBeCloseTo((before.gradient!.from.x + before.gradient!.to.x) / 2, 1);
+  expect(changed.gradient!.stops).toEqual(before.gradient!.stops);
   expect({ ...changed, gradient: before.gradient }).toEqual(before);
   await canvas.focus();
   await page.keyboard.press('Control+z');

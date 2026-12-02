@@ -1,4 +1,4 @@
-import type { BasicMotionSpan, Layer, Project, Vector } from '@splash/document';
+import type { BasicMotionSpan, Gradient, Layer, Project, Vector } from '@splash/document';
 import { projectSceneData } from '../../../packages/document/src/scenes';
 import { hasVectorFill } from '../../../packages/geometry/src/merge';
 
@@ -12,12 +12,27 @@ export const STARTER_SWATCHES = [
   '741a25', '743811', '64500b', '264e19', '144a49', '153669', '34266a', '652752',
 ].map(hex => `#${hex}`);
 
-export type ColorTarget = { id: string; label: string; color: string; apply?: (color: string) => void };
+/** `alpha` targets accept #RRGGBBAA; others (stage, layer, tint) stay RGB. */
+export type PaintType = 'none' | 'solid' | 'linear' | 'radial' | 'bitmap';
+/** Flash's Color panel paint type and gradient definition for a fill or stroke. */
+export type PaintStyle = {
+  type: PaintType;
+  types: readonly PaintType[];
+  gradient?: Gradient;
+  setType?: (type: PaintType) => void;
+  setGradient?: (gradient: Gradient) => void;
+};
+export type ColorTarget = {
+  id: string; label: string; color: string; alpha?: boolean; apply?: (color: string) => void;
+  paint?: PaintStyle;
+};
 
 export function normalizeSwatch(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return;
   const hex = raw.trim().replace(/^#/, '').toLowerCase();
   if (/^[\da-f]{6}$/.test(hex)) return `#${hex}`;
+  // Eight digits carry alpha; a fully opaque alpha is stored in the six-digit form.
+  if (/^[\da-f]{8}$/.test(hex)) return hex.endsWith('ff') ? `#${hex.slice(0, 6)}` : `#${hex}`;
   if (/^[\da-f]{3}$/.test(hex)) return `#${[...hex].map(digit => digit.repeat(2)).join('')}`;
 }
 
@@ -38,9 +53,9 @@ export function collectProjectSwatches(projects: readonly Project[]): string[] {
     for (const shape of artwork) {
       if (shape.kind !== 'symbol') {
         if ((shape.kind === 'text' || hasVectorFill(shape)) && !shape.gradient && !shape.bitmap) add(shape.fill);
-        if (shape.strokeWidth && shape.kind !== 'brush') add(shape.stroke);
+        if (shape.strokeWidth && shape.kind !== 'brush' && !shape.strokeGradient) add(shape.stroke);
       }
-      for (const stop of shape.gradient?.stops ?? []) add(stop.color);
+      for (const stop of [...shape.gradient?.stops ?? [], ...shape.strokeGradient?.stops ?? []]) add(stop.color);
       for (const run of shape.text?.runs ?? []) add(run.style.color);
       add(shape.tint?.color);
       add(shape.instanceTint?.color);

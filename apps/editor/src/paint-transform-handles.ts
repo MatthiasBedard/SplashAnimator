@@ -1,65 +1,62 @@
-import type { Point, Vector } from '../../../packages/document/src';
+import type { Gradient, Point, Vector } from '../../../packages/document/src';
 import { worldPoint } from '../../../packages/geometry/src';
 import { bitmapHandle } from '../../../packages/geometry/src/bitmap';
-import { gradientAxis, gradientPoint, gradientStopPoint } from '../../../packages/geometry/src/gradient';
+import { gradientHandles, type GradientHandle } from '../../../packages/geometry/src/gradient';
 
 const bitmapParts = ['origin', 'x', 'y'] as const;
-const gradientParts = ['from', 'to', 'axis'] as const;
-const stopOffset = 14;
+/** Hit order: the center's own dot wins, then the focal triangle that starts on top of it. */
+const gradientParts = ['center', 'focal', 'width', 'size', 'rotate'] as const satisfies readonly GradientHandle[];
 type Projection = (point: Point) => Point;
+export type PaintTarget = 'gradient' | 'strokeGradient';
 type PaintHit =
   | { kind: 'bitmap'; part: (typeof bitmapParts)[number] }
-  | { kind: 'gradient'; part: (typeof gradientParts)[number] }
-  | { kind: 'gradient'; part: 'stop'; index: number };
+  | { kind: 'gradient'; part: GradientHandle };
 
-function projectHandles(shape: Vector, project: Projection) {
+/** The gradient the Gradient Transform tool edits: the fill, unless the stroke was chosen. */
+export function editedGradient(shape: Vector, target: PaintTarget): Gradient | undefined {
+  return target === 'strokeGradient' && shape.kind !== 'text' ? shape.strokeGradient ?? shape.gradient
+    : shape.gradient ?? (shape.kind !== 'text' ? shape.strokeGradient : undefined);
+}
+export function editedGradientKey(shape: Vector, target: PaintTarget): PaintTarget | undefined {
+  const gradient = editedGradient(shape, target);
+  return !gradient ? undefined : gradient === shape.gradient ? 'gradient' : 'strokeGradient';
+}
+
+function projectHandles(shape: Vector, project: Projection, target: PaintTarget) {
   const point = (local: Point) => project(worldPoint(shape, local));
-  const { bitmap, gradient } = shape;
+  const { bitmap } = shape;
+  const gradient = editedGradient(shape, target);
+  const handles = gradient && gradientHandles(gradient);
   return {
     point,
     bitmap: bitmap && bitmapParts.map(part => ({ part, at: point(bitmapHandle(bitmap, part)) })),
-    gradient: gradient && {
-      from: point(gradientPoint(gradient, gradient.from)),
-      to: point(gradientPoint(gradient, gradient.to)),
-      axis: point(gradientAxis(gradient)),
-      stops: gradient.stops.map((stop, index) => {
-        const at = point(gradientStopPoint(gradient, index));
-        return { color: stop.color, x: at.x, y: at.y + stopOffset };
-      }),
+    gradient: gradient && handles && {
+      kind: gradient.kind,
+      parts: gradientParts.flatMap(part => handles[part] ? [{ part, at: point(handles[part]!) }] : []),
+      box: handles.box.map(point),
     },
   };
 }
 
-export function hitPaintTransformHandle(shape: Vector, project: Projection, cursor: Point): PaintHit | undefined {
-  const handles = projectHandles(shape, project);
+export function hitPaintTransformHandle(shape: Vector, project: Projection, cursor: Point, target: PaintTarget = 'gradient'): PaintHit | undefined {
+  const handles = projectHandles(shape, project, target);
   const near = (p: Point, radius: number) => Math.hypot(p.x - cursor.x, p.y - cursor.y) < radius;
   for (const handle of handles.bitmap ?? []) {
     if (near(handle.at, 10)) return { kind: 'bitmap', part: handle.part };
   }
-  if (!handles.gradient) return;
-  const { stops } = handles.gradient;
-  for (let index = stops.length - 1; index >= 0; index--) {
-    if (near(stops[index], 6)) return { kind: 'gradient', part: 'stop', index };
-  }
-  for (const part of gradientParts) {
-    if (near(handles.gradient[part], 10)) return { kind: 'gradient', part };
-  }
+  for (const handle of handles.gradient?.parts ?? [])
+    if (near(handle.at, handle.part === 'center' ? 4 : 9)) return { kind: 'gradient', part: handle.part };
 }
 
 /** Paint in CSS coordinates so skew and reflection affect the guides but never the handles. */
-export function drawPaintTransformHandles(ctx: CanvasRenderingContext2D, shape: Vector, project: Projection) {
-  const handles = projectHandles(shape, project);
+export function drawPaintTransformHandles(ctx: CanvasRenderingContext2D, shape: Vector, project: Projection, target: PaintTarget = 'gradient') {
+  const handles = projectHandles(shape, project, target);
   const square = (p: Point, radius: number, fill: string) => {
     ctx.fillStyle = fill;
     ctx.fillRect(p.x - radius, p.y - radius, 2 * radius, 2 * radius);
     ctx.strokeRect(p.x - radius, p.y - radius, 2 * radius, 2 * radius);
   };
-  const line = (a: Point, b: Point) => {
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-    ctx.stroke();
-  };
+
   ctx.strokeStyle = '#7251b5';
   ctx.lineWidth = 1;
   if (handles.bitmap) {
@@ -80,50 +77,64 @@ export function drawPaintTransformHandles(ctx: CanvasRenderingContext2D, shape: 
       ctx.fillText(['O', 'X', 'Y'][i], p.x + 8, p.y - 8);
     }
   }
-  if (!handles.gradient || !shape.gradient) return;
-  const { from, to, axis, stops } = handles.gradient, gradient = shape.gradient;
-  ctx.strokeStyle = '#171b27';
-  ctx.lineWidth = 2;
-  line(from, to);
-  if (gradient.kind === 'radial') {
-    const radius = Math.hypot(gradient.to.x - gradient.from.x, gradient.to.y - gradient.from.y);
-    ctx.save();
-    ctx.beginPath();
-    for (let i = 0; i <= 64; i++) {
-      const theta = (i * Math.PI) / 32;
-      const p = handles.point(gradientPoint(gradient, {
-        x: gradient.from.x + radius * Math.cos(theta),
-        y: gradient.from.y + radius * Math.sin(theta),
-      }));
-      if (i) ctx.lineTo(p.x, p.y);
-      else ctx.moveTo(p.x, p.y);
-    }
-    ctx.strokeStyle = '#7251b5';
-    ctx.lineWidth = 1;
-    ctx.setLineDash([4, 4]);
-    ctx.stroke();
-    ctx.restore();
-  }
-  ctx.strokeStyle = '#7251b5';
-  line(from, axis);
-  ctx.beginPath();
-  ctx.moveTo(axis.x, axis.y - 6);
-  ctx.lineTo(axis.x + 6, axis.y);
-  ctx.lineTo(axis.x, axis.y + 6);
-  ctx.lineTo(axis.x - 6, axis.y);
-  ctx.closePath();
-  ctx.fillStyle = '#e5d9ff';
-  ctx.fill();
-  ctx.stroke();
+  if (!handles.gradient) return;
+  const { parts, box, kind } = handles.gradient;
+  const at = Object.fromEntries(parts.map(({ part, at }) => [part, at])) as Partial<Record<GradientHandle, Point>>;
+  // The paint box: the two end lines of a linear ramp, or the radial ellipse.
   ctx.strokeStyle = '#171b27';
   ctx.lineWidth = 1;
-  for (const stop of stops) {
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  if (kind === 'linear') {
+    ctx.moveTo(box[0].x, box[0].y);
+    ctx.lineTo(box[3].x, box[3].y);
+    ctx.moveTo(box[1].x, box[1].y);
+    ctx.lineTo(box[2].x, box[2].y);
+  } else box.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+  ctx.stroke();
+  const ring = (p: Point, radius: number, fill: string) => {
     ctx.beginPath();
-    ctx.arc(stop.x, stop.y, 4, 0, Math.PI * 2);
-    ctx.fillStyle = stop.color;
+    ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.stroke();
+  };
+  const arrow = (p: Point, toward: Point) => {
+    const angle = Math.atan2(toward.y - p.y, toward.x - p.x);
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(angle);
+    ctx.beginPath();
+    ctx.moveTo(-3, 0); ctx.lineTo(3, 0); ctx.lineTo(1, -2); ctx.moveTo(3, 0); ctx.lineTo(1, 2);
+    ctx.stroke();
+    ctx.restore();
+  };
+  const center = at.center!;
+  // Center: a small circle that moves the gradient.
+  ring(center, 4, '#ffffff');
+  if (at.focal) {
+    // Focal point: an inverted triangle on the gradient axis.
+    const f = at.focal;
+    ctx.beginPath();
+    ctx.moveTo(f.x - 5, f.y - 4);
+    ctx.lineTo(f.x + 5, f.y - 4);
+    ctx.lineTo(f.x, f.y + 4);
+    ctx.closePath();
+    ctx.fillStyle = '#ffffff';
     ctx.fill();
     ctx.stroke();
   }
-  square(from, 4, '#fff');
-  square(to, 4, '#fff');
+  if (at.width) {
+    // Width: a square with an arrow along the axis.
+    const w = at.width;
+    square(w, 5, '#ffffff');
+    arrow(w, { x: w.x + w.x - center.x, y: w.y + w.y - center.y });
+  }
+  if (at.size) {
+    // Size: a circle with an outward arrow.
+    ring(at.size, 5, '#ffffff');
+    arrow(at.size, { x: 2 * at.size.x - center.x, y: 2 * at.size.y - center.y });
+  }
+  // Rotation: a plain circle.
+  if (at.rotate) ring(at.rotate, 5, '#e5d9ff');
 }

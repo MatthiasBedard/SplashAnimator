@@ -87,7 +87,7 @@ export function createRichTextRuntime() {
       (style.wordSpacing !== undefined &&
         (!Number.isFinite(style.wordSpacing) || Math.abs(style.wordSpacing) > 1000)) ||
       (style.kerning !== undefined && !['auto', 'normal', 'none'].includes(style.kerning)) ||
-      (style.color !== undefined && !/^#[0-9a-f]{6}$/i.test(style.color))
+      (style.color !== undefined && !/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i.test(style.color))
     )
       throw new Error('Invalid text run style.');
     return Object.fromEntries(

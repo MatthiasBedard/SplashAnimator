@@ -1,4 +1,5 @@
 import { id, MAX_SYMBOL_ARTWORK, type BezierNode, type SymbolDefinition, type Vector } from '../../../packages/document/src';
+import { withPaintAlpha } from '../../../packages/document/src/paint-color';
 import { mapPoint, multiply, type Matrix } from '../../../packages/geometry/src/affine';
 import { parseSvgPath, svgNumber, SvgNumbers, type SvgSubpath } from './svg-path';
 
@@ -216,6 +217,10 @@ function paintedPaths(element: Element, matrix: Matrix, paint: Paint, canvas: Ca
     throw Error('An SVG compound contour needs at least three anchors.');
   if (paths.length === 1 && paths[0].closed && fillAlpha && strokeAlpha && fillAlpha === strokeAlpha)
     return [vector(paths, matrix, { ...base, fillEnabled: true, strokeWidth: width, opacity: alpha * fillAlpha })];
+  if (paths.length === 1 && paths[0].closed && fillAlpha && strokeAlpha)
+    // Different fill and stroke opacities fit one shape with #RRGGBBAA paint.
+    return [vector(paths, matrix, { ...base, fill: withPaintAlpha(base.fill, fillAlpha),
+      stroke: withPaintAlpha(base.stroke, strokeAlpha), fillEnabled: true, strokeWidth: width, opacity: alpha })];
   const artwork: Vector[] = [];
   if (fillAlpha && area.length) artwork.push(vector(area.map(path => ({ ...path, closed: true })), matrix,
     { ...base, fillEnabled: true, strokeWidth: 0, opacity: alpha * fillAlpha }));

@@ -228,7 +228,7 @@ test('merge mode joins fills, cuts nested regions, and keeps the cut after delet
   await expect(page.getByText(/2 objects at frame 1/)).toBeVisible();
   await page.getByRole('button', { name: 'Selection', exact: true }).click();
   await page.mouse.click(b.x + 450, b.y + 235);
-  await expect(page.getByLabel('Selected fill')).toHaveValue('#22cc88');
+  await expect(page.getByLabel('Selected fill', { exact: true })).toHaveValue('#22cc88');
   await page.keyboard.press('Delete');
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
   await expect(page.getByText(/1 object at frame 1/)).toBeVisible();

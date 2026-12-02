@@ -833,7 +833,7 @@ test('remembered color keys recover stage fill and stroke and undo independently
   for(const [property,frame,color] of [['fill','3','#00ff00'],['stroke','5','#0000ff']]){
     await page.getByLabel('Remembered color property').selectOption(property);
     await page.getByLabel('Remembered color key frame').fill(frame);
-    await page.getByLabel('Remembered key color').fill(color);
+    await page.getByLabel('Remembered key color', { exact: true }).fill(color);
     await page.getByRole('button',{name:'Set remembered color key',exact:true}).click();
   }
   const saved=await f.read();
@@ -941,7 +941,7 @@ test('remembered gradient stop key restores rendered color after recovery and su
   }
   await openStops();
   await page.getByLabel('Remembered color key frame').fill('3');
-  await page.getByLabel('Remembered key color').fill('#00ff00');
+  await page.getByLabel('Remembered key color', { exact: true }).fill('#00ff00');
   await page.getByRole('button',{name:'Set remembered color key',exact:true}).click();
   await page.getByLabel('Gradient stop interval easing',{exact:true}).selectOption('in');
   await page.getByRole('button',{name:'Apply gradient stop interval easing',exact:true}).click();

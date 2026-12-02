@@ -71,7 +71,7 @@ test('groups persist, isolate member edits, move together, duplicate independent
   await page.getByRole('button', { name: 'Edit group', exact: true }).click();
   await expect(page.getByLabel('Group editing depth')).toHaveText('Group level 1');
   await page.mouse.click(b.x + 290, b.y + 220);
-  await page.getByLabel('Selected fill').fill('#ff0000');
+  await page.getByLabel('Selected fill', { exact: true }).fill('#ff0000');
   await page.getByRole('button', { name: 'Exit group', exact: true }).click();
   await page.getByLabel('Drawing stage').focus();
   await page.keyboard.press('Control+d');

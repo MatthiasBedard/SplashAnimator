@@ -40,7 +40,10 @@
 
   import DockPanel from './DockPanel.svelte';
   import ColorPanel from './ColorPanel.svelte';
-  import { collectProjectSwatches, type ColorTarget } from './color-swatches';
+  import ColorAlphaInput from './ColorAlphaInput.svelte';
+  import { paintAlpha, paintRgb, withPaintAlpha } from '../../../packages/document/src/paint-color';
+  import { collectProjectSwatches, type ColorTarget, type PaintStyle, type PaintType } from './color-swatches';
+  import { defaultGradient, fitGradient, lockedGradient } from './gradient-style';
   import PanelWorkspace from './PanelWorkspace.svelte';
   import WorkspaceDivider from './WorkspaceDivider.svelte';
   import BottomDock from './BottomDock.svelte';
@@ -1583,7 +1586,8 @@
   import { penAnchorAction, penAnchorCursor, preparePenAnchorEdit } from './pen-anchor-edit';
   import {createMotionFrameSampler} from '../../../packages/animation/src/motion-frames';
   import {admitSymbolGroup,admitSymbolStageContext} from './symbol-stage-ownership';
-  import {drawPaintTransformHandles,hitPaintTransformHandle} from './paint-transform-handles';
+  import {drawPaintTransformHandles,editedGradientKey,hitPaintTransformHandle,type PaintTarget} from './paint-transform-handles';
+  import { dragGradientHandle, gradientHandles, type GradientHandle } from '../../../packages/geometry/src/gradient';
   import {captureFrameSymbolSimplifyContext} from './frame-symbol-simplify-context';
   import {captureStaticSymbolSimplifyContext} from './symbol-simplify-context';
   import {captureNewStaticSymbolSimplifyContext,captureNewFrameSymbolSimplifyContext} from './new-symbol-simplify-context';
@@ -2024,6 +2028,7 @@
     type Project,
     type SymbolDefinition,
     type Vector,
+    type Gradient,
     type Point,
   } from '../../../packages/document/src';
   import {
@@ -2135,11 +2140,6 @@
     editGradientStop,
     transformGradient,
     shapeGradient,
-    gradientPoint,
-    gradientAxis,
-    gradientStopPoint,
-    moveGradientStop,
-    moveGradientAxis,
     removeGradientStop,
   } from '../../../packages/geometry/src/gradient';
   let snapGrid = $state(initialPreferences.snapGrid),
@@ -2234,8 +2234,9 @@
     gradientSkew = $state(0);
   let eyedropperSource = $state('stored');
   let keepEyedropper = $state(false);
-  let gradientStopIndex = 0;
-  let gradientPart: 'from' | 'to' | 'axis' | 'stop' = 'to';
+  let gradientPart: GradientHandle = 'center';
+  // The Gradient Transform tool edits the fill gradient, or the stroke's when it was clicked.
+  let gradientTarget = $state<PaintTarget>('gradient');
   let partialPaint = $state(false);
   let paintRegion = $state<PaintRegion>([]);
   let dragPaintRegion = $state(false);
@@ -2625,7 +2626,12 @@
     tool = $state<Tool>('select');
   let fill = $state('#6d5efc'),
     stroke = $state('#292444'),
+    // Flash Color panel styles for new artwork: gradients are fitted to each new shape.
+    fillGradient = $state<Gradient | undefined>(),
+    noShapeFill = $state(false),
+    strokeGradientStyle = $state<Gradient | undefined>(),
     noShapeStroke = $state(false),
+    lockFill = $state(false),
     strokeWidth = $state(2),
     zoom = $state(0.8),
     pan = $state({ x: 0, y: 0 });
@@ -2821,11 +2827,13 @@
     finishBrushPublicationFrame?.();
   });
   onDestroy(drawingWorker.cancel);
-  type QueuedPencil = { kind: 'pencil'; shape: Vector; objects: boolean } & NonNullable<EditorGesture['pencilFilter']>;
+  type QueuedPencil = { kind: 'pencil'; shape: Vector; objects: boolean; strokeGradient?: Gradient } & NonNullable<EditorGesture['pencilFilter']>;
   type QueuedShape = { kind: 'shape'; shape: Vector; smoothPen?: boolean; removeCoveredStrokes: boolean };
   type QueuedErase = { kind: 'erase'; trail: Point[]; radius: number; mode: typeof eraserMode; selection?: string[] };
   type QueuedPaint = { kind: 'paint'; tool: 'bucket' | 'ink'; point: Point; radius: number;
-    fill: string; stroke: string; width: number; gap: number; inkScope: typeof inkScope };
+    fill: string; stroke: string; width: number; gap: number; inkScope: typeof inkScope;
+    /** Current Color panel gradients and Lock Fill, captured when the click is queued. */
+    gradient?: Gradient; strokeGradient?: Gradient; lockFill?: boolean };
   type QueuedPaintDrop = { kind: 'paint-drop'; drop: FloatingPaintDrop };
   type DrawingJob = QueuedBrush | QueuedPencil | QueuedShape | QueuedErase | QueuedPaint | QueuedPaintDrop;
   type DrawingQueueOwner = { source: Project; frame: number; layer: string; scope: string };
@@ -4624,6 +4632,11 @@
       key.shapes = result.shapes;
     }
     if (splitLayer) enterDrawingLayer(owner, destination);
+    // Object-drawing pencil lines take the current gradient stroke, fitted to the finished line.
+    if (!merge && job.strokeGradient && result.shape.strokeWidth > 0) {
+      const box = paintBox(result.shape);
+      result.shape.strokeGradient = fitGradient(job.strokeGradient, box.left, box.top, box.width, box.height);
+    }
     if (!merge) insertInScope([result.shape]);
     selected = merge ? [] : [result.shape.id];
     changed(before, merge ? 'Merge drawing' : 'Draw ' + result.shape.kind, stamp);
@@ -5764,6 +5777,7 @@
       return;
     }
     if (s.closed && noShapeStroke) s.strokeWidth = 0;
+    applyDrawingPaint(s);
     enqueueDrawing({ kind: 'shape', shape: s, smoothPen: penSmoothing, removeCoveredStrokes });
   }
   function recordGestureSample(points: Point[], sample: Point, endpoint = false, minimumDistance?: number) {
@@ -5858,6 +5872,7 @@
       }
       region.groups = [...groupScope];
       region.drawingMode = layer.drawingMode;
+      if (job.gradient) region.gradient = placeGradient(job.gradient, region, !!job.lockFill);
       const first = input.findIndex(directMember);
       result = [...input];
       result.splice(first < 0 ? result.length : first, 0, region);
@@ -5897,6 +5912,7 @@
         target.fill = job.fill;
         delete target.gradient;
         delete target.bitmap;
+        if (job.gradient) target.gradient = placeGradient(job.gradient, target, !!job.lockFill);
         fillJoin = joinLayerFills(layer, key, input, [target.id]);
         result = fillJoin?.artwork ?? input;
         nextSelection = [target.id];
@@ -5904,6 +5920,10 @@
       } else {
         target.stroke = job.stroke;
         target.strokeWidth = job.width;
+        // The Ink Bottle applies the current stroke style, gradient or solid.
+        if (job.strokeGradient && target.kind !== 'text' && target.kind !== 'brush')
+          target.strokeGradient = placeGradient(job.strokeGradient, target, !!job.lockFill);
+        else delete target.strokeGradient;
         result = merge ? await mergeDrawings(input) : input;
         if (result.some(s => s.id === target.id)) nextSelection = [target.id];
         label = 'Paint stroke';
@@ -7244,7 +7264,7 @@
         const rect = canvas.getBoundingClientRect();
         const picked = hitPaintTransformHandle(primary, point => stageCssPoint(point, rect), {
           x: e.clientX - rect.left, y: e.clientY - rect.top,
-        });
+        }, gradientTarget);
         const start = picked ? ordinaryTransformPoint(e, rect) : p;
         if (picked?.kind === 'bitmap') {
           gesture = { before, start, last: start, kind: 'bitmap', bitmapPart: picked.part, basePan: pan };
@@ -7252,13 +7272,16 @@
         }
         if (picked?.kind === 'gradient') {
           gradientPart = picked.part;
-          if (picked.part === 'stop') gradientStopIndex = picked.index;
+          gradientTarget = editedGradientKey(primary, gradientTarget) ?? 'gradient';
           gesture = { before, start, last: start, kind: 'gradient', basePan: pan };
           return;
         }
       }
       const found = topShape(p);
       selected = found ? [found.id] : [];
+      // Clicking a stroke edits its gradient; clicking a fill edits the fill's.
+      if (found) gradientTarget = found.strokeGradient && (!found.gradient || hitPart(found, p, 4 / zoom) === 'stroke')
+        ? 'strokeGradient' : 'gradient';
       return;
     }
     if (!temporarySelect && (tool === 'bucket' || tool === 'ink')) {
@@ -7271,7 +7294,10 @@
       }
       enqueueDrawing({ kind: 'paint', tool, point: p, radius: 4 / zoom, fill, stroke,
         width: Math.max(0, Math.min(200, Number(strokeWidth) || 0)),
-        gap: Math.max(0, Math.min(40, Number(bucketGap) || 0)), inkScope });
+        gap: Math.max(0, Math.min(40, Number(bucketGap) || 0)), inkScope,
+        ...(fillGradient ? { gradient: clone(fillGradient) } : {}),
+        ...(strokeGradientStyle ? { strokeGradient: clone(strokeGradientStyle) } : {}),
+        lockFill });
       return;
     }
     if (tool === 'subselect') {
@@ -7827,34 +7853,26 @@
         status = 'Keep bitmap axes apart and within paint coordinate limits';
       }
     }
-    if (g.kind === 'gradient' && primary?.gradient) {
+    const paintKey = primary && editedGradientKey(primary, gradientTarget);
+    if (g.kind === 'gradient' && primary && paintKey) {
       const original = keyAt(
         g.before.layers.find((l) => l.id === layerId)!,
         frame,
       ).shapes.find((s) => s.id === primary!.id)!;
-      const origin = worldPoint(
-        original,
-        gradientPart === 'stop'
-          ? gradientStopPoint(original.gradient!, gradientStopIndex)
-          : gradientPart === 'axis'
-            ? gradientAxis(original.gradient!)
-            : gradientPoint(original.gradient!, original.gradient![gradientPart]),
-      );
+      const paint = original[paintKey]!;
+      const handle = gradientHandles(paint)[gradientPart] ?? gradientHandles(paint).center;
+      const origin = worldPoint(original, handle);
       const target = localPoint(
         primary,
-        snapPosition({ x: origin.x + p.x - g.start.x, y: origin.y + p.y - g.start.y }, e.altKey),
+        gradientPart === 'center' || gradientPart === 'focal'
+          ? snapPosition({ x: origin.x + p.x - g.start.x, y: origin.y + p.y - g.start.y }, e.altKey)
+          : { x: origin.x + p.x - g.start.x, y: origin.y + p.y - g.start.y },
       );
-      if (gradientPart === 'stop')
-        primary.gradient = moveGradientStop(original.gradient!, gradientStopIndex, target);
-      else if (gradientPart === 'axis') {
-        try {
-          primary.gradient = moveGradientAxis(original.gradient!, target);
-        } catch {
-          status = 'Keep the gradient axis away from a collapsed line';
-        }
-      } else
-        primary.gradient[gradientPart] =
-          gradientPart === 'from' ? target : gradientPoint(original.gradient!, target, true);
+      try {
+        primary[paintKey] = dragGradientHandle(paint, gradientPart, handle, target, e.shiftKey);
+      } catch {
+        status = 'Keep the gradient within its transform limits';
+      }
     }
     if (g.kind === 'move') {
       const originalKey = keyAt(g.before.layers.find(l => l.id === layerId)!, frame);
@@ -8043,6 +8061,7 @@
         draft.y = Math.min(g.start.y, g.start.y + dy);
         draft.width = Math.abs(dx);
         draft.height = Math.abs(dy);
+        if (fillGradient || strokeGradientStyle || noShapeFill) applyDrawingPaint(draft);
         if (draft.kind === 'line')
           draft.points = [
             { x: g.start.x - draft.x, y: g.start.y - draft.y },
@@ -8280,7 +8299,8 @@
         const incoming = clone(draft), options = g.pencilFilter ?? {mode:pencilMode,smoothing:pencilSmoothing,optimize:pencilOptimize,viewScale:zoom};
         gesture = null;
         stageDispatch.release();
-        enqueueDrawing({ kind: 'pencil', shape: incoming, ...options, objects: pencilObjects });
+        enqueueDrawing({ kind: 'pencil', shape: incoming, ...options, objects: pencilObjects,
+          ...(strokeGradientStyle ? { strokeGradient: clone(strokeGradientStyle) } : {}) });
         draft = null;
         return;
       }
@@ -8294,7 +8314,7 @@
         return;
       }
       if (draft.width + draft.height > 2) {
-        const completed = clone(draft);
+        const completed = applyDrawingPaint(clone(draft));
         gesture = null;
         stageDispatch.release();
         draft = null;
@@ -8860,6 +8880,7 @@
       for (const s of targets) {
         Object.assign(s, patch);
         if (patch.gradient) s.gradient = clone(patch.gradient);
+        if (patch.strokeGradient) s.strokeGradient = clone(patch.strokeGradient);
         if (patch.brush) s.brush = clone(patch.brush);
         if (patch.bitmap) s.bitmap = clone(patch.bitmap);
       }
@@ -8896,6 +8917,75 @@
     if (!primary?.gradient) return;
     setStyle({ gradient: editGradientStop(primary.gradient, index, { color }) });
   }
+  /** Set a stop from a paint color: RGB becomes the stop color, alpha its opacity. */
+  function gradientStopPaint(index: number, paint: string) {
+    if (!primary?.gradient) return;
+    setStyle({ gradient: editGradientStop(primary.gradient, index, { color: paintRgb(paint), opacity: paintAlpha(paint) }) });
+  }
+  /** Local box that new paint is fitted to, as Flash sizes gradients to the shape. */
+  function paintBox(s: Vector) {
+    const points = s.contours?.length ? s.contours.flat() : s.kind === 'bezier' ? (s.nodes ?? [])
+      : s.kind === 'line' || s.kind === 'path' || (s.kind === 'polygon' && s.points.length) ? s.points : [];
+    if (!points.length) return { left: 0, top: 0, width: s.width, height: s.height };
+    const xs = points.map(p => p.x), ys = points.map(p => p.y);
+    const left = Math.min(...xs), top = Math.min(...ys);
+    return { left, top, width: Math.max(...xs) - left, height: Math.max(...ys) - top };
+  }
+  /** Place a Color panel gradient on painted artwork: fitted to it, or with Lock Fill, across the stage. */
+  function placeGradient(template: Gradient, target: Vector, locked: boolean) {
+    if (locked) return lockedGradient(template, project.width, project.height, target);
+    const box = paintBox(target);
+    return fitGradient(template, box.left, box.top, box.width, box.height);
+  }
+  /** Give new artwork the Color panel's current fill and stroke styles. */
+  function applyDrawingPaint(s: Vector) {
+    const box = paintBox(s);
+    const filled = ['rectangle', 'ellipse', 'polygon'].includes(s.kind) || (s.kind === 'bezier' && s.closed);
+    if (filled && noShapeFill) s.fillEnabled = false;
+    else if (filled && fillGradient) s.gradient = fitGradient(fillGradient, box.left, box.top, box.width, box.height);
+    if (s.strokeWidth > 0 && strokeGradientStyle && s.kind !== 'brush' && s.kind !== 'text')
+      s.strokeGradient = fitGradient(strokeGradientStyle, box.left, box.top, box.width, box.height);
+    return s;
+  }
+  const PAINT_TYPES = ['none', 'solid', 'linear', 'radial'] as const;
+  function fillPaintStyle(object: Vector, editable: boolean): PaintStyle {
+    const type: PaintType = object.fillEnabled === false ? 'none' : object.bitmap ? 'bitmap'
+      : object.gradient?.kind ?? 'solid';
+    return {
+      type, gradient: object.gradient,
+      types: object.kind === 'text' ? ['solid', 'linear', 'radial'] : object.bitmap ? [...PAINT_TYPES, 'bitmap'] : PAINT_TYPES,
+      setType: editable ? next => {
+        if (next === type || next === 'bitmap') return;
+        if (next === 'none') setStyle({ fillEnabled: false });
+        else if (next === 'solid') setStyle({ fillEnabled: true, gradient: undefined, bitmap: undefined });
+        else {
+          const box = paintBox(object);
+          const fitted = fitGradient(defaultGradient(next, object.fill, object.gradient ?? fillGradient), box.left, box.top, box.width, box.height);
+          setStyle({ fillEnabled: true, bitmap: undefined,
+            gradient: object.gradient?.transform ? { ...fitted, transform: [...object.gradient.transform] } : fitted });
+        }
+      } : undefined,
+      setGradient: editable ? gradient => setStyle({ gradient }) : undefined,
+    };
+  }
+  function strokePaintStyle(object: Vector, editable: boolean): PaintStyle {
+    const type: PaintType = !object.strokeWidth ? 'none' : object.strokeGradient?.kind ?? 'solid';
+    const width = object.strokeWidth || Math.max(1, Math.min(200, Number(strokeWidth) || 1));
+    return {
+      type, gradient: object.strokeGradient, types: PAINT_TYPES,
+      setType: editable ? next => {
+        if (next === type || next === 'bitmap') return;
+        if (next === 'none') setStyle({ strokeWidth: 0, strokeGradient: undefined });
+        else if (next === 'solid') setStyle({ strokeWidth: width, strokeGradient: undefined });
+        else {
+          const box = paintBox(object);
+          setStyle({ strokeWidth: width, strokeGradient: fitGradient(
+            defaultGradient(next, object.stroke, object.strokeGradient ?? strokeGradientStyle), box.left, box.top, box.width, box.height) });
+        }
+      } : undefined,
+      setGradient: editable ? strokeGradient => setStyle({ strokeGradient }) : undefined,
+    };
+  }
   function colorTargets(): ColorTarget[] {
     const targets: ColorTarget[] = [];
     const blocked = !!(busy || pendingDrawingJobs || playing || preview || canvasResize ||
@@ -8911,16 +9001,18 @@
         } : undefined });
     } else if (primary && !shapes.some(shape => shape.kind === 'symbol' && selected.includes(shape.id))) {
       const object = primary;
-      targets.push({ id: 'selection-fill', label: object.kind === 'text' ? 'Text fill' : 'Selection solid fill', color: object.fill,
+      targets.push({ id: 'selection-fill', label: object.kind === 'text' ? 'Text fill' : 'Selection fill', color: object.fill, alpha: true,
         apply: artworkBlocked ? undefined : color => {
           if (object.kind === 'text' && selected.length === 1) setTextColor(color);
           else setShape('fill', color);
-        } });
-      if (object.kind !== 'text') targets.push({ id:'selection-stroke', label:'Selection stroke', color:object.stroke,
-        apply: artworkBlocked ? undefined : color => setShape('stroke', color) });
+        }, paint: fillPaintStyle(object, !artworkBlocked) });
+      if (object.kind !== 'text' && object.kind !== 'brush') targets.push({ id:'selection-stroke', label:'Selection stroke', color:object.stroke, alpha: true,
+        apply: artworkBlocked ? undefined : color => setShape('stroke', color), paint: strokePaintStyle(object, !artworkBlocked) });
+      // A stop's alpha is its opacity.
       object.gradient?.stops.forEach((stop, index) => targets.push({ id:`gradient-${index}`, label:`Gradient stop ${index + 1}`,
-        color:stop.color, apply: artworkBlocked ? undefined : color => gradientStop(index, color) }));
-      if (object.kind === 'text' && hasTextRange) targets.push({ id:'text-range', label:'Text range', color:rangeColor,
+        color:withPaintAlpha(stop.color, stop.opacity ?? 1), alpha: true,
+        apply: artworkBlocked ? undefined : color => gradientStopPaint(index, color) }));
+      if (object.kind === 'text' && hasTextRange) targets.push({ id:'text-range', label:'Text range', color:rangeColor, alpha: true,
         apply: artworkBlocked ? undefined : color => { rangeColor = color; formatSelection({ color }); } });
       if (object.tint) targets.push({ id:'drawing-tint', label:'Drawing tint', color:object.tint.color,
         apply: artworkBlocked ? undefined : color => edit('Change drawing tint', () => {
@@ -8932,8 +9024,22 @@
       apply: artworkBlocked ? undefined : color => edit('Change group tint', () => {
         for (const member of blurGroup?.members ?? []) if (member.groupBlur?.tint) member.groupBlur.tint.color = color;
       }, true) });
-    targets.push({id:'drawing-fill', label:'Drawing fill', color:fill, apply: color => { fill = color; }},
-      {id:'drawing-stroke', label:'Drawing stroke', color:stroke, apply: setDrawingStrokeColor});
+    targets.push({id:'drawing-fill', label:'Drawing fill', color:fill, alpha: true, apply: color => { fill = color; noShapeFill = false; },
+      paint: { type: noShapeFill ? 'none' : fillGradient?.kind ?? 'solid', types: PAINT_TYPES, gradient: fillGradient,
+        setType: next => {
+          noShapeFill = next === 'none';
+          if (next === 'solid') fillGradient = undefined;
+          else if (next === 'linear' || next === 'radial') fillGradient = defaultGradient(next, fill, fillGradient);
+        },
+        setGradient: gradient => { fillGradient = gradient; } }},
+      {id:'drawing-stroke', label:'Drawing stroke', color:stroke, alpha: true, apply: setDrawingStrokeColor,
+        paint: { type: noShapeStroke ? 'none' : strokeGradientStyle?.kind ?? 'solid', types: PAINT_TYPES, gradient: strokeGradientStyle,
+          setType: next => {
+            noShapeStroke = next === 'none';
+            if (next === 'solid') strokeGradientStyle = undefined;
+            else if (next === 'linear' || next === 'radial') strokeGradientStyle = defaultGradient(next, stroke, strokeGradientStyle);
+          },
+          setGradient: gradient => { strokeGradientStyle = gradient; } }});
     if (!scopedSymbol) targets.push({id:'stage', label:'Stage background', color:project.background,
       apply: blocked ? undefined : color => edit('Change stage color', () => { project.background = color; }, true) });
     targets.push({id:'layer-outline', label:'Layer outline', color:activeLayer.outlineColor ?? DEFAULT_LAYER_OUTLINE,
@@ -16560,12 +16666,12 @@
       }
       ctx.restore();
     }
-    if (tool === 'gradient' && primary && (primary.bitmap || primary.gradient)) {
+    if (tool === 'gradient' && primary && (primary.bitmap || primary.gradient || primary.strokeGradient)) {
       const rect = canvas.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
         ctx.save();
         ctx.setTransform(dpr * viewWidth / rect.width, 0, 0, dpr * viewHeight / rect.height, 0, 0);
-        drawPaintTransformHandles(ctx, primary, point => stageCssPoint(point, rect));
+        drawPaintTransformHandles(ctx, primary, point => stageCssPoint(point, rect), gradientTarget);
         ctx.restore();
       }
     }
@@ -17725,10 +17831,11 @@
           type="color"
           title="Eyedropper: Alt-click samples rendered artwork into this fill"
           aria-label="Drawing fill"
-          bind:value={fill}
+          value={paintRgb(fill)}
+          onchange={(e) => { fill = withPaintAlpha(e.currentTarget.value, paintAlpha(fill)); }}
         /></label
       ><label class="swatch stroke-swatch" class:no-shape-stroke={noShapeStroke} title={noShapeStroke ? 'Choose a stroke color to restore shape outlines' : 'Stroke'}
-        ><input type="color" aria-label="Drawing stroke" bind:value={() => stroke, setDrawingStrokeColor} /></label
+        ><input type="color" aria-label="Drawing stroke" value={paintRgb(stroke)} onchange={(e) => setDrawingStrokeColor(withPaintAlpha(e.currentTarget.value, paintAlpha(stroke)))} /></label
       ><button type="button" class="no-stroke-tool" class:chosen={noShapeStroke} aria-pressed={noShapeStroke}
         aria-label="No stroke for shapes" title="No stroke for new shapes" onclick={() => noShapeStroke = !noShapeStroke}>
         <svg aria-hidden="true" focusable="false" width="22" height="22" viewBox="0 0 24 24" fill="none">
@@ -18868,7 +18975,7 @@
     <button onclick={()=>{colorKeyFrame=rangeStart+key.offset+1;colorKeyValue=key.color;existingPaintRevision++}}>Frame {rangeStart+key.offset+1} · {colorKeyProperty} {key.color}</button>
   {/each}
   <label>Remembered color key frame<input type="number" min={rangeStart+2} max={rangeEnd} bind:value={colorKeyFrame} oninput={()=>existingPaintRevision++}/></label>
-  <label>Remembered key color<input type="color" bind:value={colorKeyValue} oninput={()=>existingPaintRevision++}/></label>
+  <label>Remembered key color{#if colorKeyProperty==='gradient'}<input type="color" bind:value={colorKeyValue} oninput={()=>existingPaintRevision++}/>{:else}<ColorAlphaInput label="Remembered key color" value={colorKeyValue} onchange={color=>{colorKeyValue=color;existingPaintRevision++;}}/>{/if}</label>
   <button disabled={foregroundBusy} onclick={()=>editRememberedPaint(false,true)}>Set remembered color key</button>
   <button disabled={foregroundBusy} onclick={()=>editRememberedPaint(true,true)}>Remove remembered color key</button>
   {#if rememberedColorSpan && rememberedColorKeys}
@@ -19798,9 +19905,13 @@
               bind:value={bucketGap}
             /></label
           >
+          <label class="property-line"
+            ><input type="checkbox" aria-label="Lock fill" bind:checked={lockFill} />Lock fill</label
+          >
           <p class="hint">
             Stage units. Zero requires closed outlines. Nearby open endpoints can be bridged for the
-            fill without changing strokes. Uses this layer and group.
+            fill without changing strokes. Uses this layer and group. With a gradient fill, Lock fill
+            spreads one gradient across the stage instead of fitting it to each fill.
           </p>
         </DockPanel>{/if}
       {#if tool === 'eraser'}<DockPanel id="eraser" heading="ERASER" blocked={liveInputBlocked()||!!liveCurveConfig}>
@@ -20127,8 +20238,9 @@
                 >Reset gradient axes</button
               >
               <p class="hint">
-                Drag colored dots to move stops; drag the purple diamond to change ellipse height
-                and skew. Alt bypasses snapping; Escape cancels.
+                With Transform gradient (F): drag the center circle to move, the square to change
+                width, the arrow circle to resize, the plain circle to rotate (Shift: 45° steps) and the
+                triangle to move a radial focal point. Alt bypasses snapping; Escape cancels.
               </p>
               <p class="hint">
                 Local units. Rotation and uniform scaling use the gradient start/center as pivot.
@@ -20139,18 +20251,12 @@
 
             <button onclick={() => chooseTool('gradient')}>Transform gradient (F)</button>{/if}
           <label class="property-line"
-            >Fill<input
-              type="color"
-              aria-label="Selected fill"
-              value={primary.fill}
-              onchange={(e) => setShape('fill', e.currentTarget.value)}
+            >Fill<ColorAlphaInput label="Selected fill" value={primary.fill}
+              onchange={(color) => setShape('fill', color)}
             /></label
           ><label class="property-line"
-            >Stroke<input
-              type="color"
-              aria-label="Selected stroke"
-              value={primary.stroke}
-              onchange={(e) => setShape('stroke', e.currentTarget.value)}
+            >Stroke<ColorAlphaInput label="Selected stroke" value={primary.stroke}
+              onchange={(color) => setShape('stroke', color)}
             /></label
           ><label class="property-line"
             >Stroke width<input
@@ -20608,10 +20714,8 @@
                 >Apply range size</button
               >
               <label
-                >Range color<input
-                  aria-label="Range color"
-                  type="color"
-                  bind:value={rangeColor}
+                >Range color<ColorAlphaInput label="Range color" value={rangeColor}
+                  onchange={(color) => { rangeColor = color; }}
                 /></label
               >
               <button
@@ -20683,7 +20787,7 @@
                 checked={textCharacterStyle?.italic ?? false} indeterminate={!!stageText && textCharacterStyle?.italic === undefined}
                 onchange={(e) => setText({ italic: e.currentTarget.checked })}
               /></label
-            ><label class="property-line">Text color<input aria-label="Text color" type="color" value={stageText ? (stageTextStyle.color ?? '#000000') : (typeof primary.fill==='string' ? primary.fill : '#000000')} title={stageText && stageTextStyle.color===undefined ? 'Mixed colors' : 'Character color'} onchange={e=>setTextColor(e.currentTarget.value)} /></label
+            ><label class="property-line">Text color<ColorAlphaInput label="Text color" value={stageText ? (stageTextStyle.color ?? '#000000') : (typeof primary.fill==='string' ? primary.fill : '#000000')} title={stageText && stageTextStyle.color===undefined ? 'Mixed colors' : 'Character color'} onchange={color=>setTextColor(color)} /></label
             ><label class="property-line"
               >Align<select
                 aria-label="Text alignment"
@@ -20697,15 +20801,15 @@
             <label class="property-line" title="Fill the text box with a solid color. Off by default.">
               <input aria-label="Text background" type="checkbox" disabled={inspectorLocked} checked={!!primary.text.background}
                 onchange={e => setText({ background: e.currentTarget.checked ? textBoxBackground : undefined })} />Background
-              <input aria-label="Text background color" type="color" disabled={inspectorLocked || !primary.text.background}
+              <ColorAlphaInput label="Text background color" disabled={inspectorLocked || !primary.text.background}
                 value={primary.text.background ?? textBoxBackground}
-                onchange={e => { textBoxBackground = e.currentTarget.value; setText({ background: textBoxBackground }); }} /></label>
+                onchange={color => { textBoxBackground = color; setText({ background: textBoxBackground }); }} /></label>
             <label class="property-line" title="Outline the text box. Off by default.">
               <input aria-label="Text border" type="checkbox" disabled={inspectorLocked} checked={!!primary.text.border}
                 onchange={e => setText({ border: e.currentTarget.checked ? { ...textBoxBorder } : undefined })} />Border
-              <input aria-label="Text border color" type="color" disabled={inspectorLocked || !primary.text.border}
+              <ColorAlphaInput label="Text border color" disabled={inspectorLocked || !primary.text.border}
                 value={primary.text.border?.color ?? textBoxBorder.color}
-                onchange={e => { textBoxBorder = { ...textBoxBorder, color: e.currentTarget.value }; setText({ border: { ...(primary?.text?.border ?? textBoxBorder), color: e.currentTarget.value } }); }} />
+                onchange={color => { textBoxBorder = { ...textBoxBorder, color }; setText({ border: { ...(primary?.text?.border ?? textBoxBorder), color } }); }} />
               <input aria-label="Text border width" type="number" min="0.1" max="100" step="0.5" disabled={inspectorLocked || !primary.text.border}
                 value={primary.text.border?.width ?? textBoxBorder.width}
                 onchange={e => { const width = e.currentTarget.valueAsNumber;

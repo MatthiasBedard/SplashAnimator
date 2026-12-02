@@ -754,7 +754,7 @@ for (const mode of ['raw', 'smooth', 'straight'] as const)
     const dialog = page.getByRole('region', { name: 'Symbol editing workspace', exact: true });
     await dialog.getByLabel('Symbol canvas tool').selectOption('pencil');
     await dialog.getByLabel('Symbol pencil smoothing').selectOption(mode);
-    await dialog.getByLabel('New symbol line color').fill('#ff0000');
+    await dialog.getByLabel('New symbol line color', { exact: true }).fill('#ff0000');
     await dialog.getByLabel('New symbol line width').fill('1');
     const canvas = dialog.getByLabel('Symbol artwork preview');
     await canvas.scrollIntoViewIfNeeded();

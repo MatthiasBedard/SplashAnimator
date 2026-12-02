@@ -173,7 +173,7 @@ test('resized static text exports scaled glyphs, not just larger selection bound
   await page.mouse.click(b.x + 300, b.y + 180);
   await page.getByLabel('Edit text on canvas', { exact: true }).fill('Text');
   await page.getByLabel('Edit text on canvas', { exact: true }).press('Escape');
-  await page.getByLabel('Selected fill').fill('#000000');
+  await page.getByLabel('Selected fill', { exact: true }).fill('#000000');
   async function inkBounds() {
     const downloading = page.waitForEvent('download');
     await exportHtmlFromShortcut(page);

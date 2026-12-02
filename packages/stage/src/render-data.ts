@@ -1,4 +1,5 @@
 import { paintBoxBlur } from './box-blur';
+import { gradientPaint } from './gradient-paint';
 import type { Vector } from '@splash/document';
 import { fontFamilyForRendering } from '../../geometry/src/font-family';
 import type { wrapText } from '../../geometry/src/text-layout';
@@ -19,11 +20,14 @@ function brightenedPaint(s: Vector, amount: number): Partial<Vector> {
       const original = parseInt(hex.slice(start, start + 2), 16);
       result += Math.round(original + (target - original) * weight).toString(16).padStart(2, '0');
     }
-    return result;
+    // Brightness changes color, never alpha.
+    return result + hex.slice(7);
   }
   return {
     fill: adjust(s.fill), stroke: adjust(s.stroke),
     ...(s.gradient ? {gradient: {...s.gradient, stops: s.gradient.stops.map(stop =>
+      ({...stop, color: adjust(stop.color)}))}} : {}),
+    ...(s.strokeGradient ? {strokeGradient: {...s.strokeGradient, stops: s.strokeGradient.stops.map(stop =>
       ({...stop, color: adjust(stop.color)}))}} : {}),
     ...(s.text?.runs?.length ? {text: {...s.text, runs: s.text.runs.map(run =>
       run.style.color ? {...run, style: {...run.style, color: adjust(run.style.color)}} : run)}} : {}),
@@ -81,11 +85,33 @@ export function paintCommands(
   families: typeof fontFamilyForRendering = fontFamilyForRendering,
   blur: typeof paintBoxBlur = paintBoxBlur,
   decodedPixels = 0,
+  gradients: typeof gradientPaint = gradientPaint,
 ): void {
   if (s.blurRadius || s.blendMode || s.tint?.amount) {
-    blur(ctx,s,tile=>paintCommands(tile,{...s,blurRadius:undefined,blendMode:undefined,tint:undefined,opacity:1},layout,bitmapImage,richPainter,cachedPath,families,blur,decodedPixels),decodedPixels);
+    blur(ctx,s,tile=>paintCommands(tile,{...s,blurRadius:undefined,blendMode:undefined,tint:undefined,opacity:1},layout,bitmapImage,richPainter,cachedPath,families,blur,decodedPixels,gradients),decodedPixels);
     return;
   }
+  // Local paint area, used to lay out Reflect/Repeat cycles and stroke masks.
+  const paintBounds = () => {
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (const c of s.commands)
+      for (let i = 1; i + 1 < c.length; i += 2) {
+        const x = c[i] as number, y = c[i + 1] as number;
+        if (x < left) left = x;
+        if (x > right) right = x;
+        if (y < top) top = y;
+        if (y > bottom) bottom = y;
+      }
+    if (!(left <= right && top <= bottom)) {
+      left = 0;
+      top = 0;
+      right = s.width;
+      bottom = s.height;
+    }
+    const pad = (s.strokeWidth || 0) * 2 + 1;
+    return { left: left - pad, top: top - pad, right: right + pad, bottom: bottom + pad };
+  };
+  const cycles = (g: NonNullable<RenderVector['gradient']>) => (g.spread ? paintBounds() : undefined);
   ctx.save();
   ctx.translate(s.x, s.y);
   ctx.rotate((s.rotation * Math.PI) / 180);
@@ -93,30 +119,13 @@ export function paintCommands(
   ctx.globalAlpha *= s.opacity ?? 1;
   ctx.fillStyle = s.fill;
   ctx.strokeStyle = s.stroke;
-  if (s.gradient) {
-    const g = s.gradient;
-    const gradient =
-      g.kind === 'linear'
-        ? ctx.createLinearGradient(g.from.x, g.from.y, g.to.x, g.to.y)
-        : ctx.createRadialGradient(
-            g.from.x,
-            g.from.y,
-            0,
-            g.from.x,
-            g.from.y,
-            Math.max(0.001, Math.hypot(g.to.x - g.from.x, g.to.y - g.from.y)),
-          );
-    g.stops.forEach((stop) =>
-      gradient.addColorStop(
-        stop.offset,
-        stop.color +
-          Math.round((stop.opacity ?? 1) * 255)
-            .toString(16)
-            .padStart(2, '0'),
-      ),
-    );
-    ctx.fillStyle = gradient;
-  }
+  // Fill gradients are built in gradient space: painting applies g.transform.
+  if (s.gradient) ctx.fillStyle = gradients(ctx, s.gradient, cycles(s.gradient), true);
+  // A stroke's width must not follow the paint basis, so a transformed radial
+  // stroke gradient is painted through a mask of the stroke.
+  const strokePaint = s.strokeGradient && s.kind !== 'text' && s.kind !== 'brush' ? s.strokeGradient : undefined;
+  const maskedStroke = !!strokePaint?.transform && strokePaint.kind === 'radial';
+  if (strokePaint && !maskedStroke) ctx.strokeStyle = gradients(ctx, strokePaint, cycles(strokePaint), false);
   if (s.bitmap) {
     const b = s.bitmap;
     const pattern = bitmapImage
@@ -431,7 +440,56 @@ export function paintCommands(
     ctx.restore();
   }
   if (s.strokeWidth && s.kind !== 'brush') {
-    if (path) ctx.stroke(path);
+    if (maskedStroke && strokePaint) {
+      const m = ctx.getTransform(), area = paintBounds();
+      const corners = [
+        { x: area.left, y: area.top }, { x: area.right, y: area.top },
+        { x: area.right, y: area.bottom }, { x: area.left, y: area.bottom },
+      ].map((p) => m.transformPoint(p));
+      const left = Math.max(0, Math.floor(Math.min(...corners.map((p) => p.x)))),
+        top = Math.max(0, Math.floor(Math.min(...corners.map((p) => p.y))));
+      const width = Math.min(ctx.canvas.width, Math.ceil(Math.max(...corners.map((p) => p.x)))) - left,
+        height = Math.min(ctx.canvas.height, Math.ceil(Math.max(...corners.map((p) => p.y)))) - top;
+      if (width > 0 && height > 0 && width <= 16384 && height <= 16384 && width * height <= 16 * 1024 * 1024) {
+        const tile = ctx.canvas.ownerDocument?.createElement('canvas') ?? new OffscreenCanvas(width, height);
+        tile.width = width;
+        tile.height = height;
+        const mask = tile.getContext('2d') as CanvasRenderingContext2D;
+        mask.setTransform(m.a, m.b, m.c, m.d, m.e - left, m.f - top);
+        mask.lineWidth = ctx.lineWidth;
+        mask.lineCap = ctx.lineCap;
+        mask.lineJoin = ctx.lineJoin;
+        mask.miterLimit = ctx.miterLimit;
+        mask.strokeStyle = '#ffffff';
+        if (path) mask.stroke(path);
+        else {
+          mask.beginPath();
+          for (const c of s.commands) {
+            if (c[0] === 'M') mask.moveTo(c[1], c[2]);
+            else if (c[0] === 'L') mask.lineTo(c[1], c[2]);
+            else if (c[0] === 'C') mask.bezierCurveTo(c[1], c[2], c[3], c[4], c[5], c[6]);
+            else mask.closePath();
+          }
+          mask.stroke();
+        }
+        mask.globalCompositeOperation = 'source-in';
+        const g = strokePaint;
+        mask.translate(g.from.x, g.from.y);
+        mask.transform(...g.transform!, 0, 0);
+        mask.translate(-g.from.x, -g.from.y);
+        mask.fillStyle = gradients(mask, g, cycles(g), true);
+        const inverse = mask.getTransform().inverse();
+        const tileCorners = [new DOMPoint(0, 0), new DOMPoint(width, 0), new DOMPoint(width, height),
+          new DOMPoint(0, height)].map((p) => inverse.transformPoint(p));
+        const x = Math.min(...tileCorners.map((p) => p.x)), y = Math.min(...tileCorners.map((p) => p.y));
+        mask.fillRect(x - 1, y - 1, Math.max(...tileCorners.map((p) => p.x)) - x + 2,
+          Math.max(...tileCorners.map((p) => p.y)) - y + 2);
+        ctx.save();
+        ctx.resetTransform();
+        ctx.drawImage(tile, left, top);
+        ctx.restore();
+      }
+    } else if (path) ctx.stroke(path);
     else ctx.stroke();
   }
   ctx.restore();

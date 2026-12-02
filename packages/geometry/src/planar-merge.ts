@@ -259,6 +259,8 @@ function strokeKey(s: Vector): string {
   return JSON.stringify([
     s.stroke, s.strokeWidth, s.strokeCap ?? '', s.strokeJoin ?? '', s.opacity ?? 1, s.paintBrightness ?? 0,
     round(m[0]), round(m[1]), round(m[2]), round(m[3]),
+    // A gradient line is one style only where its paint sits in the same place.
+    s.strokeGradient ? [s.strokeGradient, round(m[4]), round(m[5])] : 0,
   ]);
 }
 
@@ -380,12 +382,14 @@ function fillVector(source: Vector, path: PathCmd[]): Vector | undefined {
     contours,
     drawingMode: 'merge',
   };
+  delete s.strokeGradient;
   normalizeVector(s);
   return s;
 }
 
 function strokeVector(source: Vector, path: PathCmd[]): Vector | undefined {
-  const world = identityBasis(source);
+  // A stroke gradient lives in its source's local space, so its pieces keep that space.
+  const world = identityBasis(source) && !source.strokeGradient;
   const [ring] = rings(path, world ? undefined : matrix(source));
   if (!ring) return;
   const base = pieceBase(source, world);

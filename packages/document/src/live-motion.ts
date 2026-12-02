@@ -155,7 +155,9 @@ const fields = new Set([
   'strokeColorKeys',
   'fillColorKeys', 'gradientColorTracks',
 ]);
-export function validateLiveColorKeys(keys: readonly LiveColorKey[], length: number) {
+/** Fill and stroke color keys may carry alpha; gradient stop keys stay RGB
+ * because a stop's alpha is its opacity. */
+export function validateLiveColorKeys(keys: readonly LiveColorKey[], length: number, rgbOnly = false) {
   validateLiveGraphicData(keys);
   if (!Array.isArray(keys) || keys.length >= length)
     throw Error('Invalid color key array.');
@@ -164,8 +166,9 @@ export function validateLiveColorKeys(keys: readonly LiveColorKey[], length: num
     if (!key || typeof key !== 'object' ||
         Reflect.ownKeys(key).length !== 2 || !Object.hasOwn(key,'offset') || !Object.hasOwn(key,'color') ||
         !Number.isSafeInteger(key.offset) || key.offset <= previous || key.offset >= length ||
-        typeof key.color !== 'string' || !/^#[\da-f]{6}$/i.test(key.color))
-      throw Error('Color keys need increasing interior frames and six-digit hex colors.');
+        typeof key.color !== 'string' || !(rgbOnly ? /^#[\da-f]{6}$/i : /^#[\da-f]{6}(?:[\da-f]{2})?$/i).test(key.color))
+      throw Error(rgbOnly ? 'Gradient color keys need increasing interior frames and six-digit hex colors.'
+        : 'Color keys need increasing interior frames and #RRGGBB or #RRGGBBAA colors.');
     previous = key.offset;
   }
 }
@@ -177,7 +180,7 @@ export function validateGradientColorTracks(tracks: NonNullable<LiveMotionSpan['
     if (!row || typeof row !== 'object' || Reflect.ownKeys(row).length !== (Object.hasOwn(row,'eases') ? 3 : 2) || !Object.hasOwn(row,'keys') ||
         !Object.hasOwn(row,'stop') || !Number.isInteger(row.stop) || row.stop <= previous || row.stop >= 32)
       throw Error('Choose distinct matched gradient stops in order.');
-    validateLiveColorKeys(row.keys,length);
+    validateLiveColorKeys(row.keys,length,true);
     if (Object.hasOwn(row,'eases')) {
       validatePositionEaseArray(row.eases);
       if (row.eases.length !== row.keys.length+1) throw Error('Each gradient stop interval needs one easing curve.');

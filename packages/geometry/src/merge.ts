@@ -1043,7 +1043,10 @@ function arrangeMergeVectors(
     (a.paintBrightness ?? 0) === (b.paintBrightness ?? 0) &&
     (strokeDrop ? (a.strokeCap ?? 'round') === (b.strokeCap ?? 'round') : a.strokeCap === b.strokeCap) &&
     (strokeDrop ? (a.strokeJoin ?? 'round') === (b.strokeJoin ?? 'round') : a.strokeJoin === b.strokeJoin) &&
-    sameStrokeBasis(a, b);
+    sameStrokeBasis(a, b) &&
+    // Gradient lines only chain where the paint sits in the same place.
+    (!a.strokeGradient && !b.strokeGradient ||
+      JSON.stringify([a.strokeGradient, matrix(a)]) === JSON.stringify([b.strokeGradient, matrix(b)]));
   for (let start = 0; start < edges.length; start += 2) {
     if (used.has(start) || !edges[start].stroke) continue;
     if (strokeDrop && !strokeDrop.replaced.has(edges[start].stroke!)) continue;

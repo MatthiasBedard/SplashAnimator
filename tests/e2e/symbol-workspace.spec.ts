@@ -2900,17 +2900,17 @@ test('movie frame changes keep local artwork, local Undo/Redo and Cancel leaves 
   await f.open('context');
   await f.fill('#00aaff');
   await f.frame(4);
-  await expect(f.workspace.getByLabel('Symbol artwork fill')).toHaveValue('#0000ff');
+  await expect(f.workspace.getByLabel('Symbol artwork fill', { exact: true })).toHaveValue('#0000ff');
   expect(await f.read()).toEqual(f.p);
   await f.workspace
     .getByRole('button', { name: 'Undo symbol timeline change', exact: true })
     .click();
-  await expect(f.workspace.getByLabel('Symbol artwork fill')).toHaveValue('#ff0000');
+  await expect(f.workspace.getByLabel('Symbol artwork fill', { exact: true })).toHaveValue('#ff0000');
   await f.workspace
     .getByRole('button', { name: 'Redo symbol timeline change', exact: true })
     .click();
   await f.frame(0);
-  await expect(f.workspace.getByLabel('Symbol artwork fill')).toHaveValue('#00aaff');
+  await expect(f.workspace.getByLabel('Symbol artwork fill', { exact: true })).toHaveValue('#00aaff');
   await f.workspace.getByRole('button', { name: 'Cancel symbol editing', exact: true }).click();
   expect(await f.read()).toEqual(f.p);
 });
@@ -2923,9 +2923,9 @@ test('a static symbol can gain a real timeline and editable future key without s
   await f.workspace.getByRole('button', { name: 'Insert symbol keyframe', exact: true }).click();
   await f.fill('#0000ff');
   await f.frame(0);
-  await expect(f.workspace.getByLabel('Symbol artwork fill')).toHaveValue('#ff0000');
+  await expect(f.workspace.getByLabel('Symbol artwork fill', { exact: true })).toHaveValue('#ff0000');
   await f.frame(5);
-  await expect(f.workspace.getByLabel('Symbol artwork fill')).toHaveValue('#0000ff');
+  await expect(f.workspace.getByLabel('Symbol artwork fill', { exact: true })).toHaveValue('#0000ff');
   await f.save();
   const out = await f.read();
   expect(out.symbols![0].timeline).toEqual({
@@ -2955,7 +2955,7 @@ test('editing two movie keys then using the Scene breadcrumb commits both and su
   expect(await f.read()).toEqual(out);
   await f.open();
   await f.frame(4);
-  await expect(f.workspace.getByLabel('Symbol artwork fill')).toHaveValue('#00ff00');
+  await expect(f.workspace.getByLabel('Symbol artwork fill', { exact: true })).toHaveValue('#00ff00');
 });
 test('editing held movie content creates the selected key and preserves the original next key', async ({
   page,
@@ -2965,7 +2965,7 @@ test('editing held movie content creates the selected key and preserves the orig
   await f.frame(2);
   await f.fill('#00aaff');
   await f.frame(4);
-  await expect(f.workspace.getByLabel('Symbol artwork fill')).toHaveValue('#0000ff');
+  await expect(f.workspace.getByLabel('Symbol artwork fill', { exact: true })).toHaveValue('#0000ff');
   await f.save();
   const out = await f.read();
   expect(out.symbols![0].shapes).toEqual(f.definition.shapes);
@@ -2979,7 +2979,7 @@ test('new symbol layers accept native canvas drawing and publish once with compl
   const f = await setup(page);
   await f.open();
   await f.workspace.getByRole('button', { name: 'Add symbol layer', exact: true }).click();
-  await f.workspace.getByLabel('New symbol drawing fill').evaluate((el) => {
+  await f.workspace.getByLabel('New symbol drawing fill', { exact: true }).evaluate((el) => {
     const i = el as HTMLInputElement;
     i.value = '#00ff00';
     i.dispatchEvent(new Event('input', { bubbles: true }));
@@ -3035,11 +3035,11 @@ test('canvas Undo and Redo continue into the symbol timeline history after chang
   await f.frame(4);
   await f.workspace.getByLabel('Symbol artwork preview').focus();
   await page.keyboard.press('Control+z');
-  await expect(f.workspace.getByLabel('Symbol artwork fill')).toHaveValue('#ff0000');
+  await expect(f.workspace.getByLabel('Symbol artwork fill', { exact: true })).toHaveValue('#ff0000');
   await f.workspace.getByLabel('Symbol artwork preview').focus();
   await page.keyboard.press('Control+Shift+z');
   await f.frame(0);
-  await expect(f.workspace.getByLabel('Symbol artwork fill')).toHaveValue('#00aaff');
+  await expect(f.workspace.getByLabel('Symbol artwork fill', { exact: true })).toHaveValue('#00aaff');
   await f.save();
   expect((await f.read()).symbols![0].shapes[0].fill).toBe('#00aaff');
 });
@@ -3130,7 +3130,7 @@ test('actual changed artwork during detached frame preparation rejects the stale
     await page.evaluate(() => (window as unknown as { workspaceHook: number }).workspaceHook),
   ).toBe(1);
   expect(await f.read()).toEqual(f.p);
-  await expect(f.workspace.getByLabel('Symbol artwork fill')).toHaveValue('#00ff00');
+  await expect(f.workspace.getByLabel('Symbol artwork fill', { exact: true })).toHaveValue('#00ff00');
   await f.save();
   await expect(f.workspace).toHaveCount(0);
   expect((await f.read()).symbols![0].shapes[0].fill).toBe('#00ff00');

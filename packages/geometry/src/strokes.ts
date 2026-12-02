@@ -164,10 +164,12 @@ export function strokeToFill(s: Vector): Vector[] {
     id: hasFill ? id() : s.id,
     fill: s.stroke,
     bitmap: undefined,
-    gradient: undefined,
+    // A stroke gradient becomes the outline's fill paint, in the same local space.
+    gradient: s.strokeGradient ? clone(s.strokeGradient) : undefined,
+    strokeGradient: undefined,
   };
   return [
-    ...(hasFill ? [{ ...clone(s), strokeWidth: 0 }] : []),
+    ...(hasFill ? [{ ...clone(s), strokeWidth: 0, strokeGradient: undefined }] : []),
     ...polygonVectors(paint, polygons),
   ];
 }

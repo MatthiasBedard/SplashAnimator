@@ -231,12 +231,14 @@ export function joinBezier(a: Vector, b: Vector): Vector | undefined {
       s.opacity ?? 1,
       s.groups ?? [],
     ]);
-  if (style(a) !== style(b) || !!a.gradient !== !!b.gradient) return;
-  if (a.gradient && b.gradient) {
-    const ga = a.gradient,
-      gb = b.gradient;
+  if (style(a) !== style(b) || !!a.gradient !== !!b.gradient || !!a.strokeGradient !== !!b.strokeGradient) return;
+  for (const [ga, gb] of [[a.gradient, b.gradient], [a.strokeGradient, b.strokeGradient]] as const) {
+    if (!ga || !gb) continue;
     if (
       ga.kind !== gb.kind ||
+      ga.spread !== gb.spread ||
+      !!ga.linearRGB !== !!gb.linearRGB ||
+      (ga.focal ?? 0) !== (gb.focal ?? 0) ||
       JSON.stringify(ga.transform ?? [1, 0, 0, 1]) !==
         JSON.stringify(gb.transform ?? [1, 0, 0, 1]) ||
       JSON.stringify(ga.stops.map((s) => [s.offset, s.color.toLowerCase(), s.opacity ?? 1])) !==

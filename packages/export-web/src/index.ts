@@ -38,6 +38,7 @@ import { matrix, multiply } from '../../geometry/src/affine';
 import { paintBoxBlur } from '../../stage/src/box-blur';
 import { softwareBlend } from '../../stage/src/software-blend';
 import { renderData, paintCommands } from '../../stage/src/render-data';
+import { gradientPaint } from '../../stage/src/gradient-paint';
 import { wrapText } from '../../geometry/src/text-layout';
 import { captureDynamicTextValues } from '../../document/src/dynamic-text';
 import { captureDynamicTextOwners } from './dynamic-text';
@@ -950,9 +951,9 @@ const {fontFamilyForRendering:fontFamilies}=(${createFontFamilyResolver.toString
 const selectSoftwareBlend=${softwareBlend.toString()}, paintBoxBlur=${paintBoxBlur.toString()};
 const blurDrawing=(target,shape,paint,decodedPixels)=>paintBoxBlur(target,shape,paint,decodedPixels,selectSoftwareBlend);
 
-const paintCommands=${paintCommands.toString()};
+const paintCommands=${paintCommands.toString()}, gradientPaint=${gradientPaint.toString()};
 ${sharedPaint?.artwork.length ? `const placementMatrix=(${matrix.toString()}),composePlacement=(${multiply.toString()});` : ''}
-const ${dynamicText ? 'paintBase' : 'paint'}=(ctx,shape,layout,image,richPaint)=>paintCommands(ctx,shape,layout,image,richPaint,undefined,fontFamilies,blurDrawing,reservedMaskPixels);
+const ${dynamicText ? 'paintBase' : 'paint'}=(ctx,shape,layout,image,richPaint)=>paintCommands(ctx,shape,layout,image,richPaint,undefined,fontFamilies,blurDrawing,reservedMaskPixels,gradientPaint);
   ${dynamicText ? `let textValues=${textData??'null'};let presentText=false;
 function paint(ctx,shape,layout,image,richPaint,textOwner){
   const text=shape.text,binding=text?.dynamicBinding;
@@ -975,7 +976,7 @@ const crossedEntry=(${crossedButtonEntry.toString()});
 const movieEntry=(${movieButtonEntrySeconds.toString()});
 ${p.layerMasks?.length || hasSymbolMasks?`const compositeMasks=(${createLayerMaskCompositor.toString()})(${MASK_WORKING_PIXELS},(${maskPaintChains.toString()}));`:''}
 ${hasSymbolMasks || rootChain ? `const ancestors=(${maskAncestors.toString()});` : ''}
-${(hasSymbolMasks || rootChain) && buttons.length ? `const maskCoverage=(${createMaskCoverage.toString()})((ctx,shape)=>paintCommands(ctx,shape,layout,shape.bitmap?images[shape.bitmap.assetId]:undefined,richPaint,undefined,fontFamilies,blurDrawing,reservedMaskPixels),compositeMasks,p.assets.reduce((n,a)=>n+(a.bitmap?a.bitmap.width*a.bitmap.height:0),0));` : ''}
+${(hasSymbolMasks || rootChain) && buttons.length ? `const maskCoverage=(${createMaskCoverage.toString()})((ctx,shape)=>paintCommands(ctx,shape,layout,shape.bitmap?images[shape.bitmap.assetId]:undefined,richPaint,undefined,fontFamilies,blurDrawing,reservedMaskPixels,gradientPaint),compositeMasks,p.assets.reduce((n,a)=>n+(a.bitmap?a.bitmap.width*a.bitmap.height:0),0));` : ''}
 const buttonRuntime=(${createExportButtonRuntime.toString()})(c,p.buttons,p.width,p.height,${!trajectory}${(hasSymbolMasks || rootChain) && buttons.length ? ',maskCoverage,ancestors' : hasButtonAudio ? ',undefined,undefined' : ''}${hasButtonAudio ? ',' + htmlButtonPlayback(buttonAudio!, webFiles ? undefined : localMedia) : ''});
 const makeMovieTree=${createMovieTreeRuntime.toString()},makeMovieClock=${createMovieClock.toString()};
 const movieClock=makeMovieTree(p.clockPlan,makeMovieClock);

@@ -3149,8 +3149,8 @@ test('symbol canvas draws colored lines and centered primitives without altering
     await page.mouse.move(b.x, b.y);
     await page.mouse.up();
   };
-  await t.getByLabel('New symbol drawing fill').fill('#00ff00');
-  await t.getByLabel('New symbol line color').fill('#ff00ff');
+  await t.getByLabel('New symbol drawing fill', { exact: true }).fill('#00ff00');
+  await t.getByLabel('New symbol line color', { exact: true }).fill('#ff00ff');
   await t.getByLabel('New symbol line width').fill('4');
   await t.getByLabel('Symbol canvas tool').selectOption('line');
   await draw(80, 70, 20, 70);
@@ -3864,7 +3864,7 @@ test('symbol pencil draws smooth and constrained paths with cancellation and loc
   const t = page.getByRole('dialog', { name: 'Edit symbol artwork', exact: true });
 
   await t.getByLabel('Symbol canvas tool').selectOption('pencil');
-  await t.getByLabel('New symbol line color').fill('#00aa44');
+  await t.getByLabel('New symbol line color', { exact: true }).fill('#00aa44');
   await t.getByLabel('New symbol line width').fill('3');
   const canvas = t.getByLabel('Symbol artwork preview');
   const draw = async (cancel: boolean, shift = false) => {
@@ -4402,7 +4402,7 @@ for (const mode of ['behind', 'fills', 'selection', 'inside', 'inside-empty']) {
       .getByLabel('Symbol brush paint mode')
       .selectOption(mode === 'inside-empty' ? 'inside' : mode);
     await t.getByLabel('Symbol brush size').fill('12');
-    await t.getByLabel('New symbol drawing fill').fill('#0000ff');
+    await t.getByLabel('New symbol drawing fill', { exact: true }).fill('#0000ff');
     const canvas = t.getByLabel('Symbol artwork preview');
     await canvas.scrollIntoViewIfNeeded();
     const b = (await canvas.boundingBox())!;
@@ -4494,7 +4494,7 @@ test('symbol ink changes only stroke with draft undo and no-op history', async (
   const t = page.getByRole('dialog', { name: 'Edit symbol artwork', exact: true });
 
   await t.getByLabel('Symbol canvas tool').selectOption('ink');
-  await t.getByLabel('New symbol line color').fill('#0000ff');
+  await t.getByLabel('New symbol line color', { exact: true }).fill('#0000ff');
   await t.getByLabel('New symbol line width').fill('8');
   const canvas = t.getByLabel('Symbol artwork preview');
   await canvas.scrollIntoViewIfNeeded();
@@ -4593,28 +4593,28 @@ test('symbol eyedropper samples stored paint without history and hands off the n
   const { workspace: t, points } = await openSymbolEyedropper(page);
   const keepSampling = t.getByRole('checkbox', { name: 'Keep sampling', exact: true });
   await keepSampling.check();
-  await t.getByLabel('New symbol drawing fill').fill('#0000ff');
-  await t.getByLabel('New symbol line color').fill('#00ff00');
+  await t.getByLabel('New symbol drawing fill', { exact: true }).fill('#0000ff');
+  await t.getByLabel('New symbol line color', { exact: true }).fill('#00ff00');
   await t.getByLabel('New symbol line width').fill('8');
   await page.mouse.click(points.fill.x, points.fill.y);
-  await expect(t.getByLabel('New symbol drawing fill')).toHaveValue('#ff0000');
-  await expect(t.getByLabel('New symbol line color')).toHaveValue('#00ff00');
+  await expect(t.getByLabel('New symbol drawing fill', { exact: true })).toHaveValue('#ff0000');
+  await expect(t.getByLabel('New symbol line color', { exact: true })).toHaveValue('#00ff00');
   await expect(t.getByLabel('New symbol line width')).toHaveValue('8');
-  await t.getByLabel('New symbol drawing fill').fill('#0000ff');
+  await t.getByLabel('New symbol drawing fill', { exact: true }).fill('#0000ff');
   await page.mouse.click(points.stroke.x, points.stroke.y);
-  await expect(t.getByLabel('New symbol drawing fill')).toHaveValue('#0000ff');
-  await expect(t.getByLabel('New symbol line color')).toHaveValue('#000000');
+  await expect(t.getByLabel('New symbol drawing fill', { exact: true })).toHaveValue('#0000ff');
+  await expect(t.getByLabel('New symbol line color', { exact: true })).toHaveValue('#000000');
   await expect(t.getByLabel('New symbol line width')).toHaveValue('4');
-  await t.getByLabel('New symbol line color').fill('#00ff00');
+  await t.getByLabel('New symbol line color', { exact: true }).fill('#00ff00');
   await t.getByLabel('New symbol line width').fill('8');
   await t.getByLabel('Symbol eyedropper source').selectOption('object');
   await page.mouse.click(points.fill.x, points.fill.y);
-  await expect(t.getByLabel('New symbol drawing fill')).toHaveValue('#ff0000');
-  await expect(t.getByLabel('New symbol line color')).toHaveValue('#000000');
+  await expect(t.getByLabel('New symbol drawing fill', { exact: true })).toHaveValue('#ff0000');
+  await expect(t.getByLabel('New symbol line color', { exact: true })).toHaveValue('#000000');
   await expect(t.getByLabel('New symbol line width')).toHaveValue('4');
   await expect(t.getByRole('button', { name: 'Undo artwork change', exact: true })).toBeDisabled();
   await page.mouse.click(points.blank.x, points.blank.y);
-  await expect(t.getByLabel('New symbol drawing fill')).toHaveValue('#ff0000');
+  await expect(t.getByLabel('New symbol drawing fill', { exact: true })).toHaveValue('#ff0000');
   const canvasTool = t.getByLabel('Symbol canvas tool');
   const undo = t.getByRole('button', { name: 'Undo artwork change', exact: true });
   await t.getByLabel('Symbol eyedropper source').selectOption('stored');
@@ -4684,7 +4684,7 @@ test('symbol bucket fills closed outlines with isolated history', async ({ page 
   const t = page.getByRole('dialog', { name: 'Edit symbol artwork', exact: true });
 
   await t.getByLabel('Symbol canvas tool').selectOption('bucket');
-  await t.getByLabel('New symbol drawing fill').fill('#0000ff');
+  await t.getByLabel('New symbol drawing fill', { exact: true }).fill('#0000ff');
   const canvas = t.getByLabel('Symbol artwork preview');
   await canvas.scrollIntoViewIfNeeded();
   const click = async () => {
@@ -4704,7 +4704,7 @@ test('symbol bucket fills closed outlines with isolated history', async ({ page 
   await t.getByRole('button', { name: 'Undo artwork change', exact: true }).click();
   await expect.poll(pixel).toEqual([255, 255, 255]);
   await t.getByRole('button', { name: 'Redo artwork change', exact: true }).click();
-  await t.getByLabel('New symbol drawing fill').fill('#00ff00');
+  await t.getByLabel('New symbol drawing fill', { exact: true }).fill('#00ff00');
   await click();
   await expect.poll(pixel).toEqual([0, 255, 0]);
   await t.getByRole('button', { name: 'Apply symbol changes', exact: true }).click();
@@ -4765,7 +4765,7 @@ test('symbol bucket gap tolerance closes bounded gaps without changing source ou
   const t = page.getByRole('dialog', { name: 'Edit symbol artwork', exact: true });
 
   await t.getByLabel('Symbol canvas tool').selectOption('bucket');
-  await t.getByLabel('New symbol drawing fill').fill('#0000ff');
+  await t.getByLabel('New symbol drawing fill', { exact: true }).fill('#0000ff');
   const canvas = t.getByLabel('Symbol artwork preview');
   const click = async () => {
     await canvas.scrollIntoViewIfNeeded();
@@ -4837,19 +4837,19 @@ test('symbol rendered eyedropper samples opacity over white without changing lin
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   const { workspace: t, points } = await openSymbolEyedropper(page);
   await t.getByLabel('Symbol eyedropper source').selectOption('rendered');
-  await t.getByLabel('New symbol line color').fill('#00ff00');
+  await t.getByLabel('New symbol line color', { exact: true }).fill('#00ff00');
   await t.getByLabel('New symbol line width').fill('8');
   await page.mouse.click(points.fill.x, points.fill.y);
-  const sampled = await t.getByLabel('New symbol drawing fill').inputValue();
+  const sampled = await t.getByLabel('New symbol drawing fill', { exact: true }).inputValue();
   expect(['#ff7f7f', '#ff8080']).toContain(sampled);
-  await expect(t.getByLabel('New symbol line color')).toHaveValue('#00ff00');
+  await expect(t.getByLabel('New symbol line color', { exact: true })).toHaveValue('#00ff00');
   await expect(t.getByLabel('New symbol line width')).toHaveValue('8');
   await expect(t.getByRole('button', { name: 'Undo artwork change', exact: true })).toBeDisabled();
   await t.getByLabel('Symbol eyedropper source').selectOption('stored');
   await page.keyboard.down('Alt');
   await page.mouse.click(points.blank.x, points.blank.y);
   await page.keyboard.up('Alt');
-  await expect(t.getByLabel('New symbol drawing fill')).toHaveValue('#ffffff');
+  await expect(t.getByLabel('New symbol drawing fill', { exact: true })).toHaveValue('#ffffff');
   await t.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
   const shapes = await page.evaluate(
     () => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project.symbols[0].shapes,
@@ -9436,7 +9436,7 @@ test('symbol connected Ink repaints stroke networks atomically and cancels stale
   const t = page.getByRole('dialog', { name: 'Edit symbol artwork', exact: true });
   await t.getByLabel('Symbol canvas tool').selectOption('ink');
   await t.getByLabel('Connected symbol strokes', { exact: true }).check();
-  await t.getByLabel('New symbol line color').fill('#0000ff');
+  await t.getByLabel('New symbol line color', { exact: true }).fill('#0000ff');
   await t.getByLabel('New symbol line width').fill('8');
   const canvas = t.getByLabel('Symbol artwork preview');
   const click = async () => {
@@ -10899,7 +10899,7 @@ for (const edge of [false, true]) {
     await t
       .getByLabel(edge ? 'Ink one symbol edge' : 'Ink one symbol contour', { exact: true })
       .check();
-    await t.getByLabel('New symbol line color').fill('#0000ff');
+    await t.getByLabel('New symbol line color', { exact: true }).fill('#0000ff');
     await t.getByLabel('New symbol line width').fill('6');
     const canvas = t.getByLabel('Symbol artwork preview');
     await canvas.scrollIntoViewIfNeeded();
@@ -11031,7 +11031,7 @@ test('connected symbol contours exclude disconnected boundaries and cancel stale
   await t.getByLabel('Symbol canvas tool').selectOption('ink');
   await t.getByLabel('Connected symbol strokes', { exact: true }).check();
   await t.getByLabel('Connected symbol contours', { exact: true }).check();
-  await t.getByLabel('New symbol line color').fill('#0000ff');
+  await t.getByLabel('New symbol line color', { exact: true }).fill('#0000ff');
   await t.getByLabel('New symbol line width').fill('6');
   const canvas = t.getByLabel('Symbol artwork preview');
   const click = async () => {

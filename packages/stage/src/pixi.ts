@@ -1,4 +1,5 @@
 import { paintStyledText } from './rich-text';
+import { paintAlpha, paintRgb } from '../../document/src/paint-color';
 import { fontFamilyForRendering } from '../../geometry/src/font-family';
 import { bitmapImage } from './bitmap-cache';
 import { wrapText } from '../../geometry/src/text-layout';
@@ -31,6 +32,9 @@ export async function createPixiStage(
         if (
           (s.bitmap && s.kind !== 'text') ||
           s.pressurePaint ||
+          // Flash gradient features beyond Pixi's FillGradient paint through Canvas.
+          s.strokeGradient ||
+          s.gradient?.spread || s.gradient?.linearRGB || s.gradient?.focal ||
           s.text?.runs?.length ||
           s.contours?.some((r) => r.some((n) => n.in || n.out))
         ) {
@@ -175,7 +179,8 @@ export async function createPixiStage(
         container.alpha = s.opacity ?? 1;
         app.stage.addChild(container);
         const gradient = s.gradient;
-        let paint: string | FillGradient = s.fill;
+        // Solid paint passes its alpha explicitly (#RRGGBBAA).
+        let paint: { color: string; alpha: number } | FillGradient = { color: paintRgb(s.fill), alpha: paintAlpha(s.fill) };
         if (gradient) {
           paint = new FillGradient(
             gradient.kind === 'linear'
@@ -235,7 +240,8 @@ export async function createPixiStage(
               ring.forEach((p, j) => (j ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
               g.closePath();
               g.stroke({
-                color: s.stroke,
+                color: paintRgb(s.stroke),
+                alpha: paintAlpha(s.stroke),
                 width: s.strokeWidth,
                 cap: s.strokeCap ?? 'round',
                 join: s.strokeJoin ?? 'round',
@@ -257,7 +263,8 @@ export async function createPixiStage(
           g.fill(paint);
         if (s.strokeWidth && s.kind !== 'brush')
           g.stroke({
-            color: s.stroke,
+            color: paintRgb(s.stroke),
+            alpha: paintAlpha(s.stroke),
             width: s.strokeWidth,
             cap: s.strokeCap ?? 'round',
             join: s.strokeJoin ?? 'round',
