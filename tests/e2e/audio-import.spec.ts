@@ -401,8 +401,16 @@ test('edits independent left and right volume curves and exports the authored st
   }
 });
 
-test('keyframe Event sound finishes after one-pass Test Movie', async ({ page }, testInfo) => {
+for (const stream of [false, true]) test(stream
+  ? 'one-pass Test Movie pauses and cuts off Stream while the Event sound continues'
+  : 'keyframe Event sound finishes after one-pass Test Movie', async ({ page }, testInfo) => {
   const { project, event, bytes } = testMovieEventFixture();
+  if (stream) {
+    const layer = newLayer('Stream');
+    layer.keys = [0, 6, 7].map(frame => ({ frame, shapes: [] }));
+    project.layers.push(layer);
+    setAudioClips(project, [{ ...project.audioClips![0], layerId: layer.id, startMode: 'stream' }]);
+  }
   const folder = 'C:/SplashTests/EventTail.spl', license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
   await page.addInitScript(({ project, folder, bytes, license }) => {
@@ -420,21 +428,24 @@ test('keyframe Event sound finishes after one-pass Test Movie', async ({ page },
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   await expect.poll(() => recovery(page)).toEqual(project);
   const timeline = page.getByLabel('Timeline frames', { exact: true });
-  await timeline.click({ position: { x: 6 * 18 + 8, y: 40 } });
+  const eventRow = stream ? 1 : 0;
+  await timeline.click({ position: { x: 6 * 18 + 8, y: 40 + 28 * eventRow } });
   const sound = page.locator('[data-keyframe-properties]').getByRole('region', { name: 'Keyframe sound', exact: true });
   await sound.getByLabel('Library sound', { exact: true }).selectOption('tone');
   await sound.getByLabel('Sound sync mode', { exact: true }).selectOption('event', { timeout: 4000 });
   await sound.getByRole('button', { name: 'Add sound', exact: true }).click();
-  const expected = { ...project, schemaVersion: 75, audioClips: [...project.audioClips!, { ...event, id: expect.any(String) }] };
+  const expected = { ...project, schemaVersion: Math.max(project.schemaVersion ?? 0, 75),
+    audioClips: [...project.audioClips!, { ...event, id: expect.any(String) }] };
   await expect.poll(() => recovery(page)).toEqual(expected);
-  await expect.poll(() => audioMarkerPixel(page, 6, 0)).toEqual(speakerPixel);
+  await expect.poll(() => audioMarkerPixel(page, 6, eventRow)).toEqual(speakerPixel);
   await timeline.press('Control+z');
   await expect.poll(() => recovery(page)).toEqual(project);
-  await expect.poll(() => audioMarkerPixel(page, 6, 0)).not.toEqual(speakerPixel);
+  await expect.poll(() => audioMarkerPixel(page, 6, eventRow)).not.toEqual(speakerPixel);
   await timeline.press('Control+Shift+z');
   await expect.poll(() => recovery(page)).toEqual(expected);
-  await verifyMovieEventTail(page);
-  const rendered = await page.evaluate(async () => {
+  const trackEnd = stream ? 5600 : 6400;
+  await verifyMovieEventTail(page, trackEnd);
+  const rendered = await page.evaluate(async end => {
     const [track, event, resumed] = Reflect.get(window, 'movieAudioClock').records;
     const context = new OfflineAudioContext(1, 8800, 8000);
     for (const record of [track, event, resumed]) {
@@ -451,11 +462,11 @@ test('keyframe Event sound finishes after one-pass Test Movie', async ({ page },
       lead: output.slice(0, 4800).every(value => value === 0),
       beforePause: output.slice(4800, 5200).every(value => value === .75),
       paused: output.slice(5200, 5360).every(value => value === .5),
-      resumed: output.slice(5360, 6560).every(value => value === .75),
-      tail: output.slice(6560, 8017).every(value => value === .5),
+      resumed: output.slice(5360, end + 160).every(value => value === .75),
+      tail: output.slice(end + 160, 8017).every(value => value === .5),
       ended: output.slice(8017).every(value => value === 0),
     };
-  });
+  }, trackEnd);
   expect(rendered).toEqual({ lead: true, beforePause: true, paused: true, resumed: true, tail: true, ended: true });
   await page.getByRole('button', { name: 'Control', exact: true }).click();
   await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
@@ -468,7 +479,7 @@ test('keyframe Event sound finishes after one-pass Test Movie', async ({ page },
   const wav = await readFile((await (await pending).path())!);
   const pcm = decodePcm16Wav(wav);
   expect(pcm.sampleRate).toBe(8000);
-  expect(pcm.channels).toEqual([new Float32Array(6400).fill(.75, 4800)]);
+  expect(pcm.channels).toEqual([new Float32Array(6400).fill(.75, 4800, trackEnd).fill(.5, trackEnd)]);
   await writeFile(testInfo.outputPath('event-in-scene.wav'), wav);
   expect(await recovery(page)).toEqual(expected);
 });

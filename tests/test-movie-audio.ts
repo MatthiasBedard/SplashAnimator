@@ -312,7 +312,7 @@ export async function verifyMovieLoopEvent(page: Page) {
   return { main, firstEvent, secondEvent };
 }
 
-export async function verifyMovieEventTail(page: Page) {
+export async function verifyMovieEventTail(page: Page, trackEnd = 6400) {
   const clock = await installMovieAudioClock(page, 8000);
   const control = page.getByRole('button', { name: 'Control', exact: true });
   await control.click();
@@ -336,7 +336,7 @@ export async function verifyMovieEventTail(page: Page) {
     expect(sound.when - track.when).toBeCloseTo(.6, 10);
     expect(track.samples).toHaveLength(6400);
     expect(sound.samples).toHaveLength(3217);
-    expect(track.samples.every((sample, index) => sample * track.gain === (index < 4800 ? 0 : .25))).toBe(true);
+    expect(track.samples.every((sample, index) => sample * track.gain === (index >= 4800 && index < trackEnd ? .25 : 0))).toBe(true);
     expect(sound.samples.every(sample => sample * sound.gain === .5)).toBe(true);
     if (finish === 'natural') {
       await advance(.65);
