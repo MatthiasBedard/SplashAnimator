@@ -977,6 +977,63 @@ export function symbolLibraryDropFixture(name?: string) {
   return { ...fixture, bytes: pcm16WavFixture([Array<number>(600).fill(4096)]) };
 }
 
+export function symbolLibraryLayersFixture(name?: string) {
+  const fixture = symbolLibraryDropFixture(name);
+  const { audio } = fixture.project.assets[0];
+  const secondPath = 'assets/audio/harmony.wav';
+  fixture.project.assets.push({ id: 'harmony', path: secondPath, audio: { ...audio!, name: 'Harmony' } });
+  return { ...fixture, secondPath, secondBytes: pcm16WavFixture([Array<number>(600).fill(8192)]) };
+}
+
+export async function placeLibrarySoundsOnSeparateSymbolLayers(page: Page) {
+  await page.getByRole('option', { name: 'Library item Sound button', exact: true }).dblclick();
+  const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
+  const timeline = workspace.getByLabel('Timeline frames', { exact: true });
+  const beep = workspace.getByRole('option', { name: 'Library item Beep', exact: true });
+  const harmony = workspace.getByRole('option', { name: 'Library item Harmony', exact: true });
+  const overlay = workspace.getByRole('img', { name: 'Symbol timeline layer audio waveforms', exact: true });
+  const place = page.getByRole('menuitem', { name: 'Place selected audio on separate layers', exact: true });
+  const before = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+
+  await timeline.click({ position: { x: 26, y: 37 } });
+  await beep.click();
+  await harmony.click({ modifiers: ['Control'] });
+  await harmony.press('Shift+F10');
+  await expect(place).toHaveCount(0);
+
+  await timeline.click({ position: { x: 26, y: 65 } });
+  await beep.click();
+  await harmony.click({ modifiers: ['Control'] });
+  await harmony.press('Shift+F10');
+  await expect(place).toBeEnabled({ timeout: 4000 });
+  await place.press('Enter');
+  await expect(harmony).toBeFocused();
+  await expect(overlay).toHaveAttribute('data-layer-audio-state', 'ready');
+  for (const name of ['Beep', 'Harmony'])
+    await expect(overlay.locator(`[data-layer-audio][aria-label^="${name}:"] [data-layer-audio-samples]`))
+      .toHaveAttribute('d', /^M18\.5,/);
+  await timeline.press('Control+z');
+  await expect(overlay).toHaveCount(0);
+  await timeline.press('Control+Shift+z');
+  await expect(overlay.locator('[data-layer-audio-samples]')).toHaveCount(2);
+  expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(before);
+  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+}
+
+export function expectLibrarySoundsOnSeparateSymbolLayers(saved: Project, original: Project) {
+  expect(saved.assets).toEqual(original.assets);
+  expect(saved.audioClips).toBeUndefined();
+  expect(saved.symbols![0].shapes).toEqual(original.symbols![0].shapes);
+  const savedTimeline = saved.symbols![0].timeline!, originalTimeline = original.symbols![0].timeline!;
+  expect(savedTimeline.keys).toEqual(originalTimeline.keys);
+  expect(savedTimeline.layers!.slice(0, originalTimeline.layers!.length)).toEqual(originalTimeline.layers);
+  const newLayers = savedTimeline.layers!.slice(originalTimeline.layers!.length).reverse();
+  expect(newLayers.map(layer => layer.name)).toEqual(['Beep', 'Harmony']);
+  expect(savedTimeline.audioClips).toEqual(original.assets.map((asset, index) => ({
+    id: expect.any(String), assetId: asset.id, layerId: newLayers[index].id, startFrame: 1, offsetSamples: 0, gain: 1,
+  })));
+}
+
 export async function verifySymbolLibraryDrop(page: Page) {
   await page.getByRole('option', { name: 'Library item Sound button', exact: true }).dblclick();
   const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });

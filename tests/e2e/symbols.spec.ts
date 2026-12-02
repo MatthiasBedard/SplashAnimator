@@ -11,7 +11,7 @@ import { newProject, symbolLayers, type SymbolDefinition, type Project } from '.
 import { convertToSymbol, symbolInstance } from '../../packages/geometry/src/symbols';
 import { exportHTML } from '../../packages/export-web/src';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { symbolAudioPlacementFixture, moveAndDuplicateSymbolAudio, expectSymbolAudioPlacement, previewSymbolAudioClip, overlappingSymbolAudioFixture, removeSymbolAudioClip, expectSymbolAudioRemoval, editOverlappingSymbolAudioClip, expectEditedSymbolAudioClip, symbolAudioMixFixture, soloSymbolAudioClip, expectSymbolAudioSolo, symbolAudioCutFixture, expectSymbolAudioCut, cutSymbolAudio, symbolLibraryDropFixture, verifySymbolLibraryDrop, librarySoundTestFixture, openSymbolLibrarySoundTest, placeLibrarySoundFromSymbolStageAndFrameMenu, importAudioIntoSymbol, symbolKeyframeSoundFixture, editSoundInSymbolKeyframe, authorSymbolClipEffects, expectedSymbolClipEffectsSample, symbolClipEffectsFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, authorMovieTimelineStartStop, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, graphicVideoAudioFixture, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { symbolAudioPlacementFixture, moveAndDuplicateSymbolAudio, expectSymbolAudioPlacement, previewSymbolAudioClip, overlappingSymbolAudioFixture, removeSymbolAudioClip, expectSymbolAudioRemoval, editOverlappingSymbolAudioClip, expectEditedSymbolAudioClip, symbolAudioMixFixture, soloSymbolAudioClip, expectSymbolAudioSolo, symbolAudioCutFixture, expectSymbolAudioCut, cutSymbolAudio, symbolLibraryDropFixture, verifySymbolLibraryDrop, symbolLibraryLayersFixture, placeLibrarySoundsOnSeparateSymbolLayers, expectLibrarySoundsOnSeparateSymbolLayers, librarySoundTestFixture, openSymbolLibrarySoundTest, placeLibrarySoundFromSymbolStageAndFrameMenu, importAudioIntoSymbol, symbolKeyframeSoundFixture, editSoundInSymbolKeyframe, authorSymbolClipEffects, expectedSymbolClipEffectsSample, symbolClipEffectsFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, authorMovieTimelineStartStop, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, graphicVideoAudioFixture, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
 
 test('shared symbol timeline accepts Library audio drops and shows the local waveform', async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
@@ -233,6 +233,58 @@ test('places Library sounds from the symbol stage and frame menu', async ({ page
   const expected = Buffer.alloc(19200 * 2);
   for (const start of [0, 800])
     for (let sample = start; sample < start + 600; sample++) expected.writeInt16LE(4096, sample * 2);
+  expect(wav.subarray(44)).toEqual(expected);
+});
+
+test('places selected Library sounds on separate symbol layers', async ({ page }, testInfo) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Requires the signed audio export fixture.');
+  const { project, path, bytes, secondPath, secondBytes } = symbolLibraryLayersFixture();
+  const folder = 'C:/SplashTests/SymbolLibraryLayers.spl';
+  const sources = [[path, [...bytes]], [secondPath, [...secondBytes]]] as const;
+  await page.addInitScript(({ project, folder, sources, license }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    const audio = new Map(sources);
+    Reflect.set(window, 'symbolAudioWrites', 0);
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'read_license') return license;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        if (command === 'project_audio_read') {
+          const { owner } = args as { owner: { path: string; project: string } };
+          if (owner.project !== folder) throw Error('Unexpected audio source folder.');
+          return Uint8Array.from(audio.get(owner.path)!).buffer;
+        }
+        if (command === 'project_audio_write') {
+          Reflect.set(window, 'symbolAudioWrites', Reflect.get(window, 'symbolAudioWrites') + 1);
+          throw Error('Unexpected audio write.');
+        }
+        return null;
+      },
+    });
+  }, { project, folder, sources, license });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await placeLibrarySoundsOnSeparateSymbolLayers(page);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+  expectLibrarySoundsOnSeparateSymbolLayers(saved, project);
+  expect(await page.evaluate(() => Reflect.get(window, 'symbolAudioWrites'))).toBe(0);
+  const settings = await openExportSettings(page);
+  await settings.getByLabel('Export format', { exact: true }).selectOption('wav');
+  await settings.getByRole('button', { name: 'Prepare WAV audio…', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+  await preview.getByLabel('Use project folder WAV files', { exact: true }).check();
+  await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await expect(preview.getByText(/Audio prepared. Playback starts/)).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent('download'),
+    preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click()]);
+  const output = testInfo.outputPath('library-symbol-layer-mix.wav');
+  await download.saveAs(output);
+  const wav = await readFile(output);
+  expect([wav.readUInt32LE(24), wav.readUInt16LE(22), wav.length]).toEqual([8000, 1, 44 + 19200 * 2]);
+  const expected = Buffer.alloc(19200 * 2);
+  for (let sample = 400; sample < 1000; sample++) expected.writeInt16LE(12288, sample * 2);
   expect(wav.subarray(44)).toEqual(expected);
 });
 

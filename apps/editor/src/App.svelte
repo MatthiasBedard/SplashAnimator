@@ -1363,9 +1363,9 @@
     }
     if (audioIds.length) {
       const disabled = activeLayer.locked || (project.audioClips?.length ?? 0) + audioIds.length > 10000;
-      if (!scope) actions.unshift({
+      actions.unshift({
         label: audioIds.length === 1 ? 'Place audio on new layer' : 'Place selected audio on separate layers',
-        disabled: disabled || project.layers.length + audioIds.length > audioPlacementLayerLimit(false),
+        disabled: disabled || project.layers.length + audioIds.length > audioPlacementLayerLimit(!!scope),
         run: run(() => placeLibraryAudioOnNewLayers(audioIds, target.frame, target.layerId)),
       });
       actions.unshift({
@@ -10025,14 +10025,24 @@
     return historyTick !== revision;
   }
   function placeLibraryAudioOnNewLayers(assetIds: string[], at: number, owner: string) {
-    edit(assetIds.length === 1 ? 'Place Library audio on a new layer' : 'Place Library audio on separate layers', () => {
-      const assets = new Map(project.assets.map(asset => [asset.id, asset]));
-      appendAudioOnNewLayers(project, assetIds.map(assetId => {
+    const scope = scopedSymbol;
+    const label = assetIds.length === 1 ? 'Place Library audio on a new layer' : 'Place Library audio on separate layers';
+    const place = (candidate: Project) => {
+      const assets = new Map(candidate.assets.map(asset => [asset.id, asset]));
+      appendAudioOnNewLayers(candidate, assetIds.map(assetId => {
         const asset = assets.get(assetId);
         if (!asset) throw Error('A selected Library sound is no longer available.');
         return asset;
-      }), at, owner);
-    }, true);
+      }), at, owner, !!scope);
+    };
+    if (!scope) {
+      edit(label, () => place(project), true);
+      return;
+    }
+    editScopedArtwork(scope, label, candidate => {
+      place(candidate);
+      return { layer: layerId, selected: [...selected], placed: false };
+    });
   }
   function audioPlacementLayerLimit(scoped: boolean) {
     return scoped ? 128 : 1000;
