@@ -66,7 +66,7 @@ it.each([8, 16, 24, 32] as const)('imports signed %i-bit AIFF-C twos without swa
 });
 
 it('decodes AIFF-C sowt PCM with little-endian samples and unchanged big-endian headers',()=>{
- for(const bits of [16] as const)for(const count of [1,2]){
+ for(const bits of [8,16] as const)for(const count of [1,2]){
   const values=[-(2**(bits-1)),-1,0,1,Math.min(0x123456,2**(bits-1)-1)],samples=Array.from({length:count},()=>values);
   const bytes=pcmAifcFixture(samples,bits,3,true),before=bytes.slice(),decoded=decodePcmAiff(bytes);
   expect(decoded.channels.map(c=>[...c])).toEqual(samples.map(c=>c.map(v=>v/2**(bits-1))));expect(bytes).toEqual(before);
@@ -74,7 +74,7 @@ it('decodes AIFF-C sowt PCM with little-endian samples and unchanged big-endian 
   for(let n=0;n<bytes.length;n++)expect(()=>decodePcmAiff(bytes.slice(0,n))).toThrow();
  }
  const swapped=pcmAifcFixture([[0x1234]],16,0,true);swapped.set(new TextEncoder().encode('NONE'),38);expect(decodePcmAiff(swapped).channels[0][0]).toBe(0x3412/32768);
- for(const bits of [8,24] as const)expect(()=>decodePcmAiff(pcmAifcFixture([[0]],bits,0,true))).toThrow(/16-bit/);
+ expect(()=>decodePcmAiff(pcmAifcFixture([[0]],24,0,true))).toThrow(/16-bit/);
 });
 it('accepts uncompressed AIFF-C with bounded version and compression metadata',()=>{
  for(const bits of [8,16,24] as const)for(const count of [1,2]){
