@@ -2456,17 +2456,23 @@ for(const bits of [8,16,24,32,'raw','in24','in32','42n1','23ni','twos','sowt8','
  await expect.poll(async()=>(await recovery(page)).assets.length).toBe(0);await page.keyboard.press('Control+Shift+z');
  await expect.poll(async()=>(await recovery(page)).assets.length).toBe(1);
 });
-for (const codec of ['Opus', 'Vorbis', 'FLAC'] as const) test(`imports chained Ogg ${codec} onto the timeline after admitting every link`, async ({ page }, testInfo) => {
+for (const codec of ['Opus', 'Vorbis', 'FLAC'] as const) for (const mixed of [false, true])
+test(`imports ${mixed ? 'mixed-layout ' : ''}chained Ogg ${codec} onto the timeline after admitting every link`, async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
   const project = newProject(), folder = `C:/SplashTests/Chained${codec}.spl`;
   const opus = codec === 'Opus', flac = codec === 'FLAC', extension = opus ? 'opus' : flac ? 'oga' : 'ogg';
   const name = flac ? 'chained.flac' : 'chained.ogg';
-  const linkFrames = codec === 'Vorbis' ? 11392 : 11520;
+  const stereoFrames = codec === 'Vorbis' ? 11392 : 11520;
+  const monoFrames = codec === 'Vorbis' ? 7072 : 7200;
+  const monoFirst = mixed && codec !== 'Vorbis';
+  const firstFrames = monoFirst ? monoFrames : stereoFrames;
+  const secondFrames = mixed && !monoFirst ? monoFrames : stereoFrames;
   const fixture = flac ? 'import-tone-ogg-flac.oga' : `import-tone.${extension}`;
-  const first = Uint8Array.from(await readFile(new URL(`../fixtures/${fixture}`, import.meta.url)));
-  const serial = new DataView(first.buffer).getUint32(14, true);
-  const second = withOggSerial(first, (serial + 1) >>> 0, opus ? -6 * 256 : undefined);
+  const stereo = Uint8Array.from(await readFile(new URL(`../fixtures/${fixture}`, import.meta.url)));
+  const mono = mixed ? Uint8Array.from(await readFile(new URL(`../fixtures/import-mono.${extension}`, import.meta.url))) : stereo;
+  const first = withOggSerial(monoFirst ? mono : stereo, 1);
+  const second = withOggSerial(mixed && !monoFirst ? mono : stereo, 2, opus && !mixed ? -6 * 256 : undefined);
   const chain = Buffer.concat([first, second]);
   await page.addInitScript(({ project, folder, license }) => {
     if (window !== window.top) return;
@@ -2515,19 +2521,29 @@ for (const codec of ['Opus', 'Vorbis', 'FLAC'] as const) test(`imports chained O
   expect(await counts()).toEqual({ writes: 1, decodes: 2 });
   const loaded = await recovery(page) as Project;
   const asset = loaded.assets[0];
-  expect(asset.audio).toMatchObject({ name, channels: 2, frames: linkFrames * 2, sampleRate: 48000 });
+  expect(asset.audio).toMatchObject({ name, channels: 2, frames: firstFrames + secondFrames, sampleRate: 48000 });
   expect(loaded.audioClips).toEqual([expect.objectContaining({ startFrame: 0, layerId: project.layers[0].id, assetId: asset.id })]);
   const stored = Uint8Array.from(await page.evaluate(path => Array.from(
     Reflect.get(window, 'opusChainWrites').get(path) as Uint8Array), asset.path));
   const decoded = decodePcm16Wav(stored);
-  for (const channel of decoded.channels) {
-    const firstLink = channel.slice(0, linkFrames);
-    const secondLink = channel.slice(linkFrames);
-    const firstPeak = Math.max(...firstLink.map(Math.abs));
-    const secondPeak = Math.max(...secondLink.map(Math.abs));
-    expect(firstPeak).toBeGreaterThan(.07);
-    if (opus) expect(secondPeak / firstPeak).toBeCloseTo(10 ** (-6 / 20), 3);
-    else expect(secondLink).toEqual(firstLink);
+  if (mixed) {
+    const monoSamples = (channel: Float32Array) => monoFirst ? channel.slice(0, firstFrames) : channel.slice(firstFrames);
+    const stereoSamples = (channel: Float32Array) => monoFirst ? channel.slice(firstFrames) : channel.slice(0, firstFrames);
+    const [left, right] = decoded.channels;
+    expect(monoSamples(left)).toEqual(monoSamples(right));
+    expect(Math.max(...monoSamples(left).map(Math.abs))).toBeGreaterThan(.07);
+    expect(Math.max(...stereoSamples(left).map(Math.abs))).toBeGreaterThan(.07);
+    if (opus) expect(stereoSamples(left)).not.toEqual(stereoSamples(right));
+  } else {
+    for (const channel of decoded.channels) {
+      const firstLink = channel.slice(0, firstFrames);
+      const secondLink = channel.slice(firstFrames);
+      const firstPeak = Math.max(...firstLink.map(Math.abs));
+      const secondPeak = Math.max(...secondLink.map(Math.abs));
+      expect(firstPeak).toBeGreaterThan(.07);
+      if (opus) expect(secondPeak / firstPeak).toBeCloseTo(10 ** (-6 / 20), 3);
+      else expect(secondLink).toEqual(firstLink);
+    }
   }
   await writeFile(testInfo.outputPath('chained-import.wav'), stored);
   await writeFile(testInfo.outputPath(`link-a.${extension}`), first);

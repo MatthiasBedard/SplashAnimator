@@ -100,23 +100,24 @@ export function prepareOggFlac(bytes: Uint8Array, maxPcmBytes: number) {
   const links: NonNullable<CompressedAudioAdmission['oggLinks']> = [];
   const serials = new Set<number>();
   let first: ReturnType<typeof inspectFlac> | undefined;
+  let channels: 1 | 2 = 1;
   let at = 0, written = 0, minFrames = 0, maxFrames = 0;
   while (at < bytes.length) {
     if (links.length === maxOggLinks) throw Error('Ogg FLAC link count exceeds the import budget.');
-    const link = extractFlacLink(bytes.subarray(at), output.subarray(written), maxPcmBytes - maxFrames * (first?.channels ?? 1) * 4);
+    const link = extractFlacLink(bytes.subarray(at), output.subarray(written), maxPcmBytes - maxFrames * channels * 4);
     if (serials.has(link.serial)) throw Error('Repeated Ogg FLAC stream serial.');
     serials.add(link.serial);
     first ??= link.admission;
-    if (link.admission.channels !== first.channels)
-      throw Error('Ogg FLAC links must have the same mono or stereo channel count.');
+    if (link.admission.channels === 2) channels = 2;
     at += link.consumed;
     written += link.written;
     minFrames += link.admission.minFrames;
     maxFrames += link.admission.maxFrames;
-    links.push({ end: written, minFrames: link.admission.minFrames, maxFrames: link.admission.maxFrames });
+    links.push({ end: written, channels: link.admission.channels, minFrames: link.admission.minFrames, maxFrames: link.admission.maxFrames });
   }
   if (!first) throw Error('Incomplete Ogg FLAC stream.');
-  if (maxFrames * first.channels * 2 + 44 > inputLimit) throw Error('Decoded Ogg FLAC exceeds the project WAV byte budget.');
-  const admission = links.length === 1 ? first : { channels: first.channels, minFrames, maxFrames, oggLinks: links };
+  if (maxFrames * channels * 4 > maxPcmBytes || maxFrames * channels * 2 + 44 > inputLimit)
+    throw Error('Decoded Ogg FLAC exceeds the project PCM or WAV byte budget.');
+  const admission = links.length === 1 ? first : { channels, minFrames, maxFrames, oggLinks: links };
   return { admission, buffer: output.buffer.slice(0, written) };
 }

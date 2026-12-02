@@ -43,16 +43,12 @@ describe('compressed audio admission', () => {
       expect(inspectCompressedAudio(chained, format, budget)).toEqual({
         channels: 2, maxFrames: 23040, exactFrames: 23040,
         oggLinks: [
-          { end: opus.length, minFrames: 11520, maxFrames: 11520 },
-          { end: chained.length, minFrames: 11520, maxFrames: 11520 },
+          { end: opus.length, channels: 2, minFrames: 11520, maxFrames: 11520 },
+          { end: chained.length, channels: 2, minFrames: 11520, maxFrames: 11520 },
         ],
       });
     expect(() => inspectCompressedAudio(chained, 'opus', 23040 * 8 - 1)).toThrow(/budget/);
     expect(() => inspectCompressedAudio(chained.subarray(0, chained.length - 1), 'opus', budget)).toThrow(/Truncated/);
-    const mono = opus.slice();
-    mono[37] = 1;
-    chained.set(withOggSerial(mono, (serial + 1) >>> 0), opus.length);
-    expect(() => inspectCompressedAudio(chained, 'opus', budget)).toThrow(/same mono or stereo/);
     const tooMany = Buffer.concat(Array.from({ length: 65 }, (_, index) => withOggSerial(opus, index)));
     expect(() => inspectCompressedAudio(tooMany, 'opus', budget)).toThrow(/link count/);
   });
@@ -63,14 +59,29 @@ describe('compressed audio admission', () => {
     expect(inspectCompressedAudio(chained, 'ogg', budget)).toEqual({
       channels: 2, minFrames: 20992, maxFrames: 23040,
       oggLinks: [
-        { end: vorbis.length, minFrames: 10496, maxFrames: 11520 },
-        { end: chained.length, minFrames: 10496, maxFrames: 11520 },
+        { end: vorbis.length, channels: 2, minFrames: 10496, maxFrames: 11520 },
+        { end: chained.length, channels: 2, minFrames: 10496, maxFrames: 11520 },
       ],
     });
     expect(() => inspectCompressedAudio(chained.subarray(0, -1), 'ogg', budget)).toThrow(/Truncated/);
     expect(() => inspectCompressedAudio(chained, 'ogg', 23040 * 8 - 1)).toThrow(/budget/);
     expect(() => inspectCompressedAudio(Buffer.concat([vorbis, withOggSerial(opus, nextSerial)]), 'ogg', budget))
       .toThrow(/Vorbis headers/);
+  });
+  it.each([['opus', opus], ['ogg', vorbis]] as const)('admits mixed mono and stereo %s with a full stereo PCM budget', (format, stereo) => {
+    const mono = Uint8Array.from(readFileSync(new URL(`./fixtures/import-mono.${format}`, import.meta.url)));
+    const expected = inspectCompressedAudio(mono, format, budget).maxFrames + 11520;
+    const chains = [
+      Buffer.concat([withOggSerial(mono, 1), withOggSerial(stereo, 2)]),
+      Buffer.concat([withOggSerial(stereo, 1), withOggSerial(mono, 2)]),
+    ];
+    for (const [index, chain] of chains.entries()) {
+      const layouts = index === 0 ? [1, 2] : [2, 1];
+      expect(inspectCompressedAudio(chain, format, budget)).toMatchObject({
+        channels: 2, maxFrames: expected, oggLinks: layouts.map(channels => ({ channels })),
+      });
+      expect(() => inspectCompressedAudio(chain, format, expected * 8 - 1)).toThrow(/budget/);
+    }
   });
   it('admits Vorbis separately from Opus and bounds synthesis before trusting granules',()=>{
     expect(()=>inspectCompressedAudio(vorbis,'opus',budget)).toThrow(/Opus audio/);

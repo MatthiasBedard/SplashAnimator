@@ -9,7 +9,7 @@ export interface CompressedAudioAdmission {
   maxFrames: number;
   minFrames?: number;
   exactFrames?: number;
-  oggLinks?: { end: number; minFrames: number; maxFrames: number }[];
+  oggLinks?: { end: number; channels: 1 | 2; minFrames: number; maxFrames: number }[];
 }
 
 const wavByteLimit = 64 * 1024 * 1024;
@@ -148,14 +148,12 @@ function inspectOgg(bytes: Uint8Array, maxPcmBytes: number, codec: 'Opus' | 'Vor
     if (links.length === maxOggLinks) throw Error(`Ogg ${codec} link count exceeds the import budget.`);
     const link = inspectLink(bytes, end, maxPcmBytes - maxFrames * (channels ?? 1) * 4);
     if (serials.has(link.serial)) throw Error(`Repeated Ogg ${codec} stream serial.`);
-    if (channels !== undefined && link.channels !== channels)
-      throw Error(`Ogg ${codec} links must have the same mono or stereo channel count.`);
     serials.add(link.serial);
-    channels = link.channels;
+    if (channels === undefined || link.channels === 2) channels = link.channels;
     minFrames += link.minFrames;
     maxFrames += link.maxFrames;
     end = link.end;
-    links.push({ end, minFrames: link.minFrames, maxFrames: link.maxFrames });
+    links.push({ end, channels: link.channels, minFrames: link.minFrames, maxFrames: link.maxFrames });
   }
   if (channels === undefined) throw Error(`Incomplete Ogg ${codec} stream.`);
   frameBudget(maxFrames, channels, maxPcmBytes);

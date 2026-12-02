@@ -10,17 +10,20 @@ function validOggLinks(admission: CompressedAudioAdmission, buffer: ArrayBuffer,
   const size = buffer.byteLength, view = new DataView(buffer);
   const minimumBytes = unwrappedFlac ? 42 : 27;
   let end = 0, minFrames = 0, maxFrames = 0;
+  let channels = 1;
   for (const link of links) {
-    if (!link || !Number.isSafeInteger(link.end) || link.end < end + minimumBytes || link.end > size ||
+    if (!link || (link.channels !== 1 && link.channels !== 2) ||
+        !Number.isSafeInteger(link.end) || link.end < end + minimumBytes || link.end > size ||
         !Number.isSafeInteger(link.minFrames) || link.minFrames < 1 ||
         !Number.isSafeInteger(link.maxFrames) || link.maxFrames < link.minFrames ||
         link.maxFrames > admission.maxFrames - maxFrames) return false;
     if (view.getUint32(end) !== (unwrappedFlac ? 0x664c6143 : 0x4f676753)) return false;
+    channels = Math.max(channels, link.channels);
     end = link.end;
     minFrames += link.minFrames;
     maxFrames += link.maxFrames;
   }
-  return end === size && maxFrames === admission.maxFrames &&
+  return end === size && channels === admission.channels && maxFrames === admission.maxFrames &&
     minFrames === (admission.exactFrames ?? admission.minFrames);
 }
 
@@ -96,12 +99,12 @@ export async function transcodeCompressedAudio(
 ) {
   const { buffer, admission } = await preflight(input, format, maxPcmBytes, signal);
   signal.throwIfAborted();
-  const checkedDecode = async (source: ArrayBuffer, min: number, max: number) => {
+  const checkedDecode = async (source: ArrayBuffer, min: number, max: number, channels = admission.channels) => {
     signal.throwIfAborted();
     if (deadline <= Date.now()) throw Error('Audio import timed out.');
     const audio = await decodeAudio(source, format);
     signal.throwIfAborted();
-    if (audio.numberOfChannels !== admission.channels || audio.sampleRate !== compressedImportSampleRate ||
+    if (audio.numberOfChannels !== channels || audio.sampleRate !== compressedImportSampleRate ||
         !Number.isSafeInteger(audio.length) || audio.length < min || audio.length > max)
       throw Error('Decoded audio does not match the admitted channel count or sample range.');
     return audio;
@@ -112,8 +115,9 @@ export async function transcodeCompressedAudio(
     channels = Array.from({ length: admission.channels }, () => new Float32Array(admission.maxFrames));
     let start = 0, offset = 0;
     for (const link of admission.oggLinks) {
-      const audio = await checkedDecode(buffer.slice(start, link.end), link.minFrames, link.maxFrames);
-      for (const [channel, output] of channels.entries()) output.set(audio.getChannelData(channel), offset);
+      const audio = await checkedDecode(buffer.slice(start, link.end), link.minFrames, link.maxFrames, link.channels);
+      for (const [channel, output] of channels.entries())
+        output.set(audio.getChannelData(link.channels === 1 ? 0 : channel), offset);
       start = link.end;
       offset += audio.length;
     }

@@ -65,14 +65,25 @@ it('extracts both FLAC links and accounts for their combined PCM budget', () => 
   expect(result.admission).toEqual({
     channels: 2, minFrames: 23040, maxFrames: 23040,
     oggLinks: [
-      { end: single.length, minFrames: 11520, maxFrames: 11520 },
-      { end: single.length * 2, minFrames: 11520, maxFrames: 11520 },
+      { end: single.length, channels: 2, minFrames: 11520, maxFrames: 11520 },
+      { end: single.length * 2, channels: 2, minFrames: 11520, maxFrames: 11520 },
     ],
   });
   expect(() => prepareOggFlac(chained, maximum * 2 - 1)).toThrow(/budget/);
   const damaged = Uint8Array.from(chained);
   damaged[damaged.length - 1] ^= 1;
   expect(() => prepareOggFlac(damaged, maximum * 2)).toThrow(/Ogg FLAC/);
+});
+
+it('admits mono followed by stereo FLAC and counts the whole output as stereo', () => {
+  const mono = Uint8Array.from(readFileSync(new URL('./fixtures/import-mono.oga', import.meta.url)));
+  const chained = Buffer.concat([withOggSerial(mono, 1), withOggSerial(audio, 2)]);
+  const mixedBudget = (7200 + 11520) * 8;
+  expect(prepareOggFlac(chained, mixedBudget).admission).toMatchObject({
+    channels: 2, minFrames: 18720, maxFrames: 18720,
+    oggLinks: [{ channels: 1, maxFrames: 7200 }, { channels: 2, maxFrames: 11520 }],
+  });
+  expect(() => prepareOggFlac(chained, mixedBudget - 1)).toThrow(/budget/);
 });
 
 it('accepts a packet continued across pages and verifies its final sample position', () => {
