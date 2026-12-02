@@ -15,7 +15,7 @@ import {decodePcm16Wav} from '../../packages/audio/src/wav';
 import { setLibraryLink } from '../../packages/document/src/library';
 import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture,g711WavFixture,rifxWavFixture,rf64WavFixture,bw64WavFixture,surroundPcm16WavFixture} from '../wav-fixture';
 import {auFixture} from '../au-fixture';
-import {appleDoubleSoundDesignerFixture,macBinarySoundDesignerFixture,soundDesignerFixture} from '../sound-designer-fixture';
+import {appleDoubleSoundDesignerFixture,macBinarySoundDesignerFixture,soundDesignerFixture,splitSoundDesignerFixture} from '../sound-designer-fixture';
 import {withOggSerial} from '../ogg-link-fixture';
 import {flacWithoutSampleTotal} from '../flac-fixture';
 import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,taggedPcmAifcFixture,twosPcmAifcFixture,unsignedPcmAifcFixture,dpcmAifcFixture} from '../aiff-fixture';
@@ -250,7 +250,7 @@ test('Stream synchronization follows the next authored keyframe in the waveform 
   expect(files.get('assets/audio/soundtrack.wav')).toEqual(saved);
 });
 
-for (const wrapper of ['AppleSingle v1', 'AppleSingle v2', 'MacBinary III', 'AppleDouble'] as const)
+for (const wrapper of ['AppleSingle v1', 'AppleSingle v2', 'MacBinary III', 'AppleDouble', 'raw resource'] as const)
 test(`imports Sound Designer II with both ${wrapper} forks onto the timeline`, async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
@@ -310,20 +310,24 @@ test(`imports Sound Designer II with both ${wrapper} forks onto the timeline`, a
     await expect(dialog.getByRole('alert')).toContainText('AppleSingle entry bounds');
     expect(await page.evaluate(() => Reflect.get(window, 'legacySoundAssets').size)).toBe(0);
   }
-  if (wrapper === 'AppleDouble') {
-    const { data, companion } = appleDoubleSoundDesignerFixture(source);
+  const split = wrapper === 'AppleDouble' || wrapper === 'raw resource';
+  if (split) {
+    const { data, resource: fork } = splitSoundDesignerFixture(source);
+    const companion = wrapper === 'AppleDouble' ? appleDoubleSoundDesignerFixture(source).companion : fork;
+    const companionName = wrapper === 'AppleDouble' ? '._' + name : 'Legacy.rsrc';
     await input.setInputFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(data) });
-    const resource = dialog.getByLabel('AppleDouble resource fork (optional)', { exact: true });
+    const resource = dialog.getByLabel('Resource fork companion (optional)', { exact: true });
     const selectCompanion = (bytes: Uint8Array) => resource.setInputFiles({
-      name: '._' + name, mimeType: 'application/octet-stream', buffer: Buffer.from(bytes),
+      name: companionName, mimeType: 'application/octet-stream', buffer: Buffer.from(bytes),
     });
     await selectCompanion(companion.subarray(0, -1));
     await submit.click();
-    await expect(dialog.getByRole('alert')).toContainText('AppleDouble entry bounds');
+    await expect(dialog.getByRole('alert')).toContainText(wrapper === 'AppleDouble' ? 'AppleDouble entry bounds' : 'resource map');
     expect(await page.evaluate(() => Reflect.get(window, 'legacySoundAssets').size)).toBe(0);
+    expect((await recovery(page) as Project).assets).toEqual([]);
     await selectCompanion(companion);
     await writeFile(testInfo.outputPath('sd2-data.bin'), data);
-    await writeFile(testInfo.outputPath('sd2-resource.ad'), companion);
+    await writeFile(testInfo.outputPath(wrapper === 'AppleDouble' ? 'sd2-resource.ad' : 'sd2-resource.rsrc'), companion);
   } else await input.setInputFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(wrapped) });
   await submit.click();
   await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
@@ -334,7 +338,7 @@ test(`imports Sound Designer II with both ${wrapper} forks onto the timeline`, a
   expect(decodePcm16Wav(wav).channels.map(channel => Array.from(channel, value => value * 32768))).toEqual(
     levels.map(channel => Array.from({ length: 2400 }, (_, frame) => channel[frame % channel.length])),
   );
-  if (wrapper !== 'AppleDouble')
+  if (!split)
     await writeFile(testInfo.outputPath(wrapper === 'MacBinary III' ? 'sd2-source.bin' : 'sd2-source.as'), wrapped);
   await writeFile(testInfo.outputPath('sd2-import.wav'), wav);
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { audioImportAccept, audioImportFormat } from '../packages/audio/src/import-formats';
 import { decodeSoundDesignerII, pairSoundDesignerForks } from '../packages/audio/src/sound-designer';
-import { appleDoubleSoundDesignerFixture, macBinarySoundDesignerFixture, refreshMacBinaryFixtureChecksum, soundDesignerFixture } from './sound-designer-fixture';
+import { appleDoubleSoundDesignerFixture, macBinarySoundDesignerFixture, refreshMacBinaryFixtureChecksum, soundDesignerFixture, splitSoundDesignerFixture } from './sound-designer-fixture';
 
 it.each([
   { bits: 8, samples: [-128, -1, 0, 1, 127], expected: [-32768, -256, 0, 256, 32512] },
@@ -71,6 +71,23 @@ it.each([1, 2] as const)('pairs Sound Designer II audio with an AppleDouble v%i 
   const controller = new AbortController();
   controller.abort();
   await expect(pairSoundDesignerForks(raw, sidecar(companion), controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+});
+
+it('pairs Sound Designer II audio with a raw resource fork and validates the map during decoding', async () => {
+  const source = soundDesignerFixture([[-8388608, 256, 768], [4194304, 512, -256]], 24, 44100);
+  const { data, resource } = splitSoundDesignerFixture(source);
+  const raw = new File([data], 'Transfer.sd2');
+  const decode = async (bytes: Uint8Array) => {
+    const paired = await pairSoundDesignerForks(raw, new File([Uint8Array.from(bytes)], 'Transfer.rsrc'));
+    expect(paired.name).toBe(raw.name);
+    return decodeSoundDesignerII(new Uint8Array(await paired.arrayBuffer()));
+  };
+  await expect(decode(resource)).resolves.toEqual(decodeSoundDesignerII(source));
+  await expect(decode(resource.subarray(0, -1))).rejects.toThrow(/resource map/);
+  await expect(decode(resource.subarray(0, 15))).rejects.toThrow(/resource fork companion/);
+  const invalid = resource.slice();
+  new DataView(invalid.buffer).setUint32(4, invalid.length + 16);
+  await expect(decode(invalid)).rejects.toThrow(/resource map/);
 });
 
 it.each([129, 130] as const)('imports Sound Designer II from MacBinary version %i', version => {

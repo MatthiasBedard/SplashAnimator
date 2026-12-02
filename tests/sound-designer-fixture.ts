@@ -58,11 +58,16 @@ export function refreshMacBinaryFixtureChecksum(bytes: Uint8Array) {
   new DataView(bytes.buffer, bytes.byteOffset).setUint16(124, crc);
 }
 
-export function appleDoubleSoundDesignerFixture(source: Uint8Array) {
+export function splitSoundDesignerFixture(source: Uint8Array) {
   const original = new DataView(source.buffer, source.byteOffset);
   const resourceLength = original.getUint32(34), resourceOffset = original.getUint32(30);
   const dataOffset = original.getUint32(42), dataLength = original.getUint32(46);
-  const companion = new Uint8Array(82 + resourceLength), header = new DataView(companion.buffer);
+  return { data: source.slice(dataOffset, dataOffset + dataLength), resource: source.slice(resourceOffset, resourceOffset + resourceLength) };
+}
+
+export function appleDoubleSoundDesignerFixture(source: Uint8Array) {
+  const { data, resource } = splitSoundDesignerFixture(source);
+  const companion = new Uint8Array(82 + resource.length), header = new DataView(companion.buffer);
   companion.set(source.subarray(0, 26));
   header.setUint32(0, 0x00051607);
   header.setUint32(26, 9);
@@ -70,10 +75,10 @@ export function appleDoubleSoundDesignerFixture(source: Uint8Array) {
   header.setUint32(34, 32);
   header.setUint32(38, 2);
   header.setUint32(42, 82);
-  header.setUint32(46, resourceLength);
+  header.setUint32(46, resource.length);
   companion.set(new TextEncoder().encode('Sd2fSd2a'), 50);
-  companion.set(source.subarray(resourceOffset, resourceOffset + resourceLength), 82);
-  return { data: source.slice(dataOffset, dataOffset + dataLength), companion };
+  companion.set(resource, 82);
+  return { data, companion };
 }
 
 /** Repackage the two fixture forks with independent MacBinary header fields and padding. */
