@@ -13,7 +13,7 @@ import {decodePcm16Wav} from '../../packages/audio/src/wav';
 import { setLibraryLink } from '../../packages/document/src/library';
 import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture,g711WavFixture,rifxWavFixture,rf64WavFixture,bw64WavFixture} from '../wav-fixture';
 import {auFixture} from '../au-fixture';
-import {withOpusSerial} from '../ogg-opus-fixture';
+import {withOggSerial} from '../ogg-link-fixture';
 import {flacWithoutSampleTotal} from '../flac-fixture';
 import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,taggedPcmAifcFixture,twosPcmAifcFixture,unsignedPcmAifcFixture} from '../aiff-fixture';
 import {applyChannelPreset,stereoChannelPresetFixture,timelinePanFixture,verifyTimelinePanPlayback} from '../timeline-pan-playback';
@@ -2456,13 +2456,15 @@ for(const bits of [8,16,24,32,'raw','in24','in32','42n1','23ni','twos','sowt8','
  await expect.poll(async()=>(await recovery(page)).assets.length).toBe(0);await page.keyboard.press('Control+Shift+z');
  await expect.poll(async()=>(await recovery(page)).assets.length).toBe(1);
 });
-test('imports chained Ogg Opus onto the timeline after admitting every link', async ({ page }, testInfo) => {
+for (const codec of ['Opus', 'Vorbis'] as const) test(`imports chained Ogg ${codec} onto the timeline after admitting every link`, async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
-  const project = newProject(), folder = 'C:/SplashTests/ChainedOpus.spl';
-  const first = Uint8Array.from(await readFile(new URL('../fixtures/import-tone.opus', import.meta.url)));
+  const project = newProject(), folder = `C:/SplashTests/Chained${codec}.spl`;
+  const opus = codec === 'Opus', extension = opus ? 'opus' : 'ogg';
+  const linkFrames = opus ? 11520 : 11392;
+  const first = Uint8Array.from(await readFile(new URL(`../fixtures/import-tone.${extension}`, import.meta.url)));
   const serial = new DataView(first.buffer).getUint32(14, true);
-  const second = withOpusSerial(first, (serial + 1) >>> 0, -6 * 256);
+  const second = withOggSerial(first, (serial + 1) >>> 0, opus ? -6 * 256 : undefined);
   const chain = Buffer.concat([first, second]);
   await page.addInitScript(({ project, folder, license }) => {
     if (window !== window.top) return;
@@ -2498,9 +2500,9 @@ test('imports chained Ogg Opus onto the timeline after admitting every link', as
   const input = dialog.getByLabel('Audio file');
   const submit = dialog.getByRole('button', { name: 'Import audio asset', exact: true });
   await dialog.getByLabel('Place on timeline at frame 1', { exact: true }).check();
-  await input.setInputFiles({ name: 'truncated.opus', mimeType: 'audio/ogg', buffer: chain.subarray(0, chain.length - 1) });
+  await input.setInputFiles({ name: `truncated.${extension}`, mimeType: 'audio/ogg', buffer: chain.subarray(0, chain.length - 1) });
   await submit.click();
-  await expect(dialog.getByRole('alert')).toContainText('Truncated Ogg Opus page');
+  await expect(dialog.getByRole('alert')).toContainText(`Truncated Ogg ${codec} page`);
   const counts = () => page.evaluate(() => ({
     writes: Reflect.get(window, 'opusChainWrites').size, decodes: Reflect.get(window, 'opusChainDecodes'),
   }));
@@ -2511,20 +2513,23 @@ test('imports chained Ogg Opus onto the timeline after admitting every link', as
   expect(await counts()).toEqual({ writes: 1, decodes: 2 });
   const loaded = await recovery(page) as Project;
   const asset = loaded.assets[0];
-  expect(asset.audio).toMatchObject({ name: 'chained.ogg', channels: 2, frames: 23040, sampleRate: 48000 });
+  expect(asset.audio).toMatchObject({ name: 'chained.ogg', channels: 2, frames: linkFrames * 2, sampleRate: 48000 });
   expect(loaded.audioClips).toEqual([expect.objectContaining({ startFrame: 0, layerId: project.layers[0].id, assetId: asset.id })]);
   const stored = Uint8Array.from(await page.evaluate(path => Array.from(
     Reflect.get(window, 'opusChainWrites').get(path) as Uint8Array), asset.path));
   const decoded = decodePcm16Wav(stored);
   for (const channel of decoded.channels) {
-    const firstPeak = Math.max(...channel.slice(0, 11520).map(Math.abs));
-    const secondPeak = Math.max(...channel.slice(11520).map(Math.abs));
+    const firstLink = channel.slice(0, linkFrames);
+    const secondLink = channel.slice(linkFrames);
+    const firstPeak = Math.max(...firstLink.map(Math.abs));
+    const secondPeak = Math.max(...secondLink.map(Math.abs));
     expect(firstPeak).toBeGreaterThan(.07);
-    expect(secondPeak / firstPeak).toBeCloseTo(10 ** (-6 / 20), 3);
+    if (opus) expect(secondPeak / firstPeak).toBeCloseTo(10 ** (-6 / 20), 3);
+    else expect(secondLink).toEqual(firstLink);
   }
-  await writeFile(testInfo.outputPath('chained-opus-import.wav'), stored);
-  await writeFile(testInfo.outputPath('opus-link-a.opus'), first);
-  await writeFile(testInfo.outputPath('opus-link-b.opus'), second);
+  await writeFile(testInfo.outputPath('chained-import.wav'), stored);
+  await writeFile(testInfo.outputPath(`link-a.${extension}`), first);
+  await writeFile(testInfo.outputPath(`link-b.${extension}`), second);
 });
 
 test('loops selected timeline audio, restores the selection on Stop and plays the mix in reverse', async ({ page }) => {

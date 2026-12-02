@@ -1,7 +1,7 @@
-export function withOpusSerial(source: Uint8Array, serial: number, outputGain?: number) {
+export function withOggSerial(source: Uint8Array, serial: number, opusOutputGain?: number) {
   const bytes = source.slice();
   const view = new DataView(bytes.buffer);
-  if (outputGain !== undefined) view.setInt16(28 + 16, outputGain, true);
+  if (opusOutputGain !== undefined) view.setInt16(28 + 16, opusOutputGain, true);
   for (let at = 0; at < bytes.length;) {
     const body = at + 27 + bytes[at + 26];
     const end = body + bytes.subarray(at + 27, body).reduce((total, size) => total + size, 0);

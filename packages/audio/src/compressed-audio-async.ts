@@ -1,20 +1,24 @@
-import { compressedImportSampleRate, maxOpusLinks, type CompressedAudioAdmission } from './compressed-audio-admission';
+import { compressedImportSampleRate, maxOggLinks, type CompressedAudioAdmission } from './compressed-audio-admission';
 import type { CompressedAudioFormat } from './import-formats';
 import { encodePcm16WavAsync } from './wav-encode-async';
 
-function validOpusLinks(admission: CompressedAudioAdmission, size: number, format: CompressedAudioFormat) {
-  const links = admission.opusLinks;
+function validOggLinks(admission: CompressedAudioAdmission, size: number, format: CompressedAudioFormat) {
+  const links = admission.oggLinks;
   if (links === undefined) return true;
   if ((format !== 'opus' && format !== 'ogg') || !Array.isArray(links) || links.length < 2 ||
-      links.length > maxOpusLinks || admission.exactFrames !== admission.maxFrames) return false;
-  let end = 0, frames = 0;
+      links.length > maxOggLinks) return false;
+  let end = 0, minFrames = 0, maxFrames = 0;
   for (const link of links) {
     if (!link || !Number.isSafeInteger(link.end) || link.end < end + 27 || link.end > size ||
-        !Number.isSafeInteger(link.frames) || link.frames < 1 || link.frames > admission.maxFrames - frames) return false;
+        !Number.isSafeInteger(link.minFrames) || link.minFrames < 1 ||
+        !Number.isSafeInteger(link.maxFrames) || link.maxFrames < link.minFrames ||
+        link.maxFrames > admission.maxFrames - maxFrames) return false;
     end = link.end;
-    frames += link.frames;
+    minFrames += link.minFrames;
+    maxFrames += link.maxFrames;
   }
-  return end === size && frames === admission.exactFrames;
+  return end === size && maxFrames === admission.maxFrames &&
+    minFrames === (admission.exactFrames ?? admission.minFrames);
 }
 
 function preflight(buffer: ArrayBuffer, format: CompressedAudioFormat, maxPcmBytes: number, signal: AbortSignal) {
@@ -53,7 +57,7 @@ function preflight(buffer: ArrayBuffer, format: CompressedAudioFormat, maxPcmByt
               (result.exactFrames!==undefined&&result.exactFrames!==result.maxFrames)||
               (format==='opus'&&result.exactFrames!==result.maxFrames)||
               ((format==='ogg'||format==='flac')&&result.exactFrames===undefined&&result.minFrames===undefined) ||
-              (response.unwrappedFlac && result.opusLinks !== undefined) || !validOpusLinks(result, size, format))
+              (response.unwrappedFlac && result.oggLinks !== undefined) || !validOggLinks(result, size, format))
             throw Error('Invalid audio import preflight response.');
           cleanup();
           resolve({ buffer: response.buffer, admission: result });
@@ -101,15 +105,16 @@ export async function transcodeCompressedAudio(
   };
   const sampleRate = compressedImportSampleRate;
   let channels: Float32Array[];
-  if (admission.opusLinks) {
+  if (admission.oggLinks) {
     channels = Array.from({ length: admission.channels }, () => new Float32Array(admission.maxFrames));
     let start = 0, offset = 0;
-    for (const link of admission.opusLinks) {
-      const audio = await checkedDecode(buffer.slice(start, link.end), link.frames, link.frames);
+    for (const link of admission.oggLinks) {
+      const audio = await checkedDecode(buffer.slice(start, link.end), link.minFrames, link.maxFrames);
       for (const [channel, output] of channels.entries()) output.set(audio.getChannelData(channel), offset);
       start = link.end;
-      offset += link.frames;
+      offset += audio.length;
     }
+    channels = channels.map(channel => channel.subarray(0, offset));
   } else {
     const audio = await checkedDecode(buffer, admission.exactFrames ?? admission.minFrames ?? 1, admission.maxFrames);
     channels = Array.from({ length: admission.channels }, (_, index) => audio.getChannelData(index));

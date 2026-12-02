@@ -1,15 +1,15 @@
 import type { CompressedAudioFormat } from './import-formats';
 import {inspectFlac} from './flac-admission';
-import {inspectVorbis} from './vorbis-admission';
+import {inspectVorbisLink} from './vorbis-admission';
 
 export const compressedImportSampleRate = 48_000;
-export const maxOpusLinks = 64;
+export const maxOggLinks = 64;
 export interface CompressedAudioAdmission {
   channels: 1 | 2;
   maxFrames: number;
   minFrames?: number;
   exactFrames?: number;
-  opusLinks?: { end: number; frames: number }[];
+  oggLinks?: { end: number; minFrames: number; maxFrames: number }[];
 }
 
 const wavByteLimit = 64 * 1024 * 1024;
@@ -136,33 +136,36 @@ function inspectOpusLink(bytes: Uint8Array, start: number, maxPcmBytes: number) 
   if (!ended || size || packet < 3 || granule <= preSkip) throw Error('Incomplete Ogg Opus stream.');
   const exactFrames = granule - preSkip;
   frameBudget(exactFrames, channels, maxPcmBytes);
-  return { channels, frames: exactFrames, end: at, serial };
+  return { channels, minFrames: exactFrames, maxFrames: exactFrames, end: at, serial };
 }
 
-function inspectOpus(bytes: Uint8Array, maxPcmBytes: number): CompressedAudioAdmission {
-  const links: NonNullable<CompressedAudioAdmission['opusLinks']> = [];
+function inspectOgg(bytes: Uint8Array, maxPcmBytes: number, codec: 'Opus' | 'Vorbis'): CompressedAudioAdmission {
+  const inspectLink = codec === 'Opus' ? inspectOpusLink : inspectVorbisLink;
+  const links: NonNullable<CompressedAudioAdmission['oggLinks']> = [];
   const serials = new Set<number>();
-  let channels: 1 | 2 | undefined, frames = 0, end = 0;
+  let channels: 1 | 2 | undefined, minFrames = 0, maxFrames = 0, end = 0;
   while (end < bytes.length) {
-    if (links.length === maxOpusLinks) throw Error('Ogg Opus link count exceeds the import budget.');
-    const link = inspectOpusLink(bytes, end, maxPcmBytes - frames * (channels ?? 1) * 4);
-    if (serials.has(link.serial)) throw Error('Repeated Ogg Opus stream serial.');
+    if (links.length === maxOggLinks) throw Error(`Ogg ${codec} link count exceeds the import budget.`);
+    const link = inspectLink(bytes, end, maxPcmBytes - maxFrames * (channels ?? 1) * 4);
+    if (serials.has(link.serial)) throw Error(`Repeated Ogg ${codec} stream serial.`);
     if (channels !== undefined && link.channels !== channels)
-      throw Error('Ogg Opus links must have the same mono or stereo channel count.');
+      throw Error(`Ogg ${codec} links must have the same mono or stereo channel count.`);
     serials.add(link.serial);
     channels = link.channels;
-    frames += link.frames;
+    minFrames += link.minFrames;
+    maxFrames += link.maxFrames;
     end = link.end;
-    links.push({ end, frames: link.frames });
+    links.push({ end, minFrames: link.minFrames, maxFrames: link.maxFrames });
   }
-  if (channels === undefined) throw Error('Incomplete Ogg Opus stream.');
-  frameBudget(frames, channels, maxPcmBytes);
-  return { channels, maxFrames: frames, exactFrames: frames, ...(links.length > 1 ? { opusLinks: links } : {}) };
+  if (channels === undefined) throw Error(`Incomplete Ogg ${codec} stream.`);
+  frameBudget(maxFrames, channels, maxPcmBytes);
+  return { channels, maxFrames, ...(codec === 'Opus' ? { exactFrames: maxFrames } : { minFrames }),
+    ...(links.length > 1 ? { oggLinks: links } : {}) };
 }
 
 export function inspectCompressedAudio(bytes: Uint8Array, format: CompressedAudioFormat, maxPcmBytes: number) {
   if (bytes.length < 12 || bytes.length > wavByteLimit) throw Error('Compressed audio exceeds the input byte limit.');
   if(format==='flac')return inspectFlac(bytes,maxPcmBytes);
-  if(format==='ogg'&&bytes.length>=28&&matches(bytes,28+bytes[26],'vorbis'))return inspectVorbis(bytes,maxPcmBytes);
-  return format === 'mp3' ? inspectMp3(bytes, maxPcmBytes) : inspectOpus(bytes, maxPcmBytes);
+  if(format==='mp3')return inspectMp3(bytes,maxPcmBytes);
+  return inspectOgg(bytes,maxPcmBytes,format==='ogg'&&bytes.length>=28&&matches(bytes,28+bytes[26],'vorbis')?'Vorbis':'Opus');
 }
