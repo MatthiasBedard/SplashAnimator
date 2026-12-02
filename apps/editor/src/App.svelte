@@ -36,7 +36,7 @@
   import {prepareTimelineFrameMove} from './timeline-frame-move';
   import {captureAnimatedFrameClipboard,prepareAnimatedFramePaste,type AnimatedFrameClipboard} from '../../../packages/animation/src/animated-frame-clipboard';
   import LibraryIcon from './LibraryIcon.svelte';
-  import { addScopedAssets, scopedAssets, buttonStateRoles, composeScopedSymbolProject, ownScopedSymbolCreation, prepareSymbolScene, finishSymbolScene, replaceScopedTimeline, scopedNestedDefinitions, setSymbolSceneButtonFrame, stageScopedNestedDefinitions, symbolSceneButtonStates } from './symbol-scene-scope';
+  import { addScopedAssets, scopedAssets, buttonStateRoles, composeScopedSymbolProject, ownScopedSymbolCreation, prepareSymbolScene, finishSymbolScene, scopedNestedDefinitions, setSymbolSceneButtonFrame, stageScopedNestedDefinitions, symbolSceneButtonStates, symbolSceneButtonSounds, setSymbolSceneButtonSound } from './symbol-scene-scope';
 
 
   import DockPanel from './DockPanel.svelte';
@@ -97,7 +97,7 @@
     void tick().then(()=>document.querySelector<HTMLButtonElement>('[data-workspace-menu]')?.focus());
   }
   const inspectorLeft=$derived(panelLayout.sidebarDock==='left');
-  const inspectorCollapsed=$derived.by(() => panelLayout.sidebarCollapsed === true && !symbolEditing?.workspace);
+  const inspectorCollapsed=$derived.by(() => panelLayout.sidebarCollapsed === true);
   const bottomCollapsed = $derived(panelLayout.bottomCollapsed === true);
   const inspectorRailWidth = 36;
   function closeWorkspaceManager(){
@@ -111,7 +111,7 @@
   const workspace = $derived.by(() => workspaceSizing(
     { ...panelLayout.sizes, ...(workspacePreview ? { [workspacePreview.key]: workspacePreview.value } : {}) },
     workspaceBounds.width - (panelLayout.sidebarVisible && inspectorCollapsed ? inspectorRailWidth : 0),
-    workspaceBounds.height - (symbolEditing?.workspace ? 0 : BOTTOM_DOCK_HEADER_HEIGHT),
+    workspaceBounds.height - BOTTOM_DOCK_HEADER_HEIGHT,
     panelLayout.sidebarVisible && !inspectorCollapsed,
   ));
   const workspaceContext = $derived(JSON.stringify([workspaceBounds, panelLayout.sidebarVisible, inspectorCollapsed, panelLayout.sidebarDock, bottomCollapsed, panelLayout.sizes]));
@@ -216,7 +216,7 @@
       ? owner.movieSession === previewSession && !!previewRenderer
       : owner.movieSession === undefined;
     return timelineAudio===owner&&project===owner.source&&scopedSymbol===owner.scope&&timelineAudioFolder===owner.folder&&historyTick===owner.revision&&
-      ownedView&&!busy&&!gesture&&!timelineDrag&&!timelineScrub.active&&!timelineEdit.active&&!penDraft&&!modal&&!scopedTimeline&&!sampledStageMode&&
+      ownedView&&!busy&&!gesture&&!timelineDrag&&!timelineScrub.active&&!timelineEdit.active&&!penDraft&&!modal&&!sampledStageMode&&
       (owner.playback?playing||owner.finishingTail:frame===owner.cursor);
   }
   function reportTimelineAudioFailure(cause: unknown, movieSession?: number) {
@@ -1037,7 +1037,6 @@
   import { createMovieTreeClock } from '../../../packages/animation/src/movie-tree-clock';
   import { createUpButtonPlayback } from '../../../packages/animation/src/up-button-playback';
   import { assertSymbolHasArtwork, symbolArtworks } from '../../../packages/document/src';
-  import SymbolLoading from './SymbolLoading.svelte';
   import {
     convertToSymbol,
     symbolInstance,
@@ -1046,8 +1045,6 @@
     duplicateSymbol,
     makeSymbolUnique,
     replaceSymbolArtwork,
-    updateSymbolArtwork,
-    updateSymbolTimeline,
   } from '../../../packages/geometry/src/symbols';
   let symbolName = $state('Symbol 1');
   import LibraryRow from './LibraryRow.svelte';
@@ -1358,7 +1355,7 @@
       else if (!audioIds.length) return;
     } else {
     if(item){
-      if(item.kind==='symbol')actions.push({label:'Edit',run:run(()=>editLibraryItem(libraryKey(item)))},{label:'Edit timeline',run:run(()=>void editSymbolContents(item.id,true))},{label:'Place symbol',disabled:activeLayer.locked||!activeLayer.visible||!!groupScope.length,run:run(()=>placeSymbol(item.id))});
+      if(item.kind==='symbol')actions.push({label:'Edit',run:run(()=>editLibraryItem(libraryKey(item)))},{label:'Edit timeline',run:run(()=>void editSymbolContents(item.id))},{label:'Place symbol',disabled:activeLayer.locked||!activeLayer.visible||!!groupScope.length,run:run(()=>placeSymbol(item.id))});
       if(item.kind==='bitmap')actions.push({label:'Place bitmap on stage',disabled:!item.asset.bitmap?.dataUrl||activeLayer.locked||!activeLayer.visible,run:run(()=>useBitmap(item.id,true))},{label:'Apply bitmap fill',disabled:!item.asset.bitmap?.dataUrl||!selected.length||activeLayer.locked,run:run(()=>useBitmap(item.id,false))},{label:'Download bitmap PNG',disabled:!license.savingAllowed||!item.asset.bitmap?.dataUrl,run:run(()=>downloadBitmap(item.asset.bitmap!.dataUrl!,item.name))});
       actions.push({label:'Rename',run:run(()=>libraryRenaming=libraryKey(item))},{label:'Properties…',run:run(()=>libraryProperties=libraryKey(item))});
     }
@@ -1475,9 +1472,10 @@
     if (busy || gesture || penDraft || modal || symbolEditing || liveInputBlocked() || sampledStageMode) return;
     if (!name || name.length > 200) { error = 'Enter a symbol name from 1 to 200 characters.'; return; }
     playing = false; menu = '';
-    symbolEditing = { timeline: false, newDefinition: true, sourceStamp: selectionTrajectoryStamp(project),
+    symbolEditing = { newDefinition: true, sourceStamp: selectionTrajectoryStamp(project),
       id: symbolId, projectId: project.id, revision: historyTick, newLibraryFolder: libraryFolder || undefined,
       definition: { id: symbolId, name, width: 100, height: 100, shapes: [], ...(kind==='movie'?{defaultPlayback:'movie' as const}:{}), ...(kind!=='graphic'?{timeline:{duration:kind==='button'?1:project.duration,keys:[]}}:{}), ...(kind==='button'?{buttonStates:{up:0,over:0,down:0,hit:0}}:{}) } };
+    openSharedSymbolScene();
   }
   function canEditSymbolInstance(instance: Vector) {
     return primary === instance && selected.length === 1 && instance.kind === 'symbol' &&
@@ -1533,25 +1531,32 @@
     });
   }
   let symbolEditing = $state<SymbolEditingSession | null>(null);
-  function editSymbolContents(id: string, timeline = false, deferScene = false) {
+  function editSymbolContents(id: string, deferScene = false) {
     if (busy || gesture || penDraft || modal || symbolEditing || scopedSymbol) return;
     const definition = project.symbols?.find((s) => s.id === id);
     if (!definition) return;
     playing = false;
     menu = '';
     symbolEditing = {
-      workspace:true,
-      timeline:timeline||!!definition.timeline,
       id,
       projectId: project.id,
       revision: historyTick,
       sourceStamp: selectionTrajectoryStamp(project),
       definition: clone(definition),
     };
-    if (!timeline && !deferScene) enterSymbolScene();
+    if (deferScene) return symbolEditing;
+    openSharedSymbolScene();
+  }
+  function openSharedSymbolScene() {
+    error = '';
+    enterSymbolScene();
+    if (symbolEditing && !scopedSymbol) {
+      symbolEditing = null;
+      error ||= 'Could not open the symbol in the shared editor.';
+    }
   }
   function editSymbolInContext() {
-    if (!primary || selected.length !== 1 || !directMember(primary)) return;
+    if (symbolEditing || !primary || selected.length !== 1 || !directMember(primary)) return;
     if (scopedSymbol) {
       const instanceId = primary.id, location = { layerId, frame }, groups = [...groupScope];
       // A Library definition has no scene instance. Its open canvas supplies the child's reference.
@@ -1564,20 +1569,14 @@
     }
     try {
       const context = symbolEditContext(project, layerId, primary.id, frame);
-      editSymbolContents(
-        primary.symbolId!,
-        !!project.symbols?.find((d) => d.id === primary.symbolId)?.timeline,
-        true,
-      );
-      if (symbolEditing) {
-        const box=canvas.getBoundingClientRect(),cameraOrigin=stageView({width:viewWidth,height:viewHeight},project,zoom,pan,0).origin;
-        symbolEditing.stageCamera={x:box.left+cameraOrigin.x,y:box.top+cameraOrigin.y,zoom};
-        symbolEditing.context = context;
-        symbolEditing.stagePath={layerId,instanceId:primary.id,frame,children:[],...(groupScope.length?{groups:[...groupScope]}:{})};
-        admitStageSymbolSession();
-      }
-      enterSymbolScene();
+      const session = editSymbolContents(primary.symbolId!, true);
+      if (!session) return;
+      session.context = context;
+      session.stagePath={layerId,instanceId:primary.id,frame,children:[],...(groupScope.length?{groups:[...groupScope]}:{})};
+      admitStageSymbolSession();
+      openSharedSymbolScene();
     } catch (e) {
+      symbolEditing = null;
       error = String(e);
     }
   }
@@ -1608,13 +1607,11 @@
         location,
       ) : undefined;
       symbolEditing = {
-        workspace:session.workspace,stageCamera:session.stageCamera,
         parent: { ...session, location },
         sourceStamp: session.sourceStamp,
         ...(session.stagePath?{stagePath:{...session.stagePath,children:[...session.stagePath.children,{
           instanceId, ...(location?{location:{...location}}:{}), ...(groups.length?{groups}:{}),
         }]}}:{}),
-        timeline: !!definition.timeline,
         id: definition.id,
         projectId: project.id,
         revision: historyTick,
@@ -1635,151 +1632,10 @@
     symbolEditing = session.parent;
     return null;
   }
-  function prepareLibrarySymbolArtwork(artwork: Vector[]): Project {
-    const session = symbolEditing;
-    if (!session?.newDefinition || project.id !== session.projectId || historyTick !== session.revision ||
-        selectionTrajectoryStamp(project) !== session.sourceStamp || project.symbols?.some((s) => s.id === session.id))
-      throw Error('The library changed. Cancel and create the symbol again.');
-    validateLiveGraphicData(artwork);
-    const candidate = clone(project);
-    candidate.symbols = [...(candidate.symbols ?? []), { ...clone(session.definition), shapes: clone(artwork) }];
-    if (session.newLibraryFolder) moveLibraryItem(candidate, 'symbol', session.id, session.newLibraryFolder);
-    setLibraryLink(candidate,'symbol',session.id,suggestLibraryLink(candidate,session.definition.name));
-    validateProject(candidate); validateLiveGraphicData(candidate);
-    if (selectionTrajectoryStamp(project) !== session.sourceStamp) throw Error('The library changed while preparing the new symbol.');
-    return candidate;
-  }
-  function staticSymbolSimplifyAvailable(){const session=symbolEditing;return !!session&&!session.newDefinition&&!session.timeline&&!session.parent&&!session.context&&!session.definition.timeline&&!session.definition.buttonStates;}
   function admitStageSymbolSession(){const session=symbolEditing;
     if(!session?.context||!session.stagePath||session.newDefinition||session.projectId!==project.id||session.revision!==historyTick||session.sourceStamp!==selectionTrajectoryStamp(project))throw Error('Original stage symbol source changed. Cancel and reopen editing.');
     if(session.stagePath.groups&&!matchesStageSymbolGroup(session.stagePath.groups))throw Error('The original symbol group changed. Cancel and reopen editing.');
     admitSymbolStageContext(project,session.stagePath,session.id,session.context);
-  }
-  function stageStaticSymbolSimplifyAvailable(){const session=symbolEditing;return !!session?.context&&!!session.stagePath&&!session.newDefinition&&!session.timeline&&!session.definition.timeline;}
-  function stageStaticSymbolSimplifyContext(artwork:Vector[]){return staticSymbolSimplifyContext(artwork,true);}
-  function staticSymbolSimplifyContext(artwork:Vector[],stage=false){
-    const original=project,originalSession=symbolEditing,originalHistory=history,folder=projectFolder,savedManifest=manifest;
-    if(stage)admitStageSymbolSession();
-    validateLiveGraphicData(original);validateProject(original);const signature=selectionTrajectoryStamp(original),stageStamp=selectionTrajectoryStamp([originalSession?.stagePath,originalSession?.context]);
-    const snapshot=structuredClone($state.snapshot(original)) as Project;assertSymbolSimplifyDetached(original,snapshot);
-    if(selectionTrajectoryStamp(snapshot)!==signature)throw Error('Original symbol source copy changed.');
-    const read=()=>{
-      if(stage)admitStageSymbolSession();
-      validateLiveGraphicData(project);const session=symbolEditing;
-      return {project:snapshot,history,session:session!,revision:historyTick,symbolId:session?.id??'',
-        context:JSON.stringify([frame,layerId,projectFolder,manifest,groupScope,sampledStageMode,autoRefreshRemembered,session?.stagePath,session?.context]),
-        eligible:project===original&&session===originalSession&&history===originalHistory&&projectFolder===folder&&manifest===savedManifest&&selectionTrajectoryStamp([session?.stagePath,session?.context])===stageStamp&&selectionTrajectoryStamp(project)===signature&&(stage?stageStaticSymbolSimplifyAvailable():staticSymbolSimplifyAvailable())&&!busy&&!gesture&&!pendingDrawingJobs&&!playing&&!preview&&session?.projectId===project.id&&session.revision===historyTick&&session.sourceStamp===selectionTrajectoryStamp(project)};
-    };
-    if(stage&&originalSession?.definition.buttonStates){
-      const definition=snapshot.symbols!.find(s=>s.id===originalSession.id)!;
-      return captureFrameSymbolSimplifyContext(()=>{const source=read();return {project:source.project,definition,history:source.history,session:source.session,revision:source.revision,location:{layerId:'@base',frame:0},context:source.context,eligible:source.eligible};},artwork);
-    }
-    return captureStaticSymbolSimplifyContext(read,artwork);
-  }
-  function newStaticSymbolSimplifyAvailable(){const session=symbolEditing;return !!session&&!!session.newDefinition&&!session.timeline&&!session.parent&&!session.context&&!session.definition.timeline&&!session.definition.buttonStates;}
-  function newFrameSymbolSimplifyAvailable(){const session=symbolEditing;return !!session&&!!session.newDefinition&&!session.timeline&&!session.parent&&!session.context&&!!(session.definition.buttonStates||session.definition.defaultPlayback==='movie'&&session.definition.timeline);}
-  function newSymbolSimplifyAvailable(){return newStaticSymbolSimplifyAvailable()||newFrameSymbolSimplifyAvailable();}
-  function newSymbolSimplifyContext(artwork:Vector[]){
-    const original=project,session=symbolEditing,sourceHistory=history,sourceFolder=projectFolder,sourceManifest=manifest;
-    if(!session||!newSymbolSimplifyAvailable())throw Error('Choose the original new-symbol draft.');
-    const capture=newFrameSymbolSimplifyAvailable()?captureNewFrameSymbolSimplifyContext:captureNewStaticSymbolSimplifyContext;
-    const header=session.definition,target=session.id,revision=historyTick;
-    validateLiveGraphicData(original);validateLiveGraphicData(header);validateLiveGraphicData(artwork);validateProject(original);
-    if(target!==header.id)throw Error('Original pending symbol identity changed.');
-    const signature=selectionTrajectoryStamp(original),headerStamp=selectionTrajectoryStamp(header),
-      snapshot=structuredClone($state.snapshot(original)) as Project,definition=structuredClone($state.snapshot(header)) as SymbolDefinition;
-    assertSymbolSimplifyDetached(original,snapshot);assertSymbolSimplifyDetached(header,definition);
-    if(selectionTrajectoryStamp(snapshot)!==signature||selectionTrajectoryStamp(definition)!==headerStamp)throw Error('Original new-symbol snapshots changed.');
-    return capture(()=>{
-      validateLiveGraphicData(project);const live=symbolEditing;if(live)validateLiveGraphicData(live.definition);
-      return {project:snapshot,definition,history,session:live!,revision:historyTick,folder:live?.newLibraryFolder??'',
-        context:JSON.stringify([frame,layerId,projectFolder,manifest,groupScope,sampledStageMode,autoRefreshRemembered,live?.id,live?.projectId,live?.revision,live?.sourceStamp]),
-        eligible:project===original&&history===sourceHistory&&projectFolder===sourceFolder&&manifest===sourceManifest&&live===session&&live.definition===header&&live.id===target&&live.revision===revision&&live.projectId===original.id&&
-          selectionTrajectoryStamp(project)===signature&&selectionTrajectoryStamp(header)===headerStamp&&live.sourceStamp===signature&&
-          newSymbolSimplifyAvailable()&&!busy&&!gesture&&!pendingDrawingJobs&&!playing&&!preview};
-    },artwork);
-  }
-  let publishingNewStatic=false,newStaticReentered=false;
-  function publishNewSymbolArtwork(artwork:Vector[],admit?:()=>void):string|null{
-    if(publishingNewStatic){newStaticReentered=true;return 'New symbol publication cannot reenter.';}
-    publishingNewStatic=true;newStaticReentered=false;
-    try{
-      validateLiveGraphicData(project);validateLiveGraphicData(artwork);
-      const original=project,session=symbolEditing,originalHistory=history,revision=historyTick,
-        signature=selectionTrajectoryStamp(original),input=selectionTrajectoryStamp(artwork),at=frame,track=layerId,folder=projectFolder,savedManifest=manifest;
-      if(!session||!newSymbolSimplifyAvailable())throw Error('The original new-symbol draft has ended.');
-      const header=session.definition,headerStamp=selectionTrajectoryStamp(header),destination=session.newLibraryFolder,target=session.id;
-      const sourceActive=()=>{
-        validateLiveGraphicData(project);validateLiveGraphicData(artwork);validateLiveGraphicData(header);
-        if(newStaticReentered||project!==original||symbolEditing!==session||history!==originalHistory||historyTick!==revision||frame!==at||layerId!==track||
-          projectFolder!==folder||manifest!==savedManifest||session.definition!==header||session.id!==target||session.newLibraryFolder!==destination||
-          selectionTrajectoryStamp(project)!==signature||selectionTrajectoryStamp(header)!==headerStamp||selectionTrajectoryStamp(artwork)!==input||
-          session.sourceStamp!==signature||session.revision!==revision||busy||gesture||pendingDrawingJobs||!newSymbolSimplifyAvailable())
-          throw Error('Original project, new symbol or inputs changed. Cancel and recreate the symbol.');
-      };
-      sourceActive();const context=newSymbolSimplifyContext(artwork),candidate=context.project,expected=selectionTrajectoryStamp(candidate);
-      const active=()=>{sourceActive();context.validate();admit?.();sourceActive();context.validate();};active();
-      const before=structuredClone($state.snapshot(original));assertSymbolSimplifyDetached(original,before);
-      if(selectionTrajectoryStamp(before)!==signature)throw Error('Original new-symbol history copy changed.');
-      validateLiveGraphicData(candidate);validateProject(candidate);
-      const recovery=JSON.stringify({project:candidate,folder,manifest:savedManifest}),commit=originalHistory.prepareRecord(before,'Add library symbol');
-      active();validateLiveGraphicData(candidate);
-      if(selectionTrajectoryStamp(candidate)!==expected||selectionTrajectoryStamp(before)!==signature)throw Error('Prepared new-symbol candidate changed.');
-      commit();project=candidate;symbolEditing=null;historyTick++;dirty=true;status='Added library symbol';error='';
-      try{writeProjectRecovery(recovery);}catch{status='Recovery cache is full; save the project folder.';}
-      return null;
-    }catch(cause){return String(cause);}finally{publishingNewStatic=false;}
-  }
-  let publishingSymbolArtwork=false,symbolArtworkReentered=false;
-  function publishExistingSymbolArtwork(artwork:Vector[],admit?:()=>void):string|null{
-    if(publishingSymbolArtwork){symbolArtworkReentered=true;return 'Symbol artwork publication cannot reenter.';}
-    publishingSymbolArtwork=true;symbolArtworkReentered=false;
-    try{
-      const session=symbolEditing,original=project,originalHistory=history,revision=historyTick,at=frame,track=layerId,folder=projectFolder,savedManifest=manifest,refresh=autoRefreshRemembered;
-      if(!session||original.id!==session.projectId||revision!==session.revision||busy||gesture||pendingDrawingJobs)throw Error('Project changed. Cancel and reopen the symbol.');
-      validateLiveGraphicData(original);validateLiveGraphicData(artwork);validateProject(original);
-      const signature=selectionTrajectoryStamp(original),input=selectionTrajectoryStamp(artwork),stageStamp=selectionTrajectoryStamp([session.stagePath,session.context]);
-      const sourceActive=()=>{
-        if(session.context)admitStageSymbolSession();
-        if(symbolArtworkReentered||symbolEditing!==session||project!==original||history!==originalHistory||historyTick!==revision||frame!==at||layerId!==track||projectFolder!==folder||manifest!==savedManifest||autoRefreshRemembered!==refresh||busy||gesture||pendingDrawingJobs||selectionTrajectoryStamp(original)!==signature||selectionTrajectoryStamp(artwork)!==input||(session.sourceStamp!==undefined&&session.sourceStamp!==signature)||selectionTrajectoryStamp([session.stagePath,session.context])!==stageStamp)
-          throw Error('Project or symbol source changed during preparation. Cancel and reopen the symbol.');
-      };
-      const active=()=>{sourceActive();admit?.();sourceActive();};
-      active();const before=clone(original),candidate=clone(original);active();
-      updateSymbolArtwork(candidate,session.id,artwork);active();
-      let warning='';try{refreshChangedBasicMotionSpans(before,candidate,!refresh);}catch(cause){warning=`Endpoint edit kept; automatic motion refresh failed: ${String(cause)}`;}
-      validateLiveGraphicData(candidate);const admitted=validateProject(candidate),output=JSON.stringify(admitted),recovery=JSON.stringify({project:admitted,folder,manifest:savedManifest});
-      const unchanged=JSON.stringify(before)===output,commit=originalHistory.prepareRecord(before,'Edit shared symbol artwork');
-      validateLiveGraphicData(admitted);if(JSON.stringify(admitted)!==output)throw Error('Prepared symbol artwork changed.');active();
-      if(!unchanged){commit();project=admitted;historyTick++;dirty=true;status='Edit shared symbol artwork';try{writeProjectRecovery(recovery);}catch{status='Recovery cache is full; save the project folder.';}}
-      error=warning;symbolEditing=null;return null;
-    }catch(cause){return String(cause);}finally{publishingSymbolArtwork=false;}
-  }
-  function applySymbolContents(artwork: Vector[],admit?:()=>void): string | null {
-    const session = symbolEditing;
-    if (!session) return 'Symbol editing session has ended.';
-    if (project.id !== session.projectId || historyTick !== session.revision || busy || gesture)
-      return 'The project changed during symbol editing. Cancel and reopen the symbol.';
-    try {
-      if(!session.newDefinition)return publishExistingSymbolArtwork(artwork,admit);
-      if(newSymbolSimplifyAvailable())return publishNewSymbolArtwork(artwork,admit);
-      const before = clone(project);
-      if (session.newDefinition) {
-        const source = project, sourceHistory = history, candidate = prepareLibrarySymbolArtwork(artwork);
-        const stamp = selectionTrajectoryStamp(candidate), commit = sourceHistory.prepareRecord(before, 'Add library symbol');
-        const recoveryData = JSON.stringify({ project: candidate, folder: projectFolder, manifest });
-        validateProject(candidate); validateLiveGraphicData(candidate);
-        if (symbolEditing !== session || project !== source || history !== sourceHistory || historyTick !== session.revision ||
-            selectionTrajectoryStamp(project) !== session.sourceStamp || selectionTrajectoryStamp(candidate) !== stamp)
-          throw Error('The library changed before adding the symbol.');
-        commit(); project = candidate; symbolEditing = null; historyTick++; dirty = true; status = 'Added library symbol'; error = '';
-        try { writeProjectRecovery(recoveryData); } catch { status = 'Recovery cache is full; save the project folder.'; }
-        return null;
-      }
-      return publishExistingSymbolArtwork(artwork,admit);
-    } catch (e) {
-      return String(e);
-    }
   }
   function createSymbol() {
     if (busy || gesture || penDraft || groupScope.length) return;
@@ -1884,7 +1740,7 @@
   }
   type ScopedEditModal = 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | null;
   function scopedLibraryPlacementBlocked(expectedModal: ScopedEditModal = null) {
-    return !canLeaveSymbolScene() || modal !== expectedModal || !!scopedTimeline || playing || multiFrame ||
+    return !canLeaveSymbolScene() || modal !== expectedModal || playing || multiFrame ||
       !!groupScope.length || activeLayer.locked || !activeLayer.visible || liveInputBlocked();
   }
   let placingScopedArtwork = false, scopedPlacementReentered = false;
@@ -2027,10 +1883,6 @@
   import {createMotionFrameSampler} from '../../../packages/animation/src/motion-frames';
   import {admitSymbolGroup,admitSymbolStageContext} from './symbol-stage-ownership';
   import {drawPaintTransformHandles,hitPaintTransformHandle} from './paint-transform-handles';
-  import {captureFrameSymbolSimplifyContext} from './frame-symbol-simplify-context';
-  import {captureStaticSymbolSimplifyContext} from './symbol-simplify-context';
-  import {captureNewStaticSymbolSimplifyContext,captureNewFrameSymbolSimplifyContext} from './new-symbol-simplify-context';
-  import {assertSymbolSimplifyDetached} from '../../../packages/geometry/src/symbol-simplify-owner';
   import {currentLayerKeys,currentLayerPointTracks,currentLayerMembers,selectCurrentLayers,previewCurrentLayerChange,prepareCurrentLayerChange,prepareMergedCurrentLayerChange,prepareDeferredCurrentLayerChange,type CrossLayerChange} from './cross-layer-selection';
   import {copyCurrentLayers,pasteCurrentLayers,type CrossLayerClipboard} from './cross-layer-clipboard';
   import CrossLayerGroup from './CrossLayerGroup.svelte';
@@ -3092,7 +2944,6 @@
     projectFolder = $state<string | null>(null),
     manifest: string | null = null,
     autosaveManifest: string | null = null;
-  const buttonSoundStore = $derived(audioImportAvailable && projectFolder ? audioDirectory(projectFolder) : undefined);
   let busy = $state(false),
     status = $state('Ready · Draw your first shape'),
     error = $state(''),
@@ -3111,7 +2962,7 @@
     frameStart = $state(0),
     layerStart = $state(0);
   let menu = $state(''),
-    modal = $state<'closeDocument' | 'save' | 'open' | 'help' | 'scenes' | 'preferences' | 'frameAnnotation' | 'programCheck' | 'rememberedPreview' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'scriptPreview' | 'audioPreview' | 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | 'libraryOpus' | 'audioImport' | 'fontImport' | 'videoAudioExport' | 'ffmpegExport' | 'nativeFFmpeg' | 'layerProperties' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
+    modal = $state<'closeDocument' | 'save' | 'open' | 'help' | 'scenes' | 'preferences' | 'frameAnnotation' | 'programCheck' | 'rememberedPreview' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'scriptPreview' | 'audioPreview' | 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | 'symbolButtonPreview' | 'libraryOpus' | 'audioImport' | 'fontImport' | 'videoAudioExport' | 'ffmpegExport' | 'nativeFFmpeg' | 'layerProperties' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
     saveName = $state('Untitled'),
     folders = $state<string[]>([]);
   type ApplicationMenu = (typeof applicationMenuNames)[number];
@@ -3936,17 +3787,6 @@
     screen: Matrix;
     admit: () => void;
   };
-  type ScopedTimelineOwner = {
-    definition: SymbolDefinition;
-    source: Project;
-    loadButtonSound?: ReturnType<typeof audioDirectory>['readAudio'];
-    current: SuspendedSymbolDraft;
-    verify: () => void;
-    publishing: boolean;
-    poisoned: boolean;
-    launcher?: HTMLButtonElement;
-  };
-  let scopedTimeline = $state.raw<ScopedTimelineOwner | null>(null);
   let authoringMovieFrames = $state.raw<Record<string, number> | undefined>();
   let authoringButtonPose = $state.raw<{ project: Project; position: number; masked?: ReturnType<typeof maskedButtonPose> }>();
   let testMaskedPose: ReturnType<typeof maskedButtonPose> | undefined;
@@ -4065,7 +3905,7 @@
       let root = scope;
       while (root.suspendedParent) root = root.suspendedParent.scope;
       const session: SymbolEditingSession = {
-        id: definition.id, definition: clone(definition), timeline: !!definition.timeline,
+        id: definition.id, definition: clone(definition),
         projectId: project.id, revision: historyTick, context, parent: scope.session,
       };
       error = '';
@@ -4159,88 +3999,10 @@
       error = failure;
     }
   }
-  function openScopedTimeline(launcher?: HTMLButtonElement) {
+  function leaveSymbolScene(apply: boolean, keepSession = false) {
     const scope = scopedSymbol;
-    if (!scope || !canLeaveSymbolScene() || scopedTimeline) return;
-    try {
-      const current = captureSymbolDraft(scope);
-      const drafts = symbolDraftStack(current);
-      const root = drafts.at(-1)!.scope;
-      const scene = root.source.project;
-      const definition = finishSymbolScene(scope.session.definition, scope.initial, project);
-      const definitions = finishSymbolDraftStack(drafts);
-      definitions.set(definition.id, definition);
-      const source = composeScopedSymbolProject(scene, [...definitions.values()], symbolDraftAssets(drafts));
-      const signature = selectionTrajectoryStamp(source);
-      const verify = () => {
-        if (scopedSymbol !== scope || project !== current.state.project || history !== current.state.history ||
-            historyTick !== current.state.historyTick || frame !== current.state.frame || layerId !== current.state.layerId ||
-            !canLeaveSymbolScene() || selectionTrajectoryStamp(scene) !== root.session.sourceStamp ||
-            selectionTrajectoryStamp(source) !== signature || drafts.some(draft => selectionTrajectoryStamp(draft.state.project) !== draft.stamp))
-          throw Error('The shared symbol draft changed. Reopen Advanced Timeline.');
-      };
-      verify();
-      stopTimelineAudio();
-      playing = false;
-      error = '';
-      const folder = root.source.projectFolder;
-      scopedTimeline = { definition, source, current, verify, publishing: false, poisoned: false, launcher,
-        loadButtonSound: audioImportAvailable && folder ? audioDirectory(folder).readAudio : undefined };
-    } catch (cause) { error = String(cause); }
-  }
-  async function closeScopedTimeline(owner: ScopedTimelineOwner) {
-    if (scopedTimeline !== owner) return;
-    scopedTimeline = null;
-    await tick();
-    if (scopedTimeline || scopedSymbol !== owner.current.scope || modal) return;
-    (owner.launcher?.isConnected ? owner.launcher : canvas)?.focus({ preventScroll: true });
-  }
-  function prepareScopedTimeline(owner: ScopedTimelineOwner, definition: SymbolDefinition) {
-    if (scopedTimeline !== owner) throw Error('The original Advanced Timeline closed.');
-    owner.verify();
-    validateLiveGraphicData(definition);
-    if (definition.id !== owner.definition.id) throw Error('The original Advanced Timeline definition changed.');
-    const source = clone(owner.source);
-    updateSymbolTimeline(source, definition.id, definition);
-    const candidate = replaceScopedTimeline(owner.current.state.project, source.symbols!.find(item => item.id === definition.id)!);
-    finishSymbolScene(owner.current.scope.session.definition, owner.current.scope.initial, candidate);
-    owner.verify();
-    return candidate;
-  }
-  function applyScopedTimeline(owner: ScopedTimelineOwner, definition: SymbolDefinition, admit?: () => void): string | null {
-    if (owner.publishing) { owner.poisoned = true; return 'Advanced Timeline Apply cannot reenter.'; }
-    owner.publishing = true;
-    owner.poisoned = false;
-    try {
-      const before = owner.current.state;
-      const candidate = prepareScopedTimeline(owner, definition);
-      const changed = JSON.stringify(candidate) !== JSON.stringify(before.project);
-      const commit = changed ? before.history.prepareRecord(before.project, 'Apply advanced symbol timeline') : undefined;
-      admit?.();
-      owner.verify();
-      if (owner.poisoned || scopedTimeline !== owner) throw Error('Advanced Timeline Apply was invalidated.');
-      if (commit) {
-        const nextFrame = Math.min(before.frame, candidate.duration - 1);
-        const layer = candidate.layers.find(item => item.id === before.layerId) ?? candidate.layers[0];
-        const shapes = keyAt(layer, nextFrame).shapes;
-        const groupScope = shapes.some(shape => inScope(shape, before.groupScope)) ? before.groupScope : [];
-        const ids = new Set(shapes.filter(shape => inScope(shape, groupScope)).map(shape => shape.id));
-        commit();
-        restoreSceneEditor({ ...before, project: candidate, dirty: true, historyTick: before.historyTick + 1,
-          frame: nextFrame, layerId: layer.id, frameAnchor: null, frameAnchorLayer: layer.id,
-          selected: before.selected.filter(id => ids.has(id)), groupScope });
-        status = 'Applied advanced symbol timeline';
-      }
-      void closeScopedTimeline(owner);
-      return null;
-    } catch (cause) { return String(cause); }
-    finally { owner.publishing = false; }
-  }
-  function leaveSymbolScene(apply: boolean, advanced = false, launcher?: HTMLButtonElement) {
-    const scope = scopedSymbol;
-    if (!scope || scopedTimeline || !canLeaveSymbolScene()) return;
-    if ((apply || advanced) && finishPaintSelectionBefore(() => leaveSymbolScene(apply, advanced, launcher))) return;
-    if (advanced && (dirty || scope.suspendedParent)) { openScopedTimeline(launcher); return; }
+    if (!scope || !canLeaveSymbolScene()) return;
+    if (apply && finishPaintSelectionBefore(() => leaveSymbolScene(apply))) return;
     if (scope.suspendedParent) {
       try {
         if (apply) saveSuspendedSymbolStack(captureSymbolDraft(scope));
@@ -4250,14 +4012,14 @@
     }
     try {
       const edited = sceneEditorState();
-      const result = apply && dirty ? finishSymbolScene(scope.session.definition, scope.initial, project) : undefined;
+      const result = apply && (dirty || scope.session.newDefinition) ? finishSymbolScene(scope.session.definition, scope.initial, project) : undefined;
       const children = result ? scopedNestedDefinitions(scope.initial, project) : [];
       const assets = result ? scopedAssets(scope.initial, project) : [];
       if (scopedSymbol !== scope || project !== edited.project || historyTick !== edited.historyTick)
         throw Error('The symbol draft changed before saving.');
       scopedSymbol = null;
       restoreSceneEditor(scope.source);
-      if (advanced) { symbolEditing = scope.session; return; }
+      if (keepSession) { symbolEditing = scope.session; return; }
       if (result) {
         symbolEditing = scope.session;
         const failure = applySymbolTimelineDraft(result, undefined, children, assets);
@@ -4274,6 +4036,40 @@
   }
   const buttonStateLabels = { up: 'Up', over: 'Over', down: 'Down', hit: 'Hit' } as const;
   const scopedButtonStates = $derived(scopedSymbol ? symbolSceneButtonStates(project) : undefined);
+  import SymbolButtonPreview from './SymbolButtonPreview.svelte';
+  const scopedButtonSounds = $derived(scopedSymbol ? symbolSceneButtonSounds(project) : undefined);
+  let symbolButtonPreview = $state.raw<{
+    definition: SymbolDefinition;
+    loadAudio?: ReturnType<typeof audioDirectory>['readAudio'];
+    validate: () => void;
+    close: () => void;
+  }>();
+  function openSymbolButtonPreview(origin: HTMLButtonElement) {
+    const scope = scopedSymbol;
+    if (!scope || !canLeaveSymbolScene() || !scopedButtonStates || modal) return;
+    try {
+      const source = project, revision = historyTick;
+      const definition = finishSymbolScene(scope.session.definition, scope.initial, project);
+      const folder = timelineAudioFolder;
+      stopTimelineAudio();
+      playing = false;
+      modal = 'symbolButtonPreview';
+      symbolButtonPreview = {
+        definition,
+        loadAudio: folder && audioImportAvailable ? audioDirectory(folder).readAudio : undefined,
+        validate: () => {
+          if (modal !== 'symbolButtonPreview' || scopedSymbol !== scope || project !== source || historyTick !== revision)
+            throw Error('The symbol changed. Reopen the button test.');
+        },
+        close: () => {
+          symbolButtonPreview = undefined;
+          modal = null;
+          void restoreFileCommandFocus(origin);
+        },
+      };
+    } catch (cause) { error = String(cause); }
+  }
+
   function editButtonStateFrame(role: typeof buttonStateRoles[number], input: HTMLInputElement) {
     if (!scopedButtonStates) return;
     if (!playing && !pendingDrawingJobs && !penDraft && !timelineDrag) {
@@ -4307,7 +4103,7 @@
         ? multiply(parentCamera, multiply(scope.stage.inverse, childMatrix)) : undefined;
       enterSymbolScene(parentView, undefined, screen);
       if (scopedSymbol && view) restoreSceneEditor({ ...sceneEditorState(), ...view });
-      if (!scopedSymbol && (view || (opening && previous.groupScope.length))) {
+      if (!scopedSymbol) {
         const reason = error || 'This symbol could not open in the shared editor.';
         resumeScopedSymbol(scope, previous);
         error = reason;
@@ -4403,23 +4199,29 @@
           throw Error('Project or symbol source changed during preparation. Cancel and reopen the symbol timeline.');
       };
       active();validateProject(original);
-      if (!original.symbols?.some(item => item.id === symbolId)) throw Error('The original symbol is missing.');
+      const exists = original.symbols?.some(item => item.id === symbolId) ?? false;
+      if (exists === !!session.newDefinition) throw Error('The symbol identity changed before saving.');
+      if (session.newDefinition && !symbolLayers(definition).some(layer => layer.keys.some(key => key.shapes.length)))
+        throw Error('Draw the initial symbol artwork before saving.');
       const before=clone(original),candidate=composeScopedSymbolProject(original,definitions,assets);active();
       for (const asset of assets) {
         const kind = asset.audio ? 'audio' : 'bitmap';
         const name = asset.audio?.name ?? asset.bitmap!.name;
         setLibraryLink(candidate, kind, asset.id, suggestLibraryLink(candidate, name));
       }
-      const originalIds = new Set(original.symbols.map(item => item.id));
-      for (const added of related.filter(item => !originalIds.has(item.id)))
+      const originalIds = new Set(original.symbols?.map(item => item.id));
+      for (const added of definitions.filter(item => !originalIds.has(item.id)))
         setLibraryLink(candidate, 'symbol', added.id, suggestLibraryLink(candidate, added.name));
+      if (session.newDefinition && session.newLibraryFolder)
+        moveLibraryItem(candidate, 'symbol', definition.id, session.newLibraryFolder);
       let warning='';
       try{refreshChangedBasicMotionSpans(before,candidate,!refresh);}catch(cause){warning=`Endpoint edit kept; automatic motion refresh failed: ${String(cause)}`;}
       const admitted=validateProject(candidate),output=JSON.stringify(admitted),recovery=JSON.stringify({project:admitted,folder,manifest:savedManifest});
-      const unchanged=signature===output,commitHistory=originalHistory.prepareRecord(before,'Edit symbol timeline');
+      const label = session.newDefinition ? 'Add library symbol' : 'Edit symbol timeline';
+      const unchanged=signature===output,commitHistory=originalHistory.prepareRecord(before,label);
       if(JSON.stringify(admitted)!==output)throw Error('Prepared symbol timeline changed.');
       active();
-      if(!unchanged){commitHistory();project=admitted;historyTick++;dirty=true;status='Edit symbol timeline';try{writeProjectRecovery(recovery);}catch{status='Recovery cache is full; save the project folder.';}}
+      if(!unchanged){commitHistory();project=admitted;historyTick++;dirty=true;status=label;try{writeProjectRecovery(recovery);}catch{status='Recovery cache is full; save the project folder.';}}
       error=warning;symbolEditing=null;return null;
     }catch(cause){return String(cause);}finally{publishingSymbolTimeline=false;}
   }
@@ -13802,7 +13604,7 @@
     if(applicationMenuKeys(e))return;
     if(drawingControlKeys(e))return;
     if(e.key==='Escape'&&regrab){e.preventDefault();endRegrab();return;}
-    if (helpDialog || scopedTimeline || workspaceManagerOpen || shortcutsOpen || e.defaultPrevented || e.isComposing || e.getModifierState('AltGraph')) return;
+    if (helpDialog || workspaceManagerOpen || shortcutsOpen || e.defaultPrevented || e.isComposing || e.getModifierState('AltGraph')) return;
     const shortcut=shortcutForKey(e,shortcutOverrides);
     if (e.key === 'Escape' && smoothArtworkJob) { e.preventDefault(); cancelArtworkSimplification(); return; }
     if(e.key==='Escape'&&stageDispatch.cancelText()){e.preventDefault();return;}
@@ -17666,94 +17468,11 @@
 </script>
 
 {#if crossGroupDraft}<CrossLayerGroup project={crossGroupDraft.project} frame={crossGroupDraft.frame} preferred={crossGroupDraft.preferred} selection={crossGroupDraft.selection} maskedLayer={crossGroupDraft.maskedLayer} apply={async(request,admit)=>{await publishCrossLayerChange(request,undefined,admit);}} cancel={dismissCrossLayerGroup}/>{/if}
-{#if scopedTimeline}
-  {@const owner = scopedTimeline}
-  {#await import('./SymbolTimeline.svelte')}
-    <SymbolLoading cancel={() => void closeScopedTimeline(owner)} />
-  {:then { default: SymbolTimeline }}
-    {#key owner}
-      <SymbolTimeline
-        definition={owner.definition}
-        assets={owner.source.assets}
-        loadButtonSound={owner.loadButtonSound}
-        symbols={owner.source.symbols ?? []}
-        fps={owner.source.fps}
-        context={owner.current.scope.session.context}
-        location={{ layerId: owner.current.state.layerId, frame: owner.current.state.frame }}
-        hierarchyOwner={String(owner.current.state.historyTick)}
-        readSourceProject={() => {
-          if (scopedTimeline !== owner) throw Error('The original Advanced Timeline closed.');
-          owner.verify();
-          return { project: owner.source, revision: owner.current.state.historyTick };
-        }}
-        validate={definition => { prepareScopedTimeline(owner, definition); }}
-        apply={(definition, admit) => applyScopedTimeline(owner, definition, admit)}
-        cancel={() => void closeScopedTimeline(owner)}
-      />
-    {/key}
-  {:catch}
-    <SymbolLoading failed cancel={() => void closeScopedTimeline(owner)} />
-  {/await}
-{/if}
 <svelte:window ondragover={preventFileDropNavigation} ondrop={preventFileDropNavigation} onscroll={()=>{if(sampledStageDrag?.groupCurve||sampledStageDrag?.rootCurve||sampledStageDrag?.rootWaypoint||sampledStageDrag?.group||sampledStageDrag?.node||sampledStageDrag?.tangent||sampledStageDrag?.compound||sampledStageDrag?.compoundNode||sampledStageDrag?.pivot)cancelSampledStageDrag();}} onblur={()=>{endRegrab();timelineEdit.cancel();spaceHand=false;temporarySelectionHeld=false;hoverShift=false;canvasTouch.end();endCanvasPan();stageDispatch.blurAuthored();cancelSampledStageDrag();cancelHierarchyDrag();}} onkeydown={keyboard} onpaste={pasteCanvasArtwork} onkeyup={(e) => {hoverAlt=e.altKey;hoverShift=e.shiftKey;if(e.key===' ')spaceHand=false;if(!e.ctrlKey&&!e.metaKey)temporarySelectionHeld=false;}} />
-{#if symbolEditing&&!symbolEditing.workspace}
-  {#if symbolEditing.timeline}
-    {#await import('./SymbolTimeline.svelte')}
-      <SymbolLoading cancel={() => (symbolEditing = null)} />
-    {:then { default: SymbolTimeline }}
-      {#key symbolEditing.id}
-        <SymbolTimeline
-          readSourceProject={()=>({project,revision:historyTick})}
-          stageSimplify={symbolEditing.context&&symbolEditing.stagePath?admitStageSymbolSession:undefined}
-          navigate={symbolEditing.context ? navigateNestedSymbol : undefined}
-          location={symbolEditing.location}
-          returnTo={symbolEditing.parent ? returnSymbolContext : undefined}
-          returnName={symbolEditing.parent?.definition.name}
-          definition={symbolEditing.definition}
-          hierarchyOwner={JSON.stringify([projectRenderSignature,historyTick,frame,symbolEditing.id])}
-          context={symbolEditing.context}
-          symbols={project.symbols ?? []}
-          assets={project.assets}
-          loadButtonSound={buttonSoundStore?.readAudio}
-          fps={project.fps}
-          validate={(definition) =>
-            updateSymbolTimeline(clone(project), symbolEditing!.id, definition)}
-          apply={applySymbolTimelineDraft}
-          cancel={() => {
-            symbolEditing = null;
-          }}
-        />
-      {/key}
-    {:catch}
-      <SymbolLoading failed cancel={() => (symbolEditing = null)} />
-    {/await}
-  {:else}
-    {#await import('./SymbolEditor.svelte')}
-      <SymbolLoading cancel={() => (symbolEditing = null)} />
-    {:then { default: SymbolEditor }}
-      {#key symbolEditing.id}
-        <SymbolEditor
-          returnTo={symbolEditing.parent ? returnSymbolContext : undefined}
-          returnName={symbolEditing.parent?.definition.name}
-          navigate={symbolEditing.context ? navigateNestedSymbol : undefined}
-          definition={symbolEditing.definition}
-          hierarchyOwner={JSON.stringify([projectRenderSignature,historyTick,frame,symbolEditing.id])}
-          context={symbolEditing.context}
-          symbols={project.symbols ?? []}
-          assets={project.assets}
-          apply={applySymbolContents}
-          frameSimplify={newFrameSymbolSimplifyAvailable()||stageStaticSymbolSimplifyAvailable()&&!!symbolEditing.definition.buttonStates}
-          simplify={newSymbolSimplifyAvailable()?newSymbolSimplifyContext:staticSymbolSimplifyAvailable()?staticSymbolSimplifyContext:stageStaticSymbolSimplifyAvailable()?stageStaticSymbolSimplifyContext:undefined}
-          validate={(artwork) => { if (symbolEditing?.newDefinition) prepareLibrarySymbolArtwork(artwork); else updateSymbolArtwork(clone(project), symbolEditing!.id, artwork); }}
-          cancel={() => {
-            symbolEditing = null;
-          }}
-        />
-      {/key}
-    {:catch}
-      <SymbolLoading failed cancel={() => (symbolEditing = null)} />
-    {/await}
-  {/if}
+{#if modal === 'symbolButtonPreview' && symbolButtonPreview}
+  <SymbolButtonPreview definition={symbolButtonPreview.definition} assets={project.assets}
+    symbols={project.symbols ?? []} fps={project.fps} loadButtonSound={symbolButtonPreview.loadAudio}
+    validateSource={symbolButtonPreview.validate} close={symbolButtonPreview.close} />
 {/if}
 {#if contextMenu}{#key contextMenu}<ContextMenu {...contextMenu} close={closeContext} />{/key}{/if}
 {#if helpDialog === 'about'}
@@ -17858,11 +17577,11 @@
   </PreferencesWindow>
 {/if}
 <div class="app-shell">
-  <nav class="menubar" class:desktop-menubar={desktop} aria-label="Application menu" inert={!desktop && !!symbolEditing?.workspace}>
+  <nav class="menubar" class:desktop-menubar={desktop} aria-label="Application menu">
     <div class="brand" role="img" aria-label="Splash Animator">
       <img class="brand-mark" src={splashMark} alt="" /><span>SPLASH</span>
     </div>
-    {#each applicationMenuNames as name}<div class="menu-host" inert={desktop && !!symbolEditing?.workspace}
+    {#each applicationMenuNames as name}<div class="menu-host"
         onfocusout={(event) => {
           if(menu===name&&event.relatedTarget instanceof Node&&!event.currentTarget.contains(event.relatedTarget))menu='';
         }}>
@@ -18213,12 +17932,12 @@
     {#if desktop}<div class="menu-drag-region" data-tauri-drag-region aria-hidden="true"></div>{/if}
     {#if desktop && $desktopUpdate.release?.ticket}
       <button type="button" class="update-available" data-update-available
-        inert={!!symbolEditing?.workspace} onclick={() => openUpdate(true)}>Update Available</button>
+        onclick={() => openUpdate(true)}>Update Available</button>
     {/if}
     {#if license.claims}
-      <button class="publish" inert={desktop && !!symbolEditing?.workspace} disabled={!license.savingAllowed || foregroundBusy || preview || !!penDraft || !!scopedSymbol} aria-disabled={pendingDrawingJobs || undefined} onclick={()=>openExport('html')}><span aria-hidden="true">↗</span> Export</button>
+      <button class="publish" disabled={!license.savingAllowed || foregroundBusy || preview || !!penDraft || !!scopedSymbol} aria-disabled={pendingDrawingJobs || undefined} onclick={()=>openExport('html')}><span aria-hidden="true">↗</span> Export</button>
     {:else}
-      <button class="publish register-prompt" inert={desktop && !!symbolEditing?.workspace} onclick={() => { menu = ''; registerFromToolbar = true; helpDialog = 'register'; }}>Register Splash Animator</button>
+      <button class="publish register-prompt" onclick={() => { menu = ''; registerFromToolbar = true; helpDialog = 'register'; }}>Register Splash Animator</button>
     {/if}
     {#if desktop}<DesktopWindowControls reportError={(cause) => { error = String(cause); }} />{/if}
   </nav>
@@ -18266,25 +17985,7 @@
         }}>Dismiss</button
       >
     </div>{/if}
-  <main class="editor" class:inspector-left={inspectorLeft} aria-label={scopedSymbol ? 'Symbol editing workspace' : undefined} class:symbol-workspace-mode={!!symbolEditing?.workspace} bind:this={workspaceEditor} style:--tools-width={`${workspace.tools}px`} style:--inspector-width={`${workspace.inspector}px`} style:--timeline-height={`${workspace.timeline}px`} style:--timeline-content-height={`${workspace.timelineContent}px`} inert={foregroundBusy}>
-    {#if symbolEditing?.workspace}
-      <div class="symbol-workspace-host">
-        {#await import('./SymbolWorkspace.svelte')}
-          <p role="status">Loading symbol workspace…</p><button onclick={()=>symbolEditing=null}>Cancel symbol loading</button>
-        {:then {default:SymbolWorkspace}}
-          {#key symbolEditing.id}<SymbolWorkspace {shortcutOverrides} {macShortcuts} {sceneName} definition={symbolEditing.definition} assets={project.assets} symbols={project.symbols??[]} fps={project.fps}
-            loadButtonSound={buttonSoundStore?.readAudio}
-            readSourceProject={()=>({project,revision:historyTick})} context={symbolEditing.context} stageCamera={symbolEditing.stageCamera}
-            initialDrawing={{canvasTool:'select',newFill:fill,newStroke:stroke,newLineWidth:strokeWidth??2,brushWidth:brushSize??24,brushSimplify:brushSmoothing??50,brushLockToCanvas:!brushScreenSize,brushOptimize,brushObjects,contactOpacityEnabled,strokeOpacityEnabled,contactOpacityMinimum,contactOpacityResponse,removeCoveredStrokes,pencilMode:pencilMode==='ink'?'raw':pencilMode,pencilSimplify:pencilSmoothing??50,pencilOptimize,pencilObjects}}
-            timelineHeight={workspace.timeline} timelineMax={workspace.timelineMax} previewTimeline={value=>previewWorkspace('timeline',value)} commitTimeline={value=>commitWorkspace('timeline',value)}
-            stageValidate={symbolEditing.context?admitStageSymbolSession:undefined}
-            simplify={staticSymbolSimplifyAvailable()?staticSymbolSimplifyContext:stageStaticSymbolSimplifyAvailable()?stageStaticSymbolSimplifyContext:undefined}
-            validate={definition=>updateSymbolTimeline(clone(project),symbolEditing!.id,definition)} apply={applySymbolTimelineDraft}
-            navigate={navigateNestedSymbol} returnTo={symbolEditing.parent?returnSymbolContext:undefined} returnName={symbolEditing.parent?.definition.name}
-            cancel={()=>symbolEditing=null}/>{/key}
-        {:catch cause}<p role="alert">Could not open symbol workspace: {String(cause)}</p><button onclick={()=>symbolEditing=null}>Close symbol workspace</button>{/await}
-      </div>
-    {/if}
+  <main class="editor" class:inspector-left={inspectorLeft} aria-label={scopedSymbol ? 'Symbol editing workspace' : undefined} bind:this={workspaceEditor} style:--tools-width={`${workspace.tools}px`} style:--inspector-width={`${workspace.inspector}px`} style:--timeline-height={`${workspace.timeline}px`} style:--timeline-content-height={`${workspace.timelineContent}px`} inert={foregroundBusy}>
     <aside id="drawing-tools-panel" class="tools" aria-label="Drawing tools">
       <span class="grip">•••</span>{#each tools as t}<button
           data-drawing-tool={t.id}
@@ -18363,8 +18064,6 @@
           {#if scopedSymbol.suspendedParent && dirty}
             <button onclick={applyChildSymbolDraft}>Apply child edits and return to parent</button>
           {/if}
-          <button data-advanced-symbol-timeline
-            onclick={event => leaveSymbolScene(false, true, event.currentTarget)}>Advanced symbol timeline tools…</button>
           {#if scopedButtonStates}
             {@const mapping = scopedButtonStates}
             <div class="button-state-controls" role="group" aria-label="Button states">
@@ -18920,6 +18619,19 @@
                 onchange={event => editButtonStateFrame(role, event.currentTarget)} /></label>
             {/each}
           </div>
+          {#each buttonStateRoles as role}
+            {#if role !== 'hit'}
+              <label>{buttonStateLabels[role]} sound
+                <select aria-label={`Button ${role} sound`} value={scopedButtonSounds?.[role] ?? ''}
+                  disabled={busy || playing || !!timelineAudio || !!penDraft || !!timelineDrag}
+                  onchange={event => edit('Set button sound', () => setSymbolSceneButtonSound(project, role, event.currentTarget.value), true)}>
+                  <option value="">None</option>
+                  {#each librarySoundOptions as sound (sound.id)}<option value={sound.id}>{sound.name}</option>{/each}
+                </select>
+              </label>
+            {/if}
+          {/each}
+          <button onclick={event => openSymbolButtonPreview(event.currentTarget)}>Test button states</button>
         </fieldset>
       {/if}
       {#snippet artworkDimensions(artwork: Vector, disabled: boolean)}
@@ -21616,7 +21328,7 @@
                   {#key project}
                     {#key picked.asset.id + ':' + timelineAudioFolder}
                       <LibrarySoundTest asset={picked.asset} folder={timelineAudioFolder}
-                        disabled={busy || playing || !!timelineAudio || !!modal || !!preview || !!scopedTimeline} />
+                        disabled={busy || playing || !!timelineAudio || !!modal || !!preview} />
                     {/key}
                   {/key}
                 {/if}
@@ -21682,7 +21394,7 @@
             >
             <button
               disabled={!!penDraft || foregroundBusy}
-              onclick={() => editSymbolContents(symbol.id, true)}>Edit symbol timeline</button
+              onclick={() => editSymbolContents(symbol.id)}>Edit symbol timeline</button
             >
             <button
               disabled={!selected.length ||

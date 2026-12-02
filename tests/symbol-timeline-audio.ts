@@ -1034,7 +1034,7 @@ export function expectLibrarySoundsOnSeparateSymbolLayers(saved: Project, origin
   })));
 }
 
-export function dedicatedSymbolPlaybackFixture(name?: string) {
+export function librarySymbolPlaybackFixture(name?: string) {
   const fixture = symbolLibraryDropFixture(name);
   fixture.project.schemaVersion = 77;
   fixture.project.symbols![0].timeline!.audioClips = [
@@ -1043,12 +1043,12 @@ export function dedicatedSymbolPlaybackFixture(name?: string) {
   return fixture;
 }
 
-export async function playDedicatedSymbolAudio(page: Page) {
+export async function playSymbolAudioFromLibraryTimeline(page: Page) {
   const clock = await installMovieAudioClock(page, 8000);
   const item = page.getByRole('option', { name: 'Library item Sound button', exact: true });
   await item.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Edit timeline', exact: true }).click();
-  const panel = page.locator('#symbol-timeline-panel');
+  const panel = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
   const timeline = panel.getByLabel('Timeline frames', { exact: true });
   const play = panel.getByRole('button', { name: 'Play animation', exact: true });
   const frame = panel.locator('.frame-readout');
@@ -1063,42 +1063,15 @@ export async function playDedicatedSymbolAudio(page: Page) {
   await expect(frame).toHaveText('Frame 3 / 4');
   await page.evaluate(() => { Reflect.get(window, 'movieAudioClock').time = .151; });
   await expect(frame).toHaveText('Frame 1 / 4');
-  await timeline.press('Escape');
+  await panel.getByRole('button', { name: 'Stop playback', exact: true }).click();
   await expect(play).toBeVisible();
   expect(await clock()).toMatchObject({ stopped: 1, closed: 1 });
 
-  const loop = panel.getByRole('button', { name: 'Loop selected symbol frames with audio', exact: true });
-  await expect(loop).toBeDisabled({ timeout: 4000 });
-  await timeline.click({ position: { x: 26, y: 65 } });
-  await timeline.press('Shift+ArrowRight');
-  await expect(loop).toBeEnabled();
-  await loop.click();
-  await expect.poll(async () => (await clock()).records.length).toBe(2);
-  expect((await clock()).records[1]).toMatchObject({ samples: expected.slice(400, 1200), loop: true, offset: 0 });
-  await expect(frame).toHaveText('Frame 2 / 4');
-  await page.evaluate(() => { Reflect.get(window, 'movieAudioClock').time = .202; });
-  await expect(frame).toHaveText('Frame 3 / 4');
-  await panel.getByRole('button', { name: 'Pause symbol timeline audio', exact: true }).click();
-  const resume = panel.getByRole('button', { name: 'Resume symbol timeline audio', exact: true });
-  await expect(resume).toBeEnabled();
-  expect((await clock()).paused).toBe(1);
-  await expect(frame).toHaveText('Frame 3 / 4');
-  await resume.click();
-  await expect.poll(async () => (await clock()).resumed).toBe(1);
-  await page.evaluate(() => { Reflect.get(window, 'movieAudioClock').time = .252; });
-  await expect(frame).toHaveText('Frame 2 / 4');
-  await panel.getByRole('button', { name: 'Stop playback', exact: true }).click();
-  await expect(frame).toHaveText('Frame 3 / 4');
-  await expect(loop).toBeEnabled();
-  await expect.poll(async () => (await clock()).records.length).toBe(2);
-  await timeline.click({ position: { x: 170, y: 65 } });
-  await expect(loop).toBeDisabled();
-
   await play.click();
-  await expect.poll(async () => (await clock()).records.length).toBe(3);
+  await expect.poll(async () => (await clock()).records.length).toBe(2);
   await page.getByRole('button', { name: 'Cancel symbol editing', exact: true }).click();
   await expect(panel).toHaveCount(0);
-  expect(await clock()).toMatchObject({ stopped: 3, closed: 3 });
+  expect(await clock()).toMatchObject({ stopped: 2, closed: 2 });
   expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(before);
 }
 
@@ -1436,7 +1409,7 @@ export async function editSoundInSymbolKeyframe(page: Page, verifyPreview: (dial
 export async function verifyNestedSymbolAudio(page: Page, fps: number) {
   await page.getByRole('option', { name: 'Library item Graphic wrapper', exact: true }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Edit timeline', exact: true }).click();
-  const panel = page.locator('#symbol-timeline-panel');
+  const panel = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
   const rows = panel.getByRole('img', { name: 'Symbol timeline layer audio waveforms', exact: true });
   const track = '[data-layer-audio="inner-track"] [data-layer-audio-samples]';
   await expect.poll(async () => ({
@@ -1446,23 +1419,15 @@ export async function verifyNestedSymbolAudio(page: Page, fps: number) {
   await expect(rows.locator(track)).toHaveAttribute('d', graphicWavePath([.125, -.25, .375], 18, 1));
   await expect(rows.locator('[data-layer-audio="@base"]')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Timeline tools…', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Symbol timeline', exact: true });
-  const grid = dialog.getByRole('img', { name: 'Symbol frame grid audio waveforms', exact: true });
-  await expect(grid.locator(track)).toHaveAttribute('d', graphicWavePath([.125, -.25, .375], 28, 1));
-
   const clock = await installMovieAudioClock(page, 48000);
-  await dialog.getByRole('button', { name: 'Preview symbol audio…', exact: true }).click();
-  const preview = page.getByRole('dialog', { name: 'Preview symbol audio', exact: true });
-  await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
-  await preview.getByRole('button', { name: 'Play audio', exact: true }).click();
+  await panel.getByRole('button', { name: 'Play animation', exact: true }).click();
   await expect.poll(async () => (await clock()).records.length).toBe(1);
   const [{ samples, rate }] = (await clock()).records;
   expect(rate).toBe(48000);
   expect(samples).toEqual([0, .125, -.25, .375, 0].flatMap(level => Array<number>(rate / fps).fill(level)));
-  await preview.getByRole('button', { name: 'Close symbol audio preview', exact: true }).click();
+  await panel.getByRole('button', { name: 'Stop playback', exact: true }).click();
   expect(await clock()).toMatchObject({ stopped: 1, closed: 1 });
-  await dialog.getByRole('button', { name: 'Cancel symbol timeline', exact: true }).click();
+  await panel.getByRole('button', { name: 'Cancel symbol editing', exact: true }).click();
 }
 
 export function symbolWaveformFixture(name?: string) {
@@ -1484,7 +1449,7 @@ function waveformFor(start: number, first: number, cell: number) {
 export async function verifySymbolWaveforms(page: Page) {
   await page.getByRole('option', { name: 'Library item Sound button', exact: true }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Edit timeline', exact: true }).click();
-  const panel = page.locator('#symbol-timeline-panel');
+  const panel = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
   const rows = panel.getByRole('img', { name: 'Symbol timeline layer audio waveforms', exact: true });
   const wave = rows.locator('[data-layer-audio="@base"] [data-layer-audio-samples]');
   const active = rows.locator('[data-layer-audio="@base"] [data-layer-audio-active]');
@@ -1512,28 +1477,11 @@ export async function verifySymbolWaveforms(page: Page) {
   await expect(rows).toHaveAttribute('data-start-frame', String(offset));
   await expect(wave).toHaveAttribute('d', waveformFor(118, offset, 24));
   await expect(active).toHaveAttribute('d', '');
-  await panel.getByRole('button', { name: 'Refresh symbol audio waveforms', exact: true }).click();
-  await expect(wave).toHaveAttribute('d', waveformFor(118, offset, 24));
   await rail.press('Home');
 
-  await page.getByRole('button', { name: 'Timeline tools…', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Symbol timeline', exact: true });
-  const grid = dialog.getByRole('img', { name: 'Symbol frame grid audio waveforms', exact: true });
-  await expect(grid.locator('[data-layer-audio-samples]')).toHaveAttribute('d', waveformFor(5, 0, 28));
-  await dialog.getByRole('button', { name: 'Later symbol frames', exact: true }).click();
-  await expect(grid).toHaveAttribute('data-start-frame', '64');
-  await expect(grid.locator('[data-layer-audio]')).toHaveCount(0);
-  const gridScroller = dialog.getByRole('region', { name: 'Symbol frame grid', exact: true }).locator('.scroll');
-  const gridStart = await gridScroller.evaluate(element => {
-    element.scrollLeft = element.scrollWidth;
-    return 64 + Math.floor(element.scrollLeft / 28);
-  });
-  await expect(grid).toHaveAttribute('data-start-frame', String(gridStart));
-  await expect(grid.locator('[data-layer-audio-samples]')).toHaveAttribute('d', waveformFor(118, gridStart, 28));
-  await dialog.getByRole('button', { name: 'Later symbol frames', exact: true }).click();
-  await expect(grid).toHaveAttribute('data-start-frame', '128');
-  await expect(grid.locator('[data-layer-audio]')).toHaveCount(0);
-  await dialog.getByRole('button', { name: 'Cancel symbol timeline', exact: true }).click();
+  await expect(rows).toHaveAttribute('data-start-frame', '0');
+  await expect(wave).toHaveAttribute('d', waveformFor(5, 0, 24));
+  await panel.getByRole('button', { name: 'Cancel symbol editing', exact: true }).click();
 }
 
 export function symbolClipEffectsFixture(name?: string) {

@@ -61,12 +61,9 @@ export type EditorTimelineDrag = {
   };
 
 export type SymbolEditingSession = {
-    workspace?: boolean;
-    stageCamera?: {x:number;y:number;zoom:number};
     newDefinition?: boolean;
     sourceStamp?: string;
     newLibraryFolder?: string;
-    timeline: boolean;
     context?: SymbolEditContext;
     stagePath?: SymbolStagePath;
     id: string;

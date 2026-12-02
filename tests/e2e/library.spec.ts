@@ -337,7 +337,7 @@ test('canvas SVG drop preserves colors and holes and rejects active content atom
   await f.history(before, after);
 });
 
-test('new symbol is an unpublished drawing draft until Apply; Cancel and empty Apply do not add artwork', async ({
+test('new symbol uses the main editor and requires drawing before it is saved', async ({
   page,
 }) => {
   const f = await setup(page),
@@ -346,30 +346,33 @@ test('new symbol is an unpublished drawing draft until Apply; Cancel and empty A
   await f.openNew();
   await f.library.getByLabel('New symbol name', { exact: true }).fill('New prop');
   await f.library.getByRole('button', { name: 'New symbol', exact: true }).click();
-  let editor = page.getByRole('dialog', { name: 'Edit symbol artwork', exact: true });
+  let editor = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
   await expect(editor).toBeVisible();
   expect(await f.read()).toEqual(before);
   await editor.getByRole('button', { name: 'Cancel symbol editing', exact: true }).click();
   expect(await f.read()).toEqual(before);
   await f.openNew();
   await f.library.getByRole('button', { name: 'New symbol', exact: true }).click();
-  editor = page.getByRole('dialog', { name: 'Edit symbol artwork', exact: true });
-  await editor.getByRole('button', { name: 'Apply symbol changes', exact: true }).click();
-  await expect(editor).toContainText('initial symbol artwork');
+  editor = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
+  await editor.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('initial symbol artwork');
   expect(await f.read()).toEqual(before);
-  await editor.getByLabel('Symbol canvas tool', { exact: true }).selectOption('rectangle');
-  const canvas = editor.getByLabel('Symbol artwork preview', { exact: true });
+  await editor.getByRole('button', { name: 'Rectangle', exact: true }).click();
+  const canvas = editor.getByLabel('Drawing stage', { exact: true });
   await canvas.scrollIntoViewIfNeeded();
   const b = (await canvas.boundingBox())!;
   await page.mouse.move(b.x + b.width * 0.35, b.y + b.height * 0.35);
   await page.mouse.down();
   await page.mouse.move(b.x + b.width * 0.65, b.y + b.height * 0.65, { steps: 4 });
   await page.mouse.up();
-  await editor.getByRole('button', { name: 'Apply symbol changes', exact: true }).click();
+  await editor.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
   await expect(editor).toHaveCount(0);
   const out = await f.read(),
     added = out.symbols!.find((s) => s.name === 'New prop')!;
-  expect(added.shapes).toHaveLength(1);
+  expect(added.shapes).toMatchObject([
+    { kind: 'polygon', drawingMode: 'merge', fillEnabled: true },
+    { kind: 'path', drawingMode: 'merge', fillEnabled: false },
+  ]);
   expect(out.layers).toEqual(before.layers);
   expect(out.libraryItems).toContainEqual({ kind: 'symbol', id: added.id, folderId: destination });
   await f.history(before, out);
@@ -608,18 +611,18 @@ for (const type of ['movie', 'button'] as const)
         exact: true,
       })
       .click();
-    const editor = page.getByRole('dialog', { name: 'Edit symbol artwork', exact: true });
+    const editor = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
     await expect(editor).toBeVisible();
     expect(await f.read()).toEqual(before);
-    await editor.getByLabel('Symbol canvas tool', { exact: true }).selectOption('rectangle');
-    const canvas = editor.getByLabel('Symbol artwork preview', { exact: true });
+    await editor.getByRole('button', { name: 'Rectangle', exact: true }).click();
+    const canvas = editor.getByLabel('Drawing stage', { exact: true });
     await canvas.scrollIntoViewIfNeeded();
     const b = (await canvas.boundingBox())!;
     await page.mouse.move(b.x + b.width * 0.35, b.y + b.height * 0.35);
     await page.mouse.down();
     await page.mouse.move(b.x + b.width * 0.6, b.y + b.height * 0.6, { steps: 3 });
     await page.mouse.up();
-    await editor.getByRole('button', { name: 'Apply symbol changes', exact: true }).click();
+    await editor.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
     await expect(editor).toHaveCount(0);
     const after = await f.read(),
       definition = after.symbols!.find((s) => s.name === 'New ' + type)!;

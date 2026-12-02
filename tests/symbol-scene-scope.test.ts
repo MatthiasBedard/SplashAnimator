@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addScopedAssets, scopedAssets, composeScopedSymbolProject, finishSymbolScene, ownScopedSymbolCreation, prepareSymbolScene, replaceScopedTimeline, scopedNestedDefinitions, setSymbolSceneButtonFrame, stageScopedNestedDefinitions, symbolSceneButtonStates } from '../apps/editor/src/symbol-scene-scope';
+import { addScopedAssets, scopedAssets, composeScopedSymbolProject, finishSymbolScene, ownScopedSymbolCreation, prepareSymbolScene, scopedNestedDefinitions, setSymbolSceneButtonFrame, stageScopedNestedDefinitions, symbolSceneButtonStates } from '../apps/editor/src/symbol-scene-scope';
 import { newProject, validateProject, type SymbolDefinition, type Vector } from '../packages/document/src';
 import { symbolEditContext } from '../packages/geometry/src/symbol-context';
 import { symbolInstance } from '../packages/geometry/src/symbols';
@@ -134,20 +134,6 @@ describe('shared symbol scene scope', () => {
     const result = composeScopedSymbolProject(source, [parent, ...staged]);
     expect(result.symbols).toEqual([parent, child]);
     expect(result.layers).toEqual(source.layers);
-  });
-
-  it('replays an advanced definition into the same scoped project with its drawing mode', () => {
-    const { definition, source } = fixture();
-    const scope = prepareSymbolScene(source, definition)!;
-    scope.project.layers[0].drawingMode = 'object';
-    const advanced = structuredClone(definition);
-    advanced.timeline!.keys.push({ frame: 4, shapes: [] });
-    const result = replaceScopedTimeline(scope.project, advanced);
-    expect(result.id).toBe(scope.project.id);
-    expect(result.layers[0].drawingMode).toBe('object');
-    expect(result.symbols).toEqual(scope.project.symbols);
-    expect(finishSymbolScene(definition, scope.original, result)).toEqual(advanced);
-    expect(scope.project.layers[0].keys).toHaveLength(2);
   });
 
   it('tracks locally applied child artwork while guarding other library data', () => {

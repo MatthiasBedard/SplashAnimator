@@ -1,4 +1,4 @@
-import { clone, newProject, schemaVersionForSymbols, symbolLayers, validateButtonSounds, validateProject, type ButtonSounds, type ButtonStates, type Project, type SymbolDefinition } from '../../../packages/document/src';
+import { clone, newProject, schemaVersionForSymbols, symbolLayers, validateButtonSounds, validateProject, type ButtonSounds, type ButtonSoundState, type ButtonStates, type Project, type SymbolDefinition } from '../../../packages/document/src';
 import { validateLiveGraphicData } from '../../../packages/document/src/live-motion';
 import { selectionTrajectoryStamp as stamp } from '../../../packages/animation/src/selection-trajectory';
 import { inversePoint, transformVectors, type Matrix } from '../../../packages/geometry/src/affine';
@@ -19,6 +19,21 @@ export function setSymbolSceneButtonFrame(project: Project, role: keyof ButtonSt
   if (!states || !buttonStateRoles.includes(role) || !Number.isInteger(frame) || frame < 0 || frame >= project.duration)
     throw Error('Choose a Button state frame within the timeline.');
   states[role] = frame;
+}
+
+export function symbolSceneButtonSounds(project: Project) {
+  return (project as SymbolSceneProject).symbolSceneButtonSounds;
+}
+
+export function setSymbolSceneButtonSound(project: SymbolSceneProject, role: ButtonSoundState, assetId: string) {
+  const sounds = { ...symbolSceneButtonSounds(project) };
+  if (assetId) sounds[role] = assetId;
+  else delete sounds[role];
+  const next = Object.keys(sounds).length ? sounds : undefined;
+  validateButtonSounds(next, symbolSceneButtonStates(project),
+    new Set(project.assets.filter(asset => asset.audio).map(asset => asset.id)), 76);
+  if (next) project.symbolSceneButtonSounds = next;
+  else delete project.symbolSceneButtonSounds;
 }
 
 export function scopedAssets(original: Project, edited: SymbolSceneProject): Project['assets'] {
@@ -107,31 +122,6 @@ function localSymbolLayers(definition: SymbolDefinition) {
     drawingMode: layer.drawingMode ?? (layer.keys.some(key => key.shapes.some(shape =>
       shape.kind === 'text' || shape.kind === 'symbol' || shape.groups?.length)) ? 'object' as const : 'merge' as const),
   }));
-}
-
-export function replaceScopedTimeline(edited: Project, definition: SymbolDefinition): Project {
-  validateLiveGraphicData(definition);
-  const layers: Project['layers'] = localSymbolLayers(definition);
-  const candidate: SymbolSceneProject = clone(edited);
-  const modes = new Map(edited.layers.map(layer => [layer.id, layer.drawingMode]));
-  const authoredModes = new Map(definition.timeline?.layers?.map(layer => [layer.id, layer.drawingMode]));
-  for (const layer of layers)
-    if (authoredModes.get(layer.id) === undefined && modes.has(layer.id)) layer.drawingMode = modes.get(layer.id);
-  const timeline = definition.timeline;
-  if (timeline?.audioClips) {
-    candidate.schemaVersion = schemaVersionForSymbols([definition], candidate.schemaVersion);
-    candidate.audioClips = clone(timeline.audioClips);
-  } else delete candidate.audioClips;
-  if (timeline?.layerMasks) candidate.layerMasks = clone(timeline.layerMasks);
-  else delete candidate.layerMasks;
-  Object.assign(candidate, {
-    layers, duration: timeline?.duration ?? 1, frameScripts: timeline?.frameScripts,
-    frameLabels: timeline?.frameLabels, frameComments: timeline?.frameComments,
-    multiFramePivot: definition.multiFramePivot, symbolSceneButtonStates: definition.buttonStates,
-  });
-  if (definition.buttonSounds !== undefined) candidate.symbolSceneButtonSounds = clone(definition.buttonSounds);
-  else delete candidate.symbolSceneButtonSounds;
-  return validateProject(candidate);
 }
 
 export function prepareSymbolScene(project: Project, definition: SymbolDefinition, context?: SymbolEditContext) {

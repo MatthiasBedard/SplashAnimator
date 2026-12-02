@@ -100,17 +100,17 @@ export async function verifyPublishedButtonSounds(page: Page, project: ReturnTyp
 export async function openButtonSoundTools(page: Page) {
   await page.getByRole('option', { name: 'Library item Sound button', exact: true }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Edit timeline', exact: true }).click();
-  await page.getByRole('button', { name: 'Timeline tools…', exact: true }).click();
-  return page.getByRole('dialog', { name: 'Symbol timeline', exact: true });
+  return page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
 }
 
 export async function verifyButtonSoundAuthoring(page: Page, timeline: ReturnType<Page['getByRole']>) {
   const sound = timeline.getByLabel('Button down sound', { exact: true });
   await expect(sound).toHaveValue('', { timeout: 3000 });
   await sound.selectOption('beep');
-  await timeline.getByRole('button', { name: 'Undo symbol timeline change', exact: true }).click();
+  const frames = timeline.getByLabel('Timeline frames', { exact: true });
+  await frames.press('Control+z');
   await expect(sound).toHaveValue('');
-  await timeline.getByRole('button', { name: 'Redo symbol timeline change', exact: true }).click();
+  await frames.press('Control+Shift+z');
   await expect(sound).toHaveValue('beep');
 
   const clock = await installMovieAudioClock(page, 48000);
@@ -128,6 +128,5 @@ export async function verifyButtonSoundAuthoring(page: Page, timeline: ReturnTyp
   await expect.poll(async () => (await clock()).records.length).toBe(2);
   await dialog.getByRole('button', { name: 'Close button test', exact: true }).click();
   expect(await clock()).toMatchObject({ closed: 1, stopped: 2 });
-  await timeline.getByRole('button', { name: 'Apply symbol timeline', exact: true }).click();
   await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
 }
