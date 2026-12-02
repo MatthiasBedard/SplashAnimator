@@ -12,15 +12,17 @@ it.each([
   [6, [-1, 0, .5, 1], [-32768, 0, 16384, 32767]],
   [7, [-1, 1 / 65536 - Number.EPSILON, .5, 1], [-32768, 0, 16384, 32767]],
   [27, [0, 85, 128, 213], [-5504, -8, 5504, 8]],
-] as const)('decodes interleaved, signed Sun AU encoding %i at the source rate', (encoding, samples, expected) => {
-  const input = auFixture([[...samples], [...samples].reverse()], encoding, 44100, true);
-  const original = input.slice();
-  const result = decodePcmAu(input);
-  expect(result.frames).toBe(samples.length);
-  expect(result.sampleRate).toBe(44100);
-  expect(result.channels.map(channel => Array.from(channel, sample => sample * 32768)))
-    .toEqual([[...expected], [...expected].reverse()]);
-  expect(input).toEqual(original);
+] as const)('decodes Sun AU encoding %i at the source rate in either byte order', (encoding, samples, expected) => {
+  for (const little of [false, true]) {
+    const input = auFixture([[...samples], [...samples].reverse()], encoding, 44100, true, little);
+    const original = input.slice();
+    const result = decodePcmAu(input);
+    expect(result.frames).toBe(samples.length);
+    expect(result.sampleRate).toBe(44100);
+    expect(result.channels.map(channel => Array.from(channel, sample => sample * 32768)))
+      .toEqual([[...expected], [...expected].reverse()]);
+    expect(input).toEqual(original);
+  }
 });
 
 it('validates the magic, file extent, encoding, rate, channels and memory bounds', () => {
@@ -41,7 +43,8 @@ it('validates the magic, file extent, encoding, rate, channels and memory bounds
 
 it('rejects out-of-range and non-finite original floats, and recognizes Sun AU extensions', () => {
   for (const [encoding, invalid] of [[6, NaN], [7, 1 + Number.EPSILON], [7, -Infinity]])
-    expect(() => decodePcmAu(auFixture([[.2, invalid]], encoding))).toThrow(/finite and within/);
+    for (const little of [false, true])
+      expect(() => decodePcmAu(auFixture([[.2, invalid]], encoding, 44100, false, little))).toThrow(/finite and within/);
   expect(audioImportFormat('recording.SND')).toBe('au');
   expect(audioImportFormat('recording.au')).toBe('au');
 });

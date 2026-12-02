@@ -85,7 +85,7 @@
   <li><strong>Big-endian WAV (RIFX)</strong> supports unsigned 8-bit PCM and signed 16-, 24- and 32-bit PCM at the source rate.</li>
   <li><strong>Extensible WAV</strong> supports 16-, 24- and 32-bit PCM and 32- and 64-bit float, with mono center, stereo left/right or unspecified layout. Integer PCM can use fewer valid bits when the samples are left-aligned with zero padding.</li>
   <li><strong>AIFF and AIFF-C</strong> support signed 8-, 16-, 24- and 32-bit PCM in AIFF and AIFF-C <code>NONE</code> or <code>twos</code>. AIFF-C also supports unsigned 8-bit <code>raw</code>, signed PCM8 and little-endian PCM16 <code>sowt</code>, little-endian PCM24 <code>42n1</code> and PCM32 <code>23ni</code>, big-endian PCM24 <code>in24</code> and PCM32 <code>in32</code>, normalized floats <code>fl32</code>/<code>FL32</code> and <code>fl64</code>/<code>FL64</code>, Apple IMA4, and G.711 A-law or μ-law.</li>
-  <li><strong>Sun AU</strong> (.au or .snd) supports signed 8-, 16-, 24- and 32-bit PCM, normalized 32- and 64-bit float, and G.711 A-law or μ-law.</li>
+  <li><strong>Sun AU</strong> (.au or .snd) supports big- and little-endian files with signed 8-, 16-, 24- and 32-bit PCM, normalized 32- and 64-bit float, or G.711 A-law or μ-law.</li>
   <li><strong>MP3, Ogg Opus/Vorbis and FLAC</strong> convert to 48 kHz. FLAC supports native files and single-stream Ogg FLAC (.ogg, .oga or .flac) with consistent 8-, 16- or 24-bit samples, including recordings without a declared sample count.</li>
  </ul>
  <p>Floating-point samples must be finite and within −1 to 1. Higher-precision PCM and floating-point samples round to PCM16 without dither. AIFF and Sun AU retain their source rates.</p>
