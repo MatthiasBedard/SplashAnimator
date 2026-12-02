@@ -36,6 +36,7 @@ test('Visible unlocked layers uses the shared object and symbol Properties panel
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
   await page.mouse.click(...await at(65, 65));
   const position = page.getByRole('region', { name: 'Position and size', exact: true });
+  const align = page.getByRole('region', { name: 'Align and distribute', exact: true });
   await expect(position).toBeVisible();
   await expect(page.getByRole('region', { name: 'Transform', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Group hierarchy', exact: true })).toBeVisible();
@@ -44,9 +45,14 @@ test('Visible unlocked layers uses the shared object and symbol Properties panel
   for (const mode of ['active', 'visible']) {
     await selectionLayers.selectOption(mode);
     await expect(x).toHaveValue('35');
+    await expect(align).toBeVisible();
     await expect(page.getByLabel('Fill type', { exact: true })).toHaveValue('solid');
     await expect(documentSettings).toHaveCount(0);
   }
+  await align.getByLabel('Align to stage', { exact: true }).check();
+  await align.getByRole('button', { name: 'Align left', exact: true }).click();
+  await expect(x).toHaveValue('0');
+  await expect.poll(async () => (await read()).layers[1].keys[0].shapes[0].x).toBe(0);
   await x.fill('50');
   await x.press('Tab');
   await page.getByLabel('Fill type', { exact: true }).selectOption('linear');
@@ -85,13 +91,21 @@ test('Visible unlocked layers uses the shared object and symbol Properties panel
     await expect(name).toHaveValue('Named from Properties');
     await expect(panel.getByLabel('Symbol playback')).toHaveValue('single');
     await expect(effect).toHaveValue('30');
+    await expect(align).toBeVisible();
     await expect(documentSettings).toHaveCount(0);
   }
   expect((await read()).layers[0]).toEqual(active);
+  await align.getByLabel('Align to stage', { exact: true }).check();
+  await align.getByRole('button', { name: 'Align right', exact: true }).click();
+  await expect.poll(async () => objectBounds((await read()).layers[1].keys[0].shapes[1]).right).toBe(400);
+  await expect(name).toHaveValue('Named from Properties');
+  await expect(effect).toHaveValue('30');
+  expect((await read()).layers[0]).toEqual(active);
   await page.mouse.click(...await at(320, 200));
   await expect(panel).toHaveCount(0);
+  await expect(align).toHaveCount(0);
   await expect(documentSettings).toBeVisible();
-  await page.mouse.click(...await at(183, 105));
+  await page.mouse.click(...await at(360, 105));
   await page.getByRole('button', { name: 'Edit symbol in stage context', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Save and return to scene', exact: true })).toBeVisible();
 });

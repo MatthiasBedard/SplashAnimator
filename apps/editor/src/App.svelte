@@ -3262,6 +3262,7 @@
   const inspectorLayer = $derived(crossInspectorSelection?.layer ?? activeLayer);
   const inspectorCount = $derived(crossInspectorSelection ? 1 : selected.length);
   const inspectorMembers = $derived.by(() => crossInspectorSelection ? [crossInspectorSelection.shape] : ordinaryTransformMembers);
+  const inspectorUnitCount = $derived(crossInspectorSelection ? 1 : selectedUnitCount);
   const inspectorLocked = $derived(inspectorLayer.locked);
   const textCharacterStyle=$derived(stageText ? stageTextStyle : primary?.text);
   const hasTextRange = $derived(
@@ -9354,10 +9355,9 @@
     status = `Selected matching ${part} paint`;
   }
   function alignSelection(alignment: Alignment) {
-    if (activeLayer.locked) return;
-    edit('Align ' + alignment, () =>
+    editInspected('Align ' + alignment, () =>
       alignVectors(
-        shapes.filter((s) => selected.includes(s.id)),
+        inspectorMembers,
         alignment,
         alignToStage
           ? { left: 0, top: 0, right: authoringExtent.width, bottom: authoringExtent.height }
@@ -9367,10 +9367,9 @@
     );
   }
   function distributeSelection(axis: 'x' | 'y', gaps = false) {
-    if (activeLayer.locked) return;
-    edit('Distribute ' + (gaps ? 'gaps ' : 'centers ') + axis, () =>
+    editInspected('Distribute ' + (gaps ? 'gaps ' : 'centers ') + axis, () =>
       (gaps ? distributeGaps : distributeVectors)(
-        shapes.filter((s) => selected.includes(s.id)),
+        inspectorMembers,
         axis,
         groupScope.length,
       ),
@@ -20509,7 +20508,7 @@
           <label class="property-line">Simplify %<input aria-label="Pencil finish simplify" type="number" min="0" max="200" step="1" disabled={pencilMode!=='smooth'} bind:value={pencilSmoothing}/></label>
           <label><input aria-label="Pencil optimize in Properties" type="checkbox" bind:checked={pencilOptimize}/>Optimize</label>
         </DockPanel>{/if}
-      {#if selectedUnitCount > 0}
+      {#if inspectorUnitCount > 0}
         <DockPanel id="align" heading="ALIGN AND DISTRIBUTE" blocked={liveInputBlocked() || !!liveCurveConfig}>
           <label class="property-line"
             >Align to stage<input
@@ -20522,24 +20521,24 @@
             {#each ['left', 'center', 'right', 'top', 'middle', 'bottom'] as alignment}
               <button
                 aria-label={`Align ${alignment}`}
-                disabled={activeLayer.locked || (!alignToStage && selectedUnitCount < 2)}
+                disabled={inspectorLocked || (!alignToStage && inspectorUnitCount < 2)}
                 onclick={() => alignSelection(alignment as Alignment)}>{alignment}</button
               >
             {/each}
             <button
               aria-label="Distribute horizontal centers"
-              disabled={activeLayer.locked || selectedUnitCount < 3}
+              disabled={inspectorLocked || inspectorUnitCount < 3}
               onclick={() => distributeSelection('x')}>Space X</button
             >
             <button
               aria-label="Distribute vertical centers"
-              disabled={activeLayer.locked || selectedUnitCount < 3}
+              disabled={inspectorLocked || inspectorUnitCount < 3}
               onclick={() => distributeSelection('y')}>Space Y</button
             >
             {#each ['x', 'y'] as axis}
               <button
                 aria-label={`Distribute ${axis === 'x' ? 'horizontal' : 'vertical'} gaps`}
-                disabled={activeLayer.locked || selectedUnitCount < 3}
+                disabled={inspectorLocked || inspectorUnitCount < 3}
                 onclick={() => distributeSelection(axis as 'x' | 'y', true)}
                 >Gaps {axis.toUpperCase()}</button
               >
@@ -21583,7 +21582,8 @@
       </DockPanel>
       <DockPanel id="color" heading="COLOR">
         <ColorPanel targets={colorTargets()} {projectColors}
-          scope={JSON.stringify([project.id, scopedSymbol?.session.id, layerId, frame, selected, historyTick])} />
+          scope={JSON.stringify([project.id, scopedSymbol?.session.id, layerId, frame,
+            crossLayerMode ? multiSelection : selected, historyTick])} />
       </DockPanel>
       <DockPanel id="defaults" heading="DRAWING DEFAULTS" blocked={liveInputBlocked()||!!liveCurveConfig}>
 
