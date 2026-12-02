@@ -19,7 +19,8 @@ import { createExportButtonMovieRuntime } from './button-movie-runtime';
 import { compileButtonStatePlans } from '../../animation/src/button-state-clock';
 import type { MovieClockPlan } from '../../animation/src/movie-clock-plan';
 import { createExportButtonRuntime, createMaskCoverage, type ExportHitItem } from './button-runtime';
-import { groupDrawingPaint, hasInstanceBlur, expandSymbols, expandStaticButtonContainers, symbolLocalFrame, type SymbolPaintItem } from '../../geometry/src/symbols';
+import { groupDrawingPaint, hasInstanceBlur, hasVisibleSymbolCompositing, expandSymbols, expandStaticButtonContainers, symbolLocalFrame, type SymbolPaintItem } from '../../geometry/src/symbols';
+import { symbolEffectVisible } from '../../document/src/symbol-effects';
 import { createMovieClock } from '../../animation/src/movie-clock';
 import { compileMovieClockPlan } from '../../animation/src/movie-clock-plan';
 import { createMovieTreeRuntime } from '../../animation/src/movie-tree-clock';
@@ -152,7 +153,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
   for(const layer of valid.layers){
     const ids=targets.get(layer.id);if(!ids)continue;
     for(const key of layer.keys)for(const shape of key.shapes){
-      const channel=ids.get(shape.id);if(channel===undefined)continue;
+      const channel=ids.get(shape.id);if(channel===undefined||!symbolEffectVisible(shape,'opacity'))continue;
       tags.set(tagKey(layer.id,key.frame,shape.id),{channel,base:shape.opacity??1});shape.opacity=1;
     }
   }
@@ -304,7 +305,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
       if(shape.groupBlur)hasSymbolMasks=true;
       if (!shape.symbolId) return false;
       const definition = byId.get(shape.symbolId)!;
-      if((shape.instanceBlur || shape.instanceBlend || shape.instanceTint?.amount) && !definition.buttonStates)hasSymbolMasks=true;
+      if(hasVisibleSymbolCompositing(shape) && !definition.buttonStates)hasSymbolMasks=true;
       let below = descendants.get(definition.id);
       if (below === undefined) {
         below = false;

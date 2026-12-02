@@ -1,4 +1,5 @@
 import { symbolLayers, type Project, type Vector } from '../../document/src';
+import { symbolEffectVisible } from '../../document/src/symbol-effects';
 import { matrix, multiply } from '../../geometry/src/affine';
 import { expandSymbols } from '../../geometry/src/symbols';
 import { type RootButton } from './button-preview';
@@ -49,7 +50,7 @@ export function createButtonChildViewBank(project: Project) {
           y: m[5],
           rotation: 0,
           transform: [m[0], m[1], m[2], m[3]],
-          opacity: (parent.shape.opacity ?? 1) * (pose.shape.opacity ?? 1),
+          opacity: (symbolEffectVisible(parent.shape, 'opacity') ? parent.shape.opacity ?? 1 : 1) * (pose.shape.opacity ?? 1),
           groups: [
             ...(parent.shape.groups ?? []),
             ...(pose.shape.groups ?? []).map((g) => prefix + '/' + g),

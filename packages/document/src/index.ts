@@ -27,7 +27,7 @@ import { readFrameComments, validateFrameComments, type FrameComment } from './f
 import { projectWithSceneData, validateSceneCatalog, type SceneCatalog } from './scenes';
 import { isBlendMode, type BlendMode } from './blend-modes';
 import { validBlur, type Blur } from './blur';
-import { validSymbolEffectOrder, type SymbolEffectId } from './symbol-effects';
+import { validSymbolEffectIds, type SymbolEffectId } from './symbol-effects';
 export type { FrameComment } from './frame-comments';
 /** Existing per-vector point bound shared with gesture producers. */
 export const MAX_VECTOR_POINTS = 100000;
@@ -105,6 +105,7 @@ export type Vector = {
   blurRadius?: Blur;
   instanceBlur?: Blur;
   instanceEffectOrder?: SymbolEffectId[];
+  instanceHiddenEffects?: SymbolEffectId[];
   tint?: Tint;
   instanceTint?: Tint;
   instanceBlend?: BlendMode;
@@ -990,7 +991,9 @@ function validateDocument(input: unknown, references?: Set<string>): void {
           isBlendMode(s.instanceBlend)), 'symbol blend mode');
         assert(s.instanceBlur === undefined || (s.kind === 'symbol' && validBlur(s.instanceBlur)), 'symbol blur radius');
         assert(s.instanceEffectOrder === undefined ||
-          (s.kind === 'symbol' && validSymbolEffectOrder(s.instanceEffectOrder)), 'symbol effect order');
+          (s.kind === 'symbol' && validSymbolEffectIds(s.instanceEffectOrder)), 'symbol effect order');
+        assert(s.instanceHiddenEffects === undefined ||
+          (s.kind === 'symbol' && validSymbolEffectIds(s.instanceHiddenEffects)), 'hidden symbol effects');
         assert(s.blendMode === undefined || (isBlendMode(s.blendMode) && s.kind !== 'text' &&
           s.kind !== 'symbol' && !s.brush?.opacityProfile), 'drawing blend mode');
         assert(s.blurRadius === undefined || (validBlur(s.blurRadius) &&

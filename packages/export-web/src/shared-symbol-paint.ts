@@ -5,7 +5,8 @@ import {
   type Vector,
 } from '../../document/src';
 import { matrix, multiply } from '../../geometry/src/affine';
-import { symbolExposures, symbolLocalFrame } from '../../geometry/src/symbols';
+import { hasVisibleSymbolCompositing, symbolExposures, symbolLocalFrame } from '../../geometry/src/symbols';
+import { symbolEffectVisible } from '../../document/src/symbol-effects';
 import { renderData } from '../../stage/src/render-data';
 
 type SymbolPaint = {
@@ -75,9 +76,7 @@ export function createSharedSymbolPaint(project: Project, countShapes: (count: n
       !definition ||
       !shareable.has(definition.id) ||
       shape.groupBlur ||
-      shape.instanceBlur ||
-      shape.instanceBlend ||
-      shape.instanceTint?.amount
+      hasVisibleSymbolCompositing(shape)
     )
       return;
     let symbol = compiled.get(definition.id);
@@ -98,7 +97,7 @@ export function createSharedSymbolPaint(project: Project, countShapes: (count: n
         0,
         0,
       ]),
-      opacity: shape.opacity ?? 1,
+      opacity: symbolEffectVisible(shape, 'opacity') ? shape.opacity ?? 1 : 1,
       ...(movie
         ? {
             movieId: shape.id,

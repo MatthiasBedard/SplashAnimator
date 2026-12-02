@@ -545,6 +545,69 @@ test('collapses and reorders symbol effect cards without changing their settings
   await expect.poll(names).toEqual(['Blur effect', 'Opacity effect', 'Tint effect']);
 });
 
+test('effect eyes bypass the selected instance across frames without changing its keyed settings', async ({ page }) => {
+  const f = await setup(page, 'object', false, false, true, false, project => {
+    project.duration = 5;
+    const layer = project.layers[0];
+    const instance = layer.keys[0].shapes[0];
+    Object.assign(instance, { instanceTint: { color: '#0000ff', amount: 1 }, instanceBlur: 4, instanceBlend: 'multiply' });
+    const other = { ...instance, id: 'other-placement', x: 220 };
+    layer.keys[0].shapes.push(other);
+    layer.keys.push({ frame: 2, shapes: [{ ...instance, opacity: 0.25, instanceBlur: 8,
+      instanceTint: { color: '#00ff00', amount: 1 } }, { ...other }] });
+  });
+  const eyes = ['Opacity', 'Tint', 'Blur', 'Blend mode'].map(name =>
+    page.getByRole('button', { name: `${name} effect visibility`, exact: true }));
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  const goToKey = async (frame: number) => {
+    await timeline.click({ position: { x: frame * 18 + 9, y: 10 } });
+    await f.select();
+  };
+  const pixel = () => f.canvas.evaluate((canvas: HTMLCanvasElement) => [...canvas.getContext('2d')!.getImageData(
+    Math.round(canvas.width / 2 - 120 * devicePixelRatio),
+    Math.round(canvas.height / 2 - 30 * devicePixelRatio), 1, 1).data]);
+  await f.select();
+  await page.getByRole('button', { name: 'Blur', exact: true }).click();
+  for (const eye of eyes) {
+    await expect(eye).toHaveAttribute('aria-pressed', 'true');
+    await eye.click();
+    await expect(eye).toHaveAttribute('aria-pressed', 'false');
+  }
+  const expected = structuredClone(f.p);
+  for (const key of expected.layers[0].keys)
+    key.shapes[0].instanceHiddenEffects = ['opacity', 'tint', 'blur', 'blend'];
+  await expect.poll(f.read).toEqual(expected);
+  await expect.poll(pixel).toEqual([255, 0, 0, 255]);
+  await goToKey(2);
+  for (const eye of eyes) await expect(eye).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByLabel('Object opacity', { exact: true })).toHaveValue('25');
+  await eyes[0].press('Enter');
+  await expect(eyes[0]).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(pixel).toEqual([255, 191, 191, 255]);
+  await goToKey(0);
+  await expect(eyes[0]).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('Object opacity', { exact: true })).toHaveValue('50');
+  await expect.poll(pixel).toEqual([255, 127, 127, 255]);
+  await f.canvas.press('Control+z');
+  await expect.poll(f.read).toEqual(expected);
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
+  await goToKey(2);
+  for (const eye of eyes) await expect(eye).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(pixel).toEqual([255, 0, 0, 255]);
+
+  const output = await page.context().newPage();
+  try {
+    await output.setContent(exportHTML(await f.read(), 2, true));
+    await expect.poll(() => output.locator('canvas').first().evaluate((canvas: HTMLCanvasElement) =>
+      [...canvas.getContext('2d')!.getImageData(80, 100, 1, 1).data])).toEqual([255, 0, 0, 255]);
+  } finally {
+    await output.close();
+  }
+});
+
 test('exports vertical-only blur on a Graphic symbol without a horizontal halo', async ({ page }) => {
   const f = await setup(page, 'object', false, false, true);
   await f.select();

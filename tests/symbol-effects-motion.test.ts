@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import { newProject, validateProject, type SymbolDefinition, type Vector } from '../packages/document/src';
-import { symbolInstance } from '../packages/geometry/src/symbols';
+import { expandSymbols, symbolInstance, type SymbolPaintItem } from '../packages/geometry/src/symbols';
 import { generateMotionFrames, sampleMotionFrame } from '../packages/animation/src/motion-frames';
+import { setSymbolEffectVisibility, SYMBOL_EFFECTS } from '../packages/document/src/symbol-effects';
 
 function fixture(movie = false) {
   const project = newProject();
@@ -75,4 +76,31 @@ it('accepts different inspector orders at the ends of a symbol tween and rejects
   Object.assign(to, { instanceEffectOrder: ['blur', 'blur'] });
   expect(() => validateProject(project)).toThrow(/symbol effect order/);
   expect(() => sampleMotionFrame(project, layer.id, recipe, 4)).toThrow(/symbol effect order/);
+});
+
+it('bypasses hidden effects on every tween pose while preserving keyed values and other instances', () => {
+  const { project, layer, from, to, symbol } = fixture();
+  const other = { ...from, id: 'other-instance' };
+  const recipe = { start: 0, end: 8, ease: 'linear', symbolContinuity: 'graphics' } as const;
+  const samples = [0, 4, 8].map(frame => sampleMotionFrame(project, layer.id, recipe, frame)[0]);
+  for (const { id } of SYMBOL_EFFECTS) setSymbolEffectVisibility(layer, from.id, id, false);
+  for (const frame of [0, 4, 8]) {
+    const [shape] = sampleMotionFrame(project, layer.id, recipe, frame);
+    const items: SymbolPaintItem[] = [];
+    expandSymbols(project, [shape, other], 0, undefined, undefined, undefined, items);
+    expect(items[0]).toMatchObject({ kind: 'rectangle', opacity: 1 });
+    expect(items[1]).toMatchObject({ kind: 'masked-symbol', blurRadius: 4, blendMode: 'multiply' });
+    expect(shape).toMatchObject(samples[frame / 4]);
+  }
+  expect(layer.keys.map(key => key.frame)).toEqual([0, 8, 10]);
+  expect(validateProject(structuredClone(project))).toEqual(project);
+
+  const wrapper = { ...symbol, id: 'wrapper', shapes: [to] };
+  project.symbols!.push(wrapper);
+  const parent = { ...symbolInstance(wrapper, 0, 0), opacity: 0.4 };
+  expect(expandSymbols(project, [parent])[0].opacity).toBe(0.4);
+  for (const { id } of SYMBOL_EFFECTS) setSymbolEffectVisibility(layer, from.id, id, true);
+  expect([0, 4, 8].map(frame => sampleMotionFrame(project, layer.id, recipe, frame)[0])).toEqual(samples);
+  to.instanceHiddenEffects = ['blur', 'blur'];
+  expect(() => validateProject(project)).toThrow(/hidden symbol effects/);
 });

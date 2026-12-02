@@ -14,6 +14,7 @@ import {
 import { objectBounds } from './layout';
 import { projectSceneData } from '../../document/src/scenes';
 import { hasBlur, sameBlur } from '../../document/src/blur';
+import { symbolEffectVisible, visibleSymbolEffects } from '../../document/src/symbol-effects';
 import { copyVectors } from '../../document/src/groups';
 import { matrix, multiply } from './affine';
 
@@ -65,8 +66,14 @@ export function symbolExposures(
       return { shapes: key.shapes, age: f - key.frame, layerId: layer.id };
     });
 }
+export function hasVisibleSymbolCompositing(shape: Vector) {
+  return shape.kind === 'symbol' && (
+    !!shape.instanceBlur && symbolEffectVisible(shape, 'blur') ||
+    !!shape.instanceBlend && symbolEffectVisible(shape, 'blend') ||
+    !!shape.instanceTint?.amount && symbolEffectVisible(shape, 'tint'));
+}
 export function hasInstanceBlur(project: Pick<Project,'layers'|'symbols'>) {
-  const filtered=(shape:Vector)=>!!shape.groupBlur || (shape.kind==='symbol' && !!(shape.instanceBlur || shape.instanceBlend || shape.instanceTint?.amount));
+  const filtered=(shape:Vector)=>!!shape.groupBlur || hasVisibleSymbolCompositing(shape);
   return project.layers.some(layer=>layer.keys.some(key=>key.shapes.some(filtered))) ||
     (project.symbols??[]).some(def=>symbolArtworks(def).some(art=>art.some(filtered)));
 }
@@ -114,7 +121,7 @@ export function expandSymbols(
   preserveSymbol?: (shape: Vector, frame: number) => boolean,
   paintItems?: SymbolPaintItem[],
   buttonFrame?: (shape: Vector, container?: SymbolPaintItem[]) => number | undefined,
-  options?: { omitDefaultOpacity?: boolean; ignoreSymbolOpacity?: boolean },
+  options?: { omitDefaultOpacity?: boolean; ignoreSymbolOpacity?: boolean; preserveAuthoredEffects?: boolean },
 ): Vector[] {
   const definitions = new Map((project.symbols ?? []).map((s) => [s.id, s]));
   const result: Vector[] = [];
@@ -148,14 +155,15 @@ export function expandSymbols(
         source.symbolPlayback?.mode === 'movie' ? (movieFrame?.(source, buttonOwner) ?? 0) : frame,
         mapped === undefined ? source.symbolPlayback : { mode: 'single', firstFrame: mapped },
       );
+      const paint = options?.preserveAuthoredEffects ? source : visibleSymbolEffects(source);
       const masks = items && definition.timeline?.layerMasks;
-      const blurRadius = items && !definition.buttonStates && hasBlur(source.instanceBlur) ? source.instanceBlur : undefined;
-      const blendMode=items && !definition.buttonStates ? source.instanceBlend : undefined;
-      const tint=items && !definition.buttonStates && source.instanceTint?.amount ? source.instanceTint : undefined;
+      const blurRadius = items && !definition.buttonStates && hasBlur(paint.instanceBlur) ? paint.instanceBlur : undefined;
+      const blendMode=items && !definition.buttonStates ? paint.instanceBlend : undefined;
+      const tint=items && !definition.buttonStates && paint.instanceTint?.amount ? paint.instanceTint : undefined;
       const paintedLayers = masks?.length || blurRadius || blendMode || tint ? symbolLayers(definition).map(layer => ({
         id: layer.id, visible: layer.visible, items: [] as SymbolPaintItem[],
       })) : undefined;
-      const instanceOpacity = ignoreSymbolOpacity ? 1 : source.opacity ?? 1;
+      const instanceOpacity = ignoreSymbolOpacity ? 1 : paint.opacity ?? 1;
       if (paintedLayers) items!.push({ kind: 'masked-symbol', opacity: instanceOpacity, masks:masks??[], ...(blurRadius?{blurRadius}:{}), ...(blendMode?{blendMode}:{}), ...(tint?{tint}:{}), layers: paintedLayers });
       // Mask sources still use their authored alpha when clipping selectable artwork.
       const maskSources = ignoreSymbolOpacity && masks?.length ? new Set(masks.map(mask => mask.maskLayerId)) : undefined;
@@ -166,7 +174,7 @@ export function expandSymbols(
         if (result.length + artwork.length > 100000)
           throw new Error('Expanded symbol artwork exceeds the frame limit.');
         for (const original of artwork) {
-          const child = clone(original),
+          const child = clone(options?.preserveAuthoredEffects ? original : visibleSymbolEffects(original)),
             m = multiply(
               multiply(matrix(source), [
                 definition.width ? source.width / definition.width : 1,
@@ -419,7 +427,9 @@ export function breakSymbol(
     if (shape === placement) return false;
     ages.set(shape.id, age);
     return true;
-  }, undefined, (shape) => definitions.get(shape.symbolId!)?.buttonStates?.up, { omitDefaultOpacity: true });
+  }, undefined, (shape) => definitions.get(shape.symbolId!)?.buttonStates?.up, {
+    omitDefaultOpacity: true, preserveAuthoredEffects: true,
+  });
   for (const part of parts) {
     if (part.kind !== 'symbol') continue;
     const definition = definitions.get(part.symbolId!);

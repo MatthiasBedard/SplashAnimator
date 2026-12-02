@@ -6,7 +6,7 @@
   import AboutDialog from './AboutDialog.svelte';
   import SymbolEffectsPanel from './SymbolEffectsPanel.svelte';
   import { MAX_BLUR_RADIUS } from '../../../packages/document/src/blur';
-  import { applySymbolEffectPatch, type SymbolEffectId } from '../../../packages/document/src/symbol-effects';
+  import { applySymbolEffectPatch, setSymbolEffectVisibility, type SymbolEffectId } from '../../../packages/document/src/symbol-effects';
   import RegisterDialog from './RegisterDialog.svelte';
   import PluginPreferences from './PluginPreferences.svelte';
   import ThemePreferences from './ThemePreferences.svelte';
@@ -20465,6 +20465,12 @@
             <SymbolEffectsPanel {instance} button={!!definition?.buttonStates} {disabled} {maxBlur} scope={inspectorPropertyScope}
               collapsed={collapsedEffects} oncollapse={id => {
                 collapsedEffects = collapsedEffects.includes(id) ? collapsedEffects.filter(effect => effect !== id) : [...collapsedEffects, id];
+              }}
+              onvisibility={(id, visible) => {
+                if (gesture || !canEditSymbolInstance(instance)) return;
+                const before = clone(project);
+                setSymbolEffectVisibility(activeLayer, instance.id, id, visible);
+                recordChange(before, visible ? 'Show symbol effect' : 'Hide symbol effect');
               }}
               onchange={(patch,label) => {
                 if (gesture || !canEditSymbolInstance(instance)) return;

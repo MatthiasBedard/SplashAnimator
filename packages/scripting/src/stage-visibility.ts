@@ -1,4 +1,5 @@
 import { symbolLayers, type Project, type Layer, type Vector } from '../../document/src';
+import { visibleSymbolEffects } from '../../document/src/symbol-effects';
 import { graphicVisibilityOwner,captureGraphicVisibilityKeys } from '../../animation/src/placement-visibility';
 import { MAX_HTML_COMPILED_SHAPES } from '../../export-web/src/live-timeline';
 import { compileGraphicButtonPlan, compileGraphicButtonLifetimes } from '../../animation/src/graphic-button-plan';
@@ -330,7 +331,7 @@ export function applyStageVisibility(project:Project, state?:ScriptState, direct
       directButtonTokens.add(buttonExposureToken(layer.id,key.frame,shape.id,shape.symbolId!));
       return shape;
     }
-    return {...shape,opacity:0};
+    return {...visibleSymbolEffects(shape),opacity:0};
   })}))}));
   if (hidden.size) throw Error('Unknown script placement visibility target.');
   return {...project,layers};

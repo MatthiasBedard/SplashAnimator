@@ -1,4 +1,4 @@
-import type { Vector } from './index';
+import type { Layer, Vector } from './index';
 import { isBlendMode } from './blend-modes';
 import { validBlur } from './blur';
 
@@ -17,7 +17,7 @@ export type SymbolEffectPatch = Partial<Pick<Vector, SymbolEffectField | 'instan
 
 const effectIds = new Set<string>(SYMBOL_EFFECTS.map(effect => effect.id));
 
-export function validSymbolEffectOrder(value: unknown): value is SymbolEffectId[] {
+export function validSymbolEffectIds(value: unknown): value is SymbolEffectId[] {
   if (!Array.isArray(value) || value.length > effectIds.size) return false;
   const seen = new Set<string>();
   for (let i = 0; i < value.length; i++) {
@@ -27,6 +27,30 @@ export function validSymbolEffectOrder(value: unknown): value is SymbolEffectId[
     seen.add(entry.value);
   }
   return true;
+}
+
+export function symbolEffectVisible(shape: Vector, effect: SymbolEffectId) {
+  return !shape.instanceHiddenEffects?.includes(effect);
+}
+
+/** Same-ID key exposures belong to one placement on the track. Preserve every keyed value. */
+export function setSymbolEffectVisibility(layer: Layer, instanceId: string, effect: SymbolEffectId, visible: boolean) {
+  for (const key of layer.keys) for (const shape of key.shapes) {
+    if (shape.kind !== 'symbol' || shape.id !== instanceId || symbolEffectVisible(shape, effect) === visible) continue;
+    const hidden = shape.instanceHiddenEffects ?? [];
+    const next = visible ? hidden.filter(id => id !== effect) : [...hidden, effect];
+    if (next.length) shape.instanceHiddenEffects = next;
+    else delete shape.instanceHiddenEffects;
+  }
+}
+
+/** Resolve authored visibility before composing placement effects with ancestor paint. */
+export function visibleSymbolEffects(shape: Vector): Vector {
+  if (shape.kind !== 'symbol' || !shape.instanceHiddenEffects?.length) return shape;
+  const paint = { ...shape };
+  for (const { id, field } of SYMBOL_EFFECTS) if (!symbolEffectVisible(shape, id)) delete paint[field];
+  delete paint.instanceHiddenEffects;
+  return paint;
 }
 
 export function applySymbolEffectPatch(shape: Vector, patch: SymbolEffectPatch) {
@@ -53,7 +77,9 @@ export function validateSymbolMotionEffects(shape: Vector) {
   const blend = effectValue(shape, 'instanceBlend');
   const tint = effectValue(shape, 'instanceTint');
   const order = effectValue(shape, 'instanceEffectOrder');
-  if (order !== undefined && !validSymbolEffectOrder(order)) throw Error('Invalid symbol effect order.');
+  const hidden = effectValue(shape, 'instanceHiddenEffects');
+  if (order !== undefined && !validSymbolEffectIds(order)) throw Error('Invalid symbol effect order.');
+  if (hidden !== undefined && !validSymbolEffectIds(hidden)) throw Error('Invalid hidden symbol effects.');
   const percent = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1;
   if (opacity !== undefined && !percent(opacity)) throw Error('Invalid symbol motion opacity.');
   if (blur !== undefined && !validBlur(blur))

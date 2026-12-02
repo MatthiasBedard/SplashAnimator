@@ -1,15 +1,17 @@
 <script lang="ts">
   import type { Vector } from '@splash/document';
-  import { SYMBOL_EFFECTS, type SymbolEffectId, type SymbolEffectPatch } from '../../../packages/document/src/symbol-effects';
+  import { SYMBOL_EFFECTS, symbolEffectVisible, type SymbolEffectId, type SymbolEffectPatch } from '../../../packages/document/src/symbol-effects';
   import { blendModes, isBlendMode } from '../../../packages/document/src/blend-modes';
   import NumberSlider from './NumberSlider.svelte';
   import BlurControls from './BlurControls.svelte';
   import TintControls from './TintControls.svelte';
+  import LayerOptionIcon from './LayerOptionIcon.svelte';
 
-  let { instance, button, disabled, scope, maxBlur, collapsed, oncollapse, onchange }: {
+  let { instance, button, disabled, scope, maxBlur, collapsed, oncollapse, onvisibility, onchange }: {
     instance: Vector; button: boolean; disabled: boolean; scope: unknown; maxBlur: number;
     collapsed: readonly SymbolEffectId[];
     oncollapse: (id: SymbolEffectId) => void;
+    onvisibility: (id: SymbolEffectId, visible: boolean) => void;
     onchange: (patch: SymbolEffectPatch, label: string) => void;
   } = $props();
   const panelId = $props.id();
@@ -82,6 +84,7 @@
   </select>
 </label>
 {#each applied as effect, index (effect.id)}
+  {@const visible = symbolEffectVisible(instance, effect.id)}
   <section class="effect" class:drop-target={effect.id === dropTarget} aria-label={effect.label + ' effect'}
     ondragover={event => dragOver(event, effect.id)} ondrop={event => drop(event, effect.id, index)}>
     <header>
@@ -97,6 +100,11 @@
         <button type="button" aria-label={'Move ' + effect.label + ' down'} title="Move down"
           disabled={disabled || index === applied.length - 1} onclick={() => move(index, index + 1)}>↓</button>
       {/if}
+      <button type="button" aria-label={`${effect.label} effect visibility`} aria-pressed={visible}
+        title={visible ? `Hide ${effect.label.toLowerCase()} effect on all frames` : `Show ${effect.label.toLowerCase()} effect on all frames`}
+        {disabled} onclick={() => onvisibility(effect.id, !visible)}>
+        <LayerOptionIcon kind="hide" active={visible} />
+      </button>
       <button type="button" aria-label={`Remove ${effect.label.toLowerCase()} effect`}
         {disabled} onclick={() => onchange({ [effect.field]: undefined }, `Remove ${effect.label.toLowerCase()} effect`)}>×</button>
     </header>

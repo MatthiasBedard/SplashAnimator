@@ -8,6 +8,7 @@ import { selectionTrajectoryStamp } from './selection-trajectory';
 import { createButtonChildViewBank } from './button-child-view';
 import { movieButtonEntrySeconds } from './button-exposure';
 import { validateProject, symbolLayers, type Project, type Vector } from '../../document/src';
+import { symbolEffectVisible } from '../../document/src/symbol-effects';
 import { matrix, multiply } from '../../geometry/src/affine';
 import { expandSymbols } from '../../geometry/src/symbols';
 import { createGraphicButtonView, type RootButton } from './button-preview';
@@ -92,7 +93,7 @@ export function createMovieButtonViewBank(project: Project) {
           y: m[5],
           rotation: 0,
           transform: [m[0], m[1], m[2], m[3]],
-          opacity: (instance.opacity ?? 1) * (source.opacity ?? 1),
+          opacity: (symbolEffectVisible(instance, 'opacity') ? instance.opacity ?? 1 : 1) * (source.opacity ?? 1),
           groups: [
             ...(instance.groups ?? []),
             ...(source.groups ?? []).map((g) => prefix + '/' + g),

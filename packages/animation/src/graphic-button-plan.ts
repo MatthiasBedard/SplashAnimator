@@ -1,4 +1,5 @@
 import { clone, symbolLayers, type Project, type Vector, type Layer } from '../../document/src';
+import { visibleSymbolEffects } from '../../document/src/symbol-effects';
 import { matrix, type Matrix } from '../../geometry/src/affine';
 
 export type GraphicButtonNode = {
@@ -34,7 +35,7 @@ export function compileGraphicButtonPlan(project: Pick<Project, 'layers' | 'symb
               if (++work > 2000000 || (budget && --budget.remaining < 0))
                 throw new Error('Graphic button plan exceeds its compilation budget.');
               const node: GraphicButtonNode = {
-                shape: clone(shape),
+                shape: clone(visibleSymbolEffects(shape)),
                 placement: matrix(shape),
                 button: false,
               };

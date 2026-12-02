@@ -371,6 +371,7 @@ function fixedArtwork(
     delete fixed.symbolPlayback;
     delete fixed.instanceName;
     delete fixed.instanceEffectOrder;
+    delete fixed.instanceHiddenEffects;
     for (const { field } of SYMBOL_EFFECTS) delete fixed[field];
   }
   if (strokeColor) fixed.stroke = '#000000';
