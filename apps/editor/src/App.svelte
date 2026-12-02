@@ -10006,7 +10006,8 @@
     data.dropEffect=timelineAudioDropFrame(e)!==undefined&&timelineAudioDropLayer(e)!==undefined&&owner?.source===project&&owner.revision===historyTick&&
       items.length===owner.keys.length&&items.length>0&&items.every(item=>item.kind==='audio')?'copy':'none';
   }
-  function openDroppedAudioImport(files: File[], origin: HTMLCanvasElement, at: number, target: string, allowBatch = false) {
+  function openDroppedAudioImport(files: File[], origin: HTMLCanvasElement, at: number, target: string) {
+    const allowBatch = !scopedSymbol;
     if (!audioImportAvailable || !timelineAudioFolder || !license.savingAllowed) {
       error = 'Save the project in a supported editor before importing audio.';
       return;
@@ -10024,7 +10025,7 @@
     if(!data.types.includes(libraryDragType)){
       const at=timelineAudioDropFrame(e),target=timelineAudioDropLayer(e);
       if(at===undefined||target===undefined)return;
-      openDroppedAudioImport([...data.files], timelineCanvas, at, target, !scopedSymbol);
+      openDroppedAudioImport([...data.files], timelineCanvas, at, target);
       return;
     }
     const owner=takeLibraryDrag(data),at=timelineAudioDropFrame(e),target=timelineAudioDropLayer(e);

@@ -1,6 +1,6 @@
 import {audioTailFixture,removeArtworkTail,removeFramesBeforeAudio,shiftedAudioTailFixture} from '../audio-tail-removal';
 import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from '../audio-reduce-clipping';
-import {dropAudioOnStage,dropFlacOnTimeline,importAudioIntoLibraryFolder,dropLibraryAudioBatch,dropTimelineAudioBatch} from '../audio-file-drop';
+import {dropAudioOnStage,dropFlacOnTimeline,importAudioIntoLibraryFolder,dropLibraryAudioBatch,dropAudioBatch} from '../audio-file-drop';
 import { prepareSelectedAudioExport } from '../e2e/export-settings';
 import {flacWithoutSampleTotal} from '../flac-fixture';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline} from '../audio-clip-position';
@@ -1292,7 +1292,7 @@ test('Windows saves prepared WAV and Opus through the native audio picker', asyn
   }
 });
 
-test('Windows drops multiple external sounds onto the timeline and reopens them', async ({ playwright }) => {
+for (const destination of ['timeline', 'Stage'] as const) test(`Windows drops multiple external sounds onto the timeline from the ${destination} and reopens them`, async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-timeline-batch-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -1320,7 +1320,13 @@ test('Windows drops multiple external sounds onto the timeline and reopens them'
     const dialog = page.getByRole('dialog', { name: 'Import audio', exact: true });
     const first = pcm16WavFixture([Array(2400).fill(4096)], 48000);
     const second = pcm16WavFixture([Array(2400).fill(8192), Array(2400).fill(-4096)], 48000);
-    await dropTimelineAudioBatch(timeline, first, second, 6);
+    const isStage = destination === 'Stage';
+    const origin = isStage ? page.getByLabel('Drawing stage', { exact: true }) : timeline;
+    if (isStage) {
+      await timeline.press('Home');
+      for (let frame = 0; frame < 6; frame++) await timeline.press('ArrowRight');
+    }
+    await dropAudioBatch(origin, first, second, isStage ? undefined : 6);
     await expect(dialog.getByLabel('Place on timeline at frame 7', { exact: true })).toBeChecked();
     await dialog.getByRole('button', { name: 'Import audio assets', exact: true }).press('Enter');
     await expect(dialog.getByRole('status')).toHaveText('2 audio assets imported. Placed on the timeline at frame 7.');
@@ -1330,8 +1336,8 @@ test('Windows drops multiple external sounds onto the timeline and reopens them'
       id: expect.any(String), assetId: asset.id, layerId: layer.id, startFrame: 6, offsetSamples: 0, gain: 1,
     })));
     await page.keyboard.press('Escape');
-    await expect(timeline).toBeFocused();
-    await timeline.press('Control+s');
+    await expect(origin).toBeFocused();
+    await origin.press('Control+s');
     await expect.poll(async () => (await loadProject(store)).project).toEqual(imported);
     await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
     await openNativeProject(app, folder);

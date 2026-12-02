@@ -1,6 +1,6 @@
 import {audioTailFixture,removeArtworkTail,removeFramesBeforeAudio,shiftedAudioTailFixture} from '../audio-tail-removal';
 import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from '../audio-reduce-clipping';
-import {dropAudioOnStage,dropFlacOnTimeline,importAudioIntoLibraryFolder,openLibraryAudioBatch,dropLibraryAudioBatch,dropTimelineAudioBatch} from '../audio-file-drop';
+import {dropAudioOnStage,dropFlacOnTimeline,importAudioIntoLibraryFolder,openLibraryAudioBatch,dropLibraryAudioBatch,dropAudioBatch} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline,moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
 import {timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,prepareRangeBeforeMissingAudio,prepareRangeWithManualWav,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
@@ -515,7 +515,7 @@ for (const mixedRates of [false, true]) test(`places selected Library sounds on 
   expect(await page.evaluate(() => Reflect.get(window, 'unexpectedAudioWrite'))).toBeUndefined();
 });
 
-test('drops multiple external sounds on one timeline layer and frame', async ({ page }, testInfo) => {
+for (const destination of ['timeline', 'Stage'] as const) test(`drops multiple external sounds on one timeline layer and frame from the ${destination}`, async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
   const project = newProject(), target = newLayer('Audio target');
@@ -550,13 +550,16 @@ test('drops multiple external sounds on one timeline layer and frame', async ({ 
   const writes = () => page.evaluate(() => (Reflect.get(window, 'timelineBatch') as Map<string, Uint8Array>).size);
   const first = pcm16WavFixture([Array(2400).fill(4096)], 48000);
   const second = pcm16WavFixture([Array(2400).fill(8192), Array(2400).fill(-4096)], 48000);
-  const drop = (file: Uint8Array) => dropTimelineAudioBatch(timeline, first, file, 6);
+  const isStage = destination === 'Stage';
+  const origin = isStage ? page.getByLabel('Drawing stage', { exact: true }) : timeline;
+  if (isStage) await timeline.click({ position: { x: 117, y: 37 } });
+  const drop = (file: Uint8Array) => dropAudioBatch(origin, first, file, isStage ? undefined : 6);
   await drop(second);
   await expect(action).toBeFocused({ timeout: 3500 });
   await expect(dialog.getByLabel('Place on timeline at frame 7', { exact: true })).toBeChecked();
   await expect(dialog.getByText(/Timeline layer: Audio target/)).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(timeline).toBeFocused();
+  await expect(origin).toBeFocused();
   expect(await writes()).toBe(0);
   await drop(new Uint8Array(44));
   await action.press('Enter');
@@ -573,7 +576,7 @@ test('drops multiple external sounds on one timeline layer and frame', async ({ 
     id: expect.any(String), assetId: asset.id, startFrame: 6, layerId: target.id, offsetSamples: 0, gain: 1,
   })));
   await page.keyboard.press('Escape');
-  await expect(timeline).toBeFocused();
+  await expect(origin).toBeFocused();
   const waveform = page.locator(`[data-layer-audio="${target.id}"] [data-layer-audio-samples]`);
   await expect(waveform).toHaveAttribute('d', /^M108\.5,/);
   await timeline.press('Control+z');

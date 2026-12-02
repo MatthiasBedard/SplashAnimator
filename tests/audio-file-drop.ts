@@ -12,8 +12,8 @@ export async function dropAudioOnStage(page: Page, bytes: Uint8Array, name: stri
   element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer,
    clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 }));
  }, { bytes: [...bytes], names });
- await drop([name, name]);
- await expect(page.getByRole('alert')).toContainText('Drop one');
+ await drop([name, 'picture.png']);
+ await expect(page.getByRole('alert')).toContainText(/Drop (?:one|only) WAV/);
  await expect(dialog).not.toBeVisible();
  expect(await read()).toBe(before);
  const confirm = async () => {
@@ -57,13 +57,15 @@ export async function dropLibraryAudioBatch(target: Locator, first: Uint8Array, 
  }, { first: [...first], second: [...second], mixed });
 }
 
-export async function dropTimelineAudioBatch(timeline: Locator, first: Uint8Array, second: Uint8Array, frame: number) {
- await timeline.evaluate((element, { first, second, frame }) => {
+/** Drop on the Stage center, or on a specific cell in the timeline's second row. */
+export async function dropAudioBatch(target: Locator, first: Uint8Array, second: Uint8Array, frame?: number) {
+ await target.evaluate((element, { first, second, frame }) => {
   const dataTransfer = new DataTransfer(), box = element.getBoundingClientRect();
   dataTransfer.items.add(new File([Uint8Array.from(first)], 'drop-first.wav', { type: 'audio/wav' }));
   dataTransfer.items.add(new File([Uint8Array.from(second)], 'drop-second.wav', { type: 'audio/wav' }));
   element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer,
-   clientX: box.x + frame * 18 + 9, clientY: box.y + 37 }));
+   clientX: box.x + (frame === undefined ? box.width / 2 : frame * 18 + 9),
+   clientY: box.y + (frame === undefined ? box.height / 2 : 37) }));
  }, { first: [...first], second: [...second], frame });
 }
 
