@@ -7,8 +7,10 @@ import {stereoTimelineWaveformFixture,verifyStereoTimelineWaveform,timelineAudio
 import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWaveformFixture,selectedHighRateOpusFixture,verifyDenseEnvelopeWaveforms,verifyDenseEnvelopeWav,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyHighPrecisionWav,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import {test,expect,type Page} from '@playwright/test';
-import {readFile,writeFile} from 'node:fs/promises';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {newLayer,newProject,setAudioClips,type Project} from '../../packages/document/src';
+import {createDirectory,NodeDirectoryStore} from '../../packages/document/src/node-store';
+import {loadProject,saveProject} from '../../packages/document/src/storage';
 import {decodePcm16Wav} from '../../packages/audio/src/wav';
 import { setLibraryLink } from '../../packages/document/src/library';
 import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture,g711WavFixture,rifxWavFixture,rf64WavFixture,bw64WavFixture,surroundPcm16WavFixture} from '../wav-fixture';
@@ -2222,6 +2224,132 @@ test('keeps waveforms aligned when scrolling and seeking with touch and pen on a
   expect(inputs).toEqual(['touch', 'pen']);
   expect(await reads()).toBe(5);
   expect(await recovery(page)).toEqual(project);
+});
+
+test('reopens a large timeline with distinct audio assets and regenerates the saved range', async ({ page, context }, testInfo) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing fixture.');
+  const project = newProject();
+  project.name = 'Distinct Audio';
+  project.fps = 20;
+  project.duration = 1920;
+  const starts = (row: number) => Math.floor(row / 12) * 240;
+  const level = (row: number) => 1024 + row * 64;
+  project.layers = Array.from({ length: 96 }, (_, row) => {
+    const layer = newLayer(`Sound layer ${row + 1}`);
+    if (starts(row)) layer.keys.push({ frame: starts(row), shapes: [] });
+    return layer;
+  });
+  project.assets = project.layers.map((_, row) => ({
+    id: `audio-${row}`, path: `assets/audio/tone-${row}.wav`,
+    audio: { name: `Tone ${row + 1}`, format: 'pcm16-wav', sampleRate: 8000, channels: 1, frames: 400 },
+  }));
+  setAudioClips(project, project.layers.flatMap((layer, row) => Array.from({ length: 8 }, (_, clip) => ({
+    id: `clip-${row}-${clip}`, layerId: layer.id, assetId: project.assets[row].id, startFrame: starts(row) + clip * 6,
+    offsetSamples: 0, gain: .125,
+  }))));
+  await mkdir(testInfo.outputDir, { recursive: true });
+  const folder = testInfo.outputPath('Distinct Audio.spl');
+  await createDirectory(folder);
+  const store = new NodeDirectoryStore(folder);
+  await Promise.all(project.assets.map((asset, row) =>
+    store.writeNewAudio(asset.path, pcm16WavFixture([Array<number>(400).fill(level(row))]))));
+  await saveProject(store, project, null);
+
+  type FolderRequest = { op: string; project?: string; path?: string; content?: string; expected?: string | null };
+  const reads: string[] = [];
+  await context.exposeFunction('audioFixtureFolder', async (request: FolderRequest) => {
+    if (request.op === 'select') return folder;
+    if (request.project !== folder) throw Error('Unexpected project folder.');
+    const path = request.path!;
+    if (request.op === 'read') return store.read(path);
+    if (request.op === 'exists') return store.exists(path);
+    if (request.op === 'write') return store.writeNew(path, request.content!);
+    if (request.op === 'commit') return store.commit(path, request.content!, request.expected ?? null);
+    if (request.op === 'audio') {
+      reads.push(path);
+      return Array.from(await store.readAudio(path));
+    }
+    return null;
+  });
+  await context.addInitScript(license => {
+    if (window !== window.top) return;
+    const folderRequest = Reflect.get(window, 'audioFixtureFolder');
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: { request?: FolderRequest; owner?: { project: string; path: string } }) => {
+        if (command === 'read_license') return license;
+        if (command === 'project_operation') return folderRequest(args?.request);
+        if (command === 'project_audio_read') return Uint8Array.from(await folderRequest({ op: 'audio', ...args?.owner })).buffer;
+        return null;
+      },
+    });
+  }, license);
+
+  const lateFrame = starts(95);
+  const pathSet = (paths: string[]) => [...new Set(paths)].sort();
+  const openFolder = async (tab: Page) => {
+    reads.length = 0;
+    await tab.goto('/');
+    await tab.getByRole('button', { name: 'File', exact: true }).click();
+    await tab.getByRole('button', { name: /Open \.spl folder/ }).click();
+    await expect(tab.getByText('Opened Distinct Audio', { exact: true })).toBeVisible();
+    const mix = tab.locator('[data-waveform-state]');
+    const overlay = tab.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+    await expect(mix).toHaveAttribute('data-waveform-state', 'ready');
+    await expect(overlay).toHaveAttribute('data-layer-audio-state', 'ready');
+    expect(pathSet(reads)).toEqual(pathSet(project.assets.slice(0, 12).map(asset => asset.path)));
+    reads.length = 0;
+    await tab.getByLabel('Timeline scroll', { exact: true }).evaluate((element, frame) => { element.scrollLeft = frame * 18; }, lateFrame);
+    await expect(mix).toHaveAttribute('data-start-frame', String(lateFrame));
+    await expect(overlay).toHaveAttribute('data-start-frame', String(lateFrame));
+    await expect(mix).toHaveAttribute('data-waveform-state', 'ready');
+    await expect(overlay).toHaveAttribute('data-layer-audio-state', 'ready');
+    expect(pathSet(reads)).toEqual(pathSet(project.assets.slice(84).map(asset => asset.path)));
+    const wave = overlay.locator(`[data-layer-audio="${project.layers[95].id}"] [data-layer-audio-samples]`);
+    await expect(wave).toHaveAttribute('d', /^M0\.5,/);
+    await tab.getByLabel('Timeline frames', { exact: true }).click({ position: { x: 8, y: 40 } });
+    return { mix, wave, volume: tab.getByLabel('Volume (%) for Tone 96', { exact: true }) };
+  };
+
+  const initial = await openFolder(page);
+  await expect(initial.volume).toHaveValue('12.5');
+  const previousWave = await initial.wave.getAttribute('d');
+  await initial.volume.fill('25');
+  await initial.volume.press('Tab');
+  await expect(initial.wave).not.toHaveAttribute('d', previousWave!);
+  await expect(initial.mix).toHaveAttribute('data-waveform-state', 'ready');
+  await expect(initial.wave).toHaveAttribute('d', /^M0\.5,/);
+  const updatedWave = await initial.wave.getAttribute('d');
+  await page.getByLabel('Timeline frames', { exact: true }).press('Control+s');
+  await expect(page.getByText('Saved Distinct Audio.spl · all vectors editable', { exact: true })).toBeVisible();
+  const edit = project.audioClips!.find(clip => clip.id === 'clip-95-0')!;
+  edit.gain = .25;
+  expect((await loadProject(store)).project).toEqual(project);
+  await page.close();
+
+  const reopened = await context.newPage();
+  const restored = await openFolder(reopened);
+  await expect(restored.volume).toHaveValue('25');
+  await expect(restored.wave).toHaveAttribute('d', updatedWave!);
+  await reopened.getByRole('button', { name: 'Control', exact: true }).click();
+  await reopened.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+  const preview = reopened.getByRole('dialog', { name: 'Preview audio', exact: true });
+  await preview.getByLabel('Audio output sample rate').selectOption('8000');
+  await preview.getByLabel('Use project folder WAV files').check();
+  await preview.getByLabel('Audio range first frame').fill(String(lateFrame + 1));
+  await preview.getByLabel('Audio range last frame').fill(String(lateFrame + 1));
+  reads.length = 0;
+  await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await expect(preview.getByText(/Audio prepared./)).toBeVisible();
+  expect(pathSet(reads)).toEqual(pathSet(project.assets.slice(84).map(asset => asset.path)));
+  const [download] = await Promise.all([
+    reopened.waitForEvent('download'), preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click(),
+  ]);
+  const bytes = await readFile((await download.path())!);
+  await writeFile(testInfo.outputPath('reopened-audio-range.wav'), bytes);
+  const expected = project.assets.slice(84).reduce((sum, _, index) => sum + level(index + 84) / 8, level(95) / 8);
+  expect(decodePcm16Wav(bytes)).toEqual({ sampleRate: 8000, frames: 400,
+    channels: [Float32Array.from({ length: 400 }, () => expected / 32768)] });
 });
 
 test('a missing audio source leaves healthy layer waveforms visible and can be retried', async ({ page }, testInfo) => {
