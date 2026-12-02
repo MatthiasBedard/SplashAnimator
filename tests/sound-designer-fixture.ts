@@ -46,3 +46,42 @@ export function soundDesignerFixture(channels: number[][], bits: 8 | 16 | 24 | 3
   }
   return bytes;
 }
+
+export function refreshMacBinaryFixtureChecksum(bytes: Uint8Array) {
+  let crc = 0;
+  for (const byte of bytes.subarray(0, 124)) {
+    let x = (crc >>> 8) ^ byte;
+    x ^= x >>> 4;
+    crc = ((crc << 8) ^ (x << 12) ^ (x << 5) ^ x) & 0xffff;
+  }
+  new DataView(bytes.buffer, bytes.byteOffset).setUint16(124, crc);
+}
+
+/** Repackage the two fixture forks with independent MacBinary header fields and padding. */
+export function macBinarySoundDesignerFixture(source: Uint8Array, version: 129 | 130, secondary = false) {
+  const header = new DataView(source.buffer, source.byteOffset);
+  const resource = source.subarray(header.getUint32(30), header.getUint32(30) + header.getUint32(34));
+  const pcm = source.subarray(header.getUint32(42), header.getUint32(42) + header.getUint32(46));
+  const start = secondary ? 256 : 128, resourceAt = start + Math.ceil(pcm.length / 128) * 128;
+  const commentAt = resourceAt + Math.ceil(resource.length / 128) * 128;
+  const bytes = new Uint8Array(commentAt + (secondary ? 128 : 0)), view = new DataView(bytes.buffer);
+  const ascii = (at: number, value: string) => bytes.set(new TextEncoder().encode(value), at);
+  view.setUint8(1, 'Legacy.sd2'.length);
+  ascii(2, 'Legacy.sd2');
+  ascii(65, 'Sd2fSd2a');
+  view.setUint32(83, pcm.length);
+  view.setUint32(87, resource.length);
+  if (version === 130) ascii(102, 'mBIN');
+  view.setUint8(122, version);
+  view.setUint8(123, 129);
+  if (secondary) {
+    view.setUint16(120, 13);
+    ascii(128, 'Extra header!');
+    view.setUint16(99, 4);
+    ascii(commentAt, 'Note');
+  }
+  refreshMacBinaryFixtureChecksum(bytes);
+  bytes.set(pcm, start);
+  bytes.set(resource, resourceAt);
+  return bytes;
+}

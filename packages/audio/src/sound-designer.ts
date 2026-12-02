@@ -1,10 +1,13 @@
 import type { WavDecodeOptions } from './wav';
 
 type Fork = { offset: number; end: number };
+const macBinarySignature = 0x6d42494e; // 'mBIN'
+const soundDesignerType = 0x53643266; // 'Sd2f'
+const paddedBlock = (length: number) => Math.ceil(length / 128) * 128;
 
 function appleSingleForks(view: DataView, maxEntries: number) {
   if (view.byteLength < 26 || view.getUint32(0) !== 0x00051600 || view.getUint32(4) !== 0x00020000)
-    throw Error('Sound Designer II import requires an AppleSingle v2 file containing both Macintosh forks.');
+    throw Error('Sound Designer II requires an AppleSingle v2 or MacBinary II/III file containing both Macintosh forks.');
   const count = view.getUint16(24);
   const headerEnd = 26 + count * 12;
   if (count > maxEntries || headerEnd > view.byteLength) throw Error('Invalid Sound Designer II AppleSingle directory.');
@@ -22,7 +25,34 @@ function appleSingleForks(view: DataView, maxEntries: number) {
   const pcm = entries.get(1), resource = entries.get(2);
   if (!pcm || pcm.end === pcm.offset || !resource || resource.end === resource.offset)
     throw Error('Sound Designer II requires both the audio data fork and the resource fork.');
-  return { pcm, resource: new DataView(view.buffer, view.byteOffset + resource.offset, resource.end - resource.offset) };
+  return { pcm, resource };
+}
+
+function macBinaryForks(view: DataView) {
+  const version = view.getUint8(122), minimum = view.getUint8(123), nameLength = view.getUint8(1);
+  if ((version !== 129 && version !== 130) || minimum < 129 || minimum > version ||
+      (version === 130) !== (view.getUint32(102) === macBinarySignature) ||
+      view.getUint8(0) || view.getUint8(74) || view.getUint8(82) || nameLength < 1 || nameLength > 63)
+    throw Error('Invalid Sound Designer II MacBinary header.');
+  // MacBinary II/III use CRC-16/XMODEM over the bytes before the checksum.
+  let crc = 0;
+  for (let at = 0; at < 124; at++) {
+    crc ^= view.getUint8(at) << 8;
+    for (let bit = 0; bit < 8; bit++) crc = ((crc << 1) ^ (crc & 0x8000 ? 0x1021 : 0)) & 0xffff;
+  }
+  if (view.getUint16(124) !== crc) throw Error('Sound Designer II MacBinary header checksum does not match.');
+  if (view.getUint32(65) !== soundDesignerType) throw Error('MacBinary file does not contain a Sound Designer II recording.');
+
+  const dataSize = view.getUint32(83), resourceSize = view.getUint32(87);
+  if (!dataSize || !resourceSize) throw Error('Sound Designer II requires both the audio data fork and the resource fork.');
+  const dataOffset = 128 + paddedBlock(view.getUint16(120));
+  const resourceOffset = dataOffset + paddedBlock(dataSize);
+  const resourceEnd = resourceOffset + resourceSize;
+  const commentSize = view.getUint16(99);
+  const end = commentSize ? paddedBlock(resourceEnd) + commentSize : resourceEnd;
+  if (end > view.byteLength || view.byteLength > paddedBlock(end))
+    throw Error('Invalid Sound Designer II MacBinary fork or comment bounds.');
+  return { pcm: { offset: dataOffset, end: dataOffset + dataSize }, resource: { offset: resourceOffset, end: resourceEnd } };
 }
 
 function soundDesignerMetadata(view: DataView, maxEntries: number) {
@@ -65,7 +95,7 @@ function soundDesignerMetadata(view: DataView, maxEntries: number) {
   return { width, sampleRate, count };
 }
 
-/** Read Sound Designer II PCM from an AppleSingle file carrying both original forks. */
+/** Read Sound Designer II PCM from a transfer wrapper carrying both original forks. */
 export function decodeSoundDesignerII(bytes: Uint8Array, options: WavDecodeOptions = {}) {
   const { maxInputBytes = 64 * 1024 * 1024, maxPcmBytes = 128 * 1024 * 1024, maxChunks = 10000 } = options;
   for (const [value, limit] of [[maxInputBytes, 64 * 1024 * 1024], [maxPcmBytes, 128 * 1024 * 1024], [maxChunks, 10000]])
@@ -74,8 +104,12 @@ export function decodeSoundDesignerII(bytes: Uint8Array, options: WavDecodeOptio
   try { Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')!.get!.call(bytes.buffer); }
   catch { throw Error('Sound Designer II input must use a nonshared buffer.'); }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const { pcm, resource } = appleSingleForks(view, maxChunks);
-  const { width, sampleRate, count } = soundDesignerMetadata(resource, maxChunks);
+  const macBinary = view.byteLength >= 128 &&
+    (view.getUint32(65) === soundDesignerType || view.getUint32(102) === macBinarySignature);
+  const { pcm, resource } = macBinary && view.getUint32(0) !== 0x00051600
+    ? macBinaryForks(view) : appleSingleForks(view, maxChunks);
+  const resourceView = new DataView(view.buffer, view.byteOffset + resource.offset, resource.end - resource.offset);
+  const { width, sampleRate, count } = soundDesignerMetadata(resourceView, maxChunks);
   const frames = (pcm.end - pcm.offset) / (count * width);
   if (!Number.isSafeInteger(frames) || frames < 1) throw Error('Sound Designer II audio data is not frame-aligned.');
   if (frames * count * 4 > maxPcmBytes) throw Error('Sound Designer II decoded PCM exceeds the byte budget.');

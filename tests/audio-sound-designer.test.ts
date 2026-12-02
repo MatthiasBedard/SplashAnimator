@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { audioImportAccept, audioImportFormat } from '../packages/audio/src/import-formats';
 import { decodeSoundDesignerII } from '../packages/audio/src/sound-designer';
-import { soundDesignerFixture } from './sound-designer-fixture';
+import { macBinarySoundDesignerFixture, refreshMacBinaryFixtureChecksum, soundDesignerFixture } from './sound-designer-fixture';
 
 it.each([
   { bits: 8, samples: [-128, -1, 0, 1, 127], expected: [-32768, -256, 0, 256, 32512] },
@@ -39,4 +39,36 @@ it('admits only named Sound Designer inputs with intact, bounded forks', () => {
   }
   expect(() => decodeSoundDesignerII(soundDesignerFixture([[0]], 16, 7999))).toThrow(/8000/);
   expect(() => decodeSoundDesignerII(soundDesignerFixture([[0], [0], [0]], 16))).toThrow(/mono or stereo/);
+});
+
+it.each([129, 130] as const)('imports Sound Designer II from MacBinary version %i', version => {
+  const appleSingle = soundDesignerFixture([[-8388608, 256, 768], [4194304, 512, -256]], 24, 44100);
+  const source = macBinarySoundDesignerFixture(appleSingle, version, version === 130);
+  const owned = new Uint8Array(source.length + 3);
+  owned.set(source, 3);
+  expect(decodeSoundDesignerII(owned.subarray(3))).toEqual(decodeSoundDesignerII(appleSingle));
+  expect(owned.subarray(3)).toEqual(source);
+  expect(() => decodeSoundDesignerII(source, { maxPcmBytes: 23 })).toThrow(/budget/);
+});
+
+it('rejects invalid MacBinary headers, fork bounds, and missing forks', () => {
+  expect(audioImportFormat('Transfer.SD2.BIN')).toBe('sd2');
+  expect(audioImportFormat('generic.bin')).toBeUndefined();
+  expect(audioImportAccept.split(',')).toContain('.sd2.bin');
+  const source = macBinarySoundDesignerFixture(soundDesignerFixture([[1, 2]], 16), 130, true);
+  const badChecksum = source.slice();
+  badChecksum[3] ^= 1;
+  expect(() => decodeSoundDesignerII(badChecksum)).toThrow(/checksum/);
+  for (const [at, size, value, error] of [
+    [123, 1, 131, /MacBinary header/], [65, 4, 0x54455854, /does not contain/],
+    [83, 4, 3, /frame-aligned/], [83, 4, 0xffffffff, /bounds/],
+    [87, 4, 0, /both the audio data fork/], [99, 2, 0xffff, /bounds/],
+  ] as const) {
+    const broken = source.slice(), header = new DataView(broken.buffer);
+    if (size === 1) header.setUint8(at, value);
+    else if (size === 2) header.setUint16(at, value);
+    else header.setUint32(at, value);
+    refreshMacBinaryFixtureChecksum(broken);
+    expect(() => decodeSoundDesignerII(broken)).toThrow(error);
+  }
 });
