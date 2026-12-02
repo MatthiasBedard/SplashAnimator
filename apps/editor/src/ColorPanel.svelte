@@ -159,7 +159,6 @@
     pressed={(color, index) => editing ? slot === index : current === color} disabled={!editing && !canApply}
     onpick={(color, index) => { if (editing) { slot = index; invalid = false; } else apply(color); }}
     menu={{ edit: editSwatch, remove: removeSwatch }} reorder={editing ? swap : undefined} />
-  {#if editing}<p class="hint">Drag a swatch onto another to swap them (Alt+arrow keys with the keyboard). Right-click a swatch to edit or remove it.</p>{/if}
   <div class="palette-actions">
     {#if editing}
       <button type="button" disabled={!palette.length} onclick={() => {
@@ -197,7 +196,6 @@
   .color-entry input[type='text'] { font-family: ui-monospace, monospace; }
   .swatch-header, .palette-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
   .swatch-header { justify-content: space-between; }
-  .hint { margin: 0; font-size: .85em; opacity: .75; }
   details > :not(summary) { margin-top: .4rem; }
   .gradient-options { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem; }
   .flow { display: flex; align-items: center; gap: .2rem; }
