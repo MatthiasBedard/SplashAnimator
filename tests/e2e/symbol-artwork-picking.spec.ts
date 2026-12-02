@@ -26,7 +26,8 @@ test('Visible unlocked layers uses the shared object and symbol Properties panel
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
-  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  const selectionLayers = page.getByLabel('Selection layers', { exact: true });
+  await selectionLayers.selectOption('visible');
   const stage = page.getByLabel('Drawing stage', { exact: true });
   const at = async (x: number, y: number) => {
     const box = (await stage.boundingBox())!;
@@ -38,7 +39,14 @@ test('Visible unlocked layers uses the shared object and symbol Properties panel
   await expect(position).toBeVisible();
   await expect(page.getByRole('region', { name: 'Transform', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Group hierarchy', exact: true })).toBeVisible();
+  const documentSettings = page.getByRole('region', { name: 'Document settings', exact: true });
   const x = position.getByLabel('Shape X', { exact: true });
+  for (const mode of ['active', 'visible']) {
+    await selectionLayers.selectOption(mode);
+    await expect(x).toHaveValue('35');
+    await expect(page.getByLabel('Fill type', { exact: true })).toHaveValue('solid');
+    await expect(documentSettings).toHaveCount(0);
+  }
   await x.fill('50');
   await x.press('Tab');
   await page.getByLabel('Fill type', { exact: true }).selectOption('linear');
@@ -72,10 +80,17 @@ test('Visible unlocked layers uses the shared object and symbol Properties panel
   });
   await page.getByRole('button', { name: 'Opacity effect visibility', exact: true }).click();
   await expect.poll(async () => (await read()).layers[1].keys[0].shapes[1].instanceHiddenEffects).toEqual(['opacity']);
+  for (const mode of ['active', 'visible']) {
+    await selectionLayers.selectOption(mode);
+    await expect(name).toHaveValue('Named from Properties');
+    await expect(panel.getByLabel('Symbol playback')).toHaveValue('single');
+    await expect(effect).toHaveValue('30');
+    await expect(documentSettings).toHaveCount(0);
+  }
   expect((await read()).layers[0]).toEqual(active);
   await page.mouse.click(...await at(320, 200));
   await expect(panel).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Document settings', exact: true })).toBeVisible();
+  await expect(documentSettings).toBeVisible();
   await page.mouse.click(...await at(183, 105));
   await page.getByRole('button', { name: 'Edit symbol in stage context', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Save and return to scene', exact: true })).toBeVisible();
