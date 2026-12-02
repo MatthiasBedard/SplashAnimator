@@ -242,7 +242,7 @@ function durationAfterFrameRemoval(
     for (const clip of clips) {
       const asset = audio.get(clip.assetId);
       if (!asset) return project.duration;
-      if (clip.startMode === 'event') {
+      if (clip.startMode === 'event' || clip.startMode === 'stream' && clip.layerId !== undefined) {
         duration = Math.max(duration, clip.startFrame + 1);
         continue;
       }
@@ -1263,7 +1263,8 @@ export function pasteLayerFrames(project: Project, at: number, clipboard: LayerF
       ? planAudioFrameAnchors(project.audioClips??[],inserting,project.duration,candidate.duration,{kind:'insert',at,count})
       : project.audioClips??[];
     publishAudioClips(candidate,[...shifted,...incoming]);
-    if (candidate.schemaVersion < 78 && incoming.some(hasAudioPlaybackWindow)) candidate.schemaVersion = 78;
+    if (candidate.schemaVersion < 79 && incoming.some(clip => clip.startMode === 'stream')) candidate.schemaVersion = 79;
+    else if (candidate.schemaVersion < 78 && incoming.some(hasAudioPlaybackWindow)) candidate.schemaVersion = 78;
     else if (candidate.schemaVersion < 75 && incoming.some(clip => clip.startMode === 'event')) candidate.schemaVersion = 75;
     else if (candidate.schemaVersion < 74 && incoming.some(clip => clip.startMode !== undefined)) candidate.schemaVersion = 74;
     else if (candidate.schemaVersion < 73 && incoming.some(clip => clip.playbackFrames !== undefined)) candidate.schemaVersion = 73;

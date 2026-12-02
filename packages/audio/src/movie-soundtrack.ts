@@ -2,7 +2,7 @@ import { compileMovieClockPlan, type ClockTimeline } from '../../animation/src/m
 import { createMovieTreeRuntime } from '../../animation/src/movie-tree-clock';
 import { createMovieClock } from '../../animation/src/movie-clock';
 import { movieLayerView, symbolLayers, type AudioClip, type Project, type SymbolDefinition, type Vector } from '../../document/src';
-import { audioClipStopFrame, skippedTimelineAudioStarts, timelinePlaybackSampleRate } from './clip-timing';
+import { audioClipStopFrame, boundStreamAudioClip, skippedTimelineAudioStarts, timelinePlaybackSampleRate } from './clip-timing';
 import { createMovieGraphicAudio, graphicClipSamples, sceneSoundtrackClips, type LayerSymbolAudioCue } from './graphic-symbol-audio';
 import { audioSampleRange, type PcmExposure } from './pcm';
 
@@ -97,7 +97,9 @@ function planMovieAudio(source: Project, signal?: AbortSignal, layerId?: string,
   for (const symbol of project.symbols ?? []) {
     signal?.throwIfAborted();
     if (!plan.definitions[symbol.id] || !symbol.timeline) continue;
-    const { duration, audioClips = [] } = symbol.timeline;
+    const { duration } = symbol.timeline;
+    const layers = symbolLayers(symbol);
+    const audioClips = (symbol.timeline.audioClips ?? []).map(clip => boundStreamAudioClip(clip, { layers, duration }));
     const skipped = skippedTimelineAudioStarts({ fps: project.fps, duration, audioClips, assets: project.assets });
     const solo = audioClips.some(clip => clip.solo);
     const clips = audioClips.filter(clip => clip.gain && !clip.muted && (!solo || clip.solo) && (liveStart(clip) || !skipped.has(clip.id)));

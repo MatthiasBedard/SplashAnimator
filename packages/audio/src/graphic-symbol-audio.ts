@@ -1,5 +1,5 @@
 import { symbolLayers, type AudioClip, type Layer, type Project, type SymbolDefinition } from '../../document/src';
-import { skippedTimelineAudioStarts, timelineClipSamples } from './clip-timing';
+import { boundStreamAudioClip, skippedTimelineAudioStarts, timelineClipSamples } from './clip-timing';
 import { audioSampleRange, type PcmExposure } from './pcm';
 
 type GraphicTrack = { definition: SymbolDefinition; duration: number; clips: AudioClip[]; children: GraphicPlacement[] };
@@ -21,8 +21,10 @@ function graphicGraph(project: Project, signal?: AbortSignal, includeSilent = fa
     tracks.set(id, undefined);
     if (!definition || !timeline || definition.buttonStates) return;
 
-    const { duration, audioClips } = timeline;
-    const children = symbolLayers(definition).flatMap(layer => [...placements(layer, duration, depth + 1)]);
+    const { duration } = timeline;
+    const layers = symbolLayers(definition);
+    const audioClips = timeline.audioClips?.map(clip => boundStreamAudioClip(clip, { layers, duration }));
+    const children = layers.flatMap(layer => [...placements(layer, duration, depth + 1)]);
     const skipped = skippedTimelineAudioStarts({ fps: project.fps, duration, audioClips, assets: project.assets });
     const solo = audioClips?.some(clip => clip.solo);
     const clips = (audioClips ?? []).filter(clip => clip.gain && !clip.muted && (!solo || clip.solo) && !skipped.has(clip.id));

@@ -2,7 +2,7 @@
   import {untrack} from 'svelte';
   import {clone,type Project} from '../../../packages/document/src';
   import {audioDirectory} from './storage';
-  import {audioWaveformPaths,graphicWaveformSpan,skippedTimelineAudioStarts,timelineWaveformSampleRate,waveformClipSamples,waveformGraphicCues,waveformProjectRange,waveformRepeatMarks,waveformSilenceReason,waveformStopMarkers,type MovieWaveformPlan} from './audio-waveform';
+  import {audioWaveformPaths,boundStreamAudioClip,graphicWaveformSpan,skippedTimelineAudioStarts,timelineWaveformSampleRate,waveformClipSamples,waveformGraphicCues,waveformProjectRange,waveformRepeatMarks,waveformSilenceReason,waveformStopMarkers,type MovieWaveformPlan} from './audio-waveform';
   import {DEFAULT_FRAME_WIDTH} from './timeline-zoom';
   import {movieSoundtrackCuesInRange} from '../../../packages/audio/src/movie-soundtrack';
   import {audioSampleRange} from '../../../packages/audio/src/pcm';
@@ -77,7 +77,7 @@
   const movieAudio=$derived(movieSoundtrackCuesInRange(project,moviePlan.cues,frameStart,last,sampleRate));
   // Seeking within a prepared view leaves the source reads alone.
   const source=$derived(JSON.stringify({id:project.id,folder,fps:project.fps,duration:project.duration,
-    clips:project.audioClips,graphicAudio,movieAudio,movieError:moviePlan.error,masterGain:project.audioMasterGain,assets:project.assets.filter(a=>a.audio),frameStart,last,pixels,cellWidth}));
+    clips:project.audioClips?.map(clip=>boundStreamAudioClip(clip,project)),graphicAudio,movieAudio,movieError:moviePlan.error,masterGain:project.audioMasterGain,assets:project.assets.filter(a=>a.audio),frameStart,last,pixels,cellWidth}));
   const spans=$derived.by(()=>{
     const assets=new Map(project.assets.map(a=>[a.id,a.audio]));
     const soloing=project.audioClips?.some(clip=>clip.solo===true)??false;

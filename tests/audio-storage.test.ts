@@ -21,14 +21,14 @@ it('physically preserves independent scene master levels and resets without losi
  const clips=clone(p.audioClips!);setAudioMix(p,p.audioClips!,1);expect(p.schemaVersion).toBe(69);expect(p.audioClips).toEqual(clips);
  await saveProject(store,p,first);expect((await loadProject(store)).project).toEqual(p);expect(await store.readAudio('assets/audio/test.wav')).toEqual(wav());
 });
-for(const settings of [{},{balanceEnvelope:[{sample:0,balance:-1},{sample:1,balance:1}]},{loopToEnd:true,repeatCount:3},{loopToEnd:true,playbackFrames:6},{startMode:'if-idle' as const},{startMode:'event' as const},{solo:true},{solo:true,muted:true},{muted:true},{muted:true,repeatCount:3},{balance:-.5,repeatCount:3},{volumeEnvelope:[{sample:0,gain:.5},{sample:1,gain:0}]}])it(`physically retains audio ownership and ${JSON.stringify(settings)} with and without a scene catalog`,async()=>{
+for(const settings of [{},{balanceEnvelope:[{sample:0,balance:-1},{sample:1,balance:1}]},{loopToEnd:true,repeatCount:3},{loopToEnd:true,playbackFrames:6},{startMode:'if-idle' as const},{startMode:'event' as const},{startMode:'stream' as const},{solo:true},{solo:true,muted:true},{muted:true},{muted:true,repeatCount:3},{balance:-.5,repeatCount:3},{volumeEnvelope:[{sample:0,gain:.5},{sample:1,gain:0}]}])it(`physically retains audio ownership and ${JSON.stringify(settings)} with and without a scene catalog`,async()=>{
  const {store}=await fixture();await store.writeNewAudio('assets/audio/test.wav',wav());
  let project=newProject();project.assets=[{id:'a',path:'assets/audio/test.wav',audio:{name:'Test',format:'pcm16-wav',sampleRate:8000,channels:1,frames:3}}];
  setAudioClips(project,[{id:'cue',assetId:'a',layerId:project.layers[0].id,startFrame:0,offsetSamples:0,endSamples:2,gain:1,...settings}]);
  const first=await saveProject(store,project,null);expect((await loadProject(store)).project).toEqual(project);
  project=changeProjectScenes(project,{kind:'add',id:'other',data:{duration:24,layers:newProject().layers}});
  await saveProject(store,project,first);expect((await loadProject(store)).project).toEqual(project);
- expect(project.schemaVersion).toBe(settings.startMode==='event'?75:settings.startMode?74:settings.playbackFrames?73:settings.balanceEnvelope?71:settings.loopToEnd?70:settings.solo?68:settings.volumeEnvelope?67:settings.balance?66:settings.repeatCount?65:settings.muted?64:63);expect(await store.readAudio('assets/audio/test.wav')).toEqual(wav());
+ expect(project.schemaVersion).toBe(settings.startMode==='stream'?79:settings.startMode==='event'?75:settings.startMode?74:settings.playbackFrames?73:settings.balanceEnvelope?71:settings.loopToEnd?70:settings.solo?68:settings.volumeEnvelope?67:settings.balance?66:settings.repeatCount?65:settings.muted?64:63);expect(await store.readAudio('assets/audio/test.wav')).toEqual(wav());
 });
 it('versions trimmed clips atomically and preserves active and inactive trims through physical save/reopen',async()=>{
  const {store}=await fixture();await store.writeNewAudio('assets/audio/test.wav',wav());

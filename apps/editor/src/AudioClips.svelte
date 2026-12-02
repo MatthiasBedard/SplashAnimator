@@ -244,6 +244,11 @@
    else if (clip.startMode === 'event') delete clip.startMode;
    status = 'Unapplied changes.';
  }} /> Play clip {i+1} as an Event in Test Movie</label>
+ <label><input type="checkbox" disabled={playbackWindow} checked={clip.startMode === 'stream'} onchange={event=>{
+   if (event.currentTarget.checked) clip.startMode = 'stream';
+   else if (clip.startMode === 'stream') delete clip.startMode;
+   status = 'Unapplied changes.';
+ }} /> Stream clip {i+1} to the next keyframe</label>
  {#if playbackWindow}
    <p>This split clip keeps its source trim, effects and repeat positions.
      {#if clip.playbackOffsetFrames}Playback skips the first {clip.playbackOffsetFrames} frames.{/if}

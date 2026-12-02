@@ -1,5 +1,5 @@
 import {expect,it,vi} from 'vitest';
-import {newProject,clone,type Vector} from '../packages/document/src';
+import {newProject,clone,setAudioClips,type Vector} from '../packages/document/src';
 import {symbolInstance} from '../packages/geometry/src/symbols';
 import {pcm16WavFixture} from './wav-fixture';
 vi.mock('../packages/audio/src/wav-async',async()=>{const {decodePcm16Wav}=await import('../packages/audio/src/wav');return {decodePcm16WavAsync:vi.fn(async(bytes,options)=>decodePcm16Wav(bytes,options))};});
@@ -11,6 +11,42 @@ import {hasPlacedMovieAudio,offlineSceneSoundtrack,planMovieSoundtrack} from '..
 import {authoredProjectAudioChannels,prepareProjectAudio} from '../packages/audio/src/project-preview';
 const fixture=()=>{const p=newProject();p.fps=100;p.duration=2;p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:160}}];p.audioClips=[{id:'c',assetId:'a',startFrame:0,offsetSamples:0,gain:1}];return p;};
 const blob=()=>new Blob([pcm16WavFixture([Array(160).fill(16384)])]);
+it('limits a Stream to changing authored layer boundaries without extending or suppressing a later Start', async () => {
+ const p=fixture(), layer=p.layers[0], sound=p.audioClips![0];
+ p.duration=5;
+ layer.keys.push({frame:2,shapes:[]});
+ setAudioClips(p,[
+  {...sound,layerId:layer.id,startMode:'stream',loopToEnd:true},
+  {...sound,id:'start',startFrame:2,startMode:'if-idle',gain:.5},
+ ]);
+ expect(p.schemaVersion).toBe(79);
+ const mixed=await prepareProjectAudio(p,async()=>blob());
+ expect(Array.from(mixed.channels[0])).toEqual([...Array(160).fill(.5),...Array(160).fill(.25),...Array(80).fill(0)]);
+ layer.keys[1].frame=4;
+ const longer=await prepareProjectAudio(p,async()=>blob());
+ expect(Array.from(longer.channels[0])).toEqual([...Array(320).fill(.5),...Array(80).fill(0)]);
+ expect(p.audioClips![0].playbackFrames).toBeUndefined();
+});
+
+it.each(['once','movie'] as const)('uses the same Stream cutoff in a placed %s symbol', async mode => {
+ const p=fixture(), clip=p.audioClips![0];
+ p.schemaVersion=79;
+ p.duration=6;
+ delete p.audioClips;
+ const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:16,height:16,
+   rotation:0,fill:'#22cc22',stroke:'#000000',strokeWidth:0,points:[]};
+ const definition={id:'current',name:'Current',width:16,height:16,shapes:[art],
+   timeline:{duration:4,keys:[{frame:2,shapes:[]}],audioClips:[{...clip,layerId:'@base',startMode:'stream' as const,loopToEnd:true}]}};
+ p.symbols=[definition];
+ const instance=symbolInstance(definition,0,0);
+ instance.symbolPlayback={mode,firstFrame:0};
+ p.layers[0].keys=[{frame:0,shapes:[instance]}];
+ const mixed=await prepareProjectAudio(p,async()=>blob(),{sceneAudioBaseRate:8000,includeMovieAudio:true});
+ expect(Array.from(mixed.channels[0])).toEqual([
+  ...Array(160).fill(.5),...Array(160).fill(0),...Array(160).fill(mode==='movie'?.5:0),
+ ]);
+});
+
 it('loads only the sources that overlap a selected range and retains the mix clock', async () => {
  const p = fixture();
  p.duration = 4;

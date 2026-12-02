@@ -174,7 +174,7 @@
   import { audioSampleRange, averageStereoChannels } from '../../../packages/audio/src/pcm';
   import { hasSceneGraphicAudio, sceneSoundtrackAssets } from '../../../packages/audio/src/graphic-symbol-audio';
   import { hasPlacedMovieAudio, movieLoopSampleRate, offlineSceneSoundtrack, planLoopingMovieSoundtrack, planMovieSoundtrack } from '../../../packages/audio/src/movie-soundtrack';
-  import { audioClipStopFrame, skippedTimelineAudioStarts, timelineWaveformSampleRate, waveformClipSamples, waveformMovieCues } from './audio-waveform';
+  import { audioClipStopFrame, boundStreamAudioClip, skippedTimelineAudioStarts, timelineWaveformSampleRate, waveformClipSamples, waveformMovieCues } from './audio-waveform';
   import AudioPreview from './AudioPreview.svelte';
   import VideoAudioExport from './VideoAudioExport.svelte';
   import AudioClips from './AudioClips.svelte';
@@ -826,7 +826,7 @@
     const candidates = project.audioClips.flatMap((clip, index) => {
       if (clip.layerId !== owner || (symbol && clip.startMode === 'event')) return [];
       const audio = assets.get(clip.assetId);
-      return audio && canSplitAudioClip(clip, audio, project.fps, at, outputRates)
+      return audio && canSplitAudioClip(boundStreamAudioClip(clip, project), audio, project.fps, at, outputRates)
         ? [{ id: clip.id, name: audio.name, number: index + 1 }] : [];
     });
     const shown = candidates.slice(0, 8);
@@ -865,7 +865,7 @@
       const audio = project.assets.find(asset => asset.id === clip.assetId)?.audio;
       if (!audio) throw Error('The clip source is unavailable.');
       const rightId = action === 'split' ? crypto.randomUUID() : clip.id;
-      const [left, right] = splitAudioClip(clip, audio, project.fps, at, rightId, audioClipCutRates(project.assets));
+      const [left, right] = splitAudioClip(boundStreamAudioClip(clip, project), audio, project.fps, at, rightId, audioClipCutRates(project.assets));
       const parts = action === 'split' ? [left, right] : [action === 'start' ? right : left];
       editTimelineAudioClips([...clips.slice(0, index), ...parts, ...clips.slice(index + 1)],
         action === 'split' ? 'Split audio' : `Trim audio ${action}`);

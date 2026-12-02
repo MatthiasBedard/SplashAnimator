@@ -2,7 +2,7 @@ import {validateProject,type AudioClip,type Project} from '../../document/src';
 import {audioSampleRange,type TimelinePcmClip} from './pcm';
 import {decodePcm16WavAsync} from './wav-async';
 import {mixTimelinePcmAsync} from './pcm-async';
-import {audioClipStopFrame,hasIndependentSceneAudio,skippedTimelineAudioStarts,timelineClipSamples,timelinePlaybackSampleRate} from './clip-timing';
+import {audioClipStopFrame,boundStreamAudioClip,hasIndependentSceneAudio,skippedTimelineAudioStarts,timelineClipSamples,timelinePlaybackSampleRate} from './clip-timing';
 import {graphicClipSamples,planSceneGraphicAudio} from './graphic-symbol-audio';
 import {movieLoopSampleRate,movieSoundtrackCuesInRange,planLoopingMovieSoundtrack,planMovieSoundtrack,planMovieSoundtrackWithEvents} from './movie-soundtrack';
 
@@ -24,7 +24,7 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   const {signal,timeoutMs=10000}=job;
   signal?.throwIfAborted();
   if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000)throw new Error('Invalid project audio deadline.');
-  const snapshot=validateProject(project),authoredRoot=snapshot.audioClips??[];
+  const snapshot=validateProject(project),authoredRoot=(snapshot.audioClips??[]).map(clip=>boundStreamAudioClip(clip,snapshot));
   const scenePlayback=job.sceneAudioBaseRate!==undefined;
   const soloing=authoredRoot.some(clip=>clip.solo===true);
   if(job.loopMovieAudio&&(!scenePlayback||!job.includeMovieAudio||job.startFrame!==undefined||

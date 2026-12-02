@@ -1,9 +1,9 @@
 import {validateProject,type AudioAsset,type AudioClip,type Project} from '../../../packages/document/src';
 import {audioSampleRange} from '../../../packages/audio/src/pcm';
-import {audioClipStopFrame,automaticProjectAudioSampleRate,skippedTimelineAudioStarts,timelineClipSamples} from '../../../packages/audio/src/clip-timing';
+import {audioClipStopFrame,automaticProjectAudioSampleRate,boundStreamAudioClip,skippedTimelineAudioStarts,timelineClipSamples} from '../../../packages/audio/src/clip-timing';
 import {graphicClipSamples,planSceneGraphicAudio,sceneSoundtrackClips,type SymbolAudioCue} from '../../../packages/audio/src/graphic-symbol-audio';
 import {planMovieSoundtrack,type MovieAudioCue} from '../../../packages/audio/src/movie-soundtrack';
-export {audioClipStopFrame,skippedTimelineAudioStarts,timelineClipSamples as waveformClipSamples};
+export {audioClipStopFrame,boundStreamAudioClip,skippedTimelineAudioStarts,timelineClipSamples as waveformClipSamples};
 
 export function timelineWaveformSampleRate(project: Project, includeGraphicAudio = false, movieCues: SymbolAudioCue[] = []) {
   const clips = includeGraphicAudio ? sceneSoundtrackClips(project) : project.audioClips ?? [];
@@ -94,7 +94,8 @@ export function waveformProjectRange(project:Project,first:number,last:number,sa
   // Resolve scene-wide solo before viewport/layer filtering. An offscreen or
   // other-layer solo must still silence nonsolo clips in this detached view.
   const soloing = snapshot.audioClips?.some(clip => clip.solo === true);
-  for (const clip of snapshot.audioClips ?? []) {
+  snapshot.audioClips = (snapshot.audioClips ?? []).map(clip => boundStreamAudioClip(clip, snapshot));
+  for (const clip of snapshot.audioClips) {
     if (skipped.has(clip.id) || soloing && !clip.solo) clip.muted = true;
     delete clip.startMode;
   }

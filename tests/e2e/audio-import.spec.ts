@@ -18,6 +18,7 @@ import {flacWithoutSampleTotal} from '../flac-fixture';
 import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,taggedPcmAifcFixture,twosPcmAifcFixture,unsignedPcmAifcFixture} from '../aiff-fixture';
 import {applyChannelPreset,stereoChannelPresetFixture,timelinePanFixture,verifyTimelinePanPlayback} from '../timeline-pan-playback';
 import { openExportSettings, prepareSelectedAudioExport } from './export-settings';
+import { readWebDownload } from './web-export-files';
 import { highRateClipAuditionFixture, playHighRateClipAudition, prepareHighRateClipAudition, timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
 import { audioAssetStopFixture, audioClipStopFixture, savedAudioStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
 import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
@@ -138,6 +139,94 @@ function audioMarkerPixel(page: Page, frame: number, row: number) {
     return Array.from(canvas.getContext('2d')!.getImageData(x, y, 1, 1).data);
   }, { frame, row });
 }
+
+test('Stream synchronization follows the next authored keyframe in the waveform and exports', async ({ page }, testInfo) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing fixture.');
+  const project = newProject(), folder = 'C:/SplashTests/StreamSync.spl';
+  project.schemaVersion = 63;
+  project.duration = 12;
+  project.fps = 20;
+  project.layers[0].keys = [0, 1, 5].map(frame => ({ frame, shapes: [] }));
+  project.assets = [{ id: 'tone', path: 'assets/audio/tone.wav', audio: {
+    name: 'Tone', format: 'pcm16-wav', sampleRate: 48000, channels: 1, frames: 26400,
+  } }];
+  project.audioClips = [{ id: 'cue', assetId: 'tone', layerId: project.layers[0].id, startFrame: 1, offsetSamples: 0, gain: 1 }];
+  const bytes = [...pcm16WavFixture([Array<number>(26400).fill(8192)], 48000)];
+  await page.addInitScript(({ project, folder, bytes, license }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'read_license') return license;
+        if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        return null;
+      },
+    });
+  }, { project, folder, bytes, license });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  await expect(timeline).toHaveAccessibleDescription(/Frame 1 of 12/);
+  await timeline.click({ position: { x: 26, y: 40 } });
+  const sync = page.getByLabel('Sound sync for Tone', { exact: true });
+  await sync.selectOption('stream');
+  await expect.poll(async () => (await recovery(page) as Project).audioClips?.[0].startMode).toBe('stream');
+  expect((await recovery(page) as Project).schemaVersion).toBe(79);
+  const wave = page.locator('[data-waveform-samples]');
+  const lastColumn = async () => {
+    const path = await wave.getAttribute('d');
+    const columns = [...(path ?? '').matchAll(/M([\d.]+),/g)].map(match => Number(match[1]));
+    return columns.at(-1);
+  };
+  await expect.poll(lastColumn).toBe(89.5);
+  await timeline.click({ position: { x: 3 * 18 + 8, y: 40 } });
+  await timeline.press('F7');
+  await expect.poll(lastColumn).toBe(53.5);
+  await timeline.press('Control+z');
+  await expect.poll(lastColumn).toBe(89.5);
+  await timeline.press('Control+Shift+z');
+  await expect.poll(lastColumn).toBe(53.5);
+
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+  await preview.getByLabel('Use project folder WAV files').check();
+  await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+  await expect(preview.getByText(/Audio prepared./)).toBeVisible();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'), preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click(),
+  ]);
+  const saved = await readFile((await download.path())!);
+  await writeFile(testInfo.outputPath('stream-sync.wav'), saved);
+  const wav = decodePcm16Wav(saved);
+  expect(wav.sampleRate).toBe(48000);
+  expect(Array.from(wav.channels[0])).toEqual([
+    ...Array(2400).fill(0), ...Array(4800).fill(.25), ...Array(21600).fill(0),
+  ]);
+
+  const edited = await recovery(page) as Project;
+  const web = await page.context().newPage();
+  await web.addInitScript(({ project, license }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-license-v1', license);
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+  }, { project: edited, license });
+  await web.goto('/');
+  await web.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const settings = await openExportSettings(web);
+  await settings.getByLabel('Export format').selectOption('html');
+  await settings.getByLabel('HTML audio format', { exact: true }).selectOption('wav');
+  await settings.getByLabel('WAV for assets/audio/tone.wav', { exact: true }).setInputFiles({
+    name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),
+  });
+  const [webDownload] = await Promise.all([
+    web.waitForEvent('download'), settings.getByRole('button', { name: 'Export HTML animation…', exact: true }).click(),
+  ]);
+  const files = await readWebDownload(webDownload);
+  expect(files.get('assets/audio/soundtrack.wav')).toEqual(saved);
+});
 
 test('keyframe Event sound finishes after one-pass Test Movie', async ({ page }, testInfo) => {
   const { project, event, bytes } = testMovieEventFixture();

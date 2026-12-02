@@ -53,15 +53,28 @@ export function audioClipStopFrame(clip: AudioClip) {
   return clip.playbackFrames === undefined ? undefined : clip.startFrame + clip.playbackFrames;
 }
 
+/** Resolve a Stream clip against the authored exposure without changing its saved trim. */
+export function boundStreamAudioClip(clip: AudioClip, scope: Pick<Project, 'duration' | 'layers'>): AudioClip {
+  if (clip.startMode !== 'stream') return clip;
+  const layer = scope.layers.find(candidate => candidate.id === clip.layerId);
+  const next = layer?.keys.find(key => key.frame > clip.startFrame &&
+    (key.endOfLayer || !layer.motionSpans?.some(span => span.autoRefresh && span.start < key.frame && key.frame < span.end)));
+  const length = Math.min(scope.duration, next?.frame ?? scope.duration) - clip.startFrame;
+  return { ...clip, playbackFrames: Math.min(length, clip.playbackFrames ?? length) };
+}
+
+type TimelineAudioTiming = Pick<Project, 'fps' | 'duration'> & Partial<Pick<Project, 'layers'>>;
+
 export function timelineClipSamples(clip: AudioClip, audio: { frames: number; sampleRate: number },
-  { fps, duration }: Pick<Project, 'fps' | 'duration'>, sampleRate: number) {
+  { fps, duration, layers }: TimelineAudioTiming, sampleRate: number) {
   const passSamples = Math.round((clip.endSamples ?? audio.frames) * sampleRate / audio.sampleRate) -
     Math.round(clip.offsetSamples * sampleRate / audio.sampleRate);
-  return { ...audioClipPlaybackBounds(clip, 0, fps, sampleRate, passSamples, Math.round(duration * sampleRate / fps)), passSamples };
+  const bounded = layers ? boundStreamAudioClip(clip, { layers, duration }) : clip;
+  return { ...audioClipPlaybackBounds(bounded, 0, fps, sampleRate, passSamples, Math.round(duration * sampleRate / fps)), passSamples };
 }
 
 /** Decide starts before cropping or converting the mix, retaining trims at the source rate above 48 kHz. */
-export function skippedTimelineAudioStarts(project: Pick<Project, 'audioClips' | 'assets' | 'fps' | 'duration'>) {
+export function skippedTimelineAudioStarts(project: ProjectAudio & TimelineAudioTiming) {
   const skipped = new Set<string>();
   const clips = project.audioClips ?? [];
   const watched = new Set(clips.filter(clip => clip.startMode === 'if-idle').map(clip => clip.assetId));
