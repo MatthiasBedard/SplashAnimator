@@ -35,6 +35,20 @@ it('preserves independently rounded boundaries of a selected range with a two-sa
  Context.instances[0].complete(Array<number>(outputFrames).fill(0));
  expect((await pending).frames).toBe(outputFrames);
 });
+it('bounds the rounding adjustment when upsampling an exact timeline selection', async () => {
+ vi.stubGlobal('OfflineAudioContext', Context);
+ const input = audioSampleRange(2, 8, 29.97, 8000);
+ const output = audioSampleRange(2, 8, 29.97, 48000);
+ const samples = [new Float32Array(input.end - input.start)];
+ const outputFrames = output.end - output.start;
+ expect(outputFrames - samples[0].length * 6).toBe(4);
+ await expect(resamplePcm(samples, 8000, 48000, {outputFrames: samples[0].length * 6 + 8})).rejects.toThrow(/duration/);
+ expect(Context.instances).toHaveLength(0);
+ const pending = resamplePcm(samples, 8000, 48000, {outputFrames});
+ expect(Context.instances[0].length).toBe(9610);
+ Context.instances[0].complete(Array<number>(outputFrames).fill(0));
+ expect((await pending).frames).toBe(outputFrames);
+});
 it('waits without allocating a second renderer and respects waiting cancellation and deadlines',async()=>{
  vi.stubGlobal('OfflineAudioContext',Context);vi.useFakeTimers();
  const first=resamplePcm([new Float32Array(2)],8000,8000);

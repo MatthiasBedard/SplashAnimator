@@ -1698,6 +1698,57 @@ for (const mixed of [false, true]) test(mixed
  expect(await recovery(page)).toEqual(project);
 });
 
+test('exports a prepared 8 kHz selection as 48 kHz Opus', async ({ page }, testInfo) => {
+ const { project } = audioFadeFixture();
+ project.fps = 29.97;
+ project.audioClips![0].repeatCount = 1;
+ const license = process.env.SPLASH_TEST_LICENSE;
+ test.skip(!license, 'Run with the isolated licensing fixture.');
+ const tone = Array.from({ length: 4000 }, (_, i) => Math.round(16384 * Math.sin(2 * Math.PI * 440 * i / 8000)));
+ const wav = pcm16WavFixture([tone]);
+ await page.addInitScript(({ project, license }) => {
+  if (window !== window.top) return;
+  localStorage.setItem('splash-license-v1', license!);
+  localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+ }, { project, license });
+ await page.goto('/');
+ await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+ const settings = await openExportSettings(page);
+ await prepareSelectedAudioExport(settings, 'opus', 3, 8);
+ const dialog = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+ await dialog.getByLabel('Audio output sample rate').selectOption('8000');
+ await dialog.getByLabel('WAV for assets/audio/tone.wav')
+  .setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(wav) });
+ await dialog.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+ await expect(dialog.getByRole('status')).toContainText('Audio prepared.');
+ const publish = dialog.getByRole('button', { name: 'Download prepared Opus', exact: true });
+ await expect(publish).toBeEnabled({ timeout: 4000 });
+ await dialog.getByRole('checkbox', { name: 'Stop export if the mix clips', exact: true }).check();
+ const [opusDownload] = await Promise.all([page.waitForEvent('download'), publish.click()]);
+ const opus = testInfo.outputPath('upsampled-selected.opus');
+ await opusDownload.saveAs(opus);
+ const decoded = await page.evaluate(async bytes => {
+  const audio = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(Uint8Array.from(bytes).buffer);
+  const samples = audio.getChannelData(0);
+  let error = 0, energy = 0;
+  for (let i = 3600; i < 7600; i++) {
+   const expected = .125 * Math.sin(2 * Math.PI * 440 * (i - 1602 + 2400) / 48000);
+   error += (samples[i] - expected) ** 2;
+   energy += expected ** 2;
+  }
+  return { frames: audio.length, rate: audio.sampleRate, channels: audio.numberOfChannels,
+   silentLeadIn: samples.slice(0, 800).every(sample => Math.abs(sample) < .005), error: Math.sqrt(error / energy) };
+ }, [...await readFile(opus)]);
+ expect(decoded).toMatchObject({ frames: 9610, rate: 48000, channels: 1, silentLeadIn: true });
+ expect(decoded.error).toBeLessThan(.16);
+ const [wavDownload] = await Promise.all([page.waitForEvent('download'),
+  dialog.getByRole('button', { name: 'Download prepared WAV', exact: true }).click()]);
+ const prepared = decodePcm16Wav(new Uint8Array(await readFile((await wavDownload.path())!)));
+ expect(prepared).toMatchObject({ sampleRate: 8000, frames: 1601 });
+ expect(prepared.channels[0][269]).toBe(Math.round(tone[402] / 4) / 32768);
+ expect(await recovery(page)).toEqual(project);
+});
+
 test('audio-only Opus mixes 96 kHz edits before converting the exact selected range', async ({ page }, testInfo) => {
  const { project, bytes, tone } = selectedHighRateOpusFixture();
  const license = process.env.SPLASH_TEST_LICENSE;

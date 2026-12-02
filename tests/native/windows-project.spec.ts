@@ -1496,7 +1496,7 @@ test('Windows saves an individual Library sound as Opus', async ({ playwright },
 
 for (const highRate of [false, true]) test(highRate
   ? 'Windows exports audio-only Opus with 96 kHz edits in a selected range'
-  : 'Windows exports audio-only Opus from the project mix', async ({ playwright }, testInfo) => {
+  : 'Windows exports audio-only Opus from a prepared 8 kHz project mix', async ({ playwright }, testInfo) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-opus-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -1515,6 +1515,7 @@ for (const highRate of [false, true]) test(highRate
     await saveProject(store, project, null);
     app = await launchNative(playwright.chromium, root, 'audio-opus');
     const { page } = app;
+    await page.setViewportSize({ width: 1440, height: 1000 });
     await page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await page.getByRole('button', { name: 'Help', exact: true }).click();
     await page.getByRole('button', { name: 'Register…', exact: true }).click();
@@ -1528,8 +1529,8 @@ for (const highRate of [false, true]) test(highRate
     await page.keyboard.press('Escape');
     await openNativeProject(app, folder);
     const before = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
-    await page.evaluate(() => {
-      Reflect.set(window, 'showSaveFilePicker', async () => ({
+    await page.evaluate(highRate => {
+      Reflect.set(window, 'showSaveFilePicker', highRate ? async () => ({
         async createWritable() {
           const chunks: Uint8Array<ArrayBuffer>[] = [];
           return new WritableStream<Uint8Array>({
@@ -1537,7 +1538,7 @@ for (const highRate of [false, true]) test(highRate
             close() { Reflect.set(window, 'nativeOpusSaved', new Blob(chunks, { type: 'audio/ogg' })); },
           });
         },
-      }));
+      }) : undefined);
       const create = URL.createObjectURL.bind(URL);
       URL.createObjectURL = (source) => {
         if (source instanceof Blob && source.type === 'audio/ogg')
@@ -1549,7 +1550,7 @@ for (const highRate of [false, true]) test(highRate
         if (this.download === 'splash-audio.opus') Reflect.set(window, 'nativeOpusFilename', this.download);
         else click.call(this);
       };
-    });
+    }, highRate);
     await page.getByRole('button', { name: 'File', exact: true }).click();
     await page.getByRole('button', { name: 'Export…', exact: true }).click();
     const settings = page.getByRole('dialog', { name: 'Export', exact: true });
@@ -1563,6 +1564,8 @@ for (const highRate of [false, true]) test(highRate
     if (highRate) {
       await expect(dialog.getByLabel('Audio range first frame')).toHaveValue('3');
       await expect(dialog.getByLabel('Audio range last frame')).toHaveValue('9');
+    } else {
+      await dialog.getByLabel('Audio output sample rate').selectOption('8000');
     }
     await dialog.getByRole('button', { name: 'Prepare audio', exact: true }).click();
     await expect(dialog.getByText(/Audio prepared. Playback starts/)).toBeVisible();
@@ -1592,13 +1595,15 @@ for (const highRate of [false, true]) test(highRate
     expect(artifact).toMatchObject({ frames: highRate ? 11211 : 48000, rate: 48000, channels: 1, filename: 'splash-audio.opus' });
     await writeFile(testInfo.outputPath('native-project.opus'), Uint8Array.from(artifact.bytes));
     expect(artifact.error).toBeLessThan(.16);
-    await dialog.getByRole('button', { name: 'Save prepared Opus to file...', exact: true }).click();
+    const saveOpus = dialog.getByRole('button', { name: 'Save prepared Opus to file...', exact: true });
+    if (highRate) await saveOpus.click();
+    else await Promise.all([selectFolder(app.owner, 'Save Opus audio', root), saveOpus.press('Enter')]);
     await expect(dialog.getByRole('status')).toContainText('Opus file saved.');
     await expect(dialog.getByRole('status')).toContainText('192 kbps');
-    const saved = await page.evaluate(async () => {
+    const saved = highRate ? await page.evaluate(async () => {
       const blob: Blob = Reflect.get(window, 'nativeOpusSaved');
       return [...new Uint8Array(await blob.arrayBuffer())];
-    });
+    }) : [...await readFile(path.join(root, 'splash-audio.opus'))];
     expect(saved).toEqual(artifact.bytes);
     await writeFile(testInfo.outputPath('native-saved.opus'), Uint8Array.from(saved));
     if (selectedAction) {

@@ -22,9 +22,11 @@ export async function resamplePcm(channels:readonly Float32Array[],sourceRate:nu
  let frames=0;
  for(const channel of sources){if(tag.call(channel)!=='Float32Array'||!channel.length||(frames&&frames!==channel.length))throw new Error('Invalid resampling channels.');byteLength.call(channel.buffer);frames=channel.length;}
  const nearest=Math.round(frames*targetRate/sourceRate),outputFrames=options.outputFrames===undefined?nearest:options.outputFrames;
- // A selected video range rounds both boundaries at each rate. When downsampling
- // by less than 2:1, the rounded difference can be two samples from nearest.
- const boundaryTolerance=targetRate<sourceRate&&targetRate*2>sourceRate?2:1;
+ // A selected timeline range rounds the two boundaries at each rate. Upsampling
+ // scales the source rounding error (at most one source sample) into the target rate.
+ // Allow one more sample for target boundary rounding and half for rounding nearest.
+ const ratio=targetRate/sourceRate;
+ const boundaryTolerance=ratio>1?Math.floor(ratio+1.5):ratio>.5&&ratio<1?2:1;
  if(options.outputFrames!==undefined&&(!Number.isSafeInteger(outputFrames)||Math.abs(outputFrames-nearest)>boundaryTolerance))
   throw Error('Resampling output length exceeds the source duration rounding tolerance.');
  if(!Number.isSafeInteger(outputFrames)||outputFrames<1||frames*sources.length*4>maxBytes||outputFrames*sources.length*4>maxBytes)throw new Error('Resampling exceeds input/output PCM budgets.');

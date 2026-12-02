@@ -109,7 +109,7 @@
     const old=context;context=undefined;if(old)void old.close().catch(e=>{if(alive)error=String(e);});
   }
   const opusEncodingAvailable=typeof globalThis.AudioEncoder?.isConfigSupported==='function'&&typeof globalThis.AudioData==='function';
-  const canEncodeOpus=$derived(opusEncodingAvailable&&result!==null&&result.sampleRate>=48000);
+  const canEncodeOpus=$derived(opusEncodingAvailable&&result!==null);
   let opusBitrate=$state(defaultOpusBitrate);
   let rejectClipping=$state(false);
   let exporting=$state(false),exportLabel=$state<'WAV'|'Opus'>('WAV');let exportJob:AbortController|undefined;
@@ -200,7 +200,7 @@
         if(format==='opus'){
           const {encodeOggOpus}=await import('../../../packages/export-video/src/ogg-opus');
           let channels=prepared.channels;
-          if(prepared.sampleRate>48000){
+          if(prepared.sampleRate!==48000){
             const {resamplePcm}=await import('../../../packages/audio/src/resample');
             active();
             const range=audioSampleRange(preparedFirst-1,preparedLast,fps,48000);
@@ -320,7 +320,7 @@
 {#if loadSaved}<label><input type="checkbox" bind:checked={useFolder} onchange={()=>{invalidate();status='Prepare audio to load the chosen source.';}}/>Use project folder WAV files</label>{/if}
 {#if !useFolder}{#each referenced as asset (asset.id)}<label>WAV for {asset.path}<input type="file" accept=".wav,audio/wav" onchange={(event)=>selectAsset(asset.path,event)}/></label>{/each}{/if}
 {:else}
-<p>Temporary WAV preview over {duration} frames at {fps} fps. Audio is not saved in the project. Output channels apply to playback and WAV download: mono averages stereo, and stereo duplicates mono. The original file is unchanged. Prepare is silent; playback is independent of the stage.</p>
+<p>Temporary WAV preview over {duration} frames at {fps} fps. Audio is not saved in the project. Output channels apply to playback and audio exports: mono averages stereo, and stereo duplicates mono. The original file is unchanged. Prepare is silent; playback is independent of the stage.</p>
 <label>PCM16 WAV file <input type="file" accept=".wav,audio/wav" onchange={select}/></label>
 <label>Audio start frame <input type="number" min="1" max={duration} step="1" disabled={busy} bind:value={start} onchange={()=>{invalidate();status='Prepare the changed settings.';}}/></label>
 <label>Audio gain <input type="number" min="0" max="4" step="0.1" disabled={busy} bind:value={gain} onchange={()=>{invalidate();status='Prepare the changed settings.';}}/></label>
@@ -364,8 +364,7 @@
   <button bind:this={stopButton} disabled={!hasPlayback&&!presentationActive&&!auditioning} onclick={()=>{stop();status='Audio stopped.';}}>Stop audio</button>
 </div>
 {#if exportOpus&&!opusEncodingAvailable}<p>Opus export requires a browser with WebCodecs audio encoding.</p>
-{:else if opusEncodingAvailable&&result&&result.sampleRate<48000}<p>Prepare at 48000 Hz or higher to export Opus.</p>
-{:else if opusEncodingAvailable&&result&&result.sampleRate>48000}<p>Export creates 48 kHz Opus from the prepared mix.</p>{/if}
+{:else if opusEncodingAvailable&&result&&result.sampleRate!==48000}<p>Export creates 48 kHz Opus from the prepared mix at {result.sampleRate.toLocaleString('en-US')} Hz.</p>{/if}
 <label>Preview volume <input type="range" min="0" max="100" step="1" value={previewVolume} aria-valuetext={`${previewVolume} percent`} oninput={event=>{previewVolume=event.currentTarget.valueAsNumber;updatePreviewVolume();}}/> {previewVolume}%</label>
 <label><input type="checkbox" checked={previewMuted} onchange={event=>{previewMuted=event.currentTarget.checked;updatePreviewVolume();}}/>Mute preview</label>
 <label><input type="checkbox" checked={previewLoop} onchange={event=>{previewLoop=event.currentTarget.checked;stop();status='Loop setting changed. Press Play to listen from the start of the prepared range.';}}/>Loop prepared range</label>
