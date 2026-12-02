@@ -236,7 +236,9 @@ test('places Library sounds from the symbol stage and frame menu', async ({ page
   expect(wav.subarray(44)).toEqual(expected);
 });
 
-for (const batch of [false, true]) test(`imports ${batch ? 'a batch of external WAVs' : 'an external WAV'} directly at a symbol frame`, async ({ page }, testInfo) => {
+for (const [batch, separateLayers] of [[false, false], [true, false], [true, true]] as const) test(separateLayers
+  ? 'imports external audio onto separate symbol layers'
+  : `imports ${batch ? 'a batch of external WAVs' : 'an external WAV'} directly at a symbol frame`, async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Requires the signed audio import and export fixture.');
   const { project, bytes } = symbolLibraryDropFixture();
@@ -269,15 +271,19 @@ for (const batch of [false, true]) test(`imports ${batch ? 'a batch of external 
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   const harmony = batch ? pcm16WavFixture([Array(600).fill(8192)]) : undefined;
-  await importAudioIntoSymbol(page, bytes, 'drop', harmony);
+  await importAudioIntoSymbol(page, bytes, 'drop', harmony, separateLayers);
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
   const assets = saved.assets.slice(1), names = ['External tone.wav', ...(harmony ? ['External harmony.wav'] : [])];
   const sources = [bytes, ...(harmony ? [harmony] : [])];
   expect(saved.audioClips).toBeUndefined();
   expect(assets.map(asset => asset.audio)).toEqual(names.map(name => expect.objectContaining({ name, sampleRate: 8000, frames: 600 })));
   for (const asset of assets) expect(saved.libraryLinks).toContainEqual(expect.objectContaining({ kind: 'audio', id: asset.id }));
-  expect(saved.symbols![0].timeline!.audioClips).toEqual(assets.map(asset => ({
-    id: expect.any(String), assetId: asset.id, layerId: '@base', startFrame: 1, offsetSamples: 0, gain: 1,
+  const savedTimeline = saved.symbols![0].timeline!, originalTimeline = project.symbols![0].timeline!;
+  expect(savedTimeline.layers!.slice(0, originalTimeline.layers!.length)).toEqual(originalTimeline.layers);
+  const newLayers = savedTimeline.layers!.slice(originalTimeline.layers!.length).reverse();
+  expect(newLayers.map(layer => layer.name)).toEqual(separateLayers ? names : []);
+  expect(savedTimeline.audioClips).toEqual(assets.map((asset, i) => ({
+    id: expect.any(String), assetId: asset.id, layerId: newLayers[i]?.id ?? '@base', startFrame: 1, offsetSamples: 0, gain: 1,
   })));
   expect(await page.evaluate(() => [...(Reflect.get(window, 'symbolAudioWrites') as Map<string, Uint8Array>)]
     .map(([path, payload]) => [path, [...payload]]))).toEqual(assets.map((asset, index) => [asset.path, [...sources[index]]]));

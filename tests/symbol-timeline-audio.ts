@@ -1103,7 +1103,7 @@ export async function placeLibrarySoundFromSymbolStageAndFrameMenu(page: Page) {
   await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
 }
 
-export async function importAudioIntoSymbol(page: Page, bytes: Uint8Array, mode: 'drop' | 'picker', second?: Uint8Array) {
+export async function importAudioIntoSymbol(page: Page, bytes: Uint8Array, mode: 'drop' | 'picker', second?: Uint8Array, separateLayers = false) {
   await page.getByRole('option', { name: 'Library item Sound button', exact: true }).dblclick();
   const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
   const timeline = workspace.getByLabel('Timeline frames', { exact: true });
@@ -1124,18 +1124,27 @@ export async function importAudioIntoSymbol(page: Page, bytes: Uint8Array, mode:
     await expect(dialog.getByLabel('Place on timeline at frame 2', { exact: true })).toBeChecked({ timeout: 4500 });
     await expect(dialog.getByText(/^Timeline layer: Artwork\. The clips? will follow this layer during frame edits\.$/)).toBeVisible();
   };
+  const chooseSeparateLayers = async () => {
+    if (!separateLayers) return;
+    const separate = dialog.getByLabel('Place each sound on a separate layer', { exact: true });
+    await expect(separate).not.toBeChecked();
+    await separate.check();
+  };
   await drop(65);
   await checkTarget();
+  await chooseSeparateLayers();
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await expect(timeline).toBeFocused();
   if (second) {
     const beforeWrites = () => page.evaluate(() => (Reflect.get(window, 'symbolAudioWrites') as Map<string, Uint8Array> | undefined)?.size);
     const originalWriteCount = await beforeWrites();
     await drop(65, [files[0], { name: secondName, bytes: Array(44).fill(0) }]);
+    await chooseSeparateLayers();
     await dialog.getByRole('button', { name: 'Import audio assets', exact: true }).click();
     await expect(dialog.getByRole('alert')).toContainText(secondName);
     expect(await beforeWrites()).toBe(originalWriteCount);
     await expect(workspace.getByRole('option', { name: /^Library item External/ })).toHaveCount(0);
+    await expect(workspace.getByRole('group', { name: /^Layer row External/ })).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   }
   await timeline.click({ position: { x: 26, y: 65 } });
@@ -1159,20 +1168,23 @@ export async function importAudioIntoSymbol(page: Page, bytes: Uint8Array, mode:
     })));
   }
   await checkTarget();
+  await chooseSeparateLayers();
   await dialog.getByRole('button', { name: second ? 'Import audio assets' : 'Import audio asset', exact: true }).click();
-  await expect(dialog.getByRole('status')).toHaveText(`${second ? '2 audio assets imported.' : 'Audio asset imported.'} Placed on the timeline at frame 2.`);
+  const where = separateLayers ? 'on separate layers' : 'on the timeline';
+  await expect(dialog.getByRole('status')).toHaveText(`${second ? '2 audio assets imported.' : 'Audio asset imported.'} Placed ${where} at frame 2.`);
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   const libraryItems = workspace.getByRole('option', { name: /^Library item External (?:tone|harmony)/ });
   const overlay = workspace.getByRole('img', { name: 'Symbol timeline layer audio waveforms', exact: true });
-  const waveform = overlay.locator('[data-layer-audio="@base"] [data-layer-audio-samples]');
+  const waveforms = separateLayers ? files.map(({ name }) => overlay.locator(`[data-layer-audio][aria-label^="${name}:"] [data-layer-audio-samples]`))
+    : [overlay.locator('[data-layer-audio="@base"] [data-layer-audio-samples]')];
   await expect(libraryItems).toHaveCount(files.length);
-  await expect(waveform).toHaveAttribute('d', /^M18\.5,/);
+  for (const waveform of waveforms) await expect(waveform).toHaveAttribute('d', /^M18\.5,/);
   await timeline.press('Control+z');
   await expect(libraryItems).toHaveCount(0);
   await expect(overlay).toHaveCount(0);
   await timeline.press('Control+Shift+z');
   await expect(libraryItems).toHaveCount(files.length);
-  await expect(waveform).toHaveAttribute('d', /^M18\.5,/);
+  for (const waveform of waveforms) await expect(waveform).toHaveAttribute('d', /^M18\.5,/);
   expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(before);
   await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
 }

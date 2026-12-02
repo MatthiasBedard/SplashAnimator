@@ -365,12 +365,13 @@
     if (destination) moveLibraryItem(candidate, 'audio', assetId, destination);
   }
   function prepareScopedAudioImport(drafts: SuspendedSymbolDraft[], before: Project, assets: Asset[],
-      clips: readonly AudioClip[] | undefined, label: string) {
+      placement: Pick<Project, 'layers' | 'audioClips'> | undefined, label: string) {
     const candidate = clone(before);
     addScopedAssets(candidate, assets);
-    if (clips) {
+    if (placement) {
+      candidate.layers = placement.layers;
       if (candidate.schemaVersion < 77) candidate.schemaVersion = 77;
-      setAudioClips(candidate, clips);
+      setAudioClips(candidate, placement.audioClips ?? []);
     }
     const draft = { ...drafts[0], state: { ...drafts[0].state, project: candidate, dirty: true } };
     const next = [draft, ...drafts.slice(1)];
@@ -403,7 +404,7 @@
     if (placeOnTimeline && (!placement || !project.layers.some(layer =>
       layer.id === placement.layerId && !layer.locked && (!scope || layer.visible))))
       throw Error('Choose an unlocked timeline layer before importing audio onto it.');
-    if (separateLayers && (scope || project.layers.length + files.length > 1000))
+    if (separateLayers && project.layers.length + files.length > audioPlacementLayerLimit(!!scope))
       throw Error('Choose an existing layer or import fewer sounds. There is not enough room for separate audio layers here.');
     if (placement && (project.audioClips?.length ?? 0) + files.length > 10000)
       throw Error('Audio import exceeds the timeline clip count.');
@@ -423,11 +424,11 @@
       const { importAudioLibraryBatch, AudioImportBatchPersistenceError } = await import('../../../packages/audio/src/import');
       let publishScoped: (() => void) | undefined;
       const saved = await importAudioLibraryBatch(before, files, audioDirectory(folder), current, (candidate, assets) => {
-        if (placement && separateLayers) appendAudioOnNewLayers(candidate, assets, placement.frame, placement.layerId);
+        if (placement && separateLayers) appendAudioOnNewLayers(candidate, assets, placement.frame, placement.layerId, !!scope);
         else if (placement) appendTimelineAudio(candidate, assets.map(asset => ({
           id: id(), assetId: asset.id, layerId: placement.layerId, startFrame: placement.frame, offsetSamples: 0, gain: 1,
         })), !!scope);
-        if (scope) publishScoped = prepareScopedAudioImport(drafts, before, assets, placement && candidate.audioClips, label);
+        if (scope) publishScoped = prepareScopedAudioImport(drafts, before, assets, placement && candidate, label);
         else for (const asset of assets) placeImportedSoundInLibrary(candidate, asset.id, asset.audio!.name, destination);
       }, signal);
       try {
@@ -479,7 +480,7 @@
       current();
       const commitReplacement = replacement ? owner.prepareRecord(before, label) : undefined;
       const asset = prepared.nextProject.assets.find(asset => asset.id === prepared.assetId)!;
-      const publishScoped = scope && prepareScopedAudioImport(drafts, before, [asset], clip && prepared.nextProject.audioClips, label);
+      const publishScoped = scope && prepareScopedAudioImport(drafts, before, [asset], clip && prepared.nextProject, label);
       const saved = await persistAudioImport(prepared, audioDirectory(folder), current, signal);
       try {
         signal.throwIfAborted();
@@ -1364,7 +1365,7 @@
       const disabled = activeLayer.locked || (project.audioClips?.length ?? 0) + audioIds.length > 10000;
       if (!scope) actions.unshift({
         label: audioIds.length === 1 ? 'Place audio on new layer' : 'Place selected audio on separate layers',
-        disabled: disabled || project.layers.length + audioIds.length > 1000,
+        disabled: disabled || project.layers.length + audioIds.length > audioPlacementLayerLimit(false),
         run: run(() => placeLibraryAudioOnNewLayers(audioIds, target.frame, target.layerId)),
       });
       actions.unshift({
@@ -10033,10 +10034,13 @@
       }), at, owner);
     }, true);
   }
-  function appendAudioOnNewLayers(candidate: Project, assets: Asset[], at: number, owner: string) {
+  function audioPlacementLayerLimit(scoped: boolean) {
+    return scoped ? 128 : 1000;
+  }
+  function appendAudioOnNewLayers(candidate: Project, assets: Asset[], at: number, owner: string, scoped = false) {
     const anchor = candidate.layers.find(layer => layer.id === owner);
-    if (!anchor || anchor.locked) throw Error('Choose an unlocked timeline layer before placing audio.');
-    if (candidate.layers.length + assets.length > 1000) throw Error('There is not enough room for new audio layers.');
+    if (!anchor || anchor.locked || (scoped && !anchor.visible)) throw Error('Choose an unlocked timeline layer before placing audio.');
+    if (candidate.layers.length + assets.length > audioPlacementLayerLimit(scoped)) throw Error('There is not enough room for new audio layers.');
     const layers = assets.map(({ audio }) => {
       if (!audio) throw Error('A selected Library sound is no longer available.');
       const layer = newLayer(audio.name.trim().slice(0, 80) || 'Audio');
@@ -10047,7 +10051,7 @@
     candidate.layers.push(...[...layers].reverse());
     appendTimelineAudio(candidate, assets.map(({ id: assetId }, index) => ({
       id: id(), assetId, layerId: layers[index].id, startFrame: at, offsetSamples: 0, gain: 1,
-    })), false);
+    })), scoped);
   }
   function appendTimelineAudio(candidate: Project, clips: AudioClip[], scoped: boolean) {
     if (!clips.length) return;
@@ -22300,7 +22304,7 @@
       replacement={project.assets.find(asset => asset.id === audioImportReplacement)?.audio}
       initialFiles={libraryAudioFiles} timelineFrame={audioImportPlacement?.frame}
       timelineLayerName={targetLayer?.name} placementDisabled={!targetLayer || targetLayer.locked || (!!scopedSymbol && !targetLayer.visible)}
-      initialPlaceOnTimeline={audioImportOnTimeline} allowSeparateLayers={!scopedSymbol} />
+      initialPlaceOnTimeline={audioImportOnTimeline} />
   </PopupWindow>
 {:else if modal==='maskPreview' && maskPreviewConfig}
   {#key maskPreviewConfig.id}

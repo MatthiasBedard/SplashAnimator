@@ -6,8 +6,8 @@
  import {onDestroy,tick,untrack} from 'svelte';
  import {audioImportAccept} from '../../../packages/audio/src/import-formats';
  import type {AudioAsset} from '../../../packages/document/src';
- let {importFile,importBatch,initialFiles,timelineFrame,timelineLayerName,placementDisabled=false,initialPlaceOnTimeline=false,allowSeparateLayers=false,replacement}:{
-  initialFiles?:readonly File[];timelineFrame?:number;timelineLayerName?:string;placementDisabled?:boolean;initialPlaceOnTimeline?:boolean;allowSeparateLayers?:boolean;
+ let {importFile,importBatch,initialFiles,timelineFrame,timelineLayerName,placementDisabled=false,initialPlaceOnTimeline=false,replacement}:{
+  initialFiles?:readonly File[];timelineFrame?:number;timelineLayerName?:string;placementDisabled?:boolean;initialPlaceOnTimeline?:boolean;
   importFile:(file:File,signal:AbortSignal,placeOnTimeline:boolean)=>Promise<void>;
   importBatch?:(files:File[],signal:AbortSignal,placement:AudioBatchPlacement)=>Promise<void>;
   replacement?:AudioAsset;
@@ -15,7 +15,7 @@
  let placeOnTimeline=$state(untrack(()=>initialPlaceOnTimeline));
  let separateLayers=$state(false);
  let files=$state.raw<File[]>(untrack(()=>[...(initialFiles??[])])),running=$state(false),message=$state(''),error=$state('');
- const showSeparateLayers=$derived(allowSeparateLayers&&!!importBatch&&files.length>1&&placeOnTimeline&&!placementDisabled);
+ const showSeparateLayers=$derived(!!importBatch&&files.length>1&&placeOnTimeline&&!placementDisabled);
  let controller:AbortController|undefined,alive=true;
  let input:HTMLInputElement,importButton:HTMLButtonElement;
  let cancelButton=$state<HTMLButtonElement>();
@@ -68,7 +68,7 @@
  {#if placementDisabled}
   <p>Choose an unlocked layer to place imported audio. Library-only import is still available.</p>
  {:else if showSeparateLayers&&separateLayers}
-  <p>Timeline layer: {timelineLayerName}. New layers use this layer’s folder.</p>
+  <p>Timeline layer: {timelineLayerName}. New sound layers will start at this frame.</p>
  {:else}
   <p>Timeline layer: {timelineLayerName}. {files.length>1?'The clips will':'The clip will'} follow this layer during frame edits.</p>
  {/if}

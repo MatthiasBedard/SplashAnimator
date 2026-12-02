@@ -639,7 +639,9 @@ test('Windows tests Library audio from a symbol without placing a clip', async (
   }
 });
 
-for (const batch of [false, true]) test(`Windows imports ${batch ? 'a batch of external WAVs' : 'an external WAV'} directly at a symbol frame`, async ({ playwright }) => {
+for (const [batch, separateLayers] of [[false, false], [true, false], [true, true]] as const) test(separateLayers
+  ? 'Windows imports external audio onto separate symbol layers'
+  : `Windows imports ${batch ? 'a batch of external WAVs' : 'an external WAV'} directly at a symbol frame`, async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-symbol-external-audio-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -652,6 +654,7 @@ for (const batch of [false, true]) test(`Windows imports ${batch ? 'a batch of e
     await saveProject(store, project, null);
     app = await launchNative(playwright.chromium, root, 'symbol-external-audio');
     const { page } = app;
+    await page.setViewportSize({ width: 1440, height: 1000 });
     await page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await page.getByRole('button', { name: 'Help', exact: true }).click();
     await page.getByRole('button', { name: 'Register…', exact: true }).click();
@@ -667,22 +670,28 @@ for (const batch of [false, true]) test(`Windows imports ${batch ? 'a batch of e
     await page.keyboard.press('Escape');
     await openNativeProject(app, folder);
     const harmony = batch ? pcm16WavFixture([Array(600).fill(8192)]) : undefined;
-    await importAudioIntoSymbol(page, bytes, 'picker', harmony);
+    await importAudioIntoSymbol(page, bytes, 'picker', harmony, separateLayers);
     await page.keyboard.press('Control+s');
     await expect.poll(async () => (await loadProject(store)).project.assets.length).toBe(batch ? 3 : 2);
     const saved = (await loadProject(store)).project;
     const assets = saved.assets.slice(1);
     expect(saved.audioClips).toBeUndefined();
-    expect(saved.symbols![0].timeline!.audioClips).toEqual(assets.map(asset => ({
-      id: expect.any(String), assetId: asset.id, layerId: '@base', startFrame: 1, offsetSamples: 0, gain: 1,
+    const savedTimeline = saved.symbols![0].timeline!, originalTimeline = project.symbols![0].timeline!;
+    expect(savedTimeline.layers!.slice(0, originalTimeline.layers!.length)).toEqual(originalTimeline.layers);
+    const newLayers = savedTimeline.layers!.slice(originalTimeline.layers!.length).reverse();
+    expect(newLayers.map(layer => layer.name)).toEqual(separateLayers ? assets.map(asset => asset.audio!.name) : []);
+    expect(savedTimeline.audioClips).toEqual(assets.map((asset, i) => ({
+      id: expect.any(String), assetId: asset.id, layerId: newLayers[i]?.id ?? '@base', startFrame: 1, offsetSamples: 0, gain: 1,
     })));
     expect(await Promise.all([assetPath, ...assets.map(asset => asset.path)].map(path => store.readAudio(path))))
       .toEqual([bytes, bytes, ...(harmony ? [harmony] : [])]);
     await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
     await openNativeProject(app, folder);
     await page.getByRole('option', { name: 'Library item Sound button', exact: true }).dblclick();
-    await expect(page.getByRole('img', { name: 'Symbol timeline layer audio waveforms', exact: true }))
-      .toHaveAttribute('data-layer-audio-state', 'ready');
+    const waveforms = page.getByRole('img', { name: 'Symbol timeline layer audio waveforms', exact: true });
+    await expect(waveforms).toHaveAttribute('data-layer-audio-state', 'ready');
+    for (const layer of newLayers)
+      await expect(waveforms.locator(`[data-layer-audio="${layer.id}"] [data-layer-audio-samples]`)).toHaveAttribute('d', /^M18\.5,/);
   } finally {
     await app?.close();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
