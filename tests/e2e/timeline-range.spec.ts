@@ -2630,7 +2630,7 @@ test('deleting a layer removes its opacity channels and shortening respects surv
   }
 });
 
-test('duplicate layer remaps opacity artwork and allows independent editing with history', async ({page}) => {
+test('duplicate layer remaps saved opacity channels and restores them through history', async ({page}) => {
   const p = newProject(), source = p.layers[0];
   p.duration = 12;
   const art: Vector = {id:'target',kind:'rectangle',x:p.width/2,y:p.height/2,width:40,height:40,
@@ -2652,19 +2652,8 @@ test('duplicate layer remaps opacity artwork and allows independent editing with
   expect(shapeId).not.toBe(art.id);
   expect(copy.keys[1].shapes[0].id).toBe(shapeId);
   expect(duplicated.opacityBindings).toEqual([...p.opacityBindings,...p.opacityBindings.map(b=>({...b,layerId:copy.id,shapeId}))]);
-  await page.getByRole('button',{name:'Selection',exact:true}).click();
-  const stage = page.getByLabel('Drawing stage'), box = (await stage.boundingBox())!;
-  await page.mouse.click(box.x+box.width/2+8,box.y+box.height/2+8);
-  await page.getByRole('button',{name:'Edit opacity channel',exact:true}).click();
-  const draft = page.getByRole('region',{name:'Edit opacity channel'});
-  await draft.getByLabel('Opacity (%)',{exact:true}).fill('80');
-  await draft.getByRole('button',{name:'Apply opacity channel',exact:true}).click();
-  const revised = structuredClone(duplicated), binding = revised.opacityBindings![2];
-  binding.keys = [{...binding.keys[0],opacity:0.8}];
-  expect(await read()).toEqual(revised);
-  await stage.focus();
-  for (const [key, expected] of [['Control+z',duplicated],['Control+z',p],
-    ['Control+Shift+z',duplicated],['Control+Shift+z',revised]] as const) {
+  await page.getByLabel('Drawing stage').focus();
+  for (const [key, expected] of [['Control+z',p],['Control+Shift+z',duplicated]] as const) {
     await page.keyboard.press(key);
     expect(await read()).toEqual(expected);
   }

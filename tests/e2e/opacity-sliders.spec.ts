@@ -245,29 +245,6 @@ test('gradient opacity slider remains linked and preserves selection and the oth
   );
 });
 
-test('opacity channel sliders edit local drafts until Apply and retain exact fractional number input', async ({
-  page,
-}) => {
-  const f = await setup(page);
-  await f.select();
-  await page.getByRole('button', { name: 'Add opacity channel', exact: true }).click();
-  const group = page.getByRole('group', { name: 'Opacity key 1', exact: true }),
-    slider = group.getByRole('slider', { name: 'Opacity (%) slider', exact: true }),
-    number = group.getByLabel('Opacity (%)', { exact: true });
-  await startDrag(page, slider, 0.2);
-  await page.mouse.up();
-  await expect(number).toHaveValue(await slider.inputValue());
-  expect(await f.read()).toEqual(f.p);
-  await number.fill('33.125');
-  await number.press('Tab');
-  await expect(slider).toHaveValue('33.125');
-  await page.getByRole('button', { name: 'Apply opacity channel', exact: true }).click();
-  expect((await f.read()).opacityBindings![0].keys[0].opacity).toBe(0.33125);
-  await f.canvas.focus();
-  await page.keyboard.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-});
-
 test('onion opacity keeps its original bounds and changes only view settings', async ({ page }) => {
   const f = await setup(page);
   const timeline = page.getByLabel('Timeline frames', { exact: true }),
@@ -356,20 +333,6 @@ test('returning the slider to its original value does not materialize opacity or
   await page.mouse.up();
   await expect(slider).toHaveValue('100');
   expect(await f.read()).toEqual(f.p);
-});
-
-test('blank opacity-channel number remains invalid until corrected', async ({ page }) => {
-  const f = await setup(page);
-  await f.select();
-  await page.getByRole('button', { name: 'Add opacity channel', exact: true }).click();
-  const number = page.getByLabel('Opacity (%)', { exact: true });
-  await number.fill('');
-  await page.getByRole('button', { name: 'Apply opacity channel', exact: true }).click();
-  await expect(page.getByRole('alert')).toBeVisible();
-  expect(await f.read()).toEqual(f.p);
-  await number.fill('50');
-  await page.getByRole('button', { name: 'Apply opacity channel', exact: true }).click();
-  expect((await f.read()).opacityBindings![0].keys[0].opacity).toBe(0.5);
 });
 
 test('blank gradient opacity remains a rejected numeric edit and allows correction', async ({

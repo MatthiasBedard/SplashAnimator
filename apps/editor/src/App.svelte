@@ -172,8 +172,6 @@
   import { hasSceneGraphicAudio, sceneSoundtrackAssets } from '../../../packages/audio/src/graphic-symbol-audio';
   import { hasPlacedMovieAudio, movieLoopSampleRate, offlineSceneSoundtrack, planLoopingMovieSoundtrack, planMovieSoundtrack } from '../../../packages/audio/src/movie-soundtrack';
   import { audioClipStopFrame, skippedTimelineAudioStarts, timelineWaveformSampleRate, waveformClipSamples, waveformMovieCues } from './audio-waveform';
-  import OpacityChannel from './OpacityChannel.svelte';
-  import type { RootOpacityBinding } from '../../../packages/document/src/opacity-bindings';
   import AudioPreview from './AudioPreview.svelte';
   import VideoAudioExport from './VideoAudioExport.svelte';
   import AudioClips from './AudioClips.svelte';
@@ -1870,7 +1868,7 @@
       const channels = candidate.opacityBindings?.filter(binding => binding.layerId === layer.id &&
         binding.shapeId === instance.id && binding.start < end && binding.end >= key.frame) ?? [];
       if (channels.some(binding => binding.start < key.frame || binding.end >= end))
-        throw Error('Shorten the keyed opacity channel to this exposure before breaking apart the symbol.');
+        throw Error('A saved opacity channel needs this symbol across multiple exposures.');
       const detached = breakSymbol(candidate, channels.length ? { ...artwork[index], opacity: 1 } : artwork[index],
         frame - key.frame, shape => authoringMovieFrames?.[layer.id + '/' + shape.id + '/' + shape.symbolId] ?? 0);
       if (channels.length) {
@@ -12233,7 +12231,7 @@
       try {
         const before = validateProject(project);
         if (before.opacityBindings?.some(binding => binding.end >= n))
-          throw new Error('An opacity channel extends beyond the new duration. Shorten or remove it first.');
+          throw new Error('A saved opacity channel extends beyond the new duration.');
         validateProject({ ...before, duration: n });
         project.duration = n;
         frame = Math.min(frame, n - 1);
@@ -14120,45 +14118,6 @@
     frameAnchorLayer = layerId;
     selected = [];
     playing = false;
-  }
-  const canAuthorOpacity = $derived(
-    selected.length === 1 && primary && activeLayer.id === layerId && activeLayer.visible &&
-    !activeLayer.locked && activeLayer.drawingMode !== 'merge' && !busy && !playing &&
-    !timelineDrag && !penDraft && !multiFrame && !symbolEditing && !preview
-  );
-  const selectedOpacityChannels = $derived((project.opacityBindings ?? []).filter(binding =>
-    binding.layerId === layerId && binding.shapeId === primary?.id &&
-    binding.start <= frame && frame <= binding.end
-  ));
-  function applyOpacityChannel(
-    original: RootOpacityBinding | null,
-    draft: Pick<RootOpacityBinding, 'start' | 'end' | 'keys'> | null,
-  ) {
-    if (gesture || !canAuthorOpacity || !primary || primary.id !== selected[0])
-      throw new Error('Select a single object on a visible, unlocked object layer.');
-    if (draft && (frame < draft.start || frame > draft.end))
-      throw new Error('The channel interval must include the selected frame.');
-    const candidate = $state.snapshot(project);
-    const bindings = candidate.opacityBindings ??= [];
-    if (original) {
-      validateProject(project);
-      const active = selectedOpacityChannels;
-      if (active.length !== 1 || JSON.stringify(active[0]) !== JSON.stringify(original))
-        throw new Error('The selected opacity channel changed. Reopen its editor.');
-      const index = project.opacityBindings!.indexOf(active[0]);
-      if (index < 0) throw new Error('The selected opacity channel is unavailable.');
-      if (draft) bindings[index] = { ...bindings[index], ...draft };
-      else bindings.splice(index, 1);
-      if (!bindings.length) delete candidate.opacityBindings;
-    } else if (draft) {
-      bindings.push({ layerId, shapeId: primary.id, ...draft });
-    } else {
-      throw new Error('Select an existing opacity channel to remove.');
-    }
-    validateProject(candidate);
-    const before = clone(project);
-    project = candidate;
-    changed(before, original ? (draft ? 'Edit opacity channel' : 'Remove opacity channel') : 'Add opacity channel');
   }
   const stageOpacity = $derived.by(() => {
     try {
@@ -20412,7 +20371,7 @@
           {/key}
         </DockPanel>
       {/if}
-      {#if primary && (canAuthorOpacity || (primary.kind === 'symbol' ? selected.length === 1 : !crossText))}
+      {#if primary && (primary.kind === 'symbol' ? selected.length === 1 : !crossText)}
         <DockPanel id="effects" heading="EFFECTS" blocked={liveInputBlocked() || !!liveCurveConfig}>
           {#if primary.kind === 'symbol' && selected.length === 1}
             {@const instance = primary}
@@ -20432,15 +20391,6 @@
             <NumberSlider label="Object opacity" caption="Opacity" value={(primary.opacity ?? 1) * 100}
               min={0} max={100} disabled={activeLayer.locked} scope={inspectorPropertyScope}
               onchange={value => setStyle({ opacity: Math.max(0, Math.min(1, value / 100)) })} />
-          {/if}
-          {#if canAuthorOpacity}
-            {#key project}
-              {#key JSON.stringify([historyTick, layerId, primary.id, frame, groupScope])}
-                <OpacityChannel {frame} duration={project.duration} opacity={primary.opacity ?? 1}
-                  binding={selectedOpacityChannels.length === 1 ? selectedOpacityChannels[0] : undefined}
-                  onapply={applyOpacityChannel} />
-              {/key}
-            {/key}
           {/if}
         </DockPanel>
       {/if}

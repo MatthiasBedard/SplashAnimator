@@ -690,7 +690,7 @@ test('tabbed controls retain live sampled read-only admission', async ({ page })
   expect(await read()).toEqual(original);
 });
 
-test('opacity lives in Effects and channel drafts survive grouping, collapse and tab changes', async ({
+test('Effects exposes object opacity without the old channel controls', async ({
   page,
 }) => {
   const p = newProject();
@@ -710,6 +710,7 @@ test('opacity lives in Effects and channel drafts survive grouping, collapse and
       points: [],
     },
   ];
+  p.opacityBindings = [{ layerId: p.layers[0].id, shapeId: 'art', start: 0, end: 0, keys: [{ frame: 0, opacity: 0.5 }] }];
   const read = await setup(page, p);
   await page.getByLabel('Drawing stage', { exact: true }).focus();
   await page.keyboard.press('Control+a');
@@ -718,24 +719,20 @@ test('opacity lives in Effects and channel drafts survive grouping, collapse and
   await expect(menu.getByRole('button', { name: 'Effects', exact: true })).toBeVisible();
   await expect(menu.getByRole('button', { name: 'Opacity channel', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Window', exact: true }).click();
-  await expect(body(page, 'effects').getByLabel('Object opacity', { exact: true })).toHaveValue('100');
-  await body(page, 'effects')
-    .getByRole('button', { name: 'Add opacity channel', exact: true })
-    .click();
-  const field = body(page, 'effects').getByLabel('Opacity (%)', { exact: true }).first();
-  await field.fill('37');
+  const effects = body(page, 'effects');
+  const field = effects.getByLabel('Object opacity', { exact: true });
+  await expect(field).toHaveValue('100');
+  await expect(effects.getByRole('button', { name: /^(Add|Edit) opacity channel$/i })).toHaveCount(0);
   const handle = await field.elementHandle();
   await group(page, 'Effects', 'layer');
   await page.getByRole('tab', { name: 'Layer', exact: true }).click();
   await expect(field).toBeHidden();
   expect(await handle!.evaluate((n) => n.isConnected)).toBe(true);
   await page.getByRole('tab', { name: 'Effects', exact: true }).click();
-  await expect(field).toHaveValue('37');
+  await expect(field).toHaveValue('100');
   await page.getByRole('button', { name: 'Collapse Effects panel', exact: true }).click();
   await page.getByRole('button', { name: 'Collapse Effects panel', exact: true }).click();
-  await expect(field).toHaveValue('37');
-  await page.screenshot({ path: 'test-results/panel-tabs.png' });
-  await body(page, 'effects').getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(field).toHaveValue('100');
   expect(await read()).toEqual(p);
 });
 
