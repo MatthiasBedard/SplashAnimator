@@ -19,6 +19,12 @@ export function taggedPcmAifcFixture(channels: readonly number[][], bits: 24 | 3
   return moveAifcVersionBeforeCommonChunk(bytes);
 }
 
+export function twosPcmAifcFixture(channels: readonly number[][], bits: 8 | 16 | 24 | 32 = 16, offset = 0) {
+  const bytes = pcmAifcFixture(channels, bits, offset);
+  bytes.set(new TextEncoder().encode('twos'), 38);
+  return moveAifcVersionBeforeCommonChunk(bytes);
+}
+
 export function unsignedPcmAifcFixture(channels: readonly number[][], offset = 0) {
   const bytes = pcmAifcFixture(channels, 8, offset);
   bytes.set(new TextEncoder().encode('raw '), 38);

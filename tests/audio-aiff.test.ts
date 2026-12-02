@@ -4,7 +4,7 @@ import {decodePcmAiff} from '../packages/audio/src/aiff';
 import {encodePcm16Wav} from '../packages/audio/src/wav-encode';
 import {decodePcm16Wav} from '../packages/audio/src/wav';
 import {audioImportFormat} from '../packages/audio/src/import-formats';
-import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,taggedPcmAifcFixture,unsignedPcmAifcFixture} from './aiff-fixture';
+import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,taggedPcmAifcFixture,twosPcmAifcFixture,unsignedPcmAifcFixture} from './aiff-fixture';
 
 it('decodes every unsigned 8-bit AIFF-C raw code with exact PCM16 conversion', () => {
   const ascending = Array.from({ length: 256 }, (_, code) => code);
@@ -47,6 +47,21 @@ it.each([
     expect(() => decodePcmAiff(bytes.subarray(0, bytes.length - 1))).toThrow();
     new DataView(bytes.buffer).setUint16(38, bits === 24 ? 32 : 24);
     expect(() => decodePcmAiff(bytes)).toThrow(new RegExp(`${encoding} requires ${bits}-bit`));
+  }
+});
+
+it.each([8, 16, 24, 32] as const)('imports signed %i-bit AIFF-C twos without swapping the sample bytes', bits => {
+  const peak = 2 ** (bits - 1);
+  const left = [-peak, -Math.floor(peak / 3), -1, 0, 1, peak - 1];
+  for (const channels of [[left], [left, [...left].reverse()]]) {
+    const source = twosPcmAifcFixture(channels, bits, 3);
+    const original = source.slice();
+    expect(decodePcmAiff(source)).toEqual(decodePcmAiff(pcmAifcFixture(channels, bits, 3)));
+    expect(source).toEqual(original);
+    expect(() => decodePcmAiff(source, { maxPcmBytes: channels.length * left.length * 4 - 1 })).toThrow(/budget/);
+    const wrongWidth = source.slice();
+    new DataView(wrongWidth.buffer).setUint16(38, 12);
+    expect(() => decodePcmAiff(wrongWidth)).toThrow(/supported mono or stereo samples/);
   }
 });
 
