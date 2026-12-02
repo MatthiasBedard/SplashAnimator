@@ -1,7 +1,7 @@
 import { openExportSettings } from './export-settings';
 import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs/promises';
-import { newLayer, newProject, type Vector } from '../../packages/document/src';
+import { newLayer, newProject, setAudioClips, type Vector } from '../../packages/document/src';
 import { encodeEmbeddedFont } from '../../packages/document/src/embedded-font';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { pcm16WavFixture } from '../wav-fixture';
@@ -9,6 +9,117 @@ import { selectedHighRateOpusFixture } from '../timeline-audio-repeats';
 import { livePresentationFixture } from '../live-motion-presentation-fixture';
 import { createBasicMotionSpan } from '../../packages/animation/src/motion-spans';
 import { graphicVideoAudioFixture, verifyGraphicSoundtrackWav } from '../symbol-timeline-audio';
+
+for (const save of [false, true])
+  test(`FFmpeg Stream cutoff and stereo curves survive ${save ? 'a mid-Stream selected save' : 'a full download'}`, async ({ page }, testInfo) => {
+    const license = process.env.SPLASH_TEST_LICENSE;
+    test.skip(!license, 'Requires a signed export fixture.');
+    const project = newProject();
+    Object.assign(project, { width: 32, height: 32, duration: 12, fps: 24 });
+    const square: Vector = { id: 'art', kind: 'rectangle', x: 0, y: 0, width: 32, height: 32,
+      rotation: 0, stroke: '#000000', strokeWidth: 0, points: [], fill: '#ff0000' };
+    const layer = project.layers[0];
+    layer.keys = [
+      { frame: 0, shapes: [square] }, { frame: 2, shapes: [square] },
+      { frame: 5, shapes: [{ ...square, fill: '#00ff00' }] },
+      { frame: 9, shapes: [{ ...square, fill: '#0000ff' }] },
+    ];
+    const source = Array.from({ length: 2880 }, (_, i) => (i % 37 - 18) * 700);
+    const path = 'assets/audio/stream.wav';
+    project.assets = [{ id: 'stream-asset', path, audio: {
+      name: 'Stream', format: 'pcm16-wav', sampleRate: 48000, channels: 1, frames: source.length,
+    } }];
+    setAudioClips(project, [{ id: 'stream', assetId: 'stream-asset', layerId: layer.id, startFrame: 2, startMode: 'stream',
+      offsetSamples: 240, endSamples: 2640, gain: .8, loopToEnd: true,
+      leftVolumeEnvelope: [{ sample: 0, gain: 1 }, { sample: 2399, gain: 0 }],
+      rightVolumeEnvelope: [{ sample: 0, gain: .25 }, { sample: 2399, gain: .75 }],
+    }]);
+    await page.addInitScript(({ project, license, save }) => {
+      if (window !== window.top || !license) return;
+      localStorage.setItem('splash-license-v1', license);
+      localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+      if (save) Reflect.set(window, 'showSaveFilePicker', async () => {
+        const active = navigator.userActivation.isActive;
+        const handle = await (await navigator.storage.getDirectory()).getFileHandle('stream.zip', { create: true });
+        Reflect.set(window, 'streamBundle', { active, handle });
+        return handle;
+      });
+    }, { project, license, save });
+    await recoverFixture(page);
+    const settings = await openExportSettings(page);
+    await settings.getByLabel('Export format').selectOption('ffmpeg');
+    if (save) {
+      await settings.getByLabel('Export start frame').fill('4');
+      await settings.getByLabel('Export end frame').fill('9');
+      await settings.getByRole('button', { name: 'Use frame range', exact: true }).click();
+    }
+    await settings.getByRole('button', { name: save ? 'Save selected FFmpeg inputs to file…' : 'Export FFmpeg input bundle…', exact: true }).click();
+    const verb = save ? 'Save' : 'Export';
+    const dialog = page.getByRole('dialog', { name: `${verb} FFmpeg input bundle`, exact: true });
+    await dialog.getByLabel('Include project audio in FFmpeg bundle').check();
+    await dialog.getByLabel(`FFmpeg WAV for ${path}`, { exact: true }).setInputFiles({
+      name: 'stream.wav', mimeType: 'audio/wav', buffer: Buffer.from(pcm16WavFixture([source], 48000)),
+    });
+    const pending = save ? undefined : page.waitForEvent('download');
+    await dialog.getByRole('button', { name: `${verb} FFmpeg input ZIP`, exact: true }).click();
+    const first = save ? 3 : 0, end = save ? 9 : 12, count = end - first;
+    await expect(dialog.getByRole('status')).toContainText(`${count} FFmpeg PNG inputs with 48 kHz WAV`);
+    const output = testInfo.outputPath('stream.zip');
+    if (pending) await (await pending).saveAs(output);
+    else {
+      const saved = await page.evaluate(async () => {
+        const { active, handle } = Reflect.get(window, 'streamBundle') as { active: boolean; handle: FileSystemFileHandle };
+        const file = await handle.getFile();
+        return { active, bytes: [...new Uint8Array(await file.arrayBuffer())] };
+      });
+      expect(saved.active).toBe(true);
+      await fs.writeFile(output, Buffer.from(saved.bytes));
+    }
+    const files = unzip(await fs.readFile(output));
+    const plan = JSON.parse(files.get('ffmpeg.json')!.toString());
+    expect(plan.video).toMatchObject({ firstNumber: first + 1, frameCount: count, sourceStartFrame: first, sourceEndFrameExclusive: end });
+    const pngs = Array.from({ length: count }, (_, i) =>
+      files.get(`frame-${String(first + i + 1).padStart(6, '0')}.png`)!.toString('base64'));
+    const colors = await page.evaluate(async pngs => {
+      const canvas = new OffscreenCanvas(32, 32);
+      const context = canvas.getContext('2d')!;
+      const colors = [];
+      for (const png of pngs) {
+        const bytes = Uint8Array.from(atob(png), char => char.charCodeAt(0));
+        const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+        context.drawImage(image, 0, 0);
+        image.close();
+        colors.push([...context.getImageData(16, 16, 1, 1).data]);
+      }
+      return colors;
+    }, pngs);
+    expect(colors).toEqual(Array.from({ length: count }, (_, i) => {
+      const at = first + i;
+      return at < 5 ? [255, 0, 0, 255] : at < 9 ? [0, 255, 0, 255] : [0, 0, 255, 255];
+    }));
+    const length = count * 2000;
+    expect(plan.audio).toMatchObject({ sampleRate: 48000, channels: 2, frames: length, clippedSamples: 0 });
+    const wav = files.get('audio.wav')!;
+    expect(wav.length).toBe(44 + length * 4);
+    expect(wav.readUInt16LE(22)).toBe(2);
+    expect(wav.readUInt32LE(24)).toBe(48000);
+    let activeError = 0, silentPeak = 0;
+    for (let i = 0; i < length; i++) {
+      const age = first * 2000 + i - 4000;
+      const left = wav.readInt16LE(44 + i * 4), right = wav.readInt16LE(46 + i * 4);
+      if (age < 0 || age >= 6000) {
+        silentPeak = Math.max(silentPeak, Math.abs(left), Math.abs(right));
+        continue;
+      }
+      const phase = age % 2400, fraction = phase / 2399;
+      const value = source[240 + phase] * .8;
+      activeError = Math.max(activeError, Math.abs(left - Math.round(value * (1 - fraction))),
+        Math.abs(right - Math.round(value * (.25 + fraction / 2))));
+    }
+    expect(activeError).toBeLessThanOrEqual(1);
+    expect(silentPeak).toBe(0);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
+  });
 
 for (const source of ['placed', 'nested', 'movie'] as const)
 test(`FFmpeg input bundle includes selected picture frames and the ${source === 'movie' ? 'Movie Clip' : `${source} graphic`} soundtrack`, async ({ page }, testInfo) => {
