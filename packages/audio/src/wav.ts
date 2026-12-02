@@ -11,21 +11,23 @@ export function decodePcm16Wav(bytes:Uint8Array,options:WavDecodeOptions={}){
   return {channels,sampleRate,frames};
 }
 type WavBitDepth = 8|16|24|32|64;
-type MultichannelPcm16 = 3 | 6 | 8;
+type MultichannelPcm16 = 3 | 4 | 6 | 8;
 const extendedSize = 0xffffffff;
 
 /** Mix explicitly mapped multichannel PCM16 without clipping correlated input. */
 function downmixPcm16ToStereo(view: DataView, start: number, frames: number, channels: MultichannelPcm16) {
   const left = new Float32Array(frames), right = new Float32Array(frames);
-  const surroundPairs = channels === 3 ? 0 : channels === 6 ? 1 : 2;
-  const centerGain = Math.SQRT1_2, surroundGain = surroundPairs === 2 ? 0.5 : Math.SQRT1_2;
+  const surroundPairs = channels === 3 ? 0 : channels === 8 ? 2 : 1;
+  const centerGain = channels === 4 ? 0 : Math.SQRT1_2;
+  const surroundGain = surroundPairs === 2 ? 0.5 : Math.SQRT1_2;
+  // Quadraphonic has the back pair immediately after the front pair.
+  const firstSurround = channels === 4 ? 4 : 8;
   const headroom = 1 + centerGain + surroundPairs * surroundGain;
   for (let frame = 0, at = start; frame < frames; frame++, at += channels * 2) {
-    const center = centerGain * view.getInt16(at + 4, true);
+    const center = centerGain ? centerGain * view.getInt16(at + 4, true) : 0;
     let leftSurround = 0, rightSurround = 0;
-    // 5.1 and 7.1 place LFE before the first surround pair.
     for (let pair = 0; pair < surroundPairs; pair++) {
-      const offset = at + 8 + pair * 4;
+      const offset = at + firstSurround + pair * 4;
       leftSurround += view.getInt16(offset, true);
       rightSurround += view.getInt16(offset + 2, true);
     }
@@ -119,12 +121,13 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
         const mask=view.getUint32(start+20,true);
         if (encoding === 1 && bits === 16 && validBits === 16) {
           if (channels === 3 && mask === 0x7) downmixChannels = channels;
+          if (channels === 4 && mask === 0x33) downmixChannels = channels;
           if (channels === 6 && (mask === 0x3f || mask === 0x60f)) downmixChannels = channels;
           if (channels === 8 && mask === 0x63f) downmixChannels = channels;
         }
         const monoOrStereo=channels===1?(mask===0||mask===4):channels===2&&(mask===0||mask===3);
         if(!monoOrStereo&&!downmixChannels)
-          throw new Error('Extensible WAV requires mono center or stereo left/right channels, or a supported 3.0, 5.1, or 7.1 PCM16 speaker mask.');
+          throw new Error('Extensible WAV requires mono center or stereo left/right channels, or a supported 3.0, quadraphonic, 5.1, or 7.1 PCM16 speaker mask.');
       }
       if (bw64 && encoding !== 1) throw Error('BW64 WAV supports integer PCM only.');
       const validPcm=encoding===1&&(bits===16||(!pcm16Only&&(bits===24||bits===32||(bits===8&&!extensible))));
