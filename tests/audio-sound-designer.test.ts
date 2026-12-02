@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { audioImportAccept, audioImportFormat } from '../packages/audio/src/import-formats';
-import { decodeSoundDesignerII } from '../packages/audio/src/sound-designer';
-import { macBinarySoundDesignerFixture, refreshMacBinaryFixtureChecksum, soundDesignerFixture } from './sound-designer-fixture';
+import { decodeSoundDesignerII, pairSoundDesignerForks } from '../packages/audio/src/sound-designer';
+import { appleDoubleSoundDesignerFixture, macBinarySoundDesignerFixture, refreshMacBinaryFixtureChecksum, soundDesignerFixture } from './sound-designer-fixture';
 
 it.each([
   { bits: 8, samples: [-128, -1, 0, 1, 127], expected: [-32768, -256, 0, 256, 32512] },
@@ -53,6 +53,24 @@ it('imports AppleSingle v1 with the Macintosh home file system field and bounded
   const unknownVersion = source.slice();
   new DataView(unknownVersion.buffer).setUint32(4, 0x00030000);
   expect(() => decodeSoundDesignerII(unknownVersion)).toThrow(/AppleSingle/);
+});
+
+it.each([1, 2] as const)('pairs Sound Designer II audio with an AppleDouble v%i sidecar', async version => {
+  const source = soundDesignerFixture([[-8388608, 256, 768], [4194304, 512, -256]], 24, 44100, version);
+  const { data, companion } = appleDoubleSoundDesignerFixture(source);
+  const raw = new File([data], 'Transfer.sd2');
+  const sidecar = (bytes: Uint8Array) => new File([Uint8Array.from(bytes)], '._Transfer.sd2');
+  const paired = await pairSoundDesignerForks(raw, sidecar(companion));
+  expect(paired.name).toBe(raw.name);
+  expect(decodeSoundDesignerII(new Uint8Array(await paired.arrayBuffer()))).toEqual(decodeSoundDesignerII(source));
+  await expect(pairSoundDesignerForks(raw, sidecar(companion.subarray(0, -1)))).rejects.toThrow(/entry bounds/);
+  await expect(pairSoundDesignerForks(raw, sidecar(source))).rejects.toThrow(/AppleDouble/);
+  const duplicate = companion.slice();
+  new DataView(duplicate.buffer).setUint32(26, 2);
+  await expect(pairSoundDesignerForks(raw, sidecar(duplicate))).rejects.toThrow(/entry bounds/);
+  const controller = new AbortController();
+  controller.abort();
+  await expect(pairSoundDesignerForks(raw, sidecar(companion), controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
 });
 
 it.each([129, 130] as const)('imports Sound Designer II from MacBinary version %i', version => {

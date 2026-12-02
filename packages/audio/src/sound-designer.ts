@@ -3,31 +3,65 @@ import type { WavDecodeOptions } from './wav';
 type Fork = { offset: number; end: number };
 const macBinarySignature = 0x6d42494e; // 'mBIN'
 const soundDesignerType = 0x53643266; // 'Sd2f'
+const appleSingleMagic = 0x00051600;
+const appleDoubleMagic = 0x00051607;
 const paddedBlock = (length: number) => Math.ceil(length / 128) * 128;
 
-function appleSingleForks(view: DataView, maxEntries: number) {
+function appleForkEntries(view: DataView, maxEntries: number, magic: number, fileSize = view.byteLength) {
+  const kind = magic === appleDoubleMagic ? 'AppleDouble' : 'AppleSingle';
   const version = view.byteLength >= 26 ? view.getUint32(4) : 0;
-  if ((version !== 0x00010000 && version !== 0x00020000) || view.getUint32(0) !== 0x00051600)
-    throw Error('Sound Designer II requires an AppleSingle v1/v2 or MacBinary II/III file containing both Macintosh forks.');
+  if ((version !== 0x00010000 && version !== 0x00020000) || view.getUint32(0) !== magic)
+    throw Error(magic === appleDoubleMagic ? 'Choose a valid AppleDouble v1/v2 resource fork companion.' :
+      'Sound Designer II requires an AppleSingle v1/v2 or MacBinary II/III file containing both Macintosh forks, or an AppleDouble resource fork companion.');
   // The v1 home file system field and v2 filler have the same width.
   const count = view.getUint16(24);
   const headerEnd = 26 + count * 12;
-  if (count > maxEntries || headerEnd > view.byteLength) throw Error('Invalid Sound Designer II AppleSingle directory.');
+  if (count > maxEntries || headerEnd > view.byteLength) throw Error(`Invalid Sound Designer II ${kind} directory.`);
   const entries = new Map<number, Fork>();
   for (let at = 26; at < headerEnd; at += 12) {
     const id = view.getUint32(at), offset = view.getUint32(at + 4), size = view.getUint32(at + 8);
     const end = offset + size;
-    if (!id || entries.has(id) || (size > 0 && offset < headerEnd) || end > view.byteLength)
-      throw Error('Invalid Sound Designer II AppleSingle entry bounds.');
+    if (!id || entries.has(id) || (size > 0 && offset < headerEnd) || end > fileSize)
+      throw Error(`Invalid Sound Designer II ${kind} entry bounds.`);
     entries.set(id, { offset, end });
   }
   const occupied = [...entries.values()].filter(fork => fork.end > fork.offset).sort((a, b) => a.offset - b.offset);
   if (occupied.some((fork, index) => index > 0 && fork.offset < occupied[index - 1].end))
-    throw Error('Overlapping Sound Designer II AppleSingle entries.');
+    throw Error(`Overlapping Sound Designer II ${kind} entries.`);
+  return entries;
+}
+
+function appleSingleForks(view: DataView, maxEntries: number) {
+  const entries = appleForkEntries(view, maxEntries, appleSingleMagic);
   const pcm = entries.get(1), resource = entries.get(2);
   if (!pcm || pcm.end === pcm.offset || !resource || resource.end === resource.offset)
     throw Error('Sound Designer II requires both the audio data fork and the resource fork.');
   return { pcm, resource };
+}
+
+/** Pair raw SD2 audio with a selected AppleDouble companion for the existing worker importer. */
+export async function pairSoundDesignerForks(data: File, companion: File, signal?: AbortSignal): Promise<File> {
+  signal?.throwIfAborted();
+  const header = new DataView(new ArrayBuffer(50));
+  const maxEntries = 10000;
+  if (!data.size || data.size + companion.size + header.byteLength > 64 * 1024 * 1024)
+    throw Error('Sound Designer II forks must fit within the 64 MiB import limit.');
+  const directory = new DataView(await companion.slice(0, 26 + maxEntries * 12).arrayBuffer());
+  signal?.throwIfAborted();
+  const entries = appleForkEntries(directory, maxEntries, appleDoubleMagic, companion.size);
+  const resource = entries.get(2);
+  if (entries.has(1) || !resource || resource.offset === resource.end)
+    throw Error('The AppleDouble companion must contain a resource fork with the audio data in a separate file.');
+  header.setUint32(0, appleSingleMagic);
+  header.setUint32(4, 0x00020000);
+  header.setUint16(24, 2);
+  header.setUint32(26, 1);
+  header.setUint32(30, header.byteLength);
+  header.setUint32(34, data.size);
+  header.setUint32(38, 2);
+  header.setUint32(42, header.byteLength + data.size);
+  header.setUint32(46, resource.end - resource.offset);
+  return new File([header.buffer, data, companion.slice(resource.offset, resource.end)], data.name, { type: data.type });
 }
 
 function macBinaryForks(view: DataView) {
@@ -108,7 +142,7 @@ export function decodeSoundDesignerII(bytes: Uint8Array, options: WavDecodeOptio
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const macBinary = view.byteLength >= 128 &&
     (view.getUint32(65) === soundDesignerType || view.getUint32(102) === macBinarySignature);
-  const { pcm, resource } = macBinary && view.getUint32(0) !== 0x00051600
+  const { pcm, resource } = macBinary && view.getUint32(0) !== appleSingleMagic
     ? macBinaryForks(view) : appleSingleForks(view, maxChunks);
   const resourceView = new DataView(view.buffer, view.byteOffset + resource.offset, resource.end - resource.offset);
   const { width, sampleRate, count } = soundDesignerMetadata(resourceView, maxChunks);

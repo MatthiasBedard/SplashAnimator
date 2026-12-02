@@ -4,7 +4,7 @@
 
 <script lang="ts">
  import {onDestroy,tick,untrack} from 'svelte';
- import {audioImportAccept} from '../../../packages/audio/src/import-formats';
+ import {audioImportAccept,audioImportFormat} from '../../../packages/audio/src/import-formats';
  import type {AudioAsset} from '../../../packages/document/src';
  let {importFile,importBatch,initialFiles,timelineFrame,timelineLayerName,placementDisabled=false,initialPlaceOnTimeline=false,replacement}:{
   initialFiles?:readonly File[];timelineFrame?:number;timelineLayerName?:string;placementDisabled?:boolean;initialPlaceOnTimeline?:boolean;
@@ -15,6 +15,8 @@
  let placeOnTimeline=$state(untrack(()=>initialPlaceOnTimeline));
  let separateLayers=$state(false);
  let files=$state.raw<File[]>(untrack(()=>[...(initialFiles??[])])),running=$state(false),message=$state(''),error=$state('');
+ let resourceFork=$state.raw<File>();
+ const showResourceFork=$derived(files.length===1&&audioImportFormat(files[0].name)==='sd2');
  const showSeparateLayers=$derived(!!importBatch&&files.length>1&&placeOnTimeline&&!placementDisabled);
  let controller:AbortController|undefined,alive=true;
  let input:HTMLInputElement,importButton:HTMLButtonElement;
@@ -36,10 +38,16 @@
     const where=placement==='separate-layers'?'on separate layers':'on the timeline';
     message=`${selected.length} audio assets imported.${placed ? ` Placed ${where} at frame ${at!+1}.` : ''}`;
    }else{
-    await importFile(selected[0],job.signal,placed);
+    let source=selected[0];
+    if(showResourceFork&&resourceFork){
+      const companion=resourceFork;
+      const {pairSoundDesignerForks}=await import('../../../packages/audio/src/sound-designer');
+      source=await pairSoundDesignerForks(source,companion,job.signal);
+    }
+    await importFile(source,job.signal,placed);
     message=replacement?'Library sound replaced.':placed?`Audio asset imported. Placed on the timeline at frame ${at!+1}.`:'Audio asset imported. Use Edit audio clips to place it on the timeline.';
    }
-   files=[];if(alive)input.value='';
+   files=[];resourceFork=undefined;if(alive)input.value='';
   }
   catch(e){error=String(e);message=replacement?'Replacement did not update the project.':'Import did not update the project.';}
   finally{
@@ -59,9 +67,15 @@
  <p>Replace <strong>{replacement.name}</strong> with mono or stereo audio. Splash keeps the sound’s {replacement.sampleRate.toLocaleString('en-US')} Hz {replacement.channels===1?'mono':'stereo'} format. {replacement.channels===1?'Stereo channels are averaged into mono.':'Mono audio is copied to both stereo channels.'} Clips without an out point follow the new end. Existing trims and effects must fit.</p>
 {/if}
 <label>Audio file <input bind:this={input} type="file" accept={audioImportAccept} multiple={!!importBatch} disabled={running}
- onchange={event=>{files=Array.from(event.currentTarget.files??[]);message='';error='';}} /></label>
+ onchange={event=>{files=Array.from(event.currentTarget.files??[]);resourceFork=undefined;message='';error='';}} /></label>
 {#if files.length===1}<p>Selected: {files[0].name}</p>
 {:else if files.length>1}<p>{files.length} audio files selected</p>{/if}
+{#if showResourceFork}
+ {#key files[0]}
+  <label>AppleDouble resource fork (optional) <input type="file" disabled={running}
+   onchange={event=>{resourceFork=event.currentTarget.files?.[0];message='';error='';}} /></label>
+ {/key}
+{/if}
 {#if timelineFrame!==undefined}
  <label><input type="checkbox" bind:checked={placeOnTimeline} disabled={running||placementDisabled}/> Place on timeline at frame {timelineFrame+1}</label>
  {#if showSeparateLayers}<label><input type="checkbox" bind:checked={separateLayers} disabled={running}/> Place each sound on a separate layer</label>{/if}
@@ -92,7 +106,7 @@
   <li><strong>7.1 WAV</strong> with the standard back-and-side surround mask and signed PCM16, PCM24, or PCM32 imports as stereo. Both surround pairs feed their corresponding sides, and the low-frequency effects channel is omitted.</li>
   <li><strong>AIFF and AIFF-C</strong> support signed 8-, 16-, 24- and 32-bit PCM in AIFF and AIFF-C <code>NONE</code> or <code>twos</code>. AIFF-C also supports unsigned 8-bit <code>raw</code>, signed PCM8 and little-endian PCM16 <code>sowt</code>, little-endian PCM24 <code>42n1</code> and PCM32 <code>23ni</code>, big-endian PCM24 <code>in24</code> and PCM32 <code>in32</code>, normalized floats <code>fl32</code>/<code>FL32</code> and <code>fl64</code>/<code>FL64</code>, Apple IMA4, <code>SDX2</code>, <code>CBD2</code>, and G.711 A-law or μ-law.</li>
   <li><strong>Sun AU</strong> (.au or .snd) supports big- and little-endian files with signed 8-, 16-, 24- and 32-bit PCM, normalized 32- and 64-bit float, or G.711 A-law or μ-law.</li>
-  <li><strong>Sound Designer II</strong> (.sd2 or .sd2.bin) imports mono or stereo PCM at its original sample rate from AppleSingle v1/v2 or MacBinary II/III files containing both Macintosh forks.</li>
+  <li><strong>Sound Designer II</strong> (.sd2 or .sd2.bin) imports mono or stereo PCM at its original sample rate from AppleSingle v1/v2 or MacBinary II/III files. For a split recording, select the audio data file and its AppleDouble companion, often named <code>._filename.sd2</code>.</li>
   <li><strong>MP3, Ogg Opus/Vorbis and FLAC</strong> convert to 48 kHz. Ogg Opus, Vorbis and FLAC support sequential mono and stereo links. If a link is stereo, the import copies any mono links to both channels. FLAC supports native files and Ogg FLAC (.ogg, .oga or .flac) with 8-, 16- or 24-bit samples, including recordings without a declared sample count.</li>
  </ul>
  <p>Floating-point samples must be finite and within −1 to 1. Higher-precision PCM and floating-point samples round to PCM16 without dither. AIFF and Sun AU retain their source rates.</p>
