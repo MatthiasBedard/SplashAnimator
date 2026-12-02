@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { livePresentationFixture } from '../live-motion-presentation-fixture';
-import { newProject, type Vector } from '../../packages/document/src';
+import { newProject, setAudioClips, type Vector } from '../../packages/document/src';
 import { pcm16WavFixture } from '../wav-fixture';
 import { selectedHighRateOpusFixture } from '../timeline-audio-repeats';
 import { openExportSettings } from './export-settings';
@@ -530,6 +530,111 @@ for (const { selected, save } of [false, true].flatMap((selected) =>
     expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(recovery);
   });
 }
+for (const [format, label, selected] of [['webm', 'WebM', false], ['mp4', 'MP4', true]] as const) {
+  test(`browser ${label} ${selected ? 'selected save' : 'full download'} preserves Stream cutoff and independent channel curves`, async ({ page }, testInfo) => {
+    const license = process.env.SPLASH_TEST_LICENSE;
+    test.skip(!license, 'Run with the isolated licensing fixture.');
+    const project = newProject();
+    Object.assign(project, { width: 32, height: 32, duration: 12, fps: 24 });
+    const square: Vector = {
+      id: 'art', kind: 'rectangle', x: 0, y: 0, width: 32, height: 32,
+      rotation: 0, stroke: '#000000', strokeWidth: 0, points: [], fill: '#ff0000',
+    };
+    const layer = project.layers[0];
+    layer.keys = [
+      { frame: 0, shapes: [square] }, { frame: 2, shapes: [square] },
+      { frame: 5, shapes: [{ ...square, fill: '#00ff00' }] },
+      { frame: 9, shapes: [{ ...square, fill: '#0000ff' }] },
+    ];
+    const source = Array.from({ length: 2880 }, (_, i) => Math.round(14746 * Math.sin(i * Math.PI / 20)));
+    project.assets = [{ id: 'tone', path, audio: {
+      name: 'Tone', format: 'pcm16-wav', sampleRate: 48000, channels: 1, frames: source.length,
+    } }];
+    setAudioClips(project, [{ id: 'stream', assetId: 'tone', layerId: layer.id, startFrame: 2, startMode: 'stream',
+      offsetSamples: 240, endSamples: 2640, gain: .8, loopToEnd: true,
+      leftVolumeEnvelope: [{ sample: 0, gain: 1 }, { sample: 2399, gain: 0 }],
+      rightVolumeEnvelope: [{ sample: 0, gain: .25 }, { sample: 2399, gain: .75 }],
+    }]);
+    await page.addInitScript(({ project, license, selected }) => {
+      if (window !== window.top || !license) return;
+      localStorage.setItem('splash-license-v1', license);
+      localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+      if (!selected) return;
+      Reflect.set(window, 'showSaveFilePicker', async (options: { suggestedName: string }) => {
+        const active = navigator.userActivation.isActive;
+        const handle = await (await navigator.storage.getDirectory()).getFileHandle('stream-curves.mp4', { create: true });
+        Reflect.set(window, 'streamCurveFile', { handle, active, name: options.suggestedName });
+        return handle;
+      });
+    }, { project, license, selected });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+    const settings = await openExportSettings(page);
+    await settings.getByLabel('Export format').selectOption(format);
+    const verb = selected ? 'Save' : 'Export';
+    if (selected) {
+      await settings.getByLabel('Export start frame').fill('2');
+      await settings.getByLabel('Export end frame').fill('7');
+      await settings.getByRole('button', { name: 'Use frame range', exact: true }).click();
+    }
+    await settings.getByRole('button', {
+      name: `${verb}${selected ? ' selected' : ''} ${label} with project audio${selected ? ' to file' : ''}…`, exact: true,
+    }).click();
+    const dialog = page.getByRole('dialog', { name: `${verb} ${label} with project audio`, exact: true });
+    await dialog.getByLabel('WAV for ' + path, { exact: true }).setInputFiles({
+      name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(pcm16WavFixture([source], 48000)),
+    });
+    const output = testInfo.outputPath(`stream-channel-curves.${format}`);
+    const publish = dialog.getByRole('button', { name: `${verb} ${label} with audio`, exact: true });
+    if (selected) {
+      await publish.click();
+      await expect(dialog.getByRole('status')).toContainText('Saved 6 MP4 frames');
+      const saved = await page.evaluate(async () => {
+        const { handle, active, name } = Reflect.get(window, 'streamCurveFile');
+        return { active, name, bytes: [...new Uint8Array(await (await (handle as FileSystemFileHandle).getFile()).arrayBuffer())] };
+      });
+      expect(saved.active).toBe(true);
+      expect(saved.name).toMatch(/-audio\.mp4$/);
+      await writeFile(output, Buffer.from(saved.bytes));
+    } else {
+      const [download] = await Promise.all([page.waitForEvent('download'), publish.click()]);
+      await expect(dialog.getByRole('status')).toContainText('Exported 12 WebM frames');
+      await download.saveAs(output);
+    }
+    const file = (await readFile(output)).toString('base64');
+    const decoded = await page.evaluate(async ({ file, selected, source }) => {
+      const bytes = Uint8Array.from(atob(file), character => character.charCodeAt(0));
+      const audio = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(bytes.buffer);
+      const sourceFrame = selected ? 1 : 0;
+      const errors = [], silentPeaks = [];
+      for (let channel = 0; channel < audio.numberOfChannels; channel++) {
+        const actual = audio.getChannelData(channel);
+        let error = 0, energy = 0, peak = 0;
+        for (let i = 0; i < actual.length; i++) {
+          const age = sourceFrame * 2000 + i - 4000;
+          if (age < -512 || age >= 6512) peak = Math.max(peak, Math.abs(actual[i]));
+          if (age < 256 || age >= 5744) continue;
+          const phase = age % 2400;
+          if (phase < 192 || phase >= 2208) continue;
+          const fraction = phase / 2399;
+          const gain = channel === 0 ? 1 - fraction : .25 + .5 * fraction;
+          const expected = source[240 + phase] * .8 * gain / 32768;
+          error += (actual[i] - expected) ** 2;
+          energy += expected ** 2;
+        }
+        errors.push(Math.sqrt(error / energy));
+        silentPeaks.push(peak);
+      }
+      return { frames: audio.length, rate: audio.sampleRate, channels: audio.numberOfChannels, errors, silentPeaks };
+    }, { file, selected, source });
+    expect(decoded).toMatchObject({ rate: 48000, channels: 2 });
+    expect(Math.abs(decoded.frames - (selected ? 12000 : 24000))).toBeLessThanOrEqual(1);
+    for (const error of decoded.errors) expect(error, JSON.stringify(decoded.errors)).toBeLessThan(.2);
+    for (const peak of decoded.silentPeaks) expect(peak).toBeLessThan(.025);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
+  });
+}
+
 const sampleCount = 3200;
 const wav = pcm16WavFixture(
   [
