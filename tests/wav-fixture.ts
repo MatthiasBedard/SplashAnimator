@@ -25,18 +25,16 @@ export function g711WavFixture(codes: number[][], encoding: 'alaw' | 'ulaw', rat
   view.setUint32(46, codes[0].length, true);
   return bytes;
 }
-export function extensibleWavFixture(samples:number[][],rate=8000,bits:16|24|32|64=24,floating=bits===32||bits===64,validBits:number=bits){
+export function extensibleWavFixture(samples:number[][],rate=8000,bits:16|24|32|64=24,floating=bits===32||bits===64,validBits:number=bits,mask=samples.length===1?4:3){
   const packed=pcmWavFixture(samples,rate,false,false,bits,floating),bytes=new Uint8Array(packed.length+24),view=new DataView(bytes.buffer);
   bytes.set(packed.subarray(0,36));bytes.set(packed.subarray(36),60);
   view.setUint32(4,bytes.length-8,true);view.setUint32(16,40,true);view.setUint16(20,0xfffe,true);
-  view.setUint16(36,22,true);view.setUint16(38,validBits,true);view.setUint32(40,samples.length===1?4:3,true);
+  view.setUint16(36,22,true);view.setUint16(38,validBits,true);view.setUint32(40,mask,true);
   bytes.set([floating?3:1,0,0,0,0,0,16,0,128,0,0,170,0,56,155,113],44);
   return bytes;
 }
 export function surroundPcm16WavFixture(samples: number[][], sampleRate = 48000, mask = samples.length === 8 ? 0x63f : 0x60f) {
-  const bytes = extensibleWavFixture(samples, sampleRate, 16);
-  new DataView(bytes.buffer).setUint32(40, mask, true);
-  return bytes;
+  return extensibleWavFixture(samples, sampleRate, 16, false, 16, mask);
 }
 
 /** Wrap standard fmt/data chunks in an RF64 container, with an optional extended JUNK size. */
