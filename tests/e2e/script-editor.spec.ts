@@ -1678,14 +1678,26 @@ test('isolates distinct scripted sound sources in preview, replay and offline in
   await interactive.saveAs(output);
   const offline = await page.context().browser()!.newContext({ offline: true });
   try {
-    const player = await offline.newPage(), network: string[] = [];
+    const player = await offline.newPage(), network: string[] = [], errors: string[] = [];
     player.on('request', request => { if (/^https?:/.test(request.url())) network.push(request.url()); });
+    player.on('pageerror', error => errors.push(error.message));
     await player.addInitScript(() => {
       const contexts: AudioContext[] = [], live = new Set<AudioBufferSourceNode>();
       const starts: { rate: number; channels: number; offset: number; loop: boolean }[] = [];
+      const activation = { denied: true, hold: false, settled: false, release: undefined as (() => void) | undefined };
       const Context = window.AudioContext;
       window.AudioContext = class extends Context {
         constructor(options?: AudioContextOptions) { super(options); contexts.push(this); }
+        override async resume() {
+          if (activation.denied) {
+            activation.denied = false;
+            throw new DOMException('Audio activation was denied.', 'NotAllowedError');
+          }
+          if (!activation.hold) return super.resume();
+          await new Promise<void>(resolve => { activation.release = resolve; });
+          try { await super.resume(); }
+          finally { activation.settled = true; }
+        }
       };
       const start = AudioBufferSourceNode.prototype.start;
       AudioBufferSourceNode.prototype.start = function (when = 0, offset = 0, duration?: number) {
@@ -1699,7 +1711,7 @@ test('isolates distinct scripted sound sources in preview, replay and offline in
         live.delete(this);
         Reflect.apply(disconnect, this, args);
       };
-      Reflect.set(window, 'twoSourceProbe', { contexts, live, starts });
+      Reflect.set(window, 'twoSourceProbe', { contexts, live, starts, activation });
     });
     await player.goto(pathToFileURL(output).href);
     const indicator = player.getByRole('status');
@@ -1709,26 +1721,38 @@ test('isolates distinct scripted sound sources in preview, replay and offline in
       return { contexts: contexts.map((context: AudioContext) => context.state), live: live.size, starts };
     });
     expect(await probe()).toEqual({ contexts: [], live: 0, starts: [] });
-    const send = async (action: string, tick: number) => {
+    const send = async (action: string) => {
       await player.getByLabel('Script input JSON').fill(JSON.stringify({ action }));
       await player.getByRole('button', { name: 'Send JSON', exact: true }).click();
-      await expect(indicator).toHaveText(`Frame 1 · Tick ${tick}`);
     };
-    await send('start', 1);
+    await send('start');
+    await expect(indicator).toContainText('NotAllowedError: Audio activation was denied.');
+    await expect.poll(probe).toEqual({ contexts: ['suspended'], live: 0, starts: [] });
+    await send('start');
+    await expect(indicator).toHaveText('Frame 1 · Tick 1');
     const started = await probe();
     expect(started.starts).toEqual([
       { rate: 8000, channels: 1, offset: .1, loop: true },
       { rate: 16000, channels: 2, offset: .05, loop: true },
     ]);
     expect(started.live).toBe(2);
-    await send('stopBed', 2);
+    await send('stopBed');
+    await expect(indicator).toHaveText('Frame 1 · Tick 2');
     const afterStop = await probe();
     expect(afterStop.live).toBe(1);
     expect(afterStop.starts.slice(2)).toEqual([{ rate: 16000, channels: 2, offset: .15, loop: true }]);
+    await player.evaluate(() => { Reflect.get(window, 'twoSourceProbe').activation.hold = true; });
+    await send('start');
+    await expect.poll(() => player.evaluate(() => !!Reflect.get(window, 'twoSourceProbe').activation.release)).toBe(true);
     await player.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide')));
     await expect.poll(probe).toMatchObject({ contexts: ['closed'], live: 0 });
+    await player.evaluate(() => Reflect.get(window, 'twoSourceProbe').activation.release());
+    await expect.poll(() => player.evaluate(() => Reflect.get(window, 'twoSourceProbe').activation.settled)).toBe(true);
+    expect(await probe()).toEqual({ contexts: ['closed'], live: 0, starts: afterStop.starts });
+    await expect(indicator).toHaveText('Frame 1 · Tick 2');
     await expect(player.getByRole('button', { name: 'Send JSON', exact: true })).toBeDisabled();
     expect(network).toEqual([]);
+    expect(errors).toEqual([]);
   } finally {
     await offline.close();
   }
