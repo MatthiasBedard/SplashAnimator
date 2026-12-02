@@ -530,8 +530,8 @@ for (const { selected, save } of [false, true].flatMap((selected) =>
     expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(recovery);
   });
 }
-for (const [format, label, selected] of [['webm', 'WebM', false], ['mp4', 'MP4', true]] as const) {
-  test(`browser ${label} ${selected ? 'selected save' : 'full download'} preserves Stream cutoff and independent channel curves`, async ({ page }, testInfo) => {
+for (const [format, label, selected, sourceFrame] of [['webm', 'WebM', false, 0], ['mp4', 'MP4', true, 1], ['mp4', 'MP4', true, 3]] as const) {
+  test(`browser ${label} ${sourceFrame === 3 ? 'mid-Stream selected save' : selected ? 'selected save' : 'full download'} preserves Stream cutoff and independent channel curves`, async ({ page }, testInfo) => {
     const license = process.env.SPLASH_TEST_LICENSE;
     test.skip(!license, 'Run with the isolated licensing fixture.');
     const project = newProject();
@@ -573,8 +573,8 @@ for (const [format, label, selected] of [['webm', 'WebM', false], ['mp4', 'MP4',
     await settings.getByLabel('Export format').selectOption(format);
     const verb = selected ? 'Save' : 'Export';
     if (selected) {
-      await settings.getByLabel('Export start frame').fill('2');
-      await settings.getByLabel('Export end frame').fill('7');
+      await settings.getByLabel('Export start frame').fill(String(sourceFrame + 1));
+      await settings.getByLabel('Export end frame').fill(String(sourceFrame + 6));
       await settings.getByRole('button', { name: 'Use frame range', exact: true }).click();
     }
     await settings.getByRole('button', {
@@ -602,34 +602,40 @@ for (const [format, label, selected] of [['webm', 'WebM', false], ['mp4', 'MP4',
       await download.saveAs(output);
     }
     const file = (await readFile(output)).toString('base64');
-    const decoded = await page.evaluate(async ({ file, selected, source }) => {
+    const decoded = await page.evaluate(async ({ file, sourceFrame, source }) => {
       const bytes = Uint8Array.from(atob(file), character => character.charCodeAt(0));
       const audio = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(bytes.buffer);
-      const sourceFrame = selected ? 1 : 0;
-      const errors = [], silentPeaks = [];
+      const errors = [], headErrors = [], silentPeaks = [];
       for (let channel = 0; channel < audio.numberOfChannels; channel++) {
         const actual = audio.getChannelData(channel);
-        let error = 0, energy = 0, peak = 0;
+        let error = 0, energy = 0, headError = 0, headEnergy = 0, peak = 0;
         for (let i = 0; i < actual.length; i++) {
           const age = sourceFrame * 2000 + i - 4000;
           if (age < -512 || age >= 6512) peak = Math.max(peak, Math.abs(actual[i]));
-          if (age < 256 || age >= 5744) continue;
+          if (age < 0 || age >= 6000) continue;
           const phase = age % 2400;
-          if (phase < 192 || phase >= 2208) continue;
           const fraction = phase / 2399;
           const gain = channel === 0 ? 1 - fraction : .25 + .5 * fraction;
           const expected = source[240 + phase] * .8 * gain / 32768;
+          if (sourceFrame === 3 && i < 400) {
+            headError += (actual[i] - expected) ** 2;
+            headEnergy += expected ** 2;
+          }
+          if (age < 256 || age >= 5744 || phase < 192 || phase >= 2208) continue;
           error += (actual[i] - expected) ** 2;
           energy += expected ** 2;
         }
         errors.push(Math.sqrt(error / energy));
+        if (headEnergy) headErrors.push(Math.sqrt(headError / headEnergy));
         silentPeaks.push(peak);
       }
-      return { frames: audio.length, rate: audio.sampleRate, channels: audio.numberOfChannels, errors, silentPeaks };
-    }, { file, selected, source });
+      return { frames: audio.length, rate: audio.sampleRate, channels: audio.numberOfChannels, errors, headErrors, silentPeaks };
+    }, { file, sourceFrame, source });
     expect(decoded).toMatchObject({ rate: 48000, channels: 2 });
     expect(Math.abs(decoded.frames - (selected ? 12000 : 24000))).toBeLessThanOrEqual(1);
     for (const error of decoded.errors) expect(error, JSON.stringify(decoded.errors)).toBeLessThan(.2);
+    if (sourceFrame === 3) expect(decoded.headErrors).toHaveLength(2);
+    for (const error of decoded.headErrors) expect(error).toBeLessThan(.2);
     for (const peak of decoded.silentPeaks) expect(peak).toBeLessThan(.025);
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
   });

@@ -1,5 +1,7 @@
 export const aacSampleRate = 48000;
 export const aacPacketFrames = 1024;
+// Give the decoder one complete overlap window ahead of the authored audio.
+export const aacPrerollFrames = aacPacketFrames;
 const maxBudget = 128 * 1024 * 1024;
 const codec = 'mp4a.40.2';
 
@@ -24,6 +26,12 @@ export function readAacPacket(audio: AacCapture, index: number) {
   const packet = captures.get(audio)?.packets[index];
   if (!packet) throw Error('Invalid prepared AAC packet.');
   return packet.slice();
+}
+
+export function readAacPacketSizes(audio: AacCapture) {
+  const data = captures.get(audio);
+  if (!data) throw Error('Invalid prepared AAC capture.');
+  return Uint32Array.from(data.packets, packet => packet.length);
 }
 
 /** Capture a complete, timestamped AAC-LC track at 48 kHz. Preserve the unpadded
@@ -71,7 +79,7 @@ export async function encodeAac(
   )
     throw Error('Expected unshared Float32 PCM for AAC.');
   const inputSampleCount = length.call(planes[0]) as number;
-  const packetCount = Math.ceil(inputSampleCount / aacPacketFrames);
+  const packetCount = Math.ceil((aacPrerollFrames + inputSampleCount) / aacPacketFrames);
   const paddedFrames = packetCount * aacPacketFrames;
   if (
     inputSampleCount < 1 ||
@@ -87,7 +95,7 @@ export async function encodeAac(
       const value = planes[channel][frame];
       if (!Number.isFinite(value) || value < -1 || value > 1)
         throw Error('AAC PCM must be finite and normalized.');
-      pcm[channel * paddedFrames + frame] = value;
+      pcm[channel * paddedFrames + aacPrerollFrames + frame] = value;
     }
   }
   const config: AudioEncoderConfig & { aac: { format: 'aac' } } = {

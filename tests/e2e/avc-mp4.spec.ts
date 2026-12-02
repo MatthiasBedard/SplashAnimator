@@ -62,7 +62,7 @@ for (const channelCount of [1, 2] as const) {
         () => false,
         (error) => String(error).includes('cancel AAC test'),
       );
-      const limited = await encodeAac(source, 128000, { maxBytes: 5 }).then(
+      const limited = await encodeAac(source, 128000, { maxBytes: 6 }).then(
         () => false,
         (error) => String(error).includes('AAC output exceeds byte budget'),
       );
@@ -149,7 +149,7 @@ for (const channelCount of [1, 2] as const) {
     expect(result.cancelled).toBe(true);
     expect(result.limited).toBe(true);
     expect(result.inputSamples).toBe(4805);
-    expect(result.packets).toBe(5);
+    expect(result.packets).toBe(6);
     expect(result.channels).toBe(channelCount);
     expect(result.samples).toBe(4805);
     expect(result.silencePeak).toBeLessThan(0.025);

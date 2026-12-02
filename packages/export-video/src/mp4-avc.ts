@@ -6,9 +6,11 @@ import {
 } from './avc-samples';
 import {
   aacPacketFrames,
+  aacPrerollFrames,
   aacSampleRate,
   readAacDescription,
   readAacPacket,
+  readAacPacketSizes,
   type AacCapture,
 } from './aac';
 
@@ -67,7 +69,7 @@ const sampleTable = (entry: Uint8Array) =>
     full('stsz', 0, 0, u32(0), u32(0)),
     full('stco', 0, 0, u32(0)),
   );
-function aacTrack(meta: AvcSampleMetadata, audio: AacCapture) {
+function aacTrack(meta: AvcSampleMetadata, audio: AacCapture, sizes: Uint32Array, chunkOffset: number) {
   const description = readAacDescription(audio);
   // Each descriptor wrapping the fixed AAC-LC configuration is less than 128 bytes.
   const descriptor = (tag: number, ...parts: Uint8Array[]) => {
@@ -129,8 +131,27 @@ function aacTrack(meta: AvcSampleMetadata, audio: AacCapture) {
     zeros(2),
   );
   const hdlr = full('hdlr', 0, 0, zeros(4), text('soun'), zeros(12), text('Splash audio\0'));
-  const minf = box('minf', full('smhd', 0, 0, zeros(4)), dinf(), sampleTable(entry));
-  return box('trak', tkhd, box('mdia', mdhd, hdlr, minf));
+  // Keep the preroll in the sample table for decoding, with only the visible
+  // sample range advertised as the track duration.
+  const codedSamples = aacPrerollFrames + audio.inputSampleCount;
+  const remainder = codedSamples % aacPacketFrames;
+  const sizesBytes = zeros(sizes.length * 4);
+  const sizesView = new DataView(sizesBytes.buffer, sizesBytes.byteOffset, sizesBytes.byteLength);
+  sizes.forEach((size, index) => sizesView.setUint32(index * 4, size));
+  const sampleTiming = [u32(remainder ? 2 : 1), u32(sizes.length - Number(!!remainder)), u32(aacPacketFrames)];
+  if (remainder) sampleTiming.push(u32(1), u32(remainder));
+  const table = box('stbl',
+    full('stsd', 0, 0, u32(1), entry),
+    full('stts', 0, 0, ...sampleTiming),
+    full('stsc', 0, 0, u32(1), u32(1), u32(sizes.length), u32(1)),
+    full('stsz', 0, 0, u32(0), u32(sizes.length), sizesBytes),
+    full('stco', 0, 0, u32(1), u32(chunkOffset)),
+    full('sgpd', 1, 0, text('roll'), u32(2), u32(1), u16(0xffff)),
+    full('sbgp', 0, 0, text('roll'), u32(2), u32(1), u32(0), u32(sizes.length - 1), u32(1)),
+  );
+  const minf = box('minf', full('smhd', 0, 0, zeros(4)), dinf(), table);
+  const edit = box('edts', full('elst', 1, 0, u32(1), u64(meta.durationTicks), u64(aacPrerollFrames), u16(1), u16(0)));
+  return box('trak', tkhd, edit, box('mdia', mdhd, hdlr, minf));
 }
 function initialization(meta: AvcSampleMetadata, description: Uint8Array, audioTrack?: Uint8Array) {
   const { width, height, rate, durationTicks } = meta;
@@ -181,7 +202,7 @@ function initialization(meta: AvcSampleMetadata, description: Uint8Array, audioT
   );
   const minf = box('minf', full('vmhd', 0, 1, zeros(8)), dinf(), sampleTable(visual));
   const trak = box('trak', tkhd, box('mdia', mdhd, hdlr, minf));
-  const mvex = audioTrack ? box('mvex', trex(1), trex(2)) : box('mvex', trex(1));
+  const mvex = box('mvex', trex(1));
   return join([
     box('ftyp', text('iso6'), u32(1), text('isomiso6avc1mp41')),
     audioTrack ? box('moov', mvhd, trak, audioTrack, mvex) : box('moov', mvhd, trak, mvex),
@@ -204,7 +225,7 @@ export interface PreparedAvcMp4 {
 }
 let preparing = false,
   reentered = false;
-/** Complete-only fragmented MP4 with AVC and optional AAC-LC. Codec payloads
+/** Complete-only MP4 with fragmented AVC and optional indexed AAC-LC. Codec payloads
  * and caller keyframe flags remain opaque. See W3C ISO BMFF byte-stream format.
  */
 export function prepareAvcMp4(
@@ -232,60 +253,45 @@ export function prepareAvcMp4(
       if (reentered) throw Error('MP4 preparation reentered.');
     };
     const { width, height, frameCount, rate, scale, durationTicks, codec } = meta;
-    const audioTrack = audio === undefined ? undefined : aacTrack(meta, audio);
     if (audio && Math.abs(audio.inputSampleCount - (durationTicks * aacSampleRate) / rate) >= 1)
       throw Error('AAC length does not match the MP4 frame range.');
+    const audioSizes = audio && readAacPacketSizes(audio);
+    const audioTrack = audio && audioSizes ? aacTrack(meta, audio, audioSizes, 0) : undefined;
     const fixedInitBytes = initialization(meta, zeros(0), audioTrack).length;
     const moofBytes = 100; // Fixed one-sample mfhd/traf(tfhd,tfdt-v1,trun) layout.
-    const audioMoofBytes = 96;
     const plannedBytes =
       fixedInitBytes +
       meta.descriptionBytes +
       frameCount * (moofBytes + 8) +
       meta.packetBytes +
-      (audio ? audio.packetCount * (audioMoofBytes + 8) + audio.byteLength : 0);
+      (audio ? 8 + audio.byteLength : 0);
     if (!valid(plannedBytes, 1, limit)) throw Error('MP4 byte budget exceeded.');
     check();
     const description = readPreparedAvcDescription(capture, signal),
-      init = initialization(meta, description, audioTrack);
+      init = initialization(meta, description, audio && audioSizes
+        ? aacTrack(meta, audio, audioSizes, fixedInitBytes + meta.descriptionBytes + 8)
+        : undefined);
     let byteLength = init.length;
     const parts: Uint8Array[] = [init];
     if (byteLength > limit) throw Error('MP4 byte budget exceeded.');
-    let audioIndex = 0,
-      videoIndex = 0;
-    const appendAudio = (track: AacCapture) => {
+    if (audio) {
+      parts.push(u32(audio.byteLength + 8), text('mdat'));
+      byteLength += 8;
+      for (let index = 0; index < audio.packetCount; index++) {
+        check();
+        const packet = readAacPacket(audio, index);
+        parts.push(packet);
+        byteLength += packet.length;
+      }
+    }
+    for (let index = 0; index < frameCount; index++) {
       check();
-      const time = audioIndex * aacPacketFrames;
-      const bytes = readAacPacket(track, audioIndex++);
-      const duration = Math.min(aacPacketFrames, track.inputSampleCount - time);
-      const moof = box(
-        'moof',
-        full('mfhd', 0, 0, u32(videoIndex + audioIndex)),
-        box(
-          'traf',
-          full('tfhd', 0, 0x020000, u32(2)),
-          full('tfdt', 1, 0, u64(time)),
-          full('trun', 0, 0x301, u32(1), u32(audioMoofBytes + 8), u32(duration), u32(bytes.length)),
-        ),
-      );
-      byteLength += moof.length + 8 + bytes.length;
-      parts.push(moof, u32(bytes.length + 8), text('mdat'), bytes);
-    };
-    for (; videoIndex < frameCount; videoIndex++) {
-      check();
-      const index = videoIndex;
-      while (
-        audio &&
-        audioIndex < audio.packetCount &&
-        (audioIndex * aacPacketFrames) / aacSampleRate < (index * scale) / rate
-      )
-        appendAudio(audio);
       const sample = readPreparedAvcSample(capture, index, signal);
       // One original access unit per fragment. DTS=PTS is explicit capture scope.
       const fragment = (offset: number) =>
         box(
           'moof',
-          full('mfhd', 0, 0, u32(index + audioIndex + 1)),
+          full('mfhd', 0, 0, u32(index + 1)),
           box(
             'traf',
             full('tfhd', 0, 0x020000, u32(1)),
@@ -309,7 +315,6 @@ export function prepareAvcMp4(
       if (!valid(byteLength, 1, limit)) throw Error('MP4 byte budget exceeded.');
       parts.push(moof, mdatHeader, sample.bytes);
     }
-    while (audio && audioIndex < audio.packetCount) appendAudio(audio);
     check();
     if (byteLength !== plannedBytes) throw Error('MP4 layout byte accounting changed.');
     let bytes: Uint8Array | undefined = join(parts);
