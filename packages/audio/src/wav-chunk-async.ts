@@ -7,7 +7,7 @@ export interface WavStreamReceipt {bytesWritten:number;frames:number;sampleRate:
 export async function streamPcmWav(channels:readonly Float32Array[],sampleRate:number,write:(bytes:Uint8Array,signal:AbortSignal)=>void|Promise<void>,job:WavStreamOptions={}):Promise<WavStreamReceipt>{
  const {signal,timeoutMs=10000,maxBytes=64*1024*1024,chunkFrames=16384,bitDepth=16}=job,deadline=Date.now()+timeoutMs;
  signal?.throwIfAborted();
- if(bitDepth!==8&&bitDepth!==16&&bitDepth!==24)throw new Error('Invalid WAV bit depth.');
+ if(bitDepth!==8&&bitDepth!==16&&bitDepth!==24&&bitDepth!==32)throw new Error('Invalid WAV bit depth.');
  if(typeof write!=='function'||!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000||!Number.isSafeInteger(chunkFrames)||chunkFrames<1||chunkFrames>16384)throw new Error('Invalid WAV stream options.');
  if(!Number.isInteger(sampleRate)||sampleRate<8000||sampleRate>192000||!Number.isSafeInteger(maxBytes)||maxBytes<44||maxBytes>64*1024*1024)throw new Error('Invalid WAV encoding options.');
  if(!Array.isArray(channels)||channels.length<1||channels.length>2)throw new Error('Invalid WAV channels.');

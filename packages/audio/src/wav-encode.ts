@@ -1,12 +1,14 @@
+export type WavPcmBits = 8 | 16 | 24 | 32;
+
 export interface WavEncodeOptions {
  /** Complete output, including the 44-byte header. At most 64 MiB. */
  maxBytes?:number;
- bitDepth?:8|16|24;
+ bitDepth?:WavPcmBits;
 }
 function prepare(channels:readonly Float32Array[],sampleRate:number,options:WavEncodeOptions,signal?:AbortSignal){
  signal?.throwIfAborted();
  const {maxBytes=64*1024*1024,bitDepth=16}=options;
- if(bitDepth!==8&&bitDepth!==16&&bitDepth!==24)throw new Error('Invalid WAV bit depth.');
+ if(bitDepth!==8&&bitDepth!==16&&bitDepth!==24&&bitDepth!==32)throw new Error('Invalid WAV bit depth.');
  if(!Number.isInteger(sampleRate)||sampleRate<8000||sampleRate>192000)throw new Error('Invalid WAV sample rate.');
  if(!Array.isArray(channels)||channels.length<1||channels.length>2)throw new Error('WAV requires mono or stereo channels.');
  if(!Number.isSafeInteger(maxBytes)||maxBytes<44||maxBytes>64*1024*1024)throw new Error('Invalid WAV output budget.');
@@ -37,9 +39,17 @@ function header(count:number,sampleRate:number,dataBytes:number,total:number,bit
 }
 function samples(sources:readonly Float32Array[],first:number,last:number,bytes:Uint8Array,offset=0,bitDepth=16){
  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
- for(let frame=first;frame<last;frame++)for(const source of sources){const scale=2**(bitDepth-1),value=Math.min(scale-1,Math.max(-scale,Math.round(source[frame]*scale)));if(bitDepth===8)bytes[offset]=value+128;else if(bitDepth===16)view.setInt16(offset,value,true);else {bytes[offset]=value&255;bytes[offset+1]=(value>>8)&255;bytes[offset+2]=(value>>16)&255;}offset+=bitDepth/8;}
+ const scale=2**(bitDepth-1);
+ for(let frame=first;frame<last;frame++)for(const source of sources){
+  const value=Math.min(scale-1,Math.max(-scale,Math.round(source[frame]*scale)));
+  if(bitDepth===8)bytes[offset]=value+128;
+  else if(bitDepth===16)view.setInt16(offset,value,true);
+  else if(bitDepth===32)view.setInt32(offset,value,true);
+  else {bytes[offset]=value&255;bytes[offset+1]=(value>>8)&255;bytes[offset+2]=(value>>16)&255;}
+  offset+=bitDepth/8;
+ }
 }
-/** Encode normalized mono/stereo planar PCM as unsigned PCM8 or signed little-endian PCM16/PCM24 RIFF/WAVE.
+/** Encode normalized mono/stereo planar PCM as unsigned PCM8 or signed little-endian PCM16, PCM24 or PCM32 RIFF/WAVE.
  * Quantization rounds at the selected signed bit depth, saturating positive full scale. No dither,
  * resampling, gain, hidden normalization or source mutation. Source buffers must
  * stay stable for this synchronous call. Validate all samples before allocation.

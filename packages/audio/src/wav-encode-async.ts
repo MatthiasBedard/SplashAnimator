@@ -5,7 +5,7 @@ export interface WavEncodeWorkerOptions extends WavEncodeOptions {signal?:AbortS
 export async function encodePcmWavAsync(channels:readonly Float32Array[],sampleRate:number,job:WavEncodeWorkerOptions={}):Promise<Uint8Array>{
  const {signal,timeoutMs=10000,maxBytes=64*1024*1024,clampDecoded=false,bitDepth=16}=job,deadline=Date.now()+timeoutMs;
  signal?.throwIfAborted();
- if(bitDepth!==8&&bitDepth!==16&&bitDepth!==24)throw new Error('Invalid WAV bit depth.');
+ if(bitDepth!==8&&bitDepth!==16&&bitDepth!==24&&bitDepth!==32)throw new Error('Invalid WAV bit depth.');
  if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000)throw new Error('Invalid WAV encoding deadline.');
  if(!Number.isInteger(sampleRate)||sampleRate<8000||sampleRate>192000||!Number.isSafeInteger(maxBytes)||maxBytes<44||maxBytes>64*1024*1024)throw new Error('Invalid WAV encoding options.');
  if(!Array.isArray(channels)||channels.length<1||channels.length>2)throw new Error('Invalid WAV channels.');

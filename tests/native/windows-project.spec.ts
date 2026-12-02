@@ -1224,7 +1224,7 @@ for (const mode of ['timeline', 'keyframe', 'high-rate'] as const) test(mode ===
   }
 });
 
-test('Windows saves prepared WAV and Opus through the native audio picker', async ({ playwright }, testInfo) => {
+for (const bitDepth of [16, 32]) test(`Windows saves prepared WAV and Opus through the native audio picker${bitDepth === 32 ? ' at PCM32 precision' : ''}`, async ({ playwright }, testInfo) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-audio-file-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -1250,9 +1250,13 @@ test('Windows saves prepared WAV and Opus through the native audio picker', asyn
     await page.getByRole('button', { name: 'Help', exact: true }).click();
     await page.getByRole('button', { name: 'Register…', exact: true }).click();
     const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
-    await registration.getByLabel('Signed license code').fill(await readFile(license!, 'utf8'));
-    await registration.getByRole('button', { name: 'Register license', exact: true }).click();
-    await expect(registration.getByRole('status')).toContainText('License registered.');
+    const code = registration.getByLabel('Signed license code');
+    await expect(code.or(registration.getByRole('button', { name: 'Replace license', exact: true }))).toBeVisible();
+    if (await code.isVisible()) {
+      await code.fill(await readFile(license!, 'utf8'));
+      await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+      await expect(registration.getByRole('status')).toContainText('License registered.');
+    }
     await page.keyboard.press('Escape');
     await openNativeProject(app, folder);
     await page.evaluate(() => Reflect.set(window, 'showSaveFilePicker', undefined));
@@ -1264,6 +1268,7 @@ test('Windows saves prepared WAV and Opus through the native audio picker', asyn
     await dialog.getByLabel('Use project folder WAV files').check();
     await dialog.getByRole('button', { name: 'Prepare audio', exact: true }).click();
     await expect(dialog.getByRole('status')).toContainText('Audio prepared.');
+    await dialog.getByLabel('WAV export precision', { exact: true }).selectOption(String(bitDepth));
     for (const format of ['wav', 'opus'] as const) {
       const label = format === 'wav' ? 'WAV' : 'Opus';
       const button = dialog.getByRole('button', { name: `Save prepared ${label} to file...`, exact: true });
@@ -1281,9 +1286,10 @@ test('Windows saves prepared WAV and Opus through the native audio picker', asyn
       const saved = await readFile(output);
       if (format === 'wav') {
         const pcm = Array.from({ length: 10000 }, (_, i) => i >= 2000 && i < 9200 ? source[240 + (i - 2000) % 3600] / 2 : 0);
-        expect(saved).toEqual(Buffer.from(pcm16WavFixture([pcm], 48000)));
+        const expected = bitDepth === 32 ? pcm32WavFixture([pcm.map(sample => sample * 65536)], 48000) : pcm16WavFixture([pcm], 48000);
+        expect(saved).toEqual(Buffer.from(expected));
       }
-      await writeFile(testInfo.outputPath(`native-audio-picker.${format}`), saved);
+      await writeFile(testInfo.outputPath(`native-audio-picker${bitDepth === 32 && format === 'wav' ? '-pcm32' : ''}.${format}`), saved);
     }
     expect((await loadProject(store)).project).toEqual(project);
     expect(await store.readAudio(assetPath)).toEqual(bytes);

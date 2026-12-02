@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises';
 import {expect,type Page} from '@playwright/test';
 import {pcm16WavFixture} from './wav-fixture';
 
@@ -154,4 +155,40 @@ export async function verifyQuarterRateAudio(page:Page){
  const selected=await save();expect(selected.length).toBe(962);expect(selected.slice(44)).toEqual(full.slice(44+3216*2,44+3675*2));
  const decoded=await page.evaluate(async({full,selected})=>{const context=new OfflineAudioContext(1,1,11025),whole=await context.decodeAudioData(Uint8Array.from(full).buffer),part=await context.decodeAudioData(Uint8Array.from(selected).buffer);let error=0;part.getChannelData(0).forEach((v,i)=>error=Math.max(error,Math.abs(v-whole.getChannelData(0)[3216+i])));return {rate:whole.sampleRate,full:whole.length,selected:part.length,error};},{full,selected});
  expect(decoded).toEqual({rate:11025,full:11025,selected:459,error:0});return {full,selected};
+}
+
+export async function verifyPcm32Export(page: Page, full?: Uint8Array) {
+ const dialog = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+ const precision = dialog.getByLabel('WAV export precision', { exact: true });
+ await expect(precision.locator('option[value="32"]')).toHaveCount(1);
+ await precision.selectOption('32');
+ await dialog.getByRole('button', { name: 'Save prepared WAV to file...', exact: true }).click();
+ await expect(dialog.getByRole('status')).toHaveText('WAV file saved. PCM32 quantization; no dithering.');
+ const download = page.waitForEvent('download');
+ await dialog.getByRole('button', { name: 'Download prepared WAV', exact: true }).click();
+ const output = await (await download).path();
+ const bytes = Uint8Array.from(await page.evaluate(() => Reflect.get(window, 'precisionSaved') as number[]));
+ expect(new Uint8Array(await readFile(output!))).toEqual(bytes);
+ const header = new DataView(bytes.buffer);
+ const frames = full ? 919 : 22050;
+ expect([header.getUint16(20, true), header.getUint16(34, true), header.getUint32(24, true), header.getUint32(40, true), bytes.length])
+  .toEqual([1, 32, 22050, frames * 4, 44 + frames * 4]);
+ const samples = await page.evaluate(() => Array.from((Reflect.get(window, 'rateSources') as AudioBufferSourceNode[])[0].buffer!.getChannelData(0)));
+ const start = full ? 6431 : 0;
+ const audition = dialog.getByLabel('Listen at WAV export precision', { exact: true });
+ await audition.check();
+ await dialog.getByRole('button', { name: 'Play audio', exact: true }).click();
+ await expect(dialog.getByRole('status')).toHaveText('Playing audio.');
+ const played = await page.evaluate(() => Array.from((Reflect.get(window, 'rateSources') as AudioBufferSourceNode[]).at(-1)!.buffer!.getChannelData(0)));
+ await dialog.getByRole('button', { name: 'Stop audio', exact: true }).click();
+ await audition.uncheck();
+ expect(played).toHaveLength(frames);
+ const mismatch = played.findIndex((value, i) => {
+  const sample = Math.min(2147483647, Math.max(-2147483648, Math.round(samples[start + i] * 2147483648)));
+  return header.getInt32(44 + i * 4, true) !== sample || value !== Math.fround(sample / 2147483648);
+ });
+ expect(mismatch, 'first PCM32 file or audition mismatch').toBe(-1);
+ if (full) expect(bytes.subarray(44)).toEqual(full.subarray(44 + start * 4, 44 + (start + frames) * 4));
+ await precision.selectOption('16');
+ return { bytes, reference: new Uint8Array(Float32Array.from(samples).buffer) };
 }

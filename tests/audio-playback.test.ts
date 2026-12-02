@@ -10,7 +10,7 @@ it('auditions selected PCM precision in owned playback buffers without changing 
   expect([...copied.slice(0,7)]).toEqual(expected);expect(input).toEqual(before);quantized.dispose();
  }
  copied=new Float32Array(8000);const original=createAudioPlayback(context as unknown as AudioContext,[input],config);expect(copied).toEqual(before);original.dispose();
- context.createBuffer.mockClear();expect(()=>createAudioPlayback(context as unknown as AudioContext,[input],{...config,bitDepth:32 as 8})).toThrow(/precision/);expect(context.createBuffer).not.toHaveBeenCalled();
+ context.createBuffer.mockClear();expect(()=>createAudioPlayback(context as unknown as AudioContext,[input],{...config,bitDepth:64 as 8})).toThrow(/precision/);expect(context.createBuffer).not.toHaveBeenCalled();
 });
 function fixture(loop=false){
  const nodes:{start:ReturnType<typeof vi.fn>;stop:ReturnType<typeof vi.fn>;disconnect:ReturnType<typeof vi.fn>;connect:ReturnType<typeof vi.fn>;onended:(()=>void)|null;buffer:unknown}[]=[];

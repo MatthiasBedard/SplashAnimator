@@ -3,6 +3,7 @@
   import { license } from './license.svelte';
   import { desktop, saveNativeAudioFile } from './storage';
   import {createAudioPlayback,applyPlaybackPrecision} from '../../../packages/audio/src/playback';
+  import type {WavPcmBits} from '../../../packages/audio/src/wav-encode';
   import type {AudioClip,Project} from '../../../packages/document/src';
   import type {AudioClipPreview,AudioPreviewRange} from './editor-state-types';
   import type {mixTimelinePcm} from '../../../packages/audio/src/pcm';
@@ -18,7 +19,7 @@
     if(exportOpus&&audioMetadata&&timelinePlaybackSampleRate(audioMetadata,48000)>48000)return 'source';
     return exportOpus||clipPreview?.sampleRate===48000?'48000':'source';
   })),conversionNote=$state('');
-  let wavBitDepth=$state<8|16|24>(16);
+  let wavBitDepth=$state<WavPcmBits>(16);
   let listenAtExportPrecision=$state(false);
   let fadeInMs=$state(0),fadeOutMs=$state(0);
   let outputChannels=$state<'source'|'mono'|'stereo'>('source');
@@ -336,7 +337,7 @@
 <label><input type="checkbox" bind:checked={showPresentation} onchange={()=>{clearPresentation();if(showPresentation)void renderPresentation();}}/>Show animation with audio</label>
 {#if showPresentation}<p>Detached animation follows the audio frame, including nested movies. Buttons stay Up and scripts do not run. Rendering may lag playback.</p><canvas bind:this={presentationCanvas} aria-label="Audio animation preview" width="1" height="1"></canvas><p aria-label="Audio animation frame">{presentationFrame===null?'No animation frame displayed.':`Animation frame ${presentationFrame}`}</p>{/if}
 {/if}
-<label>WAV export precision <select aria-label="WAV export precision" bind:value={wavBitDepth} disabled={exporting} onchange={()=>{if(listenAtExportPrecision){stop();status='Export precision changed. Press Play to audition it.';}}}><option value={8}>8-bit PCM (smaller, lower quality)</option><option value={16}>16-bit PCM</option><option value={24}>24-bit PCM</option></select></label>
+<label>WAV export precision <select aria-label="WAV export precision" bind:value={wavBitDepth} disabled={exporting} onchange={()=>{if(listenAtExportPrecision){stop();status='Export precision changed. Press Play to audition it.';}}}><option value={8}>8-bit PCM (smaller, lower quality)</option><option value={16}>16-bit PCM</option><option value={24}>24-bit PCM</option><option value={32}>32-bit PCM (integer)</option></select></label>
 <p>8-bit WAV uses half the sample storage of 16-bit but introduces more quantization noise. 24-bit WAV retains more precision from mixing and effects and uses 50% more sample storage than 16-bit. It cannot restore detail lost during import. All options round without dither; this choice affects WAV download and file save. Enable precision audition below to hear the quantization before export.</p>
 <label><input type="checkbox" bind:checked={listenAtExportPrecision} onchange={()=>{stop();status='Listening precision changed. Press Play to listen.';}}/>Listen at WAV export precision</label>
 <p>When enabled, playback and frame audition use the selected PCM precision. Preview volume and mute still apply. Turning this option on or off, or changing precision while enabled, stops listening. Prepared audio, original files and exported bytes are unchanged by this listening option.</p>
