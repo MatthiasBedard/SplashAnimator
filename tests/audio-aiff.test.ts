@@ -4,7 +4,34 @@ import {decodePcmAiff} from '../packages/audio/src/aiff';
 import {encodePcm16Wav} from '../packages/audio/src/wav-encode';
 import {decodePcm16Wav} from '../packages/audio/src/wav';
 import {audioImportFormat} from '../packages/audio/src/import-formats';
-import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,taggedPcmAifcFixture,twosPcmAifcFixture,unsignedPcmAifcFixture} from './aiff-fixture';
+import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,sdx2AifcFixture,taggedPcmAifcFixture,twosPcmAifcFixture,unsignedPcmAifcFixture} from './aiff-fixture';
+
+it('decodes AIFF-C SDX2 with independent channel history and saturated sample reconstruction', () => {
+  const left = [10, 3, 5, 4, -3, 127, 127, 2, -128, -1];
+  const right = [-10, -3, -5, -4, 3, -127, -127, -2, 126, 1];
+  const pcm = [
+    [200, 218, 268, 32, 14, 32272, 32767, 8, -32768, -32768],
+    [-200, -218, -268, -32, -14, -32272, -32768, -8, 31752, 31754],
+  ];
+  for (const channels of [[left], [left, right]]) {
+    const bytes = sdx2AifcFixture(channels, 3), original = bytes.slice();
+    const decoded = decodePcmAiff(bytes);
+    expect(decoded).toEqual({ frames: left.length, sampleRate: 44100,
+      channels: pcm.slice(0, channels.length).map(channel => Float32Array.from(channel, sample => sample / 32768)) });
+    expect(bytes).toEqual(original);
+    const encodedWidth = bytes.slice();
+    new DataView(encodedWidth.buffer).setUint16(38, 8);
+    expect(decodePcmAiff(encodedWidth)).toEqual(decoded);
+    expect(() => decodePcmAiff(bytes, { maxPcmBytes: left.length * channels.length * 4 - 1 })).toThrow(/budget/);
+    expect(() => decodePcmAiff(bytes.subarray(0, bytes.length - 1))).toThrow();
+    const badSize = bytes.slice();
+    new DataView(badSize.buffer).setUint32(34, left.length + 1);
+    expect(() => decodePcmAiff(badSize)).toThrow(/inconsistent AIFF audio data/);
+    const wrongWidth = bytes.slice();
+    new DataView(wrongWidth.buffer).setUint16(38, 24);
+    expect(() => decodePcmAiff(wrongWidth)).toThrow(/SDX2.*sample size/);
+  }
+});
 
 it('decodes every unsigned 8-bit AIFF-C raw code with exact PCM16 conversion', () => {
   const ascending = Array.from({ length: 256 }, (_, code) => code);
