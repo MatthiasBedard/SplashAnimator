@@ -7,6 +7,7 @@ import { paintBoxBlur } from '../packages/stage/src/box-blur';
 import { blendModes, type BlendMode } from '../packages/document/src/blend-modes';
 import { validateSymbolMotionEffects } from '../packages/document/src/symbol-effects';
 import { softwareBlend } from '../packages/stage/src/software-blend';
+import { MAX_BLUR_RADIUS } from '../packages/document/src/blur';
 
 const shape: Vector = {
   id: 'paint',
@@ -25,11 +26,12 @@ const shape: Vector = {
 
 it('validates the persisted radius and retains prior drawings with no filter', () => {
   const p = newProject();
-  for (const radius of [undefined, 1, 32]) {
+  for (const radius of [undefined, 1, 32, 100, MAX_BLUR_RADIUS, {x: 0, y: 100}, {x: 0, y: 0}]) {
     p.layers[0].keys[0].shapes = [{ ...shape, blurRadius: radius }];
     expect(validateProject(p)).toEqual(p);
   }
-  for (const radius of [-1, 0, 0.5, 33, NaN, Infinity]) {
+  for (const radius of [-1, 0, 0.5, MAX_BLUR_RADIUS + 1, NaN, Infinity,
+    {x: 0, y: -1}, {x: 1.5, y: 0}, {x: 0, y: MAX_BLUR_RADIUS + 1}]) {
     p.layers[0].keys[0].shapes = [{ ...shape, blurRadius: radius }];
     expect(() => validateProject(p)).toThrow(/blur radius/);
   }
@@ -102,10 +104,10 @@ it('validates a graphic instance radius independently of vector blur',()=>{
   const p=newProject();
   p.layers[0].drawingMode='object';
   p.symbols=[{id:'pair',name:'Pair',width:20,height:20,shapes:[shape]}];
-  const placed:Vector={...shape,kind:'symbol',symbolId:'pair',blurRadius:undefined,instanceBlur:32};
+  const placed:Vector={...shape,kind:'symbol',symbolId:'pair',blurRadius:undefined,instanceBlur:{x:100,y:0}};
   p.layers[0].keys[0].shapes=[placed];
   expect(validateProject(p)).toEqual(p);
-  for(const radius of [0,-1,.5,33,Infinity,NaN]){
+  for(const radius of [0,-1,.5,MAX_BLUR_RADIUS+1,Infinity,NaN]){
     placed.instanceBlur=radius;
     expect(()=>validateProject(p)).toThrow(/symbol blur radius/);
   }
@@ -133,10 +135,26 @@ it('keeps copied group blur local and removes it on ungroup',()=>{
   expect(copies.every(s=>!s.groupBlur)).toBe(true);
   expect(a.groupBlur).toEqual({group:'pair',radius:4});
   const p=newProject();
-  for(const radius of [0,NaN,Infinity,1.25,33]){
+  for(const radius of [0,NaN,Infinity,1.25,MAX_BLUR_RADIUS+1]){
     p.layers[0].keys[0].shapes=[{...a,groupBlur:{group:'pair',radius}}];
     expect(()=>validateProject(p)).toThrow(/group blur/);
   }
+});
+
+it('isolates serialized members of one directional group blur in a single pass', () => {
+  const groupBlur = { group: 'pair', radius: { x: 140, y: 0 } };
+  const first = { ...shape, groups: ['pair'], groupBlur };
+  const second = structuredClone({ ...first, id: 'other', x: 20 });
+  const p = newProject();
+  p.layers[0].keys[0].shapes = [first, second];
+  expect(validateProject(p)).toEqual(p);
+  expect(groupDrawingPaint([first, second])).toMatchObject([{
+    kind: 'masked-symbol', blurRadius: { x: 140, y: 0 }, layers: [{ items: [first, second] }],
+  }]);
+  const noBlur = [first, second].map(shape => ({
+    ...shape, groupBlur: { ...shape.groupBlur, radius: { x: 0, y: 0 } },
+  }));
+  expect(groupDrawingPaint(noBlur)).toEqual(noBlur);
 });
 
 it('accepts placement blends only for symbol instances and rejects unknown modes',()=>{

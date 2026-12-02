@@ -3,10 +3,11 @@
   import { SYMBOL_EFFECTS, type SymbolEffectPatch } from '../../../packages/document/src/symbol-effects';
   import { blendModes, isBlendMode } from '../../../packages/document/src/blend-modes';
   import NumberSlider from './NumberSlider.svelte';
+  import BlurControls from './BlurControls.svelte';
   import TintControls from './TintControls.svelte';
 
-  let { instance, button, disabled, scope, onchange }: {
-    instance: Vector; button: boolean; disabled: boolean; scope: unknown;
+  let { instance, button, disabled, scope, maxBlur, onchange }: {
+    instance: Vector; button: boolean; disabled: boolean; scope: unknown; maxBlur: number;
     onchange: (patch: SymbolEffectPatch, label: string) => void;
   } = $props();
   const supported = $derived(SYMBOL_EFFECTS.filter(effect => !button || 'buttons' in effect));
@@ -17,7 +18,10 @@
     const select = event.currentTarget as HTMLSelectElement;
     const effect = available.find(effect => effect.id === select.value);
     select.value = '';
-    if (effect && !disabled) onchange({ [effect.field]: structuredClone(effect.initial) }, `Add ${effect.label.toLowerCase()} effect`);
+    if (effect && !disabled) {
+      const initial = effect.id === 'blur' ? Math.min(effect.initial, maxBlur) : structuredClone(effect.initial);
+      onchange({ [effect.field]: initial }, `Add ${effect.label.toLowerCase()} effect`);
+    }
   }
 </script>
 
@@ -49,12 +53,9 @@
             onchange({ instanceTint: { ...instance.instanceTint, ...patch } }, 'Change instance tint');
         }}/>
     {:else if effect.id === 'blur'}
-      <NumberSlider label={instance.symbolPlayback?.mode === 'movie' ? 'Movie clip blur radius' : 'Graphic blur radius'}
-        caption="Radius (px)" value={instance.instanceBlur ?? 0} min={0} max={32} {disabled} {scope}
-        onchange={value => {
-          if (Number.isInteger(value) && value >= 0 && value <= 32)
-            onchange({ instanceBlur: value || undefined }, 'Change instance blur');
-        }}/>
+      <BlurControls label={instance.symbolPlayback?.mode === 'movie' ? 'Movie clip blur' : 'Graphic blur'}
+        value={instance.instanceBlur} max={maxBlur} {disabled} {scope}
+        onchange={value => onchange({ instanceBlur: value || undefined }, 'Change instance blur')} />
     {:else if effect.id === 'blend'}
       <label class="property-line">Mode
         <select aria-label="Instance blend mode" value={instance.instanceBlend ?? 'normal'} {disabled}

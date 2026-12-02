@@ -1,3 +1,5 @@
+import { MAX_BLUR_RADIUS } from '../../../packages/document/src/blur';
+
 export type TouchMode = 'pan' | 'tool' | 'ignore';
 export const EDITOR_PREFERENCES_CONTEXT = Symbol('editor preferences');
 export const EDITOR_PREFERENCES_KEY = 'splash-editor-preferences-v1';
@@ -11,6 +13,7 @@ export const editorPreferenceDefaults = {
   wheelZoom: true,
   minCanvasZoom: 0.05,
   maxCanvasZoom: 20,
+  maxBlur: 100,
   rulersVisible: true,
   guidesVisible: true,
   snapObjects: false,
@@ -63,6 +66,7 @@ export function normalizeEditorPreferences(value: unknown): EditorPreferences {
     wheelZoom: enabled('wheelZoom'), rulersVisible: enabled('rulersVisible'), guidesVisible: enabled('guidesVisible'),
     minCanvasZoom: validZoomRange ? minCanvasZoom : defaults.minCanvasZoom,
     maxCanvasZoom: validZoomRange ? maxCanvasZoom : defaults.maxCanvasZoom,
+    maxBlur: Math.round(number('maxBlur', 1, MAX_BLUR_RADIUS)),
     snapObjects: enabled('snapObjects'), snapGrid: enabled('snapGrid'), snapGuides: enabled('snapGuides'),
     snapDistance: Math.round(number('snapDistance', SNAP_DISTANCE_MIN, SNAP_DISTANCE_MAX)),
     pressureSize: enabled('pressureSize'),

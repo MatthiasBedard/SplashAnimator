@@ -82,7 +82,8 @@ export function paintCommands(
   blur: typeof paintBoxBlur = paintBoxBlur,
   decodedPixels = 0,
 ): void {
-  if (s.blurRadius || s.blendMode || s.tint?.amount) {
+  const radius = s.blurRadius;
+  if ((typeof radius === 'object' ? radius.x || radius.y : radius) || s.blendMode || s.tint?.amount) {
     blur(ctx,s,tile=>paintCommands(tile,{...s,blurRadius:undefined,blendMode:undefined,tint:undefined,opacity:1},layout,bitmapImage,richPainter,cachedPath,families,blur,decodedPixels),decodedPixels);
     return;
   }

@@ -7,7 +7,7 @@ export function paintBoxBlur(
   shape:
     | RenderVector
     | {
-        blurRadius: number;
+        blurRadius: NonNullable<RenderVector['blurRadius']>;
         opacity: number;
         blendMode?: RenderVector['blendMode'];
         tint?: { color: string; amount: number };
@@ -18,10 +18,13 @@ export function paintBoxBlur(
   selectSoftwareBlend = softwareBlend,
 ) {
   const view = target.getTransform();
-  const radius = Math.round(
-    (shape.blurRadius ?? 0) * Math.max(Math.hypot(view.a, view.b), Math.hypot(view.c, view.d)),
-  );
-  if (!Number.isSafeInteger(radius) || radius < 0) throw Error('Invalid blur raster scale.');
+  const blur = shape.blurRadius ?? 0;
+  const scale = Math.max(Math.hypot(view.a, view.b), Math.hypot(view.c, view.d));
+  const radiusX = Math.round(typeof blur === 'number' ? blur * scale : Math.hypot(view.a * blur.x, view.c * blur.y));
+  const radiusY = Math.round(typeof blur === 'number' ? blur * scale : Math.hypot(view.b * blur.x, view.d * blur.y));
+  if (![radiusX, radiusY].every(radius => Number.isSafeInteger(radius) && radius >= 0))
+    throw Error('Invalid blur raster scale.');
+  const hasBlur = radiusX !== 0 || radiusY !== 0;
   let left = 0,
     top = 0,
     right = target.canvas.width,
@@ -45,8 +48,8 @@ export function paintBoxBlur(
         bottom = Math.max(bottom, py);
       }
     if (left === Infinity) return;
-    const padX = radius + 2 + 2 * shape.strokeWidth * Math.hypot(m.a, m.c);
-    const padY = radius + 2 + 2 * shape.strokeWidth * Math.hypot(m.b, m.d);
+    const padX = radiusX + 2 + 2 * shape.strokeWidth * Math.hypot(m.a, m.c);
+    const padY = radiusY + 2 + 2 * shape.strokeWidth * Math.hypot(m.b, m.d);
     left = Math.max(0, Math.floor(left - padX));
     right = Math.min(target.canvas.width, Math.ceil(right + padX));
     top = Math.max(0, Math.floor(top - padY));
@@ -67,10 +70,10 @@ export function paintBoxBlur(
         top = Math.min(top, py);
         bottom = Math.max(bottom, py);
       }
-    left = Math.max(0, Math.floor(left - radius - 2));
-    right = Math.min(target.canvas.width, Math.ceil(right + radius + 2));
-    top = Math.max(0, Math.floor(top - radius - 2));
-    bottom = Math.min(target.canvas.height, Math.ceil(bottom + radius + 2));
+    left = Math.max(0, Math.floor(left - radiusX - 2));
+    right = Math.min(target.canvas.width, Math.ceil(right + radiusX + 2));
+    top = Math.max(0, Math.floor(top - radiusY - 2));
+    bottom = Math.min(target.canvas.height, Math.ceil(bottom + radiusY + 2));
   }
   if (![left, right, top, bottom].every(Number.isSafeInteger))
     throw Error('Invalid blur raster bounds.');
@@ -78,8 +81,8 @@ export function paintBoxBlur(
   const tint = 'tint' in shape ? shape.tint : undefined;
   const rgb = tint ? parseInt(tint.color.slice(1),16) : 0;
   const blend = selectSoftwareBlend(shape.blendMode);
-  const maxWidth = Math.min(512, right - left) + 2 * radius,
-    maxHeight = Math.min(512, bottom - top) + 2 * radius;
+  const maxWidth = Math.min(512, right - left) + 2 * radiusX,
+    maxHeight = Math.min(512, bottom - top) + 2 * radiusY;
   // Count the destination, decoded images, scratch canvas/readback/output and column sums.
   if (
     !Number.isSafeInteger(decodedPixels) ||
@@ -92,7 +95,7 @@ export function paintBoxBlur(
         (target as CanvasRenderingContext2D & { maskReservedPixels?: number }).maskReservedPixels ??
           0,
       ) +
-      (radius ? 3 * maxWidth * maxHeight + 8 * maxWidth : (tint || blend ? 2 : 1) * maxWidth * maxHeight) +
+      (hasBlur ? 3 * maxWidth * maxHeight + 8 * maxWidth : (tint || blend ? 2 : 1) * maxWidth * maxHeight) +
       (blend ? Math.min(512, right - left) * Math.min(512, bottom - top) : 0) >
       64 * 1024 * 1024
   )
@@ -110,8 +113,9 @@ export function paintBoxBlur(
           0,
       ),
   });
-  const side = 2 * radius + 1,
-    area = side * side;
+  const kernelWidth = 2 * radiusX + 1,
+    kernelHeight = 2 * radiusY + 1,
+    area = kernelWidth * kernelHeight;
   function drawTile(x: number, y: number, w: number, h: number, source?: ImageData) {
     if (blend) {
       source ??= ctx.getImageData(0, 0, w, h);
@@ -131,13 +135,13 @@ export function paintBoxBlur(
       for (let x = left; x < right; x += 512) {
         const w = Math.min(512, right - x),
           h = Math.min(512, bottom - y),
-          width = w + 2 * radius,
-          height = h + 2 * radius;
+          width = w + 2 * radiusX,
+          height = h + 2 * radiusY;
         tile.width = width;
         tile.height = height;
-        ctx.setTransform(view.a, view.b, view.c, view.d, view.e - x + radius, view.f - y + radius);
+        ctx.setTransform(view.a, view.b, view.c, view.d, view.e - x + radiusX, view.f - y + radiusY);
         paint(ctx);
-        if (!radius && !tint) {
+        if (!hasBlur && !tint) {
           drawTile(x, y, w, h);
           continue;
         }
@@ -151,7 +155,7 @@ export function paintBoxBlur(
             input[i+2] = input[i+2] * keep + b;
           }
         }
-        if (!radius) {
+        if (!hasBlur) {
           drawTile(x, y, w, h, image);
           continue;
         }
@@ -167,14 +171,14 @@ export function paintBoxBlur(
             columns[i + 3] += alpha;
           }
         }
-        for (let row = 0; row < side; row++) addRow(row, 1);
+        for (let row = 0; row < kernelHeight; row++) addRow(row, 1);
         for (let row = 0; row < h; row++) {
           if (row) {
             addRow(row - 1, -1);
-            addRow(row + side - 1, 1);
+            addRow(row + kernelHeight - 1, 1);
           }
           const sum = [0, 0, 0, 0];
-          for (let col = 0; col < side; col++)
+          for (let col = 0; col < kernelWidth; col++)
             for (let k = 0; k < 4; k++) sum[k] += columns[col * 4 + k];
           for (let col = 0; col < w; col++) {
             const dst = (row * w + col) * 4,
@@ -183,7 +187,7 @@ export function paintBoxBlur(
             output.data[dst + 3] = alpha / area;
             if (col + 1 < w)
               for (let k = 0; k < 4; k++)
-                sum[k] += columns[(col + side) * 4 + k] - columns[col * 4 + k];
+                sum[k] += columns[(col + kernelWidth) * 4 + k] - columns[col * 4 + k];
           }
         }
         drawTile(x, y, w, h, output);

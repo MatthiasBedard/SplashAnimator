@@ -6,6 +6,8 @@
   import { revealToolbarFocus } from './toolbar-focus';
   import AboutDialog from './AboutDialog.svelte';
   import SymbolEffectsPanel from './SymbolEffectsPanel.svelte';
+  import BlurControls from './BlurControls.svelte';
+  import { MAX_BLUR_RADIUS } from '../../../packages/document/src/blur';
   import { applySymbolEffectPatch } from '../../../packages/document/src/symbol-effects';
   import RegisterDialog from './RegisterDialog.svelte';
   import PluginPreferences from './PluginPreferences.svelte';
@@ -68,9 +70,10 @@
   let wheelZoomByDefault = $state(initialPreferences.wheelZoom);
   let minCanvasZoom = $state(initialPreferences.minCanvasZoom);
   let maxCanvasZoom = $state(initialPreferences.maxCanvasZoom);
+  let maxBlur = $state(initialPreferences.maxBlur);
   function currentEditorPreferences() {
     return normalizeEditorPreferences({
-      pinchZoom, singleTouch, wheelZoom: wheelZoomByDefault, minCanvasZoom, maxCanvasZoom,
+      pinchZoom, singleTouch, wheelZoom: wheelZoomByDefault, minCanvasZoom, maxCanvasZoom, maxBlur,
       rulersVisible, guidesVisible, snapObjects, snapGrid, snapGuides, snapDistance,
       pressureSize, minimumSize, brushResponse, tiltNib, twistNib, brushScreenSize, brushSize,
       pressureOpacity, contactOpacityMinimum, contactOpacityResponse,
@@ -17574,6 +17577,12 @@
         <label>Maximum canvas zoom (%) <input type="number" step="0.1"
           min={canvasZoomPercent(minCanvasZoom)} max={canvasZoomPercent(CANVAS_ZOOM_CEILING)} value={canvasZoomPercent(maxCanvasZoom)}
           onchange={e => maxCanvasZoom = zoomPreference(e.currentTarget, maxCanvasZoom, minCanvasZoom, CANVAS_ZOOM_CEILING)} /></label>
+        <label>Maximum blur (px) <input type="number" min="1" max={MAX_BLUR_RADIUS} step="1" value={maxBlur}
+          onchange={e => {
+            const input = e.currentTarget;
+            if (input.validity.valid && Number.isInteger(input.valueAsNumber)) maxBlur = input.valueAsNumber;
+            input.value = String(maxBlur);
+          }} /></label>
         <label>Show rulers <input type="checkbox" bind:checked={rulersVisible} /></label>
         <label>Show guides <input type="checkbox" bind:checked={guidesVisible} /></label>
         <label>Snap to guides <input type="checkbox" bind:checked={snapGuides} /></label>
@@ -19721,11 +19730,11 @@
               }
             },true);
           }}><option value="normal">Normal</option>{#each blendModes as [value, label] (value)}<option {value}>{label}</option>{/each}</select></label>
-          <NumberSlider label="Group blur radius" caption="Group blur (px)" min={0} max={32}
+          <BlurControls label="Group blur" caption="Group blur (px)" max={maxBlur}
             value={blurGroup.members[0].groupBlur?.radius??0} disabled={activeLayer.locked} scope={inspectorPropertyScope}
             onchange={value=>{
               const target=blurGroup;
-              if(!target || activeLayer.locked || !Number.isInteger(value) || value<0 || value>32)return;
+              if(!target || activeLayer.locked)return;
               edit('Change group blur',()=>{
                 for(const member of target.members){
                   if(value || member.groupBlur?.blendMode || member.groupBlur?.tint)member.groupBlur={...member.groupBlur,group:target.group,radius:value};
@@ -20365,7 +20374,7 @@
         </DockPanel>
         <DockPanel id="effects" heading="EFFECTS" blocked={liveInputBlocked() || !!liveCurveConfig}>
           {#key instance}
-            <SymbolEffectsPanel {instance} button={!!definition?.buttonStates} {disabled} scope={inspectorPropertyScope}
+            <SymbolEffectsPanel {instance} button={!!definition?.buttonStates} {disabled} {maxBlur} scope={inspectorPropertyScope}
               onchange={(patch,label) => {
                 if (gesture || !canEditSymbolInstance(instance)) return;
                 edit(label, () => applySymbolEffectPatch(instance, patch), true, true);
@@ -20571,8 +20580,8 @@
                 }
               },true);
             }}><option value="normal">Normal</option>{#each blendModes as [value, label] (value)}<option {value}>{label}</option>{/each}</select></label>
-            <NumberSlider label="Blur radius" caption="Blur (px)" value={primary.blurRadius??0} min={0} max={32} disabled={activeLayer.locked} scope={inspectorPropertyScope} onchange={value=>{
-              if(!Number.isInteger(value)||value<0||value>32||activeLayer.locked)return;
+            <BlurControls caption="Blur (px)" value={primary.blurRadius} max={maxBlur} disabled={activeLayer.locked} scope={inspectorPropertyScope} onchange={value=>{
+              if(activeLayer.locked)return;
               const ids=new Set(selected);
               edit('Change drawing blur',()=>{
                 for(const s of shapes)if(ids.has(s.id)){if(value)s.blurRadius=value;else delete s.blurRadius;}

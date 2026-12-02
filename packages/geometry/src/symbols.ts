@@ -13,6 +13,7 @@ import {
 } from '../../document/src';
 import { objectBounds } from './layout';
 import { projectSceneData } from '../../document/src/scenes';
+import { hasBlur, sameBlur } from '../../document/src/blur';
 import { matrix, multiply } from './affine';
 
 export function symbolInstance(definition: SymbolDefinition, x: number, y: number): Vector {
@@ -73,7 +74,7 @@ export type SymbolPaintItem = Vector | {
   drawingGroup?: true;
   blendMode?: Vector['instanceBlend'];
   tint?: Vector['instanceTint'];
-  blurRadius?: number;
+  blurRadius?: Vector['blurRadius'];
   opacity: number;
   masks: NonNullable<Project['layerMasks']>;
   layers: { id: string; visible: boolean; items: SymbolPaintItem[] }[];
@@ -86,11 +87,11 @@ export function groupDrawingPaint(items: SymbolPaintItem[]): SymbolPaintItem[] {
   const output: SymbolPaintItem[] = [];
   let previous: Vector['groupBlur'], members: SymbolPaintItem[] = [];
   for (const item of items) {
-    const effect = item.kind !== 'masked-symbol' && item.groupBlur && (item.groupBlur.radius || item.groupBlur.blendMode || item.groupBlur.tint?.amount) && item.groups?.includes(item.groupBlur.group)
+    const effect = item.kind !== 'masked-symbol' && item.groupBlur && (hasBlur(item.groupBlur.radius) || item.groupBlur.blendMode || item.groupBlur.tint?.amount) && item.groups?.includes(item.groupBlur.group)
       ? item.groupBlur : undefined;
     if (!effect) output.push(item);
     else {
-      if (effect.group !== previous?.group || effect.radius !== previous.radius || effect.blendMode !== previous.blendMode ||
+      if (effect.group !== previous?.group || !sameBlur(effect.radius, previous.radius) || effect.blendMode !== previous.blendMode ||
           effect.tint?.amount !== previous.tint?.amount || effect.tint?.color !== previous.tint?.color) {
         members = [];
         output.push({kind:'masked-symbol', drawingGroup:true, opacity:1, blurRadius:effect.radius, blendMode:effect.blendMode, tint:effect.tint?.amount?effect.tint:undefined, masks:[],
@@ -145,7 +146,7 @@ export function expandSymbols(
         mapped === undefined ? source.symbolPlayback : { mode: 'single', firstFrame: mapped },
       );
       const masks = items && definition.timeline?.layerMasks;
-      const blurRadius=items && !definition.buttonStates ? source.instanceBlur : undefined;
+      const blurRadius = items && !definition.buttonStates && hasBlur(source.instanceBlur) ? source.instanceBlur : undefined;
       const blendMode=items && !definition.buttonStates ? source.instanceBlend : undefined;
       const tint=items && !definition.buttonStates && source.instanceTint?.amount ? source.instanceTint : undefined;
       const paintedLayers = masks?.length || blurRadius || blendMode || tint ? symbolLayers(definition).map(layer => ({

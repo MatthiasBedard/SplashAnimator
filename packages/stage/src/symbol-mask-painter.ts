@@ -3,6 +3,7 @@ import { paintBoxBlur } from './box-blur';
 import { compositeLayerMasks } from './layer-mask-compositor';
 import { groupDrawingPaint, type SymbolPaintItem } from '../../geometry/src/symbols';
 import type { Vector } from '../../document/src';
+import { blurAxes } from '../../document/src/blur';
 import type { Bounds } from '../../geometry/src/layout';
 
 /** Group-local effects can be captured over transparency. Blending with the
@@ -17,13 +18,14 @@ export function selectionSymbolRasterBounds(items: SymbolPaintItem[], padding: n
       if (!children.length) continue;
       box = selectionSymbolRasterBounds(children, padding);
       if (box && item.blurRadius) {
-        const halo = item.blurRadius + padding;
-        box = { left: box.left - halo, top: box.top - halo,
-          right: box.right + halo, bottom: box.bottom + halo };
+        const { x, y } = blurAxes(item.blurRadius);
+        box = { left: box.left - x - padding, top: box.top - y - padding,
+          right: box.right + x + padding, bottom: box.bottom + y + padding };
       }
     } else {
       if (item.groupBlur?.blendMode) return null;
-      box = selectionRasterBounds([item], padding + (item.groupBlur?.radius ?? 0));
+      const { x, y } = blurAxes(item.groupBlur?.radius);
+      box = selectionRasterBounds([item], padding + Math.max(x, y));
     }
     if (!box) return null;
     bounds = bounds ? {

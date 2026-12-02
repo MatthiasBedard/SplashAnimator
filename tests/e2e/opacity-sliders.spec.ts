@@ -447,6 +447,111 @@ test('blur on an isolated drawing retains its halo, source paint and opacity thr
   } finally { await output.close(); }
 });
 
+test('changes the blur maximum and renders horizontal-only blur on stage and in exports', async ({ page }) => {
+  const f = await setup(page);
+  await f.select();
+  const radius = page.getByRole('spinbutton', { name: 'Blur radius', exact: true });
+  await expect(radius).toHaveAttribute('max', '100');
+  await radius.fill('100');
+  await radius.press('Tab');
+  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes[0].blurRadius).toBe(100);
+
+  await page.getByRole('button', { name: 'File', exact: true }).press('Enter');
+  await page.getByRole('button', { name: 'Preferences…', exact: true }).press('Enter');
+  const preferences = page.getByRole('dialog', { name: 'Preferences', exact: true });
+  const maximum = preferences.getByRole('spinbutton', { name: 'Maximum blur (px)', exact: true });
+  await maximum.fill('150');
+  await maximum.press('Tab');
+  await preferences.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(radius).toHaveAttribute('max', '150');
+
+  const mode = page.getByRole('combobox', { name: 'Blur mode', exact: true });
+  await mode.selectOption('xy');
+  const x = page.getByRole('spinbutton', { name: 'Blur X', exact: true });
+  const y = page.getByRole('spinbutton', { name: 'Blur Y', exact: true });
+  await expect(y).toHaveValue('100');
+  await expect(x).toHaveAttribute('max', '150');
+  await y.fill('0');
+  await y.press('Tab');
+  await x.fill('130');
+  await x.press('Tab');
+  const saved = () => f.read().then(project => project.layers[0].keys[0].shapes[0].blurRadius);
+  await expect.poll(saved).toEqual({ x: 130, y: 0 });
+  await mode.selectOption('radius');
+  await expect.poll(saved).toBe(130);
+  await f.canvas.press('Control+z');
+  await expect.poll(saved).toEqual({ x: 130, y: 0 });
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
+  await f.select();
+  await expect(mode).toHaveValue('xy');
+  await expect(x).toHaveValue('130');
+  await expect(x).toHaveAttribute('max', '150');
+  const bounds = (await f.canvas.boundingBox())!;
+  await f.canvas.click({ position: { x: bounds.width / 2 + 150, y: bounds.height / 2 + 90 } });
+
+  const stage = () => f.canvas.evaluate((canvas: HTMLCanvasElement) =>
+    [[30, 100], [90, 50]].map(([x, y]) => canvas.getContext('2d')!.getImageData(
+      Math.round(canvas.width / 2 + (x - 200) * devicePixelRatio),
+      Math.round(canvas.height / 2 + (y - 130) * devicePixelRatio), 1, 1).data[1]));
+  await expect.poll(stage).toEqual([157, 255]);
+
+  const project = await f.read();
+  const output = await page.context().newPage();
+  try {
+    await output.setContent(exportHTML(project, 0, true));
+    await expect.poll(() => output.locator('canvas').first().evaluate((canvas: HTMLCanvasElement) =>
+      [[30, 100], [90, 50]].map(([x, y]) => canvas.getContext('2d')!.getImageData(x, y, 1, 1).data[3])))
+      .toEqual([98, 0]);
+  } finally {
+    await output.close();
+  }
+  const chunk = await pngFixture();
+  await page.addScriptTag({ content: chunk.code });
+  const alpha = await page.evaluate(async project => {
+    const api = (window as unknown as { BlurPNG: typeof import('../../apps/editor/src/export-png') }).BlurPNG;
+    const bitmap = await createImageBitmap(await api.exportPNGFrame(project, 0, undefined, true));
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(bitmap, 0, 0);
+      return [[30, 100], [90, 50]].map(([x, y]) => ctx.getImageData(x, y, 1, 1).data[3]);
+    } finally {
+      bitmap.close();
+    }
+  }, project);
+  expect(alpha).toEqual([98, 0]);
+});
+
+test('exports vertical-only blur on a Graphic symbol without a horizontal halo', async ({ page }) => {
+  const f = await setup(page, 'object', false, false, true);
+  await f.select();
+  await page.getByLabel('Add effect', { exact: true }).selectOption('blur');
+  await page.getByLabel('Graphic blur mode', { exact: true }).selectOption('xy');
+  const x = page.getByRole('spinbutton', { name: 'Graphic blur X', exact: true });
+  const y = page.getByRole('spinbutton', { name: 'Graphic blur Y', exact: true });
+  await x.fill('0');
+  await x.press('Tab');
+  await y.fill('60');
+  await y.press('Tab');
+  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes[0].instanceBlur)
+    .toEqual({ x: 0, y: 60 });
+
+  const output = await page.context().newPage();
+  try {
+    await output.setContent(exportHTML(await f.read(), 0, true));
+    const alpha = () => output.locator('canvas').first().evaluate((canvas: HTMLCanvasElement) =>
+      [[60, 50], [30, 100]].map(([x, y]) => canvas.getContext('2d')!.getImageData(x, y, 1, 1).data[3]));
+    await expect.poll(alpha).toEqual([53, 0]);
+  } finally {
+    await output.close();
+  }
+});
+
 for(const blend of [undefined,'multiply','screen','subtract'] as const) test(`minified PNG export preserves blurred alpha across tile seams (${blend??'normal'})`,async({page})=>{
   const chunk=await pngFixture();
   const p=newProject();p.width=700;p.height=80;

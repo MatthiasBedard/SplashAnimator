@@ -52,3 +52,14 @@ it('rejects malformed effect endpoints before writing tracks or executing access
   expect(() => sampleMotionFrame(project, layer.id, { start: 0, end: 8, ease: 'linear' }, 4)).toThrow('original data values');
   expect(reads).toBe(0);
 });
+
+it('interpolates independent blur axes between a radius and an X/Y effect', () => {
+  const { project, layer, to } = fixture();
+  Object.assign(to, { instanceBlur: { x: 144, y: 0 } });
+  const recipe = { start: 0, end: 8, ease: 'linear', symbolContinuity: 'graphics' } as const;
+  const [middle] = sampleMotionFrame(project, layer.id, recipe, 4);
+  expect(middle.instanceBlur).toEqual({ x: 74, y: 2 });
+  generateMotionFrames(project, [layer.id], 0, 8, 'linear');
+  expect(layer.keys.find(key => key.frame === 4)?.shapes[0].instanceBlur).toEqual(middle.instanceBlur);
+  expect(() => validateProject(project)).not.toThrow();
+});

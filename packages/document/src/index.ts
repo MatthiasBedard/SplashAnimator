@@ -24,6 +24,7 @@ export type { FrameLabel } from './frame-labels';
 import { readFrameComments, validateFrameComments, type FrameComment } from './frame-comments';
 import { projectWithSceneData, validateSceneCatalog, type SceneCatalog } from './scenes';
 import { isBlendMode, type BlendMode } from './blend-modes';
+import { validBlur, type Blur } from './blur';
 export type { FrameComment } from './frame-comments';
 /** Existing per-vector point bound shared with gesture producers. */
 export const MAX_VECTOR_POINTS = 100000;
@@ -92,12 +93,12 @@ export type Vector = {
   opacity?: number;
   /** Signed blend of authored RGB paint toward black or white. */
   paintBrightness?: number;
-  blurRadius?: number;
-  instanceBlur?: number;
+  blurRadius?: Blur;
+  instanceBlur?: Blur;
   tint?: Tint;
   instanceTint?: Tint;
   instanceBlend?: BlendMode;
-  groupBlur?: { group: string; radius: number; tint?: Tint; blendMode?: BlendMode };
+  groupBlur?: { group: string; radius: Blur; tint?: Tint; blendMode?: BlendMode };
   blendMode?: BlendMode;
   text?: {
     content: string;
@@ -956,19 +957,18 @@ function validateDocument(input: unknown, references?: Set<string>): void {
           assert(s.kind === 'polygon' && s.fillRule === 'evenodd', 'curved compound fill rule');
         assert(s.fillEnabled === undefined || typeof s.fillEnabled === 'boolean', 'fill enabled');
         assert(s.groupBlur === undefined || (s.groupBlur && typeof s.groupBlur.group === 'string' &&
-          /^[a-zA-Z0-9_-]{1,100}$/.test(s.groupBlur.group) && Number.isInteger(s.groupBlur.radius) &&
+          /^[a-zA-Z0-9_-]{1,100}$/.test(s.groupBlur.group) &&
           (s.groupBlur.blendMode === undefined || isBlendMode(s.groupBlur.blendMode)) &&
           (s.groupBlur.tint === undefined || validTint(s.groupBlur.tint)) &&
-          s.groupBlur.radius >= (s.groupBlur.blendMode || s.groupBlur.tint ? 0 : 1) && s.groupBlur.radius <= 32 && s.kind !== 'symbol' && s.kind !== 'text'), 'group blur');
+          validBlur(s.groupBlur.radius, !!(s.groupBlur.blendMode || s.groupBlur.tint)) && s.kind !== 'symbol' && s.kind !== 'text'), 'group blur');
         assert(s.instanceTint === undefined || (s.kind === 'symbol' && validTint(s.instanceTint)), 'symbol tint');
         assert(s.tint === undefined || (s.kind !== 'symbol' && s.kind !== 'text' && !s.brush?.opacityProfile && validTint(s.tint)), 'drawing tint');
         assert(s.instanceBlend === undefined || (s.kind === 'symbol' &&
           isBlendMode(s.instanceBlend)), 'symbol blend mode');
-        assert(s.instanceBlur === undefined || (s.kind === 'symbol' && Number.isInteger(s.instanceBlur) &&
-          s.instanceBlur >= 1 && s.instanceBlur <= 32), 'symbol blur radius');
+        assert(s.instanceBlur === undefined || (s.kind === 'symbol' && validBlur(s.instanceBlur)), 'symbol blur radius');
         assert(s.blendMode === undefined || (isBlendMode(s.blendMode) && s.kind !== 'text' &&
           s.kind !== 'symbol' && !s.brush?.opacityProfile), 'drawing blend mode');
-        assert(s.blurRadius === undefined || (Number.isInteger(s.blurRadius) && s.blurRadius >= 1 && s.blurRadius <= 32 &&
+        assert(s.blurRadius === undefined || (validBlur(s.blurRadius) &&
           s.kind !== 'text' && s.kind !== 'symbol' && !s.brush?.opacityProfile), 'drawing blur radius');
         assert(s.paintBrightness === undefined || (s.kind !== 'symbol' && finite(s.paintBrightness) &&
           Math.abs(s.paintBrightness) <= 1), 'paint brightness');

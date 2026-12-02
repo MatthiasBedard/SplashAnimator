@@ -1,5 +1,6 @@
 import type { Vector } from './index';
 import { isBlendMode } from './blend-modes';
+import { validBlur } from './blur';
 
 // Keep the document's existing placement fields so saved artwork and renderer
 // adapters can use the same representation for authored and sampled effects.
@@ -37,7 +38,7 @@ export function validateSymbolMotionEffects(shape: Vector) {
   const tint = effectValue(shape, 'instanceTint');
   const percent = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1;
   if (opacity !== undefined && !percent(opacity)) throw Error('Invalid symbol motion opacity.');
-  if (blur !== undefined && (typeof blur !== 'number' || !Number.isInteger(blur) || blur < 1 || blur > 32))
+  if (blur !== undefined && !validBlur(blur))
     throw Error('Invalid symbol motion blur.');
   if (blend !== undefined && !isBlendMode(blend))
     throw Error('Invalid symbol motion blend mode.');

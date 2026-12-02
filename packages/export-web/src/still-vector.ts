@@ -1,4 +1,5 @@
 import { maskPaintChains } from '../../document/src/layer-masks';
+import { hasBlur } from '../../document/src/blur';
 import type { Project, Vector } from '../../document/src';
 import { around, matrix } from '../../geometry/src/affine';
 import type { Command } from '../../geometry/src/drawing';
@@ -86,7 +87,7 @@ export function encodeSvg(
 
   function paint(item: SymbolPaintItem): string {
     if (item.kind === 'masked-symbol') {
-      if (item.blurRadius || item.tint?.amount || item.blendMode)
+      if (hasBlur(item.blurRadius) || item.tint?.amount || item.blendMode)
         throw Error(
           'SVG export does not support grouped blur, tint, or blend effects. Choose a raster format.',
         );
@@ -99,10 +100,10 @@ export function encodeSvg(
     }
     if (item.opacity === 0) return '';
     if (
-      item.blurRadius ||
+      hasBlur(item.blurRadius) ||
       item.tint?.amount ||
       item.blendMode ||
-      item.groupBlur?.radius ||
+      hasBlur(item.groupBlur?.radius) ||
       item.groupBlur?.tint?.amount ||
       item.groupBlur?.blendMode
     )
@@ -252,10 +253,10 @@ export function encodeEps(frame: Frame, tracks: VectorStillTrack[], transparent:
         shape.bitmap ||
         shape.pressurePaint ||
         (shape.opacity ?? 1) !== 1 ||
-        shape.blurRadius ||
+        hasBlur(shape.blurRadius) ||
         shape.tint?.amount ||
         shape.blendMode ||
-        item.groupBlur?.radius ||
+        hasBlur(item.groupBlur?.radius) ||
         item.groupBlur?.tint?.amount ||
         item.groupBlur?.blendMode
       )
