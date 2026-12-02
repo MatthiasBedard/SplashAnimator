@@ -13,6 +13,7 @@
   import PluginPreferences from './PluginPreferences.svelte';
   import ThemePreferences from './ThemePreferences.svelte';
   import AccessibilityPreferences from './AccessibilityPreferences.svelte';
+  import { loadKnownColors } from './known-colors.svelte';
   import { desktopUpdate } from './desktop-update';
   import PluginsDialog from './PluginsDialog.svelte';
   import UpdateDialog from './UpdateDialog.svelte';
@@ -71,6 +72,8 @@
   let workspaceManagerOpen=$state(false);
   let shortcutsOpen=$state(false);
   const initialPreferences = loadEditorPreferences();
+  // User color names (resources/known-colors.json beside the desktop executable).
+  void loadKnownColors();
   let pinchZoom = $state(initialPreferences.pinchZoom);
   let singleTouch = $state<TouchMode>(initialPreferences.singleTouch);
   let wheelZoomByDefault = $state(initialPreferences.wheelZoom);

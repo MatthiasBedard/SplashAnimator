@@ -1,6 +1,35 @@
-import knownColors from './known-colors.json';
+import { SvelteMap } from 'svelte/reactivity';
+import builtInColors from '../src-tauri/resources/known-colors.json';
 
-const KNOWN: Readonly<Record<string, string>> = knownColors;
+/**
+ * Color names by lowercase #rrggbb. The built-in list ships as
+ * `resources/known-colors.json` beside the desktop executable; the desktop
+ * app reads that file at startup so users can add their own names.
+ */
+const KNOWN = new SvelteMap<string, string>(Object.entries(builtInColors));
+const NAME_LIMIT = 64;
+
+/**
+ * Add names from a known-colors file. Keys are hex colors (#RGB or #RRGGBB,
+ * the # optional); values are names. User names extend the built-in list and
+ * replace a built-in name for the same color. Other entries are skipped.
+ */
+export function addKnownColors(text: string): { added: number; skipped: number } {
+  const data: unknown = JSON.parse(text);
+  if (!data || typeof data !== 'object' || Array.isArray(data))
+    throw new Error('The file must be a JSON object of "#rrggbb": "Name" pairs.');
+  let added = 0, skipped = 0;
+  for (const [key, value] of Object.entries(data)) {
+    const raw = key.trim().replace(/^#?/, '').toLowerCase();
+    const hex = /^[\da-f]{3}$/.test(raw) ? [...raw].map(c => c + c).join('') : raw;
+    const name = typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
+    if (!/^[\da-f]{6}$/.test(hex) || !name || name.length > NAME_LIMIT) { skipped++; continue; }
+    if (KNOWN.get('#' + hex) !== name) KNOWN.set('#' + hex, name);
+    added++;
+  }
+  return { added, skipped };
+}
+export const knownColorCount = () => KNOWN.size;
 export type BasicColor =
   'Black' | 'White' | 'Red' | 'Green' | 'Yellow' | 'Blue' | 'Brown' | 'Orange' | 'Pink' | 'Purple' | 'Gray';
 
@@ -8,7 +37,7 @@ export type BasicColor =
 export function knownColorName(color: string): string | undefined {
   const hex = color.toLowerCase();
   if (hex.length === 9 && !hex.endsWith('ff')) return undefined;
-  return KNOWN[hex.slice(0, 7)];
+  return KNOWN.get(hex.slice(0, 7));
 }
 
 /** Which of the eleven basic color terms a color is mostly. */

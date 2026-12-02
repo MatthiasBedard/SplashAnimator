@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import knownColors from '../apps/editor/src/known-colors.json';
+import knownColors from '../apps/editor/src-tauri/resources/known-colors.json';
 import { basicColorName, knownColorName, swatchLabel } from '../apps/editor/src/color-names';
 
 test('known colors are unique lowercase hex with readable names', () => {
@@ -33,4 +33,20 @@ test('other colors fall into one of the eleven basic colors', () => {
     '#652752': 'Purple', '#ef91d1': 'Pink', '#ffd6d6': 'Pink', '#743811': 'Brown', '#b75014': 'Brown', '#9a7b6b': 'Brown',
   };
   for (const [hex, basic] of Object.entries(cases)) expect([hex, basicColorName(hex)]).toEqual([hex, basic]);
+});
+
+test('a user color names file adds and renames colors and skips invalid entries', async () => {
+  const { addKnownColors, knownColorName, swatchLabel } = await import('../apps/editor/src/color-names');
+  expect(addKnownColors(JSON.stringify({
+    '#2389ED': 'Splash Blue', '7562e8': ' Studio  Violet ', '#abc': 'Pale Steel', '#ff0000': 'Fire Engine',
+    'not a color': 'Nope', '#123456': '', '#654321': 42,
+  }))).toEqual({ added: 4, skipped: 3 });
+  expect(knownColorName('#2389ed')).toBe('Splash Blue');
+  expect(knownColorName('#7562E8')).toBe('Studio Violet');
+  expect(knownColorName('#aabbcc')).toBe('Pale Steel');
+  // A user name replaces the built-in name for the same color.
+  expect(knownColorName('#ff0000')).toBe('Fire Engine');
+  expect(swatchLabel('#2389ed')).toEqual({ name: 'Splash Blue' });
+  expect(() => addKnownColors('[1, 2]')).toThrow('JSON object');
+  expect(() => addKnownColors('{ nope')).toThrow();
 });
