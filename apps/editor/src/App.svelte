@@ -21843,7 +21843,7 @@
               The WebM video commands export silent video. Use the commands labelled with project audio to include the soundtrack, for either the full timeline or selected range.
             {/if}
           {:else if exportFormat==='wav'}
-            Export the project soundtrack as uncompressed WAV audio. In the preparation dialog, choose 8-, 16-, 24- or 32-bit PCM precision, the audio range, sample rate and channels, then download or save the prepared WAV. The default is 16-bit. Enable Listen at WAV export precision to audition the chosen quality before saving. Preparation does not start playback or change your project.
+            Export the project soundtrack as uncompressed WAV audio. In the preparation dialog, choose 8-, 16-, 24- or 32-bit PCM precision, or 32-bit floating-point. Set the audio range, sample rate and channels, then download or save the prepared WAV. The default is 16-bit. Enable Listen at WAV export precision to audition the chosen quality before saving. Preparation does not start playback or change your project.
           {:else if exportFormat==='opus'}
             Download or save the timeline soundtrack as a compressed 48 kHz Opus file. The preparation dialog lets you choose the full timeline or a frame range and audition the mix.
           {:else if exportFormat==='html'}

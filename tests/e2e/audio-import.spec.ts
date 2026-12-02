@@ -5,7 +5,7 @@ import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline,moveAudioClipTo
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
 import {stereoTimelineWaveformFixture,verifyStereoTimelineWaveform,timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,prepareRangeBeforeMissingAudio,prepareRangeWithManualWav,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
 import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWaveformFixture,selectedHighRateOpusFixture,verifyDenseEnvelopeWaveforms,verifyDenseEnvelopeWav,verifyRepeatWaveform} from '../timeline-audio-repeats';
-import {prepareHalfRateAudio,verifyPcm32Export,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
+import {prepareHalfRateAudio,verifyHighPrecisionWav,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import {test,expect,type Page} from '@playwright/test';
 import {readFile,writeFile} from 'node:fs/promises';
 import {newLayer,newProject,setAudioClips,type Project} from '../../packages/document/src';
@@ -1953,7 +1953,9 @@ test('audio preview exports 22050 Hz WAV with retained pitch and duration',async
  },{project,license});
  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
  const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1')),dialog=await prepareHalfRateAudio(page);
- const pcm32 = await verifyPcm32Export(page);
+ const float32 = await verifyHighPrecisionWav(page, true);
+ await writeFile(testInfo.outputPath('wav-float32-full.wav'), float32.bytes);
+ const pcm32 = await verifyHighPrecisionWav(page, false);
  await writeFile(testInfo.outputPath('pcm32-full.wav'), pcm32.bytes);
  await writeFile(testInfo.outputPath('pcm32-prepared-reference.f32le'), pcm32.reference);
  const pcm8=await verifyPcm8Export(page);const pcm8Pending=page.waitForEvent('download');await dialog.getByRole('button',{name:'Download prepared WAV',exact:true}).click();expect([...await readFile((await (await pcm8Pending).path())!)]).toEqual(pcm8);
@@ -1967,7 +1969,9 @@ test('audio preview exports 22050 Hz WAV with retained pitch and duration',async
   return {frames:buffer.length,rate:buffer.sampleRate,error};
  },[...bytes]);expect(decoded).toMatchObject({frames:22050,rate:22050});expect(decoded.error).toBeLessThan(.002);
  const selected24=await verifyPcm24Selection(page,pcm24);
- const selected32 = await verifyPcm32Export(page, pcm32.bytes);
+ const selectedFloat = await verifyHighPrecisionWav(page, true, float32.bytes);
+ await writeFile(testInfo.outputPath('wav-float32-selected.wav'), selectedFloat.bytes);
+ const selected32 = await verifyHighPrecisionWav(page, false, pcm32.bytes);
  await writeFile(testInfo.outputPath('pcm32-selected.wav'), selected32.bytes);
  await dialog.getByLabel('WAV export precision',{exact:true}).selectOption('24');
  const selectedDownload=page.waitForEvent('download');await dialog.getByRole('button',{name:'Download prepared WAV',exact:true}).click();expect([...await readFile((await (await selectedDownload).path())!)]).toEqual(selected24);

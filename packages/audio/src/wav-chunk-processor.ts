@@ -12,7 +12,7 @@ export function createWavChunkProcessor(){
    const request=message as Record<string,unknown>;
    if(!chunks){
     if(request.type!=='start'||Object.keys(request).some(k=>!['type','channels','sampleRate','options'].includes(k)))throw new Error('Expected WAV chunk start.');
-    if(request.options!==undefined&&(!request.options||typeof request.options!=='object'||Array.isArray(request.options)||Object.keys(request.options).some(k=>!['chunkFrames','maxBytes','bitDepth'].includes(k))))throw new Error('Invalid WAV chunk options.');
+    if(request.options!==undefined&&(!request.options||typeof request.options!=='object'||Array.isArray(request.options)||Object.keys(request.options).some(k=>!['chunkFrames','maxBytes','bitDepth','floating'].includes(k))))throw new Error('Invalid WAV chunk options.');
     chunks=createPcmWavChunks(request.channels as Float32Array[],request.sampleRate as number,request.options as WavChunkOptions|undefined);
    }else if(request.type!=='ack'||Object.keys(request).length!==2||request.sequence!==sequence-1)throw new Error('Invalid WAV chunk acknowledgement.');
    const next=chunks.next();

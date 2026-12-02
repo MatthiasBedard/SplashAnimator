@@ -1224,7 +1224,7 @@ for (const mode of ['timeline', 'keyframe', 'high-rate'] as const) test(mode ===
   }
 });
 
-for (const bitDepth of [16, 32]) test(`Windows saves prepared WAV and Opus through the native audio picker${bitDepth === 32 ? ' at PCM32 precision' : ''}`, async ({ playwright }, testInfo) => {
+for (const precision of [16, 32, 'float32'] as const) test(`Windows saves prepared WAV and Opus through the native audio picker${precision === 32 ? ' at PCM32 precision' : precision === 'float32' ? ' at floating-point precision' : ''}`, async ({ playwright }, testInfo) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-audio-file-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -1268,7 +1268,7 @@ for (const bitDepth of [16, 32]) test(`Windows saves prepared WAV and Opus throu
     await dialog.getByLabel('Use project folder WAV files').check();
     await dialog.getByRole('button', { name: 'Prepare audio', exact: true }).click();
     await expect(dialog.getByRole('status')).toContainText('Audio prepared.');
-    await dialog.getByLabel('WAV export precision', { exact: true }).selectOption(String(bitDepth));
+    await dialog.getByLabel('WAV export precision', { exact: true }).selectOption(String(precision));
     for (const format of ['wav', 'opus'] as const) {
       const label = format === 'wav' ? 'WAV' : 'Opus';
       const button = dialog.getByRole('button', { name: `Save prepared ${label} to file...`, exact: true });
@@ -1286,10 +1286,17 @@ for (const bitDepth of [16, 32]) test(`Windows saves prepared WAV and Opus throu
       const saved = await readFile(output);
       if (format === 'wav') {
         const pcm = Array.from({ length: 10000 }, (_, i) => i >= 2000 && i < 9200 ? source[240 + (i - 2000) % 3600] / 2 : 0);
-        const expected = bitDepth === 32 ? pcm32WavFixture([pcm.map(sample => sample * 65536)], 48000) : pcm16WavFixture([pcm], 48000);
-        expect(saved).toEqual(Buffer.from(expected));
+        if (precision === 'float32') {
+          expect([saved.readUInt16LE(20), saved.readUInt16LE(34), saved.readUInt32LE(24), saved.readUInt32LE(46), saved.length])
+            .toEqual([3, 32, 48000, pcm.length, 58 + pcm.length * 4]);
+          expect(Array.from({ length: pcm.length }, (_, i) => saved.readFloatLE(58 + i * 4))).toEqual(pcm.map(sample => sample / 32768 || 0));
+        } else {
+          const expected = precision === 32 ? pcm32WavFixture([pcm.map(sample => sample * 65536)], 48000) : pcm16WavFixture([pcm], 48000);
+          expect(saved).toEqual(Buffer.from(expected));
+        }
       }
-      await writeFile(testInfo.outputPath(`native-audio-picker${bitDepth === 32 && format === 'wav' ? '-pcm32' : ''}.${format}`), saved);
+      const suffix = format === 'wav' && precision !== 16 ? (precision === 32 ? '-pcm32' : '-float32') : '';
+      await writeFile(testInfo.outputPath(`native-audio-picker${suffix}.${format}`), saved);
     }
     expect((await loadProject(store)).project).toEqual(project);
     expect(await store.readAudio(assetPath)).toEqual(bytes);

@@ -19,7 +19,7 @@
     if(exportOpus&&audioMetadata&&timelinePlaybackSampleRate(audioMetadata,48000)>48000)return 'source';
     return exportOpus||clipPreview?.sampleRate===48000?'48000':'source';
   })),conversionNote=$state('');
-  let wavBitDepth=$state<WavPcmBits>(16);
+  let wavPrecision=$state<WavPcmBits|'float32'>(16);
   let listenAtExportPrecision=$state(false);
   let fadeInMs=$state(0),fadeOutMs=$state(0);
   let outputChannels=$state<'source'|'mono'|'stereo'>('source');
@@ -43,7 +43,7 @@
       const audio=new AudioContext({sampleRate:prepared.sampleRate});ownedContext=audio;auditionContext=audio;auditioning=true;
       const buffer=audio.createBuffer(prepared.channels.length,part.end-part.start,prepared.sampleRate);
       prepared.channels.forEach((channel,index)=>buffer.copyToChannel(channel.slice(part.start-whole.start,part.end-whole.start),index));
-      if(listenAtExportPrecision)applyPlaybackPrecision(buffer,wavBitDepth);
+      if(listenAtExportPrecision&&wavPrecision!=='float32')applyPlaybackPrecision(buffer,wavPrecision);
       const source=audio.createBufferSource(),gain=audio.createGain();auditionSource=source;auditionGain=gain;
       source.buffer=buffer;gain.gain.value=previewMuted?0:previewVolume/100;source.connect(gain);gain.connect(audio.destination);
       source.onended=()=>{if(auditionSource===source){stopAudition();status='Frame audition ended.';}};
@@ -175,11 +175,13 @@
       status = 'Audio export stopped.';
       return;
     }
-    const bitDepth=wavBitDepth,bitrate=opusBitrate;
+    const precision=wavPrecision,bitrate=opusBitrate;
+    const floating=precision==='float32',bitDepth=floating?32:precision;
+    const wavOptions={bitDepth,floating};
     if(format==='opus'&&!opusBitratePresets.includes(bitrate)){error='Choose a supported Opus bitrate.';return;}
     const label=format==='opus'?'Opus':'WAV';
     const filename=`splash-audio.${format}`,mime=format==='opus'?'audio/ogg':'audio/wav';
-    const description=format==='opus'?'Ogg Opus audio':`PCM${bitDepth} WAV audio`;
+    const description=format==='opus'?'Ogg Opus audio':floating?'32-bit floating-point WAV audio':`PCM${bitDepth} WAV audio`;
     const controller=new AbortController();exportJob=controller;exporting=true;exportLabel=label;error='';status=`Encoding ${label}...`;
     let destination:ReturnType<typeof import('../../../packages/export-video/src/media-destination').createMediaWritableDestination>|undefined;
     let deadline=0,timer:ReturnType<typeof setTimeout>|undefined;
@@ -214,12 +216,12 @@
           return encodeOggOpus(channels,{signal:controller.signal,timeoutMs:remaining(),maxBytes:64*1024*1024,bitrate});
         }
         const {encodePcmWavAsync}=await import('../../../packages/audio/src/wav-encode-async');
-        return encodePcmWavAsync(prepared.channels,prepared.sampleRate,{signal:controller.signal,timeoutMs:remaining(),bitDepth});
+        return encodePcmWavAsync(prepared.channels,prepared.sampleRate,{signal:controller.signal,timeoutMs:remaining(),...wavOptions});
       };
       // WAV can stream directly. Opus must complete successfully before opening a writer.
       const bytes=!handle||format==='opus'?await Promise.race([work(),stopped]):undefined;
       active();
-      const detail=format==='opus'?`48 kHz at a target of ${bitrate/1000} kbps.`:`PCM${bitDepth} quantization; no dithering.`;
+      const detail=format==='opus'?`48 kHz at a target of ${bitrate/1000} kbps.`:floating?'32-bit floating-point samples.':`PCM${bitDepth} quantization; no dithering.`;
       if(nativeSave){
         if(!bytes)throw new Error('Audio encoding did not produce a file.');
         clearTimeout(timer);
@@ -257,7 +259,7 @@
           status='Streaming WAV file...';
           receipt=await streamPcmWav(prepared.channels,prepared.sampleRate,async(chunk,signal)=>{
             active();await sink.write(chunk,signal);active();
-          },{signal:controller.signal,timeoutMs:remaining(),bitDepth});
+          },{signal:controller.signal,timeoutMs:remaining(),...wavOptions});
         }
         active();clearTimeout(timer);committing=true;status=`Finishing ${label} file...`;
         await sink.commit(receipt,controller.signal);destination=undefined;
@@ -296,7 +298,7 @@
     const prepared=result;if(!prepared||busy||playing)return;error='';const token=++version;
     stopAudition();
     try{
-      if(!playback){const audio=new AudioContext({sampleRate:prepared.sampleRate});context=audio;playback=createAudioPlayback(audio,prepared.channels,{startFrame:preparedFirst-1,endFrame:preparedLast,fps,sampleRate:prepared.sampleRate,loop:previewLoop,...(listenAtExportPrecision?{bitDepth:wavBitDepth}:{})});playback.seek(currentFrame-1);hasPlayback=true;}
+      if(!playback){const audio=new AudioContext({sampleRate:prepared.sampleRate});context=audio;playback=createAudioPlayback(audio,prepared.channels,{startFrame:preparedFirst-1,endFrame:preparedLast,fps,sampleRate:prepared.sampleRate,loop:previewLoop,...(listenAtExportPrecision&&wavPrecision!=='float32'?{bitDepth:wavPrecision}:{})});playback.seek(currentFrame-1);hasPlayback=true;}
       playback.setVolume(previewMuted?0:previewVolume/100);
       const activePlayback=playback;playing=true;status='Starting audio...';followAction(playButton,pauseButton);const position=await activePlayback.play();
       if(!alive||version!==token||playback!==activePlayback||!position)return;
@@ -337,7 +339,7 @@
 <label><input type="checkbox" bind:checked={showPresentation} onchange={()=>{clearPresentation();if(showPresentation)void renderPresentation();}}/>Show animation with audio</label>
 {#if showPresentation}<p>Detached animation follows the audio frame, including nested movies. Buttons stay Up and scripts do not run. Rendering may lag playback.</p><canvas bind:this={presentationCanvas} aria-label="Audio animation preview" width="1" height="1"></canvas><p aria-label="Audio animation frame">{presentationFrame===null?'No animation frame displayed.':`Animation frame ${presentationFrame}`}</p>{/if}
 {/if}
-<label>WAV export precision <select aria-label="WAV export precision" bind:value={wavBitDepth} disabled={exporting} onchange={()=>{if(listenAtExportPrecision){stop();status='Export precision changed. Press Play to audition it.';}}}><option value={8}>8-bit PCM (smaller, lower quality)</option><option value={16}>16-bit PCM</option><option value={24}>24-bit PCM</option><option value={32}>32-bit PCM (integer)</option></select></label>
+<label>WAV export precision <select aria-label="WAV export precision" bind:value={wavPrecision} disabled={exporting} onchange={()=>{if(listenAtExportPrecision){stop();status='Export precision changed. Press Play to audition it.';}}}><option value={8}>8-bit PCM (smaller, lower quality)</option><option value={16}>16-bit PCM</option><option value={24}>24-bit PCM</option><option value={32}>32-bit PCM (integer)</option><option value="float32">32-bit floating-point</option></select></label>
 <p>8-bit WAV uses half the sample storage of 16-bit but introduces more quantization noise. 24-bit WAV retains more precision from mixing and effects and uses 50% more sample storage than 16-bit. It cannot restore detail lost during import. All options round without dither; this choice affects WAV download and file save. Enable precision audition below to hear the quantization before export.</p>
 <label><input type="checkbox" bind:checked={listenAtExportPrecision} onchange={()=>{stop();status='Listening precision changed. Press Play to listen.';}}/>Listen at WAV export precision</label>
 <p>When enabled, playback and frame audition use the selected PCM precision. Preview volume and mute still apply. Turning this option on or off, or changing precision while enabled, stops listening. Prepared audio, original files and exported bytes are unchanged by this listening option.</p>

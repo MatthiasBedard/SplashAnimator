@@ -29,16 +29,40 @@ it('encodes signed PCM32 endpoints and low-level stereo samples without overflow
  expect(()=>encodePcmWav([left,right],48000,{bitDepth:32,maxBytes:83})).toThrow(/budget/);
  expect(()=>encodePcmWav([new Float32Array([1.1])],48000,{bitDepth:32})).toThrow(/normalized/);
 });
-for(const bitDepth of [24,32] as const)it(`validates PCM${bitDepth} worker protocol, data size and receipts`,async()=>{
+it('writes a canonical Float32 WAV including its frame count and exact unquantized interleaving',()=>{
+ const left=Float32Array.from([-1,-0,1e-10,1]);
+ const right=Float32Array.from([1,-1e-10,.123456,0]);
+ const options={bitDepth:32,floating:true} as const;
+ const bytes=encodePcmWav([left,right],44100,options),view=new DataView(bytes.buffer);
+ expect([view.getUint32(4,true),view.getUint32(16,true),view.getUint16(20,true),view.getUint16(36,true),view.getUint32(46,true),view.getUint32(54,true)])
+  .toEqual([82,18,3,0,4,32]);
+ expect(Array.from({length:8},(_,i)=>view.getFloat32(58+i*4,true))).toEqual(Array.from({length:4},(_,i)=>[left[i],right[i]]).flat());
+ expect(()=>encodePcmWav([left,right],44100,{...options,maxBytes:89})).toThrow(/budget/);
+ expect(()=>encodePcmWav([left,right],44100,{bitDepth:24,floating:true})).toThrow(/requires 32 bits/);
+ expect(()=>encodePcmWav([Float32Array.from([NaN])],44100,options)).toThrow(/finite and normalized/);
+});
+for(const {bitDepth,floating,expected} of [{bitDepth:24,floating:false,expected:54},{bitDepth:32,floating:false,expected:56},{bitDepth:32,floating:true,expected:70}] as const)
+it(`validates ${floating?'Float32':`PCM${bitDepth}`} worker protocol, data size and receipts`,async()=>{
+ let corruptHeader=false;
  class Worker {
   onmessage:((event:{data:unknown})=>void)|null=null;onerror=null;onmessageerror=null;terminate=vi.fn();processor=createWavChunkProcessor();
-  postMessage(message:Record<string,unknown>){queueMicrotask(()=>{const data=message.type?this.processor.process(message):{ok:true,bytes:encodePcmWav(message.channels as Float32Array[],message.sampleRate as number,message.options as {bitDepth:typeof bitDepth})};this.onmessage?.({data});});}
+  postMessage(message:Record<string,unknown>){queueMicrotask(()=>{
+   const data=message.type?this.processor.process(message):{ok:true,bytes:encodePcmWav(message.channels as Float32Array[],message.sampleRate as number,message.options as {bitDepth:typeof bitDepth;floating:boolean})};
+   if(corruptHeader&&data.bytes&&data.bytes.length>46)data.bytes[46]^=1;
+   this.onmessage?.({data});
+  });}
  }
  vi.stubGlobal('Worker',Worker);const input=[new Float32Array([-.123456,0,.123456])],parts:number[]=[];
- const full=await encodePcmWavAsync(input,8000,{bitDepth}),receipt=await streamPcmWav(input,8000,b=>{parts.push(...b);},{bitDepth,chunkFrames:2});
- const expected=bitDepth===24?54:56;
+ const full=await encodePcmWavAsync(input,8000,{bitDepth,floating}),receipt=await streamPcmWav(input,8000,b=>{parts.push(...b);},{bitDepth,floating,chunkFrames:2});
  expect(Uint8Array.from(parts)).toEqual(full);expect(receipt.bytesWritten).toBe(expected);
  if(bitDepth===24)expect(full[53]).toBe(0);
- await expect(encodePcmWavAsync(input,8000,{bitDepth,maxBytes:expected-1})).rejects.toThrow(/budget/);
- await expect(streamPcmWav(input,8000,()=>{},{bitDepth,signal:AbortSignal.abort()})).rejects.toThrow();
+ await expect(encodePcmWavAsync(input,8000,{bitDepth,floating,maxBytes:expected-1})).rejects.toThrow(/budget/);
+ await expect(streamPcmWav(input,8000,()=>{},{bitDepth,floating,signal:AbortSignal.abort()})).rejects.toThrow();
+ if(floating){
+  corruptHeader=true;
+  const sink=vi.fn();
+  await expect(encodePcmWavAsync(input,8000,{bitDepth,floating})).rejects.toThrow(/encoding header/);
+  await expect(streamPcmWav(input,8000,sink,{bitDepth,floating})).rejects.toThrow(/encoding header/);
+  expect(sink).not.toHaveBeenCalled();
+ }
 });
