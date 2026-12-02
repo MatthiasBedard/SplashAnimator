@@ -1,18 +1,66 @@
 <script lang="ts">
   import type { Vector } from '@splash/document';
-  import { SYMBOL_EFFECTS, type SymbolEffectPatch } from '../../../packages/document/src/symbol-effects';
+  import { SYMBOL_EFFECTS, type SymbolEffectId, type SymbolEffectPatch } from '../../../packages/document/src/symbol-effects';
   import { blendModes, isBlendMode } from '../../../packages/document/src/blend-modes';
   import NumberSlider from './NumberSlider.svelte';
   import BlurControls from './BlurControls.svelte';
   import TintControls from './TintControls.svelte';
 
-  let { instance, button, disabled, scope, maxBlur, onchange }: {
+  let { instance, button, disabled, scope, maxBlur, collapsed, oncollapse, onchange }: {
     instance: Vector; button: boolean; disabled: boolean; scope: unknown; maxBlur: number;
+    collapsed: readonly SymbolEffectId[];
+    oncollapse: (id: SymbolEffectId) => void;
     onchange: (patch: SymbolEffectPatch, label: string) => void;
   } = $props();
+  const panelId = $props.id();
   const supported = $derived(SYMBOL_EFFECTS.filter(effect => !button || 'buttons' in effect));
-  const applied = $derived(supported.filter(effect => instance[effect.field] !== undefined));
+  const applied = $derived.by(() => {
+    const order = instance.instanceEffectOrder ?? [];
+    const rank = (id: SymbolEffectId) => {
+      const index = order.indexOf(id);
+      return index === -1 ? order.length : index;
+    };
+    return supported.filter(effect => instance[effect.field] !== undefined).sort((a, b) => rank(a.id) - rank(b.id));
+  });
   const available = $derived(supported.filter(effect => instance[effect.field] === undefined));
+  let dragged = $state<SymbolEffectId>();
+  let dropTarget = $state<SymbolEffectId>();
+
+  function move(from: number, to: number) {
+    if (disabled || from === to || from < 0 || to < 0 || to >= applied.length) return;
+    const order = applied.map(effect => effect.id);
+    const [id] = order.splice(from, 1);
+    order.splice(to, 0, id);
+    onchange({ instanceEffectOrder: order }, 'Reorder effects');
+  }
+
+  function startDrag(event: DragEvent, id: SymbolEffectId) {
+    if (disabled || applied.length < 2 || !event.dataTransfer) {
+      event.preventDefault();
+      return;
+    }
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('application/x-splash-effect', id);
+    dragged = id;
+  }
+
+  function dragOver(event: DragEvent, id: SymbolEffectId) {
+    if (disabled || !dragged || dragged === id) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    dropTarget = id;
+  }
+
+  function clearDrag() {
+    dragged = dropTarget = undefined;
+  }
+
+  function drop(event: DragEvent, id: SymbolEffectId, index: number) {
+    if (!dragged || disabled) return;
+    event.preventDefault();
+    if (dragged !== id) move(applied.findIndex(effect => effect.id === dragged), index);
+    clearDrag();
+  }
 
   function add(event: Event) {
     const select = event.currentTarget as HTMLSelectElement;
@@ -33,13 +81,26 @@
     {/each}
   </select>
 </label>
-{#each applied as effect (effect.id)}
-  <section class="effect" aria-label={effect.label + ' effect'}>
+{#each applied as effect, index (effect.id)}
+  <section class="effect" class:drop-target={effect.id === dropTarget} aria-label={effect.label + ' effect'}
+    ondragover={event => dragOver(event, effect.id)} ondrop={event => drop(event, effect.id, index)}>
     <header>
-      <strong>{effect.label}</strong>
+      <button type="button" class="effect-toggle" aria-expanded={!collapsed.includes(effect.id)}
+        aria-controls={panelId + '-' + effect.id} onclick={() => oncollapse(effect.id)}>
+        <span class="chevron" aria-hidden="true"></span>{effect.label}
+      </button>
+      {#if applied.length > 1}
+        <span class="drag-handle" class:draggable={!disabled} aria-hidden="true" title="Drag to reorder"
+          draggable={!disabled} ondragstart={event => startDrag(event, effect.id)} ondragend={clearDrag}>⠿</span>
+        <button type="button" aria-label={'Move ' + effect.label + ' up'} title="Move up"
+          disabled={disabled || index === 0} onclick={() => move(index, index - 1)}>↑</button>
+        <button type="button" aria-label={'Move ' + effect.label + ' down'} title="Move down"
+          disabled={disabled || index === applied.length - 1} onclick={() => move(index, index + 1)}>↓</button>
+      {/if}
       <button type="button" aria-label={`Remove ${effect.label.toLowerCase()} effect`}
         {disabled} onclick={() => onchange({ [effect.field]: undefined }, `Remove ${effect.label.toLowerCase()} effect`)}>×</button>
     </header>
+    <div id={panelId + '-' + effect.id} hidden={collapsed.includes(effect.id)}>
     {#if effect.id === 'opacity'}
       <NumberSlider label="Object opacity" caption="Opacity (%)" value={(instance.opacity ?? 1) * 100}
         min={0} max={100} {disabled} {scope} onchange={value => {
@@ -71,12 +132,22 @@
         </select>
       </label>
     {/if}
+    </div>
   </section>
 {/each}
 
 <style>
   select { max-width: 100%; min-width: 0; }
   .effect { border-top: 1px solid var(--line); padding-block: 8px; }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-  header button { min-width: 24px; padding: 0 5px; }
+  .drop-target { border-top-color: var(--accent); }
+  header { display: flex; align-items: center; gap: 4px; }
+  header button { min-width: 24px; padding: 0 4px; }
+  header .effect-toggle {
+    display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0;
+    border-color: transparent; background: transparent; text-align: left; font-weight: 600;
+  }
+  .chevron { width: 6px; height: 6px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(-45deg); }
+  [aria-expanded="true"] .chevron { transform: translateY(-2px) rotate(45deg); }
+  .drag-handle { opacity: .55; padding: 0 2px; }
+  .drag-handle.draggable { cursor: grab; }
 </style>

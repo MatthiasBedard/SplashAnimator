@@ -11,10 +11,26 @@ export const SYMBOL_EFFECTS = [
   { id: 'blend', field: 'instanceBlend', label: 'Blend mode', initial: 'multiply' },
 ] as const;
 
+export type SymbolEffectId = (typeof SYMBOL_EFFECTS)[number]['id'];
 type SymbolEffectField = (typeof SYMBOL_EFFECTS)[number]['field'];
-export type SymbolEffectPatch = { [Field in SymbolEffectField]?: Vector[Field] };
+export type SymbolEffectPatch = Partial<Pick<Vector, SymbolEffectField | 'instanceEffectOrder'>>;
+
+const effectIds = new Set<string>(SYMBOL_EFFECTS.map(effect => effect.id));
+
+export function validSymbolEffectOrder(value: unknown): value is SymbolEffectId[] {
+  if (!Array.isArray(value) || value.length > effectIds.size) return false;
+  const seen = new Set<string>();
+  for (let i = 0; i < value.length; i++) {
+    const entry = Object.getOwnPropertyDescriptor(value, String(i));
+    if (!entry?.enumerable || !('value' in entry) || !effectIds.has(entry.value) || seen.has(entry.value))
+      return false;
+    seen.add(entry.value);
+  }
+  return true;
+}
 
 export function applySymbolEffectPatch(shape: Vector, patch: SymbolEffectPatch) {
+  if (patch.instanceEffectOrder) shape.instanceEffectOrder = [...patch.instanceEffectOrder];
   for (const { field } of SYMBOL_EFFECTS) {
     if (!Object.hasOwn(patch, field)) continue;
     if (patch[field] === undefined) delete shape[field];
@@ -36,6 +52,8 @@ export function validateSymbolMotionEffects(shape: Vector) {
   const blur = effectValue(shape, 'instanceBlur');
   const blend = effectValue(shape, 'instanceBlend');
   const tint = effectValue(shape, 'instanceTint');
+  const order = effectValue(shape, 'instanceEffectOrder');
+  if (order !== undefined && !validSymbolEffectOrder(order)) throw Error('Invalid symbol effect order.');
   const percent = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1;
   if (opacity !== undefined && !percent(opacity)) throw Error('Invalid symbol motion opacity.');
   if (blur !== undefined && !validBlur(blur))

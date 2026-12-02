@@ -8,7 +8,7 @@
   import SymbolEffectsPanel from './SymbolEffectsPanel.svelte';
   import BlurControls from './BlurControls.svelte';
   import { MAX_BLUR_RADIUS } from '../../../packages/document/src/blur';
-  import { applySymbolEffectPatch } from '../../../packages/document/src/symbol-effects';
+  import { applySymbolEffectPatch, type SymbolEffectId } from '../../../packages/document/src/symbol-effects';
   import RegisterDialog from './RegisterDialog.svelte';
   import PluginPreferences from './PluginPreferences.svelte';
   import ThemePreferences from './ThemePreferences.svelte';
@@ -71,6 +71,7 @@
   let minCanvasZoom = $state(initialPreferences.minCanvasZoom);
   let maxCanvasZoom = $state(initialPreferences.maxCanvasZoom);
   let maxBlur = $state(initialPreferences.maxBlur);
+  let collapsedEffects = $state<SymbolEffectId[]>([]);
   function currentEditorPreferences() {
     return normalizeEditorPreferences({
       pinchZoom, singleTouch, wheelZoom: wheelZoomByDefault, minCanvasZoom, maxCanvasZoom, maxBlur,
@@ -20375,6 +20376,9 @@
         <DockPanel id="effects" heading="EFFECTS" blocked={liveInputBlocked() || !!liveCurveConfig}>
           {#key instance}
             <SymbolEffectsPanel {instance} button={!!definition?.buttonStates} {disabled} {maxBlur} scope={inspectorPropertyScope}
+              collapsed={collapsedEffects} oncollapse={id => {
+                collapsedEffects = collapsedEffects.includes(id) ? collapsedEffects.filter(effect => effect !== id) : [...collapsedEffects, id];
+              }}
               onchange={(patch,label) => {
                 if (gesture || !canEditSymbolInstance(instance)) return;
                 edit(label, () => applySymbolEffectPatch(instance, patch), true, true);

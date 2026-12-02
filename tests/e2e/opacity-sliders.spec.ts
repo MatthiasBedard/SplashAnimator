@@ -527,6 +527,50 @@ test('changes the blur maximum and renders horizontal-only blur on stage and in 
   expect(alpha).toEqual([98, 0]);
 });
 
+test('collapses and reorders symbol effect cards without changing their settings', async ({ page }) => {
+  const f = await setup(page, 'object', false, false, true);
+  await f.select();
+  const add = page.getByLabel('Add effect', { exact: true });
+  await add.selectOption('tint');
+  await add.selectOption('blur');
+  const names = () => page.locator('section.effect').evaluateAll(cards =>
+    cards.map(card => card.getAttribute('aria-label')));
+  const blur = page.getByRole('region', { name: 'Blur effect', exact: true });
+  const toggle = blur.getByRole('button', { name: 'Blur', exact: true });
+  const radius = blur.getByRole('spinbutton', { name: 'Graphic blur radius', exact: true });
+  const before = await f.read();
+  await expect.poll(names).toEqual(['Opacity effect', 'Tint effect', 'Blur effect']);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(radius).toBeHidden();
+  expect(await f.read()).toEqual(before);
+
+  await blur.getByRole('button', { name: 'Move Blur up', exact: true }).press('Enter');
+  await expect.poll(names).toEqual(['Opacity effect', 'Blur effect', 'Tint effect']);
+  await expect(radius).toBeHidden();
+  await blur.locator('[draggable=true]').dragTo(page.getByRole('region', { name: 'Opacity effect', exact: true }));
+  await expect.poll(names).toEqual(['Blur effect', 'Opacity effect', 'Tint effect']);
+  const result = await f.read();
+  const expected = structuredClone(before);
+  expected.layers[0].keys[0].shapes[0].instanceEffectOrder = ['blur', 'opacity', 'tint'];
+  expect(result).toEqual(expected);
+  await f.canvas.press('Control+z');
+  await f.select();
+  await expect.poll(names).toEqual(['Opacity effect', 'Blur effect', 'Tint effect']);
+  await f.canvas.press('Control+Shift+z');
+  await expect.poll(f.read).toEqual(expected);
+  await f.select();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.click();
+  await expect(radius).toHaveValue('4');
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
+  await f.select();
+  await expect.poll(names).toEqual(['Blur effect', 'Opacity effect', 'Tint effect']);
+});
+
 test('exports vertical-only blur on a Graphic symbol without a horizontal halo', async ({ page }) => {
   const f = await setup(page, 'object', false, false, true);
   await f.select();

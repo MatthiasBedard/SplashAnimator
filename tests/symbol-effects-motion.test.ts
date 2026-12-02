@@ -63,3 +63,16 @@ it('interpolates independent blur axes between a radius and an X/Y effect', () =
   expect(layer.keys.find(key => key.frame === 4)?.shapes[0].instanceBlur).toEqual(middle.instanceBlur);
   expect(() => validateProject(project)).not.toThrow();
 });
+
+it('accepts different inspector orders at the ends of a symbol tween and rejects duplicate effects', () => {
+  const { project, layer, from, to } = fixture();
+  Object.assign(from, { instanceEffectOrder: ['blur', 'tint'] });
+  Object.assign(to, { instanceEffectOrder: ['tint', 'blur'] });
+  const recipe = { start: 0, end: 8, ease: 'linear', symbolContinuity: 'graphics' } as const;
+  expect(() => validateProject(project)).not.toThrow();
+  expect(sampleMotionFrame(project, layer.id, recipe, 4)[0].instanceBlur).toBe(8);
+  expect(sampleMotionFrame(project, layer.id, recipe, 8)[0].instanceEffectOrder).toEqual(['tint', 'blur']);
+  Object.assign(to, { instanceEffectOrder: ['blur', 'blur'] });
+  expect(() => validateProject(project)).toThrow(/symbol effect order/);
+  expect(() => sampleMotionFrame(project, layer.id, recipe, 4)).toThrow(/symbol effect order/);
+});
