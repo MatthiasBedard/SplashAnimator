@@ -2,7 +2,7 @@ import {expect,it} from 'vitest';
 import {decodePcm16Wav,decodePcmWav} from '../packages/audio/src/wav';
 import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture,g711WavFixture,rifxWavFixture,rf64WavFixture,bw64WavFixture,surroundPcm16WavFixture} from './wav-fixture';
 
-const surroundMasks = [[3, 0x7], [4, 0x33], [5, 0x37], [5, 0x607], [6, 0x3f], [6, 0x60f], [8, 0x63f]];
+const surroundMasks = [[3, 0x7], [3, 0x103], [4, 0x33], [4, 0x107], [5, 0x37], [5, 0x607], [6, 0x3f], [6, 0x60f], [8, 0x63f]];
 it.each(([24, 32] as const).flatMap(bits => surroundMasks.map(([count, mask]) => [bits, count, mask] as const)))(
   'imports PCM%i WAV with %i channels and mask %i at full precision', (bits, count, mask) => {
     const pcm16 = Array.from({ length: count }, (_, channel) =>
@@ -37,7 +37,7 @@ it('downmixes quadraphonic PCM16 WAV front and back speakers into their stereo s
   expect(source).toEqual(original);
   expect(() => decodePcm16Wav(source)).toThrow();
   expect(() => decodePcmWav(source, { maxPcmBytes: 95 })).toThrow(/budget/);
-  for (const mask of [0, 0x107, 0x3f]) {
+  for (const mask of [0, 0x603, 0x3f]) {
     expect(() => decodePcmWav(surroundPcm16WavFixture(pulses, 44100, mask))).toThrow(/speaker mask/);
   }
 });
@@ -58,6 +58,22 @@ it('downmixes 3.0 PCM16 WAV with an explicit front-center speaker to stereo', ()
   for (const mask of [0, 0xb, 0x3f]) {
     expect(() => decodePcmWav(surroundPcm16WavFixture(speakers, 44100, mask))).toThrow(/speaker mask/);
   }
+});
+
+it.each([
+  [3, 0x103, [19194, 0, 13573], [0, 19194, 13573]],
+  [4, 0x107, [13573, 0, 9597, 9597], [0, 13573, 9597, 9597]],
+] as const)('downmixes %i-channel PCM16 WAV mask %i with a back center', (count, mask, left, right) => {
+  const pulses = Array.from({ length: count }, (_, channel) =>
+    [...Array.from({ length: count }, (_, frame) => frame === channel ? 32767 : 0), 32767, -32768]);
+  const source = surroundPcm16WavFixture(pulses, 44100, mask), original = source.slice();
+  const result = decodePcmWav(source);
+  expect(result).toMatchObject({ frames: count + 2, sampleRate: 44100, bitsPerSample: 16, extensible: true });
+  expect(result.channels.map(channel => Array.from(channel, value => value * 32768))).toEqual(
+    [left, right].map(channel => [...channel, 32767, -32768]));
+  expect(source).toEqual(original);
+  expect(() => decodePcm16Wav(source)).toThrow();
+  expect(() => decodePcmWav(source, { maxPcmBytes: (count + 2) * count * 4 - 1 })).toThrow(/budget/);
 });
 
 it.each([0x37, 0x607])('downmixes explicitly mapped 5.0 PCM16 WAV mask %i to stereo', mask => {

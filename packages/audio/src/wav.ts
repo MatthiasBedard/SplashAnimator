@@ -11,28 +11,39 @@ export function decodePcm16Wav(bytes:Uint8Array,options:WavDecodeOptions={}){
   return {channels,sampleRate,frames};
 }
 type WavBitDepth = 8|16|24|32|64;
-type MultichannelPcm = 3 | 4 | 5 | 6 | 8;
+type WaveSpeakerLayout = { channels: number; centers: number; surroundPairs: number; firstSurround?: number };
+// WAVEFORMATEXTENSIBLE orders the front pair and center channels before the surround pairs.
+const waveSpeakerLayouts: ReadonlyMap<number, WaveSpeakerLayout> = new Map([
+  [0x007, { channels: 3, centers: 1, surroundPairs: 0 }], // Front center
+  [0x103, { channels: 3, centers: 1, surroundPairs: 0 }], // Back center
+  [0x107, { channels: 4, centers: 2, surroundPairs: 0 }], // Front and back centers
+  [0x033, { channels: 4, centers: 0, surroundPairs: 1, firstSurround: 2 }], // Quadraphonic
+  [0x037, { channels: 5, centers: 1, surroundPairs: 1, firstSurround: 3 }],
+  [0x607, { channels: 5, centers: 1, surroundPairs: 1, firstSurround: 3 }],
+  [0x03f, { channels: 6, centers: 1, surroundPairs: 1, firstSurround: 4 }], // Skip LFE
+  [0x60f, { channels: 6, centers: 1, surroundPairs: 1, firstSurround: 4 }],
+  [0x63f, { channels: 8, centers: 1, surroundPairs: 2, firstSurround: 4 }],
+]);
 const extendedSize = 0xffffffff;
 function readPcm24(view: DataView, at: number, littleEndian: boolean) {
   return view.getInt8(littleEndian ? at + 2 : at) * 65536 + view.getUint16(littleEndian ? at : at + 1, littleEndian);
 }
 
 /** Mix in the source precision, then round once to the project's PCM16 precision. */
-function downmixPcmToStereo(view: DataView, start: number, frames: number, channels: MultichannelPcm, bits: number) {
+function downmixPcmToStereo(view: DataView, start: number, frames: number, layout: WaveSpeakerLayout, bits: number) {
   const left = new Float32Array(frames), right = new Float32Array(frames);
   const width = bits / 8;
   const read = bits === 16 ? (at: number) => view.getInt16(at, true)
     : bits === 24 ? (at: number) => readPcm24(view, at, true)
     : (at: number) => view.getInt32(at, true);
-  const surroundPairs = channels === 3 ? 0 : channels === 8 ? 2 : 1;
-  const centerGain = channels === 4 ? 0 : Math.SQRT1_2;
+  const { channels, centers, surroundPairs, firstSurround = 0 } = layout;
+  const centerGain = Math.SQRT1_2;
   const surroundGain = surroundPairs === 2 ? 0.5 : Math.SQRT1_2;
-  // Skip the front pair, center if present, and LFE if present.
-  const firstSurround = channels === 4 ? 2 : channels === 5 ? 3 : 4;
-  const headroom = (1 + centerGain + surroundPairs * surroundGain) * 2 ** (bits - 16);
+  const headroom = (1 + centers * centerGain + surroundPairs * surroundGain) * 2 ** (bits - 16);
   const quantize = (sample: number) => Math.min(32767, Math.max(-32768, Math.round(sample / headroom))) / 32768 || 0;
   for (let frame = 0, at = start; frame < frames; frame++, at += channels * width) {
-    const center = centerGain ? centerGain * read(at + 2 * width) : 0;
+    let center = 0;
+    for (let channel = 0; channel < centers; channel++) center += centerGain * read(at + (2 + channel) * width);
     let leftSurround = 0, rightSurround = 0;
     for (let pair = 0; pair < surroundPairs; pair++) {
       const offset = at + (firstSurround + pair * 2) * width;
@@ -97,7 +108,7 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
   if (riffSize !== bytes.length - 8)
     throw Error(extendedContainer ? `${extendedContainer} declared size does not match the file length.` :
       pcm16Only ? 'Invalid WAV RIFF header or file length.' : 'Invalid WAV RIFF or RIFX header or file length.');
-  let format:{channels:number;sampleRate:number;blockAlign:number;bits:WavBitDepth;paddingBits:number;floating:boolean;extensible:boolean;downmixChannels?:MultichannelPcm;expandG711?:typeof decodeALaw}|undefined,data:{at:number;size:number}|undefined,chunks=ds64?1:0;
+  let format:{channels:number;sampleRate:number;blockAlign:number;bits:WavBitDepth;paddingBits:number;floating:boolean;extensible:boolean;downmix?:WaveSpeakerLayout;expandG711?:typeof decodeALaw}|undefined,data:{at:number;size:number}|undefined,chunks=ds64?1:0;
   let factFrames:number|undefined,invalidFact=false;
   for(let at=ds64?.end??12;at<bytes.length;){
     if(++chunks>maxChunks)throw new Error('WAV exceeds the chunk budget.');
@@ -116,7 +127,7 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
       if(size!==16&&size!==18&&(pcm16Only||size!==40))throw new Error('Unsupported WAV format extension.');
       const tag=view.getUint16(start,littleEndian),channels=view.getUint16(start+2,littleEndian),sampleRate=view.getUint32(start+4,littleEndian),rate=view.getUint32(start+8,littleEndian),blockAlign=view.getUint16(start+12,littleEndian),bits=view.getUint16(start+14,littleEndian);
       if(rifx&&tag!==1)throw Error('Big-endian RIFX WAV supports integer PCM only.');
-      const extensible=tag===0xfffe&&!pcm16Only;let encoding=tag,validBits=bits,downmixChannels:MultichannelPcm|undefined;
+      const extensible=tag===0xfffe&&!pcm16Only;let encoding=tag,validBits=bits,downmix:WaveSpeakerLayout|undefined;
       if(extensible){
         if(size!==40||view.getUint16(start+16,true)!==22)throw new Error('Invalid extensible WAV format size.');
         validBits=view.getUint16(start+18,true);
@@ -128,15 +139,12 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
         if(pcmGuid.some((value,index)=>bytes[start+24+index]!==value))throw new Error('Invalid extensible WAV subformat GUID.');
         const mask=view.getUint32(start+20,true);
         if (encoding === 1 && (bits === 16 || bits === 24 || bits === 32) && validBits === bits) {
-          if (channels === 3 && mask === 0x7) downmixChannels = channels;
-          if (channels === 4 && mask === 0x33) downmixChannels = channels;
-          if (channels === 5 && (mask === 0x37 || mask === 0x607)) downmixChannels = channels;
-          if (channels === 6 && (mask === 0x3f || mask === 0x60f)) downmixChannels = channels;
-          if (channels === 8 && mask === 0x63f) downmixChannels = channels;
+          const layout = waveSpeakerLayouts.get(mask);
+          if (layout?.channels === channels) downmix = layout;
         }
         const monoOrStereo=channels===1?(mask===0||mask===4):channels===2&&(mask===0||mask===3);
-        if(!monoOrStereo&&!downmixChannels)
-          throw new Error('Extensible WAV requires mono center or stereo left/right channels, or a supported 3.0, quadraphonic, 5.0, 5.1, or 7.1 speaker mask with full-width PCM16, PCM24 or PCM32.');
+        if(!monoOrStereo&&!downmix)
+          throw new Error('Extensible WAV requires mono center or stereo left/right channels, or a supported 3.0, 4.0, quadraphonic, 5.0, 5.1, or 7.1 speaker mask with full-width PCM16, PCM24 or PCM32.');
       }
       if (bw64 && encoding !== 1) throw Error('BW64 WAV supports integer PCM only.');
       const validPcm=encoding===1&&(bits===16||(!pcm16Only&&(bits===24||bits===32||(bits===8&&!extensible))));
@@ -144,8 +152,8 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
       const expandG711=pcm16Only?undefined:encoding===6?decodeALaw:encoding===7?decodeMuLaw:undefined;
       if(expandG711&&(size!==18||bits!==8))throw new Error('G.711 WAV requires an 8-bit WAVEFORMATEX header.');
       if((!validPcm&&!validFloat&&!expandG711)||(size===40&&!extensible)||(size===18&&view.getUint16(start+16,littleEndian)!==0))throw new Error(pcm16Only?'Only PCM16 WAV encoding is supported.':'WAV encoding must be integer PCM (8-, 16-, 24- or 32-bit containers), IEEE float (32 or 64 bits), or G.711 A-law/μ-law.');
-      if((channels!==1&&channels!==2&&!downmixChannels)||sampleRate<8000||sampleRate>192000||blockAlign!==channels*(bits/8)||rate!==sampleRate*blockAlign)throw new Error('Invalid WAV channels, sample rate or alignment.');
-      format={channels,sampleRate,blockAlign,bits:bits as WavBitDepth,paddingBits:bits-validBits,floating:encoding===3,extensible,downmixChannels,expandG711};
+      if((channels!==1&&channels!==2&&!downmix)||sampleRate<8000||sampleRate>192000||blockAlign!==channels*(bits/8)||rate!==sampleRate*blockAlign)throw new Error('Invalid WAV channels, sample rate or alignment.');
+      format={channels,sampleRate,blockAlign,bits:bits as WavBitDepth,paddingBits:bits-validBits,floating:encoding===3,extensible,downmix,expandG711};
     }else if(kind==='data'){
       if(data)throw new Error('Duplicate WAV data chunk.');
       data={at:start,size};
@@ -167,7 +175,7 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
   if(frames*format.channels*4>maxPcmBytes)throw new Error('WAV decoded PCM exceeds the byte budget.');
   const metadata = { sampleRate: format.sampleRate, frames, bitsPerSample: format.bits, extensible: format.extensible,
     ...(rifx || rf64 || bw64 ? { container } : {}) };
-  if (format.downmixChannels) return { channels: downmixPcmToStereo(view, data.at, frames, format.downmixChannels, format.bits), ...metadata };
+  if (format.downmix) return { channels: downmixPcmToStereo(view, data.at, frames, format.downmix, format.bits), ...metadata };
   const channels=Array.from({length:format.channels},()=>new Float32Array(frames));
   const paddingMask=2**format.paddingBits-1;
   for(let i=0;i<frames;i++)for(let c=0;c<format.channels;c++){

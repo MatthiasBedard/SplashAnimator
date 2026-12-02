@@ -84,7 +84,8 @@
   <li><strong>BW64 WAV</strong> (.wav or .bw64) imports mono and stereo integer PCM within the same limit. Audio Definition Model metadata is skipped.</li>
   <li><strong>Big-endian WAV (RIFX)</strong> supports unsigned 8-bit PCM and signed 16-, 24- and 32-bit PCM at the source rate.</li>
   <li><strong>Extensible WAV</strong> supports 16-, 24- and 32-bit PCM and 32- and 64-bit float, with mono center, stereo left/right or unspecified layout. Integer PCM can use fewer valid bits when the samples are left-aligned with zero padding.</li>
-  <li><strong>3.0 WAV</strong> with a front left/right/center speaker mask and signed PCM16, PCM24, or PCM32 imports as stereo. The center feeds both channels.</li>
+  <li><strong>3.0 WAV</strong> with front left/right and a front or back center speaker mask and signed PCM16, PCM24, or PCM32 imports as stereo. The center feeds both channels.</li>
+  <li><strong>4.0 WAV</strong> with front left/right and both front and back center speakers imports as stereo with signed PCM16, PCM24, or PCM32. The centers feed both channels.</li>
   <li><strong>Quadraphonic WAV</strong> with a front and back speaker mask and signed PCM16, PCM24, or PCM32 imports as stereo. Each back speaker feeds its corresponding side.</li>
   <li><strong>5.0 WAV</strong> with a standard back- or side-surround mask and signed PCM16, PCM24, or PCM32 imports as stereo. The center feeds both channels and the surrounds feed their corresponding sides.</li>
   <li><strong>5.1 WAV</strong> with a standard back- or side-surround mask and signed PCM16, PCM24, or PCM32 imports as stereo. The center feeds both channels, the surrounds feed their corresponding sides, and the low-frequency effects channel is omitted.</li>
