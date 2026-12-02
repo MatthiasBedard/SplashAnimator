@@ -2,6 +2,24 @@ import {expect,it} from 'vitest';
 import {decodePcm16Wav,decodePcmWav} from '../packages/audio/src/wav';
 import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture,g711WavFixture,rifxWavFixture,rf64WavFixture,bw64WavFixture,surroundPcm16WavFixture} from './wav-fixture';
 
+it('downmixes 3.0 PCM16 WAV with an explicit front-center speaker to stereo', () => {
+  const speakers = [[32767, 0, 0, 32767, -32768], [0, 32767, 0, 32767, -32768], [0, 0, 32767, 32767, -32768]];
+  const source = surroundPcm16WavFixture(speakers, 44100, 0x7);
+  const original = source.slice();
+  const result = decodePcmWav(source);
+  expect(result).toMatchObject({ frames: 5, sampleRate: 44100, bitsPerSample: 16, extensible: true });
+  expect(result.channels.map(channel => Array.from(channel, value => value * 32768))).toEqual([
+    [19194, 0, 13573, 32767, -32768],
+    [0, 19194, 13573, 32767, -32768],
+  ]);
+  expect(source).toEqual(original);
+  expect(() => decodePcm16Wav(source)).toThrow();
+  expect(() => decodePcmWav(source, { maxPcmBytes: 59 })).toThrow(/budget/);
+  for (const mask of [0, 0xb, 0x3f]) {
+    expect(() => decodePcmWav(surroundPcm16WavFixture(speakers, 44100, mask))).toThrow(/speaker mask/);
+  }
+});
+
 it.each([0x3f, 0x60f])('downmixes explicitly mapped 5.1 PCM16 wav mask %i to stereo', mask => {
   const pulses = Array.from({ length: 6 }, (_, channel) =>
     [...Array.from({ length: 6 }, (_, frame) => frame === channel ? 32767 : 0), 32767, -32768]);
