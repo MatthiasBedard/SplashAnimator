@@ -1861,7 +1861,7 @@ export function expectSymbolAudioPlacement(project: Project, original: Project) 
   expect(project.audioClips).toEqual(original.audioClips);
 }
 
-export async function authorSymbolClipEffects(page: Page, verifyPreview: (editor: ReturnType<Page['getByRole']>) => Promise<void>) {
+export async function authorSymbolClipEffects(page: Page, verifyPreview: (editor: ReturnType<Page['getByRole']>) => Promise<void>, channelCurves = false) {
   const workspace = await openButtonSoundTools(page);
   const timeline = workspace.getByLabel('Timeline frames', { exact: true });
   const open = async () => {
@@ -1884,6 +1884,20 @@ export async function authorSymbolClipEffects(page: Page, verifyPreview: (editor
   await editor.getByLabel('Clip 1 total plays', { exact: true }).fill('2');
   await editor.getByLabel('Clip 1 fade in samples', { exact: true }).fill('3');
   await editor.getByLabel('Clip 1 stereo balance', { exact: true }).fill('50');
+  if (channelCurves) {
+    const curves = editor.getByText('Left and right volume curves', { exact: true });
+    await curves.nth(1).click();
+    await curves.first().click();
+    for (const [side, first, last] of [['left', '0', '100'], ['right', '100', '0']] as const) {
+      const add = editor.getByRole('button', { name: `Add clip 1 ${side} volume point`, exact: true });
+      await add.click();
+      await editor.getByLabel(`Clip 1 ${side} volume point 1 (%)`, { exact: true }).fill(first);
+      await add.click();
+      await editor.getByLabel(`Clip 1 ${side} volume point 2 sample`, { exact: true }).fill('4799');
+      await editor.getByLabel(`Clip 1 ${side} volume point 2 (%)`, { exact: true }).fill(last);
+      await expect(editor.getByRole('button', { name: `Add clip 2 ${side} volume point`, exact: true })).toBeDisabled();
+    }
+  }
   await editor.getByRole('button', { name: 'Preview draft audio', exact: true }).click();
   await verifyPreview(editor);
   await editor.getByRole('button', { name: 'Return to audio edits', exact: true }).click();
@@ -1893,10 +1907,16 @@ export async function authorSymbolClipEffects(page: Page, verifyPreview: (editor
   await timeline.press('Control+z');
   await open();
   await expect(trim).toHaveValue('2400');
+  if (channelCurves) await expect(editor.getByLabel('Clip 1 left volume point 1 (%)', { exact: true })).toHaveCount(0);
   await close.click();
   await timeline.press('Control+Shift+z');
   await open();
   await expect(trim).toHaveValue('4800');
+  if (channelCurves) {
+    await editor.getByText('Left and right volume curves', { exact: true }).first().click();
+    await expect(editor.getByLabel('Clip 1 left volume point 1 (%)', { exact: true })).toHaveValue('0');
+    await expect(editor.getByLabel('Clip 1 right volume point 2 (%)', { exact: true })).toHaveValue('0');
+  }
   await close.click();
   await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
 }

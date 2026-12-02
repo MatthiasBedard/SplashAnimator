@@ -551,7 +551,7 @@ for (const edit of ['split', 'start', 'end', 'mix', 'placement', 'preview', 'rem
   expect(await savePreparedWav('after-symbol-cut.wav')).toEqual(expected);
 });
 
-test('symbol clip editor applies trims, fades, repeats and balance on the symbol timeline', async ({ page }, testInfo) => {
+test('symbol clip editor applies independent stereo curves with trims, fades, repeats and balance', async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Requires the signed audio export fixture.');
   const { project, path, bytes } = symbolClipEffectsFixture();
@@ -574,19 +574,24 @@ test('symbol clip editor applies trims, fades, repeats and balance on the symbol
     const wav = await readFile(file);
     expect([wav.readUInt16LE(22), wav.readUInt32LE(24), wav.readUInt16LE(34), wav.length])
       .toEqual([2, 48000, 16, 44 + 9600 * 4]);
-    const expected = Buffer.alloc(9600 * 4);
+    let maxError = 0;
     for (let i = 0; i < 9600; i++) {
       const [left, right] = expectedSymbolClipEffectsSample(i);
-      expected.writeInt16LE(Math.round(left), i * 4);
-      expected.writeInt16LE(Math.round(right), i * 4 + 2);
+      const phase = ((i - 2400 + 4800) % 4800) / 4799;
+      maxError = Math.max(maxError,
+        Math.abs(wav.readInt16LE(44 + i * 4) - Math.round(left * phase)),
+        Math.abs(wav.readInt16LE(46 + i * 4) - Math.round(right * (1 - phase))));
     }
-    expect(wav.subarray(44)).toEqual(expected);
+    expect(maxError).toBeLessThanOrEqual(1);
     expect(await read()).toEqual(project);
-  });
+  }, true);
   const saved = await read();
+  expect(saved.schemaVersion).toBe(80);
   expect(saved.symbols![0].timeline!.audioClips).toEqual([
     { ...project.symbols![0].timeline!.audioClips![0], offsetSamples: 4800, endSamples: 9600,
-      repeatCount: 2, fadeInSamples: 3, balance: .5 },
+      repeatCount: 2, fadeInSamples: 3, balance: .5,
+      leftVolumeEnvelope: [{ sample: 0, gain: 0 }, { sample: 4799, gain: 1 }],
+      rightVolumeEnvelope: [{ sample: 0, gain: 1 }, { sample: 4799, gain: 0 }] },
     project.symbols![0].timeline!.audioClips![1],
   ]);
   expect(saved.audioClips).toBeUndefined();
