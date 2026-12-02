@@ -1,5 +1,11 @@
 export const audioExportSampleRates: readonly number[] = [8000, 11025, 16000, 22050, 44100, 48000, 96000];
 
+/** Average the two channels of a validated planar stereo source. */
+export function averageStereoChannels(left:Float32Array,right:Float32Array){
+  if(left.length!==right.length)throw Error('Stereo channels must have equal lengths.');
+  return left.map((sample,i)=>(sample+right[i])/2);
+}
+
 /** Absolute frame boundaries avoid accumulating per-frame sample rounding. */
 export function audioSampleRange(startFrame:number,endFrame:number,fps:number,sampleRate:number){
   if(!Number.isSafeInteger(startFrame)||!Number.isSafeInteger(endFrame)||startFrame<0||endFrame<=startFrame||

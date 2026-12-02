@@ -3,6 +3,7 @@ import type {AudioAssetStore} from '../../document/src/storage';
 import {projectSceneData} from '../../document/src/scenes';
 import {decodePcm16WavAsync,decodePcmWavImportAsync,decodePcmAiffAsync,decodePcmAuAsync} from './wav-async';
 import {resamplePcm} from './resample';
+import {averageStereoChannels} from './pcm';
 import {encodePcm16WavAsync} from './wav-encode-async';
 import {audioImportFormat} from './import-formats';
 export interface PreparedAudioImport {
@@ -158,10 +159,8 @@ async function prepareAudioPayload(file:Blob,name:string,remainingPcm:number,sig
    const input=new Uint8Array(await wait(preparedAudio.payload.arrayBuffer()));
    const decoded=await wait(decodePcm16WavAsync(input,{signal:controller.signal,timeoutMs:remaining(),maxPcmBytes:remainingPcm}));
    let samples=decoded.channels;
-   if(samples.length===2&&replacement.channels===1){
-    const [left,right]=samples;
-    samples=[left.map((sample,i)=>(sample+right[i])/2)];
-   }
+   if(samples.length===2&&replacement.channels===1)
+    samples=[averageStereoChannels(samples[0],samples[1])];
    if(decoded.sampleRate!==replacement.sampleRate){
     const converted=await wait(resamplePcm(samples,decoded.sampleRate,replacement.sampleRate,{
      signal:controller.signal,timeoutMs:remaining(),maxBytes:remainingPcm,waitForRenderer:true,

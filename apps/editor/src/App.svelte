@@ -164,7 +164,7 @@
   import {hasAudioPlaybackWindow,setAudioClips,setAudioMix,type Asset,type AudioClip,type ButtonSoundState,setFrameScript} from '../../../packages/document/src';
   import { movieButtonSoundDefinitions, prepareButtonSoundPreview } from './button-sound-preview';
   import { audioClipCutRates, canSplitAudioClip, splitAudioClip } from '../../../packages/audio/src/split-clip';
-  import { audioSampleRange } from '../../../packages/audio/src/pcm';
+  import { audioSampleRange, averageStereoChannels } from '../../../packages/audio/src/pcm';
   import { hasSceneGraphicAudio, sceneSoundtrackAssets } from '../../../packages/audio/src/graphic-symbol-audio';
   import { hasPlacedMovieAudio, movieLoopSampleRate, offlineSceneSoundtrack, planLoopingMovieSoundtrack, planMovieSoundtrack } from '../../../packages/audio/src/movie-soundtrack';
   import { audioClipStopFrame, skippedTimelineAudioStarts, timelineWaveformSampleRate, waveformClipSamples, waveformMovieCues } from './audio-waveform';
@@ -1199,13 +1199,16 @@
     });
   }
   let libraryOpusDraft = $state.raw<{ asset: Asset; source: Project; revision: number; folder: string; origin?: HTMLElement } | null>(null);
+  type LibraryOpusChannels = 'source' | 'mono' | 'stereo';
   let libraryOpusBitrate = $state(defaultOpusBitrate);
+  let libraryOpusChannels = $state<LibraryOpusChannels>('source');
 
   function openLibraryOpus(asset: Asset) {
     const folder = timelineAudioFolder;
     if (!asset.audio || !audioImportAvailable || !folder || playing ||
         libraryImportBlocked(true, true) || !canPublishOutput()) return;
     libraryOpusBitrate = defaultOpusBitrate;
+    libraryOpusChannels = 'source';
     libraryOpusDraft = { asset, source: project, revision: historyTick, folder, origin: contextReturn ?? undefined };
     modal = 'libraryOpus';
   }
@@ -1225,14 +1228,15 @@
       closeLibraryOpus();
       return;
     }
-    const bitrate = libraryOpusBitrate;
+    const settings = { bitrate: libraryOpusBitrate, channels: libraryOpusChannels };
     libraryOpusDraft = null;
     modal = null;
-    void saveLibraryAudio(draft.asset, 'opus', bitrate, draft.origin);
+    void saveLibraryAudio(draft.asset, 'opus', settings, draft.origin);
   }
 
   async function saveLibraryAudio(asset: Asset, format: 'wav' | 'opus',
-      bitrate = defaultOpusBitrate, origin = contextReturn ?? undefined) {
+      { bitrate = defaultOpusBitrate, channels: outputChannels = 'source' }:
+        { bitrate?: number; channels?: LibraryOpusChannels } = {}, origin = contextReturn ?? undefined) {
     const folder = timelineAudioFolder;
     if (!asset.audio || !audioImportAvailable || !folder || playing ||
         libraryImportBlocked(true, true) || !canPublishOutput()) return;
@@ -1264,11 +1268,15 @@
         if (format === 'opus') {
           if (!htmlOpusAvailable) throw Error('Opus export requires a browser with WebCodecs audio encoding.');
           if (!opusBitratePresets.includes(bitrate)) throw Error('Choose a supported Opus bitrate.');
+          if (outputChannels !== 'source' && outputChannels !== 'mono' && outputChannels !== 'stereo')
+            throw Error('Choose a supported Opus channel layout.');
         }
         const { bytes, pcm } = await readValidatedLibraryWav(asset, audioDirectory(folder).readAudio, signal);
         if (format === 'wav') return bytes;
         active();
         let channels = pcm.channels;
+        if (outputChannels === 'mono' && channels.length === 2)
+          channels = [averageStereoChannels(channels[0], channels[1])];
         if (pcm.sampleRate !== 48000) {
           const { resamplePcm } = await import('../../../packages/audio/src/resample');
           const timeoutMs = active();
@@ -1281,6 +1289,7 @@
             throw Error('48 kHz conversion would clip this sound. Lower the source level or export its WAV.');
           channels = converted.channels;
         }
+        if (outputChannels === 'stereo' && channels.length === 1) channels = [channels[0], channels[0]];
         const { encodeOggOpus } = await import('../../../packages/export-video/src/ogg-opus');
         const timeoutMs = active();
         status = 'Encoding Library Opus…';
@@ -21797,6 +21806,11 @@
       {#each opusBitratePresets as bitrate}
         <option value={bitrate}>{bitrate / 1000} kbps</option>
       {/each}
+    </select></label>
+    <label>Opus channels <select bind:value={libraryOpusChannels}>
+      <option value="source">Source channels ({libraryOpusDraft.asset.audio?.channels === 2 ? 'stereo' : 'mono'})</option>
+      <option value="mono">Mono (average stereo)</option>
+      <option value="stereo">Stereo (duplicate mono)</option>
     </select></label>
     <div class="button-row">
       <button type="button" onclick={closeLibraryOpus}>Cancel</button>

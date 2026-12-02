@@ -2786,11 +2786,16 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await openOpus();
   await expect(bitrate).toBeFocused();
   await expect(bitrate).toHaveValue('128000');
+  const channels=opusDialog.getByLabel('Opus channels');
+  await expect(channels).toHaveValue('source');
+  await channels.selectOption('mono');
   await page.keyboard.press('Escape');
   await expect(row).toBeFocused();
   expect(await page.evaluate(()=>Reflect.get(window,'savedLibraryOpusPayload'))).toBeUndefined();
-  const saveOpus=async(value:string)=>{
+  const saveOpus=async(value:string,layout='source')=>{
    await openOpus();
+   await expect(channels).toHaveValue('source');
+   await channels.selectOption(layout);
    await bitrate.selectOption(value);
    await opusDialog.getByRole('button',{name:'Save Opus…',exact:true}).press('Enter');
   };
@@ -2808,6 +2813,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
    const support=AudioEncoder.isConfigSupported.bind(AudioEncoder);
    AudioEncoder.isConfigSupported=config=>{
     Reflect.set(window,'requestedLibraryOpusBitrate',config.bitrate);
+    Reflect.set(window,'requestedLibraryOpusChannels',config.numberOfChannels);
     return support(config);
    };
   });
@@ -2826,6 +2832,14 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   expect(Buffer.from(opus.slice(1,5)).toString('ascii')).toBe('OggS');
   expect(await recovery(page)).toEqual(projectBeforeSave);
   await writeFile(testInfo.outputPath('library-source.opus'),Uint8Array.from(opus.slice(1)));
+  expect(await page.evaluate(()=>Reflect.get(window,'requestedLibraryOpusChannels'))).toBe(2);
+  await saveOpus('128000','mono');
+  await expect(page.getByText('Library Opus file saved.',{exact:true})).toBeVisible();
+  await expect(row).toBeFocused();
+  expect(await page.evaluate(()=>Reflect.get(window,'requestedLibraryOpusChannels'))).toBe(1);
+  const mono=await page.evaluate(()=>Reflect.get(window,'savedLibraryOpusPayload') as number[]);
+  await writeFile(testInfo.outputPath('library-mono.opus'),Uint8Array.from(mono.slice(1)));
+  expect(await recovery(page)).toEqual(projectBeforeSave);
  }
  const stage=page.getByLabel('Drawing stage',{exact:true});
  if(placeOnTimeline){

@@ -1386,9 +1386,13 @@ test('Windows saves an individual Library sound as Opus', async ({ playwright },
     await page.getByRole('button', { name: 'Help', exact: true }).click();
     await page.getByRole('button', { name: 'Register…', exact: true }).click();
     const register = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
-    await register.getByLabel('Signed license code').fill(await readFile(license!, 'utf8'));
-    await register.getByRole('button', { name: 'Register license', exact: true }).click();
-    await expect(register.getByRole('status')).toContainText('License registered.');
+    const code = register.getByLabel('Signed license code');
+    await expect(code.or(register.getByRole('button', { name: 'Replace license', exact: true }))).toBeVisible();
+    if (await code.isVisible()) {
+      await code.fill(await readFile(license!, 'utf8'));
+      await register.getByRole('button', { name: 'Register license', exact: true }).click();
+      await expect(register.getByRole('status')).toContainText('License registered.');
+    }
     await page.keyboard.press('Escape');
     await openNativeProject(app, folder);
 
@@ -1401,6 +1405,7 @@ test('Windows saves an individual Library sound as Opus', async ({ playwright },
       const support = AudioEncoder.isConfigSupported.bind(AudioEncoder);
       AudioEncoder.isConfigSupported = config => {
         Reflect.set(window, 'libraryOpusBitrate', config.bitrate);
+        Reflect.set(window, 'libraryOpusChannels', config.numberOfChannels);
         return support(config);
       };
     });
@@ -1410,6 +1415,9 @@ test('Windows saves an individual Library sound as Opus', async ({ playwright },
       await expect(bitrate).toBeFocused();
       await expect(bitrate).toHaveValue('128000');
       await bitrate.selectOption('192000');
+      const channels = dialog.getByLabel('Opus channels');
+      await expect(channels).toHaveValue('source');
+      await channels.selectOption('stereo');
     };
     const output = path.join(root, 'splash-audio.opus');
     await openOpus();
@@ -1422,7 +1430,9 @@ test('Windows saves an individual Library sound as Opus', async ({ playwright },
     await expect(page.getByText('Library Opus file saved.', { exact: true })).toBeVisible();
     await expect(row).toBeFocused();
     expect(await page.evaluate(() => Reflect.get(window, 'libraryOpusBitrate'))).toBe(192000);
-    await writeFile(testInfo.outputPath('library-source.opus'), await readFile(output));
+    expect(await page.evaluate(() => Reflect.get(window, 'libraryOpusChannels'))).toBe(2);
+    await writeFile(testInfo.outputPath('library-stereo.opus'), await readFile(output));
+    await writeFile(testInfo.outputPath('library-source.wav'), source);
     expect(await store.readAudio(assetPath)).toEqual(source);
     expect((await loadProject(store)).project).toEqual(project);
   } finally {
