@@ -40,11 +40,11 @@ function moveAifcVersionBeforeCommonChunk(bytes: Uint8Array) {
   return bytes;
 }
 
-export function sdx2AifcFixture(channels: readonly number[][], offset = 0) {
+export function dpcmAifcFixture(encoding: 'SDX2' | 'CBD2', channels: readonly number[][], offset = 0) {
   const bytes = pcmAifcFixture(channels, 8, offset);
   new DataView(bytes.buffer).setUint16(26, 16);
-  bytes.set(new TextEncoder().encode('SDX2'), 38);
-  bytes.set(new TextEncoder().encode('Square delta  '), 43);
+  bytes.set(new TextEncoder().encode(encoding), 38);
+  bytes.set(new TextEncoder().encode((encoding === 'SDX2' ? 'Square delta' : 'Cube delta').padEnd(14)), 43);
   return moveAifcVersionBeforeCommonChunk(bytes);
 }
 

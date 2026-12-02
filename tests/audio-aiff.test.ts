@@ -4,17 +4,20 @@ import {decodePcmAiff} from '../packages/audio/src/aiff';
 import {encodePcm16Wav} from '../packages/audio/src/wav-encode';
 import {decodePcm16Wav} from '../packages/audio/src/wav';
 import {audioImportFormat} from '../packages/audio/src/import-formats';
-import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,sdx2AifcFixture,taggedPcmAifcFixture,twosPcmAifcFixture,unsignedPcmAifcFixture} from './aiff-fixture';
+import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,dpcmAifcFixture,taggedPcmAifcFixture,twosPcmAifcFixture,unsignedPcmAifcFixture} from './aiff-fixture';
 
-it('decodes AIFF-C SDX2 with independent channel history and saturated sample reconstruction', () => {
+it.each(['SDX2', 'CBD2'] as const)('decodes AIFF-C %s with independent history and sample saturation', encoding => {
   const left = [10, 3, 5, 4, -3, 127, 127, 2, -128, -1];
   const right = [-10, -3, -5, -4, 3, -127, -127, -2, 126, 1];
-  const pcm = [
+  const pcm = encoding === 'CBD2' ? [
+    [15, 15, 16, 1, 1, 32006, 32767, 0, -32768, -32768],
+    [-15, -15, -16, -1, -1, -32006, -32768, 0, 31255, 31255],
+  ] : [
     [200, 218, 268, 32, 14, 32272, 32767, 8, -32768, -32768],
     [-200, -218, -268, -32, -14, -32272, -32768, -8, 31752, 31754],
   ];
   for (const channels of [[left], [left, right]]) {
-    const bytes = sdx2AifcFixture(channels, 3), original = bytes.slice();
+    const bytes = dpcmAifcFixture(encoding, channels, 3), original = bytes.slice();
     const decoded = decodePcmAiff(bytes);
     expect(decoded).toEqual({ frames: left.length, sampleRate: 44100,
       channels: pcm.slice(0, channels.length).map(channel => Float32Array.from(channel, sample => sample / 32768)) });
@@ -29,7 +32,7 @@ it('decodes AIFF-C SDX2 with independent channel history and saturated sample re
     expect(() => decodePcmAiff(badSize)).toThrow(/inconsistent AIFF audio data/);
     const wrongWidth = bytes.slice();
     new DataView(wrongWidth.buffer).setUint16(38, 24);
-    expect(() => decodePcmAiff(wrongWidth)).toThrow(/SDX2.*sample size/);
+    expect(() => decodePcmAiff(wrongWidth)).toThrow(new RegExp(encoding + '.*sample size'));
   }
 });
 
