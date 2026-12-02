@@ -471,8 +471,7 @@ for (const { editor, fail } of [
     else expect(out.symbols![0].shapes.filter(s => s.fill === '#00ff00').flatMap(s => s.contours ?? [])).toHaveLength(3);
   });
 
-for (const editor of ['main', 'symbol'] as const)
-  test(`expanded rotating-nib Brush raster work is frame-bounded in ${editor}`, async ({ page }) => {
+test(`expanded rotating-nib Brush raster work is frame-bounded in ${"main"}`, async ({ page }) => {
     await page.addInitScript(() => {
       const curve=Path2D.prototype.bezierCurveTo;
       Object.assign(window,{expandedNibCurves:0});
@@ -481,29 +480,13 @@ for (const editor of ['main', 'symbol'] as const)
         return curve.apply(this,args);
       };
     });
-    if(editor==='symbol') {
-      const project=newProject();
-      project.symbols=[{id:'nib',name:'Nib',width:100,height:100,shapes:[{
-        id:'base',kind:'rectangle',x:1,y:1,width:2,height:2,rotation:0,
-        fill:'#000000',stroke:'#000000',strokeWidth:0,points:[],
-      }]}];
-      await page.addInitScript(project=>localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null})),project);
-    }
+
     await page.goto('/');
-    if(editor==='symbol') {
-      await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-      await page.getByRole('option',{name:'Library item Nib',exact:true}).dblclick();
-      const advanced = page.getByRole('button', { name: 'Advanced symbol timeline tools…', exact: true });
-      const tool = page.getByLabel('Symbol canvas tool', { exact: true });
-      await expect(advanced.or(tool)).toBeVisible();
-      if (await advanced.isVisible()) await advanced.click();
-      await page.getByLabel('Symbol canvas tool').selectOption('brush');
-      await page.getByLabel('Symbol brush tilt',{exact:true}).check();
-    } else {
+    {
       await page.getByRole('button',{name:'Brush',exact:true}).click();
       await page.getByLabel('Tilt controls nib',{exact:true}).check();
     }
-    const canvas=page.getByLabel(editor==='main'?'Drawing stage':'Symbol artwork preview');
+    const canvas=page.getByLabel(('Drawing stage'));
     await canvas.scrollIntoViewIfNeeded();
     const box=(await canvas.boundingBox())!;
     const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
@@ -538,32 +521,20 @@ for (const editor of ['main', 'symbol'] as const)
     await expect(page.getByRole('alert')).toHaveCount(0);
   });
 
-for (const editor of ['main', 'symbol'] as const)
-  test(`Brush input bursts composite once per display frame in ${editor}`, async ({ page }) => {
+test(`Brush input bursts composite once per display frame in ${"main"}`, async ({ page }) => {
     await page.addInitScript(() => {
       const clear = CanvasRenderingContext2D.prototype.clearRect;
       Object.assign(window, { burstPaints: 0 });
       CanvasRenderingContext2D.prototype.clearRect = function (...args) {
-        if (['Drawing stage', 'Symbol artwork preview'].includes(this.canvas.getAttribute('aria-label') ?? ''))
+        if (this.canvas.getAttribute('aria-label') === 'Drawing stage')
           (window as unknown as { burstPaints: number }).burstPaints++;
         return clear.apply(this, args);
       };
     });
-    if (editor === 'symbol') {
-      const project = newProject();
-      project.symbols = [{ id: 'burst', name: 'Burst', width: 100, height: 100, shapes: [{
-        id: 'old', kind: 'rectangle', x: 1, y: 1, width: 2, height: 2,
-        rotation: 0, fill: '#000000', stroke: '#000000', strokeWidth: 0, points: [],
-      }] }];
-      await page.addInitScript(project => localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null })), project);
-    }
+
     await page.goto('/');
-    if (editor === 'symbol') {
-      await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-      await page.getByRole('group', { name: 'Symbol Burst', exact: true }).getByRole('button', { name: 'Edit symbol artwork', exact: true }).click();
-      await page.getByLabel('Symbol canvas tool').selectOption('brush');
-    } else await page.getByRole('button', { name: 'Brush', exact: true }).click();
-    const canvas = page.getByLabel(editor === 'main' ? 'Drawing stage' : 'Symbol artwork preview');
+    await page.getByRole('button', { name: 'Brush', exact: true }).click();
+    const canvas = page.getByLabel(('Drawing stage'));
     await canvas.scrollIntoViewIfNeeded();
     const box = (await canvas.boundingBox())!;
     const before = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
@@ -2515,8 +2486,7 @@ for (const fillRule of ['nonzero', 'evenodd'] as const)
   });
 
 
-for (const editor of ['main', 'symbol'] as const)
-  test(`Brush raster backlog stays frame-bounded and finishes every sample in ${editor}`, async ({ page }) => {
+test(`Brush raster backlog stays frame-bounded and finishes every sample in ${"main"}`, async ({ page }) => {
     await holdGeometry(page);
     await page.addInitScript(() => {
       const curve = Path2D.prototype.bezierCurveTo;
@@ -2532,31 +2502,15 @@ for (const editor of ['main', 'symbol'] as const)
         post.call(this, message);
       };
     });
-    if (editor === 'symbol') {
-      const project = newProject();
-      project.symbols = [{ id: 'budget', name: 'Budget', width: 100, height: 100, shapes: [{
-        id: 'base', kind: 'rectangle', x: 1, y: 1, width: 2, height: 2, rotation: 0,
-        fill: '#000000', stroke: '#000000', strokeWidth: 0, points: [],
-      }] }];
-      await page.addInitScript((project) => localStorage.setItem('splash-recovery-v1',
-        JSON.stringify({ project, folder: null, manifest: null })), project);
-    }
+
     await page.goto('/');
-    if (editor === 'symbol') {
-      await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-      await page.getByRole('group', { name: 'Symbol Budget', exact: true })
-        .getByRole('button', { name: 'Edit symbol artwork', exact: true }).click();
-      await page.getByLabel('Symbol canvas tool').selectOption('brush');
-      await page.getByLabel('Separate symbol brush objects', { exact: true }).check();
-      await page.getByLabel('Smooth symbol brush', { exact: true }).uncheck();
-      await page.getByLabel('New symbol drawing fill', { exact: true }).fill('#ff0000');
-    } else {
+    {
       await page.getByRole('button', { name: 'Brush', exact: true }).click();
       await page.getByLabel('Separate brush objects', { exact: true }).check();
       await page.getByLabel('Brush simplify amount', { exact: true }).fill('0');
       await page.getByLabel('Drawing fill', { exact: true }).fill('#ff0000');
     }
-    const canvas = page.getByLabel(editor === 'main' ? 'Drawing stage' : 'Symbol artwork preview');
+    const canvas = page.getByLabel(('Drawing stage'));
     await canvas.scrollIntoViewIfNeeded();
     const box = (await canvas.boundingBox())!;
     await canvas.evaluate((c) => c.addEventListener('pointerdown', (e) => {
@@ -2607,16 +2561,12 @@ for (const editor of ['main', 'symbol'] as const)
     });
     await expect.poll(tail).toEqual([255, 0, 0, 255]);
     await releaseGeometry(page);
-    if (editor === 'symbol') {
-      const dialog = page.getByRole('dialog', { name: 'Edit symbol artwork', exact: true });
-      await expect(dialog.getByRole('button', { name: 'Apply symbol changes', exact: true })).toBeEnabled();
-      await dialog.getByRole('button', { name: 'Apply symbol changes', exact: true }).click();
-    }
+
     await expect.poll(() => page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).not.toBe(saved);
-    const points = await page.evaluate((editor) => {
+    const points = await page.evaluate(() => {
       const project = JSON.parse(localStorage.getItem('splash-recovery-v1')!).project;
-      return (editor === 'main' ? (project as Project).layers.flatMap(l => l.keys[0].shapes) : project.symbols[0].shapes).find((shape: { kind: string }) => shape.kind === 'brush').points.length;
-    }, editor);
+      return (((project as Project).layers.flatMap(l => l.keys[0].shapes))).find((shape: { kind: string }) => shape.kind === 'brush')!.points.length;
+    });
     expect(points).toBe(6001);
     await expect(page.getByRole('alert')).toHaveCount(0);
   });

@@ -1,18 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
-import {
-  sampledAttachedFillFixture,
-  isolatedSampledAttachedFillFixture,
-} from '../sampled-attached-fill-fixture';
-import { newProject, symbolLayers, type Project, type Vector } from '../../packages/document/src';
+import { sampledAttachedFillFixture } from '../sampled-attached-fill-fixture';
+import { type Project, type Vector } from '../../packages/document/src';
 import { captureRememberedNodeAuthoringFrame } from '../../packages/animation/src/node-motion-owner';
-import { captureSymbolRememberedAuthoringFrame } from '../../packages/animation/src/symbol-motion-owner';
-import { updateSymbolTimeline } from '../../packages/geometry/src/symbols';
 test.use({ viewport: { width: 1440, height: 1400 } });
 const errors = new WeakMap<Page, string[]>();
 test.afterEach(async ({ page }) => expect(errors.get(page) ?? []).toEqual([]));
 async function setup(
   page: Page,
-  isolated = false,
   tangent = false,
   seam = false,
   compound = false,
@@ -33,15 +27,7 @@ async function setup(
       delete line.nodes;
     }
   };
-  let project: Project;
-  if (isolated) {
-    const source = isolatedSampledAttachedFillFixture(tangent, configure);
-    project = newProject();
-    project.width = 400;
-    project.height = 240;
-    project.duration = 12;
-    project.symbols = source.symbols;
-  } else project = sampledAttachedFillFixture(tangent, configure).project;
+  const project = sampledAttachedFillFixture(tangent, configure).project;
   await page.addInitScript(
     (p) =>
       localStorage.setItem(
@@ -57,16 +43,7 @@ async function setup(
         () => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project,
       ),
     before = await read();
-  if (isolated) {
-    await page
-      .getByRole('option', { name: 'Library item Sampled attached', exact: true })
-      .click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Edit timeline', exact: true }).click();
-    await page.getByRole('button', { name: 'Timeline tools…', exact: true }).click();
-    await page.getByLabel('Symbol frame', { exact: true }).fill('5');
-    await page.getByLabel('Symbol frame', { exact: true }).press('Tab');
-    await page.getByLabel('Show sampled symbol stage', { exact: true }).check();
-  } else {
+  {
     // The frame-range panel is created by an actual timeline cell selection.
     await page
       .getByLabel('Timeline frames', { exact: true })
@@ -77,15 +54,13 @@ async function setup(
     await page.getByRole('button', { name: 'Show sampled motion on stage', exact: true }).click();
   }
   await page
-    .getByLabel(isolated ? 'Sampled symbol artwork' : 'Sampled stage artwork', { exact: true })
-    .selectOption(JSON.stringify([isolated ? '@base' : 'base', 'line']));
-  const prefix = isolated ? 'Sampled symbol' : 'Sampled',
+    .getByLabel(('Sampled stage artwork'), { exact: true })
+    .selectOption(JSON.stringify([('base'), 'line']));
+  const prefix = ('Sampled'),
     number = page.getByLabel(
       compound
         ? `${prefix} compound ${tangent ? '' : 'anchor '}node number`
-        : isolated
-          ? 'Sampled symbol Bezier node number'
-          : 'Sampled Bezier node number',
+        : ('Sampled Bezier node number'),
       { exact: true },
     );
   if (compound)
@@ -107,17 +82,17 @@ async function setup(
   await x.fill(String(target.x));
   await y.fill(String(target.y));
   const preview = page.getByRole('button', {
-      name: `Preview sampled ${isolated ? 'symbol ' : ''}${kind} position`,
+      name: `Preview sampled ${kind} position`,
       exact: true,
     }),
     commit = page.getByRole('button', {
-      name: `Promote and position sampled ${isolated ? 'symbol ' : ''}${kind}`,
+      name: `Promote and position sampled ${kind}`,
       exact: true,
     }),
-    canvas = page.getByLabel(isolated ? 'Sampled symbol stage' : 'Drawing stage', { exact: true });
+    canvas = page.getByLabel(('Drawing stage'), { exact: true });
   const probe = tangent ? { x: 180, y: 32 } : { x: 100, y: 56 };
-  const pixel = (authored = false) =>
-    (authored ? page.getByLabel('Symbol timeline preview', { exact: true }) : canvas).evaluate(
+  const pixel = () =>
+    canvas.evaluate(
       (n: HTMLCanvasElement, p) => {
         const box = n.getBoundingClientRect(),
           scale = Math.min(500 / 400, 290 / 240),
@@ -131,28 +106,10 @@ async function setup(
           );
         return Array.from(n.getContext('2d')!.getImageData(x, y, 1, 1).data);
       },
-      { ...probe, isolated },
+      { ...probe, isolated: false },
     );
   const expected = () => {
-    if (isolated) {
-      const capture = captureSymbolRememberedAuthoringFrame(() => ({
-          definition: before.symbols![0],
-          symbols: before.symbols!,
-          revision: 0,
-          frame: 4,
-        })),
-        definition = compound
-          ? tangent
-            ? capture.prepareCompoundTangentPosition('@base', 'line', 0, 0, 'out', target)
-            : capture.prepareCompoundNodePosition('@base', 'line', 0, 0, target)
-          : tangent
-            ? capture.prepareTangentPosition('@base', 'line', 0, 'out', target)
-            : capture.prepareNodePosition('@base', 'line', 0, target);
-      capture.dispose();
-      const result = structuredClone(before);
-      updateSymbolTimeline(result, 'art', definition);
-      return result;
-    }
+
     const capture = captureRememberedNodeAuthoringFrame(() => ({
         project: before,
         revision: 0,
@@ -170,59 +127,29 @@ async function setup(
   };
   const comparable = (p: Project) => {
     const result = structuredClone(p),
-      tracks = isolated ? symbolLayers(result.symbols![0]) : result.layers;
+      tracks = (result.layers);
     for (const layer of tracks) for (const span of layer.motionSpans ?? []) span.id = 'recipe';
     return result;
   };
   return { before, read, x, y, preview, commit, pixel, canvas, expected, comparable };
 }
-for (const isolated of [false, true])
-  for (const tangent of [false, true])
+for (const tangent of [false, true])
     for (const compound of [false, true])
-      test(`${isolated ? 'isolated' : 'main'} sampled ${compound ? 'compound ' : ''}${tangent ? 'tangent' : 'anchor'} previews linked paint and preserves complete history`, async ({
+      test(`main sampled ${compound ? 'compound ' : ''}${tangent ? 'tangent' : 'anchor'} previews linked paint and preserves complete history`, async ({
         page,
       }) => {
-        const f = await setup(page, isolated, tangent, false, compound);
+        const f = await setup(page, tangent, false, compound);
         await expect.poll(f.pixel).toEqual([255, 255, 255, 255]);
         const expected = f.expected();
         await f.preview.click();
         await expect.poll(f.pixel).toEqual([255, 0, 0, 255]);
         expect(await f.read()).toEqual(f.before);
         await f.commit.click();
-        if (isolated) {
-          if (!compound)
-            await expect(
-              page.getByText(
-                tangent
-                  ? 'Authored outgoing tangent at anchor 1 selected in line.'
-                  : 'Authored Bezier anchor 1 selected in line.',
-                { exact: true },
-              ),
-            ).toBeVisible();
-          const timeline = page.getByRole('dialog', { name: 'Symbol timeline', exact: true });
-          const undo = timeline.getByRole('button', {
-            name: 'Undo symbol timeline change',
-            exact: true,
-          });
-          await undo.click();
-          await expect.poll(() => f.pixel(true)).toEqual([255, 255, 255, 255]);
-          await timeline
-            .getByRole('button', { name: 'Redo symbol timeline change', exact: true })
-            .click();
-          await expect.poll(() => f.pixel(true)).toEqual([255, 0, 0, 255]);
-          expect(await f.read()).toEqual(f.before);
-          await page.getByRole('button', { name: 'Apply symbol timeline', exact: true }).click();
-          expect(await f.read()).toEqual(f.before);
-          await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
-        }
+
         await expect.poll(async () => f.comparable(await f.read())).toEqual(f.comparable(expected));
         const published = await f.read(),
-          recipes = isolated
-            ? published.symbols![0].timeline!.motionSpans!
-            : published.layers[0].motionSpans!,
-          original = isolated
-            ? f.before.symbols![0].timeline!.motionSpans![0]
-            : f.before.layers[0].motionSpans![0];
+          recipes = (published.layers[0].motionSpans!),
+          original = (f.before.layers[0].motionSpans![0]);
         expect(recipes).toHaveLength(2);
         expect(recipes[0].id).toBe(original.id);
         expect(recipes[1].id).not.toBe(original.id);
@@ -232,19 +159,11 @@ for (const isolated of [false, true])
         await page.keyboard.press('Control+Shift+z');
         await expect.poll(async () => f.comparable(await f.read())).toEqual(f.comparable(expected));
       });
-test('isolated sampled linked-fill Cancel discards the local edit without document history', async ({
-  page,
-}) => {
-  const f = await setup(page, true);
-  await f.commit.click();
-  await page.getByRole('button', { name: 'Cancel symbol timeline', exact: true }).click();
-  expect(await f.read()).toEqual(f.before);
-});
 
 test('sampled closed stroke seam and paint stay joined after explicit anchor commit', async ({
   page,
 }) => {
-  const f = await setup(page, false, false, true);
+  const f = await setup(page, false, true);
   await f.commit.click();
   const out = await f.read(),
     [paint, line] = out.layers[0].keys.find((k) => k.frame === 4)!.shapes;
@@ -255,23 +174,19 @@ test('sampled closed stroke seam and paint stay joined after explicit anchor com
   expect(line.nodes).toHaveLength(5);
 });
 
-for (const isolated of [false, true])
-  test(`${isolated ? 'isolated' : 'main'} sampled linked preview invalidates on authoritative target edit and permits a fresh commit`, async ({
+test(`main sampled linked preview invalidates on authoritative target edit and permits a fresh commit`, async ({
     page,
   }) => {
-    const f = await setup(page, isolated);
+    const f = await setup(page);
     await f.preview.click();
     await expect.poll(f.pixel).toEqual([255, 0, 0, 255]);
     await f.x.fill('95');
     await expect.poll(f.pixel).toEqual([255, 255, 255, 255]);
     expect(await f.read()).toEqual(f.before);
     await f.commit.click();
-    if (isolated) {
-      await page.getByRole('button', { name: 'Apply symbol timeline', exact: true }).click();
-      await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
-    }
+
     const p = await f.read(),
-      track = isolated ? symbolLayers(p.symbols![0])[0] : p.layers[0],
+      track = (p.layers[0]),
       [paint, line] = track.keys.find((k) => k.frame === 4)!.shapes;
     expect({ x: line.x + line.nodes![0].x, y: line.y + line.nodes![0].y }).toEqual({
       x: 95,

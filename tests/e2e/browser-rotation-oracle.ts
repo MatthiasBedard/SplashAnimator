@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import type { Page } from '@playwright/test';
-import type { Project, SymbolDefinition } from '../../packages/document/src';
+import type { Project } from '../../packages/document/src';
 import type { SampledUnitRequest } from '../../packages/animation/src/selection-motion-owner';
 
 let script: string | undefined;
@@ -31,28 +31,6 @@ export async function browserRotationOracle(
   );
 }
 
-export async function browserSymbolRotationOracle(
-  page: Page,
-  project: Project,
-  requests: SampledUnitRequest[],
-  degrees: number,
-): Promise<SymbolDefinition> {
-  await installRotationOracle(page);
-  return page.evaluate(
-    ({ project, requests, degrees }) =>
-      (
-        window as unknown as {
-          __symbolRotationTestOracle(
-            p: Project,
-            r: SampledUnitRequest[],
-            d: number,
-          ): SymbolDefinition;
-        }
-      ).__symbolRotationTestOracle(project, requests, degrees),
-    { project, requests, degrees },
-  );
-}
-
 async function installRotationOracle(page: Page) {
   if (!script) {
     const { buildSync } = createRequire(import.meta.resolve('vite'))('esbuild') as {
@@ -71,12 +49,6 @@ async function installRotationOracle(page: Page) {
         loader: 'ts',
         contents: `
         import {captureRememberedSelectionAuthoringFrame} from './packages/animation/src/selection-motion-owner';
-        import {captureSymbolRememberedSelectionAuthoringFrame} from './packages/animation/src/symbol-selection-motion-owner';
-        globalThis.__symbolRotationTestOracle=(project,requests,degrees)=>{
-          const definition=project.symbols.find(s=>s.id==='selection');
-          const capture=captureSymbolRememberedSelectionAuthoringFrame(()=>({definition,symbols:project.symbols,assets:project.assets,revision:0,frame:4}));
-          try{return capture.prepareRotation(requests,degrees);}finally{capture.dispose();}
-        };
         globalThis.__rotationTestOracle=(project,requests,degrees)=>{
           const capture=captureRememberedSelectionAuthoringFrame(()=>({project,revision:0,frame:4}));
           try{return capture.prepareRotation(requests,degrees);}finally{capture.dispose();}

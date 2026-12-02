@@ -3,7 +3,7 @@ import { newProject, type Project } from '../../packages/document/src';
 import { holdGeometry, pendingGeometry, releaseGeometry } from './held-worker';
 import { openEditorAtStartup } from './editor-test';
 
-for (const editor of ['scene', 'symbol', 'advanced symbol'] as const) {
+for (const editor of ["scene","symbol"] as const) {
   test(`rapid queued Pencil strokes stay visible and survive a failed worker in the ${editor}`, async ({ page }) => {
     await holdGeometry(page);
     const project = newProject();
@@ -19,15 +19,14 @@ for (const editor of ['scene', 'symbol', 'advanced symbol'] as const) {
     await page.getByRole('button', { name: 'Recover changes' }).click();
     if (editor !== 'scene') {
       await page.getByRole('option', { name: 'Library item Rapid pencil', exact: true }).dblclick();
-      if (editor === 'advanced symbol') await page.getByRole('button', { name: 'Advanced symbol timeline tools…' }).click();
+
     }
-    const advanced = editor === 'advanced symbol';
     await page.getByRole('button', { name: 'Pencil', exact: true }).click();
     const selection = page.getByRole('button', { name: 'Selection', exact: true });
     const selectionOpacity = () => selection.evaluate(element => getComputedStyle(element).opacity);
     const idleOpacity = await selectionOpacity();
-    await page.getByLabel(advanced ? 'New symbol line color' : 'Drawing stroke', { exact: true }).fill('#ff0000');
-    const canvas = page.getByLabel(advanced ? 'Symbol artwork preview' : 'Drawing stage', { exact: true });
+    await page.getByLabel('Drawing stroke', { exact: true }).fill('#ff0000');
+    const canvas = page.getByLabel('Drawing stage', { exact: true });
     const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
     const start = async (y: number) => {
       const box = (await canvas.boundingBox())!;
@@ -711,105 +710,4 @@ for (const dpi of [1, 3])
     } finally {
       await context.close();
     }
-  });
-for (const mode of ['raw', 'smooth', 'straight'] as const)
-  test(`symbol Pencil ${mode} retains ink on every displayed release frame`, async ({ page }) => {
-    const project = newProject();
-    project.symbols = [
-      {
-        id: 'pencil-release',
-        name: 'Pencil release',
-        width: 100,
-        height: 100,
-        shapes: [
-          {
-            id: 'base',
-            kind: 'rectangle',
-            x: 5,
-            y: 5,
-            width: 5,
-            height: 5,
-            rotation: 0,
-            fill: '#0000ff',
-            stroke: '#000000',
-            strokeWidth: 0,
-            points: [],
-          },
-        ],
-      },
-    ];
-    await page.addInitScript(
-      (project) =>
-        localStorage.setItem(
-          'splash-recovery-v1',
-          JSON.stringify({ project, folder: null, manifest: null }),
-        ),
-      project,
-    );
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-    await page.getByRole('option',{name:'Library item Pencil release',exact:true}).click({button:'right'});
-    await page.getByRole('menuitem',{name:'Edit',exact:true}).click();
-    await page.getByRole('button', { name: 'Advanced symbol timeline tools…' }).click();
-    const dialog = page.getByRole('region', { name: 'Symbol editing workspace', exact: true });
-    await dialog.getByLabel('Symbol canvas tool').selectOption('pencil');
-    await dialog.getByLabel('Symbol pencil smoothing').selectOption(mode);
-    await dialog.getByLabel('New symbol line color').fill('#ff0000');
-    await dialog.getByLabel('New symbol line width').fill('1');
-    const canvas = dialog.getByLabel('Symbol artwork preview');
-    await canvas.scrollIntoViewIfNeeded();
-    const box = (await canvas.boundingBox())!;
-    const point = (x: number, y: number) => ({
-      x: box.x + ((20 + x * 2.9) * box.width) / 540,
-      y: box.y + ((20 + y * 2.9) * box.height) / 330,
-    });
-    const start = point(15, 55);
-    await page.mouse.move(start.x, start.y);
-    await page.mouse.down();
-    for (let i = 1; i <= 30; i++) {
-      const p = point(15 + i * 2, 55 + Math.sin(i / 6) * 8);
-      await page.mouse.move(p.x, p.y);
-    }
-    await canvas.evaluate(async (node) => {
-      const c = node as HTMLCanvasElement & { pencilProbe?: { id: number; counts: number[] } },
-        state = { id: 0, counts: [] as number[] };
-      c.pencilProbe = state;
-      const sample = () => {
-        const pixels = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
-        let red = 0;
-        for (let i = 0; i < pixels.length; i += 4)
-          if (pixels[i] > 150 && pixels[i + 1] < 100 && pixels[i + 2] < 100) red++;
-        state.counts.push(red);
-        state.id = requestAnimationFrame(sample);
-      };
-      await new Promise(requestAnimationFrame);
-      sample();
-    });
-    await page.mouse.up();
-    const counts = await canvas.evaluate(async (node) => {
-      for (let i = 0; i < 8; i++) await new Promise(requestAnimationFrame);
-      const c = node as HTMLCanvasElement & { pencilProbe?: { id: number; counts: number[] } },
-        state = c.pencilProbe!;
-      cancelAnimationFrame(state.id);
-      delete c.pencilProbe;
-      return state.counts;
-    });
-    expect(counts.length).toBeGreaterThan(8);
-    expect(Math.min(...counts), JSON.stringify(counts)).toBeGreaterThan(60);
-    await dialog.getByRole('button', { name: 'Undo artwork change', exact: true }).click();
-    await expect(dialog.getByLabel('Symbol artwork item').locator('option')).toHaveCount(1);
-    await dialog.getByRole('button', { name: 'Redo artwork change', exact: true }).click();
-    await expect(dialog.getByLabel('Symbol artwork item').locator('option')).toHaveCount(2);
-    await dialog.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
-    const result = await page.evaluate(
-      () => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project,
-    );
-    expect(result.symbols![0].shapes).toHaveLength(2);
-    await page.getByLabel('Drawing stage', { exact: true }).focus();
-    await page.keyboard.press('Control+z');
-    await expect
-      .poll(() =>
-        page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project),
-      )
-      .toEqual(project);
   });

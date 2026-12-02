@@ -290,39 +290,6 @@ for (const method of ['deselect', 'Apply', 'Bucket'] as const) {
   });
 }
 
-test('advanced symbol Subselection saves both colors of the shared curve together', async ({ page }) => {
-  const { shapes, foreground, background, curves, same, seam, point } = brushSeam();
-  const p = newProject();
-  p.symbols = [{ id: 'shared', name: 'Shared paint', width: 400, height: 300, shapes }];
-  await page.addInitScript(project => localStorage.setItem('splash-recovery-v1',
-    JSON.stringify({ project, folder: null, manifest: null })), p);
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-  await page.getByRole('option', { name: 'Library item Shared paint', exact: true }).dblclick();
-  await page.getByRole('button', { name: 'Advanced symbol timeline tools…', exact: true }).click();
-  await page.getByLabel('Symbol artwork item', { exact: true }).selectOption(foreground.id);
-  await page.getByLabel('Symbol canvas tool', { exact: true }).selectOption('nodes');
-  const canvas = page.getByLabel('Symbol artwork preview', { exact: true });
-  const box = (await canvas.boundingBox())!;
-  const scale = Math.min(500 / 400, 290 / 300);
-  const x = box.x + (20 + point.x * scale) * box.width / 540;
-  const y = box.y + (20 + (point.y - 1) * scale) * box.height / 330;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x, y - 12 * scale * box.height / 330, { steps: 5 });
-  await page.mouse.up();
-  await expect(page.getByRole('button', { name: 'Undo artwork change', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
-  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
-  await expect.poll(async () => (await read()).symbols![0].shapes[0]).not.toEqual(background);
-  const [under, over] = (await read()).symbols![0].shapes;
-  const newCurve = curves(over).find(edge => Math.hypot(edge[0].x - seam[0].x, edge[0].y - seam[0].y) < 1e-8)!;
-  expect(newCurve[1].y).toBeLessThan(seam[1].y);
-  expect(curves(under).some(edge => same(newCurve, edge))).toBe(true);
-  await page.getByLabel('Drawing stage', { exact: true }).press('Control+z');
-  await expect.poll(read).toEqual(p);
-});
-
 for (const merged of [false, true])
   test(`Selection reshapes a fresh ${merged ? 'merged enclosure' : 'attached edge'} with its fill`, async ({ page }) => {
     const f = await setup(page, 'merge', false, merged);

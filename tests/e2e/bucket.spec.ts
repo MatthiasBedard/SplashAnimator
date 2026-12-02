@@ -5,9 +5,7 @@ import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { brushInsert, compoundDividerFixture, compoundPaint, ovalInserts } from '../compound-divider-fixture';
 import { recoloredBrushFixture } from '../recolored-brush-fixture';
 
-for (const [boundary, isolated] of [['matching curve', false], ['different paint', false],
-  ['matching paint with Pencil divider', false], ['matching curve', true]] as const)
-test(`Bucket filling an empty enclosure respects ${boundary}${isolated ? ' in an isolated symbol' : ''}`, async ({ page }) => {
+for (const boundary of ['matching curve', 'different paint', 'matching paint with Pencil divider']) test(`Bucket filling an empty enclosure respects ${boundary}`, async ({ page }) => {
   const project = newProject();
   project.width = 400;
   project.height = 300;
@@ -27,37 +25,13 @@ test(`Bucket filling an empty enclosure respects ${boundary}${isolated ? ' in an
   };
   const divider: Vector = {...edge, id:'divider', kind:'line', width:0, points:[{x:0,y:0},{x:0,y:100}]};
   const original = boundary === 'matching paint with Pencil divider' ? [existing,edge,divider] : [existing,edge];
-  if (isolated) project.symbols = [{id:'enclosed', name:'Enclosed paint', width:300, height:220, shapes:original}];
-  else layer.keys[0].shapes = original;
+  layer.keys[0].shapes = original;
   await page.addInitScript(p => localStorage.setItem('splash-recovery-v1',
     JSON.stringify({ project:p, folder:null, manifest:null })), project);
   await page.goto('/');
   await page.getByRole('button', {name:'Recover changes', exact:true}).click();
   const canvas = page.getByLabel('Drawing stage', {exact:true});
-  if (isolated) {
-    await page.getByRole('option', {name:'Library item Enclosed paint', exact:true}).dblclick();
-    await page.getByRole('button', {name:'Advanced symbol timeline tools…', exact:true}).click();
-    await page.getByLabel('Symbol canvas tool', {exact:true}).selectOption('bucket');
-    await page.getByLabel('New symbol drawing fill', {exact:true}).fill('#0088ff');
-    const preview = page.getByLabel('Symbol artwork preview', {exact:true});
-    const target = await preview.evaluate((node:HTMLCanvasElement) => {
-      const {data} = node.getContext('2d')!.getImageData(0,0,node.width,node.height);
-      let left = node.width, right = 0, top = node.height, bottom = 0;
-      for (let i = 0; i < data.length; i += 4) {
-        if (data[i] || data[i+1] !== 136 || data[i+2] !== 255 || data[i+3] !== 255) continue;
-        const x = (i/4)%node.width, y = Math.floor(i/4/node.width);
-        left = Math.min(left,x); right = Math.max(right,x);
-        top = Math.min(top,y); bottom = Math.max(bottom,y);
-      }
-      if (right <= left || bottom <= top) throw Error('Expected the neighboring blue fill.');
-      const box = node.getBoundingClientRect();
-      return {x:box.x+(right+(right-left)*0.32)*box.width/node.width,
-        y:box.y+(top+bottom)*box.height/(2*node.height)};
-    });
-    await page.mouse.click(target.x,target.y);
-    await expect(page.getByRole('button', {name:'Undo artwork change', exact:true})).toBeEnabled();
-    await page.getByRole('button', {name:'Save and return to scene', exact:true}).click();
-  } else {
+  {
     await page.getByRole('combobox', {name:'Zoom', exact:true}).selectOption('1');
     await page.getByRole('button', {name:'Paint bucket', exact:true}).click();
     await page.getByLabel('Drawing fill', {exact:true}).fill('#0088ff');
@@ -67,7 +41,7 @@ test(`Bucket filling an empty enclosure respects ${boundary}${isolated ? ' in an
   const read = () => page.evaluate(inSymbol => {
     const p = JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project;
     return inSymbol ? p.symbols![0].shapes : p.layers[0].keys[0].shapes;
-  }, isolated);
+  }, false);
   const owners = (art:Vector[], x:number) => art.filter(s => s.fillEnabled !== false && hit(s,{x,y:125},0));
   await expect.poll(async () => owners(await read(),200).map(s => s.fill)).toEqual(['#0088ff']);
   const filled = await read();
@@ -852,79 +826,6 @@ test('scene Bucket and Ink Bottle prefer actual paint before a nearby stroke tol
   await click(120, 105);
   await expect.poll(readArtwork).toEqual([outlinedFill, { ...line, stroke: '#ffaa00' }]);
   await undo();
-});
-
-test('isolated symbol deletion reunites matching paint on the removed divider',async ({page})=>{
-  const project = newProject();
-  const left: Vector = {...outlinedFill,drawingMode:'merge',strokeWidth:0};
-  const right: Vector = {...left,id:'right',x:left.x+left.width};
-  const ink: Vector = {...right,id:'divider',kind:'path',width:0,fillEnabled:false,strokeWidth:2,
-    points:[{x:0,y:0},{x:0,y:left.height}]};
-  project.symbols=[{id:'divided',name:'Divided paint',width:340,height:190,shapes:[left,right,ink]}];
-  await page.addInitScript(p=>localStorage.setItem('splash-recovery-v1',JSON.stringify({project:p,folder:null,manifest:null})),project);
-  await page.goto('/');
-  await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  await page.getByRole('option',{name:'Library item Divided paint',exact:true}).dblclick();
-  await page.getByRole('button',{name:'Advanced symbol timeline tools…',exact:true}).click();
-  const items=page.getByLabel('Symbol artwork item',{exact:true});
-  await items.selectOption('divider');
-  await page.getByRole('button',{name:'Delete symbol artwork',exact:true}).click();
-  await expect(items.locator('option')).toHaveCount(1);
-  await page.getByRole('button',{name:'Undo artwork change',exact:true}).click();
-  await expect(items.locator('option')).toHaveCount(3);
-  await page.getByRole('button',{name:'Redo artwork change',exact:true}).click();
-  await page.getByRole('button',{name:'Save and return to scene',exact:true}).click();
-  const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
-  await expect.poll(async ()=>(await read()).symbols![0].shapes.map(s=>s.width)).toEqual([left.width+right.width]);
-  await page.getByLabel('Drawing stage',{exact:true}).press('Control+z');
-  await expect.poll(read).toEqual(project);
-});
-
-for (const sharedEdge of [false, true])
-test(`isolated symbol Bucket ${sharedEdge ? 'joins a matching fill across a shared edge' : 'recolors the original fill next to its outline'}`, async ({ page }) => {
-  const p = newProject();
-  const left: Vector = sharedEdge ? { ...outlinedFill, drawingMode: 'merge', strokeWidth: 0 } : outlinedFill;
-  const right: Vector = { ...left, id: 'right', x: 200, fill: '#00ff00' };
-  p.symbols = [{ id: 'outlined', name: 'Outlined paint', width: sharedEdge ? 340 : 240, height: 190,
-    shapes: sharedEdge ? [left, right] : [left] }];
-  await page.addInitScript(project => {
-    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
-  }, p);
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-  await page.getByRole('option', { name: 'Library item Outlined paint', exact: true }).dblclick();
-  await page.getByRole('button', { name: 'Advanced symbol timeline tools…', exact: true }).click();
-  const canvas = page.getByLabel('Symbol artwork preview', { exact: true });
-  await page.getByLabel('Symbol canvas tool', { exact: true }).selectOption('bucket');
-  await page.getByLabel('New symbol drawing fill', { exact: true }).fill('#00ff00');
-  const target = await canvas.evaluate((node: HTMLCanvasElement) => {
-    const { data } = node.getContext('2d')!.getImageData(0, 0, node.width, node.height);
-    const bounds = node.getBoundingClientRect();
-    let left = node.width, top = node.height, bottom = 0;
-    for (let i = 0; i < data.length; i += 4) {
-      if (data[i] !== 255 || data[i + 1] || data[i + 2] || data[i + 3] !== 255) continue;
-      left = Math.min(left, (i / 4) % node.width);
-      top = Math.min(top, Math.floor(i / 4 / node.width));
-      bottom = Math.max(bottom, Math.floor(i / 4 / node.width));
-    }
-    if (top >= bottom) throw Error('Expected the painted rectangle.');
-    return {
-      x: bounds.x + (left + 0.5) * bounds.width / node.width,
-      y: bounds.y + (top + bottom) * bounds.height / (2 * node.height),
-    };
-  });
-  await page.mouse.click(target.x, target.y);
-  await expect(page.getByRole('button', { name: 'Undo artwork change', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
-  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
-  const art = async () => (await read()).symbols![0].shapes;
-  if (sharedEdge) {
-    await expect.poll(async () => (await art()).map(shape => shape.id)).toEqual([left.id]);
-    const [joined] = await art();
-    expect(joined).toMatchObject({ fill: right.fill, width: 200, kind: 'polygon' });
-  } else await expect.poll(art).toEqual([{ ...left, fill: '#00ff00' }]);
-  await page.getByLabel('Drawing stage', { exact: true }).press('Control+z');
-  await expect.poll(read).toEqual(p);
 });
 
 for (const mode of ['object', 'merge'])

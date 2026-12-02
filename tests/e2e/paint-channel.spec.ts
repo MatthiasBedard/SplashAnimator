@@ -117,14 +117,6 @@ async function mainRange(page: Page, at?: number) {
     await page.keyboard.up('Shift');
   }
 }
-async function openSymbol(page: Page) {
-  await page
-    .getByRole('group', { name: 'Symbol Paint', exact: true })
-    .getByRole('button', { name: 'Edit symbol timeline', exact: true })
-    .click();
-  await page.getByLabel('Symbol range start', { exact: true }).fill('1');
-  await page.getByLabel('Symbol range end', { exact: true }).fill('9');
-}
 async function controls(page: Page, symbol: boolean, batch: boolean, style: Style, mode: Mode) {
   if (symbol) {
     if (batch) {
@@ -229,45 +221,30 @@ function assertTrack(layer: Project['layers'][number], mode: Mode, style: Style)
   }
   return beta;
 }
-const cases: [boolean, boolean, Style, Mode][] = [
+const cases: [boolean, Style, Mode][] = [
   ...(['off', 'linear', 'out', 'custom'] as Mode[]).map(
-    (mode) => [false, false, 'solid', mode] as [boolean, boolean, Style, Mode],
+    (mode) => [false, 'solid', mode] as [boolean, Style, Mode],
   ),
-  [false, true, 'gradient', 'custom'],
-  [false, true, 'weighted', 'custom'],
-  [true, true, 'solid', 'off'],
-  [true, false, 'solid', 'linear'],
-  [true, true, 'solid', 'out'],
-  [true, true, 'solid', 'custom'],
-  [true, true, 'gradient', 'custom'],
-  [true, true, 'weighted', 'custom'],
+  [true, 'gradient', 'custom'],
+  [true, 'weighted', 'custom'],
+
+
+
+
+
 ];
-for (const [symbol, batch, style, mode] of cases)
-  test(`paint creation ${symbol ? 'symbol' : 'main'} ${batch ? 'checked' : 'active'} ${style} ${mode}`, async ({
+for (const [batch, style, mode] of cases) test(`paint creation main ${batch ? 'checked' : 'active'} ${style} ${mode}`, async ({
     page,
   }) => {
-    const f = await setup(page, symbol, batch, style);
-    if (symbol) await openSymbol(page);
-    await controls(page, symbol, batch, style, mode);
-    await create(page, symbol);
+    const f = await setup(page, false, batch, style);
+
+    await controls(page, false, batch, style, mode);
+    await create(page, false);
     await expect(page.getByRole('alert')).toHaveCount(0);
-    if (symbol) {
-      expect(await f.read()).toEqual(f.p);
-      await page.getByRole('button', { name: 'Undo symbol timeline change', exact: true }).click();
-      await expect(
-        page.getByRole('button', { name: 'Select remembered symbol frames 1–9', exact: true }),
-      ).toHaveCount(0);
-      await page.getByRole('button', { name: 'Redo symbol timeline change', exact: true }).click();
-      await page.getByRole('button', { name: 'Cancel symbol timeline', exact: true }).click();
-      expect(await f.read()).toEqual(f.p);
-      await openSymbol(page);
-      await controls(page, true, batch, style, mode);
-      await create(page, true);
-      await page.getByRole('button', { name: 'Apply symbol timeline', exact: true }).click();
-    }
+
     const saved = await f.read(),
-      layers = symbol ? symbolLayers(saved.symbols![0]) : saved.layers,
-      original = symbol ? symbolLayers(f.p.symbols![0]) : f.p.layers;
+      layers = (saved.layers),
+      original = (f.p.layers);
     let beta = 0;
     for (const [i, l] of layers.entries()) {
       if (!batch && i > 0) {
@@ -303,34 +280,27 @@ for (const [symbol, batch, style, mode] of cases)
     }
     expect(f.errors).toEqual([]);
   });
-for (const symbol of [false, true])
-  test(`paint creation requires paint and preserves invalid drafts/corrected retry in ${symbol ? 'symbol' : 'main'}`, async ({
+test(`paint creation requires paint and preserves invalid drafts/corrected retry in main`, async ({
     page,
   }) => {
-    const f = await setup(page, symbol, false, 'solid');
-    if (symbol) await openSymbol(page);
-    else await mainRange(page);
-    const name = symbol ? 'symbol ' : '';
+    const f = await setup(page, false, false, 'solid');
+    await mainRange(page);
+    const name = ('');
     await page.getByLabel(`Independent remembered ${name}paint easing`, { exact: true }).check();
-    await create(page, symbol);
+    await create(page, false);
     await expect(page.getByRole('alert')).toContainText(/requires paint interpolation/);
     expect(await f.read()).toEqual(f.p);
     await page.getByLabel(`Remembered ${name}motion paint colors`, { exact: true }).check();
     await page.getByLabel(`Remembered ${name}paint easing`, { exact: true }).selectOption('custom');
     await page.getByLabel(`Remembered ${name}paint easing Y1`, { exact: true }).fill('2');
-    await create(page, symbol);
+    await create(page, false);
     expect(await f.read()).toEqual(f.p);
     await expect(page.getByLabel(`Remembered ${name}paint easing Y1`, { exact: true })).toHaveValue(
       '2',
     );
     await page.getByLabel(`Independent remembered ${name}paint easing`, { exact: true }).uncheck();
-    await create(page, symbol);
-    if (symbol) {
-      await page.getByRole('button', { name: 'Undo symbol timeline change', exact: true }).click();
-      await expect(
-        page.getByRole('button', { name: 'Select remembered symbol frames 1–9', exact: true }),
-      ).toHaveCount(0);
-    } else {
+    await create(page, false);
+    {
       expect(Object.hasOwn((await f.read()).layers[0].motionSpans![0], 'paintEase')).toBe(false);
       await page.getByLabel('Drawing stage').focus();
       await page.keyboard.press('Control+z');
@@ -341,22 +311,21 @@ for (const symbol of [false, true])
       '2',
     );
     await page.getByLabel(`Remembered ${name}paint easing Y1`, { exact: true }).fill('0');
-    await create(page, symbol);
+    await create(page, false);
     await expect(page.getByRole('alert')).toHaveCount(0);
     expect(f.errors).toEqual([]);
   });
 
-for (const symbol of [false, true])
-  for (const change of ['target', 'source'] as const)
-    test(`paint creation rejects late ${change} after complete candidate in ${symbol ? 'symbol' : 'main'} and retries freshly`, async ({
+for (const change of ['target', 'source'] as const)
+    test(`paint creation rejects late ${change} after complete candidate in main and retries freshly`, async ({
       page,
     }) => {
-      const f = await setup(page, symbol, false, 'solid');
-      if (symbol) await openSymbol(page);
-      await controls(page, symbol, false, 'solid', 'out');
-      const label = `Remembered ${symbol ? 'symbol ' : ''}paint easing`;
+      const f = await setup(page, false, false, 'solid');
+
+      await controls(page, false, false, 'solid', 'out');
+      const label = `Remembered paint easing`;
       await page.evaluate(
-        ({ symbol, change, label }) => {
+        ({ change, label }) => {
           const stringify = JSON.stringify;
           let hit = false;
           Object.assign(window, { paintCreationHook: false });
@@ -371,9 +340,7 @@ for (const symbol of [false, true])
               !hit &&
               p &&
               typeof p === 'object' &&
-              (symbol
-                ? p.id === 'paint' && p.timeline?.motionSpans?.[0].paintEase === 'out'
-                : p.schemaVersion === 53 && p.layers?.[0].motionSpans?.[0].paintEase === 'out')
+              ((p.schemaVersion === 53 && p.layers?.[0].motionSpans?.[0].paintEase === 'out'))
             ) {
               hit = true;
               Object.assign(window, { paintCreationHook: true });
@@ -387,40 +354,26 @@ for (const symbol of [false, true])
                 input.dispatchEvent(new Event('change', { bubbles: true }));
               } else {
                 const input = document.querySelector(
-                  `[aria-label="${symbol ? 'Symbol duration' : 'Stage color'}"]`,
+                  `[aria-label="Stage color"]`,
                 ) as HTMLInputElement;
                 if (!input) throw Error('Missing actual source control');
-                input.value = symbol ? '13' : '#00ff00';
+                input.value = ('#00ff00');
                 input.dispatchEvent(new Event('change', { bubbles: true }));
               }
             }
             return stringify(value, ...(args as []));
           }) as typeof JSON.stringify;
         },
-        { symbol, change, label },
+        { symbol: false, change, label },
       );
-      await create(page, symbol);
+      await create(page, false);
       expect(
         await page.evaluate(
           () => (window as unknown as { paintCreationHook: boolean }).paintCreationHook,
         ),
       ).toBe(true);
       await expect(page.getByRole('alert')).toContainText(/changed/);
-      if (symbol) {
-        await expect(
-          page.getByRole('button', { name: 'Select remembered symbol frames 1–9', exact: true }),
-        ).toHaveCount(0);
-        if (change === 'source') {
-          await expect(page.getByLabel('Symbol duration', { exact: true })).toHaveValue('13');
-          await page
-            .getByRole('button', { name: 'Undo symbol timeline change', exact: true })
-            .click();
-          await expect(page.getByLabel('Symbol duration', { exact: true })).toHaveValue('12');
-        } else
-          await expect(
-            page.getByRole('button', { name: 'Undo symbol timeline change', exact: true }),
-          ).toBeDisabled();
-      } else {
+      {
         const result = await f.read();
         expect(result.layers[0].motionSpans).toBeUndefined();
         if (change === 'source') {
@@ -430,56 +383,11 @@ for (const symbol of [false, true])
         }
         expect(await f.read()).toEqual(f.p);
       }
-      await create(page, symbol);
+      await create(page, false);
       await expect(page.getByRole('alert')).toHaveCount(0);
-      if (symbol) {
-        await page.getByRole('button', { name: 'Apply symbol timeline', exact: true }).click();
-        expect((await f.read()).symbols![0].timeline!.motionSpans![0].paintEase).toBe('out');
-      } else expect((await f.read()).layers[0].motionSpans![0].paintEase).toBe('out');
+      expect((await f.read()).layers[0].motionSpans![0].paintEase).toBe('out');
       expect(f.errors).toEqual([]);
     });
-
-test('paint creation rejects late isolated close and retains a clean remounted history', async ({
-  page,
-}) => {
-  const f = await setup(page, true, true, 'gradient');
-  await openSymbol(page);
-  await controls(page, true, true, 'gradient', 'custom');
-  await page.evaluate(() => {
-    const stringify = JSON.stringify;
-    let hit = false;
-    Object.assign(window, { paintCloseHook: false });
-    JSON.stringify = ((value: unknown, ...args: unknown[]) => {
-      const s = value as {
-        id?: string;
-        timeline?: { motionSpans?: { paintEase?: unknown }[] };
-      } | null;
-      if (!hit && s?.id === 'paint' && s.timeline?.motionSpans?.[0].paintEase) {
-        hit = true;
-        Object.assign(window, { paintCloseHook: true });
-        const button = [...document.querySelectorAll('button')].find(
-          (b) => b.textContent?.trim() === 'Cancel symbol timeline',
-        );
-        if (!button) throw Error('Missing actual close');
-        button.click();
-      }
-      return stringify(value, ...(args as []));
-    }) as typeof JSON.stringify;
-  });
-  await create(page, true);
-  expect(
-    await page.evaluate(() => (window as unknown as { paintCloseHook: boolean }).paintCloseHook),
-  ).toBe(true);
-  expect(await f.read()).toEqual(f.p);
-  await openSymbol(page);
-  await expect(
-    page.getByRole('button', { name: 'Undo symbol timeline change', exact: true }),
-  ).toBeDisabled();
-  await expect(
-    page.getByRole('button', { name: 'Select remembered symbol frames 1–9', exact: true }),
-  ).toHaveCount(0);
-  expect(f.errors).toEqual([]);
-});
 
 test('paint creation rejects source edits during history before-image preparation without stale history', async ({
   page,
@@ -529,41 +437,33 @@ test('paint creation rejects source edits during history before-image preparatio
   expect(f.errors).toEqual([]);
 });
 
-for (const symbol of [false, true])
-  test(`paint creation preferences do not edit saved channels during global refresh in ${symbol ? 'symbol' : 'main'}`, async ({
+test(`paint creation preferences do not edit saved channels during global refresh in main`, async ({
     page,
   }) => {
-    const f = await setup(page, symbol, false, 'solid');
-    if (symbol) await openSymbol(page);
-    await controls(page, symbol, false, 'solid', 'custom');
-    await create(page, symbol);
-    if (symbol)
-      await page.getByRole('button', { name: 'Apply symbol timeline', exact: true }).click();
+    const f = await setup(page, false, false, 'solid');
+
+    await controls(page, false, false, 'solid', 'custom');
+    await create(page, false);
+
     const saved = await f.read(),
-      old = symbol ? saved.symbols![0].timeline!.motionSpans![0] : saved.layers[0].motionSpans![0];
-    if (symbol) {
-      await openSymbol(page);
-      await page.getByLabel('Independent remembered symbol paint easing', { exact: true }).check();
-    }
+      old = (saved.layers[0].motionSpans![0]);
+
     await page
-      .getByLabel(`Remembered ${symbol ? 'symbol ' : ''}paint easing`, { exact: true })
+      .getByLabel(`Remembered paint easing`, { exact: true })
       .selectOption('linear');
     expect(await f.read()).toEqual(saved);
     await page
-      .getByLabel(`Remembered ${symbol ? 'symbol ' : ''}motion easing`, { exact: true })
+      .getByLabel(`Remembered motion easing`, { exact: true })
       .selectOption('linear');
     await page
       .getByRole('button', {
-        name: symbol
-          ? 'Apply easing to remembered symbol motion'
-          : 'Apply easing to remembered motion',
+        name: ('Apply easing to remembered motion'),
         exact: true,
       })
       .click();
-    if (symbol)
-      await page.getByRole('button', { name: 'Apply symbol timeline', exact: true }).click();
+
     const after = await f.read(),
-      layer = symbol ? symbolLayers(after.symbols![0])[0] : after.layers[0];
+      layer = (after.layers[0]);
     expect(layer.motionSpans![0]).toMatchObject({
       id: old.id,
       ease: 'linear',
@@ -621,13 +521,7 @@ function existingFixture(symbol: boolean, batch: boolean, style: Style) {
   return p;
 }
 async function existingRange(page: Page, symbol: boolean, batch: boolean) {
-  if (symbol) {
-    await openSymbol(page);
-    if (batch) {
-      await page.getByRole('button', { name: 'Select all symbol tracks', exact: true }).click();
-      await page.getByLabel('Remembered motion on checked symbol tracks', { exact: true }).check();
-    }
-  } else {
+  {
     await mainRange(page);
     if (batch) {
       await page.getByText('Multi-layer frame edits', { exact: true }).click();
@@ -666,53 +560,40 @@ const withoutPaint = (value: unknown) =>
         : value;
     }),
   );
-for (const [symbol, batch, style, mode] of [
-  [false, false, 'solid', 'linear'],
-  [false, false, 'solid', 'out'],
-  [false, false, 'solid', 'custom'],
-  [false, true, 'gradient', 'out'],
-  [false, true, 'weighted', 'custom'],
-  [true, false, 'solid', 'linear'],
-  [true, true, 'solid', 'out'],
-  [true, true, 'solid', 'custom'],
-  [true, true, 'gradient', 'out'],
-  [true, true, 'weighted', 'custom'],
-] as [boolean, boolean, Style, Mode][])
-  test(`existing paint edit ${symbol ? 'symbol' : 'main'} ${batch ? 'checked' : 'active'} ${style} ${mode}`, async ({
+for (const [batch, style, mode] of [
+  [false, 'solid', 'linear'],
+  [false, 'solid', 'out'],
+  [false, 'solid', 'custom'],
+  [true, 'gradient', 'out'],
+  [true, 'weighted', 'custom'],
+
+
+
+
+] as [boolean, Style, Mode][]) test(`existing paint edit main ${batch ? 'checked' : 'active'} ${style} ${mode}`, async ({
     page,
   }) => {
-    const f = await setup(page, symbol, batch, style, existingFixture(symbol, batch, style));
+    const f = await setup(page, false, batch, style, existingFixture(false, batch, style));
     const beforePixel = await pixel(page);
-    await existingRange(page, symbol, batch);
-    await existingCurve(page, symbol, mode);
+    await existingRange(page, false, batch);
+    await existingCurve(page, false, mode);
     // Preferences for the next recipe must not become the saved editing target.
     await page
-      .getByLabel(`Independent remembered ${symbol ? 'symbol ' : ''}paint easing`, { exact: true })
+      .getByLabel(`Independent remembered paint easing`, { exact: true })
       .check();
     await page
-      .getByLabel(`Remembered ${symbol ? 'symbol ' : ''}paint easing`, { exact: true })
+      .getByLabel(`Remembered paint easing`, { exact: true })
       .selectOption('in-out');
-    await existingApply(page, symbol);
-    const summary = page.getByLabel(`Saved remembered ${symbol ? 'symbol ' : ''}paint easing`, {
+    await existingApply(page, false);
+    const summary = page.getByLabel(`Saved remembered paint easing`, {
       exact: true,
     });
     await expect(summary).toContainText('Independent paint');
-    if (symbol) {
-      expect(await f.read()).toEqual(f.p);
-      await page.getByRole('button', { name: 'Undo symbol timeline change', exact: true }).click();
-      await expect(summary).toHaveText('Paint inherits global easing');
-      await page.getByRole('button', { name: 'Redo symbol timeline change', exact: true }).click();
-      await page.getByRole('button', { name: 'Cancel symbol timeline', exact: true }).click();
-      expect(await f.read()).toEqual(f.p);
-      await existingRange(page, symbol, batch);
-      await existingCurve(page, symbol, mode);
-      await existingApply(page, symbol);
-      await page.getByRole('button', { name: 'Apply symbol timeline', exact: true }).click();
-    }
+
     const saved = await f.read(),
-      tracks = symbol ? symbolLayers(saved.symbols![0]) : saved.layers;
+      tracks = (saved.layers);
     for (const l of batch ? tracks : tracks.slice(0, 1)) assertTrack(l, mode, style);
-    if (!batch && symbol) expect(tracks[1]).toEqual(symbolLayers(f.p.symbols![0])[1]);
+    if (!batch && false) expect(tracks[1]).toEqual(symbolLayers(f.p.symbols![0])[1]);
     expect(withoutPaint(saved)).toEqual(withoutPaint(f.p));
     await page.getByLabel('Drawing stage').focus();
     await page.keyboard.press('Control+z');
@@ -734,26 +615,24 @@ for (const [symbol, batch, style, mode] of [
     await page.reload();
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
     expect(await f.read()).toEqual(saved);
-    await existingRange(page, symbol, batch);
-    await existingApply(page, symbol, true);
-    if (symbol)
-      await page.getByRole('button', { name: 'Apply symbol timeline', exact: true }).click();
+    await existingRange(page, false, batch);
+    await existingApply(page, false, true);
+
     expect(await f.read()).toEqual(f.p);
     expect(await pixel(page)).toEqual(beforePixel);
     expect(f.errors).toEqual([]);
   });
 
-for (const symbol of [false, true])
-  for (const change of ['target', 'source'] as const)
-    test(`existing paint rejects late ${change} after complete candidate in ${symbol ? 'symbol' : 'main'} and retries freshly`, async ({
+for (const change of ['target', 'source'] as const)
+    test(`existing paint rejects late ${change} after complete candidate in main and retries freshly`, async ({
       page,
     }) => {
-      const f = await setup(page, symbol, false, 'solid', existingFixture(symbol, false, 'solid'));
-      await existingRange(page, symbol, false);
-      await existingCurve(page, symbol, 'out');
-      const label = `Existing ${symbol ? 'symbol ' : ''}paint easing`;
+      const f = await setup(page, false, false, 'solid', existingFixture(false, false, 'solid'));
+      await existingRange(page, false, false);
+      await existingCurve(page, false, 'out');
+      const label = `Existing paint easing`;
       await page.evaluate(
-        ({ symbol, change, label }) => {
+        ({ change, label }) => {
           const stringify = JSON.stringify;
           let hit = false;
           Object.assign(window, { paintCreationHook: false });
@@ -768,9 +647,7 @@ for (const symbol of [false, true])
               !hit &&
               p &&
               typeof p === 'object' &&
-              (symbol
-                ? p.id === 'paint' && p.timeline?.motionSpans?.[0].paintEase === 'out'
-                : p.schemaVersion === 53 && p.layers?.[0].motionSpans?.[0].paintEase === 'out')
+              ((p.schemaVersion === 53 && p.layers?.[0].motionSpans?.[0].paintEase === 'out'))
             ) {
               hit = true;
               Object.assign(window, { paintCreationHook: true });
@@ -784,40 +661,26 @@ for (const symbol of [false, true])
                 input.dispatchEvent(new Event('change', { bubbles: true }));
               } else {
                 const input = document.querySelector(
-                  `[aria-label="${symbol ? 'Symbol duration' : 'Stage color'}"]`,
+                  `[aria-label="Stage color"]`,
                 ) as HTMLInputElement;
                 if (!input) throw Error('Missing actual source control');
-                input.value = symbol ? '13' : '#00ff00';
+                input.value = ('#00ff00');
                 input.dispatchEvent(new Event('change', { bubbles: true }));
               }
             }
             return stringify(value, ...(args as []));
           }) as typeof JSON.stringify;
         },
-        { symbol, change, label },
+        { symbol: false, change, label },
       );
-      await existingApply(page, symbol);
+      await existingApply(page, false);
       expect(
         await page.evaluate(
           () => (window as unknown as { paintCreationHook: boolean }).paintCreationHook,
         ),
       ).toBe(true);
       await expect(page.getByRole('alert')).toContainText(/changed/);
-      if (symbol) {
-        await expect(
-          page.getByLabel('Saved remembered symbol paint easing', { exact: true }),
-        ).toHaveText('Paint inherits global easing');
-        if (change === 'source') {
-          await expect(page.getByLabel('Symbol duration', { exact: true })).toHaveValue('13');
-          await page
-            .getByRole('button', { name: 'Undo symbol timeline change', exact: true })
-            .click();
-          await expect(page.getByLabel('Symbol duration', { exact: true })).toHaveValue('12');
-        } else
-          await expect(
-            page.getByRole('button', { name: 'Undo symbol timeline change', exact: true }),
-          ).toBeDisabled();
-      } else {
+      {
         const result = await f.read();
         expect(Object.hasOwn(result.layers[0].motionSpans![0], 'paintEase')).toBe(false);
         if (change === 'source') {
@@ -827,56 +690,11 @@ for (const symbol of [false, true])
         }
         expect(await f.read()).toEqual(f.p);
       }
-      await existingApply(page, symbol);
+      await existingApply(page, false);
       await expect(page.getByRole('alert')).toHaveCount(0);
-      if (symbol) {
-        await page.getByRole('button', { name: 'Apply symbol timeline', exact: true }).click();
-        expect((await f.read()).symbols![0].timeline!.motionSpans![0].paintEase).toBe('out');
-      } else expect((await f.read()).layers[0].motionSpans![0].paintEase).toBe('out');
+      expect((await f.read()).layers[0].motionSpans![0].paintEase).toBe('out');
       expect(f.errors).toEqual([]);
     });
-
-test('existing paint rejects late isolated close and retains a clean remounted history', async ({
-  page,
-}) => {
-  const f = await setup(page, true, true, 'gradient', existingFixture(true, true, 'gradient'));
-  await existingRange(page, true, true);
-  await existingCurve(page, true, 'custom');
-  await page.evaluate(() => {
-    const stringify = JSON.stringify;
-    let hit = false;
-    Object.assign(window, { paintCloseHook: false });
-    JSON.stringify = ((value: unknown, ...args: unknown[]) => {
-      const s = value as {
-        id?: string;
-        timeline?: { motionSpans?: { paintEase?: unknown }[] };
-      } | null;
-      if (!hit && s?.id === 'paint' && s.timeline?.motionSpans?.[0].paintEase) {
-        hit = true;
-        Object.assign(window, { paintCloseHook: true });
-        const button = [...document.querySelectorAll('button')].find(
-          (b) => b.textContent?.trim() === 'Cancel symbol timeline',
-        );
-        if (!button) throw Error('Missing actual close');
-        button.click();
-      }
-      return stringify(value, ...(args as []));
-    }) as typeof JSON.stringify;
-  });
-  await existingApply(page, true);
-  expect(
-    await page.evaluate(() => (window as unknown as { paintCloseHook: boolean }).paintCloseHook),
-  ).toBe(true);
-  expect(await f.read()).toEqual(f.p);
-  await openSymbol(page);
-  await expect(
-    page.getByRole('button', { name: 'Undo symbol timeline change', exact: true }),
-  ).toBeDisabled();
-  await expect(
-    page.getByRole('button', { name: 'Select remembered symbol frames 1–9', exact: true }),
-  ).toHaveCount(1);
-  expect(f.errors).toEqual([]);
-});
 
 test('existing paint rejects source edits during history before-image preparation without stale history', async ({
   page,
@@ -927,43 +745,33 @@ test('existing paint rejects source edits during history before-image preparatio
   expect(f.errors).toEqual([]);
 });
 
-for (const symbol of [false, true])
-  test(`existing paint raw invalid/no-op retry in ${symbol ? 'symbol' : 'main'}`, async ({
+test(`existing paint raw invalid/no-op retry in main`, async ({
     page,
   }) => {
-    const f = await setup(page, symbol, false, 'solid', existingFixture(symbol, false, 'solid'));
-    await existingRange(page, symbol, false);
-    await existingApply(page, symbol, true);
-    const label = `Existing ${symbol ? 'symbol ' : ''}paint easing`;
+    const f = await setup(page, false, false, 'solid', existingFixture(false, false, 'solid'));
+    await existingRange(page, false, false);
+    await existingApply(page, false, true);
+    const label = `Existing paint easing`;
     await page.getByLabel(label, { exact: true }).selectOption('custom');
     await page.getByLabel(label + ' Y1', { exact: true }).fill('2');
-    await existingApply(page, symbol);
+    await existingApply(page, false);
     expect(await f.read()).toEqual(f.p);
     await expect(page.getByLabel(label + ' Y1', { exact: true })).toHaveValue('2');
-    if (symbol)
-      await expect(
-        page.getByRole('button', { name: 'Undo symbol timeline change', exact: true }),
-      ).toBeDisabled();
+
     await page.getByLabel(label + ' Y1', { exact: true }).fill('0');
-    await existingApply(page, symbol);
-    if (symbol) {
-      await page.getByRole('button', { name: 'Undo symbol timeline change', exact: true }).click();
-      await expect(
-        page.getByLabel('Saved remembered symbol paint easing', { exact: true }),
-      ).toHaveText('Paint inherits global easing');
-    } else {
+    await existingApply(page, false);
+    {
       await page.getByLabel('Drawing stage').focus();
       await page.keyboard.press('Control+z');
     }
     expect(await f.read()).toEqual(f.p);
     expect(f.errors).toEqual([]);
   });
-for (const symbol of [false, true])
-  test(`existing paint disabled recipe cannot be enabled by editing in ${symbol ? 'symbol' : 'main'}`, async ({
+test(`existing paint disabled recipe cannot be enabled by editing in main`, async ({
     page,
   }) => {
-    const p = existingFixture(symbol, false, 'solid');
-    const tracks = symbol ? symbolLayers(p.symbols![0]) : p.layers;
+    const p = existingFixture(false, false, 'solid');
+    const tracks = (p.layers);
     for (const l of tracks) {
       delete l.motionSpans![0].options!.paint;
       const end = l.keys.find((k) => k.frame === 8)!.shapes[0];
@@ -971,82 +779,46 @@ for (const symbol of [false, true])
       end.stroke = '#000000';
     }
     // Make endpoints compatible with disabled paint, then reconstruct its saved baseline.
-    if (symbol)
-      p.symbols![0] = editSymbolBasicMotionSpan(
-        p.symbols![0],
-        ['@base', 'extra'],
-        0,
-        8,
-        'refresh',
-        'linear',
-        p.symbols,
-      );
-    else {
+    {
       const { refreshBasicMotionSpan } = await import('../../packages/animation/src/motion-spans');
       refreshBasicMotionSpan(p, [p.layers[0].id], 0, 8);
     }
-    const f = await setup(page, symbol, false, 'solid', p);
-    await existingRange(page, symbol, false);
+    const f = await setup(page, false, false, 'solid', p);
+    await existingRange(page, false, false);
     await expect(
-      page.getByLabel(`Saved remembered ${symbol ? 'symbol ' : ''}paint easing`, { exact: true }),
+      page.getByLabel(`Saved remembered paint easing`, { exact: true }),
     ).toHaveText('Paint interpolation disabled');
-    await existingCurve(page, symbol, 'out');
+    await existingCurve(page, false, 'out');
     for (const remove of [false, true]) {
-      await existingApply(page, symbol, remove);
+      await existingApply(page, false, remove);
       await expect(page.getByRole('alert')).toContainText(/paint/i);
       expect(await f.read()).toEqual(f.p);
     }
     expect(f.errors).toEqual([]);
   });
 
-for (const symbol of [false, true])
-  test(`existing paint checked mixed overrides admit unchanged members in ${symbol ? 'symbol' : 'main'}`, async ({
+test(`existing paint checked mixed overrides admit unchanged members in main`, async ({
     page,
   }) => {
-    const p = existingFixture(symbol, true, 'gradient');
-    if (symbol)
-      p.symbols![0] = editSymbolBasicMotionSpan(
-        p.symbols![0],
-        ['@base'],
-        0,
-        8,
-        'paint',
-        'linear',
-        p.symbols,
-        undefined,
-        false,
-        undefined,
-        undefined,
-        undefined,
-        false,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        false,
-        undefined,
-        'linear',
-      );
-    else {
+    const p = existingFixture(false, true, 'gradient');
+    {
       const { setRememberedMotionPaintEase } =
         await import('../../packages/animation/src/motion-spans');
       setRememberedMotionPaintEase(p, [p.layers[0].id], 0, 8, 'linear');
     }
-    const f = await setup(page, symbol, true, 'gradient', p);
-    await existingRange(page, symbol, true);
-    const summary = page.getByLabel(`Saved remembered ${symbol ? 'symbol ' : ''}paint easing`, {
+    const f = await setup(page, false, true, 'gradient', p);
+    await existingRange(page, false, true);
+    const summary = page.getByLabel(`Saved remembered paint easing`, {
       exact: true,
     });
     await expect(summary).toHaveText('Mixed paint easing');
-    await existingCurve(page, symbol, 'linear');
-    await existingApply(page, symbol);
+    await existingCurve(page, false, 'linear');
+    await existingApply(page, false);
     await expect(summary).toHaveText('Independent paint: linear');
-    if (symbol)
-      await page.getByRole('button', { name: 'Apply symbol timeline', exact: true }).click();
+
     const result = await f.read(),
-      tracks = symbol ? symbolLayers(result.symbols![0]) : result.layers;
-    expect(tracks[0]).toEqual((symbol ? symbolLayers(f.p.symbols![0]) : f.p.layers)[0]);
+      tracks = (result.layers);
+    expect(tracks[0]).toEqual(((f.p.layers))[0]);
     for (const l of tracks) assertTrack(l, 'linear', 'gradient');
     await page.getByLabel('Drawing stage').focus();
     await page.keyboard.press('Control+z');

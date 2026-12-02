@@ -376,7 +376,7 @@ export function replaceSymbolArtwork(
   if (layer && !layer.locked && layer.visible && layer.drawingMode !== 'merge') {
     const ids = new Set(selected);
     if (keyAt(layer, frame).shapes.some((shape) => ids.has(shape.id) && shape.kind === 'symbol'))
-      throw new Error('Replace nested symbols through the symbol artwork editor.');
+      throw new Error('Open the containing symbol in the main editor to replace nested symbols.');
   }
   // Reuse selection/group/stack checks on a detached project, without consuming a library slot.
   draft.symbols = [];

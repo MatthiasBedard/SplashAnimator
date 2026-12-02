@@ -19,6 +19,7 @@ Use the [README](README.md) to start the editor. This guide explains where to ma
 ## Working in the code
 
 - Keep reusable model, geometry and playback logic in `packages/`. The editor owns the current document, selection and UI state.
+- Scenes and symbols use the same stage, timeline, property panels and tool commands. Implement editor features in the shared workspace and exercise symbol-specific behavior by opening a symbol in that workspace.
 - A document edit should publish one complete result and create a coherent Undo entry. Async drawing and motion operations prepare a candidate, then confirm that the original project and editing context still own the result before applying it.
 - Match the surrounding coordinate system and frame numbering. Document frames are zero based. The timeline and Export fields display one-based frame numbers. A Movie Clip can keep advancing while the parent timeline is stopped.
 - Start from existing validation when adding saved data. Preserve older projects through migrations and keep immutable components separate from the published manifest.

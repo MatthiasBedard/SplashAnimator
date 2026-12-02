@@ -6,17 +6,46 @@ import {
   symbolEditContext,
   type SymbolEditContext,
 } from '../../../packages/geometry/src/symbol-context';
-import {
-  snapshotSymbolSimplifyLocation,
-  type SymbolSimplifyLocation,
-} from '../../../packages/geometry/src/symbol-simplify-artwork';
+
+type SymbolStageLocation = Readonly<{ layerId: string; frame: number }>;
+
+/** Snapshot explicit original storage coordinates, never a sampled display key. */
+function snapshotSymbolStageLocation(
+  value: SymbolStageLocation,
+): SymbolStageLocation {
+  validateLiveGraphicData(value);
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    ![Object.prototype, null].includes(Object.getPrototypeOf(value))
+  )
+    throw Error('Choose an original symbol layer and stored keyframe.');
+  const fields = Object.getOwnPropertyDescriptors(value),
+    layer = fields.layerId,
+    frame = fields.frame;
+  if (
+    Reflect.ownKeys(fields).length !== 2 ||
+    !layer?.enumerable ||
+    !frame?.enumerable ||
+    !('value' in layer) ||
+    !('value' in frame) ||
+    typeof layer.value !== 'string' ||
+    !layer.value ||
+    typeof frame.value !== 'number' ||
+    !Number.isSafeInteger(frame.value) ||
+    frame.value < 0
+  )
+    throw Error('Choose an original symbol layer and stored keyframe.');
+  return { layerId: layer.value, frame: frame.value };
+}
 
 export type SymbolStagePath = {
   layerId: string;
   instanceId: string;
   frame: number;
   groups?: string[];
-  children: { instanceId: string; location?: SymbolSimplifyLocation; groups?: string[] }[];
+  children: { instanceId: string; location?: SymbolStageLocation; groups?: string[] }[];
 };
 function fields(value: object, keys: string[]) {
   if (
@@ -87,7 +116,7 @@ export function admitSymbolStageContext(
       location =
         own.location?.value === undefined
           ? undefined
-          : snapshotSymbolSimplifyLocation(own.location.value);
+          : snapshotSymbolStageLocation(own.location.value);
     if (typeof id !== 'string' || !id) throw Error('Choose an original nested instance.');
     const track = location
       ? symbolLayers(definition).find((l) => l.id === location.layerId)

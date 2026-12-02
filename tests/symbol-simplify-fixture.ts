@@ -1,7 +1,6 @@
 import { newProject, type Vector } from '../packages/document/src';
 import { symbolInstance } from '../packages/geometry/src/symbols';
-import type { SymbolSimplifyRequest } from '../packages/geometry/src/symbol-simplify-request';
-export function symbolSimplifyFixture(basis = 'plain'): SymbolSimplifyRequest {
+export function symbolSimplifyFixture(basis = 'plain') {
   const project = newProject();
   const line: Vector = {
     id: 'line',

@@ -43,7 +43,7 @@ import { installMovieAudioClock, addRememberedEventArtwork, testMovieAudioFixtur
 import { webExportData } from '../e2e/web-export-files';
 import { gradientTransformFixture, verifyGradientRamp, verifyGradientTransform } from '../gradient-transform-workflow';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { symbolAudioPlacementFixture, moveAndDuplicateSymbolAudio, expectSymbolAudioPlacement, previewSymbolAudioClip, overlappingSymbolAudioFixture, removeSymbolAudioClip, expectSymbolAudioRemoval, editOverlappingSymbolAudioClip, expectEditedSymbolAudioClip, symbolAudioMixFixture, soloSymbolAudioClip, expectSymbolAudioSolo, symbolAudioCutBounds, symbolAudioCutFixture, expectSymbolAudioCut, cutSymbolAudio, symbolLibraryDropFixture, librarySymbolPlaybackFixture, playSymbolAudioFromLibraryTimeline, playSharedSymbolAudio, verifySymbolLibraryDrop, symbolLibraryLayersFixture, placeLibrarySoundsOnSeparateSymbolLayers, expectLibrarySoundsOnSeparateSymbolLayers, librarySoundTestFixture, openSymbolLibrarySoundTest, placeLibrarySoundFromSymbolStageAndFrameMenu, importAudioIntoSymbol, symbolKeyframeSoundFixture, editSoundInSymbolKeyframe, authorSymbolClipEffects, expectedSymbolClipEffectsSample, symbolClipEffectsFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, authorMovieTimelineStartStop, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolTimelineAudioFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolTimelineAudio, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { symbolAudioPlacementFixture, moveAndDuplicateSymbolAudio, expectSymbolAudioPlacement, previewSymbolAudioClip, overlappingSymbolAudioFixture, removeSymbolAudioClip, expectSymbolAudioRemoval, editOverlappingSymbolAudioClip, expectEditedSymbolAudioClip, symbolAudioMixFixture, soloSymbolAudioClip, expectSymbolAudioSolo, symbolAudioCutBounds, symbolAudioCutFixture, expectSymbolAudioCut, cutSymbolAudio, symbolLibraryDropFixture, librarySymbolPlaybackFixture, playSymbolAudioFromLibraryTimeline, playSharedSymbolAudio, verifySymbolLibraryDrop, symbolLibraryLayersFixture, placeLibrarySoundsOnSeparateSymbolLayers, expectLibrarySoundsOnSeparateSymbolLayers, librarySoundTestFixture, openSymbolLibrarySoundTest, placeLibrarySoundFromSymbolStageAndFrameMenu, importAudioIntoSymbol, symbolKeyframeSoundFixture, editSoundInSymbolKeyframe, authorSymbolClipEffects, expectedSymbolClipEffectsSample, symbolClipEffectsFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolWaveforms } from '../symbol-timeline-audio';
 
 const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
@@ -73,7 +73,7 @@ test('Windows Gradient ramp and Gradient Transform edit paint independently', as
 });
 
 for (const startStop of [false, true]) test(
-  startStop ? 'Windows authors and plays Movie Clip Start and Stop sounds' : 'Windows authors and plays independent Movie Clip Event sounds',
+  startStop ? 'Windows plays Movie Clip Start and Stop sounds' : 'Windows authors and plays independent Movie Clip Event sounds',
   async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-movie-local-events-'));
@@ -102,7 +102,7 @@ for (const startStop of [false, true]) test(
     }
     await app.page.keyboard.press('Escape');
     await openNativeProject(app, folder);
-    await (startStop ? authorMovieTimelineStartStop : authorMovieTimelineEvent)(app.page);
+    if (!startStop) await authorMovieTimelineEvent(app.page);
     await expect(app.page.locator('[data-waveform-samples]')).toHaveAttribute('d', /^M/);
     await (startStop ? verifyMovieTimelineStartStop : verifyMovieTimelineEvents)(app.page);
     await app.page.keyboard.press('Control+s');
@@ -111,13 +111,10 @@ for (const startStop of [false, true]) test(
       .toEqual(startStop ? [['event', 2], ['if-idle', 1]] : [['event', undefined]]);
     await app.page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
     await openNativeProject(app, folder);
-    const timeline = await openButtonSoundTools(app.page);
-    if (startStop) {
-      const frame = timeline.getByLabel('Symbol frame', { exact: true });
-      await frame.fill('2');
-      await frame.press('Tab');
-    }
-    await expect(timeline.getByLabel('Beep sync mode', { exact: true })).toHaveValue(startStop ? 'if-idle' : 'event');
+    const workspace = await openButtonSoundTools(app.page);
+    await workspace.getByLabel('Timeline frames', { exact: true }).click({ position: { x: startStop ? 27 : 9, y: 38 } });
+    const sound = workspace.getByRole('region', { name: 'Keyframe sound', exact: true });
+    await expect(sound.getByLabel('Sound sync for Beep', { exact: true })).toHaveValue(startStop ? 'if-idle' : 'event');
     expect(await store.readAudio(audioPath)).toEqual(bytes);
   } finally {
     await app?.close();
@@ -949,9 +946,10 @@ test('Windows edits and saves trims and effects on symbol audio clips', async ({
     ]);
     await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
     await openNativeProject(app, folder);
-    const timeline = await openButtonSoundTools(page);
-    await timeline.getByRole('button', { name: 'Edit symbol audio clips…', exact: true }).click();
-    const editor = page.getByRole('dialog', { name: 'Edit symbol audio clips', exact: true });
+    await openButtonSoundTools(page);
+    await page.getByRole('button', { name: 'Control', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
+    const editor = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
     await expect(editor.getByLabel('Clip 1 offset samples', { exact: true })).toHaveValue('4800');
     expect(await store.readAudio(assetPath)).toEqual(bytes);
   } finally {
@@ -960,46 +958,6 @@ test('Windows edits and saves trims and effects on symbol audio clips', async ({
   }
 });
 
-test('Windows saves and reopens a sound placed on a symbol timeline frame', async ({ playwright }) => {
-  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
-  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-symbol-timeline-audio-'));
-  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
-  try {
-    const { project, path: assetPath, bytes } = symbolTimelineAudioFixture(fixtureName);
-    const folder = path.join(root, `${project.name}.spl`);
-    await mkdir(folder);
-    const store = new NodeDirectoryStore(folder);
-    await store.writeNewAudio(assetPath, bytes);
-    await saveProject(store, project, null);
-    app = await launchNative(playwright.chromium, root, 'symbol-timeline-audio');
-    const { page } = app;
-    await page.getByRole('button', { name: 'Open editor', exact: true }).click();
-    await page.getByRole('button', { name: 'Help', exact: true }).click();
-    await page.getByRole('button', { name: 'Register…', exact: true }).click();
-    const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
-    await registration.getByLabel('Signed license code').fill(await readFile(license!, 'utf8'));
-    await registration.getByRole('button', { name: 'Register license', exact: true }).click();
-    await expect(registration.getByRole('status')).toContainText('License registered.');
-    await page.keyboard.press('Escape');
-    await openNativeProject(app, folder);
-    await verifySymbolTimelineAudio(page);
-    await page.keyboard.press('Control+s');
-    await expect.poll(async () => (await loadProject(store)).project.schemaVersion).toBe(77);
-    const saved = (await loadProject(store)).project;
-    expect(saved.audioClips).toBeUndefined();
-    expect(saved.symbols?.[0].timeline?.audioClips).toEqual([{ id: expect.any(String), assetId: 'beep', layerId: '@base', startFrame: 1, offsetSamples: 0, gain: .5 }]);
-    await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
-    await openNativeProject(app, folder);
-    const timeline = await openButtonSoundTools(page);
-    const frame = timeline.getByLabel('Symbol frame', { exact: true });
-    await frame.fill('2'); await frame.press('Tab');
-    await expect(timeline.getByLabel('Beep volume (%)', { exact: true })).toHaveValue('50');
-    expect(await store.readAudio(assetPath)).toEqual(bytes);
-  } finally {
-    await app?.close();
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-  }
-});
 
 test('Windows publishes remembered HTML with an independent button WAV', async ({ playwright }, testInfo) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');

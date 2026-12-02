@@ -373,26 +373,6 @@ test('blank opacity-channel number remains invalid until corrected', async ({ pa
   expect((await f.read()).opacityBindings![0].keys[0].opacity).toBe(0.5);
 });
 
-test('symbol onion opacity slider and number retain original view-only units', async ({ page }) => {
-  const f = await setup(page, 'object', true);
-  await page.getByRole('option', { name: 'Library item Sliders', exact: true }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Edit timeline', exact: true }).click();
-  await page.getByRole('button', { name: 'Timeline tools…', exact: true }).click();
-  const slider = page.getByRole('slider', { name: 'Symbol onion opacity slider', exact: true }),
-    number = page.getByLabel('Symbol onion opacity', { exact: true });
-  await expect(slider).toHaveAttribute('max', '1');
-  await number.fill('0.5');
-  await expect(slider).toHaveValue('0.5');
-  await slider.focus();
-  await slider.press('Home');
-  await expect(number).toHaveValue('0');
-  await slider.press('End');
-  await expect(number).toHaveValue('1');
-  expect(await f.read()).toEqual(f.p);
-  await page.getByRole('button', { name: 'Cancel symbol timeline', exact: true }).click();
-  expect(await f.read()).toEqual(f.p);
-});
-
 test('blank gradient opacity remains a rejected numeric edit and allows correction', async ({
   page,
 }) => {

@@ -279,53 +279,6 @@ test('Pen preferences persist pressure opacity and drive the existing brush cont
   await expect(reopened.getByLabel('Pressure controls opacity')).toHaveValue('continuous');
 });
 
-test('pinch zoom also works on a symbol artwork canvas without editing the symbol', async ({ page }) => {
-  const f = await setup(page, true);
-  await page.getByRole('option', { name: 'Library item Touch symbol', exact: true }).dblclick();
-  await page.getByRole('button', { name: 'Advanced symbol timeline tools…', exact: true }).click();
-  const canvas = page.getByLabel('Symbol artwork preview', { exact: true });
-  await canvas.scrollIntoViewIfNeeded();
-  const rect = (await canvas.boundingBox())!;
-  const x = Math.round(rect.x + rect.width / 2), y = Math.round(rect.y + rect.height / 2);
-  const before = (await redArtwork(canvas)).pixels;
-  expect(before).toBeGreaterThan(100);
-  await f.touch('touchStart', { x: x - 40, y }, { x: x + 40, y });
-  await f.touch('touchMove', { x: x - 75, y }, { x: x + 75, y });
-  await f.touch('touchEnd');
-  await expect.poll(async () => (await redArtwork(canvas)).pixels).toBeGreaterThan(before * 2);
-  expect(await f.read()).toEqual(f.project);
-});
-
-test('advanced symbol canvas uses the configured zoom limits for pinch and Fit', async ({ page }) => {
-  const f = await setup(page, true);
-  const preferences = await openPreferences(page);
-  const minimum = preferences.getByLabel('Minimum canvas zoom (%)');
-  const maximum = preferences.getByLabel('Maximum canvas zoom (%)');
-  await minimum.fill('80');
-  await maximum.fill('140');
-  await preferences.getByRole('button', { name: 'Done' }).tap();
-  await page.getByRole('option', { name: 'Library item Touch symbol', exact: true }).dblclick();
-  await page.getByRole('button', { name: 'Advanced symbol timeline tools…', exact: true }).click();
-  const canvas = page.getByLabel('Symbol artwork preview', { exact: true });
-  const viewControls = page.locator('.embedded-view-controls');
-  const zoom = viewControls.getByRole('combobox', { name: 'Zoom', exact: true });
-  await expect.poll(async () => Number(await zoom.inputValue())).toBeGreaterThanOrEqual(0.8 - 1e-8);
-  await expect.poll(async () => Number(await zoom.inputValue())).toBeLessThanOrEqual(1.4 + 1e-8);
-  await zoom.selectOption('1');
-  const rect = (await canvas.boundingBox())!;
-  const x = Math.round(rect.x + rect.width / 2), y = Math.round(rect.y + rect.height / 2);
-  await f.touch('touchStart', { x: x - 40, y }, { x: x + 40, y });
-  await f.touch('touchMove', { x: x - 75, y }, { x: x + 75, y });
-  await expect.poll(async () => Number(await zoom.inputValue())).toBeCloseTo(1.4, 8);
-  await f.touch('touchMove', { x: x - 20, y }, { x: x + 20, y });
-  await f.touch('touchEnd');
-  await expect.poll(async () => Number(await zoom.inputValue())).toBeCloseTo(0.8, 8);
-  await viewControls.getByRole('button', { name: 'Fit' }).tap();
-  await expect.poll(async () => Number(await zoom.inputValue())).toBeGreaterThanOrEqual(0.8 - 1e-8);
-  await expect.poll(async () => Number(await zoom.inputValue())).toBeLessThanOrEqual(1.4 + 1e-8);
-  expect(await f.read()).toEqual(f.project);
-});
-
 test('preferences remain reachable on a narrow touch viewport and can disable pinch', async ({ page }) => {
   await page.setViewportSize({ width: 420, height: 760 });
   const f = await setup(page);

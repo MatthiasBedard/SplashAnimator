@@ -8,34 +8,6 @@ import { canMergeDroppedStroke, type StrokeDropMerge } from '../../../packages/g
 import { mergeControlBounds } from '../../../packages/geometry/src/merge';
 import { boundsIndex } from '../../../packages/geometry/src/bounds-index';
 import type { InkPaintReplacement } from '../../../packages/geometry/src/ink-paint-cut';
-import {
-  snapshotSymbolSimplifyRequest,
-  admitSymbolSimplifyResult,
-  type SymbolSimplifyRequest,
-  type SymbolSimplifyResult,
-} from '../../../packages/geometry/src/symbol-simplify-request';
-import { assertSymbolSimplifyDetached } from '../../../packages/geometry/src/symbol-simplify-owner';
-import { selectionTrajectoryStamp as symbolSimplifyStamp } from '../../../packages/animation/src/selection-trajectory';
-/** Background preparation only; caller retains live draft/enclosing publication. */
-export async function simplifySymbolArtworkInWorker(
-  request: SymbolSimplifyRequest,
-  signal?: AbortSignal,
-): Promise<SymbolSimplifyResult> {
-  if (signal?.aborted) throw new DOMException('Geometry operation cancelled.', 'AbortError');
-  const input = snapshotSymbolSimplifyRequest(request);
-  const expected = symbolSimplifyStamp(input),
-    payload = structuredClone(input);
-  assertSymbolSimplifyDetached(input, payload);
-  if (symbolSimplifyStamp(input) !== expected || symbolSimplifyStamp(payload) !== expected)
-    throw Error('Symbol worker request changed after cloning.');
-  const result = await geometryRequest<SymbolSimplifyResult>(
-    { id: 1, shapes: [], symbolSimplify: payload },
-    signal,
-  );
-  if (signal?.aborted) throw new DOMException('Geometry operation cancelled.', 'AbortError');
-  if (symbolSimplifyStamp(input) !== expected) throw Error('Symbol worker request changed.');
-  return admitSymbolSimplifyResult(input, result);
-}
 import type { prepareContourFits } from '../../../packages/geometry/src/contour-fit';
 import type { PaintRegion, RegionOperation } from '../../../packages/geometry/src/paint-region';
 import { canJoinOverlayFills, type PaintDrop, type PaintClip, type deletePaintRegion, type prepareEditorPaintSelection } from '../../../packages/geometry/src/clip-paint';

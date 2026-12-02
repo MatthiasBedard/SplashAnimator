@@ -187,7 +187,7 @@
     controller: AbortController;
     context: AudioContext;
     source: Project;
-    scope: ScopedSymbolEditor | null;
+    scope: SymbolEditScope | null;
     folder: string;
     revision: number;
     first: number;
@@ -546,7 +546,7 @@
     }
     audioClipSnapshot=clone(project);
   }
-  let audioPlacement=$state.raw<{source:Project;scope:ScopedSymbolEditor|null;revision:number;id:string;owner?:string;name:string;action:'Move'|'Duplicate';origin?:HTMLElement}>();
+  let audioPlacement=$state.raw<{source:Project;scope:SymbolEditScope|null;revision:number;id:string;owner?:string;name:string;action:'Move'|'Duplicate';origin?:HTMLElement}>();
   let audioDestinationFrame=$state<number|undefined>();
   let audioDestinationLayer=$state('');
   let audioPlacementError=$state('');
@@ -1744,7 +1744,7 @@
       !!groupScope.length || activeLayer.locked || !activeLayer.visible || liveInputBlocked();
   }
   let placingScopedArtwork = false, scopedPlacementReentered = false;
-  function editScopedArtwork(scope: ScopedSymbolEditor, label: string,
+  function editScopedArtwork(scope: SymbolEditScope, label: string,
       prepare: (candidate: Project, layer: Project['layers'][number], frame: number) => { layer: string; selected: string[]; placed: boolean },
       expectedModal: ScopedEditModal = null) {
     if (placingScopedArtwork) { scopedPlacementReentered = true; return; }
@@ -3588,7 +3588,7 @@
   const viewShear = $derived.by(() => axisAlignedStageMode ? 0 : (scopedSymbol?.stage?.shear ?? 0));
   const deformedStageView = $derived(viewAspect !== 1 || viewShear !== 0);
   const uniformUprightView = $derived(viewRotation === 0 && !deformedStageView);
-  let scopedSymbol = $state.raw<ScopedSymbolEditor | null>(null);
+  let scopedSymbol = $state.raw<SymbolEditScope | null>(null);
   const authoringExtent = $derived(scopedSymbol?.extent ?? project);
   const documentSizeLimit = 8192;
   let canvasResize = $state.raw<{ source: Project; revision: number; bounds: CanvasResizeBounds }>();
@@ -3765,7 +3765,7 @@
     void save();
   }
   type SymbolParentView = { view: ReturnType<typeof sceneEditorView>; parent?: SymbolParentView };
-  type ScopedSymbolEditor = {
+  type SymbolEditScope = {
     source: ReturnType<typeof sceneEditorState>;
     session: SymbolEditingSession;
     initial: Project;
@@ -3776,7 +3776,7 @@
     suspendedParent?: SuspendedSymbolDraft;
   };
   type SuspendedSymbolDraft = {
-    scope: ScopedSymbolEditor;
+    scope: SymbolEditScope;
     state: ReturnType<typeof sceneEditorState>;
     stamp: string;
   };
@@ -3873,7 +3873,7 @@
   function canLeaveSymbolScene() {
     return !busy && !gesture && !pendingDrawingJobs && !penDraft && !timelineDrag && !stageText && !preview && !sampledStageMode && !liveCurveConfig;
   }
-  function captureSymbolDraft(scope: ScopedSymbolEditor): SuspendedSymbolDraft {
+  function captureSymbolDraft(scope: SymbolEditScope): SuspendedSymbolDraft {
     return { scope, state: sceneEditorState(), stamp: selectionTrajectoryStamp(project) };
   }
   function openChildFromDraft(instanceId: string, location: { layerId: string; frame: number }, groups: string[]) {
@@ -4110,7 +4110,7 @@
       }
     }
   }
-  function resumeScopedSymbol(scope: ScopedSymbolEditor, state: ReturnType<typeof sceneEditorState>) {
+  function resumeScopedSymbol(scope: SymbolEditScope, state: ReturnType<typeof sceneEditorState>) {
     symbolEditing = null;
     if (project !== scope.source.project || history !== scope.source.history ||
         historyTick !== scope.source.historyTick || selectionTrajectoryStamp(project) !== scope.session.sourceStamp) return;
@@ -11424,7 +11424,7 @@
     else updated.startMode = startMode;
     return editTimelineAudioClips(clips.map(item => item === clip ? updated : item), 'Change keyframe audio sync');
   }
-  function editScopedAudioClips(scope: ScopedSymbolEditor, clips: AudioClip[], action: string, expectedModal: ScopedEditModal = null) {
+  function editScopedAudioClips(scope: SymbolEditScope, clips: AudioClip[], action: string, expectedModal: ScopedEditModal = null) {
     const revision = historyTick;
     editScopedArtwork(scope, action, candidate => {
       if (clips.some(clip => !clip.layerId)) throw Error('Every symbol clip needs a timeline layer.');
@@ -16312,7 +16312,7 @@
   }
   const brushPreview = new BrushPreview(() => render());
   const brushMaskBackdrop = new StageBackdrop();
-  let brushMaskOwner: NonNullable<ScopedSymbolEditor['stage']>['enclosingMask'];
+  let brushMaskOwner: NonNullable<SymbolEditScope['stage']>['enclosingMask'];
   function clearBrushMaskBackdrop() {
     brushMaskOwner = undefined;
     brushMaskBackdrop.clear();
@@ -21388,9 +21388,6 @@
                     true,
                   );
               }}>Duplicate symbol</button
-            >
-            <button disabled={!!penDraft || foregroundBusy} onclick={() => editSymbolContents(symbol.id)}
-              >Edit symbol artwork</button
             >
             <button
               disabled={!!penDraft || foregroundBusy}

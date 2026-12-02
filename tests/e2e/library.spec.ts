@@ -400,7 +400,7 @@ test('old separate library panel preferences migrate to one accessible Library t
   expect(await f.read()).toEqual(f.p);
 });
 
-test('organized symbols retain editing and timeline workflows, duplicate into their folder and clean up on removal', async ({
+test('organized symbols open the shared timeline, duplicate into their folder and clean up on removal', async ({
   page,
 }) => {
   const f = await setup(page),
@@ -414,15 +414,9 @@ test('organized symbols retain editing and timeline workflows, duplicate into th
   await f.library.getByLabel('Library folder', { exact: true }).selectOption(folder);
   const group = await f.item('Symbol Aardvark');
   const before = await f.read();
-  await group.getByRole('button', { name: 'Edit symbol artwork', exact: true }).click();
+  await group.getByRole('button', { name: 'Edit symbol timeline', exact: true }).click();
+  await expect(page.getByRole('main', { name: 'Symbol editing workspace', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Cancel symbol editing', exact: true }).click();
-  await (
-    await f.item('Symbol Aardvark')
-  )
-    .getByRole('button', { name: 'Edit symbol timeline', exact: true })
-    .click();
-  await expect(page.getByRole('dialog', { name: 'Symbol timeline', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Cancel symbol timeline', exact: true }).click();
   expect(await f.read()).toEqual(before);
   await (
     await f.item('Symbol Aardvark')

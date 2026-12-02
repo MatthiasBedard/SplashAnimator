@@ -14,10 +14,6 @@ import {
 } from '../packages/geometry/src/symbols';
 import { saveProject, loadProject, type DirectoryStore } from '../packages/document/src/storage';
 import { finishSymbolScene, prepareSymbolScene } from '../apps/editor/src/symbol-scene-scope';
-import {
-  symbolMultiFrameProject,
-  symbolFromMultiFrameProject,
-} from '../packages/animation/src/symbol-multi-frame';
 function fixture() {
   const p = newProject();
   const shape: Vector = {
@@ -110,19 +106,6 @@ it('rejects unversioned metadata rather than silently downgrading layer behavior
   const p = fixture();
   for (const version of [0, 40, 57, 58])
     expect(() => migrateProject({ ...p, schemaVersion: version })).toThrow('schema 59');
-});
-it('frame adapters preserve metadata and all original fields through detached replacement', () => {
-  const p = fixture(),
-    d = p.symbols![0];
-  d.timeline = { duration: 6, keys: [] };
-  const project = symbolMultiFrameProject(d, p.symbols!, p.assets);
-  project.layers[0].keys.push({ frame: 4, shapes: structuredClone(d.shapes) });
-  const out = symbolFromMultiFrameProject(d, project);
-  expect(out.baseLayer).toEqual(d.baseLayer);
-  expect(out.timeline!.keys[0].frame).toBe(4);
-  expect(d.timeline.keys).toEqual([]);
-  out.baseLayer!.name = 'Detached';
-  expect(d.baseLayer!.name).toBe('Drawing');
 });
 it('persists explicit additional-track drawing modes while preserving legacy inference and artwork', () => {
   const p = fixture(), definition = p.symbols![0];

@@ -1,8 +1,7 @@
 import { validateProject } from '../packages/document/src';
 import { symbolSimplifyFixture } from './symbol-simplify-fixture';
-import type { SymbolSimplifyRequest } from '../packages/geometry/src/symbol-simplify-request';
 
-export function symbolSimplifyFrameFixture(basis = 'plain', button = false): SymbolSimplifyRequest {
+export function symbolSimplifyFrameFixture(basis = 'plain', button = false) {
   const input = symbolSimplifyFixture(basis),
     definition = input.project.symbols![0];
   definition.timeline = {

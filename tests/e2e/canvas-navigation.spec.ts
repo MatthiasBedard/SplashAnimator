@@ -689,57 +689,6 @@ test('Space pans the focused stage without switching the current drawing tool', 
   expect(f.errors).toEqual([]);
 });
 
-test('Space pans the isolated symbol canvas and keeps its drawing tool and artwork', async ({ page }) => {
-  const p = newProject();
-  p.symbols = [{ id: 'space-hand', name: 'Hand ink', width: 280, height: 180, shapes: [{
-    id: 'existing-ink', kind: 'rectangle', x: 100, y: 55, width: 25, height: 20, rotation: 0,
-    points: [], fill: '#ff0000', stroke: '#000000', strokeWidth: 0,
-  }] }];
-  const f = await setup(page, p);
-  await page.getByRole('option', { name: 'Library item Hand ink', exact: true }).dblclick();
-  await page.getByRole('button', { name: 'Advanced symbol timeline tools…', exact: true }).click();
-  const tool = page.getByLabel('Symbol canvas tool', { exact: true });
-  await tool.selectOption('brush');
-  const canvas = page.getByLabel('Symbol artwork preview', { exact: true });
-  await canvas.scrollIntoViewIfNeeded();
-  const rect = (await canvas.boundingBox())!;
-  const colorCenter = () => canvas.evaluate((c: HTMLCanvasElement) => {
-    const { data } = c.getContext('2d')!.getImageData(0, 0, c.width, c.height);
-    let count = 0, x = 0, y = 0;
-    for (let i = 0; i < data.length; i += 4) {
-      if (data[i] !== 255 || data[i + 1] !== 0 || data[i + 2] !== 0 || data[i + 3] !== 255)
-        continue;
-      count++;
-      x += (i / 4) % c.width;
-      y += Math.floor(i / 4 / c.width);
-    }
-    return { x: x / count, y: y / count, count };
-  });
-  const before = await colorCenter();
-  expect(before.count).toBeGreaterThan(100);
-  await canvas.focus();
-  await page.keyboard.down('Space');
-  await expect(canvas).toHaveCSS('cursor', 'grab');
-  const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await expect(canvas).toHaveCSS('cursor', 'grabbing');
-  await page.mouse.move(x + 56, y - 35, { steps: 4 });
-  await page.mouse.up();
-  await expect(canvas).toHaveCSS('cursor', 'grab');
-  const backing = await canvas.evaluate((c: HTMLCanvasElement) => ({ width: c.width, height: c.height }));
-  await expect.poll(async () => Math.abs((await colorCenter()).x - before.x - 56 * backing.width / rect.width))
-    .toBeLessThan(1.5);
-  expect(Math.abs((await colorCenter()).y - before.y + 35 * backing.height / rect.height)).toBeLessThan(1.5);
-  await tool.focus();
-  await expect(canvas).not.toHaveCSS('cursor', 'grab');
-  await page.keyboard.up('Space');
-  await expect(tool).toHaveValue('brush');
-  await expect(page.getByLabel('Symbol artwork item', { exact: true }).locator('option')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
-  await expect.poll(f.read).toEqual(p);
-});
-
 for (const tool of ['Pencil', 'Brush', 'Selection', 'Hand'])
   test(`middle-button drag pans with ${tool} without drawing or history`, async ({ page }) => {
     const f = await setup(page);

@@ -22,10 +22,6 @@ import { strokeToFill } from './strokes';
 import { connectedPaint } from './connected';
 import { connectedStrokeSelection } from './connected-strokes';
 import { brushPaint, type BrushPaintMode } from './brush-paint';
-import {
-  prepareSymbolSimplifyRequest,
-  type SymbolSimplifyRequest,
-} from './symbol-simplify-request';
 const initializedAt = performance.timeOrigin + performance.now();
 
 self.onmessage = (
@@ -33,7 +29,6 @@ self.onmessage = (
     id: number;
     shapes: Vector[];
     bitmapTrace?: BitmapTraceRaster;
-    symbolSimplify?: SymbolSimplifyRequest;
     region?: RegionOperation;
     regionPaint?: string[];
     regionPaintOmissions?: string[];
@@ -75,10 +70,6 @@ self.onmessage = (
   try {
     if (event.data.bitmapTrace) {
       self.postMessage({ id, result: traceBitmapRaster(event.data.bitmapTrace) });
-      return;
-    }
-    if (event.data.symbolSimplify) {
-      self.postMessage({ id, result: prepareSymbolSimplifyRequest(event.data.symbolSimplify) });
       return;
     }
     if (event.data.strokeSelection) {

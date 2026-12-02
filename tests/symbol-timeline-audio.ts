@@ -401,34 +401,12 @@ export function movieTimelineStartStopFixture(name?: string) {
   timeline.duration = 4;
   const event = timeline.audioClips![0];
   event.gain = .25;
-  timeline.audioClips!.push({ ...event, id: 'start', startFrame: 1, endSamples: 7200, startMode: undefined });
+  event.startMode = 'event';
+  event.playbackFrames = 2;
+  timeline.audioClips!.push({ ...event, id: 'start', startFrame: 1, endSamples: 7200, startMode: 'if-idle', playbackFrames: 1 });
   project.duration = 4;
   project.layers[0].keys = [{ frame: 0, shapes: [project.layers[0].keys[0].shapes[0]] }];
   return fixture;
-}
-
-export async function authorMovieTimelineStartStop(page: Page) {
-  const timeline = await openButtonSoundTools(page);
-  const frame = timeline.getByLabel('Symbol frame', { exact: true });
-  const seek = async (value: string) => { await frame.fill(value); await frame.press('Tab'); };
-  await seek('2');
-  const sync = timeline.getByLabel('Beep sync mode', { exact: true });
-  await sync.selectOption('if-idle');
-  await expect(sync).toHaveValue('if-idle');
-  await seek('3');
-  await timeline.getByLabel('Library sound for symbol frame', { exact: true }).selectOption('beep');
-  const stop = timeline.getByRole('button', { name: 'Stop selected sound at symbol frame', exact: true });
-  await stop.click();
-  const first = timeline.getByRole('button', { name: 'Clear Beep stop from frame 1', exact: true });
-  const second = timeline.getByRole('button', { name: 'Clear Beep stop from frame 2', exact: true });
-  await expect(first).toBeEnabled();
-  await expect(second).toBeEnabled();
-  await first.click();
-  await expect(first).toHaveCount(0);
-  await timeline.getByRole('button', { name: 'Undo symbol timeline change', exact: true }).click();
-  await expect(first).toBeEnabled();
-  await timeline.getByRole('button', { name: 'Apply symbol timeline', exact: true }).click();
-  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
 }
 
 export async function verifyMovieTimelineStartStop(page: Page) {
@@ -474,15 +452,16 @@ export async function verifyMovieTimelineStartStop(page: Page) {
 }
 
 export async function authorMovieTimelineEvent(page: Page) {
-  const timeline = await openButtonSoundTools(page);
-  const sync = timeline.getByLabel('Beep sync mode', { exact: true });
-  await expect(sync).toHaveValue('stream');
+  const workspace = await openButtonSoundTools(page);
+  const timeline = workspace.getByLabel('Timeline frames', { exact: true });
+  await timeline.click({ position: { x: 9, y: 38 } });
+  const sync = workspace.getByRole('region', { name: 'Keyframe sound', exact: true }).getByLabel('Sound sync for Beep', { exact: true });
+  await expect(sync).toHaveValue('overlap');
   await sync.selectOption('event');
-  await timeline.getByRole('button', { name: 'Undo symbol timeline change', exact: true }).click();
-  await expect(sync).toHaveValue('stream');
-  await timeline.getByRole('button', { name: 'Redo symbol timeline change', exact: true }).click();
+  await timeline.press('Control+z');
+  await expect(sync).toHaveValue('overlap');
+  await timeline.press('Control+Shift+z');
   await expect(sync).toHaveValue('event');
-  await timeline.getByRole('button', { name: 'Apply symbol timeline', exact: true }).click();
   await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
 }
 
@@ -1873,20 +1852,22 @@ export function expectSymbolAudioPlacement(project: Project, original: Project) 
 }
 
 export async function authorSymbolClipEffects(page: Page, verifyPreview: (editor: ReturnType<Page['getByRole']>) => Promise<void>) {
-  const timeline = await openButtonSoundTools(page);
-  const launch = timeline.getByRole('button', { name: 'Edit symbol audio clips…', exact: true });
-  await expect(launch).toBeEnabled({ timeout: 3500 });
-  const editor = page.getByRole('dialog', { name: 'Edit symbol audio clips', exact: true });
-  const close = editor.getByRole('button', { name: 'Close symbol audio clip editor', exact: true });
+  const workspace = await openButtonSoundTools(page);
+  const timeline = workspace.getByLabel('Timeline frames', { exact: true });
+  const open = async () => {
+    await page.getByRole('button', { name: 'Control', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
+  };
+  const editor = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
+  const close = editor.getByRole('button', { name: 'Close dialog', exact: true });
   const trim = editor.getByLabel('Clip 1 offset samples', { exact: true });
-  await launch.click();
+  await open();
   await expect(editor.getByLabel('Clip 2 offset samples', { exact: true })).toBeDisabled();
   await expect(editor.getByLabel('Clip 1 timeline layer', { exact: true }).locator('option[value=""]')).toHaveCount(0);
   await expect(editor.getByLabel('Scene master volume (%)', { exact: true })).toHaveCount(0);
   await trim.fill('3000');
   await close.click();
-  await expect(launch).toBeFocused();
-  await launch.click();
+  await open();
   await expect(trim).toHaveValue('2400');
   await trim.fill('4800');
   await editor.getByLabel('Clip 1 out point samples', { exact: true }).fill('9600');
@@ -1899,15 +1880,14 @@ export async function authorSymbolClipEffects(page: Page, verifyPreview: (editor
   await editor.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
   await expect(editor.getByText('Audio clips applied.', { exact: true })).toBeVisible();
   await close.click();
-  await timeline.getByRole('button', { name: 'Undo symbol timeline change', exact: true }).click();
-  await launch.click();
+  await timeline.press('Control+z');
+  await open();
   await expect(trim).toHaveValue('2400');
   await close.click();
-  await timeline.getByRole('button', { name: 'Redo symbol timeline change', exact: true }).click();
-  await launch.click();
+  await timeline.press('Control+Shift+z');
+  await open();
   await expect(trim).toHaveValue('4800');
   await close.click();
-  await timeline.getByRole('button', { name: 'Apply symbol timeline', exact: true }).click();
   await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
 }
 
@@ -1918,40 +1898,4 @@ export function expectedSymbolClipEffectsSample(frame: number) {
   const tone = Math.round(Math.sin(2 * Math.PI * (age % 48) / 48) * 64) / 64;
   const right = pcm * tone * Math.min(1, age / 2) / 2;
   return right === 0 ? [0, 0] : [right / 2, right];
-}
-
-export async function verifySymbolTimelineAudio(page: Page) {
-  const timeline = await openButtonSoundTools(page);
-  const frame = timeline.getByLabel('Symbol frame', { exact: true });
-  await frame.fill('2');
-  await frame.press('Tab');
-  const selection = timeline.getByLabel('Library sound for symbol frame', { exact: true });
-  await expect(selection).toBeEnabled({ timeout: 4500 });
-  await selection.selectOption('beep');
-  await timeline.getByRole('button', { name: 'Place sound on symbol frame', exact: true }).click();
-  const volume = timeline.getByLabel('Beep volume (%)', { exact: true });
-  await expect(volume).toHaveValue('100');
-  await volume.fill('50');
-  await volume.press('Tab');
-  await timeline.getByRole('button', { name: 'Undo symbol timeline change', exact: true }).click();
-  await expect(volume).toHaveValue('100');
-  await timeline.getByRole('button', { name: 'Redo symbol timeline change', exact: true }).click();
-  await expect(volume).toHaveValue('50');
-
-  const clock = await installMovieAudioClock(page, 8000);
-  await timeline.getByRole('button', { name: 'Preview symbol audio…', exact: true }).click();
-  const preview = page.getByRole('dialog', { name: 'Preview symbol audio', exact: true });
-  await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
-  await preview.getByRole('button', { name: 'Play audio', exact: true }).click();
-  await expect.poll(async () => (await clock()).records.length).toBe(1);
-  const [{ samples, rate }] = (await clock()).records;
-  expect(rate).toBe(8000);
-  expect(samples).toHaveLength(1600);
-  expect(samples.slice(398, 407)).toEqual([0, 0, 0, .0625, -.125, .125, 0, 0, 0]);
-  expect(samples.filter(sample => sample !== 0)).toEqual([.0625, -.125, .125]);
-  await preview.getByRole('button', { name: 'Close symbol audio preview', exact: true }).click();
-  expect(await clock()).toMatchObject({ stopped: 1, closed: 1 });
-
-  await timeline.getByRole('button', { name: 'Apply symbol timeline', exact: true }).click();
-  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
 }

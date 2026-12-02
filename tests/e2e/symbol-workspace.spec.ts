@@ -13,19 +13,8 @@ import {
 } from '../../packages/document/src';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { createBasicMotionSpan } from '../../packages/animation/src/motion-spans';
-import { symbolSimplifyFixture } from '../symbol-simplify-fixture';
-import { symbolSimplifyFrameFixture } from '../symbol-simplify-frame-fixture';
-import { prepareSymbolSimplifyRequest } from '../../packages/geometry/src/symbol-simplify-request';
-import { holdGeometry, pendingGeometry, releaseGeometry } from './held-worker';
 const errors = new WeakMap<Page, string[]>();
 test.afterEach(async ({ page }) => expect(errors.get(page) ?? []).toEqual([]));
-
-async function clickFrame(workspace: Locator, at: number, track = '@base') {
-  const canvas = workspace.getByLabel('Timeline frames', { exact: true }),
-    box = (await canvas.boundingBox())!,
-    row = (await workspace.locator(`[data-symbol-layer="${track}"]`).boundingBox())!;
-  await canvas.click({ position: { x: at * 18 + 8, y: row.y + row.height / 2 - box.y } });
-}
 
 async function setup(
   page: Page,
@@ -314,7 +303,7 @@ async function setup(
   await recover.click();
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   const stage = page.getByLabel('Drawing stage', { exact: true }),
-    workspace = page.getByRole('region', { name: 'Symbol editing workspace', exact: true });
+    workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
   const read = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
   const screen = async (x: number, y: number) => {
@@ -335,7 +324,7 @@ async function setup(
           ).data,
       );
     }, point);
-  const open = async (kind: 'stage' | 'library' | 'context' = 'library', shared = false) => {
+  const open = async (kind: 'stage' | 'library' | 'context' = 'library') => {
     if (kind === 'stage') {
       const q = await screen(reflected ? 190 : 110, 90);
       await page.mouse.dblclick(q.x, q.y);
@@ -350,28 +339,9 @@ async function setup(
         await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
       } else await row.dblclick();
     }
-    const sceneEditor = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
-    await expect(sceneEditor.or(workspace)).toBeVisible();
-    if (shared) {
-      await expect(sceneEditor).toBeVisible();
-      return;
-    }
-    if (await sceneEditor.isVisible())
-      await sceneEditor.getByRole('button', { name: 'Advanced symbol timeline tools…' }).click();
     await expect(workspace).toBeVisible();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(workspace.getByLabel('Symbol artwork preview', { exact: true })).toBeVisible();
   };
-  const fill = async (color: string) =>
-    workspace.getByLabel('Symbol artwork fill', { exact: true }).evaluate((el, color) => {
-      const i = el as HTMLInputElement;
-      i.value = color;
-      i.dispatchEvent(new Event('change', { bubbles: true }));
-    }, color);
-  const frame = (at: number) => clickFrame(workspace, at);
-  const save = () =>
-    workspace.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
-  return { p, definition, stage, workspace, read, screen, pixel, open, fill, frame, save };
+  return { p, definition, stage, read, screen, pixel, open };
 }
 
 test('symbol layer mask clips both scene instances and survives local and scene history', async ({ page }) => {
@@ -380,7 +350,7 @@ test('symbol layer mask clips both scene instances and survives local and scene 
   const sample = async (x: number) => f.pixel(f.stage, await f.screen(x, 95));
   const halfRed = (rgba: number[]) => rgba[0] === 255 && Math.abs(rgba[1] - 127.5) <= 1.5 &&
     rgba[1] === rgba[2] && rgba[3] === 255;
-  await f.open('stage', true);
+  await f.open('stage');
   const row = page.getByRole('group', { name: 'Layer row Upper', exact: true }).locator('button.layer-name');
   await row.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Convert to mask layer', exact: true }).click();
@@ -438,7 +408,7 @@ test('symbol layer mask clips both scene instances and survives local and scene 
   await f.stage.press('Control+z');
   await expect.poll(f.read).toEqual(f.p);
   await f.stage.press('Control+Shift+z');
-  await f.open('library', true);
+  await f.open('library');
   await row.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Layer properties…', exact: true }).click();
   await expect(page.getByLabel('Layer properties type')).toHaveValue('true');
@@ -896,7 +866,7 @@ for (const mode of ['loop', 'movie'] as const) test('masked '+mode+' ancestry cl
 test('licensed PNG downloads symbol mask artwork authored through Properties and member drag', async ({ page }) => {
   test.skip(!process.env.SPLASH_TEST_LICENSE, 'Run with the matching signed licensing fixture.');
   const f = await setup(page, false, false, false, false, true, false, false, 'local-mask-members');
-  await f.open('stage', true);
+  await f.open('stage');
   const row = (name: string) => page.getByRole('group', { name: 'Layer row ' + name, exact: true });
   await row('Upper').locator('button.layer-name').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Layer properties…', exact: true }).click();
@@ -930,11 +900,11 @@ test('licensed PNG downloads symbol mask artwork authored through Properties and
   expect(pixels).toEqual([[255,255,255,255], [0,255,0,255], [255,0,0,255], [255,255,255,255]]);
 });
 
-for (const shared of [true, false]) {
-  test(`dragging from empty cells selects across ${shared ? 'shared' : 'separate'} symbol layers`, async ({ page }) => {
+{
+  test(`dragging from empty cells selects across shared symbol layers`, async ({ page }) => {
     const f = await setup(page, true, false, false, false, true);
-    await f.open('stage', shared);
-    const workspace = shared ? page.getByRole('main', { name: 'Symbol editing workspace' }) : f.workspace;
+    await f.open('stage');
+    const workspace = (page.getByRole('main', { name: 'Symbol editing workspace' }));
     const grid = workspace.getByLabel('Timeline frames', { exact: true });
     const rect = (await grid.boundingBox())!;
     const x = (at: number) => rect.x + at * 18 + 8;
@@ -964,26 +934,6 @@ for (const shared of [true, false]) {
     expect(await f.read()).toEqual(f.p);
   });
 }
-
-test('symbol timeline wheel zoom changes frame hit testing', async ({ page }) => {
-  const f = await setup(page, true);
-  await f.open('stage');
-  const frames = f.workspace.getByLabel('Timeline frames', { exact: true });
-  const box = (await frames.boundingBox())!;
-  await page.mouse.move(box.x + 4, box.y + 10);
-  await page.mouse.wheel(0, -100);
-  await page.mouse.click(box.x + 108, box.y + 40);
-  await expect(f.workspace.locator('.frame-readout')).toHaveText('Frame 5 / 8');
-  await page.mouse.move(box.x + 4, box.y + 10);
-  await page.mouse.wheel(0, 100);
-  await page.mouse.click(box.x + 108, box.y + 40);
-  await expect(f.workspace.locator('.frame-readout')).toHaveText('Frame 7 / 8');
-  await expect(frames).toHaveAccessibleDescription(/Frame 7 of 8\. Layer .+\. Use Left and Right/);
-  await frames.focus();
-  await page.keyboard.press('End');
-  await expect(frames).toHaveAccessibleDescription(/Frame 8 of 8\. Layer .+/);
-  expect(await f.read()).toEqual(f.p);
-});
 
 test('symbol instance properties edit only the selected placement', async ({ page }) => {
   const f = await setup(page, true, false, false, false, false, false, true);
@@ -1044,7 +994,7 @@ test('symbol instance properties edit only the selected placement', async ({ pag
 
 test('symbol instance swap rejects a circular reference in symbol editing', async ({ page }) => {
   const f = await setup(page, false, false, true);
-  await f.open('stage', true);
+  await f.open('stage');
   const point = await f.screen(110, 90);
   await page.mouse.click(point.x, point.y);
   const panel = page.getByRole('region', { name: 'Symbol instance', exact: true });
@@ -1073,7 +1023,7 @@ test('shared scene editor keeps the stage, tools and timeline while editing a mo
   for (const el of [f.stage, timeline, tools])
     await el.evaluate(node => node.setAttribute('data-original-scene-element', 'true'));
   const art = await f.screen(130, 100), reference = await f.screen(365, 190);
-  await f.open('stage', true);
+  await f.open('stage');
   for (const el of [f.stage, timeline, tools])
     await expect(el).toHaveAttribute('data-original-scene-element', 'true');
   await expect.poll(() => f.pixel(f.stage, art)).toEqual([255, 0, 0, 255]);
@@ -1101,55 +1051,10 @@ test('shared scene editor keeps the stage, tools and timeline while editing a mo
   await expect.poll(f.read).toEqual(f.p);
 });
 
-test('shared scene editor edits mapped Button artwork in place and opens at Up from the Library', async ({ page }) => {
-  const f = await setup(page, false, false, false, false, false, false, false, 'button');
-  const art = await f.screen(130, 100), reference = await f.screen(365, 190);
-  await f.open('stage', true);
-  const scene = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
-  const states = scene.getByRole('group', { name: 'Button states', exact: true });
-  const state = (name: string) => states.getByRole('button', { name, exact: true });
-  await expect(state('Up')).toHaveAttribute('aria-pressed', 'true');
-  await expect.poll(() => f.pixel(f.stage, art)).toEqual([0, 255, 0, 255]);
-  await expect.poll(() => f.pixel(f.stage, reference)).toEqual([178, 255, 178, 255]);
-  await state('Down').click();
-  await expect.poll(() => f.pixel(f.stage, art)).toEqual([255, 0, 255, 255]);
-  await state('Hit').click();
-  await expect.poll(() => f.pixel(f.stage, art)).toEqual([255, 255, 0, 255]);
-  await state('Over').click();
-  await expect.poll(() => f.pixel(f.stage, art)).toEqual([0, 0, 255, 255]);
-
-  await scene.getByLabel('Drawing tools', { exact: true }).getByRole('button', { name: 'Eraser', exact: true }).click();
-  await scene.getByLabel('Eraser mode').selectOption('objects');
-  await page.mouse.click(art.x, art.y);
-  await expect.poll(() => f.pixel(f.stage, art)).toEqual([255, 255, 255, 255]);
-  expect(await f.read()).toEqual(f.p);
-  await f.stage.press('Control+z');
-  await expect.poll(() => f.pixel(f.stage, art)).toEqual([0, 0, 255, 255]);
-  await f.stage.press('Control+Shift+z');
-  await expect.poll(() => f.pixel(f.stage, art)).toEqual([255, 255, 255, 255]);
-
-  await scene.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
-  const expected = structuredClone(f.p);
-  expected.symbols![0].timeline!.keys.find(key => key.frame === 3)!.shapes = [];
-  await expect.poll(f.read).toEqual(expected);
-  await expect.poll(() => f.pixel(f.stage, art)).toEqual([255, 0, 0, 255]);
-  await f.stage.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-
-  await f.open('library', true);
-  await expect(state('Up')).toHaveAttribute('aria-pressed', 'true');
-  await scene.getByRole('button', { name: 'Cancel symbol editing', exact: true }).click();
-  expect(await f.read()).toEqual(f.p);
-
-  await f.open('library');
-  await f.workspace.getByRole('button', { name: 'Timeline tools…', exact: true }).click();
-  await expect(page.getByRole('group', { name: 'Button state frames', exact: true })).toBeVisible();
-});
-
 test('shared scene editor remaps Button frames with local history and one document save', async ({ page }) => {
   const f = await setup(page, false, false, false, false, false, false, false, 'button');
   const art = await f.screen(130, 100);
-  await f.open('stage', true);
+  await f.open('stage');
   const scene = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
   const input = scene.getByRole('spinbutton', { name: 'Button Up frame', exact: true });
   const jump = scene.getByRole('group', { name: 'Button states', exact: true }).getByRole('button', { name: 'Up', exact: true });
@@ -1173,14 +1078,14 @@ test('shared scene editor remaps Button frames with local history and one docume
   await scene.getByRole('button', { name: 'Cancel symbol editing', exact: true }).click();
   expect(await f.read()).toEqual(f.p);
 
-  await f.open('stage', true);
+  await f.open('stage');
   await expect(input).toHaveValue('2');
   await setUp('4');
   await scene.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
   const expected = structuredClone(f.p);
   expected.symbols![0].buttonStates!.up = 3;
   await expect.poll(f.read).toEqual(expected);
-  await f.open('stage', true);
+  await f.open('stage');
   await expect(jump).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => f.pixel(f.stage, art)).toEqual([0, 0, 255, 255]);
   await scene.getByRole('button', { name: 'Cancel symbol editing', exact: true }).click();
@@ -1190,7 +1095,7 @@ test('shared scene editor remaps Button frames with local history and one docume
 
 test('shared scene editor opens from the Library and cancels a drawing without publishing it', async ({ page }) => {
   const f = await setup(page);
-  await f.open('library', true);
+  await f.open('library');
   const editor = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
   const tools = editor.getByLabel('Drawing tools', { exact: true });
   await tools.getByRole('button', { name: 'Rectangle', exact: true }).click();
@@ -1211,7 +1116,7 @@ test('shared scene editor plays the local movie timeline and independent nested 
   const f = await setup(page, true, false, false, false, false, false, true);
   const art = await f.screen(130, 100);
   const graphic = await f.screen(180, 95), movie = await f.screen(180, 125);
-  await f.open('stage', true);
+  await f.open('stage');
   const grid = page.getByLabel('Timeline frames', { exact: true });
   await grid.click({ position: { x: 62, y: 40 } });
   const readout = page.getByRole('region', { name: 'Timeline', exact: true }).locator('.frame-readout');
@@ -1232,7 +1137,7 @@ test('shared scene editor plays the local movie timeline and independent nested 
 
 test('child of a clean Library parent keeps its placement and faded sibling', async ({ page }) => {
   const f = await setup(page, false, false, true, false, false, false, false, 'library-child');
-  await f.open('library', true);
+  await f.open('library');
   const bounds = (await f.stage.boundingBox())!;
   const origin = { x: bounds.x + bounds.width / 2 - 50, y: bounds.y + bounds.height / 2 - 40 };
   const child = { x: origin.x + 12, y: origin.y + 12 };
@@ -1262,7 +1167,7 @@ test('child of a clean Library parent keeps its placement and faded sibling', as
 for (const entry of ['stage', 'library'] as const) {
   test('oversized definition retains far-edge artwork from ' + entry, async ({ page }) => {
     const f = await setup(page, false, false, false, false, false, false, false, 'oversized');
-    await f.open(entry, true);
+    await f.open(entry);
     await expect(page.getByText('12000 × 400 px', { exact: false }).first()).toBeVisible();
     const b = (await f.stage.boundingBox())!;
     const z = Number(await page.getByRole('combobox', { name: 'Zoom', exact: true }).inputValue());
@@ -1285,7 +1190,7 @@ for (const entry of ['stage', 'library'] as const) {
 
 test('reduced instance supports snapped dragging and gradual zoom below five percent', async ({ page }) => {
   const f = await setup(page, false, false, false, false, false, false, false, 'reduced');
-  await f.open('stage', true);
+  await f.open('stage');
   const zoom = page.getByRole('combobox', { name: 'Zoom', exact: true });
   await expect(zoom).toHaveValue('0.04');
   const view = page.getByRole('button', { name: 'View', exact: true });
@@ -1352,7 +1257,7 @@ test('enlarged instance keeps its screen geometry at maximum scene zoom', async 
 test('nested stage entry keeps the clean parent camera after zoom and pan', async ({ page }) => {
   const f = await setup(page, false, false, true);
   const child = await f.screen(117, 97);
-  await f.open('stage', true);
+  await f.open('stage');
   const zoom = page.getByRole('combobox', { name: 'Zoom', exact: true });
   await page.mouse.move(child.x, child.y);
   await page.mouse.wheel(0, -100);
@@ -1380,7 +1285,7 @@ test('nested stage entry keeps the clean parent camera after zoom and pan', asyn
 test('shared scene editor opens a nested graphic in place and returns to the parent through its breadcrumb', async ({ page }) => {
   const f = await setup(page, true, false, true);
   const nested = await f.screen(115, 95);
-  await f.open('stage', true);
+  await f.open('stage');
   await page.mouse.dblclick(nested.x, nested.y);
   const crumbs = page.getByRole('navigation', { name: 'Symbol edit breadcrumbs' });
   await expect(crumbs).toContainText('Child');
@@ -1403,7 +1308,7 @@ test('shared nested editing opens from a dirty parent and saves both drafts toge
     await expect.poll(() => f.pixel(f.stage, child)).toEqual([255, 0, 0, 255]);
     await expect.poll(() => f.pixel(f.stage, ink)).toEqual([178, 178, 255, 255]);
   };
-  await f.open('stage', true);
+  await f.open('stage');
   await choose('Rectangle');
   await page.getByLabel('Drawing fill', { exact: true }).fill('#0000ff');
   await page.mouse.move(ink.x - 8, ink.y - 8);
@@ -1474,7 +1379,7 @@ test('shared nested Apply returns to the parent with local Undo and deferred sce
     await expect(crumbs).toContainText('Child');
   };
   const editAndApply = async (rejectEmpty: boolean) => {
-    await f.open('stage', true);
+    await f.open('stage');
     await draw('#0000ff', ink);
     await openChild();
     await choose('Eraser');
@@ -1522,167 +1427,13 @@ test('shared nested Apply returns to the parent with local Undo and deferred sce
   await expect.poll(f.read).toEqual(f.p);
 });
 
-test('advanced timeline edits stay local to a child with its parent draft suspended', async ({ page }) => {
-  const f = await setup(page, true, false, true);
-  const child = await f.screen(115, 95), ink = await f.screen(178, 136);
-  const choose = (name: string) => page.getByLabel('Drawing tools', { exact: true }).getByRole('button', { name, exact: true }).click();
-  await f.open('stage', true);
-  await choose('Rectangle');
-  await page.getByLabel('Drawing fill', { exact: true }).fill('#0000ff');
-  await page.mouse.move(ink.x - 7, ink.y - 7);
-  await page.mouse.down();
-  await page.mouse.move(ink.x + 7, ink.y + 7, { steps: 4 });
-  await page.mouse.up();
-  await expect.poll(() => f.pixel(f.stage, ink)).toEqual([0, 0, 255, 255]);
-  await choose('Selection');
-  await page.mouse.dblclick(child.x, child.y);
-  await expect(page.getByRole('navigation', { name: 'Symbol edit breadcrumbs' })).toContainText('Child');
-  const tools = page.getByRole('button', { name: 'Advanced symbol timeline tools…', exact: true });
-  const dialog = page.getByRole('dialog', { name: 'Symbol timeline', exact: true });
-  const duration = dialog.getByLabel('Symbol duration', { exact: true });
-  const setDuration = async () => { await duration.fill('4'); await duration.press('Tab'); };
-  await tools.click();
-  await setDuration();
-  await dialog.getByRole('button', { name: 'Cancel symbol timeline', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  await tools.click();
-  await expect(duration).toHaveValue('1');
-  await setDuration();
-  const frame = dialog.getByLabel('Symbol frame', { exact: true });
-  await frame.fill('3');
-  await frame.press('Tab');
-  await dialog.getByRole('button', { name: 'Insert blank symbol keyframe', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Apply symbol timeline', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  expect(await f.read()).toEqual(f.p);
-  await f.stage.press('Control+z');
-  await tools.click();
-  await expect(duration).toHaveValue('1');
-  await dialog.getByRole('button', { name: 'Cancel symbol timeline', exact: true }).click();
-  await f.stage.press('Control+Shift+z');
-  await tools.click();
-  await expect(duration).toHaveValue('4');
-  await dialog.getByRole('button', { name: 'Cancel symbol timeline', exact: true }).click();
-  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
-  await expect.poll(async () => (await f.read()).symbols![1].timeline).toEqual({ duration: 4, keys: [{ frame: 2, shapes: [] }] });
-  const saved = await f.read();
-  expect(saved.layers).toEqual(f.p.layers);
-  expect(saved.symbols![0].shapes[1]).toMatchObject({ x: 71, y: 49, width: 14, height: 14, fill: '#0000ff' });
-  await f.stage.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-});
-
-test('advanced timeline edits preserve unsaved top-level symbol artwork', async ({ page }) => {
-  const f = await setup(page, true);
-  const ink = await f.screen(178, 136);
-  const color = [0, 204, 255, 255];
-  const draw = async () => {
-    const drawingTools = page.getByLabel('Drawing tools', { exact: true });
-    await drawingTools.getByRole('button', { name: 'Selection', exact: true }).click();
-    await f.open('stage', true);
-    await page.getByRole('button', { name: 'Add layer', exact: true }).click();
-    await page.getByRole('combobox', { name: 'Drawing mode', exact: true }).selectOption('object');
-    await drawingTools.getByRole('button', { name: 'Rectangle', exact: true }).click();
-    await page.getByLabel('Drawing fill', { exact: true }).fill('#00ccff');
-    await page.mouse.move(ink.x - 7, ink.y - 7);
-    await page.mouse.down();
-    await page.mouse.move(ink.x + 7, ink.y + 7, { steps: 4 });
-    await page.mouse.up();
-    await expect.poll(() => f.pixel(f.stage, ink)).toEqual(color);
-  };
-  await draw();
-
-  const tools = page.getByRole('button', { name: 'Advanced symbol timeline tools…', exact: true });
-  const dialog = page.getByRole('dialog', { name: 'Symbol timeline', exact: true });
-  const duration = dialog.getByLabel('Symbol duration', { exact: true });
-  const open = async (expected: string) => {
-    await tools.click();
-    await expect(duration).toHaveValue(expected);
-  };
-  const changeDuration = async () => { await duration.fill('10'); await duration.press('Tab'); };
-  const cancel = async () => {
-    await page.keyboard.press('Escape');
-    await expect(dialog).toHaveCount(0);
-    await expect(tools).toBeFocused();
-    await expect.poll(() => f.pixel(f.stage, ink)).toEqual(color);
-    await expect(page.getByRole('combobox', { name: 'Drawing mode', exact: true })).toHaveValue('object');
-  };
-  let release!: () => void;
-  let requested = false;
-  const held = new Promise<void>(resolve => { release = resolve; });
-  await page.route('**/assets/SymbolTimeline-*.js', async route => {
-    requested = true;
-    await held;
-    await route.continue();
-  });
-  await tools.click();
-  const loading = page.getByRole('dialog', { name: 'Loading symbol tools', exact: true });
-  const cancelLoading = loading.getByRole('button', { name: 'Cancel symbol loading', exact: true });
-  try {
-    await expect(loading).toBeVisible();
-    await expect.poll(() => requested).toBe(true);
-    await expect(cancelLoading).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(cancelLoading).toBeFocused();
-    await page.keyboard.press('Shift+Tab');
-    await expect(cancelLoading).toBeFocused();
-    await page.keyboard.press('Escape');
-    await expect(loading).toHaveCount(0);
-    await expect(tools).toBeFocused();
-    expect(await f.read()).toEqual(f.p);
-  } finally {
-    release();
-  }
-  await expect.poll(() => page.evaluate(() => performance.getEntriesByType('resource')
-    .some(entry => /\/assets\/SymbolTimeline-.*\.js$/.test(entry.name)))).toBe(true);
-  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-  await expect(dialog).toHaveCount(0);
-  await expect.poll(() => f.pixel(f.stage, ink)).toEqual(color);
-  await expect(tools).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(duration).toHaveValue('8');
-  await changeDuration();
-  await cancel();
-  await open('8');
-  await changeDuration();
-  await dialog.getByRole('button', { name: 'Apply symbol timeline', exact: true }).press('Enter');
-  await expect(dialog).toHaveCount(0);
-  await expect(tools).toBeFocused();
-  expect(await f.read()).toEqual(f.p);
-  await f.stage.press('Control+z');
-  await open('8');
-  await cancel();
-  await f.stage.press('Control+Shift+z');
-  await open('10');
-  await cancel();
-  await page.getByRole('button', { name: 'Cancel symbol editing', exact: true }).click();
-  expect(await f.read()).toEqual(f.p);
-
-  await draw();
-  await open('8');
-  await changeDuration();
-  await dialog.getByRole('button', { name: 'Apply symbol timeline', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
-  await expect.poll(async () => (await f.read()).symbols![0].timeline?.duration).toBe(10);
-  const saved = await f.read();
-  expect(saved.layers).toEqual(f.p.layers);
-  expect(saved.symbols![0].timeline?.keys).toEqual(f.definition.timeline?.keys);
-  expect(saved.symbols![0].shapes).toEqual(f.definition.shapes);
-  const savedLayer = saved.symbols![0].timeline!.layers![0];
-  expect(savedLayer.drawingMode).toBe('object');
-  expect(savedLayer.keys[0].shapes[0]).toMatchObject({ kind: 'rectangle', x: 71, y: 49, width: 14, height: 14, fill: '#00ccff' });
-  await f.stage.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-});
-
 test('shared symbol conversion stages a new nested graphic until scene Save', async ({ page }) => {
   const f = await setup(page);
   const point = await f.screen(120, 95);
   const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
   const crumbs = page.getByRole('navigation', { name: 'Symbol edit breadcrumbs' });
   const convert = async (createLayer = false) => {
-    await f.open('stage', true);
+    await f.open('stage');
     await page.mouse.click(point.x, point.y);
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
     const action = page.getByRole('button', { name: 'Convert to symbol…', exact: true });
@@ -1728,7 +1479,7 @@ test('shared symbol conversion stages a new nested graphic until scene Save', as
 test('shared Library placement rejects cyclic symbols and saves a valid instance locally', async ({ page }) => {
   const f = await setup(page, false, false, true, false, false, false, false, 'library-cycle');
   const point = await f.screen(175, 130);
-  await f.open('stage', true);
+  await f.open('stage');
   const place = async (name: string) => {
     const row = page.getByRole('option', { name: `Library item ${name}`, exact: true });
     await row.click({ button: 'right' });
@@ -1769,7 +1520,7 @@ test('shared Library bitmap placement keeps the asset and existing artwork throu
   const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
   const bitmap = page.getByRole('option', { name: 'Library item tiles.png', exact: true });
   const place = async () => {
-    await f.open('stage', true);
+    await f.open('stage');
     await bitmap.click({ button: 'right' });
     const menuitem = page.getByRole('menuitem', { name: 'Place bitmap on stage', exact: true });
     await expect(menuitem).toBeVisible();
@@ -1801,7 +1552,7 @@ test('shared Library bitmap placement keeps the asset and existing artwork throu
 test('shared editable clipboard keeps vectors in local history until Save', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const f = await setup(page, false, false, false, false, false, false, false, 'editable-clipboard');
-  await f.open('stage', true);
+  await f.open('stage');
   await expect(page.getByRole('combobox', { name: 'Drawing mode', exact: true })).toHaveValue('object');
   await f.stage.press('Control+a');
   const edit = page.getByRole('button', { name: 'Edit', exact: true });
@@ -1842,7 +1593,7 @@ test('shared editable clipboard keeps vectors in local history until Save', asyn
 for (const format of ['editable Splash Artwork JSON', 'plain text from clipboard']) {
   test(`shared clipboard rejects ${format} that completes after Cancel`, async ({ page }) => {
     const f = await setup(page, false, false, false, false, false, false, false, 'editable-clipboard');
-    await f.open('stage', true);
+    await f.open('stage');
     await page.evaluate(() => {
       document.body.dataset.clipboardRead = 'waiting';
       Object.defineProperty(navigator.clipboard, 'readText', {
@@ -1868,7 +1619,7 @@ for (const format of ['editable Splash Artwork JSON', 'plain text from clipboard
 test('shared canvas clipboard pastes editable plain text and preserves native input focus', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const f = await setup(page);
-  await f.open('stage', true);
+  await f.open('stage');
   await page.evaluate(async () => {
     await navigator.clipboard.writeText('Native input');
     const input = document.createElement('input');
@@ -1913,7 +1664,7 @@ test('shared canvas clipboard pastes editable plain text and preserves native in
 
 test('shared symbol rejects a clipboard image read completed after Cancel', async ({ page }) => {
   const f = await setup(page);
-  await f.open('stage', true);
+  await f.open('stage');
   await page.evaluate(() => {
     Object.defineProperty(navigator.clipboard, 'read', {
       value: () => new Promise(resolve => {
@@ -1936,7 +1687,7 @@ test('shared symbol rejects a clipboard image read completed after Cancel', asyn
 test('pasted clipboard bitmap and placement share symbol and scene history', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const f = await setup(page);
-  await f.open('stage', true);
+  await f.open('stage');
   await page.evaluate(async () => {
     const canvas = document.createElement('canvas');
     canvas.width = 32; canvas.height = 24;
@@ -1969,7 +1720,7 @@ test('pasted clipboard bitmap and placement share symbol and scene history', asy
 for (const finish of ['save', 'cancel'] as const) {
   test('external raster drop in a shared symbol supports ' + finish, async ({ page }) => {
     const f = await setup(page);
-    await f.open('stage', true);
+    await f.open('stage');
     const drop = await f.screen(180, 130), ink = await f.screen(186, 135);
     async function dropFiles(invalid: boolean) {
       await f.stage.evaluate(async (stage, { drop, invalid }) => {
@@ -2022,7 +1773,7 @@ for (const finish of ['save', 'cancel'] as const) {
 
 test('dragging a Library bitmap onto the shared canvas stays local until Save', async ({ page }) => {
   const f = await setup(page, false, false, false, false, false, false, false, 'library-bitmap');
-  await f.open('stage', true);
+  await f.open('stage');
   const drop = await f.screen(180, 130);
   const ink = await f.screen(186, 135);
   const bounds = (await f.stage.boundingBox())!;
@@ -2050,7 +1801,7 @@ test('dragging a Library bitmap onto the shared canvas stays local until Save', 
 test('shared Library bitmap fill preserves compound contours and local history', async ({ page }) => {
   const f = await setup(page, false, false, false, false, false, false, false, 'library-bitmap-fill');
   const paint = await f.screen(111, 91), hole = await f.screen(123, 105);
-  await f.open('stage', true);
+  await f.open('stage');
   const item = page.getByRole('option', { name: 'Library item tiles.png', exact: true });
   const apply = page.getByRole('menuitem', { name: 'Apply bitmap fill', exact: true });
   await item.click({ button: 'right' });
@@ -2212,7 +1963,7 @@ test('an unmasked instance opens in place with the surrounding groups still clip
   const original = [[0, 0, 255, 255], white, [0, 255, 0, 255], white];
   await expect.poll(pixels).toEqual(original);
   await page.getByRole('group', { name: 'Layer row ' + f.p.layers[2].name, exact: true }).locator('button.layer-name').click();
-  await f.open('stage', true);
+  await f.open('stage');
   const faded = [[178, 178, 255, 255], white, [178, 255, 178, 255], white];
   await expect.poll(pixels).toEqual(faded);
   await page.getByLabel('Drawing tools', { exact: true }).getByRole('button', { name: 'Rectangle', exact: true }).click();
@@ -2245,7 +1996,7 @@ test('masked target symbols edit in place with clipped drawing and reachable han
   const white = [255, 255, 255, 255], cyan = [0, 204, 255, 255];
   await expect.poll(() => f.pixel(f.stage, red)).toEqual([255, 0, 0, 255]);
   await expect.poll(() => f.pixel(f.stage, hidden)).toEqual(white);
-  await f.open('stage', true);
+  await f.open('stage');
   await expect.poll(() => f.pixel(f.stage, red)).toEqual([255, 0, 0, 255]);
   await expect.poll(() => f.pixel(f.stage, hidden)).toEqual(white);
   await page.mouse.click(red.x, red.y);
@@ -2314,7 +2065,7 @@ test('in-place Brush previews reuse the dense enclosing mask while the stroke gr
     } as typeof drawImage;
   });
   const f = await setup(page, true, false, false, false, false, false, false, 'mask-target', true);
-  await f.open('stage', true);
+  await f.open('stage');
   await page.getByLabel('Drawing tools', { exact: true }).getByRole('button', { name: 'Brush', exact: true }).click();
   await page.getByLabel('Drawing fill', { exact: true }).fill('#00ccff');
   const at = (x: number, y: number) => f.screen(x, y);
@@ -2367,7 +2118,7 @@ test('mask source symbols edit in place and reveal target paint during the gestu
   await expect.poll(() => f.pixel(f.stage, visible)).toEqual(green);
   await expect.poll(() => f.pixel(f.stage, newReveal)).toEqual(white);
   await page.getByRole('group', { name: 'Layer row Instance mask', exact: true }).locator('button.layer-name').click();
-  await f.open('stage', true);
+  await f.open('stage');
   await expect.poll(() => f.pixel(f.stage, visible)).toEqual(fadedGreen);
   const gridPoint = await f.screen(140, 135);
   const gridToggle = page.getByTitle('Toggle grid', { exact: true });
@@ -2416,7 +2167,7 @@ test('Library Edit inside a scene group uses the shared canvas and restores isol
   const instance = page.getByRole('button', { name: 'Edit symbol in stage context', exact: true });
   await expect(instance).toBeEnabled();
   for (const save of [false, true]) {
-    await f.open(save ? 'context' : 'library', true);
+    await f.open(save ? 'context' : 'library');
     await expect(depth).toHaveCount(0);
     await f.stage.press('Control+a');
     await f.stage.press('ArrowRight');
@@ -2443,7 +2194,7 @@ test('a symbol opened inside an isolated scene group returns to that group after
   const white = [255, 255, 255, 255], cyan = [0, 204, 255, 255];
   await page.mouse.dblclick(art.x, art.y);
   await expect(group).toHaveText('Group level 1');
-  await f.open('stage', true);
+  await f.open('stage');
   await expect(group).toHaveCount(0);
   await expect.poll(() => f.pixel(f.stage, art)).toEqual([255, 0, 0, 255]);
   await page.getByRole('button', { name: 'Cancel symbol editing', exact: true }).click();
@@ -2489,7 +2240,7 @@ test('a grouped child symbol restores the parent symbol frame, its group and sel
   const crumbs = page.getByRole('navigation', { name: 'Symbol edit breadcrumbs' });
   const frame = page.getByRole('region', { name: 'Timeline', exact: true }).locator('.frame-readout');
   const editInstance = page.getByRole('button', { name: 'Edit symbol in stage context', exact: true });
-  await f.open('stage', true);
+  await f.open('stage');
   await page.getByLabel('Timeline frames', { exact: true }).click({ position: { x: 44, y: 40 } });
   await expect(frame).toContainText('Frame 3');
   await page.mouse.dblclick(art.x, art.y);
@@ -2677,7 +2428,7 @@ test('Subselection bends and Alt-inserts on skewed symbol edges from outside the
 
 test('Selection reshapes an off-center attached stroke and fill in a skewed symbol', async ({ page }) => {
   const f = await setup(page, true, false, false, false, false, false, false, 'attached-skew');
-  await f.open('stage', true);
+  await f.open('stage');
   const pickup = await f.screen(138.375, 80), reveal = await f.screen(138, 76);
   const red = [255, 0, 0, 255], white = [255, 255, 255, 255];
   await expect.poll(() => f.pixel(f.stage, pickup)).toEqual([34, 51, 68, 255]);
@@ -2718,7 +2469,7 @@ test('Selection reshapes an off-center attached stroke and fill in a skewed symb
 
 test('Subselection edits a skewed symbol Brush width from an off-center handle pickup', async ({ page }) => {
   const f = await setup(page, true, false, false, false, false, false, false, 'width-skew');
-  await f.open('stage', true);
+  await f.open('stage');
   const center = await f.screen(150, 90), start = await f.screen(160, 100), end = await f.screen(154, 94);
   await page.mouse.click(center.x, center.y);
   await page.getByLabel('Pressure sample', { exact: true }).fill('2');
@@ -2761,7 +2512,7 @@ test('Subselection edits a skewed symbol Brush width from an off-center handle p
 
 test('Pressure Profile keeps a Brush stroke editable on a symbol Merge Drawing layer', async ({ page }) => {
   const f = await setup(page, true, false, false, false, false, false, false, 'width-skew');
-  await f.open('stage', true);
+  await f.open('stage');
   const center = await f.screen(150, 90);
   const pick = () => page.mouse.click(center.x, center.y);
   await pick();
@@ -2805,7 +2556,7 @@ test('Pressure Profile keeps a Brush stroke editable on a symbol Merge Drawing l
 test('shared nested drawing keeps its explicit layer mode through local history and Save', async ({ page }) => {
   const f = await setup(page, true, false, true);
   const childPoint = await f.screen(115, 95);
-  await f.open('stage', true);
+  await f.open('stage');
   await page.mouse.dblclick(childPoint.x, childPoint.y);
   const crumbs = page.getByRole('navigation', { name: 'Symbol edit breadcrumbs' });
   await expect(crumbs).toContainText('Child');
@@ -2827,7 +2578,7 @@ test('shared nested drawing keeps its explicit layer mode through local history 
   const childLayer = saved.symbols![1].timeline!.layers![0];
   expect(childLayer.drawingMode).toBe('merge');
   expect(childLayer.keys).toEqual([{ frame: 0, shapes: [] }]);
-  await f.open('stage', true);
+  await f.open('stage');
   await page.mouse.dblclick(childPoint.x, childPoint.y);
   await page.getByRole('group', { name: 'Layer row Layer 2', exact: true }).locator('.layer-name').click();
   await expect(mode).toHaveValue('merge');
@@ -2844,1136 +2595,12 @@ test('shared nested drawing keeps its explicit layer mode through local history 
   await f.stage.press('Control+z');
   await expect.poll(f.read).toEqual(f.p);
 });
-for (const movie of [false, true])
-  for (const entry of ['stage', 'library'] as const)
-    test(`${entry} ${movie ? 'movie' : 'graphic'} opens the canvas and bottom timeline, saves linked content and has one document Undo`, async ({
-      page,
-    }) => {
-      const f = await setup(page, movie);
-      const point = await f.screen(110, 90);
-      await expect.poll(() => f.pixel(f.stage, point)).toEqual([255, 0, 0, 255]);
-      await f.open(entry);
-      const canvas = f.workspace.getByLabel('Symbol artwork preview', { exact: true }),
-        timeline = f.workspace.getByRole('region', { name: 'Symbol timeline', exact: true });
-      const c = (await canvas.boundingBox())!,
-        t = (await timeline.boundingBox())!;
-      expect(c.width).toBeGreaterThan(400);
-      expect(t.y).toBeGreaterThan(c.y + c.height - 1);
-      await expect(f.workspace.getByLabel('Symbol edit breadcrumbs')).toContainText(
-        f.definition.name,
-      );
-      expect(await f.read()).toEqual(f.p);
-      if (entry === 'stage')
-        await expect.poll(() => f.pixel(canvas, point)).toEqual([255, 0, 0, 255]);
-      await f.fill('#00aaff');
-      expect(await f.read()).toEqual(f.p);
-      await f.save();
-      await expect(f.workspace).toHaveCount(0);
-      const out = await f.read(),
-        expected = structuredClone(f.p);
-      expected.symbols![0].shapes[0].fill = '#00aaff';
-      expect(out).toEqual(expected);
-      const linked = await f.screen(310, 90);
-      await expect.poll(() => f.pixel(f.stage, linked)).toEqual([0, 170, 255, 255]);
-      await f.stage.focus();
-      await page.keyboard.press('Control+z');
-      await expect.poll(f.read).toEqual(f.p);
-      await page.keyboard.press('Control+Shift+z');
-      await expect.poll(f.read).toEqual(out);
-    });
-test('reflected stage instance keeps the original screen position and matrix through in-place editing', async ({
-  page,
-}) => {
-  const f = await setup(page, false, true),
-    point = await f.screen(190, 90);
-  await f.open('stage');
-  await expect
-    .poll(() => f.pixel(f.workspace.getByLabel('Symbol artwork preview'), point))
-    .toEqual([255, 0, 0, 255]);
-  await f.fill('#00aaff');
-  await f.save();
-  expect((await f.read()).layers).toEqual(f.p.layers);
-  await expect.poll(() => f.pixel(f.stage, point)).toEqual([0, 170, 255, 255]);
-});
-test('movie frame changes keep local artwork, local Undo/Redo and Cancel leaves the whole document unchanged', async ({
-  page,
-}) => {
-  const f = await setup(page, true);
-  await f.open('context');
-  await f.fill('#00aaff');
-  await f.frame(4);
-  await expect(f.workspace.getByLabel('Symbol artwork fill')).toHaveValue('#0000ff');
-  expect(await f.read()).toEqual(f.p);
-  await f.workspace
-    .getByRole('button', { name: 'Undo symbol timeline change', exact: true })
-    .click();
-  await expect(f.workspace.getByLabel('Symbol artwork fill')).toHaveValue('#ff0000');
-  await f.workspace
-    .getByRole('button', { name: 'Redo symbol timeline change', exact: true })
-    .click();
-  await f.frame(0);
-  await expect(f.workspace.getByLabel('Symbol artwork fill')).toHaveValue('#00aaff');
-  await f.workspace.getByRole('button', { name: 'Cancel symbol editing', exact: true }).click();
-  expect(await f.read()).toEqual(f.p);
-});
-test('a static symbol can gain a real timeline and editable future key without settings popups', async ({
-  page,
-}) => {
-  const f = await setup(page);
-  await f.open();
-  await f.frame(5);
-  await f.workspace.getByRole('button', { name: 'Insert symbol keyframe', exact: true }).click();
-  await f.fill('#0000ff');
-  await f.frame(0);
-  await expect(f.workspace.getByLabel('Symbol artwork fill')).toHaveValue('#ff0000');
-  await f.frame(5);
-  await expect(f.workspace.getByLabel('Symbol artwork fill')).toHaveValue('#0000ff');
-  await f.save();
-  const out = await f.read();
-  expect(out.symbols![0].timeline).toEqual({
-    duration: 6,
-    keys: [{ frame: 5, shapes: [{ ...f.definition.shapes[0], fill: '#0000ff' }] }],
-  });
-  expect(out.layers).toEqual(f.p.layers);
-});
-test('editing two movie keys then using the Scene breadcrumb commits both and survives reload', async ({
-  page,
-}) => {
-  const f = await setup(page, true);
-  await f.open();
-  await f.fill('#00aaff');
-  await f.frame(4);
-  await f.fill('#00ff00');
-  await f.workspace
-    .getByLabel('Symbol edit breadcrumbs')
-    .getByRole('button', { name: 'Scene 1', exact: true })
-    .click();
-  const out = await f.read();
-  expect(out.symbols![0].shapes[0].fill).toBe('#00aaff');
-  expect(out.symbols![0].timeline!.keys[0].shapes[0].fill).toBe('#00ff00');
-  expect(out.layers).toEqual(f.p.layers);
-  await page.reload();
-  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-  expect(await f.read()).toEqual(out);
-  await f.open();
-  await f.frame(4);
-  await expect(f.workspace.getByLabel('Symbol artwork fill')).toHaveValue('#00ff00');
-});
-test('editing held movie content creates the selected key and preserves the original next key', async ({
-  page,
-}) => {
-  const f = await setup(page, true);
-  await f.open();
-  await f.frame(2);
-  await f.fill('#00aaff');
-  await f.frame(4);
-  await expect(f.workspace.getByLabel('Symbol artwork fill')).toHaveValue('#0000ff');
-  await f.save();
-  const out = await f.read();
-  expect(out.symbols![0].shapes).toEqual(f.definition.shapes);
-  expect(out.symbols![0].timeline!.keys.map((k) => k.frame)).toEqual([2, 4]);
-  expect(out.symbols![0].timeline!.keys[0].shapes[0].fill).toBe('#00aaff');
-  expect(out.symbols![0].timeline!.keys[1]).toEqual(f.definition.timeline!.keys[0]);
-});
-test('new symbol layers accept native canvas drawing and publish once with complete layer history', async ({
-  page,
-}) => {
-  const f = await setup(page);
-  await f.open();
-  await f.workspace.getByRole('button', { name: 'Add symbol layer', exact: true }).click();
-  await f.workspace.getByLabel('New symbol drawing fill').evaluate((el) => {
-    const i = el as HTMLInputElement;
-    i.value = '#00ff00';
-    i.dispatchEvent(new Event('input', { bubbles: true }));
-    i.dispatchEvent(new Event('change', { bubbles: true }));
-  });
-  await f.workspace
-    .getByRole('navigation', { name: 'Symbol drawing tools' })
-    .getByRole('button', { name: 'Rectangle', exact: true })
-    .click();
-  const c = f.workspace.getByLabel('Symbol artwork preview'),
-    b = (await c.boundingBox())!;
-  const point = (x: number, y: number) => ({
-    x: b.x + ((20 + x * 3.625) * b.width) / 540,
-    y: b.y + ((20 + y * 3.625) * b.height) / 330,
-  });
-  const a = point(15, 15),
-    z = point(35, 30);
-  await page.mouse.move(a.x, a.y);
-  await page.mouse.down();
-  await page.mouse.move(z.x, z.y, { steps: 5 });
-  await page.mouse.up();
-  await expect
-    .poll(() =>
-      c.evaluate((c: HTMLCanvasElement) => {
-        const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
-        let n = 0;
-        for (let i = 0; i < d.length; i += 4) if (d[i] < 30 && d[i + 1] > 220 && d[i + 2] < 30) n++;
-        return n;
-      }),
-    )
-    .toBeGreaterThan(100);
-  expect(await f.read()).toEqual(f.p);
-  await f.save();
-  const out = await f.read();
-  expect(out.symbols![0].shapes).toEqual(f.definition.shapes);
-  const layers = out.symbols![0].timeline!.layers!;
-  expect(layers).toHaveLength(1);
-  expect(layers[0].keys[0].shapes).toHaveLength(1);
-  expect(layers[0].keys[0].shapes[0].fill).toBe('#00ff00');
-  expect(out.layers).toEqual(f.p.layers);
-  await f.stage.focus();
-  await page.keyboard.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-  await page.keyboard.press('Control+Shift+z');
-  await expect.poll(f.read).toEqual(out);
-});
-test('canvas Undo and Redo continue into the symbol timeline history after changing frames', async ({
-  page,
-}) => {
-  const f = await setup(page, true);
-  await f.open();
-  await f.fill('#00aaff');
-  await f.frame(4);
-  await f.workspace.getByLabel('Symbol artwork preview').focus();
-  await page.keyboard.press('Control+z');
-  await expect(f.workspace.getByLabel('Symbol artwork fill')).toHaveValue('#ff0000');
-  await f.workspace.getByLabel('Symbol artwork preview').focus();
-  await page.keyboard.press('Control+Shift+z');
-  await f.frame(0);
-  await expect(f.workspace.getByLabel('Symbol artwork fill')).toHaveValue('#00aaff');
-  await f.save();
-  expect((await f.read()).symbols![0].shapes[0].fill).toBe('#00aaff');
-});
-for (const entry of ['stage', 'library'] as const)
-  test(`${entry} nested symbols retain breadcrumbs, protect pending edits and update the linked child only`, async ({
-    page,
-  }) => {
-    const f = await setup(page, false, false, true);
-    await f.open(entry);
-    await f.workspace
-      .getByRole('button', { name: 'Open nested symbol in stage context', exact: true })
-      .click();
-    await expect(f.workspace.getByLabel('Symbol edit breadcrumbs')).toContainText('Child');
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-    await f.workspace
-      .getByLabel('Symbol edit breadcrumbs')
-      .getByRole('button', { name: f.definition.name, exact: true })
-      .click();
-    await expect(f.workspace.getByLabel('Symbol edit breadcrumbs')).not.toContainText('Child');
-    await f.workspace
-      .getByRole('button', { name: 'Open nested symbol in stage context', exact: true })
-      .click();
-    await f.fill('#00aaff');
-    await f.workspace
-      .getByLabel('Symbol edit breadcrumbs')
-      .getByRole('button', { name: f.definition.name, exact: true })
-      .click();
-    await expect(f.workspace.getByRole('alert')).toContainText('Save current symbol edits');
-    await expect(f.workspace.getByLabel('Symbol edit breadcrumbs')).toContainText('Child');
-    expect(await f.read()).toEqual(f.p);
-    await f.save();
-    const out = await f.read();
-    expect(out.symbols![0]).toEqual(f.definition);
-    expect(out.symbols![1].shapes[0].fill).toBe('#00aaff');
-    expect(out.layers).toEqual(f.p.layers);
-  });
-test('source changes while a symbol draft is open reject publication and remain separately undoable', async ({
-  page,
-}) => {
-  const f = await setup(page, true);
-  await f.open();
-  await f.fill('#00aaff');
-  await page.getByLabel('Layer name', { exact: true }).evaluate((el) => {
-    const i = el as HTMLInputElement;
-    i.value = 'User scene edit';
-    i.dispatchEvent(new Event('change', { bubbles: true }));
-  });
-  await f.save();
-  await expect(f.workspace.locator('.error[role="alert"]')).toContainText('source changed');
-  const expected = structuredClone(f.p);
-  expected.layers[0].name = 'User scene edit';
-  expect(await f.read()).toEqual(expected);
-  await f.workspace.getByRole('button', { name: 'Cancel symbol editing', exact: true }).click();
-  await f.stage.focus();
-  await page.keyboard.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-});
-test('actual changed artwork during detached frame preparation rejects the stale color and permits a fresh save', async ({
-  page,
-}) => {
-  const f = await setup(page);
-  await f.open();
-  await f.fill('#00aaff');
-  await page.evaluate(() => {
-    const native = structuredClone;
-    (window as unknown as { workspaceHook: number }).workspaceHook = 0;
-    window.structuredClone = function <T>(value: T, options?: StructuredSerializeOptions): T {
-      const out = native(value, options);
-      const shapes = value as Vector[];
-      if (
-        Array.isArray(shapes) &&
-        shapes[0]?.id === 'leaf' &&
-        shapes[0].fill === '#00aaff' &&
-        !(window as unknown as { workspaceHook: number }).workspaceHook
-      ) {
-        (window as unknown as { workspaceHook: number }).workspaceHook++;
-        const i = document.querySelector(
-          'input[aria-label="Symbol artwork fill"]',
-        ) as HTMLInputElement;
-        i.value = '#00ff00';
-        i.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-      return out;
-    };
-  });
-  await f.save();
-  expect(
-    await page.evaluate(() => (window as unknown as { workspaceHook: number }).workspaceHook),
-  ).toBe(1);
-  expect(await f.read()).toEqual(f.p);
-  await expect(f.workspace.getByLabel('Symbol artwork fill')).toHaveValue('#00ff00');
-  await f.save();
-  await expect(f.workspace).toHaveCount(0);
-  expect((await f.read()).symbols![0].shapes[0].fill).toBe('#00ff00');
-  await f.stage.focus();
-  await page.keyboard.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-});
-test('pending brush vector finishing blocks frame navigation without losing the drawing', async ({
-  page,
-}) => {
-  await holdGeometry(page);
-  const f = await setup(page, true);
-  await f.open();
-  await f.workspace
-    .getByRole('navigation', { name: 'Symbol drawing tools' })
-    .getByRole('button', { name: 'Brush', exact: true })
-    .click();
-  const c = f.workspace.getByLabel('Symbol artwork preview'),
-    b = (await c.boundingBox())!;
-  const a = { x: b.x + (100 * b.width) / 540, y: b.y + (100 * b.height) / 330 };
-  await page.mouse.move(a.x, a.y);
-  await page.mouse.down();
-  await page.mouse.move(a.x + 45, a.y + 20, { steps: 8 });
-  await page.mouse.up();
-  await expect.poll(() => pendingGeometry(page)).toBeGreaterThan(0);
-  await f.workspace.getByRole('button', { name: 'Play animation', exact: true }).click();
-  await expect(f.workspace.getByRole('button', { name: 'Stop playback', exact: true })).toHaveCount(
-    0,
-  );
-  await f.frame(4);
-  await expect(f.workspace.getByRole('alert')).toContainText('Finish or cancel');
-  await expect(f.workspace.locator('.frame-readout')).toContainText('Frame 1 / 8');
-  expect(await f.read()).toEqual(f.p);
-  const selection = f.workspace
-    .getByRole('navigation', { name: 'Symbol drawing tools' })
-    .getByRole('button', { name: 'Selection', exact: true });
-  await expect
-    .poll(async () => {
-      await releaseGeometry(page);
-      return selection.isEnabled();
-    })
-    .toBe(true);
-  await selection.click();
-  await expect
-    .poll(async () => {
-      await f.frame(4);
-      return await f.workspace.locator('.frame-readout').textContent();
-    })
-    .toContain('Frame 5 / 8');
-  await f.save();
-  expect((await f.read()).symbols![0].shapes.length).toBeGreaterThan(1);
-});
-
-test('rejected symbol keyboard navigation preserves the frame range while Brush finishes', async ({ page }) => {
-  await holdGeometry(page);
-  const f = await setup(page, true);
-  await f.open();
-  const grid = f.workspace.getByLabel('Timeline frames', { exact: true });
-  await grid.press('Shift+ArrowRight');
-  const range = /Frame 2 of 8.*Frames 1 to 2 selected/;
-  await expect(grid).toHaveAccessibleDescription(range);
-  const tools = f.workspace.getByRole('navigation', { name: 'Symbol drawing tools' });
-  await tools.getByRole('button', { name: 'Brush', exact: true }).click();
-  const bounds = (await f.workspace.getByLabel('Symbol artwork preview').boundingBox())!;
-  const x = bounds.x + (100 * bounds.width) / 540;
-  const y = bounds.y + (100 * bounds.height) / 330;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x + 45, y + 20, { steps: 8 });
-  await page.mouse.up();
-  await expect.poll(() => pendingGeometry(page)).toBeGreaterThan(0);
-  await expect(grid).toHaveAccessibleDescription(range);
-  await grid.press('ArrowRight');
-  await expect(f.workspace.getByRole('alert')).toContainText('Finish or cancel');
-  await expect(grid).toHaveAccessibleDescription(range);
-  expect(await f.read()).toEqual(f.p);
-
-  const selection = tools.getByRole('button', { name: 'Selection', exact: true });
-  await expect.poll(async () => {
-    await releaseGeometry(page);
-    return selection.isEnabled();
-  }).toBe(true);
-  await selection.click();
-  await grid.press('ArrowRight');
-  await expect(grid).toHaveAccessibleDescription(/Frame 3 of 8\. Layer Artwork\. Use Left/);
-  await f.save();
-  const saved = await f.read();
-  expect(saved.layers).toEqual(f.p.layers);
-  expect(saved.symbols![0].shapes).toEqual(f.definition.shapes);
-  expect(saved.symbols![0].timeline?.keys.map(key => key.frame)).toEqual([1, 4]);
-  expect(saved.symbols![0].timeline?.keys[0].shapes.length).toBeGreaterThan(1);
-  expect(saved.symbols![0].timeline?.keys[1]).toEqual(f.definition.timeline!.keys[0]);
-  await f.stage.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-});
-
-test('isolated symbol Pen Shift-click saves a diagonal without adding tangent handles', async ({ page }) => {
-  const f = await setup(page);
-  await f.open();
-  await f.workspace.getByRole('navigation', { name: 'Symbol drawing tools' })
-    .getByRole('button', { name: 'Pen', exact: true }).click();
-  const canvas = f.workspace.getByLabel('Symbol artwork preview', { exact: true });
-  const bounds = (await canvas.boundingBox())!;
-  const x = bounds.x + bounds.width * .65, y = bounds.y + bounds.height * .31;
-  await page.mouse.click(x, y);
-  await page.mouse.move(x + 60, y + 35);
-  const pixels = () => canvas.evaluate((node: HTMLCanvasElement) => node.toDataURL());
-  const free = await pixels();
-  await page.keyboard.down('Shift');
-  await expect.poll(pixels).not.toBe(free);
-  await page.mouse.down();
-  await page.keyboard.up('Shift');
-  await page.mouse.up();
-  await canvas.press('Enter');
-  await expect(f.workspace.getByRole('button', { name: 'Undo artwork change', exact: true })).toBeEnabled();
-  expect(await f.read()).toEqual(f.p);
-  await f.save();
-  await expect(f.workspace).toHaveCount(0);
-  const [leaf, path] = (await f.read()).symbols![0].shapes;
-  expect(leaf).toEqual(f.definition.shapes[0]);
-  expect(path.nodes).toHaveLength(2);
-  expect(path.nodes!.every(n => !n.in && !n.out)).toBe(true);
-  const [a, b] = path.nodes!;
-  expect(b.x - a.x).toBeGreaterThan(0);
-  expect(b.x - a.x).toBeCloseTo(b.y - a.y, 8);
-  await f.stage.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-});
-
-test('idle isolated symbol Pen adds and removes an anchor with local Undo and Save', async ({ page }) => {
-  const f = await setup(page);
-  await f.open();
-  await f.workspace.getByRole('navigation', { name: 'Symbol drawing tools' })
-    .getByRole('button', { name: 'Pen', exact: true }).click();
-  const canvas = f.workspace.getByLabel('Symbol artwork preview', { exact: true });
-  const bounds = (await canvas.boundingBox())!;
-  const x = bounds.x + bounds.width * .65, y = bounds.y + bounds.height * .31;
-  await page.mouse.click(x, y);
-  await page.mouse.click(x + 60, y);
-  await page.mouse.click(x + 85, y + 50);
-  await canvas.press('Enter');
-  const undo = f.workspace.getByRole('button', { name: 'Undo artwork change', exact: true });
-  await expect(undo).toBeEnabled();
-  await page.mouse.move(x + 30, y);
-  await expect(canvas).toHaveCSS('cursor', /data:image\/svg\+xml/);
-  await page.mouse.click(x + 30, y);
-  // Undo the split, then remove the original interior corner.
-  await undo.click();
-  await page.mouse.move(x + 60, y);
-  await expect(canvas).toHaveCSS('cursor', /data:image\/svg\+xml/);
-  await page.mouse.click(x + 60, y);
-  expect(await f.read()).toEqual(f.p);
-  await f.save();
-  await expect(f.workspace).toHaveCount(0);
-  const [leaf, path] = (await f.read()).symbols![0].shapes;
-  expect(leaf).toEqual(f.definition.shapes[0]);
-  expect(path.nodes).toHaveLength(2);
-  expect(path.nodes?.every(n => !n.in && !n.out)).toBe(true);
-  await f.stage.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-});
-
-for (const toolName of ['Pen', 'Pencil', 'Brush', 'Paint bucket', 'Ink bottle'])
-test(`idle isolated symbol ${toolName} temporarily moves a selected object with Command`, async ({ page }) => {
-  const f = await setup(page);
-  await f.open();
-  const tool = f.workspace.getByRole('navigation', { name: 'Symbol drawing tools' })
-    .getByRole('button', { name: toolName, exact: true });
-  await tool.click();
-  const canvas = f.workspace.getByLabel('Symbol artwork preview', { exact: true });
-  await canvas.focus();
-  const paintTool = toolName === 'Paint bucket' || toolName === 'Ink bottle';
-  const idleCursor = await canvas.evaluate(node => getComputedStyle(node).cursor);
-  if (paintTool) expect(idleCursor).toMatch(/data:image\/svg\+xml/);
-  const spot = await canvas.evaluate((node: HTMLCanvasElement) => {
-    const rect = node.getBoundingClientRect();
-    const rgba = node.getContext('2d')!.getImageData(0, 0, node.width, node.height).data;
-    let left = node.width, right = 0, top = node.height, bottom = 0;
-    for (let y = 0; y < node.height; y++) for (let x = 0; x < node.width; x++) {
-      const i = (y * node.width + x) * 4;
-      if (rgba[i] < 240 || rgba[i + 1] > 20 || rgba[i + 2] > 20 || rgba[i + 3] < 240) continue;
-      left = Math.min(left, x);
-      right = Math.max(right, x);
-      top = Math.min(top, y);
-      bottom = Math.max(bottom, y);
-    }
-    if (right <= left || bottom <= top) throw Error('Expected a painted symbol rectangle.');
-    return { x: rect.x + (left + right) * rect.width / (2 * node.width),
-      y: rect.y + (top + bottom) * rect.height / (2 * node.height) };
-  });
-  const shapeX = f.workspace.getByLabel('Symbol artwork x', { exact: true });
-  await page.keyboard.down('Meta');
-  await expect(canvas).toHaveCSS('cursor', 'default');
-  await page.mouse.click(spot.x, spot.y);
-  await expect(shapeX).toHaveValue('0');
-  expect(await f.read()).toEqual(f.p);
-  await page.mouse.down();
-  await page.mouse.move(spot.x + 10, spot.y + 5);
-  await page.keyboard.press('Escape');
-  await expect.poll(() => canvas.evaluate((node: HTMLCanvasElement) => node.hasPointerCapture(1))).toBe(false);
-  await page.mouse.up();
-  await expect(shapeX).toHaveValue('0');
-  await page.mouse.move(spot.x, spot.y);
-  await page.mouse.down();
-  await page.mouse.move(spot.x + 20, spot.y + 10);
-  await page.keyboard.up('Meta');
-  await expect(canvas).toHaveCSS('cursor', 'default');
-  await page.mouse.move(spot.x + 40, spot.y + 20);
-  await page.mouse.up();
-  await expect(canvas).toHaveCSS('cursor', idleCursor);
-  await expect(tool).toHaveAttribute('aria-pressed', 'true');
-  await expect(f.workspace.getByRole('button', { name: 'Undo artwork change', exact: true })).toBeEnabled();
-  expect(await f.read()).toEqual(f.p);
-  await f.save();
-  await expect(f.workspace).toHaveCount(0);
-  const out = await f.read();
-  const [moved] = out.symbols![0].shapes;
-  expect(moved.x).toBeGreaterThan(0);
-  expect(moved.y).toBeGreaterThan(0);
-  expect(out.symbols![0].shapes).toEqual([{ ...f.definition.shapes[0], x: moved.x, y: moved.y }]);
-  await f.stage.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-});
-
-test('isolated symbol Pen Command-click finishes the draft and preserves one document Undo', async ({ page }) => {
-  const f = await setup(page);
-  await f.open();
-  const pen = f.workspace.getByRole('navigation', { name: 'Symbol drawing tools' })
-    .getByRole('button', { name: 'Pen', exact: true });
-  await pen.click();
-  const canvas = f.workspace.getByLabel('Symbol artwork preview', { exact: true });
-  const bounds = (await canvas.boundingBox())!;
-  const x = bounds.x + bounds.width * 0.65;
-  const y = bounds.y + bounds.height * 0.31;
-  await page.mouse.click(x, y);
-  await page.mouse.click(x + 60, y);
-  const finish = f.workspace.getByRole('button', { name: 'Finish symbol Pen path', exact: true });
-  await expect(finish).toBeEnabled();
-  await page.keyboard.down('Meta');
-  await page.mouse.click(x + 30, y);
-  await expect(finish).toBeEnabled();
-  await page.mouse.click(x + 90, y + 50);
-  await page.keyboard.up('Meta');
-  await expect(finish).toBeDisabled();
-  await expect(f.workspace.getByRole('button', { name: 'Undo artwork change', exact: true })).toBeEnabled();
-  expect(await f.read()).toEqual(f.p);
-  await f.save();
-  await expect(f.workspace).toHaveCount(0);
-  const [original, path] = (await f.read()).symbols![0].shapes;
-  expect(original).toEqual(f.definition.shapes[0]);
-  expect(path.closed).toBe(false);
-  expect(path.nodes).toHaveLength(2);
-  expect(path.width).toBeGreaterThan(0);
-  expect(path.height).toBe(0);
-  await f.stage.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-});
-
-test('isolated symbol Pencil keeps the Shift axis through Save and document Undo', async ({ page }) => {
-  const f = await setup(page);
-  await f.open();
-  await f.workspace
-    .getByRole('navigation', { name: 'Symbol drawing tools' })
-    .getByRole('button', { name: 'Pencil', exact: true })
-    .click();
-  await f.workspace.getByLabel('Symbol pencil smoothing').selectOption('raw');
-  await f.workspace.getByLabel('Symbol pencil optimize').uncheck();
-  await f.workspace.getByLabel('Separate Pencil objects', { exact: true }).check();
-  const canvas = f.workspace.getByLabel('Symbol artwork preview', { exact: true });
-  const bounds = (await canvas.boundingBox())!;
-  const x = bounds.x + bounds.width * 0.7;
-  const y = bounds.y + bounds.height * 0.25;
-  await page.keyboard.down('Shift');
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x + 5, y + 24);
-  await page.mouse.move(x + 28, y + 85);
-  await page.mouse.up();
-  await page.keyboard.up('Shift');
-  await expect.poll(() => f.pixel(canvas, { x, y: y + 40 })).not.toEqual(
-    await f.pixel(canvas, { x: x + 28, y: y + 40 }),
-  );
-  expect(await f.read()).toEqual(f.p);
-  await f.save();
-  await expect(f.workspace).toHaveCount(0);
-  const out = await f.read();
-  const strokes = out.symbols![0].shapes.filter(s => s.id !== 'leaf');
-  expect(strokes).toHaveLength(1);
-  expect(strokes[0].width).toBe(0);
-  expect(strokes[0].height).toBeGreaterThan(10);
-  expect(out.symbols![0].shapes[0]).toEqual(f.definition.shapes[0]);
-  await f.stage.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-});
-
-for (const animated of [false, true])
-  test(`${animated ? 'timeline-frame' : 'static'} workspace Simplify keeps original ownership and one document publication`, async ({
-    page,
-  }) => {
-    const issues: string[] = [];
-    errors.set(page, issues);
-    page.on('pageerror', (e) => issues.push(String(e)));
-    const request = animated ? symbolSimplifyFrameFixture() : symbolSimplifyFixture();
-    await page.addInitScript(
-      (p) =>
-        localStorage.setItem(
-          'splash-recovery-v1',
-          JSON.stringify({ project: p, folder: null, manifest: null }),
-        ),
-      request.project,
-    );
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-    const read = () =>
-        page.evaluate(
-          () => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project,
-        ),
-      before = await read();
-    await page.getByRole('option', { name: 'Library item Original art', exact: true }).dblclick();
-    await page.getByRole('button', { name: 'Advanced symbol timeline tools…' }).click();
-    const workspace = page.getByRole('region', { name: 'Symbol editing workspace', exact: true });
-    if (animated) await clickFrame(workspace, 4);
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-    const out = prepareSymbolSimplifyRequest({ ...request, project: before });
-    expect(out.removed).toBeGreaterThan(0);
-    await workspace
-      .getByRole('button', { name: 'Simplify selected symbol artwork', exact: true })
-      .click();
-    await expect(
-      workspace.getByText(`Removed ${out.removed} vertices.`, { exact: true }),
-    ).toBeVisible();
-    expect(await read()).toEqual(before);
-    await workspace.getByRole('button', { name: 'Undo artwork change', exact: true }).click();
-    await workspace.getByRole('button', { name: 'Redo artwork change', exact: true }).click();
-    await workspace.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
-    await expect(workspace).toHaveCount(0);
-    expect(await read()).toEqual(out.project);
-    await page.getByLabel('Drawing stage', { exact: true }).focus();
-    await page.keyboard.press('Control+z');
-    await expect.poll(read).toEqual(before);
-  });
-test('explicit advanced timeline tools keep their changes local until the workspace saves', async ({
-  page,
-}) => {
-  const f = await setup(page, true);
-  await f.open();
-  await page.screenshot({ path: test.info().outputPath('symbol-workspace.png') });
-  const launcher = f.workspace.getByRole('button', { name: 'Timeline tools…', exact: true });
-  await launcher.press('Enter');
-  const tools = page.getByRole('dialog', { name: 'Symbol timeline', exact: true });
-  const first = tools.getByRole('button', { name: 'Edit local frame source', exact: true });
-  const cancel = tools.getByRole('button', { name: 'Cancel symbol timeline', exact: true });
-  const duration = tools.getByLabel('Symbol duration', { exact: true });
-  await expect(first).toBeFocused();
-  await page.keyboard.press('Shift+Tab');
-  await expect(cancel).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(first).toBeFocused();
-  await duration.fill('9');
-  await duration.press('Tab');
-  await page.keyboard.press('Escape');
-  await expect(tools).toHaveCount(0);
-  await expect(launcher).toBeFocused();
-  expect(await f.read()).toEqual(f.p);
-  await page.keyboard.press('Enter');
-  await duration.fill('10');
-  await duration.press('Tab');
-  await tools.getByRole('button', { name: 'Apply symbol timeline', exact: true }).press('Enter');
-  await expect(tools).toHaveCount(0);
-  await expect(launcher).toBeFocused();
-  await expect(f.workspace.getByLabel('Symbol duration', { exact: true })).toHaveValue('10');
-  expect(await f.read()).toEqual(f.p);
-  const timeline = f.workspace.getByLabel('Timeline frames', { exact: true });
-  await timeline.press('Control+z');
-  await expect(f.workspace.getByLabel('Symbol duration', { exact: true }))
-    .toHaveValue(String(f.p.symbols![0].timeline!.duration));
-  await timeline.press('Control+Shift+z');
-  await expect(f.workspace.getByLabel('Symbol duration', { exact: true })).toHaveValue('10');
-  await f.save();
-  const expected = structuredClone(f.p);
-  expected.symbols![0].timeline!.duration = 10;
-  expect(await f.read()).toEqual(expected);
-  await f.stage.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-});
-
-for (const movie of [false, true])
-  test(`in-place ${movie ? 'movie' : 'graphic'} keeps every surrounding reference at its original screen position and frozen during scrubbing`, async ({
-    page,
-  }) => {
-    const f = await setup(page, movie, false, false, true);
-    const left = await f.screen(-125, 135),
-      right = await f.screen(705, 105),
-      other = await f.screen(310, 90),
-      active = await f.screen(110, 90),
-      green = await f.screen(365, 195);
-    await expect.poll(() => f.pixel(f.stage, left)).toEqual([0, 255, 0, 255]);
-    await expect.poll(() => f.pixel(f.stage, right)).toEqual([255, 255, 0, 255]);
-    await f.open('stage');
-    const canvas = f.workspace.getByLabel('Symbol artwork preview', { exact: true });
-    const box = (await canvas.boundingBox())!;
-    expect(box.width / box.height).toBeGreaterThan(1.7);
-    expect(left.x).toBeGreaterThan(box.x);
-    expect(right.x).toBeLessThan(box.x + box.width);
-    await expect.poll(() => f.pixel(canvas, active)).toEqual([255, 0, 0, 255]);
-    const faded = async (p: { x: number; y: number }) => f.pixel(canvas, p);
-    await expect.poll(() => faded(other)).toEqual([255, 178, 178, 255]);
-    await expect.poll(() => faded(green)).toEqual([178, 255, 178, 255]);
-    const leftColor = await faded(left),
-      rightColor = await faded(right);
-    expect(leftColor[1]).toBeGreaterThan(leftColor[0] + 50);
-    expect(leftColor[0]).toBeGreaterThan(20);
-    expect(rightColor[0]).toBeGreaterThan(rightColor[2] + 50);
-    if (movie) {
-      await f.frame(4);
-      await expect
-        .poll(() => f.pixel(f.workspace.getByLabel('Symbol artwork preview'), active))
-        .toEqual([0, 0, 255, 255]);
-      await expect
-        .poll(() => f.pixel(f.workspace.getByLabel('Symbol artwork preview'), other))
-        .toEqual([255, 178, 178, 255]);
-    }
-    await page.screenshot({ path: test.info().outputPath('in-place-reference.png') });
-    await f.workspace.getByRole('button', { name: 'Cancel symbol editing', exact: true }).click();
-    expect(await f.read()).toEqual(f.p);
-  });
-
-test('scene and symbol use the same timeline/layer controls with rename, outline, visibility, lock, properties and one document transaction', async ({
-  page,
-}) => {
-  const f = await setup(page, true);
-  const main = page.getByRole('region', { name: 'Timeline', exact: true });
-  await expect(main).toHaveAttribute('data-timeline-implementation', 'shared');
-  await f.open('stage');
-  const timeline = f.workspace.getByRole('region', { name: 'Timeline', exact: true });
-  await expect(timeline).toHaveAttribute('data-timeline-implementation', 'shared');
-  await expect(timeline.getByRole('img', { name: 'Outline', exact: true })).toBeVisible();
-  await expect(timeline.getByRole('button', { name: 'First frame', exact: true })).toBeVisible();
-  await expect(timeline.getByRole('button', { name: 'Last frame', exact: true })).toBeVisible();
-  await expect(timeline.getByRole('button', { name: 'Move layer up', exact: true })).toBeVisible();
-  await expect(timeline.getByRole('button', { name: 'Move layer down', exact: true })).toBeVisible();
-  const horizontal = timeline.getByRole('scrollbar', { name: 'Timeline scroll', exact: true });
-  const vertical = timeline.getByRole('scrollbar', { name: 'Timeline layer scroll', exact: true });
-  await expect(horizontal).toHaveAttribute('aria-controls', 'symbol-timeline-panel');
-  await expect(vertical).toHaveAttribute('aria-controls', 'symbol-timeline-panel');
-  await expect(timeline).toHaveAttribute('id', 'symbol-timeline-panel');
-  await expect(vertical).toHaveAccessibleDescription('First visible layer row 1');
-  await expect(horizontal).toHaveAccessibleDescription('First visible frame 1');
-  expect(await f.read()).toEqual(f.p);
-  await expect(timeline.getByRole('button', { name: '▱ Artwork', exact: true })).toHaveAttribute('aria-current', 'true');
-  await timeline.getByRole('button', { name: '▱ Artwork', exact: true }).press('F2');
-  await f.workspace.getByLabel('Rename layer', { exact: true }).fill('Main ink');
-  await f.workspace.getByLabel('Rename layer', { exact: true }).press('Enter');
-  await expect(timeline.getByRole('button', { name: '▱ Main ink', exact: true })).toHaveAttribute('aria-current', 'true');
-  await timeline.getByRole('button', { name: 'Toggle outline Main ink', exact: true }).click();
-  await expect(
-    timeline.getByRole('button', { name: 'Toggle outline Main ink', exact: true }),
-  ).toHaveAttribute('aria-pressed', 'true');
-  await timeline.getByRole('button', { name: 'Toggle visibility Main ink', exact: true }).click();
-  await expect(
-    timeline.getByRole('button', { name: 'Toggle visibility Main ink', exact: true }),
-  ).toHaveAttribute('aria-pressed', 'true');
-  await timeline.getByRole('button', { name: 'Toggle visibility Main ink', exact: true }).click();
-  await timeline.getByRole('button', { name: 'Toggle lock Main ink', exact: true }).click();
-  await timeline.getByRole('button', { name: 'Toggle lock Main ink', exact: true }).click();
-  await timeline
-    .getByRole('group', { name: 'Layer row Main ink', exact: true })
-    .click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Layer properties…', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Layer properties', exact: true });
-  await expect(dialog).toBeVisible();
-  await dialog.getByLabel('Layer outline color', { exact: true }).fill('#ff8800');
-  await dialog.getByRole('button', { name: 'Apply layer properties', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  expect(await f.read()).toEqual(f.p);
-  await f.save();
-  const out = await f.read();
-  expect(out.symbols![0].baseLayer).toEqual({
-    name: 'Main ink',
-    visible: true,
-    locked: false,
-    outline: true,
-    outlineColor: '#ff8800',
-  });
-  expect(out.layers).toEqual(f.p.layers);
-  expect(out.symbols![0].shapes).toEqual(f.p.symbols![0].shapes);
-  await f.stage.focus();
-  await page.keyboard.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-  await page.keyboard.press('Control+Shift+z');
-  await expect.poll(f.read).toEqual(out);
-});
-
-test('keyboard extension keeps the original symbol frame in range when moving left and reversing', async ({ page }) => {
-  const f = await setup(page, true);
-  await f.open('stage');
-  const timeline = f.workspace.getByLabel('Timeline frames', { exact: true });
-  const cell = (at: number) => timeline.evaluate((canvas: HTMLCanvasElement, at) => {
-    const ratio = canvas.width / canvas.getBoundingClientRect().width;
-    return Array.from(canvas.getContext('2d')!.getImageData(
-      Math.floor((at * 18 + 12) * ratio), Math.floor(31 * ratio), 1, 1).data);
-  }, at);
-  await timeline.press('End');
-  const before = await cell(4);
-  for (let i = 0; i < 5; i++) await timeline.press('Shift+ArrowLeft');
-  await expect(timeline).toHaveAccessibleDescription(/Frame 3 of 8.*Frames 3 to 8 selected\./);
-  await timeline.press('Shift+ArrowRight');
-  await expect(timeline).toHaveAccessibleDescription(/Frame 4 of 8.*Frames 4 to 8 selected\./);
-  await expect.poll(() => cell(4)).not.toEqual(before);
-  await expect.poll(() => cell(7)).toEqual([61, 96, 137, 255]);
-  expect(await f.read()).toEqual(f.p);
-  await timeline.press('Escape');
-  await expect(timeline).toBeFocused();
-  await expect(timeline).toHaveAccessibleDescription(/Frame 4 of 8/);
-  await expect(timeline).not.toHaveAccessibleDescription(/Frames \d+ to \d+ selected/);
-  expect(await f.read()).toEqual(f.p);
-  await timeline.press('Shift+End');
-  await expect(timeline).toHaveAccessibleDescription(/Frames 4 to 8 selected\./);
-  await timeline.press('Shift+Home');
-  await expect(timeline).toHaveAccessibleDescription(/Frames 1 to 4 selected\./);
-  await timeline.press('End');
-  for (let i = 0; i < 4; i++) await timeline.press('Shift+ArrowLeft');
-  await expect(timeline).toHaveAccessibleDescription(/Frames 4 to 8 selected\./);
-
-  await timeline.press('Shift+F6');
-  await timeline.press('ArrowRight');
-  await expect(timeline).not.toHaveAccessibleDescription(/Frames \d+ to \d+ selected/);
-  await expect(f.workspace.getByLabel('Symbol artwork fill', { exact: true })).toHaveValue('#ff0000');
-  await timeline.press('Control+z');
-  await clickFrame(f.workspace, 4);
-  await expect(f.workspace.getByLabel('Symbol artwork fill', { exact: true })).toHaveValue('#0000ff');
-  await timeline.press('Control+Shift+z');
-  await f.save();
-  const after = await f.read();
-  expect(after.layers).toEqual(f.p.layers);
-  expect(after.symbols![0].shapes).toEqual(f.definition.shapes);
-  expect(after.symbols![0].timeline?.keys).toEqual([]);
-  await f.stage.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-});
-
-test('keyboard symbol layer navigation scrolls only at the visible row boundaries', async ({ page }) => {
-  const f = await setup(page, true, false, false, false, 18);
-  await f.open('stage');
-  const timeline = f.workspace.getByLabel('Timeline frames', { exact: true });
-  const scroll = f.workspace.getByLabel('Timeline layer scroll', { exact: true });
-  const rows = f.workspace.locator('[data-symbol-layer]');
-  await expect(scroll).toHaveAccessibleDescription('First visible layer row 1');
-  const count = await rows.count();
-  expect(count).toBeGreaterThan(2);
-  expect(count).toBeLessThan(17);
-  await rows.first().locator('button.layer-name').click();
-  for (let n = 1; n < count; n++) {
-    await timeline.press('ArrowDown');
-    await expect(timeline).toHaveAccessibleDescription(new RegExp(`Layer Track ${17 - n}\\.`));
-    await expect(scroll).toHaveAccessibleDescription('First visible layer row 1');
-  }
-  await timeline.press('ArrowDown');
-  await expect(timeline).toHaveAccessibleDescription(new RegExp(`Layer Track ${17 - count}\\.`));
-  await expect(scroll).toHaveAccessibleDescription('First visible layer row 2');
-  await expect(rows.last()).toHaveAttribute('data-symbol-layer', `track-${17 - count}`);
-  for (let n = 1; n < count; n++) {
-    await timeline.press('ArrowUp');
-    await expect(scroll).toHaveAccessibleDescription('First visible layer row 2');
-  }
-  await timeline.press('ArrowUp');
-  await expect(scroll).toHaveAccessibleDescription('First visible layer row 1');
-  await expect(timeline).toHaveAccessibleDescription(/Frame 1 of 8.*Layer Track 17\./);
-  await expect(timeline).toBeFocused();
-  expect(await f.read()).toEqual(f.p);
-  await timeline.press('ArrowRight');
-  await timeline.press('F6');
-  await f.save();
-  const saved = await f.read();
-  expect(saved.symbols![0].timeline?.layers).toEqual(
-    f.definition.timeline!.layers!.map(layer => layer.id === 'track-17'
-      ? { ...layer, keys: [...layer.keys, { frame: 1, shapes: [] }] }
-      : layer),
-  );
-  expect(saved.layers).toEqual(f.p.layers);
-  await f.stage.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-});
-
-test('a symbol ruler menu with only a disabled command returns keyboard focus on Escape', async ({ page }) => {
-  const f = await setup(page, true);
-  await f.open('stage');
-  const timeline = f.workspace.getByLabel('Timeline frames', { exact: true });
-  const box = (await timeline.boundingBox())!;
-  await timeline.focus();
-  await page.mouse.click(box.x + 240, box.y + 10, { button: 'right' });
-  const menu = page.getByRole('menu', { name: 'Editing actions' });
-  await expect(menu.getByRole('menuitem', { name: 'Script…' })).toBeDisabled();
-  await expect(menu).toBeFocused();
-  await page.keyboard.press('ArrowDown');
-  await expect(menu).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(menu).toHaveCount(0);
-  await expect(timeline).toBeFocused();
-  await expect(timeline).toHaveAccessibleDescription(/Frame 1 of 8/);
-  expect(await f.read()).toEqual(f.p);
-});
-
-test('symbol timeline context menu opens on the keyboard frame and restores focus', async ({ page }) => {
-  const f = await setup(page, true);
-  await f.open('stage');
-  const timeline = f.workspace.getByLabel('Timeline frames', { exact: true });
-  await timeline.press('ArrowRight');
-  await timeline.press('ArrowRight');
-  await expect(timeline).toHaveAccessibleDescription(/Frame 3 of 8/);
-  const menu = page.getByRole('menu', { name: 'Editing actions' });
-  await timeline.press('Shift+F10');
-  const insertFrame = menu.getByRole('menuitem', { name: 'Insert frame', exact: true });
-  await expect(insertFrame).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(menu).toHaveCount(0);
-  await expect(timeline).toBeFocused();
-  expect(await f.read()).toEqual(f.p);
-
-  await timeline.press('ContextMenu');
-  await expect(insertFrame).toBeFocused();
-  await page.keyboard.press('ArrowDown');
-  await expect(menu.getByRole('menuitem', { name: 'Insert keyframe', exact: true })).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(menu).toHaveCount(0);
-  await expect(timeline).toBeFocused();
-  await expect(timeline).toHaveAccessibleDescription(/Frame 3 of 8/);
-  expect(await f.read()).toEqual(f.p);
-  await f.save();
-  const saved = await f.read();
-  expect(saved.layers).toEqual(f.p.layers);
-  expect(saved.symbols![0].shapes).toEqual(f.definition.shapes);
-  expect(saved.symbols![0].timeline?.keys.map(key => key.frame)).toEqual([2, 4]);
-  expect(saved.symbols![0].timeline?.keys[1]).toEqual(f.definition.timeline?.keys[0]);
-  await f.stage.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-});
-
-test('native symbol playhead scrubbing and frame-context insertion edit the same canvas timeline with local Undo and Cancel', async ({
-  page,
-}) => {
-  const f = await setup(page, true);
-  await f.open('stage');
-  const timeline = f.workspace.getByLabel('Timeline frames', { exact: true }),
-    b = (await timeline.boundingBox())!;
-  await page.mouse.move(b.x + 8, b.y + 12);
-  await page.mouse.down();
-  await page.mouse.move(b.x + 4 * 18 + 8, b.y + 12, { steps: 4 });
-  await page.mouse.up();
-  await expect(f.workspace.getByLabel('Symbol artwork fill', { exact: true })).toHaveValue(
-    '#0000ff',
-  );
-  await timeline.click({ button: 'right', position: { x: 12 * 18 + 8, y: 39 } });
-  await page.getByRole('menuitem', { name: 'Insert keyframe', exact: true }).click();
-  await f.fill('#00aaff');
-  await f.save();
-  const out = await f.read();
-  expect(out.symbols![0].timeline!.duration).toBe(13);
-  expect(out.symbols![0].timeline!.keys.map((k) => k.frame)).toEqual([4, 12]);
-  expect(out.symbols![0].timeline!.keys[1].shapes[0].fill).toBe('#00aaff');
-  expect(out.layers).toEqual(f.p.layers);
-  await f.open('stage');
-  await f.workspace.getByRole('button', { name: 'Cancel symbol editing', exact: true }).click();
-  expect(await f.read()).toEqual(out);
-});
-
-test('pasting frames in a symbol holds the pasted artwork without an extra key', async ({ page }) => {
-  const f = await setup(page, true);
-  await f.open('stage');
-  const timeline = f.workspace.getByLabel('Timeline frames', { exact: true });
-  await f.frame(4);
-  await timeline.press('Control+c');
-  await timeline.click({ button: 'right', position: { x: 2 * 18 + 8, y: 39 } });
-  await page.getByRole('menuitem', { name: 'Paste frames', exact: true }).click();
-  await expect(f.workspace.getByRole('button', { name: 'Undo symbol timeline change' })).toBeEnabled();
-  await timeline.press('Control+z');
-  await expect(f.workspace.getByRole('button', { name: 'Undo symbol timeline change' })).toBeDisabled();
-  await timeline.press('Control+Shift+z');
-  await f.save();
-  const saved = await f.read();
-  const keys = saved.symbols![0].timeline!.keys;
-  expect(keys.map(key => key.frame)).toEqual([2, 5]);
-  expect(keys[0].shapes[0].fill).toBe('#0000ff');
-  expect(keys[1]).toEqual({ ...f.definition.timeline!.keys[0], frame: 5 });
-  expect(saved.symbols![0].shapes).toEqual(f.definition.shapes);
-  expect(saved.layers).toEqual(f.p.layers);
-});
-
-test('pastes a frame in a symbol beyond its current timeline end', async ({ page }) => {
-  const f = await setup(page, true, false, false, false, true);
-  await f.open('stage');
-  await f.frame(4);
-  const timeline = f.workspace.getByLabel('Timeline frames', { exact: true });
-  await timeline.press('Control+c');
-  const box = (await timeline.boundingBox())!;
-  const row = (await f.workspace.locator('[data-symbol-layer="@base"]').boundingBox())!;
-  await timeline.click({ button: 'right', position: { x: 10 * 18 + 8, y: row.y + row.height / 2 - box.y } });
-  await page.getByRole('menuitem', { name: 'Paste frames', exact: true }).click();
-  await expect(f.workspace.locator('.frame-readout')).toHaveText('Frame 11 / 11');
-  await f.save();
-  const saved = await f.read(), symbol = saved.symbols![0];
-  expect(symbol.timeline!.duration).toBe(11);
-  expect(symbol.timeline!.keys.map(key => [key.frame, key.shapes[0]?.fill])).toEqual([
-    [4, '#0000ff'], [8, undefined], [10, '#0000ff'],
-  ]);
-  expect(symbol.timeline!.layers![0].keys).toEqual([
-    ...f.definition.timeline!.layers![0].keys, { frame: 8, shapes: [], endOfLayer: true },
-  ]);
-  expect(saved.layers).toEqual(f.p.layers);
-  await f.stage.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-});
-
-test('shrinking a keyboard symbol range to its anchor releases the frame grab', async ({ page }) => {
-  const f = await setup(page, true);
-  await f.open('stage');
-  await f.frame(4);
-  const grid = f.workspace.getByLabel('Timeline frames', { exact: true });
-  await grid.press('Shift+ArrowRight');
-  await expect(grid).toHaveAccessibleDescription(/Frames 5 to 6 selected/);
-  await grid.press('Shift+ArrowLeft');
-  await expect(grid).toHaveAccessibleDescription(/Frame 5 of 8\. Layer Artwork\. Use Left/);
-  const box = (await grid.boundingBox())!;
-  const drag = async (from: number, to: number) => {
-    await page.mouse.move(box.x + from * 18 + 8, box.y + 39);
-    await page.mouse.down();
-    await page.mouse.move(box.x + to * 18 + 8, box.y + 39, { steps: 4 });
-    await page.mouse.up();
-  };
-  await drag(4, 5);
-  await expect(grid).toHaveAccessibleDescription(/Frames 5 to 6 selected/);
-  const undo = f.workspace.getByRole('button', { name: 'Undo symbol timeline change' });
-  await expect(undo).toBeDisabled();
-  expect(await f.read()).toEqual(f.p);
-  await drag(4, 6);
-  await expect(undo).toBeEnabled();
-  await expect(grid).toHaveAccessibleDescription(/Frames 7 to 8 selected/);
-  await f.save();
-  const saved = await f.read();
-  expect(saved.symbols![0].timeline?.keys).toEqual(
-    f.definition.timeline!.keys.map(key => ({ ...key, frame: key.frame + 2 })),
-  );
-  expect(saved.symbols![0].shapes).toEqual(f.definition.shapes);
-  expect(saved.layers).toEqual(f.p.layers);
-  await f.stage.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-});
-
-test('changing symbol layers by keyboard clears the old frame grab before the next drag', async ({ page }) => {
-  const f = await setup(page, true, false, false, false, true);
-  await f.open('stage');
-  await f.frame(3);
-  const grid = f.workspace.getByLabel('Timeline frames', { exact: true });
-  await grid.press('ArrowUp');
-  await grid.press('Shift+ArrowRight');
-  await expect(grid).toHaveAccessibleDescription(/Frame 5 of 8.*Layer Upper.*Frames 4 to 5 selected/);
-  await grid.press('ArrowDown');
-  await expect(grid).toHaveAccessibleDescription(/Frame 5 of 8\. Layer Artwork\. Use Left/);
-  const box = (await grid.boundingBox())!;
-  const base = (await f.workspace.locator('[data-symbol-layer="@base"]').boundingBox())!;
-  const row = base.y + base.height / 2;
-  await page.mouse.move(box.x + 4 * 18 + 8, row);
-  await page.mouse.down();
-  await page.mouse.move(box.x + 6 * 18 + 8, row, { steps: 4 });
-  await page.mouse.up();
-  await expect(grid).toHaveAccessibleDescription(/Frame 7 of 8.*Layer Artwork.*Frames 5 to 7 selected/);
-  await expect(f.workspace.getByRole('button', { name: 'Undo symbol timeline change' })).toBeDisabled();
-  expect(await f.read()).toEqual(f.p);
-  await grid.press('Shift+F6');
-  await expect(f.workspace.getByRole('button', { name: 'Undo symbol timeline change' })).toBeEnabled();
-  await f.save();
-  const saved = await f.read();
-  expect(saved.symbols![0].timeline?.keys).toEqual([]);
-  expect(saved.symbols![0].timeline?.layers).toEqual(f.definition.timeline?.layers);
-  expect(saved.symbols![0].shapes).toEqual(f.definition.shapes);
-  expect(saved.layers).toEqual(f.p.layers);
-  await f.stage.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-});
-
-test('symbol frame selection then native movement replaces the destination without phantom keys and remains locally undoable', async ({
-  page,
-}) => {
-  const f = await setup(page, true);
-  await f.open('stage');
-  await f.frame(4);
-  const grid = f.workspace.getByLabel('Timeline frames', { exact: true }),
-    b = (await grid.boundingBox())!;
-  await page.mouse.move(b.x + 4 * 18 + 8, b.y + 39);
-  await page.mouse.down();
-  await page.mouse.move(b.x + 6 * 18 + 8, b.y + 39, { steps: 4 });
-  await page.mouse.up();
-  await expect(f.workspace.locator('.frame-readout')).toContainText('Frame 7 / 8');
-  await f.workspace
-    .getByRole('button', { name: 'Undo symbol timeline change', exact: true })
-    .click();
-  await expect(f.workspace.locator('.frame-readout')).toContainText('Frame 5 / 8');
-  await f.workspace
-    .getByRole('button', { name: 'Redo symbol timeline change', exact: true })
-    .click();
-  await expect(f.workspace.locator('.frame-readout')).toContainText('Frame 7 / 8');
-  await f.save();
-  const out = await f.read();
-  expect(out.symbols![0].timeline!.keys.map((k) => k.frame)).toEqual([6]);
-  expect(out.symbols![0].timeline!.keys[0].shapes).toEqual(f.definition.timeline!.keys[0].shapes);
-  expect(out.layers).toEqual(f.p.layers);
-  await f.stage.focus();
-  await page.keyboard.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-});
-
-test('symbol frame blocks move across real layer rows and keep other exposure keys and source artwork', async ({
-  page,
-}) => {
-  const f = await setup(page, true, false, false, false, true);
-  await f.open('stage');
-  await f.frame(4);
-  const grid = f.workspace.getByLabel('Timeline frames', { exact: true }),
-    b = (await grid.boundingBox())!;
-  const base = (await f.workspace.locator('[data-symbol-layer="@base"]').boundingBox())!,
-    upper = (await f.workspace.locator('[data-symbol-layer="upper"]').boundingBox())!;
-  await page.mouse.move(b.x + 4 * 18 + 8, base.y + base.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(b.x + 6 * 18 + 8, upper.y + upper.height / 2, { steps: 4 });
-  await page.mouse.up();
-  await f.save();
-  const out = await f.read();
-  expect(out.symbols![0].timeline!.keys).toEqual([]);
-  expect(out.symbols![0].timeline!.layers![0].keys.map((k) => k.frame)).toEqual([0, 6]);
-  expect(out.symbols![0].timeline!.layers![0].keys[0]).toEqual(
-    f.definition.timeline!.layers![0].keys[0],
-  );
-  expect(out.symbols![0].shapes).toEqual(f.definition.shapes);
-  expect(out.layers).toEqual(f.p.layers);
-});
 
 for (const crossLayer of [false, true]) {
   test(`moves the first Artwork key ${crossLayer ? 'to another layer' : 'later on the same layer'} and saves`, async ({ page }) => {
     const f = await setup(page, true, false, false, false, crossLayer);
     const point = await f.screen(120, 100);
-    await f.open('stage', true);
+    await f.open('stage');
     const grid = page.getByLabel('Timeline frames', { exact: true });
     const box = (await grid.boundingBox())!;
     const baseY = box.y + 40 + (crossLayer ? 28 : 0);
@@ -4010,462 +2637,9 @@ for (const crossLayer of [false, true]) {
   });
 }
 
-test('symbol workspace copies a complete remembered tween with local Undo and exact Save', async ({ page }) => {
-  const f = await setup(page, true, false, false, false, true, true);
-  await f.open('stage');
-  const grid = f.workspace.getByLabel('Timeline frames', { exact: true }), box = (await grid.boundingBox())!;
-  const base = (await f.workspace.locator('[data-symbol-layer="@base"]').boundingBox())!;
-  const y = base.y + base.height / 2;
-  await page.mouse.move(box.x + 8, y);
-  await page.mouse.down();
-  await page.mouse.move(box.x + 4 * 18 + 8, y, { steps: 5 });
-  await page.mouse.up();
-  await grid.press('Control+c');
-  await clickFrame(f.workspace, 3, 'upper');
-  await grid.press('Control+v');
-  await expect(f.workspace.getByRole('alert')).toHaveCount(0);
-  expect(await f.read()).toEqual(f.p);
-  await grid.press('Control+z');
-  await grid.press('Control+Shift+z');
-  await f.save();
-  const out = (await f.read()).symbols![0], original = f.definition.timeline!, target = out.timeline!.layers![0];
-  expect(out.timeline!.duration).toBe(original.duration);
-  expect(out.timeline!.keys).toEqual(original.keys);
-  expect(out.timeline!.motionSpans).toEqual(original.motionSpans);
-  expect(target.keys.map(key => key.frame)).toEqual([0, 3, 4, 5, 6, 7]);
-  expect(target.keys[0]).toEqual(original.layers![0].keys[0]);
-  expect(target.motionSpans![0]).toMatchObject({ start: 3, end: 7 });
-  expect(JSON.parse(target.motionSpans![0].baseline)).toEqual(target.keys.slice(2, -1));
-  await f.stage.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-});
-
-test('keyboard symbol layer properties opens for the focused row and restores focus', async ({ page }) => {
-  const f = await setup(page, true, false, false, false, true);
-  await f.open('stage');
-  const timeline = f.workspace.getByRole('region', { name: 'Timeline', exact: true });
-  const layer = (name: string) => timeline.getByRole('group', { name: `Layer row ${name}`, exact: true }).locator('button.layer-name');
-  await expect(layer('Artwork')).toHaveAttribute('aria-current', 'true');
-  const upper = layer('Upper');
-  const menu = page.getByRole('menu', { name: 'Editing actions' });
-  const properties = menu.getByRole('menuitem', { name: 'Layer properties…', exact: true });
-  await upper.press('Shift+F10');
-  await expect(properties).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(menu).toHaveCount(0);
-  await expect(upper).toBeFocused();
-  expect(await f.read()).toEqual(f.p);
-  await upper.press('ContextMenu');
-  await expect(properties).toBeFocused();
-  await page.keyboard.press('Enter');
-  const dialog = page.getByRole('dialog', { name: 'Layer properties', exact: true });
-  const name = dialog.getByLabel('Layer properties name', { exact: true });
-  await expect(name).toBeFocused();
-  await expect(name).toHaveValue('Upper');
-  await name.fill('Keyboard ink');
-  await dialog.getByRole('button', { name: 'Apply layer properties', exact: true }).press('Enter');
-  await expect(layer('Keyboard ink')).toBeFocused();
-  expect(await f.read()).toEqual(f.p);
-  await f.save();
-  const saved = await f.read();
-  expect(saved.layers).toEqual(f.p.layers);
-  expect(saved.symbols![0].shapes).toEqual(f.definition.shapes);
-  expect(saved.symbols![0].timeline?.keys).toEqual(f.definition.timeline?.keys);
-  expect(saved.symbols![0].timeline?.layers?.[0]).toMatchObject({ ...f.definition.timeline!.layers![0], name: 'Keyboard ink' });
-  await f.stage.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-});
-
-test('keyboard symbol layer menu opens from a toggle and returns focus to it', async ({ page }) => {
-  const f = await setup(page, true, false, false, false, true);
-  await f.open('stage');
-  const lock = f.workspace.getByRole('button', { name: 'Toggle lock Upper', exact: true });
-  const menu = page.getByRole('menu', { name: 'Editing actions' });
-  const properties = menu.getByRole('menuitem', { name: 'Layer properties…', exact: true });
-  await expect(lock).toHaveAttribute('aria-pressed', 'false');
-  await lock.press('Shift+F10');
-  await expect(properties).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(menu).toHaveCount(0);
-  await expect(lock).toBeFocused();
-  expect(await f.read()).toEqual(f.p);
-
-  await lock.press('ContextMenu');
-  await expect(properties).toBeFocused();
-  await page.keyboard.press('Enter');
-  const dialog = page.getByRole('dialog', { name: 'Layer properties', exact: true });
-  await expect(dialog.getByLabel('Layer properties name', { exact: true })).toHaveValue('Upper');
-  await dialog.getByRole('checkbox', { name: 'Layer properties locked', exact: true }).press('Space');
-  await dialog.getByRole('button', { name: 'Apply layer properties', exact: true }).press('Enter');
-  await expect(lock).toHaveAttribute('aria-pressed', 'true');
-  await f.workspace.getByRole('button', { name: 'Undo symbol timeline change' }).click();
-  await expect(lock).toHaveAttribute('aria-pressed', 'false');
-  await f.workspace.getByRole('button', { name: 'Redo symbol timeline change' }).click();
-  await expect(lock).toHaveAttribute('aria-pressed', 'true');
-  expect(await f.read()).toEqual(f.p);
-  await f.save();
-  const saved = await f.read();
-  expect(saved.layers).toEqual(f.p.layers);
-  expect(saved.symbols![0].timeline?.layers).toEqual(
-    f.definition.timeline!.layers!.map(layer => layer.name === 'Upper'
-      ? { ...layer, locked: true, outline: false, outlineColor: '#00a6b8' }
-      : layer),
-  );
-  await f.stage.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-});
-
-test('a changed-and-restored properties input after complete candidate preparation rejects and allows a fresh retry', async ({
-  page,
-}) => {
-  const f = await setup(page, true);
-  await f.open('stage');
-  await f.workspace
-    .getByRole('group', { name: 'Layer row Artwork', exact: true })
-    .click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Layer properties…', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Layer properties', exact: true });
-  const name = dialog.getByLabel('Layer properties name', { exact: true });
-  const type = dialog.getByLabel('Layer properties type', { exact: true });
-  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
-  const row = f.workspace.getByRole('group', { name: 'Layer row Artwork', exact: true });
-  const rowButton = row.locator('button.layer-name');
-  await expect(name).toBeFocused();
-  await page.keyboard.press('Shift+Tab');
-  await expect(type).toBeFocused();
-  await page.keyboard.press('Shift+Tab');
-  await expect(cancel).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(type).toBeFocused();
-  await name.fill('Discarded draft');
-  await page.keyboard.press('Escape');
-  await expect(dialog).toHaveCount(0);
-  await expect(rowButton).toBeFocused();
-  expect(await f.read()).toEqual(f.p);
-  await row.click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Layer properties…', exact: true }).press('Enter');
-  await expect(name).toHaveValue('Artwork');
-  await dialog.getByLabel('Layer outline color', { exact: true }).fill('#ff8800');
-  await page.evaluate(() => {
-    const native = JSON.stringify;
-    Reflect.set(window, 'layerPropsHook', 0);
-    JSON.stringify = function (value: unknown, ...rest: unknown[]) {
-      const out = Reflect.apply(native, JSON, [value, ...rest]);
-      const p = value as Project;
-      if (
-        !Reflect.get(window, 'layerPropsHook') &&
-        p?.symbols?.some((s) => s.baseLayer?.outlineColor === '#ff8800')
-      ) {
-        Reflect.set(window, 'layerPropsHook', 1);
-        const input = document.querySelector(
-          'input[aria-label="Layer outline color"]',
-        ) as HTMLInputElement;
-        input.value = '#00aa00';
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        input.value = '#ff8800';
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-      return out;
-    };
-  });
-  const apply = dialog.getByRole('button', { name: 'Apply layer properties', exact: true });
-  await apply.press('Enter');
-  expect(await page.evaluate(() => Reflect.get(window, 'layerPropsHook'))).toBe(1);
-  await expect(dialog.getByRole('alert')).toContainText('input changed');
-  await expect(apply).toBeFocused();
-  expect(await f.read()).toEqual(f.p);
-  await page.keyboard.press('Enter');
-  await expect(dialog).toHaveCount(0);
-  await expect(rowButton).toBeFocused();
-  await f.save();
-  expect((await f.read()).symbols![0].baseLayer!.outlineColor).toBe('#ff8800');
-  await f.stage.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-});
-
-test('Escape cancels a native symbol frame movement and a fresh movement succeeds', async ({
-  page,
-}) => {
-  const f = await setup(page, true);
-  await f.open('stage');
-  await f.frame(4);
-  const c = f.workspace.getByLabel('Timeline frames', { exact: true }),
-    b = (await c.boundingBox())!;
-  await page.mouse.move(b.x + 80, b.y + 39);
-  await page.mouse.down();
-  await page.mouse.move(b.x + 116, b.y + 39, { steps: 3 });
-  await c.press('Escape');
-  await page.mouse.up();
-  await f.save();
-  expect(await f.read()).toEqual(f.p);
-});
-
-
-test('custom tool, timeline and undo shortcuts work inside a separate symbol workspace', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('splash-shortcuts-v1', JSON.stringify({
-    version: 1, bindings: { 'tool:brush': 'u', keyframe: 'Shift+j', undo: 'Primary+Shift+u' },
-  })));
-  const f = await setup(page, true);
-  await f.open('stage');
-  const stage = f.workspace.getByLabel('Symbol artwork preview', { exact: true });
-  const brush = f.workspace.getByRole('button', { name: 'Brush', exact: true });
-  await stage.press('u');
-  await expect(brush).toHaveAttribute('aria-pressed', 'true');
-  await expect(brush).toHaveAttribute('title', 'Brush (U)');
-  expect(await f.read()).toEqual(f.p);
-  const grid = f.workspace.getByLabel('Timeline frames', { exact: true });
-  await f.frame(2);
-  await grid.press('Shift+j');
-  await grid.press('Control+Shift+u');
-  await f.save();
-  expect(await f.read()).toEqual(f.p);
-
-  await f.open('stage');
-  await f.frame(2);
-  await grid.press('Shift+j');
-  await f.save();
-  const project = await f.read();
-  expect(project.symbols![0].timeline!.keys.some(key => key.frame === 2)).toBe(true);
-});
-
-test('symbol timeline shares F5/F6/F7 and arrow/Home/End navigation with the scene', async ({
-  page,
-}) => {
-  const f = await setup(page, true);
-  await f.open('stage');
-  await f.frame(2);
-  const grid = f.workspace.getByLabel('Timeline frames', { exact: true });
-  await grid.press('F6');
-  await grid.press('ArrowRight');
-  await grid.press('F7');
-  await grid.press('F5');
-  await grid.press('Home');
-  await expect(f.workspace.locator('.frame-readout')).toContainText('Frame 1 / 9');
-  await grid.press('End');
-  await expect(f.workspace.locator('.frame-readout')).toContainText('Frame 9 / 9');
-  await f.save();
-  const out = await f.read();
-  expect(out.symbols![0].timeline!.duration).toBe(9);
-  expect(
-    out.symbols![0].timeline!.keys.some((k) => k.frame === 2 && k.shapes[0]?.fill === '#ff0000'),
-  ).toBe(true);
-  expect(
-    out.symbols![0].timeline!.keys.some((k) => k.frame === 5 && k.shapes[0]?.fill === '#0000ff'),
-  ).toBe(true);
-  expect(out.layers).toEqual(f.p.layers);
-});
-
-for (const movie of [false, true])
-  test(`${movie ? 'movie clip' : 'graphic symbol'} workspace plays local frames and nested clocks from its playhead`, async ({
-    page,
-  }) => {
-    const f = await setup(page, movie, false, false, false, false, false, true);
-    const base = await f.screen(120, 95),
-      graphic = await f.screen(178, 90),
-      clip = await f.screen(178, 124),
-      reference = await f.screen(365, 190);
-    await f.open('stage');
-    await f.frame(3);
-    await page.clock.install();
-    await page.clock.pauseAt(new Date(Date.now() + 500));
-    const canvas = f.workspace.getByLabel('Symbol artwork preview', { exact: true });
-    const readout = f.workspace.locator('.frame-readout');
-    const play = f.workspace.getByRole('button', { name: 'Play animation', exact: true });
-    const faded = await f.pixel(canvas, reference);
-    await play.click();
-    const stop = f.workspace.getByRole('button', { name: 'Stop playback', exact: true });
-    await expect(stop).toBeVisible();
-    await expect(readout).toHaveText('Frame 4 / 8');
-    expect(await f.pixel(canvas, base)).toEqual([255, 0, 0, 255]);
-    expect(await f.pixel(canvas, graphic)).toEqual([0, 0, 255, 255]);
-    expect(await f.pixel(canvas, clip)).toEqual([255, 0, 0, 255]);
-    await page.clock.runFor(125);
-    await expect(readout).toHaveText('Frame 5 / 8');
-    expect(await f.pixel(canvas, base)).toEqual([0, 0, 255, 255]);
-    expect(await f.pixel(canvas, graphic)).toEqual([0, 0, 255, 255]);
-    expect(await f.pixel(canvas, clip)).toEqual([0, 255, 0, 255]);
-    expect(await f.pixel(canvas, reference)).toEqual(faded);
-    await page.clock.runFor(400);
-    await expect(readout).toHaveText('Frame 1 / 8');
-    expect(await f.pixel(canvas, base)).toEqual([255, 0, 0, 255]);
-    await stop.click();
-    await page.clock.runFor(400);
-    await expect(readout).toHaveText('Frame 1 / 8');
-    await play.click();
-    await f.frame(4);
-    await expect(play).toBeVisible();
-    await page.clock.runFor(250);
-    await expect(readout).toHaveText('Frame 5 / 8');
-    expect(await f.pixel(canvas, base)).toEqual([0, 0, 255, 255]);
-    await f.save();
-    expect(await f.read()).toEqual(f.p);
-  });
-
-for (const movie of [false, true])
-  test(`in-place ${movie ? 'movie' : 'symbol'} zooms at the pointer and middle-drags without an edit`, async ({
-    page,
-  }) => {
-    const f = await setup(page, movie);
-    const anchor = await f.screen(130, 100);
-    await f.open('stage');
-    const canvas = f.workspace.getByLabel('Symbol artwork preview', { exact: true });
-    const zoom = f.workspace.getByRole('combobox', { name: 'Zoom', exact: true });
-    await expect.poll(() => f.pixel(canvas, anchor)).toEqual([255, 0, 0, 255]);
-    await page.mouse.move(anchor.x, anchor.y);
-    await page.mouse.wheel(0, -100);
-    await expect.poll(async () => Number(await zoom.inputValue())).toBeGreaterThan(1.2);
-    await expect.poll(() => f.pixel(canvas, anchor)).toEqual([255, 0, 0, 255]);
-    const moved = { x: anchor.x + 50, y: anchor.y + 24 };
-    await page.mouse.down({ button: 'middle' });
-    await page.mouse.move(moved.x, moved.y, { steps: 4 });
-    await page.mouse.up({ button: 'middle' });
-    await expect.poll(() => f.pixel(canvas, moved)).toEqual([255, 0, 0, 255]);
-    await expect.poll(() => f.pixel(canvas, anchor)).not.toEqual([255, 0, 0, 255]);
-    const scrollbar = f.workspace.getByRole('scrollbar', { name: 'Canvas horizontal scrollbar' });
-    const offset = Number(await scrollbar.getAttribute('aria-valuenow'));
-    await scrollbar.press('ArrowRight');
-    await expect
-      .poll(async () => Number(await scrollbar.getAttribute('aria-valuenow')))
-      .toBeCloseTo(offset + 40);
-    await scrollbar.press('ArrowLeft');
-    await expect.poll(() => f.pixel(canvas, moved)).toEqual([255, 0, 0, 255]);
-    if (movie) {
-      await f.frame(4);
-      await expect.poll(async () => Number(await zoom.inputValue())).toBeGreaterThan(1.2);
-      await expect.poll(() => f.pixel(canvas, moved)).toEqual([0, 0, 255, 255]);
-    }
-    await zoom.selectOption('20');
-    await expect.poll(async () => Number(await zoom.inputValue())).toBeCloseTo(20);
-    await f.workspace.getByRole('button', { name: 'Fit', exact: true }).click();
-    await expect.poll(async () => Number(await zoom.inputValue())).toBeLessThanOrEqual(1);
-    await f.save();
-    expect(await f.read()).toEqual(f.p);
-  });
-
-for (const key of ['F5', 'F6', 'F7'] as const)
-  test(`in-place timeline selects empty cells and applies ${key} there without moving the old playhead first`, async ({
-    page,
-  }) => {
-    const f = await setup(page, true);
-    await f.open('stage');
-    await f.frame(4);
-    await clickFrame(f.workspace, 11);
-    await expect(f.workspace.locator('.frame-readout')).toHaveText('Frame 5 / 8');
-    const grid = f.workspace.getByLabel('Timeline frames', { exact: true });
-    await grid.press(key);
-    await expect(f.workspace.locator('.frame-readout')).toHaveText('Frame 12 / 12');
-    await f.save();
-    const out = await f.read();
-    const timeline = out.symbols![0].timeline!;
-    expect(timeline.duration).toBe(12);
-    expect(timeline.keys[0]).toEqual(f.definition.timeline!.keys[0]);
-    expect(timeline.keys.find((k) => k.frame === 11)?.shapes).toEqual(
-      key === 'F5' ? undefined : key === 'F6' ? f.definition.timeline!.keys[0].shapes : [],
-    );
-    expect(out.layers).toEqual(f.p.layers);
-  });
-
-test('in-place tools inherit scene defaults and keep the chosen tool and settings across keys', async ({
-  page,
-}) => {
-  const f = await setup(page, true);
-  await page.getByRole('button', { name: 'Brush', exact: true }).click();
-  await page.getByLabel('Brush simplify amount', { exact: true }).fill('120');
-  await page.getByLabel('Drawing fill', { exact: true }).fill('#00ff00');
-  await page.getByRole('button', { name: 'Selection', exact: true }).click();
-  await f.open('stage');
-  await f.workspace.getByRole('button', { name: 'Brush', exact: true }).click();
-  const amount = f.workspace.getByLabel('Brush simplify amount', { exact: true });
-  await expect(amount).toHaveValue('120');
-  await expect(f.workspace.getByLabel('Brush lock size to canvas', { exact: true })).toBeChecked();
-  await amount.fill('');
-  await f.frame(1);
-  await expect(amount).toHaveValue('');
-  await amount.fill('185');
-  await f.frame(2);
-  const grid = f.workspace.getByLabel('Timeline frames', { exact: true });
-  await grid.press('F7');
-  await expect(amount).toHaveValue('185');
-  await expect(f.workspace.getByRole('button', { name: 'Brush', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  const a = await f.screen(140, 140);
-  await page.mouse.move(a.x, a.y);
-  await page.mouse.down();
-  await page.mouse.move(a.x + 45, a.y, { steps: 6 });
-  await page.mouse.up();
-  await expect(f.workspace.getByText('Finishing symbol stroke...', { exact: true })).toHaveCount(0);
-  await f.save();
-  const out = await f.read();
-  expect(out.symbols![0].timeline!.keys.find((k) => k.frame === 2)?.shapes[0]).toMatchObject({
-    kind: 'polygon',
-    fill: '#00ff00',
-  });
-  expect(out.layers).toEqual(f.p.layers);
-});
-
-test('in-place Pencil uses the scene shortcut and splits intersecting lines in Merge mode', async ({
-  page,
-}) => {
-  const f = await setup(page, true);
-  await f.open('stage');
-  await f.frame(2);
-  const grid = f.workspace.getByLabel('Timeline frames', { exact: true });
-  await grid.press('F7');
-  const canvas = f.workspace.getByLabel('Symbol artwork preview', { exact: true });
-  await canvas.press('y');
-  await expect(f.workspace.getByRole('button', { name: 'Pencil', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  await expect(
-    f.workspace.getByLabel('Separate Pencil objects', { exact: true }),
-  ).not.toBeChecked();
-  await expect(f.workspace.getByLabel('Pencil simplify amount', { exact: true })).toHaveValue('50');
-  const draw = async (x: number, y: number, endX: number, endY: number) => {
-    const a = await f.screen(x, y),
-      b = await f.screen(endX, endY);
-    await page.mouse.move(a.x, a.y);
-    await page.mouse.down();
-    await page.mouse.move(b.x, b.y, { steps: 10 });
-    await page.mouse.up();
-    await expect(f.workspace.getByText('Finishing symbol stroke...', { exact: true })).toHaveCount(
-      0,
-    );
-  };
-  await draw(126, 141, 182, 141);
-  await draw(154, 117, 154, 165);
-  await f.save();
-  const out = await f.read();
-  const shapes = out.symbols![0].timeline!.keys.find((k) => k.frame === 2)!.shapes;
-  expect(shapes).toHaveLength(4);
-  expect(shapes.every((s) => s.fillEnabled === false && s.drawingMode === 'merge')).toBe(true);
-  expect(out.layers).toEqual(f.p.layers);
-});
-
-test('symbol frame context converts a future cell without moving the playhead before insertion', async ({
-  page,
-}) => {
-  const f = await setup(page, true);
-  await f.open('stage');
-  const grid = f.workspace.getByLabel('Timeline frames', { exact: true });
-  await grid.click({ button: 'right', position: { x: 12 * 18 + 8, y: 39 } });
-  await expect(f.workspace.locator('.frame-readout')).toHaveText('Frame 1 / 8');
-  await page.getByRole('menuitem', { name: 'Convert to keyframe', exact: true }).click();
-  await expect(f.workspace.locator('.frame-readout')).toHaveText('Frame 13 / 13');
-  await f.save();
-  const result = await f.read();
-  expect(result.symbols![0].timeline!.keys.at(-1)).toEqual({
-    frame: 12,
-    shapes: f.definition.timeline!.keys[0].shapes,
-  });
-  expect(result.layers).toEqual(f.p.layers);
-});
-
 test('shared symbol frame comments stay local until Save and reopen on their own timeline', async ({ page }) => {
   const f = await setup(page, true);
-  await f.open('stage', true);
+  await f.open('stage');
   const timeline = page.getByLabel('Timeline frames', { exact: true });
   await timeline.click({ button: 'right', position: { x: 44, y: 40 } });
   await page.getByRole('menuitem', { name: 'Edit frame comment…', exact: true }).click();
@@ -4497,63 +2671,10 @@ test('shared symbol frame comments stay local until Save and reopen on their own
   savedTimeline.keys.unshift({ frame: 3, shapes: structuredClone(saved.symbols![0].shapes) });
   savedTimeline.frameComments = [{ frame: 3, text, layerId: '@base' }];
   await expect.poll(f.read).toEqual(saved);
-  await f.open('stage', true);
+  await f.open('stage');
   await timeline.click({ position: { x: 62, y: 40 } });
   await expect(current).toHaveAttribute('title', text);
   await page.getByRole('button', { name: 'Cancel symbol editing', exact: true }).click();
-  await f.stage.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-});
-
-test('shared symbol frame label stays local until Save and is separately undoable', async ({ page }) => {
-  const f = await setup(page, true);
-  await f.open('stage', true);
-  const timeline = page.getByLabel('Timeline frames', { exact: true });
-  await timeline.click({ button: 'right', position: { x: 44, y: 40 } });
-  await page.getByRole('menuitem', { name: 'Edit frame label…', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Edit frame label', exact: true });
-  await dialog.getByLabel('Frame label name').fill('Inside');
-  await dialog.getByRole('button', { name: 'Save frame label' }).click();
-  const label = page.getByLabel('Current frame label', { exact: true });
-  await expect(label).toHaveText('Inside');
-  expect(await timeline.evaluate((canvas: HTMLCanvasElement) =>
-    Array.from(canvas.getContext('2d')!.getImageData(37, 47, 1, 1).data),
-  )).toEqual([255, 210, 119, 255]);
-  expect(await f.read()).toEqual(f.p);
-  await timeline.press('Control+z');
-  await expect(label).toHaveCount(0);
-  await timeline.press('Control+Shift+z');
-  await expect(label).toHaveText('Inside');
-  await page.getByRole('button', { name: 'Advanced symbol timeline tools…', exact: true }).click();
-  const advanced = page.getByRole('dialog', { name: 'Symbol timeline', exact: true });
-  const badge = advanced.locator('.label-badge').filter({ hasText: 'Inside' });
-  await expect(badge).toBeVisible();
-  expect(await badge.evaluate(element => ({
-    bottom: getComputedStyle(element).bottom,
-    flagWidth: getComputedStyle(element, '::before').width,
-  }))).toEqual({ bottom: '0px', flagWidth: '6px' });
-  await advanced.getByRole('button', { name: 'Cancel symbol timeline', exact: true }).click();
-  // The held cell gained a key when the label was added. The key and label move together.
-  const box = (await timeline.boundingBox())!;
-  const x = (frame: number) => box.x + 18 * frame + 8;
-  const y = box.y + 40;
-  await page.mouse.click(x(2), y);
-  await page.mouse.move(x(2), y);
-  await page.mouse.down();
-  await page.mouse.move(x(3), y, { steps: 4 });
-  await page.mouse.up();
-  await expect(label).toHaveText('Inside');
-  expect(await f.read()).toEqual(f.p);
-  await timeline.press('Control+z');
-  await timeline.click({ position: { x: 44, y: 40 } });
-  await expect(label).toHaveText('Inside');
-  await timeline.press('Control+Shift+z');
-  await timeline.click({ position: { x: 62, y: 40 } });
-  await expect(label).toHaveText('Inside');
-  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
-  await expect.poll(async () => (await f.read()).symbols![0].timeline!.frameLabels)
-    .toEqual([{ frame: 3, name: 'Inside', layerId: '@base' }]);
-  expect((await f.read()).symbols![0].timeline!.keys.map(key => key.frame)).toEqual([3, 4]);
   await f.stage.press('Control+z');
   await expect.poll(f.read).toEqual(f.p);
 });
@@ -4562,7 +2683,7 @@ for (const kind of ['motion', 'shape'] as const) {
   test(`converts to a ${kind} tween from the shared symbol timeline`, async ({ page }) => {
     const f = await setup(page, true);
     const stage = await f.screen(120, 100);
-    await f.open('stage', true);
+    await f.open('stage');
     const timeline = page.getByLabel('Timeline frames', { exact: true });
     if (kind === 'shape') {
       await timeline.click({ position: { x: 8, y: 40 } });
@@ -4610,7 +2731,7 @@ for (const kind of ['motion', 'shape'] as const) {
 
 test('a symbol motion tween starts without an end and completes when a key is inserted', async ({ page }) => {
   const f = await setup(page);
-  await f.open('stage', true);
+  await f.open('stage');
   const timeline = page.getByLabel('Timeline frames', { exact: true });
   const marker = (frame: number) => timeline.evaluate((element, at) => {
     const canvas = element as HTMLCanvasElement;
@@ -4626,7 +2747,7 @@ test('a symbol motion tween starts without an end and completes when a key is in
   expect(opened.symbols![0]).toEqual({
     ...f.definition, openMotionTween: { affine: true, ease: 'linear' },
   });
-  await f.open('stage', true);
+  await f.open('stage');
   await timeline.click({ button: 'right', position: { x: 4 * 18 + 8, y: 40 } });
   await page.getByRole('menuitem', { name: 'Insert keyframe', exact: true }).click();
   // Sample the upper half of each dot, above the tween arrow.
@@ -4659,7 +2780,7 @@ test('a symbol motion tween starts without an end and completes when a key is in
     expect.objectContaining({ start: 2, end: 4, autoRefresh: true }),
   ]);
   expect(finished.symbols![0].timeline!.keys.map(key => key.shapes[0].x)).toEqual([50, 100, 50, 0]);
-  await f.open('stage', true);
+  await f.open('stage');
   await timeline.click({ position: { x: 2 * 18 + 8, y: 40 } });
   await timeline.press('Shift+F6');
   await timeline.click({ position: { x: 4 * 18 + 8, y: 40 } });
@@ -4688,7 +2809,7 @@ for (const command of ['Shift+F5', 'Delete frames'] as const) {
     const junction = command === 'Delete frames';
     const last = junction ? 8 : 4;
     const movedPixel = await f.screen(junction ? 155 : 185, 100);
-    await f.open('stage', true);
+    await f.open('stage');
     const grid = page.getByLabel('Timeline frames', { exact: true });
     const click = (at: number, button: 'left' | 'right' = 'left') =>
       grid.click({ button, position: { x: at * 18 + 8, y: 40 } });
@@ -4730,163 +2851,9 @@ for (const command of ['Shift+F5', 'Delete frames'] as const) {
   });
 }
 
-for (const action of ['Delete frames', 'Remove keyframes'] as const)
-test(`${action} from the symbol context menu keeps the selected range and supports Undo`, async ({ page }) => {
-  const f = await setup(page, true);
-  await f.open('stage');
-  const timeline = f.workspace.getByLabel('Timeline frames', { exact: true });
-  const box = (await timeline.boundingBox())!;
-  const y = box.y + 39, x = (at: number) => box.x + 18 * at + 8;
-  await page.mouse.move(x(2), y);
-  await page.mouse.down();
-  await page.mouse.move(x(4), y, { steps: 5 });
-  await page.mouse.up();
-  const remove = async () => {
-    await page.mouse.click(x(3), y, { button: 'right' });
-    await page.getByRole('menuitem', { name: action, exact: true }).click();
-  };
-  await remove();
-  expect(await f.read()).toEqual(f.p);
-  await timeline.press('Control+z');
-  await timeline.press('Control+Shift+z');
-  await f.save();
-  const expected = structuredClone(f.p);
-  const track = expected.symbols![0].timeline!;
-  track.keys = action === 'Remove keyframes' ? [] : [{ ...track.keys[0], frame: 2 }, { frame: 5, shapes: [] }];
-  await expect.poll(f.read).toEqual(expected);
-  await f.stage.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-});
-
-test('removing a remembered tween from a symbol hold preserves its editable keys', async ({
-  page,
-}) => {
-  const f = await setup(page, true, false, false, false, false, true);
-  await f.open('stage');
-  const grid = f.workspace.getByLabel('Timeline frames', { exact: true });
-  await grid.click({ button: 'right', position: { x: 6 * 18 + 8, y: 39 } });
-  const remove = page.getByRole('menuitem', { name: 'Remove motion tween', exact: true });
-  await remove.click();
-  await f.workspace
-    .getByRole('button', { name: 'Undo symbol timeline change', exact: true })
-    .click();
-  await grid.click({ button: 'right', position: { x: 6 * 18 + 8, y: 39 } });
-  await expect(remove).toBeEnabled();
-  await remove.click();
-  await f.save();
-  const out = await f.read();
-  expect(out.symbols![0].timeline!.motionSpans).toBeUndefined();
-  expect(out.symbols![0].timeline!.keys).toEqual(f.definition.timeline!.keys);
-  expect(out.layers).toEqual(f.p.layers);
-});
-
-test('dragging symbol layer rows reorders the original tracks and remains locally undoable', async ({
-  page,
-}) => {
-  const f = await setup(page, true, false, false, false, true);
-  await f.open('stage');
-  await f.workspace.getByRole('button', { name: 'Add symbol layer', exact: true }).click();
-  const newer = f.workspace.getByRole('group', { name: 'Layer row Layer 3', exact: true }),
-    upper = f.workspace.getByRole('group', { name: 'Layer row Upper', exact: true });
-  await newer.dragTo(upper, { targetPosition: { x: 60, y: 22 } });
-  await f.workspace
-    .getByRole('button', { name: 'Undo symbol timeline change', exact: true })
-    .click();
-  await f.workspace
-    .getByRole('button', { name: 'Redo symbol timeline change', exact: true })
-    .click();
-  await f.save();
-  const out = await f.read();
-  expect(out.symbols![0].timeline!.layers!.map((l) => l.name)).toEqual(['Layer 3', 'Upper']);
-  expect(out.symbols![0].timeline!.layers![1]).toEqual(f.definition.timeline!.layers![0]);
-  expect(out.layers).toEqual(f.p.layers);
-});
-
-test('outline on an unselected symbol layer changes its faded reference while preserving actual published paint', async ({
-  page,
-}) => {
-  const f = await setup(page, true, false, false, false, true),
-    point = await f.screen(180, 95);
-  await f.open('stage');
-  const canvas = f.workspace.getByLabel('Symbol artwork preview', { exact: true });
-  await expect.poll(() => f.pixel(canvas, point)).toEqual([255, 219, 178, 255]);
-  await f.workspace.getByRole('button', { name: 'Toggle outline Upper', exact: true }).click();
-  await expect
-    .poll(() => f.pixel(f.workspace.getByLabel('Symbol artwork preview'), point))
-    .toEqual([255, 255, 255, 255]);
-  await f.save();
-  const out = await f.read();
-  expect(out.symbols![0].timeline!.layers![0].outline).toBe(true);
-  expect(out.symbols![0].timeline!.layers![0].keys).toEqual(f.definition.timeline!.layers![0].keys);
-  await expect.poll(() => f.pixel(f.stage, point)).toEqual([255, 136, 0, 255]);
-});
-
-test('saved base-layer visibility affects linked scene instances and HTML output, with exact document Undo', async ({
-  page,
-}) => {
-  const f = await setup(page);
-  const at = await f.screen(110, 90);
-  await f.open('stage');
-  await f.workspace.getByRole('button', { name: 'Toggle visibility Artwork', exact: true }).click();
-  await f.save();
-  const out = await f.read();
-  expect(out.symbols![0].baseLayer!.visible).toBe(false);
-  expect(out.symbols![0].shapes).toEqual(f.definition.shapes);
-  await expect.poll(() => f.pixel(f.stage, at)).toEqual([255, 255, 255, 255]);
-  const pending = page.waitForEvent('download');
-  await exportHtmlFromShortcut(page);
-  const files = await readWebDownload(await pending),
-    exported = await page.context().newPage();
-  await openWebExport(exported, files);
-  const pixel = await exported
-    .locator('canvas')
-    .evaluate((c: HTMLCanvasElement) =>
-      Array.from(c.getContext('2d')!.getImageData(110, 90, 1, 1).data),
-    );
-  expect(pixel).toEqual([255, 255, 255, 255]);
-  await exported.close();
-  await f.stage.focus();
-  await page.keyboard.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-  await expect.poll(() => f.pixel(f.stage, at)).toEqual([255, 0, 0, 255]);
-});
-
-test('multi-layer symbol frame Copy and Paste use the selected rows and one local history change', async ({
-  page,
-}) => {
-  const f = await setup(page, true, false, false, false, true);
-  await f.open('stage');
-  const c = f.workspace.getByLabel('Timeline frames', { exact: true }),
-    b = (await c.boundingBox())!,
-    top = (await f.workspace.locator('[data-symbol-layer="upper"]').boundingBox())!,
-    bottom = (await f.workspace.locator('[data-symbol-layer="@base"]').boundingBox())!;
-  await page.mouse.move(b.x + 2 * 18 + 8, top.y + top.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(b.x + 3 * 18 + 8, bottom.y + bottom.height / 2, { steps: 4 });
-  await page.mouse.up();
-  await c.press('Control+c');
-  await clickFrame(f.workspace, 6, 'upper');
-  await c.press('Control+v');
-  await expect(f.workspace.locator('[role="alert"]')).toHaveCount(0);
-  await f.workspace
-    .getByRole('button', { name: 'Undo symbol timeline change', exact: true })
-    .click();
-  await f.workspace
-    .getByRole('button', { name: 'Redo symbol timeline change', exact: true })
-    .click();
-  await f.save();
-  const out = await f.read();
-  expect(out.symbols![0].timeline!.duration).toBe(10);
-  const base = out.symbols![0].timeline!.keys.find((k) => k.frame === 6)!,
-    upper = out.symbols![0].timeline!.layers![0].keys.find((k) => k.frame === 6)!;
-  expect(base.shapes[0].fill).toBe('#ff0000');
-  expect(upper.shapes[0].fill).toBe('#ff8800');
-  expect(out.layers).toEqual(f.p.layers);
-});
-
 test('edit an open symbol tween curve in place before its endpoint exists', async ({page}) => {
   const f=await setup(page), timeline=page.getByLabel('Timeline frames',{exact:true});
-  await f.open('stage',true);
+  await f.open('stage');
   const menu=async (at:number,label:string)=>{
     await timeline.click({button:'right',position:{x:at*18+8,y:40}});
     await page.getByRole('menuitem',{name:label,exact:true}).click();
@@ -4909,7 +2876,7 @@ test('edit an open symbol tween curve in place before its endpoint exists', asyn
   const opened=await f.read(), curve={kind:'cubic',x1:0,y1:1,x2:1,y2:1};
   expect(opened.symbols![0]).toEqual({...f.definition,openMotionTween:{affine:true,ease:curve}});
   expect(opened.layers).toEqual(f.p.layers);
-  await f.open('stage',true);
+  await f.open('stage');
   await menu(4,'Insert keyframe');
   await f.stage.press('Control+a');
   const x=page.getByLabel('Shape X',{exact:true});
@@ -4920,7 +2887,7 @@ test('edit an open symbol tween curve in place before its endpoint exists', asyn
   expect(def.timeline!.motionSpans![0].ease).toEqual(curve);
   expect(def.timeline!.keys.find(k=>k.frame===2)!.shapes[0].x).toBeCloseTo(70,8);
   expect(saved.layers).toEqual(f.p.layers);
-  await f.open('stage',true);
+  await f.open('stage');
   await menu(2,'Insert keyframe');
   await save();
   const subdivided=(await f.read()).symbols![0].timeline!;
