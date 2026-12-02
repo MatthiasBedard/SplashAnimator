@@ -1945,7 +1945,7 @@ test('reuses the saved sound across visible layer waveforms and reloads it on Re
   expect(await recovery(page)).toEqual(project);
 });
 
-test('keeps waveforms aligned and source reads bounded when scrolling a large audio timeline', async ({ page }) => {
+test('keeps waveforms aligned when scrolling and seeking with touch and pen on a large audio timeline', async ({ page }) => {
   const project = newProject(), folder = 'C:/SplashTests/LargeWaveform.spl';
   const path = 'assets/audio/shared.wav';
   project.schemaVersion = 63;
@@ -2000,6 +2000,41 @@ test('keeps waveforms aligned and source reads bounded when scrolling a large au
   await expect(mix).toHaveAttribute('data-waveform-state', 'ready');
   await expect(waveform(0)).toHaveAttribute('d', /^M0\.5,/);
   await expect(waveform(1)).toHaveAttribute('d', /^M54\.5,/);
+  expect(await reads()).toBe(5);
+  const seek = page.getByRole('slider', { name: 'Audio waveform timeline position' });
+  const box = (await seek.boundingBox())!;
+  const point = (column: number, y = box.y + box.height / 2) => ({ x: box.x + column * 18 + 9, y });
+  const inputs: string[] = [];
+  await page.exposeFunction('recordWaveformInput', (type: string) => { inputs.push(type); });
+  await seek.evaluate(element => element.addEventListener('pointerdown', event =>
+    void Reflect.get(window, 'recordWaveformInput')((event as PointerEvent).pointerType)));
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point(2)] });
+    await expect(seek).toHaveAttribute('aria-valuenow', '126');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point(5, box.y - 10)] });
+    await expect(seek).toHaveAttribute('aria-valuenow', '129');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mousePressed', ...point(7), button: 'left', buttons: 1, clickCount: 1, pointerType: 'pen', force: .4,
+    });
+    await expect(seek).toHaveAttribute('aria-valuenow', '131');
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved', ...point(9, box.y - 10), buttons: 1, pointerType: 'pen', force: .4,
+    });
+    await expect(seek).toHaveAttribute('aria-valuenow', '133');
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseReleased', ...point(9, box.y - 10), button: 'left', clickCount: 1, pointerType: 'pen',
+    });
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point(12), pointerType: 'pen' });
+    await expect(seek).toHaveAttribute('aria-valuenow', '133');
+  } finally {
+    await cdp.detach();
+  }
+  expect(inputs).toEqual(['touch', 'pen']);
   expect(await reads()).toBe(5);
   expect(await recovery(page)).toEqual(project);
 });
