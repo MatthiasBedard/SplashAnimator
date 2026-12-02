@@ -1,11 +1,11 @@
 import {expect,it} from 'vitest';
 import {decodePcm16Wav,decodePcmWav} from '../packages/audio/src/wav';
-import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture,g711WavFixture,rifxWavFixture,rf64WavFixture,bw64WavFixture,surround51WavFixture} from './wav-fixture';
+import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture,g711WavFixture,rifxWavFixture,rf64WavFixture,bw64WavFixture,surroundPcm16WavFixture} from './wav-fixture';
 
 it.each([0x3f, 0x60f])('downmixes explicitly mapped 5.1 PCM16 wav mask %i to stereo', mask => {
   const pulses = Array.from({ length: 6 }, (_, channel) =>
     [...Array.from({ length: 6 }, (_, frame) => frame === channel ? 32767 : 0), 32767, -32768]);
-  const source = surround51WavFixture(pulses, 48000, mask), original = source.slice();
+  const source = surroundPcm16WavFixture(pulses, 48000, mask), original = source.slice();
   const result = decodePcmWav(source);
   expect({ frames: result.frames, sampleRate: result.sampleRate }).toEqual({ frames: 8, sampleRate: 48000 });
   expect(result.channels.map(channel => Array.from(channel, value => value * 32768))).toEqual([
@@ -16,9 +16,30 @@ it.each([0x3f, 0x60f])('downmixes explicitly mapped 5.1 PCM16 wav mask %i to ste
   expect(() => decodePcmWav(source, { maxPcmBytes: 8 * 6 * 4 - 1 })).toThrow(/budget/);
   expect(() => decodePcm16Wav(source)).toThrow();
   for (const badMask of [0, 0x63f]) {
-    const bad = surround51WavFixture(pulses, 48000, badMask);
+    const bad = surroundPcm16WavFixture(pulses, 48000, badMask);
     expect(() => decodePcmWav(bad)).toThrow(/speaker mask/);
   }
+});
+
+it('downmixes standard 7.1 PCM16 WAV with back and side channels and retains headroom', () => {
+  const pulses = Array.from({ length: 8 }, (_, channel) =>
+    [...Array.from({ length: 8 }, (_, frame) => frame === channel ? 32767 : 0), 32767, -32768]);
+  const source = surroundPcm16WavFixture(pulses, 96000), original = source.slice();
+  const result = decodePcmWav(source);
+  expect({ frames: result.frames, sampleRate: result.sampleRate }).toEqual({ frames: 10, sampleRate: 96000 });
+  expect(result.channels.map(channel => Array.from(channel, value => value * 32768))).toEqual([
+    [12104, 0, 8559, 0, 6052, 0, 6052, 0, 32767, -32768],
+    [0, 12104, 8559, 0, 0, 6052, 0, 6052, 32767, -32768],
+  ]);
+  expect(source).toEqual(original);
+  expect(() => decodePcmWav(source, { maxPcmBytes: 10 * 8 * 4 - 1 })).toThrow(/budget/);
+  expect(() => decodePcm16Wav(source)).toThrow();
+  for (const mask of [0, 0xff, 0x60f]) {
+    expect(() => decodePcmWav(surroundPcm16WavFixture(pulses, 96000, mask))).toThrow(/speaker mask/);
+  }
+  const reducedPrecision = source.slice();
+  new DataView(reducedPrecision.buffer).setUint16(38, 12, true);
+  expect(() => decodePcmWav(reducedPrecision)).toThrow(/speaker mask/);
 });
 
 it('imports BW64 PCM with ADM chunks and ignores its reserved ds64 word', () => {

@@ -33,7 +33,7 @@ export function extensibleWavFixture(samples:number[][],rate=8000,bits:16|24|32|
   bytes.set([floating?3:1,0,0,0,0,0,16,0,128,0,0,170,0,56,155,113],44);
   return bytes;
 }
-export function surround51WavFixture(samples: number[][], sampleRate = 48000, mask = 0x60f) {
+export function surroundPcm16WavFixture(samples: number[][], sampleRate = 48000, mask = samples.length === 8 ? 0x63f : 0x60f) {
   const bytes = extensibleWavFixture(samples, sampleRate, 16);
   new DataView(bytes.buffer).setUint32(40, mask, true);
   return bytes;
