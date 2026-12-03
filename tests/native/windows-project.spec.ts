@@ -36,7 +36,7 @@ import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { addDenseTimeline, denseDrawingProject } from '../e2e/dense-drawing-project';
 import { expectSource, fillSource, sourceEditor } from '../e2e/monaco-source';
 import { auFixture } from '../au-fixture';
-import { macBinarySoundDesignerFixture, soundDesignerFixture, splitSoundDesignerFixture } from '../sound-designer-fixture';
+import { appleDoubleSoundDesignerFixture, macBinarySoundDesignerFixture, soundDesignerFixture, splitSoundDesignerFixture } from '../sound-designer-fixture';
 import { pcm32WavFixture, float32WavFixture, pcm8WavFixture, pcm16WavFixture, pcm24WavFixture, extensibleWavFixture, g711WavFixture, rifxWavFixture, rf64WavFixture, bw64WavFixture } from '../wav-fixture';
 import { g711AifcFixture, float32AifcFixture, float64AifcFixture, pcm32AiffFixture, pcmAifcFixture, leftAlignedAiffFixture, pcm8AiffFixture, pcm24AiffFixture, taggedPcmAifcFixture, unsignedPcmAifcFixture, withAiffChannelTag, blockAlignedAiffFixture } from '../aiff-fixture';
 import { applyChannelPreset, stereoChannelPresetFixture, timelinePanFixture, verifyTimelinePanPlayback } from '../timeline-pan-playback';
@@ -3914,8 +3914,8 @@ test('Windows exports 96 kHz edits in remembered Event WAV and converted HTML Op
   }
 });
 
-for (const wrapped of [false, true]) test(
-  `Windows imports and reopens Sound Designer II with ${wrapped ? 'original MacBinary' : 'a raw resource fork'}`,
+for (const wrapper of ['a raw resource fork', 'original MacBinary', 'a selected AppleDouble pair'] as const) test(
+  `Windows imports and reopens Sound Designer II with ${wrapper}`,
   async ({ playwright }, testInfo) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = testInfo.outputPath('native-sound-designer');
@@ -3926,15 +3926,20 @@ for (const wrapped of [false, true]) test(
   const pcm = [[-16384, -2048, 8192, 30000], [16000, 4096, 0, -30000]].map(channel =>
     Array.from({ length: 2400 }, (_, frame) => channel[frame % channel.length]));
   const fixture = soundDesignerFixture(pcm.map(channel => channel.map(sample => sample * 256)), 24, 48000);
+  const wrapped = wrapper === 'original MacBinary';
+  const pair = wrapper === 'a selected AppleDouble pair';
   const { data, resource } = splitSoundDesignerFixture(fixture);
+  const resourceBytes = pair ? appleDoubleSoundDesignerFixture(fixture).companion : resource;
   const name = wrapped ? 'Legacy.sd2.bin' : 'Legacy.sd2';
-  const source = path.join(root, name), fork = path.join(root, 'Legacy.rsrc');
-  const invalid = path.join(root, wrapped ? 'Truncated.sd2.bin' : 'Truncated.rsrc');
+  const source = path.join(root, name), fork = path.join(root, pair ? '._' + name : 'Legacy.rsrc');
+  const invalid = pair ? path.join(root, 'truncated', '._' + name)
+    : path.join(root, wrapped ? 'Truncated.sd2.bin' : 'Truncated.rsrc');
+  if (pair) await mkdir(path.dirname(invalid));
   const bytes = wrapped ? macBinarySoundDesignerFixture(fixture, 0) : data;
   const resourceEnd = 128 + Math.ceil(data.length / 128) * 128 + resource.length;
   await writeFile(source, bytes);
-  if (!wrapped) await writeFile(fork, resource);
-  await writeFile(invalid, wrapped ? bytes.subarray(0, resourceEnd - 1) : resource.subarray(0, -1));
+  if (!wrapped) await writeFile(fork, resourceBytes);
+  await writeFile(invalid, wrapped ? bytes.subarray(0, resourceEnd - 1) : resourceBytes.subarray(0, -1));
   const app = await launchNative(playwright.chromium, root, 'sound-designer-profile');
   try {
     const { page } = app;
@@ -3961,17 +3966,24 @@ for (const wrapped of [false, true]) test(
     const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
     const before = await recovery();
     await dialog.getByLabel('Place on timeline at frame 1', { exact: true }).check();
-    await input.setInputFiles(wrapped ? invalid : source);
-    if (!wrapped) await companion.setInputFiles(invalid);
+    if (pair) {
+      await input.setInputFiles([invalid, source]);
+      await expect(companion).toHaveCount(0);
+      await expect(dialog.getByText(`Selected: ${name}`, { exact: true })).toBeVisible();
+    } else {
+      await input.setInputFiles(wrapped ? invalid : source);
+      if (!wrapped) await companion.setInputFiles(invalid);
+    }
     await submit.click();
-    await expect(dialog.getByRole('alert')).toContainText(wrapped ? 'MacBinary fork or comment bounds' : 'resource map');
+    await expect(dialog.getByRole('alert')).toContainText(wrapped ? 'MacBinary fork or comment bounds' : pair ? 'AppleDouble entry bounds' : 'resource map');
     expect(await recovery()).toBe(before);
     expect((await loadProject(store)).project).toEqual(project);
     expect(await readdir(path.join(folder, 'assets', 'audio')).catch((cause: NodeJS.ErrnoException) => {
       if (cause.code !== 'ENOENT') throw cause;
       return [];
     })).toEqual([]);
-    if (wrapped) await input.setInputFiles(source);
+    if (pair) await input.setInputFiles([fork, source]);
+    else if (wrapped) await input.setInputFiles(source);
     else await companion.setInputFiles(fork);
     await submit.click();
     await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
@@ -3997,7 +4009,7 @@ for (const wrapped of [false, true]) test(
     await expect(wave).toHaveAttribute('d', waveform);
     expect(await store.readAudio(asset.path)).toEqual(expected);
     expect(await readFile(source)).toEqual(Buffer.from(bytes));
-    if (!wrapped) expect(await readFile(fork)).toEqual(Buffer.from(resource));
+    if (!wrapped) expect(await readFile(fork)).toEqual(Buffer.from(resourceBytes));
     await writeFile(path.join(root, 'imported.wav'), await store.readAudio(asset.path));
   } finally {
     await app.close();
