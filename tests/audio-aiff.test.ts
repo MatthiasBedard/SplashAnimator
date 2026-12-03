@@ -51,6 +51,27 @@ it.each([
   }
 });
 
+it('imports a tagged quadraphonic layout with each surround feeding its front channel', () => {
+  const channels = Array.from({ length: 4 }, (_, speaker) =>
+    Array.from({ length: 6 }, (_, frame) => frame === speaker || frame === 4 ? 32767 : frame === 5 ? -32768 : 0));
+  for (const source of [pcm16AiffFixture(channels), leftAlignedAiffFixture(channels, 16, true, 3, true)]) {
+    const tag = (108 << 16) | 4;
+    const tagged = withAiffChannelTag(source, tag);
+    const original = tagged.slice();
+    const decoded = decodePcmAiff(tagged);
+    expect(decoded).toMatchObject({ frames: 6, sampleRate: 44100 });
+    expect(decoded.channels.map(channel => Array.from(channel, value => value * 32768))).toEqual([
+      [19194, 0, 13573, 0, 32767, -32768],
+      [0, 19194, 0, 13573, 32767, -32768],
+    ]);
+    expect(tagged).toEqual(original);
+    expect(() => decodePcmAiff(tagged, { maxPcmBytes: 95 })).toThrow(/budget/);
+    expect(() => decodePcmAiff(source)).toThrow(/channel layout/);
+    expect(() => decodePcmAiff(withAiffChannelTag(source, (108 << 16) | 6))).toThrow(/channel layout/);
+    expect(() => decodePcmAiff(withAiffChannelTag(tagged, tag))).toThrow(/channel layout/);
+  }
+});
+
 it('validates padding in the omitted LFE channel and rejects ambiguous AIFF layout chunks', () => {
   const source = leftAlignedAiffFixture(Array.from({ length: 6 }, () => [0]), 20, true, 0, true);
   const tag = (121 << 16) | 6;
@@ -164,7 +185,7 @@ it.each([8, 16, 24, 32] as const)('imports signed %i-bit AIFF-C twos without swa
     expect(() => decodePcmAiff(source, { maxPcmBytes: channels.length * left.length * 4 - 1 })).toThrow(/budget/);
     const wrongWidth = source.slice();
     new DataView(wrongWidth.buffer).setUint16(38, 12);
-    expect(() => decodePcmAiff(wrongWidth)).toThrow(/supported mono, stereo, or 5.1 PCM samples/);
+    expect(() => decodePcmAiff(wrongWidth)).toThrow(/supported mono, stereo, quadraphonic, or 5\.1 PCM samples/);
   }
 });
 

@@ -19,12 +19,13 @@ function decodeAiffDpcm(view: DataView, start: number, channels: Float32Array[],
   }
 }
 
-// Indices for left, right, center, left surround, right surround and LFE in the MPEG 5.1 tags.
-const surroundOrders = new Map([
-  [(121 << 16) | 6, [0, 1, 2, 4, 5, 3]],
-  [(122 << 16) | 6, [0, 1, 4, 2, 3, 5]],
-  [(123 << 16) | 6, [0, 2, 1, 3, 4, 5]],
-  [(124 << 16) | 6, [1, 2, 0, 3, 4, 5]],
+type SurroundOrder = readonly [left: number, right: number, leftSurround: number, rightSurround: number, center?: number, lfe?: number];
+const surroundOrders = new Map<number, SurroundOrder>([
+  [(108 << 16) | 4, [0, 1, 2, 3]], // Apple quadraphonic
+  [(121 << 16) | 6, [0, 1, 4, 5, 2, 3]], // MPEG 5.1 A–D
+  [(122 << 16) | 6, [0, 1, 2, 3, 4, 5]],
+  [(123 << 16) | 6, [0, 2, 3, 4, 1, 5]],
+  [(124 << 16) | 6, [1, 2, 3, 4, 0, 5]],
 ]);
 
 function readAiffInteger(view: DataView, at: number, width: number, little: boolean, paddingMask: number) {
@@ -40,16 +41,16 @@ function readAiffInteger(view: DataView, at: number, width: number, little: bool
 
 const quantizePcm16 = (value: number) => Math.min(32767, Math.max(-32768, Math.round(value * 32768))) / 32768 || 0;
 
-function downmixAiffSurround(view: DataView, start: number, frames: number, width: number, little: boolean,
-  paddingMask: number, order: readonly number[]) {
-  const [left, right, center, leftSurround, rightSurround, lfe] = order;
+function downmixAiffSurround(view: DataView, start: number, frames: number, count: number, width: number, little: boolean,
+  paddingMask: number, order: SurroundOrder) {
+  const [left, right, leftSurround, rightSurround, center, lfe] = order;
   const output = [new Float32Array(frames), new Float32Array(frames)];
   const gain = Math.SQRT1_2;
-  const headroom = 1 + 2 * gain;
+  const headroom = 1 + (center === undefined ? gain : 2 * gain);
   const read = (at: number, channel: number) => readAiffInteger(view, at + channel * width, width, little, paddingMask);
-  for (let frame = 0, at = start; frame < frames; frame++, at += 6 * width) {
-    if (paddingMask) read(at, lfe);
-    const shared = read(at, center) * gain;
+  for (let frame = 0, at = start; frame < frames; frame++, at += count * width) {
+    if (paddingMask && lfe !== undefined) read(at, lfe);
+    const shared = center === undefined ? 0 : read(at, center) * gain;
     output[0][frame] = quantizePcm16((read(at, left) + shared + read(at, leftSurround) * gain) / headroom);
     output[1][frame] = quantizePcm16((read(at, right) + shared + read(at, rightSurround) * gain) / headroom);
   }
@@ -111,8 +112,8 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
    const sampleRate=Number(mantissa>>BigInt(shift));
    const uncompressed = encoding === 'NONE' || encoding === 'sowt';
    const supportedSize = uncompressed ? bits >= 1 && bits <= 32 : ima4 || floatBits || [8, 16, 24, 32].includes(bits);
-   const surroundPcm = count === 6 && (uncompressed || encoding === 'twos' || taggedPcmBits !== undefined);
-   if(!supportedSize||(count!==1&&count!==2&&!surroundPcm)||!frames||sampleRate<8000||sampleRate>192000)throw new Error('AIFF requires supported mono, stereo, or 5.1 PCM samples at 8000–192000 Hz.');
+   const surroundPcm = (count === 4 || count === 6) && (uncompressed || encoding === 'twos' || taggedPcmBits !== undefined);
+   if(!supportedSize||(count!==1&&count!==2&&!surroundPcm)||!frames||sampleRate<8000||sampleRate>192000)throw new Error('AIFF requires supported mono, stereo, quadraphonic, or 5.1 PCM samples at 8000–192000 Hz.');
    if(frames*count*4>maxPcmBytes)throw new Error('AIFF decoded PCM exceeds the byte budget.');
    const storedBytes = Math.ceil(bits / 8);
    // Padding is in the least significant byte of the stored sample.
@@ -141,10 +142,11 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
  const blockEnd=data.blockSize?Math.ceil(encodedSize/data.blockSize)*data.blockSize:encodedSize;
  if(data.size!==encodedSize&&data.size!==blockEnd)throw new Error('Missing or inconsistent AIFF audio data.');
  const {frames,sampleRate,count,width,paddingMask,little,unsigned,floating,g711}=format;
- if(count===6){
-  const order=channelTag===undefined?undefined:surroundOrders.get(channelTag);
-  if(!order)throw new Error('Six-channel AIFF requires a supported MPEG 5.1 channel layout in its CHAN chunk.');
-  return {frames,sampleRate,channels:downmixAiffSurround(view,data.at,frames,width,little,paddingMask,order)};
+ if(count>2){
+  const order=channelTag!==undefined&&(channelTag&0xffff)===count?surroundOrders.get(channelTag):undefined;
+  if(!order)throw new Error(count === 4 ? 'Four-channel AIFF requires a quadraphonic channel layout in its CHAN chunk.'
+    : 'Six-channel AIFF requires a supported MPEG 5.1 channel layout in its CHAN chunk.');
+  return {frames,sampleRate,channels:downmixAiffSurround(view,data.at,frames,count,width,little,paddingMask,order)};
  }
  const channels=Array.from({length:count},()=>new Float32Array(frames));
  if (format.ima4) {
