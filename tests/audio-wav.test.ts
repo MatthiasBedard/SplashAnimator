@@ -3,7 +3,7 @@ import {decodePcm16Wav,decodePcmWav} from '../packages/audio/src/wav';
 import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture,g711WavFixture,rifxWavFixture,rf64WavFixture,bw64WavFixture,surroundPcm16WavFixture} from './wav-fixture';
 
 const surroundMasks = [[3, 0xb], [3, 0x7], [3, 0x103], [4, 0xf], [4, 0x33], [4, 0x603], [4, 0x107], [5, 0x10f], [5, 0x37], [5, 0x607],
-  [6, 0x3f], [6, 0x60f], [7, 0x13f], [7, 0x70f], [8, 0x63f]];
+  [6, 0x3f], [6, 0x60f], [7, 0x13f], [7, 0x70f], [8, 0x63f], [8, 0xff], [8, 0x6cf]];
 it.each(([24, 32] as const).flatMap(bits => surroundMasks.map(([count, mask]) => [bits, count, mask] as const)))(
   'imports PCM%i WAV with %i channels and mask %i at full precision', (bits, count, mask) => {
     const pcm16 = Array.from({ length: count }, (_, channel) =>
@@ -174,10 +174,10 @@ it('rounds multichannel Float64 after the mix without converting the input to Fl
   expect(decodePcmWav(source).channels).toEqual([Float32Array.of(0, 1 / 32768), Float32Array.of(0, 0)]);
 });
 
-it('downmixes standard 7.1 PCM16 WAV with back and side channels and retains headroom', () => {
+it.each([0x63f, 0xff, 0x6cf])('downmixes 7.1 PCM16 WAV mask %i and retains headroom', mask => {
   const pulses = Array.from({ length: 8 }, (_, channel) =>
     [...Array.from({ length: 8 }, (_, frame) => frame === channel ? 32767 : 0), 32767, -32768]);
-  const source = surroundPcm16WavFixture(pulses, 96000), original = source.slice();
+  const source = surroundPcm16WavFixture(pulses, 96000, mask), original = source.slice();
   const result = decodePcmWav(source);
   expect({ frames: result.frames, sampleRate: result.sampleRate }).toEqual({ frames: 10, sampleRate: 96000 });
   expect(result.channels.map(channel => Array.from(channel, value => value * 32768))).toEqual([
@@ -187,8 +187,8 @@ it('downmixes standard 7.1 PCM16 WAV with back and side channels and retains hea
   expect(source).toEqual(original);
   expect(() => decodePcmWav(source, { maxPcmBytes: 10 * 8 * 4 - 1 })).toThrow(/budget/);
   expect(() => decodePcm16Wav(source)).toThrow();
-  for (const mask of [0, 0xff, 0x60f]) {
-    expect(() => decodePcmWav(surroundPcm16WavFixture(pulses, 96000, mask))).toThrow(/speaker mask/);
+  for (const unsupportedMask of [0, 0x1bf, 0x60f]) {
+    expect(() => decodePcmWav(surroundPcm16WavFixture(pulses, 96000, unsupportedMask))).toThrow(/speaker mask/);
   }
   const reducedPrecision = source.slice();
   new DataView(reducedPrecision.buffer).setUint16(38, 12, true);

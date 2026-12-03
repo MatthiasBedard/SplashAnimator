@@ -12,7 +12,9 @@ export function decodePcm16Wav(bytes:Uint8Array,options:WavDecodeOptions={}){
 }
 type WavBitDepth = 8|16|24|32|64;
 type WaveSpeakerLayout = { channels: number; centers: readonly number[]; surroundPairs: number; firstSurround?: number; lfe?: number };
-// Channel indices follow WAVEFORMATEXTENSIBLE mask order. LFE never feeds stereo.
+// Channel indices follow WAVEFORMATEXTENSIBLE mask order. In wide layouts the
+// pairs feeding the corresponding stereo sides include the front-of-center pair.
+// LFE never feeds stereo.
 const waveSpeakerLayouts: ReadonlyMap<number, WaveSpeakerLayout> = new Map([
   [0x00b, { channels: 3, centers: [], surroundPairs: 0, lfe: 2 }], // 2.1
   [0x007, { channels: 3, centers: [2], surroundPairs: 0 }], // Front center
@@ -29,6 +31,8 @@ const waveSpeakerLayouts: ReadonlyMap<number, WaveSpeakerLayout> = new Map([
   [0x13f, { channels: 7, centers: [2, 6], surroundPairs: 1, firstSurround: 4, lfe: 3 }], // 6.1(back)
   [0x70f, { channels: 7, centers: [2, 4], surroundPairs: 1, firstSurround: 5, lfe: 3 }], // 6.1
   [0x63f, { channels: 8, centers: [2], surroundPairs: 2, firstSurround: 4, lfe: 3 }],
+  [0x0ff, { channels: 8, centers: [2], surroundPairs: 2, firstSurround: 4, lfe: 3 }], // 7.1 wide with back surrounds
+  [0x6cf, { channels: 8, centers: [2], surroundPairs: 2, firstSurround: 4, lfe: 3 }], // 7.1 wide with side surrounds
 ]);
 const extendedSize = 0xffffffff;
 function readPcm24(view: DataView, at: number, littleEndian: boolean) {
