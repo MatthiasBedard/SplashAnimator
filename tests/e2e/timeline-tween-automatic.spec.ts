@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { newProject, type Project, type Vector, newLayer } from '../../packages/document/src';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { createBasicMotionSpan } from '../../packages/animation/src/motion-spans';
@@ -163,6 +163,8 @@ async function setup(
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.getByLabel('Drawing stage', { exact: true })).toBeFocused();
+  await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   const timeline = page.getByLabel('Timeline frames', { exact: true }),
     canvas = page.getByLabel('Drawing stage', { exact: true });
@@ -594,6 +596,73 @@ test('changing an inserted symbol key updates the real tween on both sides', asy
   await f.seek(6);
   await expect.poll(() => f.pixel(95, 65)).toEqual([255, 0, 0, 255]);
 });
+
+async function tweenSymbolPoint(canvas: Locator) {
+  const box = (await canvas.boundingBox())!;
+  return [box.x + box.width / 2 - 75, box.y + box.height / 2 - 35] as const;
+}
+
+for (const layers of ['active', 'visible'] as const) {
+  test(`selecting a live tween symbol in ${layers} layers inserts only its editable pose`, async ({ page }) => {
+    const f = await setup(page, 'symbol');
+    await f.convert('motion');
+    const original = await f.read();
+    await page.getByLabel('Selection layers', { exact: true }).selectOption(layers);
+    await f.seek(4);
+    if (layers === 'visible') {
+      const other = await f.point(4, 0);
+      await page.mouse.click(other.x, other.y);
+    }
+    await expect(page.getByLabel('Live stage status')).toContainText('read-only');
+    await expect.poll(() => f.pixel(75, 65)).toEqual([255, 0, 0, 255]);
+    await page.mouse.move(...await tweenSymbolPoint(f.canvas));
+    await page.mouse.down();
+    await f.canvas.press('Escape');
+    await page.mouse.up();
+    expect(await f.read()).toEqual(original);
+    const point = await tweenSymbolPoint(f.canvas);
+    await page.mouse.click(...point);
+
+    const x = page.getByLabel('Shape X', { exact: true });
+    await expect(x).toHaveValue('60');
+    await expect(x).toBeEnabled();
+    const keyed = await f.read();
+    expect(keyed.layers[0].keys.map(key => key.frame)).toEqual([0, 4, 8, 10]);
+    expect(keyed.layers[0].keys[1].shapes[0]).toMatchObject({ kind: 'symbol', x: 60, y: 50 });
+    expect(keyed.layers[0].keys.filter(key => key.frame !== 4)).toEqual(original.layers[0].keys);
+    expect(keyed.layers[0].liveMotionSpans?.map(({ start, end }) => [start, end])).toEqual([[0, 4], [4, 8]]);
+    expect(keyed.layers[1]).toEqual(original.layers[1]);
+    expect(keyed.symbols).toEqual(original.symbols);
+    await expect.poll(async () => {
+      const [red, green, blue, alpha] = await f.pixel(75, 65);
+      return red > 200 && green < 60 && blue < 60 && alpha === 255;
+    }).toBe(true);
+
+    await x.fill('80');
+    await x.press('Tab');
+    await expect.poll(async () => (await f.read()).layers[0].keys[1].shapes[0].x).toBe(80);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await f.canvas.press('Control+z');
+    await expect.poll(f.read).toEqual(keyed);
+    await f.canvas.press('Control+z');
+    await expect.poll(f.read).toEqual(original);
+  });
+}
+
+test('double-clicking a live tween symbol opens the shared editor from its current pose', async ({ page }) => {
+  const f = await setup(page, 'symbol');
+  await f.convert('motion');
+  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  await f.seek(4);
+  await expect(page.getByLabel('Live stage status')).toContainText('read-only');
+  await expect.poll(() => f.pixel(75, 65)).toEqual([255, 0, 0, 255]);
+  await page.mouse.dblclick(...await tweenSymbolPoint(f.canvas));
+  await expect(page.getByRole('main', { name: 'Symbol editing workspace', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel symbol editing', exact: true }).click();
+  expect((await f.read()).layers[0].keys.map(key => key.frame)).toEqual([0, 4, 8, 10]);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('nudging on the frame after an open motion tween carries its settings to the new key', async ({ page }) => {
   const f = await setup(page, 'object', false);
   await f.convert('motion');

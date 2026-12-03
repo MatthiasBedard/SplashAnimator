@@ -7291,15 +7291,19 @@
     clientStart: Point;
     roots: Vector[];
     translation: LiveStageTranslation;
+    selectSymbol: boolean;
+    acrossLayers: boolean;
+    dragged: boolean;
     admit: () => void;
   };
   let liveTweenMove = $state.raw<LiveTweenMove>();
 
   function beginLiveTweenMove(e: PointerEvent, temporarySelect: boolean) {
+    const acrossLayers = crossLayerMode;
     if (!liveVisibleInterior || !liveStageReady || tool !== 'select' || temporarySelect ||
       e.button !== 0 || !e.isPrimary || e.pointerType === 'touch' || e.shiftKey ||
       e.ctrlKey || e.metaKey || isPenEraser(e) || busy || gesture || playing || preview ||
-      penDraft || pendingDrawingJobs || timelineDrag || modal || multiFrame || crossLayerMode ||
+      penDraft || pendingDrawingJobs || timelineDrag || modal || (multiFrame && !acrossLayers) ||
       rangeStart !== rangeEnd || groupScope.length) return false;
     const painter = liveStagePainter;
     if (!painter) return false;
@@ -7308,13 +7312,15 @@
       const stamp = liveStageSourceStamp, sourceHistory = history, view = crossLayerView();
       const folder = projectFolder, savedManifest = manifest, scope = scopedSymbol;
       const surface = canvas, paintRevision = liveStageRevision;
+      const selectionPolicy = crossLayerPolicy;
       const admit = () => {
         if (source !== project || revision !== historyTick || stamp !== liveStageSourceStamp ||
           sourceHistory !== history || at !== frame || active !== layerId || surface !== canvas ||
           view !== crossLayerView() || folder !== projectFolder || savedManifest !== manifest ||
           scope !== scopedSymbol || paintRevision !== liveStageRevision || painter !== liveStagePainter ||
           !liveStageReady || tool !== 'select' || busy || playing || preview || modal || gesture ||
-          pendingDrawingJobs || timelineDrag || penDraft || multiFrame || crossLayerMode || rangeStart !== rangeEnd ||
+          pendingDrawingJobs || timelineDrag || penDraft || (multiFrame && !acrossLayers) ||
+          crossLayerMode !== acrossLayers || crossLayerPolicy !== selectionPolicy || rangeStart !== rangeEnd ||
           groupScope.length || sampledStageMode || liveCurveConfig)
           throw Error('The tween artwork or stage changed. Try dragging again.');
       };
@@ -7326,7 +7332,8 @@
       if (!layer?.visible || layer.locked || !span || tweenCellKind(span) !== 'motion') return false;
       const ids = new Set(expandSelection(pick.roots, [pick.shapeId], []));
       const roots = pick.roots.filter(shape => ids.has(shape.id));
-      if (!roots.length) return false;
+      const selectSymbol = roots.length === 1 && roots[0].kind === 'symbol' && directMember(roots[0]);
+      if (!roots.length || (acrossLayers && !selectSymbol)) return false;
       e.preventDefault();
       canvas.focus({ preventScroll: true });
       admit();
@@ -7336,7 +7343,8 @@
       snapLines = {};
       liveTweenMove = {
         pointer: e.pointerId, at, start, clientStart: { x: e.clientX, y: e.clientY },
-        roots, translation: { layerId: pick.layerId, ids, offset: { x: 0, y: 0 } }, admit,
+        roots, translation: { layerId: pick.layerId, ids, offset: { x: 0, y: 0 } },
+        selectSymbol, acrossLayers, dragged: false, admit,
       };
       return true;
     } catch (cause) {
@@ -7405,15 +7413,17 @@
       const end = ordinaryTransformPoint(e);
       const delta = { x: end.x - move.start.x, y: end.y - move.start.y };
       const moved = Math.hypot(e.clientX - move.clientStart.x, e.clientY - move.clientStart.y) >= 3;
+      const dragged = move.dragged || moved;
       const offset = moved ? snapSelectionOffset(delta, e.altKey, move.roots, move.roots, project, move.start) : { x: 0, y: 0 };
       if (!moved) snapLines = {};
       if (!finish) {
-        if (offset.x !== move.translation.offset.x || offset.y !== move.translation.offset.y)
-          liveTweenMove = { ...move, translation: { ...move.translation, offset } };
+        if (dragged !== move.dragged || offset.x !== move.translation.offset.x || offset.y !== move.translation.offset.y)
+          liveTweenMove = { ...move, dragged, translation: { ...move.translation, offset } };
         return;
       }
       cancelLiveTweenMove();
-      if (!offset.x && !offset.y) return;
+      const translate = offset.x !== 0 || offset.y !== 0;
+      if (!translate && (dragged || !move.selectSymbol)) return;
       move.admit();
       const { layerId: track, ids } = move.translation;
       const at = move.at, sourceHistory = history, stamp = liveStageSourceStamp;
@@ -7426,14 +7436,16 @@
       const key = layer.keys.find(key => key.frame === at)!;
       const movedRoots = key.shapes.filter(shape => ids.has(shape.id));
       if (movedRoots.length !== ids.size) throw Error('The inserted tween key lost selected artwork.');
-      for (const shape of movedRoots) {
-        shape.x += offset.x;
-        shape.y += offset.y;
+      if (translate) {
+        for (const shape of movedRoots) {
+          shape.x += offset.x;
+          shape.y += offset.y;
+        }
       }
       validateProject(candidate);
       validateLiveGraphicData(candidate);
-      sampleMovedTweenEndpoints(candidate, track, at);
-      const label = 'Move tween artwork';
+      if (translate) sampleMovedTweenEndpoints(candidate, track, at);
+      const label = translate ? 'Move tween artwork' : 'Insert tween keyframe';
       const prepared = selectionTrajectoryStamp(candidate);
       const recovery = JSON.stringify({ project: candidate, folder: projectFolder, manifest });
       const commit = sourceHistory.prepareRecord(before, label);
@@ -7445,13 +7457,18 @@
       futureTimelinePick = null;
       project = candidate;
       layerId = track;
-      selected = [...ids];
+      selected = move.acrossLayers ? [] : [...ids];
       paintRegion = [];
       groupScope = [];
       nodeSelection = null;
       nodeIndices = [];
       frameAnchor = null;
+      timelineBlockSelected = false;
       historyTick++;
+      if (move.acrossLayers) {
+        setCrossLayerSelection([...ids].map(shape => multiFrameId(track, at, shape)));
+        multiSelectionScope = currentMultiSelectionScope();
+      }
       dirty = true;
       status = label;
       error = '';
@@ -14651,7 +14668,7 @@
     if(!painter||!needed){if(painter)painter.cancel();return;}
     liveStageMessage='Preparing live stage…';
     const clocks = authoringMovieFrames;
-    void painter.prepare(at,()=>{if(frame!==at||authoringMovieFrames!==clocks||liveStageSerial!==owned||liveStagePainter!==painter)throw Error('Live stage frame changed.');},clocks).then(()=>{if(liveStageSerial===owned){liveStageReady=true;liveStageMessage='Drag tween artwork with Selection to create a key. Other sampled edits are read-only.';liveStageRevision=++liveStagePaintSerial;}},cause=>{if(liveStageSerial===owned){liveStageMessage=String(cause);liveStageRevision=++liveStagePaintSerial;}});
+    void painter.prepare(at,()=>{if(frame!==at||authoringMovieFrames!==clocks||liveStageSerial!==owned||liveStagePainter!==painter)throw Error('Live stage frame changed.');},clocks).then(()=>{if(liveStageSerial===owned){liveStageReady=true;liveStageMessage='Click a tween symbol or drag tween artwork to create a key. Sampled geometry is read-only until it has a key.';liveStageRevision=++liveStagePaintSerial;}},cause=>{if(liveStageSerial===owned){liveStageMessage=String(cause);liveStageRevision=++liveStagePaintSerial;}});
     return()=>{liveStageSerial++;painter.cancel();};
   });
   $effect(()=>{if(liveInputBlocked()){selected=[];paintRegion=[];nodeSelection=null;nodeIndices=[];groupScope=[];}if(liveVisibleInterior&&sampledStageMode){cancelSampledStageDrag();sampledStageMode=false;}});
