@@ -56,10 +56,16 @@ it.each([
   [195, 10, 0x2d60f],
   [196, 10, 0x563f],
   [192, 12, 0x2d63f],
-] as const)('imports PCM AIFF and float AIFF-C with Atmos speaker tag %i', (tag, count, bitmap) => {
+  [132, 4, 0x603], // WAVE 4.0 A / ITU 2.2
+  [185, 4, 0x033], // WAVE 4.0 B
+  [186, 5, 0x037], // WAVE 5.0 B
+  [187, 6, 0x03f], // WAVE 5.1 B
+  [188, 7, 0x70f], // WAVE 6.1
+  [189, 8, 0x63f], // WAVE 7.1
+] as const)('imports PCM AIFF and float AIFF-C with speaker tag %i in bitmap downmix order', (tag, count, bitmap) => {
   const pulses = Array.from({ length: count }, (_, speaker) =>
     Array.from({ length: 2 * count }, (_, frame) => frame === speaker ? 0.5 : frame === speaker + count ? -0.5 : 0));
-  // The 7.1 layouts store their side pair before the rear pair. WAV bitmaps store the rear pair first.
+  // Atmos 7.1 stores the side pair before the rear pair. WAV bitmaps store the rear pair first.
   const wavOrder = tag === 192 || tag === 196
     ? [...pulses.slice(0, 4), pulses[6], pulses[7], pulses[4], pulses[5], ...pulses.slice(8)] : pulses;
   const expected = decodePcmWav(extensibleWavFixture(wavOrder, 44100, 32, true, 32, bitmap)).channels;
@@ -74,10 +80,12 @@ it.each([
   }
 });
 
-it('validates out-of-range float samples on the omitted Atmos LFE channel', () => {
-  const source = float64AifcFixture([[0], [0], [0], [1.25], [0], [0], [0], [0]]);
-  expect(() => decodePcmAiff(withAiffChannelTag(source, (194 << 16) | 8))).toThrow(/outside the -1 to 1 range/);
-});
+it.each([[194, 8], [188, 7]] as const)('validates float samples on the omitted LFE channel of speaker tag %i',
+  (tag, count) => {
+    const source = float64AifcFixture(Array.from({ length: count }, (_, speaker) => [speaker === 3 ? 1.25 : 0]));
+    expect(() => decodePcmAiff(withAiffChannelTag(source, (tag << 16) | count))).toThrow(/outside the -1 to 1 range/);
+  },
+);
 
 it.each([
   [113, [0, 1, 2], 0x007],        // MPEG 3.0 A

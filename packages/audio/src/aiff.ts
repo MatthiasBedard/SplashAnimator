@@ -53,9 +53,15 @@ const surroundOrders = new Map<number, SurroundOrder>([
   [(184 << 16) | 8, [1, 2, [3, 4], 0, 5, { pair: [6, 7] }]], // AAC 7.1 C, height pair
 ]);
 
-// Reuse the mask with the same downmix positions: L, R, C, LFE, then stereo
-// pairs. Side, rear and height pairs all have the same weight in this mix.
-const atmosDownmixMasks = new Map([
+// WAVE tags follow bitmap order. In these Atmos layouts the side pair may
+// precede the rear pair, which has the same weight in the stereo mix.
+const namedDownmixMasks = new Map([
+  [(132 << 16) | 4, 0x603],    // WAVE 4.0 A / ITU 2.2
+  [(185 << 16) | 4, 0x033],    // WAVE 4.0 B
+  [(186 << 16) | 5, 0x037],    // WAVE 5.0 B
+  [(187 << 16) | 6, 0x03f],    // WAVE 5.1 B
+  [(188 << 16) | 7, 0x70f],    // WAVE 6.1
+  [(189 << 16) | 8, 0x63f],    // WAVE 7.1
   [(194 << 16) | 8, 0x560f],  // 5.1.2
   [(195 << 16) | 10, 0x2d60f], // 5.1.4
   [(196 << 16) | 10, 0x563f],  // 7.1.2
@@ -199,7 +205,7 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
  if(data.size!==encodedSize&&data.size!==blockEnd)throw new Error('Missing or inconsistent AIFF audio data.');
  const {frames,sampleRate,count,width,paddingMask,little,unsigned,floating,g711}=format;
  if(count>2){
-  const mask = channelTag === (1 << 16) ? channelBitmap : atmosDownmixMasks.get(channelTag ?? 0);
+  const mask = channelTag === (1 << 16) ? channelBitmap : namedDownmixMasks.get(channelTag ?? 0);
   const bitmapLayout = mask === undefined ? undefined : speakerBitmapLayout(mask, count);
   const readSample = floating ? (at: number) => readAiffFloat(view, at, width) :
     (at: number) => readAiffInteger(view, at, width, little, paddingMask);
