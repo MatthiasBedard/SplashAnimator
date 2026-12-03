@@ -104,7 +104,7 @@ test(scope === 'symbol'
     const openLateRange = async () => {
       await openNativeProject(app!, folder);
       if (editingSymbol) await openButtonSoundTools(page);
-      else await expect(mix).toHaveAttribute('data-waveform-state', 'ready');
+      await expect(mix).toHaveAttribute('data-waveform-state', 'ready');
       await page.getByLabel('Timeline scroll', { exact: true }).evaluate((element, frame) => { element.scrollLeft = frame * 18; }, lateFrame);
       await expect(overlay).toHaveAttribute('data-start-frame', String(lateFrame));
       await expect(overlay).toHaveAttribute('data-layer-audio-state', 'ready');
@@ -148,15 +148,10 @@ test(scope === 'symbol'
       channels: [new Float32Array(400).fill(expected / 32768)] });
     await writeFile(testInfo.outputPath('native-reopened-range.wav'), exported);
     await preview.getByRole('button', { name: 'Close dialog', exact: true }).click();
-    const seek = editingSymbol ? timeline : page.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
+    const seek = page.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
     const box = (await seek.boundingBox())!;
-    const point = (column: number, y = box.y + (editingSymbol ? 12 : box.height / 2)) => ({ x: box.x + column * 18 + 9, y });
-    const symbolPosition = page.locator('.timeline-accessible-text[role=status]');
-    const selectFrame = (column: number) => {
-      const selected = lateFrame + column + 1;
-      return editingSymbol ? expect(symbolPosition).toContainText(`Frame ${selected} of 1920.`)
-        : expect(seek).toHaveAttribute('aria-valuenow', String(selected));
-    };
+    const point = (column: number, y = box.y + box.height / 2) => ({ x: box.x + column * 18 + 9, y });
+    const selectFrame = (column: number) => expect(seek).toHaveAttribute('aria-valuenow', String(lateFrame + column + 1));
     await seek.evaluate(element => {
       const pointerTypes: string[] = [];
       Reflect.set(window, 'nativeSeekPointerTypes', pointerTypes);

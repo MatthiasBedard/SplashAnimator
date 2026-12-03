@@ -637,7 +637,7 @@
     }
   }
   function timelineAudioClipActions(at: number, layerId?: string): ContextAction[] {
-    if ((scopedSymbol && (layerId === undefined || scopedLibraryPlacementBlocked())) ||
+    if ((scopedSymbol && scopedLibraryPlacementBlocked()) ||
         at < 0 || at >= project.duration || !project.audioClips?.length) return [];
     const sampleRate = timelineWaveformSampleRate(project);
     const range = audioSampleRange(at, at + 1, project.fps, sampleRate);
@@ -4322,7 +4322,7 @@
   const timelineAudioFolder = $derived(timelineAudioImportLocation &&
     (!isDraftAudioLocation(timelineAudioImportLocation) || draftAudioProjects.has(timelineAudioImportLocation))
       ? timelineAudioImportLocation : null);
-  const timelineAudioLaneHeight=$derived(!scopedSymbol&&(sceneTimelineHasAudio||sceneHasMovieAudio)&&workspace.timelineContent>=105?48:0);
+  const timelineAudioLaneHeight=$derived((sceneTimelineHasAudio||sceneHasMovieAudio)&&workspace.timelineContent>=105?48:0);
   const layerWaveformsAvailable=$derived(sceneHasGraphicAudio || (!scopedSymbol && sceneHasMovieAudio) || project.audioClips?.some(clip => clip.layerId !== undefined));
   const timelineArtworkHeight=$derived(workspace.timelineContent-timelineAudioLaneHeight);
   const timelineArtworkRows=$derived(Math.max(1,Math.floor((timelineArtworkHeight-25)/28)));
@@ -6695,7 +6695,7 @@
     modal=null;
     void restoreFileCommandFocus(name??timelineCanvas);
   }
-  type ContextSurface = 'canvas' | 'timeline' | 'sceneAudio' | 'layer' | 'folder' | 'bitmap';
+  type ContextSurface = 'canvas' | 'timeline' | 'timelineAudio' | 'layer' | 'folder' | 'bitmap';
   let contextMenu = $state<EditorContextMenu<ContextAction> | null>(null);
   let timelineContextCell=$state<{layerId:string;frame:number}|null>(null);
   let timelineBlockSelected=$state(false);
@@ -6764,7 +6764,7 @@
     if(surface==='canvas'&&liveInputBlocked()){error='Live sampled artwork is read-only.';return;}
     closeContext();
     menu = '';
-    if (surface === 'sceneAudio') {
+    if (surface === 'timelineAudio') {
       const origin = keyboardOrigin ?? e.currentTarget;
       if (!(origin instanceof HTMLElement)) return;
       const at = keyboardOrigin ? frame
@@ -19027,7 +19027,7 @@
           {/if}
         {/snippet}
         {#snippet audioLane(width)}
-          {#if timelineAudioLaneHeight}<TimelineAudioWaveform bind:this={timelineWaveform} bind:showStereo={showStereoWaveforms} {project} folder={timelineAudioOwner.projectFolder ?? timelineAudioFolder} {width} {frame} {frameStart} {cellWidth} includeGraphicAudio={sceneHasGraphicAudio} includeMovieAudio={sceneHasMovieAudio} moviePlan={sceneMovieWaveform} edit={openAudioClips} openMenu={event=>openContext(event,'sceneAudio')} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>{/if}
+          {#if timelineAudioLaneHeight}<TimelineAudioWaveform bind:this={timelineWaveform} bind:showStereo={showStereoWaveforms} symbolTimeline={!!scopedSymbol} {project} folder={timelineAudioOwner.projectFolder ?? timelineAudioFolder} {width} {frame} {frameStart} {cellWidth} includeGraphicAudio={sceneHasGraphicAudio} includeMovieAudio={sceneHasMovieAudio} moviePlan={sceneMovieWaveform} edit={openAudioClips} openMenu={event=>openContext(event,'timelineAudio')} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>{/if}
         {/snippet}
         {#snippet frameOverlay(width)}
           {#if layerWaveformsAvailable}

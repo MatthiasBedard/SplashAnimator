@@ -1497,6 +1497,9 @@ export async function verifySymbolWaveforms(page: Page) {
   await page.getByRole('option', { name: 'Library item Sound button', exact: true }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Edit timeline', exact: true }).click();
   const panel = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
+  const combined = panel.getByRole('img', { name: 'Symbol audio waveform', exact: true });
+  await expect(combined).toBeVisible();
+  await expect(combined.locator('[data-waveform-samples]')).not.toHaveAttribute('d', '');
   const rows = panel.getByRole('img', { name: 'Symbol timeline layer audio waveforms', exact: true });
   const wave = rows.locator('[data-layer-audio="@base"] [data-layer-audio-samples]');
   const active = rows.locator('[data-layer-audio="@base"] [data-layer-audio-active]');
@@ -1512,6 +1515,21 @@ export async function verifySymbolWaveforms(page: Page) {
   await stereo.press('Space');
   await expect(wave).toHaveAttribute('d', waveformFor(5, 0, 18));
   await expect(active).toHaveAttribute('d', '');
+
+  const clock = await installMovieAudioClock(page, 48000);
+  const seek = panel.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
+  const audition = panel.getByRole('button', { name: 'Audition timeline seeking', exact: true });
+  await audition.click();
+  await expect(audition).toHaveAttribute('data-audition-ready', 'true');
+  await seek.click({ position: { x: 5 * 18 + 9, y: 12 } });
+  await expect(seek).toHaveAttribute('aria-valuenow', '6');
+  await expect.poll(async () => (await clock()).records.length).toBe(1);
+  expect((await clock()).records[0].samples).toEqual(Array<number>(2400).fill(.125));
+  await audition.click();
+  await expect.poll(async () => (await clock()).closed).toBe(1);
+  await seek.press('Shift+F10');
+  await expect(page.getByRole('menuitem', { name: 'Preview audio clip: Beep…', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
   const bounds = (await track.boundingBox())!;
   await page.mouse.click(bounds.x + 5 * 18 + 1, bounds.y + 34);
   await expect(active).toHaveAttribute('d', 'M90,2H162V26H90Z');
@@ -1523,6 +1541,8 @@ export async function verifySymbolWaveforms(page: Page) {
   await rail.evaluate((element, left) => { element.scrollLeft = left; }, offset * 24);
   await expect(rows).toHaveAttribute('data-start-frame', String(offset));
   await expect(wave).toHaveAttribute('d', waveformFor(118, offset, 24));
+  await expect(seek).toHaveAttribute('aria-valuenow', '6');
+  await expect(panel.locator('[data-waveform-state]')).toHaveAttribute('data-start-frame', String(offset));
   await expect(active).toHaveAttribute('d', '');
   await rail.press('Home');
 

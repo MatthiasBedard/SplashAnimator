@@ -6,7 +6,8 @@
   import {DEFAULT_FRAME_WIDTH} from './timeline-zoom';
   import {movieSoundtrackCuesInRange} from '../../../packages/audio/src/movie-soundtrack';
   import {audioSampleRange} from '../../../packages/audio/src/pcm';
-  let {project,folder,width,frame,frameStart,cellWidth,edit,seek,refresh,openMenu,auditionAllowed=true,includeGraphicAudio=false,includeMovieAudio=false,showStereo=$bindable(false),moviePlan}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void;seek:(frame:number)=>boolean;refresh?:()=>void;openMenu:(event:MouseEvent)=>void;auditionAllowed?:boolean;includeGraphicAudio?:boolean;includeMovieAudio?:boolean;showStereo?:boolean;moviePlan:MovieWaveformPlan}=$props();
+  let {project,folder,width,frame,frameStart,cellWidth,edit,seek,refresh,openMenu,auditionAllowed=true,includeGraphicAudio=false,includeMovieAudio=false,showStereo=$bindable(false),moviePlan,symbolTimeline=false}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void;seek:(frame:number)=>boolean;refresh?:()=>void;openMenu:(event:MouseEvent)=>void;auditionAllowed?:boolean;includeGraphicAudio?:boolean;includeMovieAudio?:boolean;showStereo?:boolean;moviePlan:MovieWaveformPlan;symbolTimeline?:boolean}=$props();
+  const mixName=$derived(symbolTimeline ? 'Symbol audio' : 'Scene audio');
   let audibleSeek=$state(false);
   let auditionCache=$state.raw<{channels:Float32Array[];sampleRate:number;first:number;end:number;fps:number}|undefined>();
   let auditionContext:AudioContext|undefined,auditionSource:AudioBufferSourceNode|undefined,auditionFrame=-1;
@@ -130,10 +131,10 @@
             ...(graphic.cues.length||movie.length?{sceneAudioBaseRate:rate,graphicViewport:{},
               includeMovieAudio:movie.length>0,movieViewport:{}}:{})});
         const next=await audioWaveformPaths(mixed.channels,mixed.sampleRate,snapshot.fps,first,cell,count,signal,true);
-        signal.throwIfAborted();waveformPaths=next;waveState='ready';message='Combined scene audio. Solid outlines show enabled clips. Dashed outlines show clips silenced by mix controls or skipped starts. Brighter outlines mark clips at the playhead. Bottom ticks mark repeats when zoom allows.';
-        if(includeMovieAudio)message+=' Movie Clip audio follows the first scene pass.';
+        signal.throwIfAborted();waveformPaths=next;waveState='ready';message=`Combined ${mixName.toLowerCase()}. Solid outlines show enabled clips. Dashed outlines show clips silenced by mix controls or skipped starts. Brighter outlines mark clips at the playhead. Bottom ticks mark repeats when zoom allows.`;
+        if(includeMovieAudio)message+=` Movie Clip audio follows the first ${symbolTimeline ? 'symbol' : 'scene'} pass.`;
         if(mixed.clippedSamples){
-          clippingWarning=`Visible frames ${first+1}–${end}: ${mixed.clippedSamples} clipped channel samples at ${mixed.sampleRate} Hz (peak ${mixed.peak.toFixed(3)}). Lower clip or scene master volume. Other ranges and output rates may differ.`;
+          clippingWarning=`Visible frames ${first+1}–${end}: ${mixed.clippedSamples} clipped channel samples at ${mixed.sampleRate} Hz (peak ${mixed.peak.toFixed(3)}). Lower ${symbolTimeline ? 'clip volume' : 'clip or scene master volume'}. Other ranges and output rates may differ.`;
           message+=' '+clippingWarning;
         }
         if(retain)auditionCache={channels:mixed.channels,sampleRate:mixed.sampleRate,first,end,fps:snapshot.fps};
@@ -150,21 +151,21 @@
 <div class="audio-lane" data-waveform-state={waveState} data-start-frame={frameStart} title={message}>
   <div class="audio-label">
     <div class="audio-edit">
-      <button aria-label="Edit timeline audio clips" title="Edit audio placement, volume, source in points and fades" onclick={edit}>{includeMovieAudio?'Scene audio · first pass':'Scene audio'}</button>
+      <button aria-label="Edit timeline audio clips" title="Edit audio placement, volume, source in points and fades" onclick={edit}>{mixName}{includeMovieAudio?' · first pass':''}</button>
       {#if waveState==='ready'&&clippingWarning}<button class="clipping-warning" aria-label="Edit clipped timeline audio" title={clippingWarning} onclick={edit}>Clipping</button>{/if}
     </div>
     <div class="waveform-tools">
       <span aria-label="Visible audio clips at current frame" aria-describedby={descriptionId} title={currentDescription}>{currentSpans.length} clips</span>
       <button aria-label="Separate left and right waveforms" aria-pressed={showStereo} title="Show the left channel above the right channel in timeline waveforms" onclick={()=>showStereo=!showStereo}>L/R</button>
-      <button aria-label="Audition timeline seeking" aria-pressed={audibleSeek} data-audition-ready={!!auditionCache} title="Audition each frame when dragging the ruler or seeking this waveform. Uses the scene mix; moving again replaces the sound. Does not change exports." onclick={()=>{stopAudition();audibleSeek=!audibleSeek;}}>♪</button>
+      <button aria-label="Audition timeline seeking" aria-pressed={audibleSeek} data-audition-ready={!!auditionCache} title="Audition each frame when dragging the ruler or seeking this waveform. Uses the prepared mix; moving again replaces the sound. Does not change exports." onclick={()=>{stopAudition();audibleSeek=!audibleSeek;}}>♪</button>
       <button aria-label="Refresh audio waveform" onclick={()=>{retry++;refresh?.();}}>↻</button>
     </div>
   </div>
   <span id={descriptionId} class="audio-description">{currentDescription}</span>
-  <div class="waveform" role="slider" tabindex="0" aria-label="Audio waveform timeline position" aria-valuemin="1" aria-valuemax={project.duration} aria-valuenow={frame+1} aria-valuetext={`Frame ${frame+1} of ${project.duration}`} title={audibleSeek?'Click or drag to seek, pause and audition one prepared frame. Frames outside the prepared view stay silent.':'Click or drag to seek and pause the timeline. Enable the musical-note button for audible seeking.'} onkeydown={seekKey} data-context="sceneAudio" oncontextmenu={openMenu}
+  <div class="waveform" role="slider" tabindex="0" aria-label="Audio waveform timeline position" aria-valuemin="1" aria-valuemax={project.duration} aria-valuenow={frame+1} aria-valuetext={`Frame ${frame+1} of ${project.duration}`} title={audibleSeek?'Click or drag to seek, pause and audition one prepared frame. Frames outside the prepared view stay silent.':'Click or drag to seek and pause the timeline. Enable the musical-note button for audible seeking.'} onkeydown={seekKey} data-context="timelineAudio" oncontextmenu={openMenu}
     onpointerdown={beginSeek} onpointermove={event=>{if(seekPointer===event.pointerId)seekAtPointer(event);}}
     onpointerup={endSeek} onpointercancel={cancelSeek} onlostpointercapture={cancelSeek}>
-    <svg aria-label="Scene audio waveform" role="img" {width} height="46" viewBox={`0 0 ${Math.max(1,width)} 46`}>
+    <svg aria-label={`${mixName} waveform`} role="img" {width} height="46" viewBox={`0 0 ${Math.max(1,width)} 46`}>
       <title>{message}{showStereo ? ' Left channel above right channel.' : ''}{stopMarkers.length ? ' Square markers show where clips stop.' : ''}</title>
       <g>
         <title>Solid outlines: clips enabled by mix controls. Dashed outlines: muted, excluded by Solo, skipped starts or zero volume. Source silence, fades and envelopes may also produce silence.</title>
