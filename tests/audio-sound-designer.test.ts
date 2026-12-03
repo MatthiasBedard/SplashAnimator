@@ -90,7 +90,7 @@ it('pairs Sound Designer II audio with a raw resource fork and validates the map
   await expect(decode(invalid)).rejects.toThrow(/resource map/);
 });
 
-it.each([129, 130] as const)('imports Sound Designer II from MacBinary version %i', version => {
+it.each([0, 129, 130] as const)('imports Sound Designer II from MacBinary version %i', version => {
   const appleSingle = soundDesignerFixture([[-8388608, 256, 768], [4194304, 512, -256]], 24, 44100);
   const source = macBinarySoundDesignerFixture(appleSingle, version, version === 130);
   const owned = new Uint8Array(source.length + 3);
@@ -110,6 +110,7 @@ it('rejects invalid MacBinary headers, fork bounds, and missing forks', () => {
   expect(() => decodeSoundDesignerII(badChecksum)).toThrow(/checksum/);
   for (const [at, size, value, error] of [
     [123, 1, 131, /MacBinary header/], [65, 4, 0x54455854, /does not contain/],
+    [122, 1, 0, /MacBinary header/],
     [83, 4, 3, /frame-aligned/], [83, 4, 0xffffffff, /bounds/],
     [87, 4, 0, /both the audio data fork/], [99, 2, 0xffff, /bounds/],
   ] as const) {

@@ -82,7 +82,7 @@ export function appleDoubleSoundDesignerFixture(source: Uint8Array) {
 }
 
 /** Repackage the two fixture forks with independent MacBinary header fields and padding. */
-export function macBinarySoundDesignerFixture(source: Uint8Array, version: 129 | 130, secondary = false) {
+export function macBinarySoundDesignerFixture(source: Uint8Array, version: 0 | 129 | 130, secondary = false) {
   const header = new DataView(source.buffer, source.byteOffset);
   const resource = source.subarray(header.getUint32(30), header.getUint32(30) + header.getUint32(34));
   const pcm = source.subarray(header.getUint32(42), header.getUint32(42) + header.getUint32(46));
@@ -97,14 +97,14 @@ export function macBinarySoundDesignerFixture(source: Uint8Array, version: 129 |
   view.setUint32(87, resource.length);
   if (version === 130) ascii(102, 'mBIN');
   view.setUint8(122, version);
-  view.setUint8(123, 129);
+  if (version) view.setUint8(123, 129);
   if (secondary) {
     view.setUint16(120, 13);
     ascii(128, 'Extra header!');
     view.setUint16(99, 4);
     ascii(commentAt, 'Note');
   }
-  refreshMacBinaryFixtureChecksum(bytes);
+  if (version) refreshMacBinaryFixtureChecksum(bytes);
   bytes.set(pcm, start);
   bytes.set(resource, resourceAt);
   return bytes;

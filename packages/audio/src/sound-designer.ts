@@ -12,7 +12,7 @@ function appleForkEntries(view: DataView, maxEntries: number, magic: number, fil
   const version = view.byteLength >= 26 ? view.getUint32(4) : 0;
   if ((version !== 0x00010000 && version !== 0x00020000) || view.getUint32(0) !== magic)
     throw Error(magic === appleDoubleMagic ? 'Choose a valid AppleDouble v1/v2 resource fork companion.' :
-      'Sound Designer II requires an AppleSingle v1/v2 or MacBinary II/III file containing both Macintosh forks, or a separate resource fork companion.');
+      'Sound Designer II requires an AppleSingle v1/v2 or MacBinary I/II/III file containing both Macintosh forks, or a separate resource fork companion.');
   // The v1 home file system field and v2 filler have the same width.
   const count = view.getUint16(24);
   const headerEnd = 26 + count * 12;
@@ -74,17 +74,26 @@ export async function pairSoundDesignerForks(data: File, companion: File, signal
 
 function macBinaryForks(view: DataView) {
   const version = view.getUint8(122), minimum = view.getUint8(123), nameLength = view.getUint8(1);
-  if ((version !== 129 && version !== 130) || minimum < 129 || minimum > version ||
-      (version === 130) !== (view.getUint32(102) === macBinarySignature) ||
-      view.getUint8(0) || view.getUint8(74) || view.getUint8(82) || nameLength < 1 || nameLength > 63)
+  if (view.getUint8(0) || view.getUint8(74) || view.getUint8(82) || nameLength < 1 || nameLength > 63)
     throw Error('Invalid Sound Designer II MacBinary header.');
-  // MacBinary II/III use CRC-16/XMODEM over the bytes before the checksum.
-  let crc = 0;
-  for (let at = 0; at < 124; at++) {
-    crc ^= view.getUint8(at) << 8;
-    for (let bit = 0; bit < 8; bit++) crc = ((crc << 1) ^ (crc & 0x8000 ? 0x1021 : 0)) & 0xffff;
+  if (version === 0) {
+    // MacBinary I reserves this range. A later header with a cleared version
+    // must still be rejected if any of its extension fields remain present.
+    for (let at = 101; at < 126; at++) {
+      if (view.getUint8(at)) throw Error('Invalid Sound Designer II MacBinary header.');
+    }
+  } else {
+    if ((version !== 129 && version !== 130) || minimum < 129 || minimum > version ||
+        (version === 130) !== (view.getUint32(102) === macBinarySignature))
+      throw Error('Invalid Sound Designer II MacBinary header.');
+    // MacBinary II/III use CRC-16/XMODEM over the bytes before the checksum.
+    let crc = 0;
+    for (let at = 0; at < 124; at++) {
+      crc ^= view.getUint8(at) << 8;
+      for (let bit = 0; bit < 8; bit++) crc = ((crc << 1) ^ (crc & 0x8000 ? 0x1021 : 0)) & 0xffff;
+    }
+    if (view.getUint16(124) !== crc) throw Error('Sound Designer II MacBinary header checksum does not match.');
   }
-  if (view.getUint16(124) !== crc) throw Error('Sound Designer II MacBinary header checksum does not match.');
   if (view.getUint32(65) !== soundDesignerType) throw Error('MacBinary file does not contain a Sound Designer II recording.');
 
   const dataSize = view.getUint32(83), resourceSize = view.getUint32(87);

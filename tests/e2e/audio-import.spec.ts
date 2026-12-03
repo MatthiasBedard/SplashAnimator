@@ -250,7 +250,7 @@ test('Stream synchronization follows the next authored keyframe in the waveform 
   expect(files.get('assets/audio/soundtrack.wav')).toEqual(saved);
 });
 
-for (const wrapper of ['AppleSingle v1', 'AppleSingle v2', 'MacBinary III', 'AppleDouble', 'raw resource'] as const)
+for (const wrapper of ['AppleSingle v1', 'AppleSingle v2', 'MacBinary I', 'MacBinary III', 'AppleDouble', 'raw resource'] as const)
 test(`imports Sound Designer II with both ${wrapper} forks onto the timeline`, async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
@@ -283,7 +283,8 @@ test(`imports Sound Designer II with both ${wrapper} forks onto the timeline`, a
   await page.getByRole('button', { name: 'Import audio...', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Import audio', exact: true });
   const input = dialog.getByLabel('Audio file'), submit = dialog.getByRole('button', { name: 'Import audio asset', exact: true });
-  const extension = wrapper === 'MacBinary III' ? '.SD2.BIN' : '.SD2';
+  const macBinary = wrapper === 'MacBinary I' || wrapper === 'MacBinary III';
+  const extension = macBinary ? '.SD2.BIN' : '.SD2';
   await expect(input).toHaveAttribute('accept', new RegExp(extension.toLowerCase().replaceAll('.', '\\.')));
   await dialog.getByLabel('Place on timeline at frame 1', { exact: true }).check();
   const levels = [[-16384, -2048, 8192, 30000], [16000, 4096, 0, -30000]];
@@ -295,7 +296,9 @@ test(`imports Sound Designer II with both ${wrapper} forks onto the timeline`, a
   await expect(dialog.getByRole('alert')).toContainText('both Macintosh forks');
   expect((await recovery(page) as Project).assets).toEqual([]);
   expect(await page.evaluate(() => Reflect.get(window, 'legacySoundAssets').size)).toBe(0);
-  const wrapped = wrapper === 'MacBinary III' ? macBinarySoundDesignerFixture(source, 130, true) : source;
+  const wrapped = macBinary
+    ? macBinarySoundDesignerFixture(source, wrapper === 'MacBinary I' ? 0 : 130, wrapper === 'MacBinary III')
+    : source;
   const name = 'Legacy' + extension;
   if (wrapper === 'MacBinary III') {
     const corrupt = wrapped.slice();
@@ -303,6 +306,13 @@ test(`imports Sound Designer II with both ${wrapper} forks onto the timeline`, a
     await input.setInputFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(corrupt) });
     await submit.click();
     await expect(dialog.getByRole('alert')).toContainText('checksum');
+    expect(await page.evaluate(() => Reflect.get(window, 'legacySoundAssets').size)).toBe(0);
+  } else if (wrapper === 'MacBinary I') {
+    const header = new DataView(wrapped.buffer);
+    const resourceEnd = 128 + Math.ceil(header.getUint32(83) / 128) * 128 + header.getUint32(87);
+    await input.setInputFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(wrapped.subarray(0, resourceEnd - 1)) });
+    await submit.click();
+    await expect(dialog.getByRole('alert')).toContainText('MacBinary fork or comment bounds');
     expect(await page.evaluate(() => Reflect.get(window, 'legacySoundAssets').size)).toBe(0);
   } else if (wrapper === 'AppleSingle v1') {
     await input.setInputFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(wrapped.subarray(0, -1)) });
@@ -339,7 +349,7 @@ test(`imports Sound Designer II with both ${wrapper} forks onto the timeline`, a
     levels.map(channel => Array.from({ length: 2400 }, (_, frame) => channel[frame % channel.length])),
   );
   if (!split)
-    await writeFile(testInfo.outputPath(wrapper === 'MacBinary III' ? 'sd2-source.bin' : 'sd2-source.as'), wrapped);
+    await writeFile(testInfo.outputPath(macBinary ? 'sd2-source.bin' : 'sd2-source.as'), wrapped);
   await writeFile(testInfo.outputPath('sd2-import.wav'), wav);
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state', 'ready');
