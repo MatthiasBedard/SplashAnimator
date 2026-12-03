@@ -1,10 +1,11 @@
 param(
     [Parameter(Mandatory=$true)][int]$OwnerProcess,
     [Parameter(Mandatory=$true)][string]$Title,
-    [Parameter(Mandatory=$true)][string]$FilePath
+    [string]$FilePath,
+    [switch]$Cancel
 )
 $ErrorActionPreference = 'Stop'
-if (![IO.Path]::IsPathRooted($FilePath) -or !(Test-Path -LiteralPath ([IO.Path]::GetDirectoryName($FilePath)) -PathType Container)) { throw 'Use an absolute fixture file path with an existing parent.' }
+if (!$Cancel -and (!$FilePath -or ![IO.Path]::IsPathRooted($FilePath) -or !(Test-Path -LiteralPath ([IO.Path]::GetDirectoryName($FilePath)) -PathType Container))) { throw 'Use an absolute fixture file path with an existing parent.' }
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type @"
@@ -29,6 +30,10 @@ if ($actual -ne $OwnerProcess) { throw "Owned fixture file dialog did not open: 
 [uint32]$parentProcess = 0
 [void][NativeAudioFileDialog]::GetWindowThreadProcessId([NativeAudioFileDialog]::GetWindow($handle, 4), [ref]$parentProcess)
 if ($parentProcess -ne $OwnerProcess) { throw 'File dialog does not belong to the fixture editor.' }
+if ($Cancel) {
+    if (![NativeAudioFileDialog]::PostMessage($handle, 0x0111, [IntPtr]2, [IntPtr]0)) { throw 'Could not cancel the owned file picker.' }
+    return
+}
 $dialog = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
 $fieldsDeadline = [DateTime]::UtcNow.AddSeconds(5)
 do {

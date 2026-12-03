@@ -2564,26 +2564,105 @@ test('Windows saves and reopens audio imported before the first project save', a
   }
 });
 
-test('Windows reports the browser-only script preview boundary without modifying saved audio',async({playwright})=>{
- test.skip(process.platform!=='win32'||!binary,'Requires the packaged Windows editor.');
- const root=await mkdtemp(path.join(tmpdir(),'splash-native-script-audio-'));
- let app:Awaited<ReturnType<typeof launchNative>>|undefined;
- try{
-  const project=newProject(fixtureName);Object.assign(project,{width:20,height:10,duration:2,fps:10,schemaVersion:71});
-  const bytes=pcm16WavFixture([Array.from({length:4000},(_,i)=>[0,16384,-16384,8192][i%4])]);
-  project.assets=[{id:'tone',path:'assets/audio/tone.wav',audio:{name:'Tone',format:'pcm16-wav',sampleRate:8000,channels:1,frames:4000}}];
-  project.libraryLinks=[{id:'tone',kind:'audio',name:'fx.Tone'}];
-  project.frameScripts=[{frame:0,source:'stage!.sound!.playLooped("fx.Tone");timeline.stop();'}];
-  const folder=path.join(root,project.name+'.spl');await mkdir(folder);const store=new NodeDirectoryStore(folder);
-  await store.writeNewAudio(project.assets[0].path,bytes);await saveProject(store,project,null);
-  app=await launchNative(playwright.chromium,root,'script-audio');const {page}=app;
-  await page.getByRole('button',{name:'Open editor',exact:true}).click();await openNativeProject(app,folder);
-  const recovery=()=>page.evaluate(()=>localStorage.getItem('splash-recovery-v1')),before=await recovery();
-  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  await expect(page.getByRole('alert')).toContainText('Script preview is available only in the browser.');
-  await expect(page.getByRole('dialog',{name:'Preview saved scripts',exact:true})).toHaveCount(0);
-  expect(await recovery()).toBe(before);expect((await loadProject(store)).project).toEqual(project);expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
- }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
+test('Windows exports a browser script preview with two linked sounds', async ({ playwright }, testInfo) => {
+  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
+  const root = testInfo.outputPath('native-script-preview');
+  const folder = path.join(root, fixtureName + '.spl');
+  await mkdir(folder, { recursive: true });
+  const store = new NodeDirectoryStore(folder);
+  const project = newProject(fixtureName);
+  Object.assign(project, { width: 32, height: 24, duration: 12, fps: 12, schemaVersion: 71 });
+  const sounds = [
+    { id: 'bed', rate: 8000, pitch: 220, levels: [8192] },
+    { id: 'cue', rate: 16000, pitch: 440, levels: [16384, -8192] },
+  ];
+  const sources = sounds.map(({ id, rate, pitch, levels }) => ({
+    id, path: `assets/audio/${id}.wav`,
+    wav: pcm16WavFixture(levels.map(level => Array.from({ length: rate }, (_, sample) =>
+      Math.round(level * Math.cos(2 * Math.PI * pitch * sample / rate)))), rate),
+    audio: { name: id, format: 'pcm16-wav' as const, sampleRate: rate, channels: levels.length as 1 | 2, frames: rate },
+  }));
+  project.assets = sources.map(({ id, path, audio }) => ({ id, path, audio }));
+  project.libraryLinks = sounds.map(({ id }) => ({ id, kind: 'audio', name: `fx.${id}` }));
+  project.frameScripts = [{ frame: 0, source: `
+    if (!state.started) {
+      stage!.sound!.playLooped("fx.bed");
+      stage!.sound!.channel("cue").playLooped("fx.cue");
+      state.started = true;
+    }
+  ` }];
+  for (const source of sources) await store.writeNewAudio(source.path, source.wav);
+  await saveProject(store, project, null);
+  const app = await launchNative(playwright.chromium, root, 'script-audio');
+  try {
+    const { page, owner } = app;
+    await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('button', { name: 'Register…', exact: true }).click();
+    const register = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+    if (await register.getByLabel('Signed license code').isVisible()) {
+      await register.getByLabel('Signed license code').fill(await readFile(license!, 'utf8'));
+      await register.getByRole('button', { name: 'Register license', exact: true }).click();
+      await expect(register.getByRole('status')).toContainText('License registered.');
+    }
+    await page.keyboard.press('Escape');
+    await openNativeProject(app, folder);
+    const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+    const before = await recovery();
+    await page.getByRole('button', { name: 'Control', exact: true }).click();
+    await page.getByRole('button', { name: 'Export script preview…', exact: true }).click();
+    const settings = page.getByRole('dialog', { name: 'Export', exact: true });
+    await expect(settings.getByLabel('Export format')).toHaveValue('html');
+    const send = settings.getByRole('button', { name: 'Export script preview with linked sounds…', exact: true });
+    const target = path.join(root, 'splash-script-preview.html');
+    const usePicker = (...args: string[]) => exec('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+        path.resolve('tests/native/select-windows-audio-file.ps1'), '-OwnerProcess', String(owner),
+        '-Title', 'Save script preview', ...args], { timeout: 20000 });
+    await Promise.all([usePicker('-Cancel'), send.press('Enter')]);
+    await expect(settings.getByRole('status')).toHaveText('Script preview export cancelled.');
+    await expect(readFile(target)).rejects.toMatchObject({ code: 'ENOENT' });
+    await Promise.all([usePicker('-FilePath', target), send.press('Enter')]);
+    await expect(settings).toBeHidden();
+    expect(await recovery()).toBe(before);
+    expect((await loadProject(store)).project).toEqual(project);
+    for (const source of sources) expect(await store.readAudio(source.path)).toEqual(source.wav);
+
+    const browser = await playwright.chromium.launch();
+    try {
+      const player = await browser.newPage({ offline: true });
+      await player.addInitScript(() => {
+        const starts: { rate: number; frames: number; levels: number[] }[] = [];
+        const active = new Set<AudioBufferSourceNode>();
+        const start = AudioBufferSourceNode.prototype.start;
+        const stop = AudioBufferSourceNode.prototype.stop;
+        AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
+          const buffer = this.buffer!;
+          starts.push({ rate: buffer.sampleRate, frames: buffer.length,
+            levels: Array.from({ length: buffer.numberOfChannels }, (_, channel) => buffer.getChannelData(channel)[0]) });
+          active.add(this);
+          return start.apply(this, args);
+        };
+        AudioBufferSourceNode.prototype.stop = function (...args: Parameters<typeof stop>) {
+          active.delete(this);
+          return stop.apply(this, args);
+        };
+        Reflect.set(window, 'scriptPreviewProbe', () => ({ starts, active: active.size }));
+      });
+      await player.goto(pathToFileURL(target).href);
+      const probe = () => player.evaluate(() => Reflect.get(window, 'scriptPreviewProbe')());
+      await expect(player.getByRole('status')).toContainText('Ready. Press Play scripts');
+      expect(await probe()).toEqual({ starts: [], active: 0 });
+      await player.getByRole('button', { name: 'Play scripts', exact: true }).click();
+      await expect.poll(probe).toEqual({ active: 2, starts: sounds.map(({ rate, levels }) =>
+        ({ rate, frames: rate, levels: levels.map(level => level / 32768) })) });
+      await player.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide')));
+      await expect.poll(probe).toMatchObject({ active: 0 });
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    await app.close();
+  }
 });
 
 test('Windows temporary audio preview converts channels without importing assets',async({playwright})=>{

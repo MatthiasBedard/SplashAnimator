@@ -3,6 +3,30 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
 };
+use tauri::{
+    ipc::{InvokeBody, Request},
+    WebviewWindow,
+};
+
+#[tauri::command]
+pub fn save_script_preview(window: WebviewWindow, request: Request<'_>) -> Result<bool> {
+    crate::audio_storage::main_editor(&window)?;
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected an interactive HTML preview.".into());
+    };
+    if !bytes.starts_with(b"<!doctype html>") || bytes.len() > 64 * 1024 * 1024 {
+        return Err("Expected an interactive HTML document of at most 64 MiB.".into());
+    }
+    let Some(file) = crate::project_dialog(&window, "Save script preview", "SPLASH_NATIVE_PROJECT_SAVE_FOLDER")
+        .set_file_name("splash-script-preview.html")
+        .add_filter("Interactive HTML", &["html"])
+        .save_file()
+    else {
+        return Ok(false);
+    };
+    publish(&file, "html", bytes)?;
+    Ok(true)
+}
 
 pub fn publish(selection: &Path, extension: &str, bytes: &[u8]) -> Result<PathBuf> {
     let appended = selection.extension().is_none();

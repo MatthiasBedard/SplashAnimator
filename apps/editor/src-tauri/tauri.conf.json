@@ -23,7 +23,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' splash-theme: http://splash-theme.localhost; img-src 'self' data: blob: splash-theme: http://splash-theme.localhost; font-src 'self' splash-theme: http://splash-theme.localhost; connect-src ipc: http://ipc.localhost; object-src 'none'; frame-src 'none'; base-uri 'none'"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' splash-theme: http://splash-theme.localhost; img-src 'self' data: blob: splash-theme: http://splash-theme.localhost; font-src 'self' splash-theme: http://splash-theme.localhost; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; frame-src 'none'; base-uri 'none'"
     }
   },
   "plugins": {

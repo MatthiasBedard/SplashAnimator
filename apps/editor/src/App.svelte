@@ -13721,6 +13721,51 @@
       busy = false;
     }
   }
+  async function exportScriptPreview() {
+    if (!desktop || !canPublishOutput() || busy || scopedSymbol || modal !== 'export' ||
+      !project.frameScripts?.length) return false;
+    const original = project;
+    const signature = projectRenderSignature;
+    const folder = timelineAudioFolder;
+    const snapshot = structuredClone($state.snapshot(project));
+    const store = folder ? audioDirectory(folder) : undefined;
+    const job = new AbortController();
+    htmlAudioExport = job;
+    busy = true;
+    error = '';
+    const active = () => {
+      job.signal.throwIfAborted();
+      license.assertOutputAllowed();
+      if (htmlAudioExport !== job || modal !== 'export' || project !== original ||
+        projectRenderSignature !== signature || timelineAudioFolder !== folder)
+        throw Error('Script preview sources changed. Reopen Export.');
+    };
+    const timer = setTimeout(() => job.abort(Error('Script preview export timed out.')), 60000);
+    try {
+      status = 'Preparing script preview…';
+      const [{ buildInteractiveScriptHTML }, { invoke }] = await Promise.all([
+        import('./standalone-script-export'), import('@tauri-apps/api/core'),
+      ]);
+      const html = await buildInteractiveScriptHTML(snapshot, job.signal, active, store
+        ? async (path, signal) => new Blob([new Uint8Array(await store.readAudio(path, signal))], { type: 'audio/wav' })
+        : undefined);
+      const bytes = new TextEncoder().encode(html);
+      active();
+      clearTimeout(timer);
+      htmlAudioExport = null;
+      const published = await invoke<boolean>('save_script_preview', bytes.buffer);
+      status = published ? 'Exported browser script preview' : 'Script preview export cancelled.';
+      return published;
+    } catch (cause) {
+      if (job.signal.aborted && job.signal.reason?.name === 'AbortError') status = 'Script preview export cancelled.';
+      else error = String(cause);
+      return false;
+    } finally {
+      clearTimeout(timer);
+      if (htmlAudioExport === job) htmlAudioExport = null;
+      busy = false;
+    }
+  }
   let testButtons = $state<RootButton[]>([]);
   let testOver = $state<string | null>(null),
     testPressed = $state<string | null>(null),
@@ -18314,7 +18359,11 @@
               <button onclick={openScriptScratch}>Check frame TypeScript…</button>
               <button disabled={busy} onclick={()=>openFrameSource()}>Edit current frame source…</button>
               <button disabled={busy} onclick={openProgramCheck}>Check saved frame sources…</button>
-              <button disabled={busy} onclick={openScriptPreview}>Preview saved scripts…</button>
+              {#if desktop}
+                <button disabled={busy || !project.frameScripts?.length || !license.savingAllowed} onclick={()=>openExport('html')}>Export script preview…</button>
+              {:else}
+                <button disabled={busy} onclick={openScriptPreview}>Preview saved scripts…</button>
+              {/if}
               <button disabled={busy || playing} onclick={toggleSampledStage}>{sampledStageMode ? 'Return to authored stage' : 'Show sampled motion on stage'}</button>
               <button disabled={busy} onclick={()=>openRememberedPreview(true)}>Preview remembered timeline…</button>
               <button disabled={maskPreviewBlocked()} onclick={openLiveCreate}>Create live tween…</button>
@@ -22125,6 +22174,10 @@
               {#if license.savingAllowed}
                 <button disabled={busy||!htmlAudioReady} onclick={()=>runConfiguredExport(()=>downloadConfiguredHTML(false))}>Export HTML animation…</button>
                 <button disabled={busy||preview||!htmlAudioReady} onclick={()=>runConfiguredExport(()=>downloadConfiguredHTML(true))}>Export remembered HTML animation…</button>
+                {#if desktop && project.frameScripts?.length}
+                  <button disabled={busy} onclick={()=>runConfiguredExport(exportScriptPreview)}>Export script preview with linked sounds…</button>
+                  <p>Open the saved HTML file in a browser to run scene scripts and test linked sounds.</p>
+                {/if}
               {/if}
               {#if htmlAudioExport}<button onclick={()=>htmlAudioExport?.abort()}>Cancel web folder export</button>{/if}
 
