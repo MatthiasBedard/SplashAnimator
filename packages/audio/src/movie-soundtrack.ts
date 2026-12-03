@@ -102,7 +102,8 @@ function planMovieAudio(source: Project, signal?: AbortSignal, layerId?: string,
     const audioClips = (symbol.timeline.audioClips ?? []).map(clip => boundStreamAudioClip(clip, { layers, duration }));
     const skipped = skippedTimelineAudioStarts({ fps: project.fps, duration, audioClips, assets: project.assets });
     const solo = audioClips.some(clip => clip.solo);
-    const clips = audioClips.filter(clip => clip.gain && !clip.muted && (!solo || clip.solo) && (liveStart(clip) || !skipped.has(clip.id)));
+    const clips = audioClips.filter(clip => clip.playbackFrames !== 0 && clip.gain && !clip.muted &&
+      (!solo || clip.solo) && (liveStart(clip) || !skipped.has(clip.id)));
     const hasGraphics = graphics.hasAudio(symbol);
     if (clips.length || hasGraphics) eligible.set(symbol.id, { symbol, clips, hasGraphics });
   }

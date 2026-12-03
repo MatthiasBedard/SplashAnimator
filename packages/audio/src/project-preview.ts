@@ -39,7 +39,7 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
     job.loopMovieEvents?{dynamicStarts:!!job.dynamicStarts}:undefined);
   const liveStart=(clip:AudioClip)=>job.dynamicStarts&&clip.startMode==='if-idle'&&!clip.loopToEnd;
   const independent=(clip:AudioClip)=>!clip.loopToEnd&&(clip.startMode==='event'||liveStart(clip));
-  const rootClips=looping?authoredRoot.filter(clip=>clip.gain&&!clip.muted):authoredRoot;
+  const rootClips=looping?authoredRoot.filter(clip=>clip.gain&&!clip.muted&&clip.playbackFrames!==0):authoredRoot;
   const startFrame=job.startFrame??0,endFrame=looping?.endFrame??job.endFrame??snapshot.duration;
   const graphicLayer=job.graphicViewport?.layerId;
   const viewport=job.graphicViewport&&job.sampleRate!==undefined?{
@@ -87,7 +87,7 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   if(!looping&&endFrame>snapshot.duration)throw new Error('Project audio range exceeds limits.');
   if(job.separateEvents&&!looping&&(startFrame!==0||endFrame!==snapshot.duration))throw Error('Independent Event playback requires the full scene.');
   if(job.dynamicStarts&&!job.separateEvents)throw Error('Live Start cues require independent playback.');
-  const gainFor=(clip:AudioClip,index:number)=>clip.muted||(soloing&&!clip.solo)||
+  const gainFor=(clip:AudioClip,index:number)=>clip.playbackFrames===0||clip.muted||(soloing&&!clip.solo)||
     (index<rootClips.length&&!liveStart(clip)&&skipped.has(clip.id))?0:clip.gain*(snapshot.audioMasterGain??1);
   const timelineBlocked=new Set<number>();
   if(timelineClips.some(liveStart)){
@@ -146,6 +146,7 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   // Keep the full clip list for mix decisions and the output clock. Only read sources
   // needed by the requested range, and skip zero-gain sources in waveform jobs.
   const rendered = clips.map((clip, index) => {
+    if (clip.playbackFrames === 0) return false;
     if (job.skipSilentSources && gains[index] === 0) return false;
     if (!selectedRange) return true;
     const metadata = assets.get(clip.assetId)!.audio!;

@@ -1,5 +1,5 @@
 import {expect,it,vi} from 'vitest';
-import {newProject,clone,setAudioClips,type Vector} from '../packages/document/src';
+import {newProject,clone,setAudioClips,type Keyframe,type Vector} from '../packages/document/src';
 import {symbolInstance} from '../packages/geometry/src/symbols';
 import {pcm16WavFixture} from './wav-fixture';
 vi.mock('../packages/audio/src/wav-async',async()=>{const {decodePcm16Wav}=await import('../packages/audio/src/wav');return {decodePcm16WavAsync:vi.fn(async(bytes,options)=>decodePcm16Wav(bytes,options))};});
@@ -52,6 +52,24 @@ it('limits a Stream to changing authored layer boundaries without extending or s
  expect(p.audioClips![0].playbackFrames).toBeUndefined();
 });
 
+it('keeps a Stream silent at and beyond its layer end without suppressing a Start of the same sound', async () => {
+ const project=fixture(), layer=project.layers[0], sound=project.audioClips![0];
+ project.duration=5;
+ project.schemaVersion=79;
+ layer.keys.push({frame:2,shapes:[],endOfLayer:true});
+ const start={...sound,id:'start',startFrame:3,startMode:'if-idle' as const,gain:.5};
+ for(const frame of [2,3]){
+  const stream={...sound,layerId:layer.id,startFrame:frame,startMode:'stream' as const,loopToEnd:true};
+  setAudioClips(project,[stream,start]);
+  const mixed=await prepareProjectAudio(project,async()=>blob());
+  expect(mixed.channels[0]).toEqual(new Float32Array(400).fill(.25,240));
+  const live=await prepareProjectAudio(project,async()=>blob(),{sceneAudioBaseRate:8000,separateEvents:true,dynamicStarts:true});
+  expect(live.channels[0]).toEqual(new Float32Array(400));
+  expect(live.eventSounds).toMatchObject([{startSample:240,ifIdle:true}]);
+  expect(project.audioClips).toEqual([stream,start]);
+ }
+});
+
 it.each(['once','movie'] as const)('uses the same Stream cutoff in a placed %s symbol', async mode => {
  const p=fixture(), clip=p.audioClips![0];
  p.schemaVersion=79;
@@ -59,8 +77,9 @@ it.each(['once','movie'] as const)('uses the same Stream cutoff in a placed %s s
  delete p.audioClips;
  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:16,height:16,
    rotation:0,fill:'#22cc22',stroke:'#000000',strokeWidth:0,points:[]};
+ const keys:Keyframe[]=[{frame:2,shapes:[]}];
  const definition={id:'current',name:'Current',width:16,height:16,shapes:[art],
-   timeline:{duration:4,keys:[{frame:2,shapes:[]}],audioClips:[{...clip,layerId:'@base',startMode:'stream' as const,loopToEnd:true}]}};
+   timeline:{duration:4,keys,audioClips:[{...clip,layerId:'@base',startMode:'stream' as const,loopToEnd:true}]}};
  p.symbols=[definition];
  const instance=symbolInstance(definition,0,0);
  instance.symbolPlayback={mode,firstFrame:0};
@@ -69,6 +88,11 @@ it.each(['once','movie'] as const)('uses the same Stream cutoff in a placed %s s
  expect(Array.from(mixed.channels[0])).toEqual([
   ...Array(160).fill(.5),...Array(160).fill(0),...Array(160).fill(mode==='movie'?.5:0),
  ]);
+ definition.timeline.keys[0] = {frame:2,shapes:[],endOfLayer:true};
+ definition.timeline.audioClips[0].startFrame=2;
+ const silent=await prepareProjectAudio(p,async()=>{throw Error('Inactive Stream source was loaded.');},
+  {sceneAudioBaseRate:8000,includeMovieAudio:true});
+ expect(silent.channels[0]).toEqual(new Float32Array(480));
 });
 
 it('loads only the sources that overlap a selected range and retains the mix clock', async () => {

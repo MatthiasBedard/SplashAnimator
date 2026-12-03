@@ -27,7 +27,8 @@ function graphicGraph(project: Project, signal?: AbortSignal, includeSilent = fa
     const children = layers.flatMap(layer => [...placements(layer, duration, depth + 1)]);
     const skipped = skippedTimelineAudioStarts({ fps: project.fps, duration, audioClips, assets: project.assets });
     const solo = audioClips?.some(clip => clip.solo);
-    const clips = (audioClips ?? []).filter(clip => clip.gain && !clip.muted && (!solo || clip.solo) && !skipped.has(clip.id));
+    const clips = (audioClips ?? []).filter(clip => clip.playbackFrames !== 0 && clip.gain && !clip.muted &&
+      (!solo || clip.solo) && !skipped.has(clip.id));
     if (!children.length && !clips.length && !(includeSilent && audioClips?.length)) return;
     const result = { definition, duration, clips, children };
     tracks.set(id, result);

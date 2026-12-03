@@ -257,6 +257,74 @@ test('Stream synchronization follows the next authored keyframe in the waveform 
   expect(files.get('assets/audio/soundtrack.wav')).toEqual(saved);
 });
 
+test('Stream outside its layer stays silent and returns when the layer is extended', async ({ page }, testInfo) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing fixture.');
+  const project = newProject(), folder = 'C:/SplashTests/StreamLayerEnd.spl';
+  Object.assign(project, { schemaVersion: 72, duration: 8, fps: 20 });
+  const layer = project.layers[0];
+  layer.keys.push({ frame: 2, shapes: [], endOfLayer: true });
+  project.assets = [{ id: 'tone', path: 'assets/audio/tone.wav', audio: {
+    name: 'Tone', format: 'pcm16-wav', sampleRate: 8000, channels: 1, frames: 1600,
+  } }];
+  project.audioClips = [{ id: 'cue', assetId: 'tone', layerId: layer.id, startFrame: 3, offsetSamples: 0, gain: 1 }];
+  const bytes = [...pcm16WavFixture([Array<number>(1600).fill(8192)], 8000)];
+  await page.addInitScript(({ project, folder, bytes, license }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'read_license') return license;
+        if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        return null;
+      },
+    });
+  }, { project, folder, bytes, license });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const waveform = page.locator('[data-waveform-samples]');
+  await expect(waveform).toHaveAttribute('d', /^M/);
+  const control = page.getByRole('button', { name: 'Control', exact: true });
+  await control.click();
+  await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
+  await editor.getByLabel('Stream clip 1 to the next keyframe').check();
+  await editor.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
+  await editor.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await expect(waveform).toHaveAttribute('d', '');
+  const shortened = await recovery(page) as Project;
+  expect(shortened.audioClips).toEqual([{ ...project.audioClips[0], startMode: 'stream' }]);
+  const saveMix = async (name: string) => {
+    await control.click();
+    await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+    const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+    await preview.getByLabel('Use project folder WAV files').check();
+    await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+    await expect(preview.getByText(/Audio prepared./)).toBeVisible();
+    const [download] = await Promise.all([
+      page.waitForEvent('download'), preview.getByRole('button', { name: 'Download prepared WAV', exact: true }).click(),
+    ]);
+    const wav = await readFile((await download.path())!);
+    await writeFile(testInfo.outputPath(name), wav);
+    await preview.getByRole('button', { name: 'Close dialog', exact: true }).click();
+    return decodePcm16Wav(wav);
+  };
+  const silent = await saveMix('stream-outside-layer.wav');
+  expect(silent.sampleRate).toBe(8000);
+  expect(silent.channels).toEqual([new Float32Array(3200)]);
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  await timeline.click({ position: { x: 3 * 18 + 8, y: 40 } });
+  await timeline.press('F5');
+  await expect.poll(async () => (await recovery(page) as Project).layers[0].keys.at(-1)?.frame).toBe(4);
+  await expect(waveform).toHaveAttribute('d', /^M54\.5/);
+  expect((await saveMix('stream-extended-layer.wav')).channels).toEqual([new Float32Array(3200).fill(.25, 1200, 1600)]);
+  expect((await recovery(page) as Project).audioClips).toEqual(shortened.audioClips);
+  await timeline.press('Control+z');
+  await expect.poll(() => recovery(page)).toEqual(shortened);
+  await expect(waveform).toHaveAttribute('d', '');
+});
+
 for (const wrapper of ['AppleSingle v1', 'AppleSingle v2', 'MacBinary I', 'MacBinary III', 'AppleDouble', 'AppleDouble drop', 'raw resource'] as const)
 test(`imports Sound Designer II with both ${wrapper} forks onto the timeline`, async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;

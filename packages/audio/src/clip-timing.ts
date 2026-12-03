@@ -1,4 +1,4 @@
-import { audioChannelEnvelopeFields, hasAudioChannelEnvelopes, type Asset, type AudioClip, type Project } from '../../document/src';
+import { audioChannelEnvelopeFields, hasAudioChannelEnvelopes, layerFrameCount, type Asset, type AudioClip, type Project } from '../../document/src';
 
 import { audioClipPlaybackBounds } from './pcm';
 
@@ -62,9 +62,12 @@ export function audioClipStopFrame(clip: AudioClip) {
 export function boundStreamAudioClip(clip: AudioClip, scope: Pick<Project, 'duration' | 'layers'>): AudioClip {
   if (clip.startMode !== 'stream') return clip;
   const layer = scope.layers.find(candidate => candidate.id === clip.layerId);
+  const layerEnd = layer ? layerFrameCount(layer, scope.duration) : scope.duration;
+  // Zero marks a clip with no exposure in the prepared mix. It is never saved.
+  if (clip.startFrame >= layerEnd) return { ...clip, playbackFrames: 0 };
   const next = layer?.keys.find(key => key.frame > clip.startFrame &&
     (key.endOfLayer || !layer.motionSpans?.some(span => span.autoRefresh && span.start < key.frame && key.frame < span.end)));
-  const length = Math.min(scope.duration, next?.frame ?? scope.duration) - clip.startFrame;
+  const length = Math.min(layerEnd, next?.frame ?? layerEnd) - clip.startFrame;
   return { ...clip, playbackFrames: Math.min(length, clip.playbackFrames ?? length) };
 }
 
