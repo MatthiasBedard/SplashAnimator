@@ -530,8 +530,15 @@ for (const { selected, save } of [false, true].flatMap((selected) =>
     expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(recovery);
   });
 }
-for (const [format, label, selected, sourceFrame] of [['webm', 'WebM', false, 0], ['mp4', 'MP4', true, 1], ['mp4', 'MP4', true, 3]] as const) {
-  test(`browser ${label} ${sourceFrame === 3 ? 'mid-Stream selected save' : selected ? 'selected save' : 'full download'} preserves Stream cutoff and independent channel curves`, async ({ page }, testInfo) => {
+const streamVideoCases = ([['webm', 'WebM'], ['mp4', 'MP4']] as const).flatMap(([format, label]) =>
+  [0, 3].flatMap(sourceFrame => [false, true].map(save => ({ format, label, sourceFrame, save }))),
+);
+streamVideoCases.push({ format: 'mp4', label: 'MP4', sourceFrame: 1, save: true });
+
+for (const { format, label, sourceFrame, save } of streamVideoCases) {
+  const selected = sourceFrame > 0;
+  const range = sourceFrame === 3 ? 'mid-Stream selected' : selected ? 'selected' : 'full';
+  test(`browser ${label} ${range} ${save ? 'save' : 'download'} preserves Stream cutoff and independent channel curves`, async ({ page }, testInfo) => {
     const license = process.env.SPLASH_TEST_LICENSE;
     test.skip(!license, 'Run with the isolated licensing fixture.');
     const project = newProject();
@@ -555,30 +562,31 @@ for (const [format, label, selected, sourceFrame] of [['webm', 'WebM', false, 0]
       leftVolumeEnvelope: [{ sample: 0, gain: 1 }, { sample: 2399, gain: 0 }],
       rightVolumeEnvelope: [{ sample: 0, gain: .25 }, { sample: 2399, gain: .75 }],
     }]);
-    await page.addInitScript(({ project, license, selected }) => {
+    await page.addInitScript(({ project, license, format, save }) => {
       if (window !== window.top || !license) return;
       localStorage.setItem('splash-license-v1', license);
       localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
-      if (!selected) return;
+      if (!save) return;
       Reflect.set(window, 'showSaveFilePicker', async (options: { suggestedName: string }) => {
         const active = navigator.userActivation.isActive;
-        const handle = await (await navigator.storage.getDirectory()).getFileHandle('stream-curves.mp4', { create: true });
+        const handle = await (await navigator.storage.getDirectory()).getFileHandle(`stream-curves.${format}`, { create: true });
         Reflect.set(window, 'streamCurveFile', { handle, active, name: options.suggestedName });
         return handle;
       });
-    }, { project, license, selected });
+    }, { project, license, format, save });
     await page.goto('/');
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
     const settings = await openExportSettings(page);
     await settings.getByLabel('Export format').selectOption(format);
-    const verb = selected ? 'Save' : 'Export';
+    const verb = save ? 'Save' : 'Export';
+    const frameCount = selected ? 6 : project.duration;
     if (selected) {
       await settings.getByLabel('Export start frame').fill(String(sourceFrame + 1));
-      await settings.getByLabel('Export end frame').fill(String(sourceFrame + 6));
+      await settings.getByLabel('Export end frame').fill(String(sourceFrame + frameCount));
       await settings.getByRole('button', { name: 'Use frame range', exact: true }).click();
     }
     await settings.getByRole('button', {
-      name: `${verb}${selected ? ' selected' : ''} ${label} with project audio${selected ? ' to file' : ''}…`, exact: true,
+      name: `${verb}${selected ? ' selected' : ''} ${label} with project audio${save ? ' to file' : ''}…`, exact: true,
     }).click();
     const dialog = page.getByRole('dialog', { name: `${verb} ${label} with project audio`, exact: true });
     await dialog.getByLabel('WAV for ' + path, { exact: true }).setInputFiles({
@@ -586,21 +594,22 @@ for (const [format, label, selected, sourceFrame] of [['webm', 'WebM', false, 0]
     });
     const output = testInfo.outputPath(`stream-channel-curves.${format}`);
     const publish = dialog.getByRole('button', { name: `${verb} ${label} with audio`, exact: true });
-    if (selected) {
+    if (save) {
       await publish.click();
-      await expect(dialog.getByRole('status')).toContainText('Saved 6 MP4 frames');
+      await expect(dialog.getByRole('status')).toContainText(`Saved ${frameCount} ${label} frames`);
       const saved = await page.evaluate(async () => {
         const { handle, active, name } = Reflect.get(window, 'streamCurveFile');
         return { active, name, bytes: [...new Uint8Array(await (await (handle as FileSystemFileHandle).getFile()).arrayBuffer())] };
       });
       expect(saved.active).toBe(true);
-      expect(saved.name).toMatch(/-audio\.mp4$/);
+      expect(saved.name.endsWith(`-audio.${format}`)).toBe(true);
       await writeFile(output, Buffer.from(saved.bytes));
     } else {
       const [download] = await Promise.all([page.waitForEvent('download'), publish.click()]);
-      await expect(dialog.getByRole('status')).toContainText('Exported 12 WebM frames');
+      await expect(dialog.getByRole('status')).toContainText(`Exported ${frameCount} ${label} frames`);
       await download.saveAs(output);
     }
+    await writeFile(testInfo.outputPath('stream-range.json'), JSON.stringify({ format, sourceFrame, frameCount, save }));
     const file = (await readFile(output)).toString('base64');
     const decoded = await page.evaluate(async ({ file, sourceFrame, source }) => {
       const bytes = Uint8Array.from(atob(file), character => character.charCodeAt(0));
@@ -632,7 +641,7 @@ for (const [format, label, selected, sourceFrame] of [['webm', 'WebM', false, 0]
       return { frames: audio.length, rate: audio.sampleRate, channels: audio.numberOfChannels, errors, headErrors, silentPeaks };
     }, { file, sourceFrame, source });
     expect(decoded).toMatchObject({ rate: 48000, channels: 2 });
-    expect(Math.abs(decoded.frames - (selected ? 12000 : 24000))).toBeLessThanOrEqual(1);
+    expect(Math.abs(decoded.frames - frameCount * 2000)).toBeLessThanOrEqual(1);
     for (const error of decoded.errors) expect(error, JSON.stringify(decoded.errors)).toBeLessThan(.2);
     if (sourceFrame === 3) expect(decoded.headErrors).toHaveLength(2);
     for (const error of decoded.headErrors) expect(error).toBeLessThan(.2);
