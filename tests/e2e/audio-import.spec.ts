@@ -1646,6 +1646,10 @@ test('saves and downloads an audio-only Opus soundtrack for the full timeline an
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   const original = await recovery(page);
+  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  await timeline.click({ position: { x: 2 * 18 + 9, y: 40 } });
+  await timeline.click({ position: { x: 5 * 18 + 9, y: 40 }, modifiers: ['Shift'] });
   const settings = await openExportSettings(page);
   await settings.getByLabel('Export format').selectOption('opus', { timeout: 4000 });
   await settings.getByRole('button', { name: 'Prepare Opus audio…', exact: true }).click();
@@ -1672,8 +1676,13 @@ test('saves and downloads an audio-only Opus soundtrack for the full timeline an
   page.on('download', () => { downloads++; });
   for (const selected of [false, true]) {
     if (selected) {
-      await dialog.getByLabel('Audio range first frame').fill('3');
-      await dialog.getByLabel('Audio range last frame').fill('6');
+      await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+      await openExportSettings(page);
+      await settings.getByLabel('Export format').selectOption('opus');
+      await settings.getByRole('button', { name: 'Prepare selected Opus audio…', exact: true }).click();
+      await expect(dialog.getByLabel('Audio range first frame')).toHaveValue('3');
+      await expect(dialog.getByLabel('Audio range last frame')).toHaveValue('6');
+      await dialog.getByLabel('Use project folder WAV files').check();
     }
     await prepare();
     let defaultBytes: number | undefined;
