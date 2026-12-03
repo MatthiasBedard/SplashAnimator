@@ -1760,6 +1760,16 @@ test('isolates distinct scripted sound sources in preview, replay and offline in
     const restarted = await probe();
     expect(restarted.starts.slice(3)).toEqual([{ rate: 16000, channels: 2, offset: 0, loop: true }]);
     expect(restarted.live).toBe(1);
+    await player.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+    await expect.poll(probe).toEqual({ contexts: ['suspended'], live: 0, starts: restarted.starts });
+    await player.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await expect(indicator).toHaveText('Frame 1 · Tick 3');
+    expect(await probe()).toEqual({ contexts: ['suspended'], live: 0, starts: restarted.starts });
+    await send('inspect');
+    await expect(indicator).toHaveText('Frame 1 · Tick 4');
+    const restored = await probe();
+    expect(restored.starts.slice(4)).toEqual([{ rate: 16000, channels: 2, offset: .1, loop: true }]);
+    expect(restored.live).toBe(1);
     await player.evaluate(() => { Reflect.get(window, 'twoSourceProbe').activation.hold = true; });
     await send('start');
     await expect.poll(() => player.evaluate(() => !!Reflect.get(window, 'twoSourceProbe').activation.release)).toBe(true);
@@ -1767,8 +1777,8 @@ test('isolates distinct scripted sound sources in preview, replay and offline in
     await expect.poll(probe).toMatchObject({ contexts: ['closed'], live: 0 });
     await player.evaluate(() => Reflect.get(window, 'twoSourceProbe').activation.release());
     await expect.poll(() => player.evaluate(() => Reflect.get(window, 'twoSourceProbe').activation.settled)).toBe(true);
-    expect(await probe()).toEqual({ contexts: ['closed'], live: 0, starts: restarted.starts });
-    await expect(indicator).toHaveText('Frame 1 · Tick 3');
+    expect(await probe()).toEqual({ contexts: ['closed'], live: 0, starts: restored.starts });
+    await expect(indicator).toHaveText('Frame 1 · Tick 4');
     await expect(player.getByRole('button', { name: 'Send JSON', exact: true })).toBeDisabled();
     expect(network).toEqual([]);
     expect(errors).toEqual([]);

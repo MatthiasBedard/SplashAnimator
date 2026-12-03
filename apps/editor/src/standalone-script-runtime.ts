@@ -37,6 +37,13 @@ void (async()=>{try {
     play.textContent = playing ? 'Pause scripts' : 'Play scripts';
   };
   const stop = () => { playing = false; playbackOrigin = undefined; clearTimeout(timer); };
+  const pausePlayback = () => {
+    stop();
+    pending?.abort();
+    audio?.pause();
+    soundNeedsSync = true;
+    controls();
+  };
   const label = (frame: number, tick: number) => `Frame ${frame + 1} · Tick ${tick}`;
   async function advance(input?: ScriptState, changePlaying?: boolean) {
     if (!ready || closed || pending) return;
@@ -81,7 +88,7 @@ void (async()=>{try {
   if (canvas.dataset.scriptArtwork) artworkReady();
   else canvas.addEventListener('splash-script-artwork', artworkReady, { once: true });
   play.onclick = () => {
-    if (playing) { stop(); pending?.abort();audio?.pause();soundNeedsSync=true; controls(); return; }
+    if (playing) { pausePlayback(); return; }
     if (pending) return;
     playing = true;
     void advance(undefined, true);
@@ -96,10 +103,16 @@ void (async()=>{try {
       void advance(input, false);
     } catch (error) { status.textContent = String(error).slice(0, 2000); }
   };
-  addEventListener('pagehide', () => {
+  addEventListener('pagehide', event => {
+    if (event.persisted) {
+      pausePlayback();
+      return;
+    }
     closed = true;stop();pending?.abort();audio?.close();URL.revokeObjectURL(url);controls();
-  }, { once: true });
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){stop();pending?.abort();audio?.pause();soundNeedsSync=true;controls();}});
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && !closed) pausePlayback();
+  });
 } catch (error) {
   status.textContent = String(error).slice(0, 2000);
 }})();
