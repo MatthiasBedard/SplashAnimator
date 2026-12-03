@@ -154,7 +154,7 @@ export type Vector = {
 };
 export type OpenMotionTween = { affine: boolean; ease: MotionEase };
 export type Keyframe = { frame: number; shapes: Vector[]; openMotionTween?: OpenMotionTween; endOfLayer?: true };
-export type LayerFolder = { id: string; name: string; parentId?: string };
+export type LayerFolder = { id: string; name: string; parentId?: string; afterLayerId?: string };
 /** Remembered basic motion recipe; generated keys remain editable until explicitly refreshed. */
 export const MOTION_SPAN_OPTIONS = [
   'affine',
@@ -694,7 +694,8 @@ function validateDocument(input: unknown, references?: Set<string>): void {
         typeof f.name === 'string' &&
         f.name.length > 0 &&
         f.name.length <= 80 &&
-        (f.parentId === undefined || typeof f.parentId === 'string'),
+        (f.parentId === undefined || typeof f.parentId === 'string') &&
+        (f.afterLayerId === undefined || typeof f.afterLayerId === 'string'),
       'folder metadata',
     );
     folders.set(f.id, f);

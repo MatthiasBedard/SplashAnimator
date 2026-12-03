@@ -1,3 +1,4 @@
+import { releaseFolderAnchor } from './folders';
 import { validateLiveGraphicData } from '../../document/src/live-motion';
 import { motionInteriorBaseline } from './motion-ownership';
 import { projectDistributedMotion } from './motion-spans';
@@ -39,6 +40,7 @@ export function removeRootLayer(project: Project, layerId: string) {
     if(candidate.audioClips!==undefined)project.audioClips=candidate.audioClips;
     else delete project.audioClips;
   }
+  releaseFolderAnchor(project, layer);
   mapFrameAnnotations(project, project, entry => entry.layerId === layerId ? null : entry);
   project.layers = layers;
 }

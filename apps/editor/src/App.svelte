@@ -2075,7 +2075,7 @@
     sourceHistory: typeof history;
     signature: string;
   } | null = null;
-  let hierarchyDrop=$state<{target:string;marker:string;side:'above'|'below'|'inside'}|null>(null);
+  let hierarchyDrop=$state<{marker:string;side:'above'|'below'|'inside'}|null>(null);
   let hierarchyPointerY:number|null=null,hierarchyScrollTime=0;
   let layerList=$state<HTMLDivElement>()!;
   function endHierarchyDrag(){hierarchyDrag=null;hierarchyDrop=null;hierarchyPointerY=null;}
@@ -2093,13 +2093,13 @@
   function hierarchyRowTarget(e:DragEvent,layer:Project['layers'][number]&{folderRowId?:string}){
     const drag=hierarchyDrag;if(!drag)return null;
     const rect=(e.currentTarget as HTMLElement).getBoundingClientRect(),y=e.clientY-rect.top,
-      inside=!!layer.folderRowId||(!!maskOwner(layer.id)&&(y<0||y>rect.height||(y>=6&&y<=rect.height-6)));
-    if(inside)return {target:layer.id,marker:layer.id,side:'inside' as const};
-    if(drag.kind!=='layer')return null;
-    const side=y<rect.height/2?'above' as const:'below' as const,mask=maskOwner(layer.id),sourceMask=maskOwner(drag.id),
+      center=y<0||y>rect.height||(y>=6&&y<=rect.height-6),
+      inside=center&&(!!layer.folderRowId||(drag.kind==='layer'&&!!maskOwner(layer.id)));
+    if(inside)return {marker:layer.id,side:'inside' as const};
+    const side=y<rect.height/2?'above' as const:'below' as const,mask=layer.folderRowId?undefined:maskOwner(layer.id),sourceMask=drag.kind==='layer'?maskOwner(drag.id):undefined,
       marker=mask&&mask!==sourceMask?(side==='above'?mask.maskLayerId:mask.layerIds[0]):layer.id;
     if (scopedSymbol && layer.id === '@base' && side === 'below') return null;
-    return {target:layer.id,marker,side};
+    return {marker,side};
   }
   function overHierarchyRow(e:DragEvent,layer:Project['layers'][number]&{folderRowId?:string}){
     const target=hierarchyRowTarget(e,layer);hierarchyDrop=target;
@@ -2107,20 +2107,23 @@
   }
   function dropHierarchyRow(e:DragEvent,layer:Project['layers'][number]&{folderRowId?:string}){
     const target=hierarchyRowTarget(e,layer);if(!target)return;
-    if(hierarchyDrag?.kind==='layer'&&hierarchyDrag.id===layer.id){e.preventDefault();e.stopPropagation();endHierarchyDrag();return;}
+    if(hierarchyDrag?.kind===(layer.folderRowId?'folder':'layer')&&hierarchyDrag.id===(layer.folderRowId??layer.id)){e.preventDefault();e.stopPropagation();endHierarchyDrag();return;}
     if(target.side==='inside'){
       if(layer.folderRowId)dropHierarchy(e,layer.folderRowId);else dropMaskLayer(e,layer.id);
       hierarchyDrop=null;hierarchyPointerY=null;return;
     }
-    e.preventDefault();e.stopPropagation();const drag=hierarchyDrag;endHierarchyDrag();if(!drag||drag.kind!=='layer')return;
+    e.preventDefault();e.stopPropagation();const drag=hierarchyDrag;endHierarchyDrag();if(!drag)return;
     try{
       const current=()=>{if(project!==drag.source||history!==drag.sourceHistory||historyTick!==drag.revision||busy||gesture||timelineDrag||playing||preview||modal)throw Error('Layer order changed. Drag the layer again.');validateLiveGraphicData(project);if(selectionTrajectoryStamp(project)!==drag.signature)throw Error('Layer source changed. Drag the layer again.');};
       current();const before=structuredClone($state.snapshot(project));current();if(selectionTrajectoryStamp(before)!==drag.signature)throw Error('Layer snapshot changed. Drag the layer again.');
-      const candidate=prepareLayerReorder(before,drag.id,target.target,target.side);current();if(candidate===before)return;
+      const candidate=prepareTimelineRowReorder(before,drag,{kind:layer.folderRowId?'folder':'layer',id:layer.folderRowId??layer.id},target.side);current();if(candidate===before)return;
       const output=selectionTrajectoryStamp(candidate),encoded=JSON.stringify(candidate),admitted=structuredClone(candidate),
         recovery=JSON.stringify({project:admitted,folder:projectFolder,manifest}),commit=drag.sourceHistory.prepareRecord(before,'Reorder layers');
       validateProject(admitted);if(selectionTrajectoryStamp(candidate)!==output||selectionTrajectoryStamp(admitted)!==output||JSON.stringify(admitted)!==encoded)throw Error('Layer order candidate changed. Drag it again.');current();
-      commit();project=admitted;historyTick++;dirty=true;status='Reorder layers';error='';layerId=drag.id;selectedFolder='';selected=[];groupScope=[];
+      commit();project=admitted;historyTick++;dirty=true;status='Reorder layers';error='';
+      if(drag.kind==='folder')selectedFolder=drag.id;
+      else {layerId=drag.id;selectedFolder='';}
+      selected=[];groupScope=[];
       try{writeProjectRecovery(recovery);}catch{status='Recovery cache is full; save the project folder.';}
     }catch(cause){error=String(cause);}
   }
@@ -2160,9 +2163,9 @@
     removeRootLayer,
     distributeLayerArtwork,
     positionLayer,
-    prepareLayerReorder,
     layerDisplay,
   } from '../../../packages/animation/src/layers';
+  import { prepareTimelineRowReorder } from '../../../packages/animation/src/timeline-row-order';
   import { onionSamples } from '../../../packages/animation/src/onion';
   let onionBefore = $state(1),
     onionAfter = $state(0),

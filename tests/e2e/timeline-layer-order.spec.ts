@@ -142,6 +142,39 @@ test('row ordering into and out of a folder keeps the original artwork and folde
   await expect.poll(f.read).toEqual(expected);
   expect(f.errors).toEqual([]);
 });
+test('folder edges reorder sibling rows and the center still accepts members', async ({ page }) => {
+  const p = fixture();
+  p.folders = [{ id: 'art', name: 'Art' }, { id: 'empty', name: 'Empty' }];
+  p.layers[1].folderId = 'art';
+  const f = await setup(page, p);
+  const art = page.getByRole('group', { name: 'Folder row Art', exact: true });
+  const empty = page.getByRole('group', { name: 'Folder row Empty', exact: true });
+  const order = () => page.locator('.layer-row').evaluateAll(rows => rows.map(row => row.getAttribute('data-context-id')));
+  await f.row('Red').dragTo(art, { targetPosition: { x: 60, y: 2 } });
+  await expect.poll(order).toEqual(['red', 'art', 'blue', 'empty', 'green']);
+  expect((await f.read()).layers.find(layer => layer.id === 'red')?.folderId).toBeUndefined();
+  await expect.poll(f.pixel).toEqual([255, 0, 0, 255]);
+  await empty.dragTo(art, { targetPosition: { x: 60, y: 2 } });
+  await expect.poll(order).toEqual(['red', 'empty', 'art', 'blue', 'green']);
+  await art.dragTo(f.row('Green'), { targetPosition: { x: 60, y: 25 } });
+  await expect.poll(order).toEqual(['red', 'empty', 'green', 'art', 'blue']);
+  const moved = await f.read();
+  await f.row('Red').dragTo(empty, { targetPosition: { x: 60, y: 14 } });
+  await expect.poll(order).toEqual(['empty', 'red', 'green', 'art', 'blue']);
+  expect((await f.read()).layers.find(layer => layer.id === 'red')?.folderId).toBe('empty');
+  await f.canvas.press('Control+z');
+  await expect.poll(f.read).toEqual(moved);
+  await page.reload();
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect.poll(order).toEqual(['red', 'empty', 'green', 'art', 'blue']);
+  await page.getByRole('button', { name: 'Toggle folder Art', exact: true }).click();
+  await f.row('Green').dragTo(art, { targetPosition: { x: 60, y: 25 } });
+  await expect.poll(order).toEqual(['red', 'empty', 'art', 'green']);
+  await page.getByRole('button', { name: 'Toggle folder Art', exact: true }).click();
+  await expect.poll(order).toEqual(['red', 'empty', 'art', 'blue', 'green']);
+  expect((await f.read()).layers.find(layer => layer.id === 'green')?.folderId).toBeUndefined();
+});
+
 test('dragging a mask layer edge moves its complete group and retains clipping membership', async ({
   page,
 }) => {

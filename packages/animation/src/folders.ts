@@ -1,4 +1,4 @@
-import { clone, id, validateProject, type Project, type Layer } from '@splash/document';
+import { clone, id, validateProject, type Project, type LayerFolder, type Layer } from '@splash/document';
 export function folderPath(project: Project, folderId?: string): string[] {
   const result: string[] = [];
   let current = folderId;
@@ -34,6 +34,7 @@ export function updateFolder(project: Project, folderId: string, name: string, p
   folderEdit(project, (next) => {
     const f = next.folders?.find((f) => f.id === folderId);
     if (!f) throw new Error('Folder missing.');
+    if (f.parentId !== parentId) delete f.afterLayerId;
     f.name = name;
     f.parentId = parentId;
   });
@@ -42,6 +43,7 @@ export function assignFolder(project: Project, layerId: string, folderId?: strin
   folderEdit(project, (next) => {
     const l = next.layers.find((l) => l.id === layerId);
     if (!l) throw new Error('Layer missing.');
+    if (l.folderId !== folderId) releaseFolderAnchor(next, l);
     l.folderId = folderId;
   });
 }
@@ -58,24 +60,46 @@ export function folderMembers(project: Project, folderId: string) {
   return project.layers.filter((l) => folderPath(project, l.folderId).includes(folderId));
 }
 
+// Headers share the gap after a sibling layer, in folder-array order. An absent
+// anchor places the header before the first layer, including in an empty folder.
+export function folderSiblings(project: Project, parentId?: string): (Layer | LayerFolder)[] {
+  const layers = project.layers.filter(layer => layer.folderId === parentId).reverse();
+  const layerIds = new Set(layers.map(layer => layer.id));
+  const gaps = new Map<string | undefined, LayerFolder[]>();
+  for (const folder of project.folders ?? []) {
+    if (folder.parentId !== parentId) continue;
+    const anchor = folder.afterLayerId && layerIds.has(folder.afterLayerId) ? folder.afterLayerId : undefined;
+    const group = gaps.get(anchor);
+    if (group) group.push(folder);
+    else gaps.set(anchor, [folder]);
+  }
+  const rows: (Layer | LayerFolder)[] = [...(gaps.get(undefined) ?? [])];
+  for (const layer of layers) rows.push(layer, ...(gaps.get(layer.id) ?? []));
+  return rows;
+}
+
+export function releaseFolderAnchor(project: Project, layer: Layer) {
+  const anchored = project.folders?.filter(folder => folder.parentId === layer.folderId && folder.afterLayerId === layer.id);
+  if (!anchored?.length) return;
+  const above = project.layers.slice(project.layers.indexOf(layer) + 1).find(other => other.folderId === layer.folderId);
+  for (const folder of anchored) {
+    if (above) folder.afterLayerId = above.id;
+    else delete folder.afterLayerId;
+  }
+}
+
 export type FolderRow = Layer & { folderRowId?: string };
-/** Tree presentation only. Rendering continues to use the unmodified layer stack. */
 export function folderRows(project: Project, collapsed: readonly string[] = []): FolderRow[] {
+  if (!project.folders?.length) return [...project.layers].reverse();
   const rows: FolderRow[] = [];
   const visit = (parentId?: string) => {
-    for (const f of project.folders ?? []) {
-      if (f.parentId !== parentId) continue;
-      rows.push({
-        id: 'folder:' + f.id,
-        folderRowId: f.id,
-        name: f.name,
-        visible: true,
-        locked: false,
-        keys: [],
-      });
-      if (!collapsed.includes(f.id)) visit(f.id);
+    for (const item of folderSiblings(project, parentId)) {
+      if ('keys' in item) rows.push(item);
+      else {
+        rows.push({ id: 'folder:' + item.id, folderRowId: item.id, name: item.name, visible: true, locked: false, keys: [] });
+        if (!collapsed.includes(item.id)) visit(item.id);
+      }
     }
-    rows.push(...[...project.layers].reverse().filter((l) => l.folderId === parentId));
   };
   visit();
   return rows;
@@ -86,10 +110,13 @@ export function orderFolder(project: Project, folderId: string, direction: -1 | 
   const folders = project.folders ?? [],
     index = folders.findIndex((f) => f.id === folderId);
   if (index < 0) throw new Error('Folder missing.');
-  const siblings = folders.filter((f) => f.parentId === folders[index].parentId);
+  const siblings = folderSiblings(project, folders[index].parentId).filter((row): row is LayerFolder => !('keys' in row));
   const adjacent = siblings[siblings.findIndex((f) => f.id === folderId) + direction];
   if (!adjacent) return;
   const other = folders.findIndex((f) => f.id === adjacent.id);
+  const first = folders[index], second = folders[other];
+  if (first.afterLayerId !== second.afterLayerId)
+    [first.afterLayerId, second.afterLayerId] = [second.afterLayerId, first.afterLayerId];
   [folders[index], folders[other]] = [folders[other], folders[index]];
 }
 /** Move all descendant layers as a stable block in the actual paint stack. */

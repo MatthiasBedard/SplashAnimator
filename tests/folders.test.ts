@@ -1,3 +1,5 @@
+import { prepareTimelineRowReorder } from '../packages/animation/src/timeline-row-order';
+import { removeRootLayer } from '../packages/animation/src/layers';
 import { it, expect } from 'vitest';
 import { newProject, newLayer, clone, validateProject } from '../packages/document/src';
 import {
@@ -100,4 +102,41 @@ it('moves nested folder members as a stable paint block and rejects locked desce
   expect(() => positionFolder(p, root, 'top')).toThrow('Unlock');
   expect(p).toEqual(before);
   validateProject(p);
+});
+
+
+it('moves a nested folder as a paint block and lets its own member drop above its header', () => {
+  const p = newProject();
+  p.layers = ['bottom', 'inside', 'outside'].map(name => ({ ...newLayer(name), id: name }));
+  const [bottom, inside, outside] = p.layers;
+  p.folders = [{id: 'f', name: 'Art'}, {id: 'nested', name: 'Nested', parentId: 'f'}];
+  bottom.folderId = 'f';
+  inside.folderId = 'nested';
+  const folder = (id: string) => ({kind: 'folder' as const, id});
+  const layer = (id: string) => ({kind: 'layer' as const, id});
+  const rows = (project: typeof p) => folderRows(project).map(row => row.folderRowId ?? row.id);
+  const before = clone(p);
+  const moved = prepareTimelineRowReorder(p, folder('f'), layer(outside.id), 'below');
+  expect(rows(moved)).toEqual(['outside', 'f', 'nested', 'inside', 'bottom']);
+  expect(moved.layers.map(l => l.id)).toEqual(['bottom', 'inside', 'outside']);
+  expect(p).toEqual(before);
+  const extracted = prepareTimelineRowReorder(moved, layer('inside'), folder('nested'), 'above');
+  expect(rows(extracted)).toEqual(['outside', 'f', 'inside', 'nested', 'bottom']);
+  expect(extracted.layers.find(l => l.id === 'inside')?.folderId).toBe('f');
+  expect(folderRows(extracted, ['f']).map(row => row.folderRowId ?? row.id)).toEqual(['outside', 'f']);
+  expect(() => prepareTimelineRowReorder(extracted, folder('f'), folder('nested'), 'below')).toThrow('cycle');
+  expect(rows(validateProject(JSON.parse(JSON.stringify(extracted))))).toEqual(rows(extracted));
+  removeRootLayer(extracted, 'inside');
+  expect(rows(extracted)).toEqual(['outside', 'f', 'nested', 'bottom']);
+});
+
+it('reordering above a folder moves its artwork with it and keeps unrelated layers in paint order', () => {
+  const p = newProject();
+  p.folders = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }];
+  p.layers = ['a1', 'b1', 'a2', 'b2'].map(id => ({ ...newLayer(id), id, folderId: id[0] }));
+  const result = prepareTimelineRowReorder(p, {kind:'folder', id:'b'}, {kind:'folder', id:'a'}, 'above');
+  expect(folderRows(result).map(r => r.folderRowId ?? r.id)).toEqual(['b', 'b2', 'b1', 'a', 'a2', 'a1']);
+  expect(result.layers.map(l => l.id)).toEqual(['a1', 'a2', 'b1', 'b2']);
+  p.layers[1].locked = true;
+  expect(() => prepareTimelineRowReorder(p, {kind:'folder', id:'b'}, {kind:'folder', id:'a'}, 'above')).toThrow('Unlock');
 });
