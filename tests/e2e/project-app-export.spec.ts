@@ -10,7 +10,7 @@ import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { openExportSettings } from './export-settings';
 import { openWebExport, readWebDownload } from './web-export-files';
 import { movieButtonSoundFixture, verifyPublishedButtonSounds } from '../button-sound';
-import { graphicVideoAudioFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, loopMovieClipFixture, sceneGraphicAudioFixture, verifyPublishedMovieLoop, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifyPublishedMovieSoundtrack } from '../symbol-timeline-audio';
+import { graphicVideoAudioFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, loopMovieClipFixture, sceneGraphicAudioFixture, verifyPublishedMovieLoop, verifyPublishedMovieOnePass, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifyPublishedMovieSoundtrack } from '../symbol-timeline-audio';
 
 function entries(bytes: Buffer) {
   const files = new Map<string, Buffer>();
@@ -29,11 +29,13 @@ function entries(bytes: Buffer) {
   return files;
 }
 
-for (const localCues of [false, true])
+for (const mode of ['scene-loop', 'local-loop', 'event-once'] as const)
 for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android'], ['ios', 'iOS']] as const)
-  test(`${platform} app kit loops Movie Clip audio with ${localCues ? 'Movie Clip-local cues' : 'independent scene cues'}`, async ({ page, browser }, testInfo) => {
+  test(mode === 'event-once' ? `${platform} app kit plays single-pass Movie Clip audio and independent Event sounds`
+    : `${platform} app kit loops Movie Clip audio with ${mode === 'local-loop' ? 'Movie Clip-local cues' : 'independent scene cues'}`, async ({ page, browser }, testInfo) => {
     const license = process.env.SPLASH_TEST_LICENSE;
     test.skip(!license, 'Requires a signed export fixture.');
+    const onePass = mode === 'event-once', localCues = mode === 'local-loop';
     const { project, path, bytes, samples } = localCues
       ? publishedMovieTimelineEventFixture('Local Movie Cue Kit') : loopMovieClipFixture('Looping Movie Kit', true);
     await page.addInitScript(({ project, license }) => {
@@ -49,7 +51,11 @@ for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android']
     await settings.getByLabel('Include app audio (WAV)', { exact: true }).check();
     const loop = settings.getByLabel('Loop Movie Clip audio in the app', { exact: true });
     await expect(loop).toBeVisible({ timeout: 4000 });
-    await loop.check();
+    if (onePass) {
+      await expect(loop).not.toBeChecked();
+      await settings.getByLabel('Play Event and Start sounds independently', { exact: true }).check();
+      await expect(settings.getByLabel('Include app Movie Clip audio', { exact: true })).toBeChecked();
+    } else await loop.check();
     await expect(settings.getByLabel('Stop export if the mix clips')).toHaveCount(0);
     const action = settings.getByRole('button', { name: `Export ${platform} app build kit…`, exact: true });
     await expect(action).toBeDisabled();
@@ -66,9 +72,9 @@ for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android']
     const waves = [...script.matchAll(/data:audio\/wav;base64,([A-Za-z0-9+/=]+)/g)].map(match => Buffer.from(match[1], 'base64'));
     expect(waves.map(wav => wav.readUInt32LE(24))).toEqual(Array(localCues ? 7 : 3).fill(48000));
     expect(waves.map(wav => (wav.length - 44) / 2).sort((a, b) => a - b)).toEqual(
-      localCues ? [4800, 4800, 4800, 9600, 9600, 9600, 28800] : [4800, 9600, 21600]);
-    await Promise.all(waves.map((wave, index) => writeFile(testInfo.outputPath(`loop-${index}.wav`), wave)));
-    if (target === 'windows') await writeFile(testInfo.outputPath('loop-windows.zip'), archive);
+      localCues ? [4800, 4800, 4800, 9600, 9600, 9600, 28800] : onePass ? [4800, 7200, 9600] : [4800, 9600, 21600]);
+    await Promise.all(waves.map((wave, index) => writeFile(testInfo.outputPath(`${onePass ? 'one-pass' : 'loop'}-${index}.wav`), wave)));
+    if (target === 'windows') await writeFile(testInfo.outputPath(onePass ? 'one-pass-windows.zip' : 'loop-windows.zip'), archive);
     const csp = target === 'windows' ? JSON.parse(files.get('tauri.conf.json')!.toString()).app.security.csp
       : html.match(/http-equiv="Content-Security-Policy" content="([^"]+)/)![1];
     expect(csp).toContain("connect-src 'none'");
@@ -83,17 +89,21 @@ for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android']
           headers: { 'content-security-policy': csp } }) : route.abort();
       });
       await player.goto(new URL('/movie-loop-app/index.html', page.url()).href);
-      if (localCues) await verifyPublishedMovieTimelineEvents(player);
+      if (onePass) {
+        await verifyPublishedMovieOnePass(player, samples);
+        await player.getByRole('button', { name: 'Replay animation', exact: true }).click();
+        await expect(player.locator('canvas')).toHaveAttribute('data-audio', 'playing');
+      } else if (localCues) await verifyPublishedMovieTimelineEvents(player);
       else await verifyPublishedMovieLoop(player, samples);
       if (target !== 'windows') {
-        const stop = await player.getByRole('button', { name: 'Stop animation', exact: true }).boundingBox();
+        const stop = await player.getByRole('button', { name: onePass ? 'Stop Event sounds' : 'Stop animation', exact: true }).boundingBox();
         expect(stop?.height).toBeGreaterThanOrEqual(44);
         expect(stop!.y + stop!.height).toBeLessThanOrEqual(600);
       }
       await player.evaluate(() => window.dispatchEvent(new Event('splash-app-pause')));
       await expect(player.getByRole('button', { name: 'Play animation', exact: true })).toBeEnabled();
-      await expect(player.getByRole('button', { name: 'Stop animation', exact: true })).toBeDisabled();
-      expect(await player.evaluate(() => Reflect.get(window, 'movieAudioClock').closed)).toBe(2);
+      await expect(player.getByRole('button', { name: onePass ? 'Stop Event sounds' : 'Stop animation', exact: true })).toBeDisabled();
+      expect(await player.evaluate(() => Reflect.get(window, 'movieAudioClock').closed)).toBe(onePass ? 3 : 2);
     } finally { await player.close(); }
   });
 
