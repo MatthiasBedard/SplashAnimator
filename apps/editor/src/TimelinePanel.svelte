@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ShortcutAction } from './editor-shortcuts';
   import type { Snippet } from 'svelte';
+  import WorkspaceDivider from './WorkspaceDivider.svelte';
   import TimelineScrollbar from './TimelineScrollbar.svelte';
   import LayerOptionIcon from './LayerOptionIcon.svelte';
   import { timelineFrameMax, zoomTimeline } from './timeline-zoom';
@@ -39,6 +40,10 @@
     keyframe,
     removeKey,
     addLayer,
+    addFolder,
+    layerWidth,
+    resizeLayers,
+    canResizeLayers,
     deleteLayer,
     shiftLayer,
     deleteDisabled = false,
@@ -101,6 +106,10 @@
     keyframe: (blank?: boolean) => void;
     removeKey: () => void;
     addLayer: () => void;
+    addFolder?: () => void;
+    layerWidth?: number;
+    resizeLayers: (width: number) => void;
+    canResizeLayers: () => boolean;
     deleteLayer: () => void;
     shiftLayer: (direction: number) => void;
     deleteDisabled?: boolean;
@@ -131,6 +140,12 @@
     addLabel?: string;
   } = $props();
   const navigationHints = [['previousFrame','Previous frame'],['nextFrame','Next frame'],['firstFrame','First frame'],['lastFrame','Last frame'],['previousLayer','Layer above'],['nextLayer','Layer below']] as const;
+  let panelWidth = $state(0);
+  let resizingWidth = $state<number | null>(null);
+  const minLayerWidth = 128;
+  const maxLayerWidth = $derived(Math.max(minLayerWidth, panelWidth - 128));
+  const defaultLayerWidth = $derived(panelWidth < 480 ? Math.max(minLayerWidth, Math.min(168, Math.round(panelWidth * 0.28))) : 210);
+  const displayedLayerWidth = $derived(Math.max(minLayerWidth, Math.min(maxLayerWidth, resizingWidth ?? layerWidth ?? defaultLayerWidth)));
   const frameMax = $derived(timelineFrameMax(duration, width, cellWidth, frameLimit));
   let canvasFocused = $state(false);
   let pan = $state<{ pointer: number; x: number; start: number; surface: HTMLCanvasElement } | null>(null);
@@ -187,7 +202,7 @@
 <svelte:window onblur={() => endPan()} />
 <svelte:document onvisibilitychange={() => { if (document.hidden) endPan(); }} />
 
-<section {id} {inert} class="timeline" aria-label="Timeline" data-timeline-implementation="shared">
+<section {id} {inert} bind:clientWidth={panelWidth} style:--timeline-layer-width={`${displayedLayerWidth}px`} class="timeline" aria-label="Timeline" data-timeline-implementation="shared">
   {#if divider}{@render divider()}{/if}
   <div class="panel-heading" onfocusin={revealToolbarFocus}>
     {#if showTitle}<strong>TIMELINE</strong>{/if}<span class="frame-readout"
@@ -226,6 +241,7 @@
     aria-live={canvasFocused && !playing && !inert ? 'polite' : 'off'} aria-atomic="true">{position}</span>
   <div class="timeline-content" style:height={`${height}px`}>
     <div
+      id={`${id}-layers`}
       class="layer-list"
       role="group"
       aria-label="Timeline layers"
@@ -251,6 +267,9 @@
       </div>
       {@render rows()}
     </div>
+    <WorkspaceDivider label="Resize timeline layers" controls={`${id}-layers`} value={displayedLayerWidth}
+      min={minLayerWidth} max={maxLayerWidth} defaultValue={defaultLayerWidth} context={String(panelWidth)}
+      canStart={()=>!inert && canResizeLayers()} preview={next=>resizingWidth=next} commit={resizeLayers} />
     <div class="frames" bind:clientWidth={width}>
       <canvas
         bind:this={canvas}
@@ -288,7 +307,12 @@
   {#if audioLane}{@render audioLane(width)}{/if}
   <div class="timeline-bottom">
     <div class="layer-actions">
-      <button title={shortcutTitle('Add layer','addLayer')} aria-label={addLabel} onclick={addLayer}>＋</button><button
+      <button title={shortcutTitle('Add layer','addLayer')} aria-label={addLabel} onclick={addLayer}>＋</button>
+      {#if addFolder}<button type="button" aria-label="Add new folder" title="Add new folder" onclick={addFolder}>
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+          <path d="M2 6V4h6l2 2h8v10H2z"/><path d="M10 8v6m-3-3h6"/>
+        </svg>
+      </button>{/if}<button
         title={shortcutTitle('Delete layer','deleteLayer')}
         aria-label="Delete layer"
         disabled={deleteDisabled}

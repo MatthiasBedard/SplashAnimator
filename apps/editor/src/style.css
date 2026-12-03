@@ -593,9 +593,6 @@ kbd {
     max-height: calc(100dvh - 84px);
     overflow: auto;
   }
-  .timeline {
-    --timeline-layer-width: clamp(118px, 28vw, 168px);
-  }
 }
 .separator {
   height: 16px;
@@ -606,6 +603,7 @@ kbd {
   color: var(--accent-text) !important;
 }
 .timeline-content {
+  position: relative;
   display: flex;
   height: var(--timeline-content-height, 193px);
   overflow: hidden;
@@ -640,9 +638,18 @@ kbd {
   border-bottom: 1px solid #242730;
   align-items: center;
 }
+.folder-guides {
+  flex: 0 1 auto;
+  min-width: 0;
+  align-self: stretch;
+  background: repeating-linear-gradient(to right, transparent 0 6px, var(--text-muted, #888) 6px 7px, transparent 7px 10px);
+}
+@media (forced-colors: active) {
+  .folder-guides { forced-color-adjust: none; background: repeating-linear-gradient(to right, transparent 0 6px, CanvasText 6px 7px, transparent 7px 10px); }
+}
 .layer-row.current {
   background: var(--accent-surface);
-  border-left: 2px solid var(--accent);
+  box-shadow: inset 2px 0 var(--accent);
 }
 .layer-row button {
   font-size: 11px;
@@ -695,8 +702,12 @@ kbd {
   gap: 3px;
 }
 .layer-actions button {
+  display: grid;
+  place-items: center;
+  flex: 0 1 28px;
+  min-width: 0;
   font-size: 16px;
-  padding: 2px 7px;
+  padding: 2px;
   color: #a3a8b6;
 }
 .timeline-scroll-corner { flex: 0 0 17px; }
@@ -1293,6 +1304,20 @@ dd {
   font-size: 10px;
 }
 
+.timeline-folder-form {
+  display: grid;
+  gap: 12px;
+}
+.timeline-folder-form label {
+  display: grid;
+  grid-template-columns: 7em minmax(0, 1fr);
+  align-items: center;
+}
+.timeline-folder-form footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
 .folder-name {
   flex: 1;
   min-width: 0;

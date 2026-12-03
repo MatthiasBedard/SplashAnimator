@@ -289,10 +289,9 @@ async function verifyAudioFolderCollapse(page:Page){
  await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
  const scene=page.locator('[data-waveform-samples]'),sceneSamples=await scene.getAttribute('d');
  await page.getByLabel('Timeline frames',{exact:true}).click({position:{x:9,y:40}});
- await page.getByText('Layer folders',{exact:true}).click();
+ await page.getByRole('button',{name:'Add new folder',exact:true}).click();
  await page.getByLabel('Folder name',{exact:true}).fill('Audio tracks');await page.getByRole('button',{name:'Create folder',exact:true}).click();
- const folder=(await snapshot()).folders[0].id;
- await page.getByLabel('Active layer folder',{exact:true}).selectOption(folder);
+ await page.getByRole('group',{name:'Layer row Layer 1',exact:true}).dragTo(page.getByRole('group',{name:'Folder row Audio tracks',exact:true}));
  const assigned=await snapshot();
  await expect(layers.locator('[data-layer-audio]')).toHaveAttribute('transform','translate(0,53)');
  await expect(layers).toHaveAttribute('data-layer-audio-state','ready');
@@ -309,14 +308,14 @@ async function verifyAudioFolderCollapse(page:Page){
  await page.getByRole('button',{name:'Refresh audio waveform',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>(Reflect.get(window,'pendingFolderReads') as unknown[]).length)).toBeGreaterThan(0);
  await expect(layers).toHaveAttribute('data-layer-audio-state','loading');
- await page.getByRole('button',{name:'Collapse folder rows',exact:true}).click();
+ await page.getByRole('button',{name:'Toggle folder Audio tracks',exact:true}).click();
  await expect(layers).toHaveAttribute('data-layer-audio-state','ready');await expect(layers.locator('[data-layer-audio]')).toHaveCount(0);
  const released=await page.evaluate(()=>{Reflect.set(window,'holdFolderReads',false);const pending=Reflect.get(window,'pendingFolderReads') as (()=>void)[];for(const release of pending)release();Reflect.get(window,'restoreFolderReads')();return pending.length;});
  await expect.poll(()=>page.evaluate(()=>Reflect.get(window,'completedFolderReads'))).toBe(released);
  await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
  await expect(layers.locator('[data-layer-audio]')).toHaveCount(0);
  await expect(scene).toHaveAttribute('d',sceneSamples!);expect(await snapshot()).toEqual(assigned);
- await page.getByRole('button',{name:'Expand folder rows',exact:true}).click();
+ await page.getByRole('button',{name:'Toggle folder Audio tracks',exact:true}).click();
  await expect(layers).toHaveAttribute('data-layer-audio-state','ready');
  await expect(layers.locator('[data-layer-audio]')).toHaveAttribute('transform','translate(0,53)');
  await expect(layers.locator('[data-layer-audio-samples]')).toHaveAttribute('d',samples!);
@@ -325,7 +324,6 @@ async function verifyAudioFolderCollapse(page:Page){
  await expect(layers).toHaveAttribute('data-layer-audio-state','ready');
  await expect(layers.locator('[data-layer-audio]')).toHaveAttribute('transform','translate(0,25)');
  await expect(layers.locator('[data-layer-audio-samples]')).toHaveAttribute('d',samples!);
- await page.getByText('Layer folders',{exact:true}).click();
 }
 
 async function verifyRootAudioSeeking(page:Page){

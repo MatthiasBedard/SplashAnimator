@@ -428,35 +428,47 @@ test('layer folders nest, collapse rows, retain artwork and remove with undo', a
   await page.goto('/');
   const b = (await page.getByLabel('Timeline frames').boundingBox())!;
   await page.mouse.click(b.x + 9, b.y + 40);
-  await page.getByText('Layer folders', { exact: true }).click();
+  await expect(page.getByText('Layer folders', { exact: true })).toHaveCount(0);
   const read = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+  const folderAction = async (folder: string, action: string) => {
+    await page.getByRole('group', { name: 'Folder row ' + folder, exact: true }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: action, exact: true }).click();
+  };
+  await page.getByRole('button', { name: 'Add new folder', exact: true }).click();
   await page.getByLabel('Folder name', { exact: true }).fill('Characters');
   await page.getByRole('button', { name: 'Create folder', exact: true }).click();
   const root = (await read()).folders![0].id;
-  await page.getByLabel('Folder parent', { exact: true }).selectOption(root);
+  await folderAction('Characters', 'Add subfolder…');
+  await expect(page.getByLabel('Folder parent')).toHaveValue(root);
   await page.getByLabel('Folder name', { exact: true }).fill('Hero');
   await page.getByRole('button', { name: 'Create folder', exact: true }).click();
   const child = (await read()).folders![1].id;
-  await page.getByLabel('Active layer folder', { exact: true }).selectOption(child);
+  const row = page.getByRole('group', { name: 'Layer row Layer 1', exact: true });
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Move layer to folder', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Characters / Hero', exact: true }).click();
   const assigned = await read();
   expect(assigned.layers[0].folderId).toBe(child);
-  await expect(page.locator('.layer-name')).toContainText('Characters / Hero');
-  await page.getByRole('button', { name: 'Collapse folder rows', exact: true }).click();
-  await expect(page.locator('.layer-name')).toHaveCount(0);
+  await expect(row.locator('.layer-name span')).toHaveText('Layer 1');
+  await expect(row.locator('.folder-guides')).toHaveCSS('width', '20px');
+  await expect(page.getByRole('group', { name: 'Folder row Hero', exact: true }).locator('.folder-guides')).toHaveCSS('width', '10px');
+  const toggle = page.getByRole('button', { name: 'Toggle folder Characters', exact: true });
+  await toggle.click();
+  await expect(row).toHaveCount(0);
   expect(await read()).toEqual(assigned);
-  await page.getByRole('button', { name: 'Expand folder rows', exact: true }).click();
-  await expect(page.locator('.layer-name')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Lock folder layers', exact: true }).click();
+  await toggle.click();
+  await expect(row).toBeVisible();
+  await folderAction('Characters', 'Lock folder layers');
   expect((await read()).layers[0].locked).toBe(true);
-  await page.getByRole('button', { name: 'Unlock folder layers', exact: true }).click();
+  await folderAction('Characters', 'Unlock folder layers');
   expect(await read()).toEqual(assigned);
-  await page.getByLabel('Selected folder', { exact: true }).selectOption(root);
+  await folderAction('Characters', 'Folder properties…');
   await page.getByLabel('Folder name', { exact: true }).fill('Cast');
   await page.getByRole('button', { name: 'Update folder', exact: true }).click();
-  await expect(page.locator('.layer-name')).toContainText('Cast / Hero');
+  await expect(row.locator('.layer-name span')).toHaveText('Layer 1');
   const renamed = await read();
-  await page.getByRole('button', { name: 'Remove folder, keep layers', exact: true }).click();
+  await folderAction('Cast', 'Remove folder, keep layers');
   expect((await read()).folders).toEqual([{ id: child, name: 'Hero' }]);
   expect((await read()).layers).toEqual(assigned.layers);
   await page.getByLabel('Drawing stage').focus();
@@ -465,6 +477,29 @@ test('layer folders nest, collapse rows, retain artwork and remove with undo', a
   await page.keyboard.press('Control+Shift+z');
   expect((await read()).folders).toHaveLength(1);
   await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('the timeline layer divider resizes the header, frame grid and toolbar together', async ({ page }) => {
+  await page.goto('/');
+  const divider = page.getByRole('separator', { name: 'Resize timeline layers' });
+  const list = page.getByRole('group', { name: 'Timeline layers' });
+  const width = async () => Math.round((await list.boundingBox())!.width);
+  const original = await width();
+  const box = (await divider.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 90, box.y + box.height / 2);
+  await page.mouse.up();
+  await expect.poll(width).toBe(original + 90);
+  await expect(page.locator('.layer-actions')).toHaveCSS('width', (original + 90) + 'px');
+  expect((await page.getByLabel('Timeline frames', { exact: true }).boundingBox())!.x)
+    .toBe((await list.boundingBox())!.x + original + 90);
+  await page.reload();
+  await expect.poll(width).toBe(original + 90);
+  await divider.press('ArrowLeft');
+  await expect.poll(width).toBe(original + 80);
+  await divider.dblclick();
+  await expect.poll(width).toBe(original);
 });
 
 test('folder tree drag reparenting preserves paint order and supports root drops and undo', async ({
@@ -488,6 +523,7 @@ test('folder tree drag reparenting preserves paint order and supports root drops
   await page.getByRole('button', { name: 'Recover changes' }).click();
   const read = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+  await expect(page.getByRole('group', { name: 'Folder row B', exact: true })).toBeVisible();
   await page
     .getByRole('group', { name: 'Layer row Layer 1', exact: true })
     .dragTo(page.getByRole('group', { name: 'Folder row A', exact: true }));
@@ -1029,32 +1065,31 @@ test('folder sibling and artwork ordering are separate and undoable', async ({ p
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes' }).click();
-  await page
-    .getByRole('group', { name: 'Folder row A', exact: true })
-    .locator('.folder-name')
-    .click();
-  await page.getByText('Layer folders', { exact: true }).click();
+  const act = async (action: string) => {
+    await page.getByRole('group', { name: 'Folder row A', exact: true }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: action, exact: true }).click();
+  };
   const read = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
-  await page.getByRole('button', { name: 'Move folder later', exact: true }).click();
+  await act('Move folder later');
   expect((await read()).folders!.map((f) => f.id)).toEqual(['b', 'child', 'a']);
   expect((await read()).layers).toEqual(p.layers);
   await page.getByLabel('Drawing stage').focus();
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual(p);
-  await page.getByRole('button', { name: 'Bring folder artwork to front', exact: true }).click();
+  await act('Bring folder artwork to front');
   expect((await read()).layers.map((l) => l.name)).toEqual(['Outside', 'Layer 1', 'Nested']);
   await page.getByLabel('Drawing stage').focus();
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual(p);
-  await page.getByRole('button', { name: 'Send folder artwork to back', exact: true }).click();
+  await act('Send folder artwork to back');
   expect((await read()).layers.map((l) => l.name)).toEqual(['Layer 1', 'Nested', 'Outside']);
   await page.getByLabel('Drawing stage').focus();
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual(p);
-  await page.getByRole('button', { name: 'Lock folder layers', exact: true }).click();
+  await act('Lock folder layers');
   const locked = await read();
-  await page.getByRole('button', { name: 'Bring folder artwork to front', exact: true }).click();
+  await act('Bring folder artwork to front');
   await expect(page.getByRole('alert')).toContainText('Unlock all folder layers');
   expect(await read()).toEqual(locked);
 });

@@ -2005,9 +2005,33 @@
     positionFolder,
   } from '../../../packages/animation/src/folders';
   let selectedFolder = $state(''),
-    folderName = $state('New folder'),
-    folderParent = $state(''),
     collapsedFolders = $state<string[]>([]);
+  let folderDraft = $state<{ id?: string; name: string; parent: string; message: string }>();
+  function openFolderDialog(id?: string, parent?: string) {
+    if (scopedSymbol || busy || playing || preview || modal || gesture || timelineDrag) return;
+    const folder = project.folders?.find(item => item.id === id);
+    folderDraft = { id, name: folder?.name ?? 'New folder', parent: folder?.parentId ?? parent ?? '', message: '' };
+    modal = 'timelineFolder';
+  }
+  function closeFolderDialog() {
+    modal = null;
+    folderDraft = undefined;
+    void restoreFileCommandFocus(timelineCanvas);
+  }
+  function saveTimelineFolder() {
+    const draft = folderDraft;
+    if (!draft || scopedSymbol || modal !== 'timelineFolder') return;
+    const name = draft.name.trim(), parent = draft.parent || undefined;
+    if (!name) { draft.message = 'Enter a folder name.'; return; }
+    const changed = edit(draft.id ? 'Update folder' : 'Create folder', () => {
+      if (draft.id) updateFolder(project, draft.id, name, parent);
+      else selectedFolder = createFolder(project, name, parent);
+    }, true);
+    if (!changed) { draft.message = error; return; }
+    collapsedFolders = collapsedFolders.filter(id => !folderPath(project, parent).includes(id));
+    layerStart = Math.max(0, folderRows(project, collapsedFolders).findIndex(row => row.folderRowId === selectedFolder) - 1);
+    closeFolderDialog();
+  }
   function arrangeFolder(action: 'up' | 'down' | 'top' | 'bottom') {
     if (busy || gesture || timelineDrag || !selectedFolder) return;
     edit('Arrange folder ' + action, () => {
@@ -2018,15 +2042,11 @@
     layerStart = Math.max(0, expandedLayers.findIndex((l) => l.folderRowId === selectedFolder) - 1);
   }
   function editFolder(
-    action: 'create' | 'update' | 'remove' | 'hide' | 'show' | 'lock' | 'unlock',
+    action: 'remove' | 'hide' | 'show' | 'lock' | 'unlock',
   ) {
     if (busy || gesture || timelineDrag || scopedSymbol) return;
     edit('Folder ' + action, () => {
-      if (action === 'create')
-        selectedFolder = createFolder(project, folderName, folderParent || undefined);
-      else if (action === 'update')
-        updateFolder(project, selectedFolder, folderName, folderParent || undefined);
-      else if (action === 'remove') {
+      if (action === 'remove') {
         removeFolder(project, selectedFolder);
         selectedFolder = '';
       } else
@@ -2126,12 +2146,6 @@
     selected = [];
     groupScope = [];
     layerStart = 0;
-  }
-  function chooseFolder(value: string) {
-    selectedFolder = value;
-    const f = project.folders?.find((f) => f.id === value);
-    folderName = f?.name ?? 'New folder';
-    folderParent = f?.parentId ?? '';
   }
 
   import {
@@ -3061,7 +3075,7 @@
     frameStart = $state(0),
     layerStart = $state(0);
   let menu = $state(''),
-    modal = $state<'closeDocument' | 'save' | 'open' | 'help' | 'scenes' | 'preferences' | 'programCheck' | 'rememberedPreview' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'scriptPreview' | 'audioPreview' | 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | 'symbolButtonPreview' | 'libraryOpus' | 'audioImport' | 'fontImport' | 'videoAudioExport' | 'ffmpegExport' | 'nativeFFmpeg' | 'layerProperties' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
+    modal = $state<'closeDocument' | 'save' | 'open' | 'help' | 'scenes' | 'preferences' | 'programCheck' | 'rememberedPreview' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'scriptPreview' | 'audioPreview' | 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | 'symbolButtonPreview' | 'libraryOpus' | 'audioImport' | 'fontImport' | 'videoAudioExport' | 'ffmpegExport' | 'nativeFFmpeg' | 'layerProperties' | 'timelineFolder' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
     saveName = $state('Untitled'),
     folders = $state<string[]>([]);
   type ApplicationMenu = (typeof applicationMenuNames)[number];
@@ -6814,7 +6828,7 @@
       layerId = target!;
       selected = [];
     }
-    if (surface === 'folder') chooseFolder(target!);
+    if (surface === 'folder') selectedFolder = target!;
     if (surface === 'timeline' && !keyboardOrigin) {
       const box = timelineCanvas.getBoundingClientRect();
       const cell = Math.max(0, frameStart + Math.floor((e.clientX - box.left) / cellWidth));
@@ -7083,6 +7097,13 @@
     }
     else if (surface === 'folder')
       items = [
+        { label: 'Add subfolder…', run: () => openFolderDialog(undefined, selectedFolder) },
+        { label: 'Folder properties…', run: () => openFolderDialog(selectedFolder) },
+        { label: 'Select folder timeline layers', run: () => selectBatchLayers(folderMembers(project, selectedFolder).map(layer => layer.id)) },
+        { label: 'Move folder earlier', run: () => arrangeFolder('up') },
+        { label: 'Move folder later', run: () => arrangeFolder('down') },
+        { label: 'Bring folder artwork to front', run: () => arrangeFolder('top') },
+        { label: 'Send folder artwork to back', run: () => arrangeFolder('bottom') },
         { label: 'Show folder layers', run: () => editFolder('show') },
         { label: 'Hide folder layers', run: () => editFolder('hide') },
         { label: 'Lock folder layers', run: () => editFolder('lock') },
@@ -7092,6 +7113,14 @@
     else
       items = [
         { label: 'Layer properties…', run: openLayerProperties },
+        ...(!scopedSymbol && project.folders?.length ? [{
+          label: 'Move layer to folder', children: [
+            { id: undefined, label: 'Root' },
+            ...project.folders.map(folder => ({ id: folder.id, label: folderLabel(project, folder.id) })),
+          ].map(folder => ({ label: folder.label, disabled: activeLayer.folderId === folder.id, run: () => {
+            if (edit('Assign layer folder', () => assignFolder(project, layerId, folder.id), true)) revealActiveLayer(true);
+          } })),
+        }] : []),
         ...(!scopedSymbol && !maskOwner(layerId) && !project.layerMasks?.some(mask=>mask.maskLayerId===layerId) ? [{
           label: activeLayer.guideLayer ? 'Convert to normal layer' : 'Convert to guide layer',
           run: () => edit('Change guide layer', () => {
@@ -14653,7 +14682,7 @@
     if (!hit || cell >= (scopedSymbol ? 10000 : 100000)) return;
     if (hit.folderRowId) {
       timelineBlockSelected = false;
-      chooseFolder(hit.folderRowId);
+      selectedFolder = hit.folderRowId;
       return;
     }
     e.preventDefault();
@@ -19189,7 +19218,9 @@
         changeZoom={view=>{cellWidth=view.cellWidth;frameStart=view.frameStart;}}
         layerMax={Math.max(0,expandedLayers.length-timelineArtworkRows)}
         first={()=>transportTimeline(0)} last={()=>transportTimeline(project.duration-1)} play={toggleTimelinePlayback} toggleOnion={()=>onion=!onion}
-        keyframe={keyframe} removeKey={() => removeTimelineSelection('keys')} addLayer={addLayer} deleteLayer={deleteLayer} shiftLayer={shiftLayer} deleteDisabled={activeLayer.locked||project.layers.length<2||!!scopedSymbol&&layerId==='@base'}
+        keyframe={keyframe} removeKey={() => removeTimelineSelection('keys')} addLayer={addLayer}
+        addFolder={scopedSymbol ? undefined : () => openFolderDialog()} layerWidth={panelLayout.timelineLayerWidth}
+        resizeLayers={width=>panelLayout={...panelLayout,timelineLayerWidth:width}} canResizeLayers={()=>canResizeWorkspace('timeline')} deleteLayer={deleteLayer} shiftLayer={shiftLayer} deleteDisabled={activeLayer.locked||project.layers.length<2||!!scopedSymbol&&layerId==='@base'}
         changeFrameStart={value=>frameStart=value} changeLayerStart={value=>layerStart=value} down={timelineClick} move={timelineMove} up={timelineUp} keys={timelineKeys}
         frameOver={timelineAudioDragOver} frameDrop={dropAudioOnTimeline}
         context={e=>openContext(e,'timeline')} layerContext={e=>openContext(e,'layer',layerId)} cancel={e=>{timelineEdit.cancel(e.pointerId);endTimelineScrub(e.pointerId);}} blur={()=>{endTimelineScrub();timelineEdit.cancel();}}
@@ -19217,7 +19248,9 @@
           {/if}
         {/snippet}
         {#snippet rows()}
-            {#each visibleLayers as layer}<div
+            {#each visibleLayers as layer}
+              {@const depth = layer.folderRowId ? folderPath(project, layer.folderRowId).length - 1 : folderPath(project, layer.folderId).length}
+              <div
                 draggable={layerRename?.id!==layer.id}
                 role="group"
                 aria-label={layer.folderRowId
@@ -19249,18 +19282,10 @@
                 class:mask-layer={!!project.layerMasks?.some(m=>m.maskLayerId===layer.id)}
                 class:current={layer.id === layerId || layer.folderRowId === selectedFolder}
               >
+                {#if depth > 0}<span class="folder-guides" aria-hidden="true" style:width={`${depth * 10}px`}></span>{/if}
                 {#if layer.folderRowId}
                   <button
-                    class="folder-name"
-                    style:padding-left={(folderPath(project, layer.folderRowId).length - 1) * 10 +
-                      'px'}
-                    onclick={() => {
-                      chooseFolder(layer.folderRowId!);
-                      frameAnchor = frame;
-                      frameAnchorLayer = layerId;
-                    }}>{layer.name}</button
-                  >
-                  <button
+                    aria-expanded={!collapsedFolders.includes(layer.folderRowId)}
                     aria-label={'Toggle folder ' + layer.name}
                     onclick={() => {
                       const id = layer.folderRowId!;
@@ -19270,8 +19295,17 @@
                       layerStart = 0;
                     }}>{collapsedFolders.includes(layer.folderRowId) ? '▸' : '▾'}</button
                   >
+                  <button
+                    class="folder-name"
+                    ondblclick={() => openFolderDialog(layer.folderRowId)}
+                    onclick={() => {
+                      selectedFolder = layer.folderRowId!;
+                      frameAnchor = frame;
+                      frameAnchorLayer = layerId;
+                    }}>{layer.name}</button
+                  >
                 {:else}
-                  <TimelineLayerControls {shortcutTitle} renameShortcut={shortcutAria(shortcutOverrides,'renameLayer',macShortcuts)} isRenameKey={event=>shortcutForKey(event,shortcutOverrides)==='renameLayer'} {layer} current={layer.id===layerId} label={layer.folderId ? folderLabel(project,layer.folderId)+' / '+layer.name : layer.name} icon={project.layerMasks?.some(m=>m.maskLayerId===layer.id)?'◩':maskOwner(layer.id)?'↳':layer.guideLayer?'⌁':'▱'} tween={tweenLayerLabel(layer)} renaming={layerRename?.id===layer.id} name={layerRename?.id===layer.id?layerRename.name:layer.name}
+                  <TimelineLayerControls {shortcutTitle} renameShortcut={shortcutAria(shortcutOverrides,'renameLayer',macShortcuts)} isRenameKey={event=>shortcutForKey(event,shortcutOverrides)==='renameLayer'} {layer} current={layer.id===layerId} icon={project.layerMasks?.some(m=>m.maskLayerId===layer.id)?'◩':maskOwner(layer.id)?'↳':layer.guideLayer?'⌁':'▱'} tween={tweenLayerLabel(layer)} renaming={layerRename?.id===layer.id} name={layerRename?.id===layer.id?layerRename.name:layer.name}
                   select={()=>{layerId=layer.id;selected=[];}} rename={()=>beginLayerRename(layer.id)} commit={(name,restore)=>{if(layerRename)closeLayerRename(layerRename,restore,name);}} cancel={restore=>{if(layerRename)closeLayerRename(layerRename,restore);}}
                   toggle={kind=>toggleLayerOption(layer,kind)}/>
 
@@ -19429,93 +19463,6 @@
       {/if}
       {#if frameAnchor !== null && frameAnchorLayer === layerId}
         <DockPanel id="frames" heading="FRAME RANGE">
-          <details>
-            <summary>Layer folders</summary>
-            <label
-              >Folder<select
-                aria-label="Selected folder"
-                value={selectedFolder}
-                onchange={(e) => chooseFolder(e.currentTarget.value)}
-                ><option value="">New folder</option>{#each project.folders ?? [] as f}<option
-                    value={f.id}>{folderLabel(project, f.id)}</option
-                  >{/each}</select
-              ></label
-            >
-            <label
-              >Name<input aria-label="Folder name" bind:value={folderName} maxlength="80" /></label
-            >
-            <label
-              >Parent<select aria-label="Folder parent" bind:value={folderParent}
-                ><option value="">Root</option>{#each project.folders ?? [] as f}<option
-                    value={f.id}>{folderLabel(project, f.id)}</option
-                  >{/each}</select
-              ></label
-            >
-            <button onclick={() => editFolder('create')}>Create folder</button>
-            <button disabled={!selectedFolder} onclick={() => editFolder('update')}
-              >Update folder</button
-            >
-            <button disabled={!selectedFolder} onclick={() => editFolder('remove')}
-              >Remove folder, keep layers</button
-            >
-            <label
-              >Layer folder<select
-                aria-label="Active layer folder"
-                value={activeLayer.folderId ?? ''}
-                onchange={(e) =>
-                  edit('Assign layer folder', () =>
-                    assignFolder(project, layerId, e.currentTarget.value || undefined),
-                  )}
-                ><option value="">Root</option>{#each project.folders ?? [] as f}<option
-                    value={f.id}>{folderLabel(project, f.id)}</option
-                  >{/each}</select
-              ></label
-            >
-            <button
-              disabled={!selectedFolder}
-              onclick={() => {
-                collapsedFolders = collapsedFolders.includes(selectedFolder)
-                  ? collapsedFolders.filter((id) => id !== selectedFolder)
-                  : [...collapsedFolders, selectedFolder];
-                layerStart = 0;
-              }}
-              >{collapsedFolders.includes(selectedFolder)
-                ? 'Expand folder rows'
-                : 'Collapse folder rows'}</button
-            >
-            <button disabled={!selectedFolder} onclick={() => editFolder('hide')}
-              >Hide folder layers</button
-            ><button disabled={!selectedFolder} onclick={() => editFolder('show')}
-              >Show folder layers</button
-            >
-            <button disabled={!selectedFolder} onclick={() => editFolder('lock')}
-              >Lock folder layers</button
-            ><button disabled={!selectedFolder} onclick={() => editFolder('unlock')}
-              >Unlock folder layers</button
-            >
-            <p class="hint">
-              Sibling order changes folder rows only. Front/back changes artwork stacking for all
-              descendant layers, keeping their internal order.
-            </p>
-            <button disabled={foregroundBusy || !selectedFolder} onclick={() => arrangeFolder('up')}
-              >Move folder earlier</button
-            >
-            <button disabled={foregroundBusy || !selectedFolder} onclick={() => arrangeFolder('down')}
-              >Move folder later</button
-            >
-            <button disabled={foregroundBusy || !selectedFolder} onclick={() => arrangeFolder('top')}
-              >Bring folder artwork to front</button
-            >
-            <button disabled={foregroundBusy || !selectedFolder} onclick={() => arrangeFolder('bottom')}
-              >Send folder artwork to back</button
-            >
-
-            <p class="hint">
-              Folders organize layers without changing paint order. Removing a folder promotes its
-              layers and children. Collapse affects timeline rows only.
-            </p>
-          </details>
-
           <details>
             <summary>Layer organization</summary>
             <button onclick={() => organizeLayer('duplicate')}>Duplicate layer</button>
@@ -20060,12 +20007,6 @@
             <p>{selectedBatchLayers.length} layers selected for batch edits</p>
             <button onclick={() => selectBatchLayers(project.layers.map((l) => l.id))}
               >Select all timeline layers</button
-            >
-            <button
-              disabled={!selectedFolder}
-              onclick={() =>
-                selectBatchLayers(folderMembers(project, selectedFolder).map((l) => l.id))}
-              >Select folder timeline layers</button
             >
             <button onclick={() => selectBatchLayers([])}>Clear timeline layer selection</button>
             {#each project.layers as layer (layer.id)}
@@ -22588,6 +22529,24 @@
   <PopupWindow class="dialog script-preview-dialog" aria-label="Preview saved scripts" title="Preview saved scripts" close={dismissScriptDialog} focus='.dialog-close'
     onkeydown={wrapDialogTab} oncancel={event=>{event.preventDefault();dismissScriptDialog();}}>
     <ScriptPreview artwork={scriptArtwork!} config={scriptProgramSnapshot.config} sources={scriptProgramSnapshot.sources} validate={validateSceneScriptPreview} openSource={openProgramDiagnostic} loadScriptSound={scriptAudioLoader} />
+  </PopupWindow>
+{:else if modal==='timelineFolder' && folderDraft}
+  <PopupWindow class="dialog layer-properties-dialog" title={folderDraft.id ? 'Folder properties' : 'New layer folder'}
+    close={closeFolderDialog} focus='input[aria-label="Folder name"]' oncancel={event=>{event.preventDefault();closeFolderDialog();}}>
+    <form class="timeline-folder-form" onsubmit={event=>{event.preventDefault();saveTimelineFolder();}}>
+      <label>Name<input aria-label="Folder name" maxlength="80" bind:value={folderDraft.name} onfocus={event=>event.currentTarget.select()} /></label>
+      <label>Parent folder<select aria-label="Folder parent" bind:value={folderDraft.parent}>
+        <option value="">Root</option>
+        {#each project.folders ?? [] as folder}
+          {#if !folderDraft.id || !folderPath(project, folder.id).includes(folderDraft.id)}
+            <option value={folder.id}>{folderLabel(project, folder.id)}</option>
+          {/if}
+        {/each}
+      </select></label>
+      {#if folderDraft.message}<p role="alert">{folderDraft.message}</p>{/if}
+      <footer><button type="button" onclick={closeFolderDialog}>Cancel</button>
+        <button class="primary-button" disabled={!folderDraft.name.trim()}>{folderDraft.id ? 'Update folder' : 'Create folder'}</button></footer>
+    </form>
   </PopupWindow>
 {:else if modal==='layerProperties' && layerProperties}
   <PopupWindow class="dialog layer-properties-dialog" aria-label="Layer properties" title="Layer properties" close={dismissLayerProperties}

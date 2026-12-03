@@ -252,6 +252,7 @@ test('layer and folder context actions target the clicked row', async ({ page })
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes' }).click();
+  await expect(page.getByRole('group', { name: 'Folder row Artwork', exact: true })).toBeVisible();
   await page
     .getByRole('group', { name: 'Layer row Layer 1', exact: true })
     .click({ button: 'right' });
