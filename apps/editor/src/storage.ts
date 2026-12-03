@@ -1,4 +1,5 @@
 import type { DirectoryStore, AudioAssetStore, CommitReceipt } from '../../../packages/document/src/storage';
+import { isDraftAudioLocation, temporaryAudioDirectory } from './draft-audio-storage';
 export const desktop = '__TAURI_INTERNALS__' in window;
 export async function request<T>(op: string, args: Record<string, unknown> = {}): Promise<T> {
   if (desktop) {
@@ -110,6 +111,7 @@ function nativeAudioDirectory(project: string): AudioAssetStore {
 }
 
 export function audioDirectory(project:string):AudioAssetStore{
+ if(isDraftAudioLocation(project))return temporaryAudioDirectory(project);
  if(desktop)return nativeAudioDirectory(project);
  return {async readAudio(path,signal){
   signal?.throwIfAborted();

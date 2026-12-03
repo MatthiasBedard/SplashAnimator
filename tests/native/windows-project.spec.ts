@@ -2417,6 +2417,75 @@ test('Windows audio preview schedules 22050 Hz output and releases playback',asy
  }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 });
 
+test('Windows saves and reopens audio imported before the first project save', async ({ playwright }) => {
+  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
+  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-draft-audio-'));
+  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
+  try {
+    app = await launchNative(playwright.chromium, root, 'draft-audio');
+    const { page, owner } = app;
+    await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('button', { name: 'Register…', exact: true }).click();
+    const register = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+    const licenseCode = register.getByLabel('Signed license code');
+    if (await licenseCode.isVisible()) {
+      await licenseCode.fill(await readFile(license!, 'utf8'));
+      await register.getByRole('button', { name: 'Register license', exact: true }).click();
+      await expect(register.getByRole('status')).toContainText('License registered.');
+    }
+    await page.keyboard.press('Escape');
+    const file = page.getByRole('button', { name: 'File', exact: true });
+    await file.click();
+    await page.getByRole('button', { name: 'Import audio to timeline…', exact: true }).click();
+    const audio = page.getByRole('dialog', { name: 'Import audio', exact: true });
+    const wav = Buffer.from(pcm16WavFixture([Array(800).fill(12288)]));
+    await audio.getByLabel('Audio file').setInputFiles({ name: 'draft.wav', mimeType: 'audio/wav', buffer: wav });
+    await audio.getByRole('button', { name: 'Import audio asset', exact: true }).click();
+    await expect(audio.getByRole('status')).toContainText('Placed on the timeline');
+    await page.keyboard.press('Escape');
+    const stage = page.getByLabel('Drawing stage', { exact: true });
+    const before = await projectSnapshot(page);
+    const pathToAsset = before.assets[0].path;
+    const temporaryFiles = () => page.evaluate(async (projectId) => {
+      const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('draft-audio:' + projectId));
+      const project = Array.from(new Uint8Array(hash), value => value.toString(16).padStart(2, '0')).join('');
+      const storage = await navigator.storage.getDirectory();
+      const drafts = await storage.getDirectoryHandle('splash-draft-audio');
+      try { await drafts.getDirectoryHandle(project); return true; }
+      catch (cause) {
+        if (cause instanceof DOMException && cause.name === 'NotFoundError') return false;
+        throw cause;
+      }
+    }, before.id);
+    expect(await temporaryFiles()).toBe(true);
+    await stage.press('Control+s');
+    const save = page.getByRole('dialog', { name: 'Save project', exact: true });
+    await save.getByLabel('Project name').fill(fixtureName);
+    await Promise.all([
+      selectFolder(owner, 'Choose parent folder for new .spl project', root),
+      save.getByRole('button', { name: 'Save project folder', exact: true }).click(),
+    ]);
+    await expect(save.getByRole('alert')).toHaveCount(0);
+    await expect(save).toHaveCount(0);
+    expect(await temporaryFiles()).toBe(false);
+    const folder = path.join(root, fixtureName + '.spl');
+    const stored = await loadProject(new NodeDirectoryStore(folder));
+    expect(stored.missingAssets).toEqual([]);
+    expect(stored.project).toEqual({ ...before, name: fixtureName });
+    expect(await readFile(path.join(folder, pathToAsset))).toEqual(wav);
+    await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
+    await openNativeProject(app, folder);
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await page.getByRole('separator', { name: 'Resize timeline', exact: true }).press('End');
+    await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state', 'ready');
+    await expect(page.locator('[data-waveform-samples]')).not.toHaveAttribute('d', '');
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
 test('Windows reports the browser-only script preview boundary without modifying saved audio',async({playwright})=>{
  test.skip(process.platform!=='win32'||!binary,'Requires the packaged Windows editor.');
  const root=await mkdtemp(path.join(tmpdir(),'splash-native-script-audio-'));

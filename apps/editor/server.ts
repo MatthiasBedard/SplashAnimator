@@ -10,6 +10,7 @@ import {
 /** Filesystem bridge for local Vite development. Bundled playback needs no server. */
 export function projectServer(): Plugin {
   const root = path.resolve(process.env.SPLASH_PROJECTS || '.local-projects');
+  const firstSaves = new Map<string, { dev: bigint; ino: bigint }>();
   const projectPath = (name: string) => {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9 _-]{0,80}\.spl$/.test(name))
       throw new Error('Use a project name containing letters, numbers, spaces, - or _');
@@ -18,7 +19,12 @@ export function projectServer(): Plugin {
   return {
     name: 'splash-local-projects',
     configureServer(server) {
-      server.middlewares.use('/api/audio-assets', audioAssetHandler(root));
+      server.middlewares.use('/api/audio-assets', audioAssetHandler(root, async name => {
+        const original = firstSaves.get(name);
+        if (!original) return false;
+        const current = await fs.lstat(projectPath(name), { bigint: true });
+        return current.isDirectory() && current.dev === original.dev && current.ino === original.ino;
+      }));
       server.middlewares.use('/api/projects', async (req, res) => {
         res.setHeader('Content-Type', 'application/json');
         try {
@@ -56,6 +62,7 @@ export function projectServer(): Plugin {
             switch (q.op) {
               case 'create':
                 await createDirectory(project);
+                firstSaves.set(q.project, await fs.lstat(project, { bigint: true }));
                 result = q.project;
                 break;
               case 'duplicate':
@@ -78,6 +85,7 @@ export function projectServer(): Plugin {
                 break;
               case 'commit':
                 await store.commit(q.path, q.content, q.expected);
+                if (q.path === 'project.json') firstSaves.delete(q.project);
                 result = true;
                 break;
               default:

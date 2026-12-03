@@ -2,7 +2,7 @@ import type {IncomingMessage,ServerResponse} from 'node:http';
 import path from 'node:path';
 import {NodeDirectoryStore} from '../../packages/document/src/node-store';
 /** Development-only binary endpoint. Serial admission bounds resident request bodies. */
-export function audioAssetHandler(root:string){
+export function audioAssetHandler(root:string, canStageFirstSave?: (project: string) => Promise<boolean>){
  let busy=false;
  return async(req:IncomingMessage,res:ServerResponse)=>{
   res.setHeader('Connection','close');res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');
@@ -21,7 +21,8 @@ export function audioAssetHandler(root:string){
    const size=Number(length);if(!Number.isSafeInteger(size)||(operation==='read'?size!==0:size<12||size>64*1024*1024))throw new Error('Audio upload exceeds byte limits.');
    if(busy)throw new Error('Another audio upload is in progress.');busy=true;admitted=true;
    const store=new NodeDirectoryStore(path.join(root,project));
-   if(!await store.exists('project.json'))throw new Error('Save the project before importing audio.');
+   if(!await store.exists('project.json') && !await canStageFirstSave?.(project))
+    throw new Error('Select an existing project or create a project folder before storing audio.');
    controller.signal.throwIfAborted();
    const bytes=new Uint8Array(size);let offset=0;
    for await(const chunk of req){controller.signal.throwIfAborted();const data=chunk as Buffer;if(offset+data.length>size)throw new Error('Audio upload length changed.');bytes.set(data,offset);offset+=data.length;}

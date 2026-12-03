@@ -4,6 +4,8 @@ import {promises as fs} from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {audioAssetHandler} from '../apps/editor/audio-server';
+import {projectServer} from '../apps/editor/server';
+import {createServer as createViteServer} from 'vite';
 import {createDirectory,NodeDirectoryStore} from '../packages/document/src/node-store';
 import {saveProject} from '../packages/document/src/storage';
 import {newProject} from '../packages/document/src';
@@ -18,6 +20,53 @@ async function setup(){
  return {root,store,send,headers,port:address.port};
 }
 const wav=()=>pcm16WavFixture([[0,1234,-32768]]);
+it('stages first-save audio only for a folder created by the development bridge', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'splash-audio-first-save-'));
+  roots.push(root);
+  vi.stubEnv('SPLASH_PROJECTS', root);
+  const vite = await createViteServer({
+    configFile: false,
+    cacheDir: path.join(root, '.vite'),
+    optimizeDeps: { noDiscovery: true },
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
+    plugins: [projectServer()],
+  });
+  try {
+    const server = createServer(vite.middlewares);
+    servers.push(server);
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw Error('Missing bridge port.');
+    const name = 'New.spl', assetPath = 'assets/audio/test.wav';
+    const post = (endpoint: string, body: Buffer, headers: Record<string, string>) => new Promise<number>((resolve, reject) => {
+      const req = request({
+        hostname: '127.0.0.1', port: address.port, path: endpoint, method: 'POST',
+        headers: { Host: '127.0.0.1:1420', Origin: 'http://127.0.0.1:1420', 'Content-Length': body.length, ...headers },
+      }, response => {
+        response.resume();
+        response.on('end', () => resolve(response.statusCode!));
+      });
+      req.on('error', reject);
+      req.end(body);
+    });
+    const upload = (project: string) => post('/api/audio-assets', Buffer.from(wav()), {
+      'Content-Type': 'application/octet-stream', 'X-Splash-Project': project, 'X-Splash-Path': assetPath,
+    });
+    await createDirectory(path.join(root, 'Other.spl'));
+    expect(await upload('Other.spl')).toBe(400);
+    expect(await post('/api/projects', Buffer.from(JSON.stringify({ op: 'create', project: name })),
+      { 'Content-Type': 'application/json' })).toBe(200);
+    expect(await upload(name)).toBe(200);
+    expect(await fs.readFile(path.join(root, name, assetPath))).toEqual(Buffer.from(wav()));
+    expect(await upload(name)).toBe(400);
+    await fs.rename(path.join(root, name), path.join(root, 'Original.spl'));
+    await createDirectory(path.join(root, name));
+    expect(await upload(name)).toBe(400);
+  } finally {
+    await vite.close();
+    vi.unstubAllEnvs();
+  }
+});
 it('transports exact binary bytes and never overwrites an existing asset',async()=>{
  const {store,send}=await setup();expect((await send(wav())).status).toBe(200);expect(await store.readAudio('assets/audio/test.wav')).toEqual(wav());
  expect((await send(new Uint8Array(50))).status).toBe(400);expect(await store.readAudio('assets/audio/test.wav')).toEqual(wav());

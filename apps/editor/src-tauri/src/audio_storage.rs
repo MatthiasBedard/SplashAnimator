@@ -44,7 +44,7 @@ pub(crate) fn main_editor(window: &WebviewWindow) -> Result<()> {
     }
 }
 
-fn asset_path(root: &Path, name: &str) -> Result<PathBuf> {
+fn asset_path(root: &Path, name: &str, staging_first_save: bool) -> Result<PathBuf> {
     let stem = name
         .strip_prefix("assets/audio/")
         .and_then(|name| name.strip_suffix(".wav"))
@@ -64,7 +64,7 @@ fn asset_path(root: &Path, name: &str) -> Result<PathBuf> {
     {
         return Err("Invalid project WAV asset path.".into());
     }
-    if !relative(root, "project.json")?.is_file() {
+    if !staging_first_save && !relative(root, "project.json")?.is_file() {
         return Err("Save the project before storing audio.".into());
     }
     let path = relative(root, name)?;
@@ -97,18 +97,18 @@ pub(crate) fn validate_wav(bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn write_audio(root: &Path, name: &str, bytes: &[u8], check_folder: impl FnOnce() -> Result<()>) -> Result<()> {
+fn write_audio(root: &Path, name: &str, bytes: &[u8], staging_first_save: bool, check_folder: impl FnOnce() -> Result<()>) -> Result<()> {
     validate_wav(bytes)?;
-    let path = asset_path(root, name)?;
+    let path = asset_path(root, name, staging_first_save)?;
     crate::save_publication::write_component(root, &path, |staged| staged.write_all(bytes), || {
         check_folder()?;
-        asset_path(root, name)?;
+        asset_path(root, name, staging_first_save)?;
         Ok(())
     })
 }
 
-fn read_audio(root: &Path, name: &str) -> Result<Vec<u8>> {
-    let file = File::open(asset_path(root, name)?).map_err(err)?;
+fn read_audio(root: &Path, name: &str, staging_first_save: bool) -> Result<Vec<u8>> {
+    let file = File::open(asset_path(root, name, staging_first_save)?).map_err(err)?;
     let metadata = file.metadata().map_err(err)?;
     let size = metadata.len();
     if !metadata.is_file() || !(12..=MAX_WAV_BYTES as u64).contains(&size) {
@@ -153,7 +153,8 @@ pub async fn project_audio_read(
             .try_lock()
             .map_err(|_| "Another audio transfer is in progress.")?;
         folder.verify()?;
-        let bytes = read_audio(&folder.root, &owner.path)?;
+        let staging = folder.identity.staging_first_save.load(std::sync::atomic::Ordering::Acquire);
+        let bytes = read_audio(&folder.root, &owner.path, staging)?;
         folder.verify()?;
         Ok::<_, String>(bytes)
     })
@@ -177,7 +178,8 @@ pub async fn project_audio_write(
     let _transfer = AUDIO_FILE_TRANSFER
         .try_lock()
         .map_err(|_| "Another audio transfer is in progress.")?;
-    write_audio(&folder.root, &owner.path, wav, || folder.verify())
+    let staging = folder.identity.staging_first_save.load(std::sync::atomic::Ordering::Acquire);
+    write_audio(&folder.root, &owner.path, wav, staging, || folder.verify())
 }
 
 #[cfg(test)]
@@ -190,12 +192,14 @@ mod tests {
     fn round_trips_owned_bytes_and_preserves_existing_assets() {
         let root = crate::test_tempdir().unwrap();
         let name = "assets/audio/track_1.wav";
-        assert!(write_audio(root.path(), name, WAV_HEADER, || Ok(())).is_err());
+        assert!(write_audio(root.path(), name, WAV_HEADER, false, || Ok(())).is_err());
+        write_audio(root.path(), name, WAV_HEADER, true, || Ok(())).unwrap();
+        assert!(read_audio(root.path(), name, false).is_err());
+        assert_eq!(read_audio(root.path(), name, true).unwrap(), WAV_HEADER);
         fs::write(root.path().join("project.json"), "{}").unwrap();
-        write_audio(root.path(), name, WAV_HEADER, || Ok(())).unwrap();
         let replacement = b"RIFF\x05\0\0\0WAVE\x01";
-        assert!(write_audio(root.path(), name, replacement, || Ok(())).is_err());
-        assert_eq!(read_audio(root.path(), name).unwrap(), WAV_HEADER);
+        assert!(write_audio(root.path(), name, replacement, false, || Ok(())).is_err());
+        assert_eq!(read_audio(root.path(), name, false).unwrap(), WAV_HEADER);
         assert_eq!(
             fs::read_dir(root.path().join("assets/audio"))
                 .unwrap()
@@ -207,12 +211,13 @@ mod tests {
             "assets/audio/NUL.wav",
             "assets/audio/other.mp3",
         ] {
-            assert!(write_audio(root.path(), name, WAV_HEADER, || Ok(())).is_err());
+            assert!(write_audio(root.path(), name, WAV_HEADER, false, || Ok(())).is_err());
         }
         assert!(write_audio(
             root.path(),
             "assets/audio/truncated.wav",
             &replacement[..12],
+            false,
             || Ok(())
         )
         .is_err());

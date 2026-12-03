@@ -40,6 +40,7 @@ struct Projects(Mutex<HashMap<PathBuf, Arc<DirectoryIdentity>>>);
 struct DirectoryIdentity {
     handle: same_file::Handle,
     released: AtomicBool,
+    staging_first_save: AtomicBool,
 }
 
 struct AuthorizedFolder {
@@ -123,6 +124,9 @@ fn relative(root: &Path, value: &str) -> Result<PathBuf> {
     let path = root.join(value); no_links(&path)?; Ok(path)
 }
 fn register(state: &Projects, folder: PathBuf) -> Result<String> {
+    register_folder(state, folder, false)
+}
+fn register_folder(state: &Projects, folder: PathBuf, staging_first_save: bool) -> Result<String> {
     no_links(&folder)?;
     if folder.extension().and_then(|s| s.to_str()) != Some("spl") || !folder.is_dir() {
         return Err("Select an actual .spl directory".into());
@@ -139,6 +143,7 @@ fn register(state: &Projects, folder: PathBuf) -> Result<String> {
         registered.insert(root.clone(), Arc::new(DirectoryIdentity {
             handle,
             released: AtomicBool::new(false),
+            staging_first_save: AtomicBool::new(staging_first_save),
         }));
     }
     Ok(root.to_string_lossy().into_owned())
@@ -381,6 +386,7 @@ fn project_operation(request: Request, state: tauri::State<Projects>, window: ta
                 }
             }
             let folder = parent.join(name); fs::create_dir(&folder).map_err(err)?;
+            let staging_first_save = original.is_none();
             if let Some(original) = original {
                 save_copy::copy_project(&original.root, &folder, || original.verify(), || {
                     #[cfg(feature = "native-project-test")]
@@ -392,7 +398,7 @@ fn project_operation(request: Request, state: tauri::State<Projects>, window: ta
             } else {
                 initialize_empty_project(&folder)?;
             }
-            return Ok(json!(register(&state, folder)?));
+            return Ok(json!(register_folder(&state, folder, staging_first_save)?));
         }
         _ => {}
     }
@@ -418,7 +424,7 @@ fn project_operation(request: Request, state: tauri::State<Projects>, window: ta
         },
         "commit" => {
             let content = required(&q.content)?;
-            Ok(json!(commit_with_publish_check(root, name, content, q.expected.as_deref(), || {
+            let receipt = commit_with_publish_check(root, name, content, q.expected.as_deref(), || {
                 folder.verify()?;
                 // On Unix a component can have been renamed successfully before its
                 // directory flush failed. Retry may reuse that file without rewriting it.
@@ -436,7 +442,11 @@ fn project_operation(request: Request, state: tauri::State<Projects>, window: ta
                     folder.verify()?;
                 }
                 Ok(())
-            })?))
+            })?;
+            if name == "project.json" {
+                folder.identity.staging_first_save.store(false, Ordering::Release);
+            }
+            Ok(json!(receipt))
         },
         _ => Err("Unknown project operation".into())
     }

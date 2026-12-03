@@ -185,7 +185,8 @@
   import { audioImportFormat } from '../../../packages/audio/src/import-formats';
   import {startMovieAudioWithEvents,startTimelineAudioPlayback,type TimelineAudioPlayback} from '../../../packages/audio/src/playback';
   let libraryAudioFiles=$state.raw<File[]>([]);
-  const audioImportAvailable=desktop||(import.meta.env.DEV&&location.origin==='http://127.0.0.1:1420');
+  const savedAudioAvailable=desktop||(import.meta.env.DEV&&location.origin==='http://127.0.0.1:1420');
+  const draftAudioProjects = new SvelteSet<string>();
   type TimelineAudioRange = { startFrame: number; endFrame: number };
   type TimelineAudioJob = {
     controller: AbortController;
@@ -265,11 +266,11 @@
       return;
     }
     const folder=timelineAudioFolder;
-    if(!audioImportAvailable||!folder||!sceneTimelineHasAudio||sampledStageMode||preview){playing=true;return;}
+    if(!folder||!sceneTimelineHasAudio||sampledStageMode||preview){playing=true;return;}
     startTimelineAudio(folder);
   }
   function canStartTimelineAudio(){
-    return !!(audioImportAvailable&&timelineAudioFolder&&sceneTimelineHasAudio&&!sampledStageMode&&!preview&&
+    return !!(timelineAudioFolder&&sceneTimelineHasAudio&&!sampledStageMode&&!preview&&
       !playing&&!timelineAudio&&!busy&&!gesture&&!timelineDrag&&!timelineScrub.active&&!timelineEdit.active&&
       !penDraft&&!modal&&!pendingDrawingJobs&&!futureTimelineBlock);
   }
@@ -356,7 +357,7 @@
     audioImportOrigin=origin;playing=false;modal='audioImport';menu='';
   }
   function canImportAudioFromFile(destination: 'library' | 'timeline') {
-    if (!audioImportAvailable || !timelineAudioFolder || !license.savingAllowed ||
+    if (!timelineAudioImportLocation || !license.savingAllowed ||
         libraryImportBlocked(true, !!scopedSymbol) || playing || preview || timelineAudio ||
         timelineDrag || timelineScrub.active || timelineEdit.active) return false;
     return destination === 'library' ||
@@ -411,14 +412,14 @@
       drafts.every(draft => selectionTrajectoryStamp(draft.state.project) === draft.stamp));
   }
   async function importAudioBatch(files: File[], signal: AbortSignal, placementMode: AudioBatchPlacement) {
-    const folder = timelineAudioFolder, owner = project, ownerHistory = history, revision = historyTick;
+    const folder = timelineAudioImportLocation, owner = project, ownerHistory = history, revision = historyTick;
     const scope = scopedSymbol;
     const placeOnTimeline = placementMode !== 'library', separateLayers = placementMode === 'separate-layers';
     const target = audioImportPlacement, placement = placeOnTimeline ? target : undefined;
     const libraryOrigin = libraryFolder, folderOverride = audioImportFolderOverride;
     const destination = folderOverride ?? libraryOrigin;
-    if (!audioImportAvailable || !folder || busy || gesture || audioImportReplacement || modal !== 'audioImport')
-      throw Error('Open audio import in a saved project before importing several files.');
+    if (!folder || busy || gesture || audioImportReplacement || modal !== 'audioImport')
+      throw Error('Open audio import and finish pending edits before importing several files.');
     if (placeOnTimeline && (!placement || !project.layers.some(layer =>
       layer.id === placement.layerId && !layer.locked && (!scope || layer.visible))))
       throw Error('Choose an unlocked timeline layer before importing audio onto it.');
@@ -431,13 +432,14 @@
     const drafts = scope ? symbolDraftStack(captureSymbolDraft(scope)) : [];
     const current = () => {
       license.assertOutputAllowed();
-      if (project !== owner || history !== ownerHistory || historyTick !== revision || timelineAudioFolder !== folder ||
+      if (project !== owner || history !== ownerHistory || historyTick !== revision || timelineAudioImportLocation !== folder ||
           scopedSymbol !== scope || modal !== 'audioImport' || audioImportPlacement !== target || audioImportReplacement ||
           libraryFolder !== libraryOrigin || audioImportFolderOverride !== folderOverride || !audioImportDraftsCurrent(drafts))
         throw Error('Project or import dialog changed.');
       return project;
     };
     busy = true;
+    if (isDraftAudioLocation(folder)) draftAudioProjects.add(folder);
     try {
       const { importAudioLibraryBatch, AudioImportBatchPersistenceError } = await import('../../../packages/audio/src/import');
       let publishScoped: (() => void) | undefined;
@@ -465,9 +467,9 @@
     }
   }
   async function importAudioFile(file: File, signal: AbortSignal, placeOnTimeline = false) {
-    const folder = timelineAudioFolder;
-    if (!audioImportAvailable || !folder || busy || gesture)
-      throw Error('Save the project and finish pending edits before importing audio.');
+    const folder = timelineAudioImportLocation;
+    if (!folder || busy || gesture)
+      throw Error('Finish pending edits and open audio import in a supported editor.');
     license.assertOutputAllowed();
     const scope = scopedSymbol, target = audioImportPlacement, placement = placeOnTimeline ? target : undefined;
     const replacement = audioImportReplacement;
@@ -483,7 +485,7 @@
     const current = () => {
       license.assertOutputAllowed();
       if (scopedSymbol !== scope || project !== original || history !== owner || historyTick !== revision ||
-          timelineAudioFolder !== folder || modal !== 'audioImport' || audioImportPlacement !== target ||
+          timelineAudioImportLocation !== folder || modal !== 'audioImport' || audioImportPlacement !== target ||
           audioImportReplacement !== replacement || libraryFolder !== libraryOrigin || audioImportFolderOverride !== folderOverride ||
           !audioImportDraftsCurrent(drafts))
         throw Error('Project or import dialog changed.');
@@ -491,6 +493,7 @@
     };
     const label = replacement ? 'Replace Library sound' : placement ? 'Import audio onto timeline' : 'Import audio asset';
     busy = true;
+    if (isDraftAudioLocation(folder)) draftAudioProjects.add(folder);
     try {
       const { prepareAudioImport, persistAudioImport, AudioImportPersistenceError } = await import('../../../packages/audio/src/import');
       signal.throwIfAborted();
@@ -888,7 +891,7 @@
     }
     const initialRange=selected?{firstFrame:rangeStart+1,lastFrame:rangeEnd+1}:undefined;
     audioPreviewConfig={fps:project.fps,duration:project.duration,exportOpus:format==='opus',initialRange,sceneSoundtrack:saved,movieAudioClips,presentationProject:desktop?undefined:snapshot??clone($state.snapshot(project)),savedProject:snapshot,
-      loadSaved:saved&&audioImportAvailable&&projectFolder?((store)=>async(path:string,signal:AbortSignal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}))(audioDirectory(projectFolder)):undefined,
+      loadSaved:saved ? timelineAudioPreviewLoader() : undefined,
       followFrame:next=>{if(!valid()||playing)throw new Error('Stage changed; reopen audio preview.');if(!Number.isSafeInteger(next)||next<0||next>=project.duration)throw new Error('Invalid audio stage frame.');owned=true;frame=next;},
       releaseFrame:()=>{if(owned&&project===original&&historyTick===revision&&!playing)frame=originalFrame;owned=false;},
     };playing=false;modal='audioPreview';menu='';
@@ -903,7 +906,7 @@
   }
   function timelineAudioPreviewLoader(): EditorAudioPreviewConfig['loadSaved'] {
     const folder = timelineAudioFolder;
-    if (!audioImportAvailable || !folder) return;
+    if (!folder) return;
     const store = audioDirectory(folder);
     return async (path, signal) => new Blob([new Uint8Array(await store.readAudio(path, signal))], { type: 'audio/wav' });
   }
@@ -1227,7 +1230,7 @@
 
   function openLibraryOpus(asset: Asset) {
     const folder = timelineAudioFolder;
-    if (!asset.audio || !audioImportAvailable || !folder || playing ||
+    if (!asset.audio || !folder || playing ||
         libraryImportBlocked(true, true) || !canPublishOutput()) return;
     libraryOpusBitrate = defaultOpusBitrate;
     libraryOpusChannels = 'source';
@@ -1260,7 +1263,7 @@
       { bitrate = defaultOpusBitrate, channels: outputChannels = 'source' }:
         { bitrate?: number; channels?: LibraryOpusChannels } = {}, origin = contextReturn ?? undefined) {
     const folder = timelineAudioFolder;
-    if (!asset.audio || !audioImportAvailable || !folder || playing ||
+    if (!asset.audio || !folder || playing ||
         libraryImportBlocked(true, true) || !canPublishOutput()) return;
     const owner = project, revision = historyTick, label = format === 'opus' ? 'Opus' : 'WAV';
     const controller = new AbortController(), signal = controller.signal;
@@ -1397,11 +1400,11 @@
       run: run(() => findNextLibrarySoundUse(item)),
     }, {
       label: desktop ? 'Save Library WAV…' : 'Download Library WAV',
-      disabled: !audioImportAvailable || !timelineAudioFolder || !license.savingAllowed,
+      disabled: !timelineAudioFolder || !license.savingAllowed,
       run: run(() => void saveLibraryAudio(item.asset, 'wav')),
     }, {
       label: desktop ? 'Save Library Opus…' : 'Download Library Opus',
-      disabled: !audioImportAvailable || !timelineAudioFolder || !license.savingAllowed,
+      disabled: !timelineAudioFolder || !license.savingAllowed,
       run: run(() => openLibraryOpus(item.asset)),
     });
     if (!scope && item?.kind === 'audio') actions.unshift({
@@ -1475,7 +1478,7 @@
     e.stopPropagation();
     libraryDragging = false;
     if (scopedSymbol || !canImportAudioFromFile('library')) {
-      error = 'Save the project and finish pending edits before importing audio into this Library folder.';
+      error = 'Finish pending edits before importing audio into this Library folder.';
       return;
     }
     if (folder && !project.libraryFolders?.some(item => item.id === folder)) return;
@@ -2442,6 +2445,8 @@
   import { stillFormats, type StillFormat } from './still-formats';
   import type { WebCanvasSizing } from '../../../packages/export-web/src/web-folder';
   import { desktop, directory, request, audioDirectory, saveNativeAudioFile } from './storage';
+  import { discardTemporaryAudio, draftAudioAvailable, draftAudioLocation, hasTemporaryAudio,
+    isDraftAudioLocation, publishTemporaryAudio } from './draft-audio-storage';
   import { editorCoalescedEvents, editorPointer, isPenEraser, sampleEditorPointer } from './editor-pointer';
   import {
     translateRegion,
@@ -3848,6 +3853,12 @@
     void restoreFileCommandFocus(trigger);
   }
   let nativeFolderReleases = Promise.resolve();
+  const pendingFirstSaves = new SvelteMap<string, { name: string; folder: string }>();
+  const pendingDraftCleanup = new SvelteMap<string, string>();
+  function releasePendingFirstSave(documentId: string) {
+    releaseNativeFolder(pendingFirstSaves.get(documentId)?.folder);
+    pendingFirstSaves.delete(documentId);
+  }
   function releaseNativeFolder(folder?: string | null) {
     if (!desktop || !folder) return;
     nativeFolderReleases = nativeFolderReleases
@@ -3857,6 +3868,9 @@
   function finishDocumentClose(id: string) {
     const index = openDocuments.findIndex(entry => entry.id === id);
     if (index < 0) return;
+    const closing = id === activeDocument ? { project, projectFolder } : openDocuments[index].state;
+    if (closing && !closing.projectFolder) discardDraftAssets(closing.project.id, id);
+    releasePendingFirstSave(id);
     releaseNativeFolder(id === activeDocument ? projectFolder : openDocuments[index].state?.projectFolder);
     modal = null;
     void tick().then(() => {
@@ -3872,6 +3886,16 @@
       status = 'New document';
     } else openDocuments = openDocuments.filter(entry => entry.id !== id);
     refreshDocumentRecovery();
+  }
+  function discardDraftAssets(projectId: string, closingTab?: string) {
+    const recovering = [recovery, ...recoveryQueue].some(entry => entry && !entry.folder && entry.project.id === projectId);
+    const open = openDocuments.some(tab => tab.id !== closingTab &&
+      (tab.id === activeDocument ? !projectFolder && project.id === projectId
+        : tab.state && !tab.state.projectFolder && tab.state.project.id === projectId));
+    if (recovering || open) return;
+    const location = draftAudioLocation(projectId);
+    draftAudioProjects.delete(location);
+    void discardTemporaryAudio(location).catch(cause => { error = String(cause); });
   }
   function discardAndCloseDocument() {
     const id = closeDocumentPrompt?.id;
@@ -4189,7 +4213,7 @@
       modal = 'symbolButtonPreview';
       symbolButtonPreview = {
         definition,
-        loadAudio: folder && audioImportAvailable ? audioDirectory(folder).readAudio : undefined,
+        loadAudio: folder ? audioDirectory(folder).readAudio : undefined,
         validate: () => {
           if (modal !== 'symbolButtonPreview' || scopedSymbol !== scope || project !== source || historyTick !== revision)
             throw Error('The symbol changed. Reopen the button test.');
@@ -4288,11 +4312,17 @@
   const sceneTimelineHasAudio = $derived(!!project.audioClips?.length || sceneHasGraphicAudio);
   const sceneHasMovieAudio=$derived(hasPlacedMovieAudio(project));
   const sceneMovieWaveform=$derived(waveformMovieCues(project,sceneHasMovieAudio));
-  const timelineAudioFolder = $derived.by(() => {
+  const timelineAudioOwner = $derived.by(() => {
     let scope = scopedSymbol;
     while (scope?.suspendedParent) scope = scope.suspendedParent.scope;
-    return scope?.source.projectFolder ?? projectFolder;
+    return scope?.source ?? { project, projectFolder };
   });
+  const timelineAudioImportLocation = $derived(timelineAudioOwner.projectFolder
+    ? (savedAudioAvailable ? timelineAudioOwner.projectFolder : null)
+    : (draftAudioAvailable() ? draftAudioLocation(timelineAudioOwner.project.id) : null));
+  const timelineAudioFolder = $derived(timelineAudioImportLocation &&
+    (!isDraftAudioLocation(timelineAudioImportLocation) || draftAudioProjects.has(timelineAudioImportLocation))
+      ? timelineAudioImportLocation : null);
   const timelineAudioLaneHeight=$derived(!scopedSymbol&&(sceneTimelineHasAudio||sceneHasMovieAudio)&&workspace.timelineContent>=105?48:0);
   const layerWaveformsAvailable=$derived(sceneHasGraphicAudio || (!scopedSymbol && sceneHasMovieAudio) || project.audioClips?.some(clip => clip.layerId !== undefined));
   const timelineArtworkHeight=$derived(workspace.timelineContent-timelineAudioLaneHeight);
@@ -4456,14 +4486,14 @@
       if(modal!=='scriptPreview'||scriptArtwork!==openedArtwork)throw Error('Scene script preview closed or changed.');
       validateProgramSnapshot();
     };
-    const folder=projectFolder;
-    const store=folder&&audioImportAvailable ? audioDirectory(folder) : undefined;
+    const folder=timelineAudioFolder;
+    const store=folder ? audioDirectory(folder) : undefined;
     scriptAudioLoader=store ? async(path,signal)=>{
       validateProgramSnapshot();
-      if(projectFolder!==folder)throw Error('The script preview audio folder changed.');
+      if(timelineAudioFolder!==folder)throw Error('The script preview audio folder changed.');
       const bytes=await store.readAudio(path,signal);
       validateProgramSnapshot();
-      if(projectFolder!==folder)throw Error('The script preview audio folder changed.');
+      if(timelineAudioFolder!==folder)throw Error('The script preview audio folder changed.');
       return new Blob([new Uint8Array(bytes)],{type:'audio/wav'});
     } : undefined;
   }
@@ -6952,7 +6982,7 @@
         ...(timelineAt < project.duration ? [{
           label: 'Import audio here…',
           disabled: activeLayer.locked || (scopedSymbol ? scopedLibraryPlacementBlocked() : libraryImportBlocked()) ||
-            !audioImportAvailable || !timelineAudioFolder || !license.savingAllowed,
+            !timelineAudioImportLocation || !license.savingAllowed,
           run: () => openAudioImport(undefined, importOrigin, importTarget),
         }] : []),
         ...(timelineAt < project.duration ? [{
@@ -10220,7 +10250,7 @@
     if(!data?.types.some(type=>type===libraryDragType||type==='Files'))return;
     e.preventDefault();e.stopPropagation();
     if(!data.types.includes(libraryDragType)){
-      data.dropEffect=timelineAudioDropFrame(e)!==undefined&&timelineAudioDropLayer(e)!==undefined&&audioImportAvailable&&timelineAudioFolder&&license.savingAllowed?'copy':'none';
+      data.dropEffect=timelineAudioDropFrame(e)!==undefined&&timelineAudioDropLayer(e)!==undefined&&timelineAudioImportLocation&&license.savingAllowed?'copy':'none';
       return;
     }
     const items=owner?libraryPicked(owner.keys):[];
@@ -10228,8 +10258,8 @@
       items.length===owner.keys.length&&items.length>0&&items.every(item=>item.kind==='audio')?'copy':'none';
   }
   function openDroppedAudioImport(files: File[], origin: HTMLCanvasElement, at: number, target: string) {
-    if (!audioImportAvailable || !timelineAudioFolder || !license.savingAllowed) {
-      error = 'Save the project in a supported editor before importing audio.';
+    if (!timelineAudioImportLocation || !license.savingAllowed) {
+      error = !license.savingAllowed ? licenseRequired : 'Audio import storage is unavailable in this editor.';
       return;
     }
     if (!files.length || files.some(file => !audioImportFormat(file.name))) {
@@ -10558,6 +10588,12 @@
           target.closest('input, textarea, select, [role="textbox"], [aria-label="Timeline frames"]'))) return;
     event.preventDefault();
     if (busy || pendingDrawingJobs || gesture || penDraft || liveInputBlocked() || sampledStageMode) return;
+    const files = Array.from(data.files);
+    if (files.length && files.every(file => audioImportFormat(file.name))) {
+      if (canImportAudioFromFile('timeline')) openDroppedAudioImport(files, canvas, frame, layerId);
+      else error = !license.savingAllowed ? licenseRequired : 'Choose an unlocked timeline layer before pasting audio.';
+      return;
+    }
     if (data.getData(nativeArtworkType) === nativeArtworkToken || !data.types.length) {
       paintRegion = [];
       duplicateSelection(true);
@@ -10729,8 +10765,8 @@
         error='Import audio and images separately.';
         return;
       }
-      if(libraryImportBlocked()||!audioImportAvailable||!projectFolder){
-        error='Audio import requires a saved project in the desktop editor or local development browser.';
+      if(!canImportAudioFromFile('library')){
+        error=!license.savingAllowed ? licenseRequired : 'Finish pending edits before importing audio into the Library.';
         return;
       }
       openAudioImport(files,canvas,files.length>1?'library':undefined);
@@ -12670,10 +12706,16 @@
       if (as) {
         if (!/^[a-zA-Z0-9][a-zA-Z0-9 _-]{0,80}$/.test(saveName))
           throw new Error('Use 1–81 letters, numbers, spaces, - or _ for the folder name.');
-        folder = await request<string | null>(projectFolder ? 'duplicate' : 'create', {
-          project: `${saveName}.spl`,
-          source: projectFolder,
-        });
+        const pending = pendingFirstSaves.get(owner);
+        if (!originalFolder && pending?.name === saveName) folder = pending.folder;
+        else {
+          releasePendingFirstSave(owner);
+          folder = await request<string | null>(originalFolder ? 'duplicate' : 'create', {
+            project: `${saveName}.spl`,
+            source: originalFolder,
+          });
+          if (!originalFolder && folder) pendingFirstSaves.set(owner, { name: saveName, folder });
+        }
         if (!folder) return;
         snapshot.name = saveName;
         if (!projectFolder) expected = null;
@@ -12681,18 +12723,40 @@
       if (!folder) return;
       checkSource();
       license.assertOutputAllowed();
-      const receipt = await saveProjectWithReceipt(directory(folder), snapshot, expected);
+      const store = directory(folder);
+      const publish = () => {
+        checkSource();
+        license.assertOutputAllowed();
+        return saveProjectWithReceipt(store, snapshot, expected);
+      };
+      const draft = draftAudioLocation(snapshot.id);
+      const audioPaths = originalFolder ? [] : snapshot.assets.filter(asset => asset.audio).map(asset => asset.path);
+      const promoteDraft = !originalFolder && (draftAudioProjects.has(draft) || audioPaths.length > 0);
+      const receipt = promoteDraft
+        ? await publishTemporaryAudio(draft, audioDirectory(folder), store, audioPaths, checkSource, publish)
+        : await publish();
       checkSource();
       projectFolder = folder;
+      pendingFirstSaves.delete(owner);
+      draftAudioProjects.delete(draft);
       if (originalFolder !== folder) releaseNativeFolder(originalFolder);
       manifest = receipt.manifest;
       project.name = snapshot.name;
       dirty = receipt.warning !== null || JSON.stringify(project) !== JSON.stringify(snapshot);
       saved = !dirty;
       refreshDocumentRecovery();
+      if (promoteDraft) pendingDraftCleanup.set(folder, draft);
+      const pendingDraft = pendingDraftCleanup.get(folder);
+      let cleanupFailed = false;
+      if (pendingDraft && !receipt.warning) {
+        try {
+          await discardTemporaryAudio(pendingDraft);
+          pendingDraftCleanup.delete(folder);
+        } catch { cleanupFailed = true; }
+      }
       if (as) closeProjectFileDialog();
       else modal = null;
-      error = receipt.warning ?? '';
+      error = receipt.warning ?? (cleanupFailed ? 'Project saved. Temporary audio files could not be removed.' : '');
       status = receipt.warning ? 'Project written · disk synchronization unconfirmed' : `Saved ${snapshot.name}.spl · all vectors editable`;
     } catch (e) {
       error = String(e);
@@ -12743,6 +12807,10 @@
           ? await directory(r.folder).read('.splash/autosaves/latest.json')
           : null;
       const restored = migrateProject(r.project);
+      if (!r.folder) {
+        const draft = draftAudioLocation(restored.id);
+        if (await hasTemporaryAudio(draft)) draftAudioProjects.add(draft);
+      }
       if (existing) {
         if (existing.id !== activeDocument) switchDocument(existing.id);
         resetDocumentView(restored, r.folder, r.manifest);
@@ -12805,7 +12873,7 @@
       try { clips=offlineSceneSoundtrack(snapshot).audioClips; }
       catch(cause){audioError=String(cause);}
       const referenced=new Set(clips.map(clip=>clip.assetId));
-      const store=folder&&referenced.size?audioDirectory(folder):undefined;
+      const store=timelineAudioFolder&&referenced.size?audioDirectory(timelineAudioFolder):undefined;
       const audio=store?{
         channels:(clips.some(needsStereoClipMix)||snapshot.assets.some(asset=>asset.audio?.channels===2&&referenced.has(asset.id)))?2 as const:1 as const,
         load:async(path:string,signal:AbortSignal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}),
@@ -12880,7 +12948,7 @@
   const htmlRequiredAssets = $derived([...new Set([
     ...(htmlAudioFormat === 'none' ? [] : htmlTimelineAssets), ...(htmlIncludeButtonSounds ? htmlButtonAssets : []),
   ])]);
-  const htmlAudioAutomatic = $derived(audioImportAvailable && !!projectFolder);
+  const htmlAudioAutomatic = $derived(!!timelineAudioFolder);
   const independentAudioAvailable = $derived(!!project.audioClips?.some(clip =>
     (clip.startMode === 'event' || clip.startMode === 'if-idle') && !clip.loopToEnd));
   const appUsesIndependentAudio = $derived(appLoopsMovieAudio ||
@@ -13096,7 +13164,7 @@
       const snapshot=structuredClone($state.snapshot(project)),signature=JSON.stringify(snapshot);
       const assets=offlineWavReferences(snapshot);
       if(!assets.length)throw Error('Project has no audio clips.');
-      const store=audioImportAvailable&&folder?audioDirectory(folder):undefined;
+      const store=timelineAudioFolder?audioDirectory(timelineAudioFolder):undefined;
       const owner:NonNullable<typeof videoAudioOwner>={id:++videoAudioSerial,save,format,picker:save?gifSavePicker:undefined,snapshot,range,bitrate,keyFrameInterval,audioBitrate,audioChannels,remembered,
         active:controller=>{license.assertOutputAllowed();controller?.signal.throwIfAborted();if(videoAudioOwner!==owner||modal!=='videoAudioExport'||project!==original||projectFolder!==folder||manifest!==savedManifest||historyTick!==revision||projectRenderSignature!==signature||options()!==expected||(controller&&videoAudioJob!==controller))throw Error('Audio-video source, folder or options changed. Export was not published.');},
         load:store?async(path,signal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}):undefined};
@@ -13343,7 +13411,7 @@
       let assets:NonNullable<typeof ffmpegConfig>['assets']=[],audioError='';
       try { assets=offlineWavReferences(snapshot); }
       catch(cause){audioError=String(cause);}
-      const store=audioImportAvailable&&folder?audioDirectory(folder):undefined;
+      const store=timelineAudioFolder?audioDirectory(timelineAudioFolder):undefined;
       const owner:NonNullable<typeof ffmpegOwner>={id:++ffmpegSerial,save,picker:gifSavePicker,snapshot,range,scale,transparent,remembered,
         active:()=>{license.assertOutputAllowed();if(ffmpegOwner!==owner||modal!=='ffmpegExport'||project!==original||historyTick!==revision||projectFolder!==folder||manifest!==savedManifest||frame!==capturedFrame||ffmpegOptionsRevision!==optionRevision||projectRenderSignature!==signature||options()!==expected)throw Error('FFmpeg bundle source or options changed. Output was not published.');},
         load:store?async(path,signal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}):undefined};
@@ -13529,7 +13597,7 @@
       const { createProjectAppArchive } = await import('./export-project-app');
       checkSource();
       const snapshot=JSON.parse(signature) as Project;
-      const store=folder&&audioImportAvailable?audioDirectory(folder):undefined;
+      const store=timelineAudioFolder?audioDirectory(timelineAudioFolder):undefined;
       const load = async (path: string, signal: AbortSignal) => {
         checkSource(); if (files[path]) return files[path];
         if (!store) throw Error(`Choose the WAV for ${path}.`);
@@ -13585,7 +13653,7 @@
     };
     try {
       const snapshot = structuredClone($state.snapshot(project));
-      const store = folder && audioImportAvailable ? audioDirectory(folder) : undefined;
+      const store = timelineAudioFolder ? audioDirectory(timelineAudioFolder) : undefined;
       status = 'Preparing web folder…';
       const load = async (path: string, signal: AbortSignal) => {
         active();
@@ -13659,8 +13727,8 @@
 
   async function toggleMovieButtonAudio() {
     if (movieButtonAudio) { stopMovieButtonAudio(); return; }
-    const folder = projectFolder, definitions = reachableMovieButtonSounds;
-    if (!audioImportAvailable || !folder || !definitions?.size || !testMovieInputReady()) return;
+    const folder = timelineAudioFolder, definitions = reachableMovieButtonSounds;
+    if (!folder || !definitions?.size || !testMovieInputReady()) return;
     const source = project, revision = historyTick, session = previewSession;
     const controller = new AbortController();
     movieButtonAudioError = '';
@@ -13672,7 +13740,7 @@
       const assertCurrent = () => {
         controller.signal.throwIfAborted();
         if (movieButtonAudio !== owner || !preview || previewSession !== session || project !== source ||
-          projectFolder !== folder || historyTick !== revision || !testMovieInputReady())
+          timelineAudioFolder !== folder || historyTick !== revision || !testMovieInputReady())
           throw Error('The Test Movie source changed. Reopen the preview.');
       };
       await context.resume();
@@ -13936,11 +14004,11 @@
       else void toggleTimelineAudioPause();
       return;
     }
-    if (!preview || !previewAudioReady || !projectFolder || timelineAudio ||
+    if (!preview || !previewAudioReady || !timelineAudioFolder || timelineAudio ||
         (includeMovieAudio ? !previewMovieClipAudio : !previewAudioAvailable)) return;
     previewAudioFailure = '';
     playing = false;
-    startTimelineAudio(projectFolder, undefined, previewSession, includeMovieAudio ? repeatMovieClips : loopMovieAudio, includeMovieAudio);
+    startTimelineAudio(timelineAudioFolder, undefined, previewSession, includeMovieAudio ? repeatMovieClips : loopMovieAudio, includeMovieAudio);
   }
   function toggleMoviePlayback() {
     if (timelineAudio?.movieSession === previewSession) toggleMovieAudio();
@@ -14909,7 +14977,7 @@
   });
 
   let sampledStageMode = $state(false);
-  const previewCanUseSavedAudio = $derived(!!(audioImportAvailable && projectFolder &&
+  const previewCanUseSavedAudio = $derived(!!(timelineAudioFolder &&
     !previewRemembered && !scopedSymbol && !sampledStageMode));
   const previewAudioAvailable = $derived(previewCanUseSavedAudio && sceneTimelineHasAudio);
   const previewMovieClipAudio = $derived(previewCanUseSavedAudio && preview && sceneHasMovieAudio);
@@ -18246,7 +18314,7 @@
               <button disabled={busy||playing||!!pendingDrawingJobs||!!penDraft||!!timelineDrag||sampledStageMode||!!symbolEditing||multiFrame} onclick={openMaskPreview}>Preview layer mask…</button>
               <button disabled={busy} title="Evaluate visible root and reachable symbol recipes, then remove their recipe ownership in one undoable edit. Locked recipe tracks must be unlocked." onclick={bakeRemembered}>Bake remembered timeline to editable keys</button>
               <button disabled={busy} onclick={()=>openAudioPreview(false)}>Preview audio...</button>
-              <button disabled={busy||!audioImportAvailable||!projectFolder||!license.savingAllowed} title="Audio import requires a saved project in the desktop editor or local development browser." onclick={()=>openAudioImport(undefined,applicationMenuTrigger('Control')??undefined)}>Import audio...</button>
+              <button disabled={!canImportAudioFromFile('library')} onclick={()=>openAudioImport(undefined,applicationMenuTrigger('Control')??undefined)}>Import audio...</button>
               <button disabled={busy} onclick={openAudioClips}>Edit audio clips...</button>
               <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openAudioPreview(true)}>Preview saved audio...</button>
             {:else}
@@ -18318,7 +18386,9 @@
         disabled={documentActionBlocked()}
         onclick={() => {
           if (documentActionBlocked()) return;
+          const dismissed = recovery;
           [recovery = null, ...recoveryQueue] = recoveryQueue;
+          if (dismissed && !dismissed.folder) discardDraftAssets(dismissed.project.id);
           refreshDocumentRecovery();
           void restoreFileCommandFocus(canvas);
         }}>Dismiss</button
@@ -18861,11 +18931,11 @@
           {/if}
         {/snippet}
         {#snippet audioLane(width)}
-          {#if timelineAudioLaneHeight}<TimelineAudioWaveform bind:this={timelineWaveform} bind:showStereo={showStereoWaveforms} {project} folder={projectFolder} {width} {frame} {frameStart} {cellWidth} includeGraphicAudio={sceneHasGraphicAudio} includeMovieAudio={sceneHasMovieAudio} moviePlan={sceneMovieWaveform} edit={openAudioClips} openMenu={event=>openContext(event,'sceneAudio')} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>{/if}
+          {#if timelineAudioLaneHeight}<TimelineAudioWaveform bind:this={timelineWaveform} bind:showStereo={showStereoWaveforms} {project} folder={timelineAudioOwner.projectFolder ?? timelineAudioFolder} {width} {frame} {frameStart} {cellWidth} includeGraphicAudio={sceneHasGraphicAudio} includeMovieAudio={sceneHasMovieAudio} moviePlan={sceneMovieWaveform} edit={openAudioClips} openMenu={event=>openContext(event,'sceneAudio')} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>{/if}
         {/snippet}
         {#snippet frameOverlay(width)}
           {#if layerWaveformsAvailable}
-            <TimelineLayerAudio refresh={layerAudioRefresh} showStereo={showStereoWaveforms} {project} folder={timelineAudioFolder} {width}
+            <TimelineLayerAudio refresh={layerAudioRefresh} showStereo={showStereoWaveforms} {project} folder={timelineAudioOwner.projectFolder ?? timelineAudioFolder} {width}
               height={timelineArtworkHeight} {frame} {frameStart} {cellWidth} includeGraphicAudio={sceneHasGraphicAudio}
               moviePlan={scopedSymbol ? undefined : sceneMovieWaveform} layerIds={visibleLayers.map(layer => layer.folderRowId ? null : layer.id)}
               label={scopedSymbol ? 'Symbol timeline layer audio waveforms' : 'Timeline layer audio waveforms'} />
@@ -21602,7 +21672,7 @@
           ondragleave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))libraryDragging=false;}}
           ondrop={e=>{if(e.dataTransfer?.files.length){e.preventDefault();e.stopPropagation();libraryDragging=false;void importBitmap([...e.dataTransfer.files]);}}}>
           <LibraryHeader bind:search={librarySearch} bind:kind={libraryKind} bind:sort={librarySort} bind:descending={libraryDescending} bind:name={symbolName}
-            blocked={libraryImportBlocked(false)} audioAvailable={audioImportAvailable&&!!projectFolder&&license.savingAllowed}
+            blocked={libraryImportBlocked(false)} audioAvailable={!!timelineAudioImportLocation&&license.savingAllowed}
             create={kind=>newLibrarySymbol(kind)} folder={name=>{newLibraryFolderName=name;addLibraryFolder();}}
             files={files=>void importBitmap(files)} audio={()=>openAudioImport(undefined,document.querySelector<HTMLElement>('summary[aria-label="New library item"]')??undefined)} convert={createSymbol} canConvert={!!selected.length&&!activeLayer.locked&&activeLayer.drawingMode!=='merge'&&!groupScope.length}/>
           <label>Folder<select aria-label="Library folder" bind:value={libraryFolder}><option value="">Library root</option>{#each libraryFolders as folder}<option value={folder.id}>{folder.path}</option>{/each}</select></label>
@@ -21626,7 +21696,7 @@
               {@const audio=picked.asset.audio!}
               <span aria-label="Library audio properties">{(audio.frames/audio.sampleRate).toFixed(3)} seconds · {audio.channels===1?'Mono':'Stereo'} · {audio.sampleRate} Hz · PCM16 WAV</span>
               <div class="button-row">
-                {#if audioImportAvailable && timelineAudioFolder}
+                {#if timelineAudioFolder}
                   {#key project}
                     {#key picked.asset.id + ':' + timelineAudioFolder}
                       <LibrarySoundTest asset={picked.asset} folder={timelineAudioFolder}
@@ -22469,7 +22539,7 @@
       {#snippet actions()}
         <span>{previewEngine}</span>
         {#if previewRemembered}<button disabled={previewPreparing||!!previewFailure} onclick={()=>{playing=!playing;}}>{playing?'Pause remembered movie':'Play remembered movie'}</button>{/if}
-        {#if reachableMovieButtonSounds?.size && audioImportAvailable && projectFolder}
+        {#if reachableMovieButtonSounds?.size && timelineAudioFolder}
           <button disabled={!previewAudioReady || !!previewFailure} onclick={toggleMovieButtonAudio}>
             {movieButtonAudioState === 'loading' ? 'Cancel loading button sounds' : movieButtonAudioState === 'ready' ? 'Mute button sounds' : 'Enable button sounds'}
           </button>
