@@ -1,3 +1,4 @@
+import { MAX_AUDIO_FILE_BYTES, MAX_AUDIO_PCM_BYTES } from '../../document/src/audio-limits';
 import {id,setAudioClips,validateProject,type Project,type AudioAsset,type Asset} from '../../document/src';
 import type {AudioAssetStore} from '../../document/src/storage';
 import {projectSceneData} from '../../document/src/scenes';
@@ -50,7 +51,7 @@ export interface AudioImportOptions {
  * mutations. Caller must verify baseSignature and persist the payload before publishing.
  */
 export async function prepareAudioImport(project:Project,file:Blob,name:string,options:AudioImportOptions={}){
- const {signal,timeoutMs=10000,replaceAssetId}=options;signal?.throwIfAborted();
+ const {signal,timeoutMs=30000,replaceAssetId}=options;signal?.throwIfAborted();
  if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000)throw new Error('Invalid audio import deadline.');
  const candidate=validateProject(project),baseSignature=JSON.stringify(candidate);
  if(typeof name!=='string'||!name.length||name.length>200)throw new Error('Invalid audio asset name.');
@@ -100,14 +101,14 @@ export async function prepareAudioImport(project:Project,file:Blob,name:string,o
 }
 
 function remainingAudioPcm(project:Project) {
- return 128*1024*1024-project.assets.reduce((sum,a)=>sum+(a.audio?a.audio.frames*a.audio.channels*4:0),0);
+ return MAX_AUDIO_PCM_BYTES-project.assets.reduce((sum,a)=>sum+(a.audio?a.audio.frames*a.audio.channels*4:0),0);
 }
 
 async function prepareAudioPayload(file:Blob,name:string,remainingPcm:number,signal:AbortSignal|undefined,timeoutMs:number,
  replacement?:Pick<AudioAsset,'sampleRate'|'channels'>) {
  if(remainingPcm<4)throw new Error('Audio project PCM budget exhausted.');
  const size=file.size;
- if(!Number.isSafeInteger(size)||size<12||size>64*1024*1024)throw new Error('Audio import requires a file between 12 bytes and 64 MiB.');
+ if(!Number.isSafeInteger(size)||size<12||size>MAX_AUDIO_FILE_BYTES)throw new Error(`Audio import requires a file between 12 bytes and ${MAX_AUDIO_FILE_BYTES / (1024 * 1024)} MiB.`);
  const format=audioImportFormat(name);
  const controller=new AbortController(),deadline=Date.now()+timeoutMs;
  const abort=()=>controller.abort(signal?.reason??new DOMException('Audio import cancelled.','AbortError'));
@@ -132,7 +133,7 @@ async function prepareAudioPayload(file:Blob,name:string,remainingPcm:number,sig
    const decode=format==='au'?decodePcmAuAsync:format==='sd2'?decodeSoundDesignerIIAsync:decodePcmAiffAsync;
    const decoded=await wait(decode(new Uint8Array(buffer),{signal:controller.signal,timeoutMs:left,maxPcmBytes:remainingPcm}));
    const encodeLeft=deadline-Date.now();if(encodeLeft<1)throw new Error('Audio import timed out.');
-   const wav=await wait(encodePcm16WavAsync(decoded.channels,decoded.sampleRate,{signal:controller.signal,timeoutMs:encodeLeft}));
+   const wav=await wait(encodePcm16WavAsync(decoded.channels,decoded.sampleRate,{signal:controller.signal,timeoutMs:encodeLeft,maxBytes:MAX_AUDIO_FILE_BYTES}));
    preparedAudio={payload:new Blob([wav as Uint8Array<ArrayBuffer>],{type:'audio/wav'}),sampleRate:decoded.sampleRate,channels:decoded.channels.length as 1|2,frames:decoded.frames};
   }else{
    // Some WAV writers include the eight-byte RIFF header in the RIFF size.
@@ -147,7 +148,7 @@ async function prepareAudioPayload(file:Blob,name:string,remainingPcm:number,sig
    let wav:Uint8Array=bytes;
    if(decoded.bitsPerSample!==16||decoded.extensible||decoded.container){
     const encodeLeft=deadline-Date.now();if(encodeLeft<1)throw new Error('Audio import timed out.');
-    wav=await wait(encodePcm16WavAsync(decoded.channels,decoded.sampleRate,{signal:controller.signal,timeoutMs:encodeLeft}));
+    wav=await wait(encodePcm16WavAsync(decoded.channels,decoded.sampleRate,{signal:controller.signal,timeoutMs:encodeLeft,maxBytes:MAX_AUDIO_FILE_BYTES}));
    }
    preparedAudio={payload:new Blob([wav as Uint8Array<ArrayBuffer>],{type:'audio/wav'}),sampleRate:decoded.sampleRate,channels:decoded.channels.length as 1|2,frames:decoded.frames};
   }
@@ -173,7 +174,7 @@ async function prepareAudioPayload(file:Blob,name:string,remainingPcm:number,sig
     samples=converted.channels;
    }
    if(samples.length===1&&replacement.channels===2)samples=[samples[0],samples[0]];
-   const wav=await wait(encodePcm16WavAsync(samples,replacement.sampleRate,{signal:controller.signal,timeoutMs:remaining()}));
+   const wav=await wait(encodePcm16WavAsync(samples,replacement.sampleRate,{signal:controller.signal,timeoutMs:remaining(),maxBytes:MAX_AUDIO_FILE_BYTES}));
    preparedAudio={payload:new Blob([wav as Uint8Array<ArrayBuffer>],{type:'audio/wav'}),
     sampleRate:replacement.sampleRate,channels:replacement.channels,frames};
   }
@@ -207,13 +208,13 @@ export async function importAudioLibraryBatch(
   if(remaining<1)throw Error('Audio import batch timed out.');
   if(!file.name.length||file.name.length>200||!audioImportFormat(file.name))
    throw Error(`Unsupported audio file: ${file.name}`);
-  const decoded=await prepareAudioPayload(file,file.name,remainingPcm,signal,Math.min(remaining,10000))
+  const decoded=await prepareAudioPayload(file,file.name,remainingPcm,signal,Math.min(remaining,30000))
    .catch(cause=>{
     signal.throwIfAborted();
     throw Error(`${file.name}: ${cause instanceof Error ? cause.message : String(cause)}`,{cause});
    });
   retainedBytes+=decoded.payload.size;
-  if(retainedBytes>64*1024*1024)throw Error('Prepared audio exceeds the 64 MiB batch limit. Import fewer files at once.');
+  if(retainedBytes>MAX_AUDIO_FILE_BYTES)throw Error(`Prepared audio exceeds the ${MAX_AUDIO_FILE_BYTES / (1024 * 1024)} MiB batch limit. Import fewer files at once.`);
   remainingPcm-=decoded.frames*decoded.channels*4;
   const assetId=id(),path=`assets/audio/${assetId}.wav`;
   candidate.assets.push({id:assetId,path,audio:{name:file.name,format:'pcm16-wav',sampleRate:decoded.sampleRate,

@@ -3,9 +3,10 @@ import {encodePcmWav,encodePcm16Wav,createPcmWavChunks} from '../packages/audio/
 import {streamPcmWav} from '../packages/audio/src/wav-chunk-async';
 import {encodePcmWavAsync} from '../packages/audio/src/wav-encode-async';
 import {createWavChunkProcessor} from '../packages/audio/src/wav-chunk-processor';
+import {MAX_AUDIO_PCM_BYTES} from '../packages/document/src/audio-limits';
 afterEach(()=>vi.unstubAllGlobals());
-it('retains the 128 MiB source PCM cap before copying or starting a worker',async()=>{
- const source=new Float32Array(16*1024*1024+1),channels=[source,source];
+it('enforces the source PCM cap before copying or starting a worker',async()=>{
+ const source=new Float32Array(MAX_AUDIO_PCM_BYTES/8+1),channels=[source,source];
  const worker=vi.fn();vi.stubGlobal('Worker',worker);
  expect(()=>encodePcmWav(channels,8000,{bitDepth:8})).toThrow(/source PCM.*budget/);
  expect(()=>createPcmWavChunks(channels,8000,{bitDepth:8})).toThrow(/source PCM.*budget/);

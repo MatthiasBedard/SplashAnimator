@@ -1,7 +1,7 @@
+import { MAX_AUDIO_FILE_BYTES } from '../../document/src/audio-limits';
 import { inspectFlac } from './flac-admission';
 import { maxOggLinks, type CompressedAudioAdmission } from './compressed-audio-admission';
 
-const inputLimit = 64 * 1024 * 1024;
 const crcTable = Uint32Array.from({ length: 256 }, (_, index) => {
   let value = index << 24;
   for (let bit = 0; bit < 8; bit++)
@@ -94,7 +94,7 @@ function extractFlacLink(bytes: Uint8Array, output: Uint8Array, maxPcmBytes: num
 
 /** Extract version 1.0 links into one bounded native FLAC buffer with link boundaries. */
 export function prepareOggFlac(bytes: Uint8Array, maxPcmBytes: number) {
-  if (bytes.length < 79 || bytes.length > inputLimit || !isOggFlac(bytes))
+  if (bytes.length < 79 || bytes.length > MAX_AUDIO_FILE_BYTES || !isOggFlac(bytes))
     throw Error('Invalid or unsupported Ogg FLAC stream.');
   const output = new Uint8Array(bytes.length);
   const links: NonNullable<CompressedAudioAdmission['oggLinks']> = [];
@@ -116,7 +116,7 @@ export function prepareOggFlac(bytes: Uint8Array, maxPcmBytes: number) {
     links.push({ end: written, channels: link.admission.channels, minFrames: link.admission.minFrames, maxFrames: link.admission.maxFrames });
   }
   if (!first) throw Error('Incomplete Ogg FLAC stream.');
-  if (maxFrames * channels * 4 > maxPcmBytes || maxFrames * channels * 2 + 44 > inputLimit)
+  if (maxFrames * channels * 4 > maxPcmBytes || maxFrames * channels * 2 + 44 > MAX_AUDIO_FILE_BYTES)
     throw Error('Decoded Ogg FLAC exceeds the project PCM or WAV byte budget.');
   const admission = links.length === 1 ? first : { channels, minFrames, maxFrames, oggLinks: links };
   return { admission, buffer: output.buffer.slice(0, written) };

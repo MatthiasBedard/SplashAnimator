@@ -1,3 +1,4 @@
+import { MAX_AUDIO_FILE_BYTES, MAX_AUDIO_PCM_BYTES } from '../../document/src/audio-limits';
 import { decodeALaw, decodeMuLaw } from './g711';
 import type { WavDecodeOptions } from './wav';
 
@@ -27,8 +28,8 @@ function readSample(view: DataView, at: number, encoding: number, little: boolea
 
 /** Decode Sun/NeXT and DEC AU samples for project PCM16 import. */
 export function decodePcmAu(bytes: Uint8Array, options: WavDecodeOptions = {}) {
-  const { maxInputBytes = 64 * 1024 * 1024, maxPcmBytes = 128 * 1024 * 1024 } = options;
-  for (const [value, limit] of [[maxInputBytes, 64 * 1024 * 1024], [maxPcmBytes, 128 * 1024 * 1024]])
+  const { maxInputBytes = MAX_AUDIO_FILE_BYTES, maxPcmBytes = MAX_AUDIO_PCM_BYTES } = options;
+  for (const [value, limit] of [[maxInputBytes, MAX_AUDIO_FILE_BYTES], [maxPcmBytes, MAX_AUDIO_PCM_BYTES]])
     if (!Number.isSafeInteger(value) || value < 1 || value > limit) throw new Error('Invalid AU decode budget.');
   if (!(bytes instanceof Uint8Array) || bytes.length < 24 || bytes.length > maxInputBytes)
     throw new Error('Invalid or oversized AU input.');

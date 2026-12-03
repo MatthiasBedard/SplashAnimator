@@ -1,3 +1,4 @@
+import { MAX_AUDIO_FILE_BYTES, MAX_AUDIO_PCM_BYTES } from '../../document/src/audio-limits';
 import type {WavDecodeOptions} from './wav';
 import {decodeALaw,decodeMuLaw} from './g711';
 import {decodeAdp4,decodeIma4Packets,ima4BytesPerPacket,ima4FramesPerPacket} from './ima4';
@@ -118,8 +119,8 @@ function downmixAiffSurround(start: number, frames: number, count: number, width
  * AIFF-C in24/in32 and 42n1/23ni carry big- and little-endian PCM, respectively.
  * PCM32 and fl64 are rounded to project PCM16 before Float32 storage to avoid double rounding. */
 export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
- const {maxInputBytes=64*1024*1024,maxPcmBytes=128*1024*1024,maxChunks=10000}=options;
- for(const [value,limit] of [[maxInputBytes,64*1024*1024],[maxPcmBytes,128*1024*1024],[maxChunks,10000]])
+ const {maxInputBytes=MAX_AUDIO_FILE_BYTES,maxPcmBytes=MAX_AUDIO_PCM_BYTES,maxChunks=10000}=options;
+ for(const [value,limit] of [[maxInputBytes,MAX_AUDIO_FILE_BYTES],[maxPcmBytes,MAX_AUDIO_PCM_BYTES],[maxChunks,10000]])
   if(!Number.isSafeInteger(value)||value<1||value>limit)throw new Error('Invalid AIFF decode budget.');
  if(!(bytes instanceof Uint8Array)||bytes.length<12||bytes.length>maxInputBytes)throw new Error('Invalid or oversized AIFF input.');
  try{Object.getOwnPropertyDescriptor(ArrayBuffer.prototype,'byteLength')!.get!.call(bytes.buffer);}catch{throw new Error('AIFF input must use a nonshared buffer.');}

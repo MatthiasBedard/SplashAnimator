@@ -1,4 +1,5 @@
-import {audioSampleRange,type TimelinePcmClip,type TimelinePcmOptions,mixTimelinePcm} from './pcm';
+import {audioSampleRange,type TimelinePcmClip,type TimelinePcmOptions,mixTimelinePcm,MAX_TIMELINE_MIX_SAMPLES} from './pcm';
+import { MAX_AUDIO_PCM_BYTES } from '../../document/src/audio-limits';
 import type { AudioGainPoint } from '../../document/src';
 
 function snapshotGainPoints(points: readonly AudioGainPoint[] | undefined) {
@@ -20,12 +21,12 @@ export async function mixTimelinePcmAsync(clips:readonly TimelinePcmClip[],setti
   const {signal,timeoutMs=10000,maxInputBytes=128*1024*1024}=job;
   signal?.throwIfAborted();
   if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000)throw new Error('Invalid audio worker deadline.');
-  if(!Number.isSafeInteger(maxInputBytes)||maxInputBytes<1||maxInputBytes>128*1024*1024)throw new Error('Invalid audio input budget.');
+  if(!Number.isSafeInteger(maxInputBytes)||maxInputBytes<1||maxInputBytes>MAX_AUDIO_PCM_BYTES)throw new Error('Invalid audio input budget.');
   const options={convertChannels:settings.convertChannels===undefined?false:settings.convertChannels,startFrame:settings.startFrame,endFrame:settings.endFrame,fps:settings.fps,sampleRate:settings.sampleRate,channelCount:settings.channelCount,maxBytes:settings.maxBytes??128*1024*1024,maxWorkSamples:settings.maxWorkSamples??50000000};
   if(typeof options.convertChannels!=='boolean')throw new Error('Invalid channel conversion option.');
   const range=audioSampleRange(options.startFrame,options.endFrame,options.fps,options.sampleRate),length=range.end-range.start;
-  if((options.channelCount!==1&&options.channelCount!==2)||!Number.isSafeInteger(options.maxBytes)||options.maxBytes<1||options.maxBytes>128*1024*1024||length*options.channelCount*4>options.maxBytes||
-    !Number.isSafeInteger(options.maxWorkSamples)||options.maxWorkSamples<1||options.maxWorkSamples>50000000)throw new Error('Invalid audio output or work budget.');
+  if((options.channelCount!==1&&options.channelCount!==2)||!Number.isSafeInteger(options.maxBytes)||options.maxBytes<1||options.maxBytes>MAX_AUDIO_PCM_BYTES||length*options.channelCount*4>options.maxBytes||
+    !Number.isSafeInteger(options.maxWorkSamples)||options.maxWorkSamples<1||options.maxWorkSamples>MAX_TIMELINE_MIX_SAMPLES)throw new Error('Invalid audio output or work budget.');
   if(!Array.isArray(clips)||clips.length>10000)throw new Error('Audio requires at most 10000 clips.');
   const tag=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Float32Array.prototype),Symbol.toStringTag)!.get!;
   const byteLength=Object.getOwnPropertyDescriptor(ArrayBuffer.prototype,'byteLength')!.get!;

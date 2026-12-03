@@ -1,3 +1,4 @@
+import { MAX_AUDIO_FILE_BYTES, MAX_AUDIO_PCM_BYTES } from '../../document/src/audio-limits';
 import {decodeALaw,decodeMuLaw} from './g711';
 import { downmixSpeakerBitmap, speakerBitmapLayout, type SpeakerBitmapLayout } from './speaker-bitmap';
 
@@ -72,8 +73,8 @@ function readExtendedWavSizes(view: DataView, text: (at: number) => string, maxC
 
 /** Import RIFF or RF64 PCM, float and G.711, and RIFX or BW64 integer PCM. Stored assets remain RIFF PCM16. */
 export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16Only=false){
-  const {maxInputBytes=64*1024*1024,maxPcmBytes=128*1024*1024,maxChunks=10000}=options;
-  for(const [value,limit] of [[maxInputBytes,64*1024*1024],[maxPcmBytes,128*1024*1024],[maxChunks,10000]])
+  const {maxInputBytes=MAX_AUDIO_FILE_BYTES,maxPcmBytes=MAX_AUDIO_PCM_BYTES,maxChunks=10000}=options;
+  for(const [value,limit] of [[maxInputBytes,MAX_AUDIO_FILE_BYTES],[maxPcmBytes,MAX_AUDIO_PCM_BYTES],[maxChunks,10000]])
     if(!Number.isSafeInteger(value)||value<1||value>limit)throw new Error('Invalid WAV decode budget.');
   if(!(bytes instanceof Uint8Array)||bytes.length<12||bytes.length>maxInputBytes)throw new Error('Invalid or oversized WAV input.');
   try{Object.getOwnPropertyDescriptor(ArrayBuffer.prototype,'byteLength')!.get!.call(bytes.buffer);}catch{throw new Error('WAV input must use a nonshared buffer.');}

@@ -1,3 +1,4 @@
+import { MAX_AUDIO_PCM_BYTES } from '../../document/src/audio-limits';
 import {audioSampleRange} from './pcm';
 import {audioFrameAtSample,createAudioTransport,type AudioTransportConfig} from './transport';
 import type {PreparedMovieEvent} from './project-preview';
@@ -24,7 +25,7 @@ export function applyPlaybackPrecision(buffer:AudioBuffer,bitDepth:WavPcmBits){
 function makePlaybackBuffer(quantize:typeof applyPlaybackPrecision){
  return function(context:AudioContext,channels:readonly Float32Array[],frames:number,sampleRate:number,bitDepth?:WavPcmBits){
  if(bitDepth!==undefined&&bitDepth!==8&&bitDepth!==16&&bitDepth!==24&&bitDepth!==32)throw Error('Invalid playback PCM precision.');
- if(!Array.isArray(channels)||channels.length<1||channels.length>2||frames*channels.length*4>128*1024*1024)throw new Error('Invalid or oversized playback PCM.');
+ if(!Array.isArray(channels)||channels.length<1||channels.length>2||frames*channels.length*4>MAX_AUDIO_PCM_BYTES)throw new Error('Invalid or oversized playback PCM.');
  const sources=[...channels],tag=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Float32Array.prototype),Symbol.toStringTag)!.get!,length=Object.getOwnPropertyDescriptor(ArrayBuffer.prototype,'byteLength')!.get!;
  for(const channel of sources){if(tag.call(channel)!=='Float32Array'||channel.length!==frames)throw new Error('Playback channels must match the prepared range.');length.call(channel.buffer);for(const sample of channel)if(!Number.isFinite(sample)||Math.abs(sample)>1)throw new Error('Invalid playback samples.');}
  const buffer=context.createBuffer(sources.length,frames,sampleRate);

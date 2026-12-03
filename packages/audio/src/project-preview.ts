@@ -1,5 +1,6 @@
 import {validateProject,type AudioClip,type AudioGainPoint,type Project} from '../../document/src';
-import {audioSampleRange,type TimelinePcmClip} from './pcm';
+import {audioSampleRange,MAX_TIMELINE_MIX_SAMPLES,type TimelinePcmClip} from './pcm';
+import { MAX_AUDIO_FILE_BYTES, MAX_AUDIO_PCM_BYTES } from '../../document/src/audio-limits';
 import {decodePcm16WavAsync} from './wav-async';
 import {mixTimelinePcmAsync} from './pcm-async';
 import {audioClipStopFrame,boundStreamAudioClip,hasIndependentSceneAudio,needsStereoClipMix,skippedTimelineAudioStarts,timelineClipSamples,timelinePlaybackSampleRate} from './clip-timing';
@@ -163,7 +164,7 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
       }
     }
   }
-  if(outputSamples*channelCount*4>128*1024*1024)throw new Error('Project audio range exceeds limits.');
+  if(outputSamples*channelCount*4>MAX_AUDIO_PCM_BYTES)throw new Error('Project audio range exceeds limits.');
   // Keep headroom in the separate buffers and restore it after Web Audio sums the sources.
   const sum=events.size?timelineClips.reduce((total,clip,index)=>total+Math.abs(gainFor(clip,index)),0)+
     exposed.reduce((total,{clip})=>total+Math.abs(clip.gain)*(snapshot.audioMasterGain??1),0):1;
@@ -187,7 +188,7 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   const admitted=new Set<string>();let convertedBytes=0;
   for(const clip of requiredSources){const a=assets.get(clip.assetId)!.audio!;
     if((job.sampleRate===undefined&&!scenePlayback&&a.sampleRate!==first!.sampleRate)||(!convertChannels&&a.channels!==first!.channels))throw new Error('Project audio requires matching sample rates and channels.');
-    if(!admitted.has(clip.assetId)){admitted.add(clip.assetId);const frames=Math.round(a.frames*sampleRate/a.sampleRate);convertedBytes+=frames*a.channels*4;if(!Number.isSafeInteger(frames)||frames<1||convertedBytes>128*1024*1024)throw new Error('Project converted PCM budget exceeded.');}
+    if(!admitted.has(clip.assetId)){admitted.add(clip.assetId);const frames=Math.round(a.frames*sampleRate/a.sampleRate);convertedBytes+=frames*a.channels*4;if(!Number.isSafeInteger(frames)||frames<1||convertedBytes>MAX_AUDIO_PCM_BYTES)throw new Error('Project converted PCM budget exceeded.');}
   }
   const controller=new AbortController(),deadline=Date.now()+timeoutMs;
   const abort=()=>controller.abort(signal?.reason??new DOMException('Audio preparation cancelled.','AbortError'));
@@ -208,7 +209,7 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
       if(decoded.has(clip.assetId))continue;
       remaining();const asset=assets.get(clip.assetId)!,metadata=asset.audio!;
       const blob=await wait(load(asset.path,controller.signal));
-      if(!Number.isSafeInteger(blob.size)||blob.size<12||blob.size>64*1024*1024||encodedBytes+blob.size>128*1024*1024)throw new Error('Project audio encoded byte budget exceeded.');
+      if(!Number.isSafeInteger(blob.size)||blob.size<12||blob.size>MAX_AUDIO_FILE_BYTES||encodedBytes+blob.size>MAX_AUDIO_PCM_BYTES)throw new Error('Project audio encoded byte budget exceeded.');
       encodedBytes+=blob.size;
       let result = job.decodeCache?.get(blob);
       if (!result) {
@@ -220,7 +221,7 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
       job.decodeCache?.remember(blob, result);
       if(result.sampleRate!==sampleRate){
         const {resamplePcm}=await import('./resample');remaining();
-        const converted=await wait(resamplePcm(result.channels,result.sampleRate,sampleRate,{signal:controller.signal,timeoutMs:remaining(),waitForRenderer:true}));
+        const converted=await wait(resamplePcm(result.channels,result.sampleRate,sampleRate,{signal:controller.signal,timeoutMs:remaining(),waitForRenderer:true,maxBytes:MAX_AUDIO_PCM_BYTES}));
         resampling.assets++;resampling.peak=Math.max(resampling.peak,converted.peak);resampling.clippedSamples+=converted.clippedSamples;decoded.set(asset.id,converted);
       }else decoded.set(asset.id,result);
     }
@@ -245,8 +246,9 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
         channels:decoded.get(clip.assetId)!.channels,sampleRate};
     });
     const mix=(input:TimelinePcmClip[],first:number,last:number)=>wait(mixTimelinePcmAsync(input,
-      {startFrame:first,endFrame:last,fps:snapshot.fps,sampleRate,channelCount,convertChannels},
-      {signal:controller.signal,timeoutMs:remaining()}));
+      {startFrame:first,endFrame:last,fps:snapshot.fps,sampleRate,channelCount,convertChannels,
+        maxBytes:MAX_AUDIO_PCM_BYTES,maxWorkSamples:MAX_TIMELINE_MIX_SAMPLES},
+      {signal:controller.signal,timeoutMs:remaining(),maxInputBytes:MAX_AUDIO_PCM_BYTES}));
     const mixed=await mix(sources.filter((source, index): source is TimelinePcmClip => source !== undefined &&
       (looping ? index >= timelineClips.length : !events.has(index) && !timelineBlocked.has(index))),startFrame,endFrame);
     const eventSounds:PreparedMovieEvent[]=[];

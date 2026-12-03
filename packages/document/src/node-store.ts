@@ -1,3 +1,4 @@
+import { MAX_AUDIO_FILE_BYTES } from './audio-limits';
 import { promises as fs } from 'node:fs';
 import { isScriptPath } from './script-path';
 import path from 'node:path';
@@ -62,7 +63,7 @@ export class NodeDirectoryStore implements DirectoryStore, AudioAssetStore {
     const file=await this.resolve(relative),handle=await fs.open(file,'r');
     try{
       const stat=await handle.stat();
-      if(!stat.isFile()||stat.size<12||stat.size>64*1024*1024)throw new Error('Audio asset exceeds WAV byte limits');
+      if(!stat.isFile()||stat.size<12||stat.size>MAX_AUDIO_FILE_BYTES)throw new Error('Audio asset exceeds WAV byte limits');
       // One sentinel byte detects growth without an unbounded readFile allocation.
       const bytes=new Uint8Array(stat.size+1);let read=0;
       while(read<bytes.length){signal?.throwIfAborted();const chunk=await handle.read(bytes,read,bytes.length-read,null);if(!chunk.bytesRead)break;read+=chunk.bytesRead;}
@@ -75,7 +76,7 @@ export class NodeDirectoryStore implements DirectoryStore, AudioAssetStore {
     this.audioPath(relative);signal?.throwIfAborted();
     const tag=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype),Symbol.toStringTag)!.get!;
     const length=Object.getOwnPropertyDescriptor(ArrayBuffer.prototype,'byteLength')!.get!;
-    if(tag.call(bytes)!=='Uint8Array'||bytes.byteLength<12||bytes.byteLength>64*1024*1024)throw new Error('Invalid audio asset bytes');
+    if(tag.call(bytes)!=='Uint8Array'||bytes.byteLength<12||bytes.byteLength>MAX_AUDIO_FILE_BYTES)throw new Error('Invalid audio asset bytes');
     try{length.call(bytes.buffer);}catch{throw new Error('Audio asset requires nonshared bytes');}
     const snapshot=new Uint8Array(bytes.length);snapshot.set(bytes);
     const file=await this.resolve(relative);await fs.mkdir(path.dirname(file),{recursive:true});

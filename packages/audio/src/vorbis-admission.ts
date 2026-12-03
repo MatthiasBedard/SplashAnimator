@@ -1,3 +1,4 @@
+import { MAX_AUDIO_FILE_BYTES } from '../../document/src/audio-limits';
 /** Bound a single Ogg Vorbis stream before the browser's native decode allocates PCM.
  * Packet counts and the largest legal block bound synthesis, independently of granules.
  * The native decoder remains responsible for codec setup and packet bitstreams. */
@@ -5,7 +6,7 @@ export function inspectVorbisLink(bytes:Uint8Array,start:number,maxPcmBytes:numb
  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),prefix=new Uint8Array(30);
  const signature=(data:Uint8Array,at:number,text:string)=>[...text].every((c,i)=>data[at+i]===c.charCodeAt(0));
  let at=start,page=0,serial=0,size=0,packet=0,ended=false,channels:1|2=1,rate=0,block=0,maximum=0,granule=0;
- const budget=(frames:number)=>{if(!Number.isSafeInteger(frames)||frames<1||frames*channels*4>maxPcmBytes||frames*channels*2+44>64*1024*1024)throw Error('Decoded Vorbis exceeds the project PCM or WAV byte budget.');};
+ const budget=(frames:number)=>{if(!Number.isSafeInteger(frames)||frames<1||frames*channels*4>maxPcmBytes||frames*channels*2+44>MAX_AUDIO_FILE_BYTES)throw Error('Decoded Vorbis exceeds the project PCM or WAV byte budget.');};
  while(at<bytes.length&&!ended){
   if(at+27>bytes.length||!signature(bytes,at,'OggS')||bytes[at+4]!==0)throw Error('Invalid Ogg Vorbis stream.');
   const flags=bytes[at+5],laces=bytes[at+26],first=at+27,nextGranule=view.getBigInt64(at+6,true),stream=view.getUint32(at+14,true);

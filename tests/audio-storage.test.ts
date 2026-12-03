@@ -6,6 +6,7 @@ import {NodeDirectoryStore,createDirectory} from '../packages/document/src/node-
 import {newProject,setAudioClips,setAudioMix,validateProject,clone} from '../packages/document/src';
 import {changeProjectScenes} from '../packages/document/src/scenes';
 import {saveProject,loadProject} from '../packages/document/src/storage';
+import {MAX_AUDIO_FILE_BYTES} from '../packages/document/src/audio-limits';
 import {pcm16WavFixture} from './wav-fixture';
 const roots:string[]=[];
 async function fixture(){const root=await fs.mkdtemp(path.join(os.tmpdir(),'splash-audio-'));roots.push(root);const folder=path.join(root,'Audio.spl');await createDirectory(folder);return {folder,store:new NodeDirectoryStore(folder)};}
@@ -71,7 +72,7 @@ it('rejects unsafe paths, shared views, empty files and oversized reads',async()
  const {store,folder}=await fixture();for(const name of ['project.json','assets/audio/../outside.wav','assets/images/test.wav','assets/audio/test.mp3'])await expect(store.writeNewAudio(name,wav())).rejects.toThrow();
  await expect(store.writeNewAudio('assets/audio/test.wav',new Uint8Array(new SharedArrayBuffer(50)))).rejects.toThrow(/nonshared/);
  await expect(store.writeNewAudio('assets/audio/test.wav',new Uint8Array(0))).rejects.toThrow();
- const file=path.join(folder,'assets/audio/large.wav'),handle=await fs.open(file,'wx');await handle.truncate(64*1024*1024+1);await handle.close();await expect(store.readAudio('assets/audio/large.wav')).rejects.toThrow(/limits/);
+ const file=path.join(folder,'assets/audio/large.wav'),handle=await fs.open(file,'wx');await handle.truncate(MAX_AUDIO_FILE_BYTES+1);await handle.close();await expect(store.readAudio('assets/audio/large.wav')).rejects.toThrow(/limits/);
 });
 it('honors pre-cancelled reads and writes without publishing a destination',async()=>{
  const {store,folder}=await fixture(),controller=new AbortController();controller.abort();await expect(store.writeNewAudio('assets/audio/test.wav',wav(),controller.signal)).rejects.toThrow();await expect(store.readAudio('assets/audio/test.wav',controller.signal)).rejects.toThrow();expect(await fs.readdir(path.join(folder,'assets/audio'))).toEqual([]);

@@ -1,3 +1,4 @@
+import { MAX_AUDIO_FILE_BYTES, MAX_AUDIO_PCM_BYTES } from './audio-limits';
 import { appendHistory, HISTORY_BYTE_LIMIT, HistoryCapture, HistoryEntry, historyBytes, moveHistory } from './history-storage';
 import {validateSavedLayerMasks} from './layer-masks';
 import { validateBoneAttachment, validateBoneBinding, type BoneAttachment, type BoneBinding } from './bone-binding';
@@ -1160,8 +1161,9 @@ function validateDocument(input: unknown, references?: Set<string>): void {
       assert(audio&&typeof audio==='object'&&!Array.isArray(audio)&&typeof audio.name==='string'&&audio.name.length>0&&audio.name.length<=200&&audio.format==='pcm16-wav','audio identity/format');
       assert(a.path.startsWith('assets/audio/')&&a.path.endsWith('.wav'),'audio location');
       assert(Number.isInteger(audio.sampleRate)&&audio.sampleRate>=8000&&audio.sampleRate<=192000&&(audio.channels===1||audio.channels===2)&&Number.isSafeInteger(audio.frames)&&audio.frames>0,'audio metadata');
+      assert(audio.frames*audio.channels*2+44<=MAX_AUDIO_FILE_BYTES,'audio asset WAV byte limit');
       audioPcmBytes+=audio.frames*audio.channels*4;
-      assert(Number.isSafeInteger(audioPcmBytes)&&audioPcmBytes<=128*1024*1024,'audio project PCM budget');
+      assert(Number.isSafeInteger(audioPcmBytes)&&audioPcmBytes<=MAX_AUDIO_PCM_BYTES,'audio project PCM budget');
     }
     if (a.bitmap !== undefined) {
       const b = a.bitmap;

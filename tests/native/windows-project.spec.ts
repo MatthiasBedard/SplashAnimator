@@ -15,6 +15,7 @@ import {prepareHalfRateAudio,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Ex
 import { expect, test, type Page } from '@playwright/test';
 import { decodePcm16Wav } from '../../packages/audio/src/wav';
 import { execFile, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
@@ -32,6 +33,7 @@ import {
   type Vector,
 } from '../../packages/document/src';
 import { NodeDirectoryStore } from '../../packages/document/src/node-store';
+import { MAX_AUDIO_FILE_BYTES } from '../../packages/document/src/audio-limits';
 import { largeDistinctAudioFixture } from '../timeline-audio-state';
 import { loadProject, saveProject } from '../../packages/document/src/storage';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
@@ -2705,8 +2707,11 @@ test('Windows audio preview schedules 22050 Hz output and releases playback',asy
  }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 });
 
-test('Windows saves and reopens audio imported before the first project save', async ({ playwright }) => {
+for (const large of [false, true]) test(large
+  ? 'Windows imports, saves, reopens and plays a 256 MiB WAV'
+  : 'Windows saves and reopens audio imported before the first project save', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
+  if (large) test.setTimeout(180000);
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-draft-audio-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
@@ -2727,9 +2732,35 @@ test('Windows saves and reopens audio imported before the first project save', a
     await file.click();
     await page.getByRole('button', { name: 'Import audio to timeline…', exact: true }).click();
     const audio = page.getByRole('dialog', { name: 'Import audio', exact: true });
-    const wav = Buffer.from(pcm16WavFixture([Array(800).fill(12288)]));
-    await audio.getByLabel('Audio file').setInputFiles({ name: 'draft.wav', mimeType: 'audio/wav', buffer: wav });
+    const input = audio.getByLabel('Audio file');
+    const wav = Buffer.from(pcm16WavFixture(large ? [[12288], [-8192]] : [Array(800).fill(12288)], large ? 48000 : 8000));
+    const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+    let expectedHash = hash(wav);
+    if (large) {
+      await expect(audio.getByText(/up to 256 MiB each/)).toBeVisible();
+      const header = wav.subarray(0,44);
+      const source = Buffer.alloc(MAX_AUDIO_FILE_BYTES);
+      header.copy(source);
+      source.writeUInt32LE(source.length-8,4);
+      source.writeUInt32LE(source.length-44,40);
+      source.fill(wav.subarray(44),44);
+      const pathToSource = path.join(root,'draft-256-mib.wav');
+      await writeFile(pathToSource,source);
+      expectedHash = hash(source);
+      // The WebView and fixture share a filesystem. Set the path without uploading it over Playwright.
+      await expect(input).toBeVisible();
+      const session = await page.context().newCDPSession(page);
+      try {
+        const {root:{nodeId}} = await session.send('DOM.getDocument');
+        const {nodeId:inputId} = await session.send('DOM.querySelector',{nodeId,selector:'dialog[open] input[type="file"]'});
+        expect(inputId).toBeGreaterThan(0);
+        await session.send('DOM.setFileInputFiles',{nodeId:inputId,files:[pathToSource]});
+      } finally {
+        await session.detach();
+      }
+    } else await input.setInputFiles({ name: 'draft.wav', mimeType: 'audio/wav', buffer: wav });
     await audio.getByRole('button', { name: 'Import audio asset', exact: true }).click();
+    if (large) await expect(audio).toHaveCount(0,{timeout:60000});
     await expectAudioImportComplete(page, 'Placed on the timeline');
     const stage = page.getByLabel('Drawing stage', { exact: true });
     const before = await projectSnapshot(page);
@@ -2754,19 +2785,36 @@ test('Windows saves and reopens audio imported before the first project save', a
       save.getByRole('button', { name: 'Save project folder', exact: true }).click(),
     ]);
     await expect(save.getByRole('alert')).toHaveCount(0);
-    await expect(save).toHaveCount(0);
+    await expect(save).toHaveCount(0,{timeout:large?60000:5000});
     expect(await temporaryFiles()).toBe(false);
     const folder = path.join(root, fixtureName + '.spl');
     const stored = await loadProject(new NodeDirectoryStore(folder));
     expect(stored.missingAssets).toEqual([]);
     expect(stored.project).toEqual({ ...before, name: fixtureName });
-    expect(await readFile(path.join(folder, pathToAsset))).toEqual(wav);
+    expect(hash(await readFile(path.join(folder, pathToAsset)))).toBe(expectedHash);
     await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
     await openNativeProject(app, folder);
     await page.setViewportSize({ width: 1200, height: 800 });
     await page.getByRole('separator', { name: 'Resize timeline', exact: true }).press('End');
-    await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state', 'ready');
+    await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state', 'ready',{timeout:large?60000:5000});
     await expect(page.locator('[data-waveform-samples]')).not.toHaveAttribute('d', '');
+    if (large) {
+      expect(stored.project.assets[0].audio).toMatchObject({sampleRate:48000,channels:2,frames:(MAX_AUDIO_FILE_BYTES-44)/4});
+      await page.evaluate(() => {
+        const outputs: Array<{ rate: number; left: number; right: number }> = [];
+        Reflect.set(window,'largeAudioOutputs',outputs);
+        const start = AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start = function(...args: Parameters<typeof start>) {
+          start.apply(this,args);
+          const buffer = this.buffer;
+          if (buffer?.numberOfChannels === 2) outputs.push({rate:buffer.sampleRate,
+            left:buffer.getChannelData(0)[0],right:buffer.getChannelData(1)[0]});
+        };
+      });
+      await page.getByRole('button',{name:'Play animation',exact:true}).click();
+      await expect.poll(() => page.evaluate(() => Reflect.get(window,'largeAudioOutputs')),{timeout:60000})
+        .toContainEqual({rate:48000,left:.375,right:-.25});
+    }
   } finally {
     await app?.close();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

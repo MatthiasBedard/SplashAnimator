@@ -4,6 +4,7 @@ import {changeProjectScenes} from '../packages/document/src/scenes';
 import {pcm16WavFixture} from './wav-fixture';
 import {decodePcm16Wav} from '../packages/audio/src/wav';
 import {resamplePcm} from '../packages/audio/src/resample';
+import {MAX_AUDIO_FILE_BYTES,MAX_AUDIO_PCM_BYTES} from '../packages/document/src/audio-limits';
 vi.mock('../packages/audio/src/wav-async',async()=>{
  const {decodePcmWav,decodePcm16Wav}=await import('../packages/audio/src/wav');
  return {
@@ -104,7 +105,7 @@ it('uses the Library sample clock for replacement and rejects clipped conversion
  const replace = () => prepareAudioImport(project, source, 'Edited.wav', { replaceAssetId: previous.assetId });
  const prepared = await replace();
  expect(mock).toHaveBeenCalledWith(expect.any(Array), 16000, 8000,
-  expect.objectContaining({ waitForRenderer: true, maxBytes: 128 * 1024 * 1024, signal: expect.any(AbortSignal) }));
+  expect.objectContaining({ waitForRenderer: true, maxBytes: MAX_AUDIO_PCM_BYTES, signal: expect.any(AbortSignal) }));
  expect(prepared.nextProject.assets[0].audio).toEqual(project.assets[0].audio);
  expect(prepared.nextProject.audioClips).toEqual(project.audioClips);
  expect(decodePcm16Wav(new Uint8Array(await prepared.payload.arrayBuffer()))).toMatchObject({ channels, sampleRate: 8000, frames: 3 });
@@ -126,8 +127,9 @@ it('converts either channel layout at the original rate and budgets the expanded
  const duplicated = await replace(stereo, [[32767, -32768, 4096]]);
  const expected = Float32Array.from([32767/32768, -1, 4096/32768]);
  expect(duplicated.channels).toEqual([expected, expected]);
- stereo.nextProject.assets.push({ id: 'large', path: 'assets/audio/large.wav',
-  audio: { name: 'Large', format: 'pcm16-wav', sampleRate: 8000, channels: 1, frames: 33554424 } });
+ const large = {name:'Large',format:'pcm16-wav' as const,sampleRate:8000,channels:1 as const,frames:(MAX_AUDIO_FILE_BYTES-44)/2};
+ stereo.nextProject.assets.push({id:'large',path:'assets/audio/large.wav',audio:large},
+  {id:'pad',path:'assets/audio/pad.wav',audio:{...large,name:'Pad',frames:14}});
  await expect(replace(stereo, [[1, 2, 3, 4, 5]])).rejects.toThrow(/PCM budget after conversion/);
 });
 
@@ -186,11 +188,14 @@ it('detaches clip options and rejects invalid offsets before returning any candi
 });
 it('rejects original values, format and admission budgets without changing the project',async()=>{
  const project=newProject(),arrayBuffer=vi.fn();
- await expect(prepareAudioImport(project,{size:64*1024*1024+1,arrayBuffer} as unknown as Blob,'Sound')).rejects.toThrow(/64 MiB/);expect(arrayBuffer).not.toHaveBeenCalled();
+ await expect(prepareAudioImport(project,{size:MAX_AUDIO_FILE_BYTES+1,arrayBuffer} as unknown as Blob,'Sound')).rejects.toThrow(/256 MiB/);expect(arrayBuffer).not.toHaveBeenCalled();
  project.fps=NaN;await expect(prepareAudioImport(project,file(),'Sound')).rejects.toThrow();expect(Number.isNaN(project.fps)).toBe(true);
  await expect(prepareAudioImport(newProject(),new Blob([new Uint8Array(44)]),'Sound')).rejects.toThrow(/RIFF/);
- const full=newProject();full.assets=[{id:'full',path:'assets/audio/full.wav',audio:{name:'full',format:'pcm16-wav',sampleRate:8000,channels:1,frames:33554431}}];
- await expect(prepareAudioImport(full,file(),'Sound')).rejects.toThrow();expect(full.assets.length).toBe(1);
+ const full=newProject();
+ const audio={name:'full',format:'pcm16-wav' as const,sampleRate:8000,channels:1 as const,frames:(MAX_AUDIO_FILE_BYTES-44)/2};
+ full.assets=[{id:'full',path:'assets/audio/full.wav',audio},
+  {id:'tail',path:'assets/audio/tail.wav',audio:{...audio,name:'tail',frames:21}}];
+ await expect(prepareAudioImport(full,file(),'Sound')).rejects.toThrow(/PCM.*budget/);expect(full.assets.length).toBe(2);
 });
 it('cancels or times out pending reads and allows a clean retry',async()=>{
  const controller=new AbortController();let release!:(b:ArrayBuffer)=>void;

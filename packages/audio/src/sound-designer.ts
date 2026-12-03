@@ -1,3 +1,4 @@
+import { MAX_AUDIO_FILE_BYTES, MAX_AUDIO_PCM_BYTES } from '../../document/src/audio-limits';
 import type { WavDecodeOptions } from './wav';
 import { isSoundDesignerSidecar } from './import-formats';
 
@@ -45,8 +46,8 @@ export async function pairSoundDesignerForks(data: File, companion: File, signal
   signal?.throwIfAborted();
   const header = new DataView(new ArrayBuffer(50));
   const maxEntries = 10000;
-  if (!data.size || data.size + companion.size + header.byteLength > 64 * 1024 * 1024)
-    throw Error('Sound Designer II forks must fit within the 64 MiB import limit.');
+  if (!data.size || data.size + companion.size + header.byteLength > MAX_AUDIO_FILE_BYTES)
+    throw Error(`Sound Designer II forks must fit within the ${MAX_AUDIO_FILE_BYTES / (1024 * 1024)} MiB import limit.`);
   const directory = new DataView(await companion.slice(0, 26 + maxEntries * 12).arrayBuffer());
   signal?.throwIfAborted();
   if (directory.byteLength < 16) throw Error('Invalid Sound Designer II resource fork companion.');
@@ -181,8 +182,8 @@ function soundDesignerMetadata(view: DataView, maxEntries: number) {
 
 /** Read Sound Designer II PCM from a transfer wrapper carrying both original forks. */
 export function decodeSoundDesignerII(bytes: Uint8Array, options: WavDecodeOptions = {}) {
-  const { maxInputBytes = 64 * 1024 * 1024, maxPcmBytes = 128 * 1024 * 1024, maxChunks = 10000 } = options;
-  for (const [value, limit] of [[maxInputBytes, 64 * 1024 * 1024], [maxPcmBytes, 128 * 1024 * 1024], [maxChunks, 10000]])
+  const { maxInputBytes = MAX_AUDIO_FILE_BYTES, maxPcmBytes = MAX_AUDIO_PCM_BYTES, maxChunks = 10000 } = options;
+  for (const [value, limit] of [[maxInputBytes, MAX_AUDIO_FILE_BYTES], [maxPcmBytes, MAX_AUDIO_PCM_BYTES], [maxChunks, 10000]])
     if (!Number.isSafeInteger(value) || value < 1 || value > limit) throw Error('Invalid Sound Designer II decode budget.');
   if (!(bytes instanceof Uint8Array) || bytes.length > maxInputBytes) throw Error('Invalid or oversized Sound Designer II input.');
   try { Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')!.get!.call(bytes.buffer); }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { MAX_AUDIO_FILE_BYTES } from '../../../packages/document/src/audio-limits';
   import type { AudioClip } from '../../../packages/document/src';
   import { needsStereoClipMix } from '../../../packages/audio/src/clip-timing';
   import { audioWaveformPath } from './audio-waveform';
@@ -142,7 +143,7 @@
         signal.throwIfAborted();
         const blob = await read(source, signal);
         signal.throwIfAborted();
-        if (blob.size < 12 || blob.size > 64 * 1024 * 1024) throw Error('Invalid or oversized source WAV.');
+        if (blob.size < 12 || blob.size > MAX_AUDIO_FILE_BYTES) throw Error('Invalid or oversized source WAV.');
         const data = new Uint8Array(await blob.arrayBuffer());
         signal.throwIfAborted();
         if (data.length !== blob.size) throw Error('The source WAV size changed.');

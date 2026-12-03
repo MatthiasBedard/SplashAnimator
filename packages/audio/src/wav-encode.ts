@@ -1,7 +1,8 @@
+import { MAX_AUDIO_FILE_BYTES, MAX_AUDIO_PCM_BYTES } from '../../document/src/audio-limits';
 export type WavPcmBits = 8 | 16 | 24 | 32;
 
 export interface WavEncodeOptions {
- /** Complete output including RIFF headers and padding. At most 64 MiB. */
+ /** Complete output including RIFF headers and padding. Defaults to 64 MiB. */
  maxBytes?:number;
  bitDepth?:WavPcmBits;
  floating?:boolean;
@@ -18,7 +19,7 @@ function prepare(channels:readonly Float32Array[],sampleRate:number,options:WavE
  const {maxBytes=64*1024*1024,bitDepth=16,floating=false}=options;
  if(!Number.isInteger(sampleRate)||sampleRate<8000||sampleRate>192000)throw new Error('Invalid WAV sample rate.');
  if(!Array.isArray(channels)||channels.length<1||channels.length>2)throw new Error('WAV requires mono or stereo channels.');
- if(!Number.isSafeInteger(maxBytes)||maxBytes<44||maxBytes>64*1024*1024)throw new Error('Invalid WAV output budget.');
+ if(!Number.isSafeInteger(maxBytes)||maxBytes<44||maxBytes>MAX_AUDIO_FILE_BYTES)throw new Error('Invalid WAV output budget.');
  const sources=[...channels],tag=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Float32Array.prototype),Symbol.toStringTag)!.get!;
  const bufferLength=Object.getOwnPropertyDescriptor(ArrayBuffer.prototype,'byteLength')!.get!;
  let frames=0;
@@ -28,7 +29,7 @@ function prepare(channels:readonly Float32Array[],sampleRate:number,options:WavE
   if(frames&&source.length!==frames)throw new Error('WAV channels must have equal lengths.');frames=source.length;
  }
  const count=sources.length,layout=wavEncodingLayout(frames,count,bitDepth,floating);
- if(frames*count*4>128*1024*1024)throw new Error('WAV source PCM exceeds byte budget.');
+ if(frames*count*4>MAX_AUDIO_PCM_BYTES)throw new Error('WAV source PCM exceeds byte budget.');
  if(!Number.isSafeInteger(layout.total)||layout.total>maxBytes)throw new Error('WAV output exceeds byte budget.');
  for(const source of sources)for(let i=0;i<frames;i++){
   if(i%16384===0)signal?.throwIfAborted();

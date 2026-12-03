@@ -1,9 +1,10 @@
+import { MAX_AUDIO_FILE_BYTES, MAX_AUDIO_PCM_BYTES } from '../../document/src/audio-limits';
 /** Strict native-FLAC envelope admission. Counts complete subframes rather than trusting
  * STREAMINFO's sample total, which can be zero when the length is unknown.
  * No PCM allocation or decoding; run in the import worker. */
 export function inspectFlac(bytes:Uint8Array,maxPcmBytes:number){
  const fail=():never=>{throw Error('Invalid or unsupported FLAC stream.');};
- if(!(bytes instanceof Uint8Array)||bytes.length<42||bytes.length>64*1024*1024||!Number.isSafeInteger(maxPcmBytes)||maxPcmBytes<4||maxPcmBytes>128*1024*1024)fail();
+ if(!(bytes instanceof Uint8Array)||bytes.length<42||bytes.length>MAX_AUDIO_FILE_BYTES||!Number.isSafeInteger(maxPcmBytes)||maxPcmBytes<4||maxPcmBytes>MAX_AUDIO_PCM_BYTES)fail();
  try{Object.getOwnPropertyDescriptor(ArrayBuffer.prototype,'byteLength')!.get!.call(bytes.buffer);}catch{fail();}
  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
  if(view.getUint32(0)!==0x664c6143)fail();
@@ -18,7 +19,7 @@ export function inspectFlac(bytes:Uint8Array,maxPcmBytes:number){
   }else if(kind===0)fail();
   at+=size;
  }
- const budget=(frames:number)=>{const output=Math.ceil(frames*48000/rate);if(frames*channels*4>maxPcmBytes||output*channels*4>maxPcmBytes||44+output*channels*2>64*1024*1024)throw Error('FLAC exceeds the project PCM or WAV byte budget.');};
+ const budget=(frames:number)=>{const output=Math.ceil(frames*48000/rate);if(frames*channels*4>maxPcmBytes||output*channels*4>maxPcmBytes||44+output*channels*2>MAX_AUDIO_FILE_BYTES)throw Error('FLAC exceeds the project PCM or WAV byte budget.');};
  if (declared !== 0) budget(declared);
  let bit=at*8,total=0,frameCount=0,strategy=-1,firstBlock=0,previousBlock=0;
  const read=(count:number)=>{if(count<0||count>32||bit+count>bytes.length*8)fail();let value=0;for(let i=0;i<count;i++,bit++)value=value*2+((bytes[bit>>3]>>(7-(bit&7)))&1);return value;};

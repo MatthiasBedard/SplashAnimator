@@ -1,3 +1,4 @@
+import { MAX_AUDIO_FILE_BYTES } from '../../document/src/audio-limits';
 import { compressedImportSampleRate, maxOggLinks, type CompressedAudioAdmission } from './compressed-audio-admission';
 import type { CompressedAudioFormat } from './import-formats';
 import { encodePcm16WavAsync } from './wav-encode-async';
@@ -58,7 +59,7 @@ function preflight(buffer: ArrayBuffer, format: CompressedAudioFormat, maxPcmByt
           if (!validSize || !result || (result.channels !== 1 && result.channels !== 2) ||
               !Number.isSafeInteger(result.maxFrames) || result.maxFrames < 1 ||
               result.maxFrames * result.channels * 4 > maxPcmBytes ||
-              result.maxFrames * result.channels * 2 + 44 > 64 * 1024 * 1024 ||
+              result.maxFrames * result.channels * 2 + 44 > MAX_AUDIO_FILE_BYTES ||
               (result.minFrames!==undefined&&(!Number.isSafeInteger(result.minFrames)||result.minFrames<1||result.minFrames>result.maxFrames))||
               (result.exactFrames!==undefined&&result.exactFrames!==result.maxFrames)||
               (format==='opus'&&result.exactFrames!==result.maxFrames)||
@@ -128,6 +129,6 @@ export async function transcodeCompressedAudio(
   }
   const timeoutMs = deadline - Date.now();
   if (timeoutMs < 1) throw Error('Audio import timed out.');
-  const wav = await encodePcm16WavAsync(channels, sampleRate, { signal, timeoutMs, clampDecoded: true });
+  const wav = await encodePcm16WavAsync(channels, sampleRate, { signal, timeoutMs, clampDecoded: true, maxBytes: MAX_AUDIO_FILE_BYTES });
   return { payload: new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), sampleRate, channels: admission.channels, frames: channels[0].length };
 }

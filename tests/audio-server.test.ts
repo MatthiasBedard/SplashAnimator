@@ -8,6 +8,7 @@ import {projectServer} from '../apps/editor/server';
 import {createServer as createViteServer} from 'vite';
 import {createDirectory,NodeDirectoryStore} from '../packages/document/src/node-store';
 import {saveProject} from '../packages/document/src/storage';
+import {MAX_AUDIO_FILE_BYTES} from '../packages/document/src/audio-limits';
 import {newProject} from '../packages/document/src';
 import {pcm16WavFixture} from './wav-fixture';
 const roots:string[]=[],servers:Server[]=[];
@@ -72,7 +73,7 @@ it('transports exact binary bytes and never overwrites an existing asset',async(
  expect((await send(new Uint8Array(50))).status).toBe(400);expect(await store.readAudio('assets/audio/test.wav')).toEqual(wav());
 });
 it('rejects origin, host, type, destination, size and unsaved-project requests',async()=>{
- const {store,send}=await setup();for(const headers of ([{'Origin':'https://untrusted.example'},{'Host':'localhost:1420'},{'Content-Type':'application/json'},{'X-Splash-Path':'assets/audio/../test.wav'},{'X-Splash-Project':'../Test.spl'},{'Content-Length':String(64*1024*1024+1)},{'X-Splash-Project':'Missing.spl'}] as Record<string,string>[]))expect((await send(wav(),headers)).status).toBe(400);
+ const {store,send}=await setup();for(const headers of ([{'Origin':'https://untrusted.example'},{'Host':'localhost:1420'},{'Content-Type':'application/json'},{'X-Splash-Path':'assets/audio/../test.wav'},{'X-Splash-Project':'../Test.spl'},{'Content-Length':String(MAX_AUDIO_FILE_BYTES+1)},{'X-Splash-Project':'Missing.spl'}] as Record<string,string>[]))expect((await send(wav(),headers)).status).toBe(400);
  expect(await store.exists('assets/audio/test.wav')).toBe(false);expect((await send(wav())).status).toBe(200);
 });
 it('rejects concurrent uploads and cleans a disconnected partial body before retry',async()=>{
@@ -111,7 +112,7 @@ it('rejects malformed or mismatched read envelopes and cancels response streams'
  vi.stubGlobal('window',{});
  try{
   const {audioDirectory}=await import('../apps/editor/src/storage');const store=audioDirectory('Test.spl');
-  for(const [length,count] of ([['67108865',12],['12',13],['13',12],['bad',12]] as [string,number][])){
+  for(const [length,count] of ([[String(MAX_AUDIO_FILE_BYTES+1),12],['12',13],['13',12],['bad',12]] as [string,number][])){
    let cancelled=false;
    const body=new ReadableStream<Uint8Array>({start(c){c.enqueue(new Uint8Array(count));if(length==='13')c.close();},cancel(){cancelled=true;}});
    vi.stubGlobal('fetch',async()=>new Response(body,{headers:{'Content-Type':'audio/wav','Content-Length':length}}));

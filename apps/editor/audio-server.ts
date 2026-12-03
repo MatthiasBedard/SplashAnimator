@@ -1,3 +1,4 @@
+import { MAX_AUDIO_FILE_BYTES } from '../../packages/document/src/audio-limits';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import path from 'node:path';
 import {NodeDirectoryStore} from '../../packages/document/src/node-store';
@@ -18,7 +19,7 @@ export function audioAssetHandler(root:string, canStageFirstSave?: (project: str
    if(operation!=='read'&&operation!=='write')throw new Error('Invalid audio operation.');
    const length=req.headers['content-length'];
    if(typeof length!=='string'||!/^\d+$/.test(length))throw new Error('Audio upload requires a declared length.');
-   const size=Number(length);if(!Number.isSafeInteger(size)||(operation==='read'?size!==0:size<12||size>64*1024*1024))throw new Error('Audio upload exceeds byte limits.');
+   const size=Number(length);if(!Number.isSafeInteger(size)||(operation==='read'?size!==0:size<12||size>MAX_AUDIO_FILE_BYTES))throw new Error('Audio upload exceeds byte limits.');
    if(busy)throw new Error('Another audio upload is in progress.');busy=true;admitted=true;
    const store=new NodeDirectoryStore(path.join(root,project));
    if(!await store.exists('project.json') && !await canStageFirstSave?.(project))

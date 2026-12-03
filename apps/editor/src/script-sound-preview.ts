@@ -1,3 +1,4 @@
+import { MAX_AUDIO_FILE_BYTES, MAX_AUDIO_PCM_BYTES } from '../../../packages/document/src/audio-limits';
 import type {Project} from '../../../packages/document/src';
 import {captureScriptLibrary} from '../../../packages/scripting/src/stage-library';
 import {MAX_SCRIPT_SOUND_CUES,readScriptSounds,scriptSoundPosition,sameScriptSoundOrigin,type ScriptSound,type ScriptSoundCue} from '../../../packages/scripting/src/stage-sound';
@@ -9,7 +10,7 @@ export type ScriptSoundSource = Pick<Project,'assets'|'libraryLinks'>;
 
 type Voice = {source:AudioBufferSourceNode; gain:GainNode};
 type Playback = {bus:GainNode; voices:Set<Voice>; buffers:Map<string,AudioBuffer>};
-const pcmLimit=128*1024*1024;
+const pcmLimit=MAX_AUDIO_PCM_BYTES;
 let renderingReplay=false;
 
 export function createScriptSoundPreview(context:AudioContext, project:ScriptSoundSource, load:ScriptSoundLoader) {
@@ -120,7 +121,7 @@ export function createScriptSoundPreview(context:AudioContext, project:ScriptSou
           const [{decodePcm16WavAsync},blob]=await Promise.race([
             Promise.all([import('../../../packages/audio/src/wav-async'),load(paths.get(sound.id)!,job.signal)]),stopped,
           ]);
-          if(blob.size<12||blob.size>64*1024*1024)throw Error('Invalid script WAV size.');
+          if(blob.size<12||blob.size>MAX_AUDIO_FILE_BYTES)throw Error('Invalid script WAV size.');
           const bytes=new Uint8Array(await Promise.race([blob.arrayBuffer(),stopped]));
           const wav=await decodePcm16WavAsync(bytes,{signal:job.signal,maxPcmBytes:pcmBytes});
           job.signal.throwIfAborted();

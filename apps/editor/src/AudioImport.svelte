@@ -4,6 +4,7 @@
 
 <script lang="ts">
  import {onDestroy,tick,untrack} from 'svelte';
+ import {MAX_AUDIO_FILE_BYTES} from '../../../packages/document/src/audio-limits';
  import {audioImportAccept,audioImportFormat,isSoundDesignerSidecar} from '../../../packages/audio/src/import-formats';
  import type {AudioAsset} from '../../../packages/document/src';
  let {importFile,importBatch,onImported,initialFiles,timelineFrame,timelineLayerName,placementDisabled=false,initialPlaceOnTimeline=false,replacement}:{
@@ -18,6 +19,7 @@
  let files=$state.raw<File[]>(untrack(()=>[...(initialFiles??[])])),running=$state(false),message=$state(''),error=$state('');
  let resourceFork=$state.raw<File>();
  const selectedSounds=$derived(files.filter(file=>!isSoundDesignerSidecar(file.name)));
+ const limitMiB=MAX_AUDIO_FILE_BYTES/(1024*1024);
  const showResourceFork=$derived(files.length===1&&selectedSounds.length===1&&audioImportFormat(files[0].name)==='sd2');
  const showSeparateLayers=$derived(!!importBatch&&selectedSounds.length>1&&placeOnTimeline&&!placementDisabled);
  let controller:AbortController|undefined,alive=true;
@@ -70,7 +72,8 @@
   if(imported&&alive&&!job.signal.aborted)onImported(message);
  }
 </script>
-<p>{importBatch?'Choose mono or stereo audio files up to 64 MiB each. A batch can store up to 64 MiB of PCM16 WAV data.':'Choose a mono or stereo audio file up to 64 MiB. The project stores a PCM16 WAV copy.'}</p>
+<p>{importBatch?`Choose audio files up to ${limitMiB} MiB each. A batch can store up to ${limitMiB} MiB of PCM16 WAV data.`:
+  `Choose an audio file up to ${limitMiB} MiB. The project stores a PCM16 WAV copy.`}</p>
 {#if replacement}
  <p>Replace <strong>{replacement.name}</strong> with mono or stereo audio. Splash keeps the sound’s {replacement.sampleRate.toLocaleString('en-US')} Hz {replacement.channels===1?'mono':'stereo'} format. {replacement.channels===1?'Stereo channels are averaged into mono.':'Mono audio is copied to both stereo channels.'} Clips without an out point follow the new end. Existing trims and effects must fit.</p>
 {/if}
@@ -104,7 +107,7 @@
  <summary>Supported audio formats</summary>
  <ul>
   <li><strong>WAV</strong> supports unsigned 8-bit PCM, signed 16-, 24- and 32-bit PCM, normalized 32- and 64-bit float, and G.711 A-law or μ-law.</li>
-  <li><strong>RF64 WAV</strong> supports the same mono and stereo encodings as standard WAV within the 64 MiB import limit.</li>
+  <li><strong>RF64 WAV</strong> supports the same mono and stereo encodings as standard WAV within the {limitMiB} MiB import limit.</li>
   <li><strong>BW64 WAV</strong> (.wav or .bw64) imports mono and stereo integer PCM within the same limit. Audio Definition Model metadata is skipped.</li>
   <li><strong>Big-endian WAV (RIFX)</strong> supports unsigned 8-bit PCM and signed 16-, 24- and 32-bit PCM at the source rate.</li>
   <li><strong>Extensible WAV</strong> supports 16-, 24- and 32-bit PCM and 32- and 64-bit float, with mono center, stereo left/right or unspecified layout. Integer PCM in these and the supported speaker layouts below can use fewer valid bits when samples are left-aligned with zero padding.</li>
@@ -128,7 +131,7 @@
   <li><strong>Sound Designer II</strong> (.sd2 or .sd2.bin) imports mono or stereo PCM at its original sample rate from AppleSingle v1/v2 or MacBinary I/II/III files. For a split recording, select the audio data file and its raw resource fork or AppleDouble companion. Select or drop <code>filename.sd2</code> and <code>._filename.sd2</code> together to pair them automatically.</li>
   <li><strong>MP3, Ogg Opus/Vorbis and FLAC</strong> convert to 48 kHz. Ogg Opus, Vorbis and FLAC support sequential mono and stereo links. If a link is stereo, the import copies any mono links to both channels. FLAC supports native files and Ogg FLAC (.ogg, .oga or .flac) with 8-, 16- or 24-bit samples, including recordings without a declared sample count.</li>
  </ul>
- <p>Floating-point samples must be finite and within −1 to 1. Higher-precision PCM and floating-point samples round to PCM16 without dither. AIFF and Sun AU retain their source rates.</p>
+ <p>Decoded audio must also fit within the project’s audio capacity. Floating-point samples must be finite and within −1 to 1. Higher-precision PCM and floating-point samples round to PCM16 without dither. AIFF and Sun AU retain their source rates.</p>
 </details>
 <style>
  p { max-width: 580px; }

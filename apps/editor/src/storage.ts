@@ -1,5 +1,7 @@
+import { MAX_AUDIO_FILE_BYTES } from '../../../packages/document/src/audio-limits';
 import type { DirectoryStore, AudioAssetStore, CommitReceipt } from '../../../packages/document/src/storage';
 import { isDraftAudioLocation, temporaryAudioDirectory } from './draft-audio-storage';
+import {chunkedReadRequired,INLINE_WAV_BYTES,readNativeAudioChunks,writeNativeAudioChunks} from './native-audio-chunks';
 export const desktop = '__TAURI_INTERNALS__' in window;
 export async function request<T>(op: string, args: Record<string, unknown> = {}): Promise<T> {
   if (desktop) {
@@ -28,10 +30,10 @@ export function directory(project: string): DirectoryStore {
   };
 }
 
-const maxAudioBytes = 64 * 1024 * 1024;
+const maxNativeAudioOutputBytes = 64 * 1024 * 1024;
 
 export async function saveNativeAudioFile(format: 'wav' | 'opus', bytes: Uint8Array) {
-  if (bytes.byteLength < 12 || bytes.byteLength > maxAudioBytes)
+  if (bytes.byteLength < 12 || bytes.byteLength > maxNativeAudioOutputBytes)
     throw Error('Audio output exceeds byte limits.');
   const payload = new Uint8Array(bytes.byteLength + 1);
   payload[0] = format === 'wav' ? 0 : 1;
@@ -84,22 +86,37 @@ function nativeAudioDirectory(project: string): AudioAssetStore {
       return queueNativeAudioTransfer(signal, async () => {
         const { invoke } = await import('@tauri-apps/api/core');
         signal?.throwIfAborted();
-        const data = await invoke<ArrayBuffer>('project_audio_read', { owner: { project, path } });
+        const owner = {project,path};
+        let data: ArrayBuffer;
+        try {
+          data = await invoke<ArrayBuffer>('project_audio_read',{owner});
+        } catch (cause) {
+          if ((cause instanceof Error ? cause.message : String(cause)) !== chunkedReadRequired) throw cause;
+          return readNativeAudioChunks(invoke,owner,signal);
+        }
         signal?.throwIfAborted();
-        if (!(data instanceof ArrayBuffer) || data.byteLength < 12 || data.byteLength > maxAudioBytes)
+        if (!(data instanceof ArrayBuffer) || data.byteLength < 12 || data.byteLength > MAX_AUDIO_FILE_BYTES)
           throw Error('Audio asset response is missing or exceeds byte limits.');
         return new Uint8Array(data);
       });
     },
     async writeNewAudio(path, bytes, signal) {
       signal?.throwIfAborted();
-      if (bytes.byteLength < 12 || bytes.byteLength > maxAudioBytes)
+      if (bytes.byteLength < 12 || bytes.byteLength > MAX_AUDIO_FILE_BYTES)
         throw Error('Audio upload exceeds byte limits.');
-      const owner = new TextEncoder().encode(JSON.stringify({ project, path }));
-      const payload = new Uint8Array(4 + owner.byteLength + bytes.byteLength);
-      new DataView(payload.buffer).setUint32(0, owner.byteLength, true);
-      payload.set(owner, 4);
-      payload.set(bytes, 4 + owner.byteLength);
+      const owner = {project,path};
+      if (bytes.byteLength > INLINE_WAV_BYTES) {
+        const snapshot = bytes.slice();
+        return queueNativeAudioTransfer(signal, async () => {
+          const {invoke} = await import('@tauri-apps/api/core');
+          await writeNativeAudioChunks(invoke,owner,snapshot,signal);
+        });
+      }
+      const encodedOwner = new TextEncoder().encode(JSON.stringify(owner));
+      const payload = new Uint8Array(4 + encodedOwner.byteLength + bytes.byteLength);
+      new DataView(payload.buffer).setUint32(0,encodedOwner.byteLength,true);
+      payload.set(encodedOwner,4);
+      payload.set(bytes,4+encodedOwner.byteLength);
       await queueNativeAudioTransfer(signal, async () => {
         const { invoke } = await import('@tauri-apps/api/core');
         signal?.throwIfAborted();
@@ -117,7 +134,7 @@ export function audioDirectory(project:string):AudioAssetStore{
   signal?.throwIfAborted();
   const response=await fetch('/api/audio-assets',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Splash-Project':project,'X-Splash-Path':path,'X-Splash-Operation':'read'},body:'',signal});
   const length=response.headers.get('Content-Length'),size=Number(length);
-  if(!response.ok||response.headers.get('Content-Type')!=='audio/wav'||!length||!/^\d+$/.test(length)||!Number.isSafeInteger(size)||size<12||size>64*1024*1024){await response.body?.cancel();throw new Error('Audio asset response is missing or exceeds byte limits.');}
+  if(!response.ok||response.headers.get('Content-Type')!=='audio/wav'||!length||!/^\d+$/.test(length)||!Number.isSafeInteger(size)||size<12||size>MAX_AUDIO_FILE_BYTES){await response.body?.cancel();throw new Error('Audio asset response is missing or exceeds byte limits.');}
   if(!response.body)throw new Error('Audio asset response has no body.');
   const reader=response.body.getReader(),bytes=new Uint8Array(size);let offset=0;
   try{
@@ -126,7 +143,7 @@ export function audioDirectory(project:string):AudioAssetStore{
   }finally{try{await reader.cancel();}finally{reader.releaseLock();}}
  },async writeNewAudio(path,bytes,signal){
   signal?.throwIfAborted();
-  if(bytes.byteLength<12||bytes.byteLength>64*1024*1024)throw new Error('Audio upload exceeds byte limits.');
+  if(bytes.byteLength<12||bytes.byteLength>MAX_AUDIO_FILE_BYTES)throw new Error('Audio upload exceeds byte limits.');
   const payload=new Blob([new Uint8Array(bytes)],{type:'application/octet-stream'});
   const response=await fetch('/api/audio-assets',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Splash-Project':project,'X-Splash-Path':path},body:payload,signal});
   const result=await response.json() as {result?:boolean;error?:string};

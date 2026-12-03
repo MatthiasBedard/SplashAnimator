@@ -1,3 +1,4 @@
+import { MAX_AUDIO_FILE_BYTES } from '../../document/src/audio-limits';
 import type { CompressedAudioFormat } from './import-formats';
 import {inspectFlac} from './flac-admission';
 import {inspectVorbisLink} from './vorbis-admission';
@@ -12,7 +13,6 @@ export interface CompressedAudioAdmission {
   oggLinks?: { end: number; channels: 1 | 2; minFrames: number; maxFrames: number }[];
 }
 
-const wavByteLimit = 64 * 1024 * 1024;
 const mpeg1Bitrates = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
 const mpeg2Bitrates = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
 const matches = (bytes: Uint8Array, at: number, text: string) =>
@@ -20,7 +20,7 @@ const matches = (bytes: Uint8Array, at: number, text: string) =>
 
 function frameBudget(frames: number, channels: number, maxPcmBytes: number) {
   if (!Number.isSafeInteger(frames) || frames < 1 || frames * channels * 4 > maxPcmBytes ||
-      frames * channels * 2 + 44 > wavByteLimit) throw Error('Decoded audio exceeds the project PCM or WAV byte budget.');
+      frames * channels * 2 + 44 > MAX_AUDIO_FILE_BYTES) throw Error('Decoded audio exceeds the project PCM or WAV byte budget.');
 }
 
 function inspectMp3(bytes: Uint8Array, maxPcmBytes: number): CompressedAudioAdmission {
@@ -162,7 +162,7 @@ function inspectOgg(bytes: Uint8Array, maxPcmBytes: number, codec: 'Opus' | 'Vor
 }
 
 export function inspectCompressedAudio(bytes: Uint8Array, format: CompressedAudioFormat, maxPcmBytes: number) {
-  if (bytes.length < 12 || bytes.length > wavByteLimit) throw Error('Compressed audio exceeds the input byte limit.');
+  if (bytes.length < 12 || bytes.length > MAX_AUDIO_FILE_BYTES) throw Error('Compressed audio exceeds the input byte limit.');
   if(format==='flac')return inspectFlac(bytes,maxPcmBytes);
   if(format==='mp3')return inspectMp3(bytes,maxPcmBytes);
   return inspectOgg(bytes,maxPcmBytes,format==='ogg'&&bytes.length>=28&&matches(bytes,28+bytes[26],'vorbis')?'Vorbis':'Opus');

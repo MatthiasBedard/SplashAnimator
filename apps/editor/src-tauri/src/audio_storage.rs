@@ -1,18 +1,33 @@
-use crate::{authorized, err, relative, Projects, Result};
+use crate::{authorized, err, relative, AuthorizedFolder, Projects, Result};
 use std::{
     fs::{self, File},
-    io::{Read, Write},
+    io::{self, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     sync::Mutex,
+    time::{Duration, Instant, UNIX_EPOCH},
 };
 use tauri::{
     ipc::{InvokeBody, Request, Response},
     Manager, State, WebviewWindow,
 };
 
-const MAX_WAV_BYTES: usize = 64 * 1024 * 1024;
+// Keep the desktop storage limit in sync with MAX_AUDIO_FILE_BYTES in the document package.
+const MAX_WAV_BYTES: usize = 256 * 1024 * 1024;
 const MAX_OWNER_BYTES: usize = 128 * 1024;
+const INLINE_WAV_BYTES: usize = 32 * 1024 * 1024;
+const CHUNK_BYTES: usize = 8 * 1024 * 1024;
 static AUDIO_FILE_TRANSFER: Mutex<()> = Mutex::new(());
+static AUDIO_UPLOAD: Mutex<Option<AudioUpload>> = Mutex::new(None);
+
+struct AudioUpload {
+    id: uuid::Uuid,
+    folder: AuthorizedFolder,
+    path: String,
+    file: File,
+    size: usize,
+    written: usize,
+    activity: Instant,
+}
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -87,10 +102,15 @@ fn asset_path(root: &Path, name: &str, staging_first_save: bool) -> Result<PathB
 }
 
 pub(crate) fn validate_wav(bytes: &[u8]) -> Result<()> {
-    if !(12..=MAX_WAV_BYTES).contains(&bytes.len())
-        || &bytes[..4] != b"RIFF"
-        || &bytes[8..12] != b"WAVE"
-        || bytes[4..8] != ((bytes.len() - 8) as u32).to_le_bytes()
+    validate_wav_header(bytes, bytes.len())
+}
+
+fn validate_wav_header(header: &[u8], size: usize) -> Result<()> {
+    if !(12..=MAX_WAV_BYTES).contains(&size)
+        || header.len() < 12
+        || &header[..4] != b"RIFF"
+        || &header[8..12] != b"WAVE"
+        || header[4..8] != ((size - 8) as u32).to_le_bytes()
     {
         return Err("Audio asset is missing or has an invalid WAV length or header.".into());
     }
@@ -107,12 +127,25 @@ fn write_audio(root: &Path, name: &str, bytes: &[u8], staging_first_save: bool, 
     })
 }
 
-fn read_audio(root: &Path, name: &str, staging_first_save: bool) -> Result<Vec<u8>> {
-    let file = File::open(asset_path(root, name, staging_first_save)?).map_err(err)?;
+fn open_audio(root: &Path, name: &str, staging_first_save: bool) -> Result<(File, fs::Metadata)> {
+    let mut file = File::open(asset_path(root, name, staging_first_save)?).map_err(err)?;
     let metadata = file.metadata().map_err(err)?;
     let size = metadata.len();
     if !metadata.is_file() || !(12..=MAX_WAV_BYTES as u64).contains(&size) {
         return Err("Audio asset is missing or exceeds the WAV byte limit.".into());
+    }
+    let mut header = [0; 12];
+    file.read_exact(&mut header).map_err(err)?;
+    validate_wav_header(&header, size as usize)?;
+    file.rewind().map_err(err)?;
+    Ok((file, metadata))
+}
+
+fn read_audio(root: &Path, name: &str, staging_first_save: bool) -> Result<Vec<u8>> {
+    let (file, metadata) = open_audio(root, name, staging_first_save)?;
+    let size = metadata.len();
+    if size > INLINE_WAV_BYTES as u64 {
+        return Err("Project WAV requires chunked transfer.".into());
     }
     let mut data = Vec::with_capacity(size as usize);
     file.take(size + 1).read_to_end(&mut data).map_err(err)?;
@@ -132,7 +165,7 @@ fn split_upload(body: &[u8]) -> Result<(AudioOwner, &[u8])> {
     if size == 0
         || size > MAX_OWNER_BYTES
         || body.len() < 4 + size
-        || body.len() - 4 - size > MAX_WAV_BYTES
+        || body.len() - 4 - size > INLINE_WAV_BYTES
     {
         return Err("Invalid audio upload owner.".into());
     }
@@ -180,6 +213,146 @@ pub async fn project_audio_write(
         .map_err(|_| "Another audio transfer is in progress.")?;
     let staging = folder.identity.staging_first_save.load(std::sync::atomic::Ordering::Acquire);
     write_audio(&folder.root, &owner.path, wav, staging, || folder.verify())
+}
+
+#[tauri::command]
+pub async fn project_audio_read_chunk(
+    window: WebviewWindow,
+    state: State<'_, Projects>,
+    owner: AudioOwner,
+    offset: usize,
+) -> Result<Response> {
+    main_editor(&window)?;
+    let folder = authorized(&state, &owner.project)?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        let _transfer = AUDIO_FILE_TRANSFER.try_lock().map_err(err)?;
+        folder.verify()?;
+        let staging = folder.identity.staging_first_save.load(std::sync::atomic::Ordering::Acquire);
+        let (mut file, metadata) = open_audio(&folder.root, &owner.path, staging)?;
+        let size = metadata.len() as usize;
+        if size <= INLINE_WAV_BYTES || offset >= size || offset % CHUNK_BYTES != 0 {
+            return Err("Invalid project WAV chunk offset.".into());
+        }
+        let modified = metadata.modified().map_err(err)?;
+        let timestamp = match modified.duration_since(UNIX_EPOCH) {
+            Ok(duration) => duration.as_nanos() as i128,
+            Err(error) => -(error.duration().as_nanos() as i128),
+        };
+        let mut buffer = vec![0; 20 + CHUNK_BYTES.min(size - offset)];
+        buffer[..4].copy_from_slice(&(size as u32).to_le_bytes());
+        buffer[4..20].copy_from_slice(&timestamp.to_le_bytes());
+        file.seek(SeekFrom::Start(offset as u64)).map_err(err)?;
+        file.read_exact(&mut buffer[20..]).map_err(err)?;
+        let current = file.metadata().map_err(err)?;
+        if current.len() != metadata.len() || current.modified().map_err(err)? != modified {
+            return Err("Audio asset changed during reading.".into());
+        }
+        folder.verify()?;
+        Ok::<_, String>(buffer)
+    }).await.map_err(err)??;
+    Ok(Response::new(bytes))
+}
+
+#[tauri::command]
+pub fn project_audio_begin_upload(
+    window: WebviewWindow,
+    state: State<'_, Projects>,
+    owner: AudioOwner,
+    upload: uuid::Uuid,
+    size: usize,
+) -> Result<()> {
+    main_editor(&window)?;
+    if size <= INLINE_WAV_BYTES || size > MAX_WAV_BYTES {
+        return Err("Invalid large WAV upload size.".into());
+    }
+    let folder = authorized(&state, &owner.project)?;
+    folder.verify()?;
+    let staging = folder.identity.staging_first_save.load(std::sync::atomic::Ordering::Acquire);
+    asset_path(&folder.root, &owner.path, staging)?;
+    let mut pending = AUDIO_UPLOAD.lock().map_err(err)?;
+    if pending.as_ref().is_some_and(|pending| pending.activity.elapsed() > Duration::from_secs(60)) {
+        pending.take();
+    }
+    if pending.is_some() {
+        return Err("Another audio upload is in progress.".into());
+    }
+    *pending = Some(AudioUpload { id: upload, folder, path: owner.path,
+        file: tempfile::tempfile().map_err(err)?, size, written: 0, activity: Instant::now() });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn project_audio_write_chunk(window: WebviewWindow, request: Request<'_>) -> Result<()> {
+    main_editor(&window)?;
+    let InvokeBody::Raw(body) = request.body() else {
+        return Err("Expected a binary WAV chunk.".into());
+    };
+    let id = uuid::Uuid::from_slice(body.get(..16).ok_or("Missing audio upload ID.")?).map_err(err)?;
+    let offset = u32::from_le_bytes(body.get(16..20).ok_or("Missing WAV chunk offset.")?.try_into().map_err(err)?) as usize;
+    let chunk = &body[20..];
+    let mut pending = AUDIO_UPLOAD.lock().map_err(err)?;
+    let upload = pending.as_mut().filter(|upload| upload.id == id).ok_or("Unknown audio upload.")?;
+    if offset != upload.written || chunk.is_empty() || chunk.len() != CHUNK_BYTES.min(upload.size - offset) {
+        return Err("Invalid WAV upload chunk or order.".into());
+    }
+    upload.folder.verify()?;
+    if offset == 0 {
+        validate_wav_header(chunk, upload.size)?;
+    }
+    upload.file.write_all(chunk).map_err(err)?;
+    upload.written += chunk.len();
+    upload.activity = Instant::now();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn project_audio_finish_upload(window: WebviewWindow, upload: uuid::Uuid) -> Result<()> {
+    main_editor(&window)?;
+    let mut staged = {
+        let mut pending = AUDIO_UPLOAD.lock().map_err(err)?;
+        if !pending.as_ref().is_some_and(|pending| pending.id == upload) {
+            return Err("Unknown audio upload.".into());
+        }
+        pending.take().unwrap()
+    };
+    if staged.written != staged.size {
+        return Err("WAV upload is incomplete.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let _transfer = AUDIO_FILE_TRANSFER.try_lock().map_err(err)?;
+        staged.folder.verify()?;
+        let staging = staged.folder.identity.staging_first_save.load(std::sync::atomic::Ordering::Acquire);
+        let root = &staged.folder.root;
+        let destination = asset_path(root, &staged.path, staging)?;
+        staged.file.rewind().map_err(err)?;
+        crate::save_publication::write_component(root, &destination, |destination| {
+            let copied = io::copy(&mut staged.file, destination)?;
+            if copied != staged.size as u64 {
+                return Err(io::Error::other("WAV upload changed before publication."));
+            }
+            Ok(())
+        }, || {
+            staged.folder.verify()?;
+            asset_path(root, &staged.path, staging)?;
+            Ok(())
+        })
+    }).await.map_err(err)?
+}
+
+#[tauri::command]
+pub fn project_audio_abort_upload(window: WebviewWindow, upload: uuid::Uuid) -> Result<()> {
+    main_editor(&window)?;
+    let mut pending = AUDIO_UPLOAD.lock().map_err(err)?;
+    if pending.as_ref().is_some_and(|pending| pending.id == upload) {
+        pending.take();
+    }
+    Ok(())
+}
+
+pub(crate) fn close_upload() {
+    if let Ok(mut pending) = AUDIO_UPLOAD.lock() {
+        pending.take();
+    }
 }
 
 #[cfg(test)]

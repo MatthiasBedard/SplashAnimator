@@ -1,3 +1,4 @@
+import { MAX_AUDIO_FILE_BYTES, MAX_AUDIO_PCM_BYTES } from '../../document/src/audio-limits';
 import {wavEncodingHeader,wavEncodingLayout,type WavEncodeOptions} from './wav-encode';
 export interface WavEncodeWorkerOptions extends WavEncodeOptions {signal?:AbortSignal;timeoutMs?:number;clampDecoded?:boolean}
 /** Copies admitted views, not entire backing buffers. Copies and output header checks are
@@ -6,13 +7,13 @@ export async function encodePcmWavAsync(channels:readonly Float32Array[],sampleR
  const {signal,timeoutMs=10000,maxBytes=64*1024*1024,clampDecoded=false,bitDepth=16,floating=false}=job,deadline=Date.now()+timeoutMs;
  signal?.throwIfAborted();
  if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000)throw new Error('Invalid WAV encoding deadline.');
- if(!Number.isInteger(sampleRate)||sampleRate<8000||sampleRate>192000||!Number.isSafeInteger(maxBytes)||maxBytes<44||maxBytes>64*1024*1024)throw new Error('Invalid WAV encoding options.');
+ if(!Number.isInteger(sampleRate)||sampleRate<8000||sampleRate>192000||!Number.isSafeInteger(maxBytes)||maxBytes<44||maxBytes>MAX_AUDIO_FILE_BYTES)throw new Error('Invalid WAV encoding options.');
  if(!Array.isArray(channels)||channels.length<1||channels.length>2)throw new Error('Invalid WAV channels.');
  const sources=[...channels],tag=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Float32Array.prototype),Symbol.toStringTag)!.get!,bufferLength=Object.getOwnPropertyDescriptor(ArrayBuffer.prototype,'byteLength')!.get!;
  let frames=0;
  for(const source of sources){if(tag.call(source)!=='Float32Array'||!source.length||(frames&&frames!==source.length))throw new Error('Invalid WAV channel lengths.');bufferLength.call(source.buffer);frames=source.length;}
  const {dataBytes,total:size}=wavEncodingLayout(frames,sources.length,bitDepth,floating);
- if(frames*sources.length*4>128*1024*1024)throw new Error('WAV source PCM exceeds byte budget.');
+ if(frames*sources.length*4>MAX_AUDIO_PCM_BYTES)throw new Error('WAV source PCM exceeds byte budget.');
  if(!Number.isSafeInteger(size)||size>maxBytes)throw new Error('WAV output exceeds byte budget.');
  const header=wavEncodingHeader(sources.length,sampleRate,frames,bitDepth,floating);
  const snapshots=sources.map(source=>new Float32Array(source));

@@ -1,3 +1,4 @@
+import { MAX_AUDIO_FILE_BYTES, MAX_AUDIO_PCM_BYTES } from '../../document/src/audio-limits';
 import type {decodePcm16Wav,WavDecodeOptions} from './wav';
 export interface WavWorkerOptions extends WavDecodeOptions {signal?:AbortSignal;timeoutMs?:number}
 type WavResult=ReturnType<typeof decodePcm16Wav>&{bitsPerSample?:8|16|24|32|64;extensible?:boolean;container?:'RIFX'|'RF64'|'BW64';aiffFloat32?:true};
@@ -20,10 +21,10 @@ export async function decodePcmWavImportAsync(bytes:Uint8Array,job:WavWorkerOpti
  return decodePcm16Async(bytes,job,'wav-import');
 }
 async function decodePcm16Async(bytes:Uint8Array,job:WavWorkerOptions,format:'wav'|'aiff'|'au'|'sd2'|'wav-import'):Promise<WavResult>{
-  const {signal,timeoutMs=10000,maxInputBytes=64*1024*1024,maxPcmBytes=128*1024*1024,maxChunks=10000}=job;
+  const {signal,timeoutMs=10000,maxInputBytes=MAX_AUDIO_FILE_BYTES,maxPcmBytes=MAX_AUDIO_PCM_BYTES,maxChunks=10000}=job;
   signal?.throwIfAborted();
   if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000)throw new Error('Invalid WAV worker deadline.');
-  for(const [value,limit] of [[maxInputBytes,64*1024*1024],[maxPcmBytes,128*1024*1024],[maxChunks,10000]])
+  for(const [value,limit] of [[maxInputBytes,MAX_AUDIO_FILE_BYTES],[maxPcmBytes,MAX_AUDIO_PCM_BYTES],[maxChunks,10000]])
     if(!Number.isSafeInteger(value)||value<1||value>limit)throw new Error('Invalid WAV worker budget.');
   const tag=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype),Symbol.toStringTag)!.get!;
   const bufferLength=Object.getOwnPropertyDescriptor(ArrayBuffer.prototype,'byteLength')!.get!;

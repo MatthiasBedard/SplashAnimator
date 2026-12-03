@@ -5,9 +5,10 @@
   import {createAudioPlayback,applyPlaybackPrecision} from '../../../packages/audio/src/playback';
   import type {WavPcmBits} from '../../../packages/audio/src/wav-encode';
   import type {AudioClip,Project} from '../../../packages/document/src';
+  import {MAX_AUDIO_FILE_BYTES,MAX_AUDIO_PCM_BYTES} from '../../../packages/document/src/audio-limits';
   import type {AudioClipPreview,AudioPreviewRange} from './editor-state-types';
   import type {mixTimelinePcm} from '../../../packages/audio/src/pcm';
-  import {audioExportSampleRates,audioSampleRange} from '../../../packages/audio/src/pcm';
+  import {audioExportSampleRates,audioSampleRange,MAX_TIMELINE_MIX_SAMPLES} from '../../../packages/audio/src/pcm';
   import {automaticProjectAudioSampleRate,timelinePlaybackSampleRate} from '../../../packages/audio/src/clip-timing';
   import {sceneSoundtrackClips} from '../../../packages/audio/src/graphic-symbol-audio';
   import {defaultOpusBitrate,opusBitratePresets} from '../../../packages/export-video/src/opus-presets';
@@ -123,7 +124,9 @@
     if(!Number.isSafeInteger(rangeFirst)||!Number.isSafeInteger(rangeLast)||rangeFirst<1||rangeLast<rangeFirst||rangeLast>duration){error='Choose a valid audio range inside the document.';return;}
     const from=rangeFirst-1,to=rangeLast,channelCount=outputChannels==='mono'?1:outputChannels==='stereo'?2:undefined;
     if(!savedProject&&(!Number.isInteger(start)||start<1||start>duration||!Number.isFinite(gain)||gain<0||gain>4)){error='Choose a valid start frame and gain from 0 to 4.';return;}
-    if(!savedProject&&selected&&(selected.size<12||selected.size>64*1024*1024)){error='WAV file must be between 12 bytes and 64 MiB.';return;}
+    if(!savedProject&&selected&&(selected.size<12||selected.size>MAX_AUDIO_FILE_BYTES)){
+      error=`WAV file must be between 12 bytes and ${MAX_AUDIO_FILE_BYTES/(1024*1024)} MiB.`;return;
+    }
     if(!savedProject&&(!Number.isFinite(fadeInMs)||!Number.isFinite(fadeOutMs)||fadeInMs<0||fadeOutMs<0)){error='Choose nonnegative finite fade durations.';return;}
     const rate=targetRate==='source'?automaticSavedRate:Number(targetRate);
     if(targetRate!=='source'&&!audioExportSampleRates.includes(Number(targetRate))){error='Choose a supported output rate.';return;}
@@ -152,10 +155,13 @@
       if(!Number.isSafeInteger(inSamples)||!Number.isSafeInteger(outSamples)||inSamples>decoded.frames||outSamples>decoded.frames)throw new Error('Invalid audio clip fade lengths.');
       if(rate!==undefined&&rate!==sampleRate){
         const {resamplePcm}=await import('../../../packages/audio/src/resample');active();
-        const converted=await resamplePcm(channels,sampleRate,rate,{signal:controller.signal,timeoutMs:Math.max(1,deadline-Date.now())});active();
+        const converted=await resamplePcm(channels,sampleRate,rate,{signal:controller.signal,timeoutMs:Math.max(1,deadline-Date.now()),maxBytes:MAX_AUDIO_PCM_BYTES});active();
         channels=converted.channels;sampleRate=converted.sampleRate;conversion=`Resampled ${decoded.sampleRate} to ${sampleRate} Hz. Filter peak ${converted.peak.toFixed(3)}; ${converted.clippedSamples} clipped samples before mixing.`;
       }
-      const mixed=await mixTimelinePcmAsync([{startFrame:at,gain:level,fadeInSamples:Math.round(inSamples*sampleRate/decoded.sampleRate),fadeOutSamples:Math.round(outSamples*sampleRate/decoded.sampleRate),sampleRate,channels}],{startFrame:from,endFrame:to,fps,sampleRate,channelCount:channelCount??channels.length as 1|2,convertChannels:channelCount!==undefined},{signal:controller.signal,timeoutMs:Math.max(1,deadline-Date.now())});active();return mixed;
+      const mixed=await mixTimelinePcmAsync([{startFrame:at,gain:level,fadeInSamples:Math.round(inSamples*sampleRate/decoded.sampleRate),fadeOutSamples:Math.round(outSamples*sampleRate/decoded.sampleRate),sampleRate,channels}],
+        {startFrame:from,endFrame:to,fps,sampleRate,channelCount:channelCount??channels.length as 1|2,
+          convertChannels:channelCount!==undefined,maxBytes:MAX_AUDIO_PCM_BYTES,maxWorkSamples:MAX_TIMELINE_MIX_SAMPLES},
+        {signal:controller.signal,timeoutMs:Math.max(1,deadline-Date.now()),maxInputBytes:MAX_AUDIO_PCM_BYTES});active();return mixed;
     };
     try{const mixed=await Promise.race([work(),stopped]);active();preparedFirst=from+1;preparedLast=to;seekFrame=preparedFirst;currentFrame=preparedFirst;result=mixed;conversionNote=conversion;void renderPresentation();status='Audio prepared. Playback starts only when you press Play.';}
     catch(e){if(alive&&job===controller){status=controller.signal.aborted?'Audio preparation cancelled.':'Preparation failed.';error=String(e);}}
@@ -177,7 +183,7 @@
     }
     const precision=wavPrecision,bitrate=opusBitrate;
     const floating=precision==='float32',bitDepth=floating?32:precision;
-    const wavOptions={bitDepth,floating};
+    const wavOptions={bitDepth,floating,maxBytes:MAX_AUDIO_FILE_BYTES};
     if(format==='opus'&&!opusBitratePresets.includes(bitrate)){error='Choose a supported Opus bitrate.';return;}
     const label=format==='opus'?'Opus':'WAV';
     const filename=`splash-audio.${format}`,mime=format==='opus'?'audio/ogg':'audio/wav';
@@ -235,7 +241,7 @@
         const {createMediaWritableDestination}=await Promise.race([import('../../../packages/export-video/src/media-destination'),stopped]);
         const opening=Promise.resolve().then(()=>{active();return openWritable!.call(handle);}).then(async stream=>{
           let sink:ReturnType<typeof createMediaWritableDestination>;
-          try{sink=createMediaWritableDestination(stream,64*1024*1024);}
+          try{sink=createMediaWritableDestination(stream,format==='wav'?MAX_AUDIO_FILE_BYTES:64*1024*1024);}
           catch(cause){
             try{await stream.abort(cause);}
             catch(cleanup){throw new AggregateError([cause,cleanup],'Audio destination admission and cleanup failed.');}

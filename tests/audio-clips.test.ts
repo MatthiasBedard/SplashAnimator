@@ -1,5 +1,6 @@
 import {expect,it} from 'vitest';
 import {newProject,validateProject,migrateProject,setAudioClips,setAudioMix,clone,History,type AudioClip} from '../packages/document/src';
+import {MAX_AUDIO_FILE_BYTES,MAX_AUDIO_PCM_BYTES} from '../packages/document/src/audio-limits';
 const project=()=>{const p=newProject();p.assets=[{id:'sound',path:'assets/audio/sound.wav',audio:{name:'Sound',format:'pcm16-wav' as const,sampleRate:8000,channels:1 as const,frames:8000}}];return p;};
 const clip=():AudioClip=>({id:'clip',assetId:'sound',startFrame:4,offsetSamples:12,gain:0.5});
 it('versions idle-only Start and rejects unknown modes atomically', () => {
@@ -106,13 +107,13 @@ it('rejects invalid original metadata and clip values before any mutation',()=>{
   expect(()=>setAudioClips(p,[bad])).toThrow();expect(p).toEqual(before);
  }
  expect(()=>setAudioClips(p,[clip(),clip()])).toThrow();expect(p).toEqual(before);
- for(const patch of [{frames:NaN},{frames:Infinity},{frames:0},{channels:3},{sampleRate:7999},{format:'mp3'},{frames:33554433}])expect(()=>validateProject({...p,assets:[{...p.assets[0],audio:{...p.assets[0].audio,...patch}}]})).toThrow();
+ for(const patch of [{frames:NaN},{frames:Infinity},{frames:0},{channels:3},{sampleRate:7999},{format:'mp3'},{frames:(MAX_AUDIO_FILE_BYTES-44)/2+1}])expect(()=>validateProject({...p,assets:[{...p.assets[0],audio:{...p.assets[0].audio,...patch}}]})).toThrow();
  p.assets[0].audio!.frames=NaN;expect(()=>setAudioClips(p,[])).toThrow();expect(Number.isNaN(p.assets[0].audio!.frames)).toBe(true);
 });
 it('enforces audio paths and aggregate PCM budgets without accepting bitmap aliases',()=>{
  const p=project();for(const path of ['assets/images/sound.wav','assets/audio/../sound.wav','assets/audio/sound.mp3'])expect(()=>validateProject({...p,assets:[{...p.assets[0],path}]})).toThrow();
  expect(()=>validateProject({...p,assets:[{...p.assets[0],audio:Object.assign([],p.assets[0].audio)}]})).toThrow();
- const a=p.assets[0];a.audio!.frames=16777216;expect(validateProject(p).assets).toEqual(p.assets);
+ const a=p.assets[0];a.audio!.frames=MAX_AUDIO_PCM_BYTES/8;expect(validateProject(p).assets).toEqual(p.assets);
  p.assets.push({...clone(a),id:'second',path:'assets/audio/second.wav'});expect(validateProject(p).assets.length).toBe(2);
  p.assets[1].audio!.frames++;expect(()=>validateProject(p)).toThrow(/PCM budget/);
  expect(()=>validateProject({...project(),assets:[{...a,bitmap:{name:'bad',width:1,height:1}}]})).toThrow(/ambiguous/);

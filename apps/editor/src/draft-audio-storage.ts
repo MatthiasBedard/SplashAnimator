@@ -1,7 +1,7 @@
+import { MAX_AUDIO_FILE_BYTES } from '../../../packages/document/src/audio-limits';
 import type { AudioAssetStore, DirectoryStore } from '../../../packages/document/src/storage';
 
 const prefix = 'draft-audio:';
-const maxAudioBytes = 64 * 1024 * 1024;
 const wavPath = /^assets\/audio\/([a-f0-9-]{36}\.wav)$/i;
 
 export function draftAudioLocation(projectId: string) {
@@ -41,7 +41,7 @@ function fileName(path: string) {
 async function readAudio(handle: FileSystemFileHandle, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const file = await handle.getFile();
-  if (file.size < 12 || file.size > maxAudioBytes) throw Error('Temporary WAV exceeds audio byte limits.');
+  if (file.size < 12 || file.size > MAX_AUDIO_FILE_BYTES) throw Error('Temporary WAV exceeds audio byte limits.');
   const contents = new Uint8Array(await file.arrayBuffer());
   signal?.throwIfAborted();
   return contents;
@@ -57,7 +57,7 @@ export function temporaryAudioDirectory(location: string): AudioAssetStore {
     },
     async writeNewAudio(path, bytes, signal) {
       const name = fileName(path);
-      if (bytes.byteLength < 12 || bytes.byteLength > maxAudioBytes)
+      if (bytes.byteLength < 12 || bytes.byteLength > MAX_AUDIO_FILE_BYTES)
         throw Error('Temporary WAV exceeds audio byte limits.');
       await navigator.locks.request(location, async () => {
         signal?.throwIfAborted();

@@ -1,5 +1,6 @@
 import {expect,it,vi} from 'vitest';
 import {newProject,clone,setAudioClips,type Keyframe,type Vector} from '../packages/document/src';
+import {MAX_AUDIO_FILE_BYTES,MAX_AUDIO_PCM_BYTES} from '../packages/document/src/audio-limits';
 import {symbolInstance} from '../packages/geometry/src/symbols';
 import {pcm16WavFixture} from './wav-fixture';
 vi.mock('../packages/audio/src/wav-async',async()=>{const {decodePcm16Wav}=await import('../packages/audio/src/wav');return {decodePcm16WavAsync:vi.fn(async(bytes,options)=>decodePcm16Wav(bytes,options))};});
@@ -536,7 +537,7 @@ it('checks decoded metadata and missing files before publishing any mix',async()
  await expect(prepareProjectAudio(fixture(),async()=>{throw Error('Missing WAV');})).rejects.toThrow('Missing WAV');
 });
 it('rejects oversized encoded admission before allocating bytes',async()=>{
- const arrayBuffer=vi.fn();await expect(prepareProjectAudio(fixture(),async()=>({size:64*1024*1024+1,arrayBuffer}) as unknown as Blob)).rejects.toThrow(/budget/);expect(arrayBuffer).not.toHaveBeenCalled();
+ const arrayBuffer=vi.fn();await expect(prepareProjectAudio(fixture(),async()=>({size:MAX_AUDIO_FILE_BYTES+1,arrayBuffer}) as unknown as Blob)).rejects.toThrow(/budget/);expect(arrayBuffer).not.toHaveBeenCalled();
 });
 it('cancels a pending loader, ignores its late result and permits retry',async()=>{
  const controller=new AbortController();let release!:(value:Blob)=>void;let captured!:AbortSignal;
@@ -571,7 +572,7 @@ it('explicit target rate converts each unique asset once and maps offset/fade bo
  const selected=await prepareProjectAudio(p,async()=>blob(),{sampleRate:16000,startFrame:1,endFrame:2});expect(selected.channels[0]).toEqual(result.channels[0].slice(160));
 });
 it('rejects converted aggregate budgets and invalid explicit rates before loading',async()=>{
- const p=fixture(),load=vi.fn(async()=>blob());p.assets[0].audio!.frames=2000000;
+ const p=fixture(),load=vi.fn(async()=>blob());p.assets[0].audio!.frames=Math.floor(MAX_AUDIO_PCM_BYTES/4/24)+1;
  await expect(prepareProjectAudio(p,load,{sampleRate:192000})).rejects.toThrow(/converted PCM budget/);
  for(const sampleRate of [null,NaN,0,8000.5,192001])await expect(prepareProjectAudio(fixture(),load,{sampleRate:sampleRate as number})).rejects.toThrow();expect(load).not.toHaveBeenCalled();
 });

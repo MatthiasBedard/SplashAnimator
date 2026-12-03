@@ -1,6 +1,8 @@
 import type { AudioGainPoint } from '../../document/src';
+import { MAX_AUDIO_PCM_BYTES } from '../../document/src/audio-limits';
 
 export const audioExportSampleRates: readonly number[] = [8000, 11025, 16000, 22050, 44100, 48000, 96000];
+export const MAX_TIMELINE_MIX_SAMPLES = 300_000_000;
 
 /** Average the two channels of a validated planar stereo source. */
 export function averageStereoChannels(left:Float32Array,right:Float32Array){
@@ -116,10 +118,10 @@ export function mixTimelinePcm(clips:readonly TimelinePcmClip[],options:Timeline
   if(typeof convertChannels!=='boolean')throw new Error('Invalid channel conversion option.');
   const range=audioSampleRange(startFrame,endFrame,fps,sampleRate),length=range.end-range.start;
   if(channelCount!==1&&channelCount!==2)throw new Error('Audio requires one or two output channels.');
-  if(!Number.isSafeInteger(maxBytes)||maxBytes<1||maxBytes>128*1024*1024||length*channelCount*4>maxBytes)
+  if(!Number.isSafeInteger(maxBytes)||maxBytes<1||maxBytes>MAX_AUDIO_PCM_BYTES||length*channelCount*4>maxBytes)
     throw new Error('Audio output exceeds the PCM byte budget.');
   if(!Array.isArray(clips)||clips.length>10000)throw new Error('Audio requires at most 10000 clips.');
-  if(!Number.isSafeInteger(maxWorkSamples)||maxWorkSamples<1||maxWorkSamples>50000000)throw new Error('Invalid audio work budget.');
+  if(!Number.isSafeInteger(maxWorkSamples)||maxWorkSamples<1||maxWorkSamples>MAX_TIMELINE_MIX_SAMPLES)throw new Error('Invalid audio work budget.');
   let work=length*channelCount*Math.max(1,clips.length);
   const prepared=clips.map(clip=>{
     if(!clip||clip.sampleRate!==sampleRate||!Number.isSafeInteger(clip.startFrame)||clip.startFrame<0||

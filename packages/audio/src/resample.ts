@@ -1,3 +1,4 @@
+import { MAX_AUDIO_PCM_BYTES } from '../../document/src/audio-limits';
 export interface ResampleOptions {signal?:AbortSignal;timeoutMs?:number;maxBytes?:number;waitForRenderer?:boolean;outputFrames?:number}
 let rendering=false;
 /** Explicit platform resampling, with nearest-integer duration and no channel conversion.
@@ -9,7 +10,7 @@ export async function resamplePcm(channels:readonly Float32Array[],sourceRate:nu
  const {signal,timeoutMs=10000,maxBytes=128*1024*1024}=options,deadline=Date.now()+timeoutMs;
  signal?.throwIfAborted();
  if(options.waitForRenderer!==undefined&&typeof options.waitForRenderer!=='boolean')throw new Error('Invalid resampling wait option.');
- if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000||!Number.isSafeInteger(maxBytes)||maxBytes<4||maxBytes>128*1024*1024)throw new Error('Invalid resampling limits.');
+ if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000||!Number.isSafeInteger(maxBytes)||maxBytes<4||maxBytes>MAX_AUDIO_PCM_BYTES)throw new Error('Invalid resampling limits.');
  for(const rate of [sourceRate,targetRate])if(!Number.isInteger(rate)||rate<8000||rate>192000)throw new Error('Invalid resampling rate.');
  if(!Array.isArray(channels)||channels.length<1||channels.length>2)throw new Error('Resampling requires mono or stereo PCM.');
  const check=()=>{signal?.throwIfAborted();if(Date.now()>=deadline)throw new Error('Audio resampling timed out.');};
