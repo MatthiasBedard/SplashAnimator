@@ -35,6 +35,8 @@ const waveSpeakerLayouts: ReadonlyMap<number, WaveSpeakerLayout> = new Map([
   [0x6cf, { channels: 8, centers: [2], surroundPairs: 2, firstSurround: 4, lfe: 3 }], // 7.1 wide with side surrounds
   [0x503f, { channels: 8, centers: [2], surroundPairs: 2, firstSurround: 4, lfe: 3 }], // 5.1.2 with back surrounds
   [0x560f, { channels: 8, centers: [2], surroundPairs: 2, firstSurround: 4, lfe: 3 }], // 5.1.2 with side surrounds
+  [0x2d03f, { channels: 10, centers: [2], surroundPairs: 3, firstSurround: 4, lfe: 3 }], // 5.1.4 with back surrounds
+  [0x2d60f, { channels: 10, centers: [2], surroundPairs: 3, firstSurround: 4, lfe: 3 }], // 5.1.4 with side surrounds
 ]);
 const extendedSize = 0xffffffff;
 function readPcm24(view: DataView, at: number, littleEndian: boolean) {
@@ -58,7 +60,7 @@ function downmixPcmToStereo(view: DataView, start: number, frames: number, layou
     : (at: number) => view.getInt32(at, true);
   const { channels, centers, surroundPairs, firstSurround = 0, lfe } = layout;
   const centerGain = Math.SQRT1_2;
-  const surroundGain = surroundPairs === 2 ? 0.5 : Math.SQRT1_2;
+  const surroundGain = surroundPairs >= 2 ? 0.5 : Math.SQRT1_2;
   const headroom = (1 + centers.length * centerGain + surroundPairs * surroundGain) * 2 ** (floating ? -15 : bits - 16);
   const quantize = (sample: number) => Math.min(32767, Math.max(-32768, Math.round(sample / headroom))) / 32768 || 0;
   for (let frame = 0, at = start; frame < frames; frame++, at += channels * width) {
@@ -168,7 +170,7 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
         }
         const monoOrStereo=channels===1?(mask===0||mask===4):channels===2&&(mask===0||mask===3);
         if(!monoOrStereo&&!downmix)
-          throw new Error('Extensible WAV requires mono center or stereo left/right channels, or a supported 2.1, 3.0, 3.1, 4.0, 4.1, quadraphonic, 5.0, 5.1, 5.1.2, 6.1, or 7.1 speaker mask with full-width integer PCM or normalized float32/64.');
+          throw new Error('Extensible WAV requires mono center or stereo left/right channels, or a supported 2.1, 3.0, 3.1, 4.0, 4.1, quadraphonic, 5.0, 5.1, 5.1.2, 5.1.4, 6.1, or 7.1 speaker mask with full-width integer PCM or normalized float32/64.');
       }
       if (bw64 && encoding !== 1) throw Error('BW64 WAV supports integer PCM only.');
       const validPcm=encoding===1&&(bits===16||(!pcm16Only&&(bits===24||bits===32||(bits===8&&!extensible))));

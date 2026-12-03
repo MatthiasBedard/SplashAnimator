@@ -106,6 +106,7 @@
   <li><strong>5.0 WAV</strong> with a standard back- or side-surround mask and signed PCM16, PCM24, or PCM32 imports as stereo. The center feeds both channels and the surrounds feed their corresponding sides.</li>
   <li><strong>5.1 WAV</strong> with a standard back- or side-surround mask and signed PCM16, PCM24, or PCM32 imports as stereo. The center feeds both channels, the surrounds feed their corresponding sides, and the low-frequency effects channel is omitted.</li>
   <li><strong>5.1.2 WAV</strong> with front height speakers and back or side surrounds imports as stereo. The height and surround speakers feed their corresponding sides, and the low-frequency effects channel is omitted.</li>
+  <li><strong>5.1.4 WAV</strong> with front and rear height speakers and back or side surrounds imports as stereo. The height and surround speakers feed their corresponding sides, and the low-frequency effects channel is omitted.</li>
   <li><strong>6.1 WAV</strong> with a standard back- or side-surround mask and signed PCM16, PCM24, or PCM32 imports as stereo. The front and back centers feed both channels, and the low-frequency effects channel is omitted.</li>
   <li><strong>7.1 WAV</strong> with the standard back-and-side surround mask or a wide mask with back or side surrounds imports as stereo. Each speaker pair feeds its corresponding sides, and the low-frequency effects channel is omitted.</li>
   <li><strong>Multichannel float WAV</strong> with a supported speaker mask imports as stereo. Float32 and float64 samples must be finite and within −1 to 1.</li>
