@@ -14,6 +14,7 @@ async function recover(page: Page) {
   await expect(launch.or(recovery).first()).toBeVisible();
   if (await launch.isVisible()) await launch.tap();
   await recovery.tap();
+  await expect(recovery).toHaveCount(0);
 }
 
 async function setup(page: Page, symbol = false) {

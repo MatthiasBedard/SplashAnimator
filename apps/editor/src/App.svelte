@@ -3951,6 +3951,7 @@
     stopTimelineAudio();
     canvasTouch.end();
     endCanvasPan();
+    if (zoomPress) stageDispatch.release();
     spaceHand = false;
     closeContext();
     playing = false; menu = ''; modal = null; futureTimelinePick = null;
@@ -5843,12 +5844,14 @@
   function wheelZoom(e: WheelEvent) {
     if ((!wheelZoomByDefault && !e.ctrlKey && !e.metaKey) || canvasTouch.active) return;
     e.preventDefault();
+    if (zoomPress) return;
     const rect = canvas.getBoundingClientRect();
     const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? viewHeight : 1);
     setViewZoom(zoom * Math.exp(-Math.max(-100, Math.min(100, delta)) * 0.002), viewportPoint(e, rect));
   }
   function fit() {
     if (gesture || busy) return;
+    if (zoomPress) stageDispatch.release();
     canvasTouch.end();
     endCanvasPan();
     zoom = clampCanvasZoom(fitZoom, stageZoomMin, stageZoomMax);
@@ -6143,6 +6146,7 @@
     lassoTransformReady=false;
     if((modal==='liveSplit'||modal==='liveMovie'||modal==='liveCreate'||modal==='liveRemove'||modal==='liveEdit'||!!liveCurveConfig)&&next!==tool)livePreviewSerial++;
     polygonLasso = [];
+    if (zoomPress) stageDispatch.release();
     if (gesture) cancelGesture();
     if (penDraft) finishPen();
     const drops = next !== tool && queuedDrawingTool(next)
@@ -7148,6 +7152,7 @@
     contextMenu = { x: e.clientX, y: e.clientY, items, project: project.id, revision: historyTick };
   }
   let canvasPanButtons=$state<1|4>();
+  let zoomPress = $state<{ anchor: Point; x: number; y: number; scale: number; clickRatio: number; dragged: boolean }>();
   let spaceHand = $state(false);
   let temporarySelectionHeld = $state(false);
   let temporarySelectionPointer = $state<number | null>(null);
@@ -7158,7 +7163,7 @@
     return temporarySelectionTool && !penDraft && !busy && !multiFrame && !sampledStageMode &&
       !liveInputBlocked() && canUseTemporaryHand();
   }
-  function navigationBlocked(){return !!(gesture||timelineDrag||sampledStageDrag||canvasPanButtons||canvasTouch.active);}
+  function navigationBlocked(){return !!(gesture||zoomPress||timelineDrag||sampledStageDrag||canvasPanButtons||canvasTouch.active);}
   function canUseTemporaryHand() {
     return !navigationBlocked() && !stageText && !textPress && !liveCurveConfig && !modal && !preview && !playing;
   }
@@ -7211,12 +7216,13 @@
       cancel:cancelSampledStageDrag,
     },
     authored:{
-      hasGesture:()=>!!gesture||!!liveTweenMove,
+      hasGesture:()=>!!gesture||!!liveTweenMove||!!zoomPress,
       down:downAuthored,
       move:moveAuthored,
       up:upAuthored,
       cancel:cancelGesture,
       released:pointer=>{
+        zoomPress = undefined;
         if (brushPublicationWait?.pointer === pointer) {
           const { resume } = brushPublicationWait;
           brushPublicationWait = undefined;
@@ -7229,6 +7235,19 @@
       },
     },
   });
+  function updateZoomPress(event: PointerEvent, finished = false) {
+    const press = zoomPress;
+    if (!press || event.pointerId !== stageDispatch.pointer) return;
+    const vertical = event.clientY - press.y;
+    if (!press.dragged && Math.hypot(event.clientX - press.x, vertical) > 3) press.dragged = true;
+    if (press.dragged) {
+      // A drag of 120 screen pixels doubles or halves the starting scale.
+      setViewZoom(press.scale * Math.exp(-vertical * Math.LN2 / 120), press.anchor);
+    } else if (finished) {
+      setViewZoom(press.scale * press.clickRatio, press.anchor);
+    }
+    if (finished) stageDispatch.release();
+  }
   function prepareStagePress(event:PointerEvent){
     const selectionPress=event.button===0&&event.pointerType!=='touch'&&!(event.buttons&32)&&
       (event.ctrlKey||event.metaKey)&&temporarySelectionTool&&!penDraft&&!isPenEraser(event);
@@ -7755,7 +7774,8 @@
       return;
     }
     if (tool === 'zoom') {
-      setViewZoom(zoom * (e.altKey ? 0.8 : 1.25), viewportPoint(e, rect));
+      zoomPress = { anchor: viewportPoint(e, rect), x: e.clientX, y: e.clientY,
+        scale: zoom, clickRatio: e.altKey ? 0.8 : 1.25, dragged: false };
       return;
     }
     if (tool === 'hand') {
@@ -8139,6 +8159,7 @@
   }
   function moveAuthored(e:PointerEvent,flushNode:boolean){
     if (liveTweenMove) { updateLiveTweenMove(e, false); return; }
+    if (zoomPress) { updateZoomPress(e); return; }
     // Every coalesced sample in this delivered event shares the same layout.
     // Reading it per sample can force hundreds of layout queries before paint.
     const sampleRect = canvas.getBoundingClientRect();
@@ -8604,6 +8625,7 @@
   }
   function upAuthored(e:PointerEvent){
     if (liveTweenMove) { updateLiveTweenMove(e, true); return; }
+    if (zoomPress) { updateZoomPress(e, true); return; }
     if (temporarySelectionPointer === e.pointerId) temporarySelectionPointer = null;
     if (!gesture) {
       stageDispatch.release();
@@ -8979,6 +9001,7 @@
     );
   }
   function cancelGesture() {
+    if (zoomPress) { stageDispatch.release(); return; }
     if (liveTweenMove) { cancelLiveTweenMove(); return; }
     if ((draft?.kind === 'brush' || draft?.kind === 'path') &&
         !drawingQueue.some(job => job.kind === 'brush' || job.kind === 'pencil'))
@@ -14047,6 +14070,7 @@
     if (e.key === 'Escape' && smoothArtworkJob) { e.preventDefault(); cancelArtworkSimplification(); return; }
     if(e.key==='Escape'&&stageDispatch.cancelText()){e.preventDefault();return;}
     if (e.key === 'Escape' && canvasTouch.active) { e.preventDefault(); canvasTouch.end(); return; }
+    if (e.key === 'Escape' && zoomPress) { e.preventDefault(); stageDispatch.release(); return; }
     if(modal==='export')return;
     if(canvasPanButtons){
       if(e.key==='Escape'){e.preventDefault();spaceHand=false;endCanvasPan();}
@@ -17506,6 +17530,7 @@
     const observer = new ResizeObserver(() => {
       endCanvasPan();
       cancelSampledStageDrag();
+      if (zoomPress && (viewWidth !== viewport.clientWidth || viewHeight !== viewport.clientHeight)) stageDispatch.release();
       viewWidth = viewport.clientWidth;
       viewHeight = viewport.clientHeight;
       measureTimeline();
@@ -18505,7 +18530,7 @@
         <button class:active={grid} onclick={() => (grid = !grid)} title="Toggle grid">▦</button
         ><button onclick={fit}>Fit</button><select
           aria-label="Zoom"
-          title="Zoom tool: click to zoom, Alt-click out. Mouse wheel zooms around the pointer."
+          title="Zoom tool: drag up to zoom in and down to zoom out. Click to zoom in or Alt-click to zoom out."
           value={String(zoom)}
           onchange={(e) => setViewZoom(Number(e.currentTarget.value))}
           >{#each stageZoomChoices as z (z)}<option value={String(z)}>{canvasZoomPercent(z)}%</option
@@ -18833,7 +18858,7 @@
           oncut={event => copyCanvasArtwork(event, true)}
           onpointermove={event => { if (!canvasTouch.move(event) && (!canvasResize || canvasPanButtons)) stageDispatch.move(event); }}
           onpointerup={event => { if (!canvasTouch.finish(event) && (!canvasResize || canvasPanButtons)) stageDispatch.up(event); }}
-          onblur={()=>{spaceHand=false;temporarySelectionHeld=false;if(canvasPanButtons===1)endCanvasPan();}}
+          onblur={()=>{spaceHand=false;temporarySelectionHeld=false;if(canvasPanButtons===1)endCanvasPan();if(zoomPress)stageDispatch.release();}}
           ondblclick={(e) => {
             if(canvasResize||temporaryHand||canvasPanButtons)return;
             // A double-click finishes a polygon outline, in the Lasso tool and the Selection tool.

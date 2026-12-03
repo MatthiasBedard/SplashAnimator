@@ -216,6 +216,57 @@ test('zoom menu, pointer wheel and Zoom tool reach 2000% without changing artwor
   expect(f.errors).toEqual([]);
 });
 
+test('the Zoom tool drags in both directions around the pressed stage point', async ({ page }) => {
+  const f = await setup(page);
+  const zoom = page.getByRole('combobox', { name: 'Zoom', exact: true });
+  await page.getByRole('button', { name: 'Zoom', exact: true }).click();
+  await zoom.selectOption('1');
+  await expect(zoom).toHaveValue('1');
+  const box = (await f.canvas.boundingBox())!;
+  // The red rectangle is centered at (270, 205) in the 600 × 360 document.
+  const anchor = { x: box.x + box.width / 2 - 30, y: box.y + box.height / 2 + 25 };
+  const sample = (offset: number) => f.canvas.evaluate((canvas: HTMLCanvasElement, { x, y }) => {
+    const bounds = canvas.getBoundingClientRect();
+    return Array.from(canvas.getContext('2d')!.getImageData(
+      Math.round((x - bounds.x) * canvas.width / bounds.width),
+      Math.round((y - bounds.y) * canvas.height / bounds.height), 1, 1,
+    ).data);
+  }, { x: anchor.x + offset, y: anchor.y });
+  const scale = async () => Number(await zoom.inputValue());
+  const captured = () => f.canvas.evaluate(canvas => canvas.hasPointerCapture(Number(canvas.dataset.pointer)));
+
+  await expect.poll(() => sample(0)).toEqual([255, 0, 0, 255]);
+  await page.mouse.move(anchor.x, anchor.y);
+  await page.mouse.down();
+  await expect(zoom).toHaveValue('1');
+  expect(await captured()).toBe(true);
+  await page.mouse.move(anchor.x + 80, anchor.y - 120, { steps: 4 });
+  await expect.poll(scale).toBeGreaterThan(1.5);
+  await expect.poll(() => sample(30)).toEqual([255, 0, 0, 255]);
+  await page.mouse.move(anchor.x + 80, anchor.y + 120, { steps: 4 });
+  await expect.poll(scale).toBeLessThan(0.75);
+  await expect.poll(() => sample(0)).toEqual([255, 0, 0, 255]);
+  await expect.poll(() => sample(15)).toEqual([255, 255, 255, 255]);
+  await page.mouse.move(anchor.x + 80, anchor.y);
+  await expect(zoom).toHaveValue('1');
+  await page.mouse.up();
+  expect(await captured()).toBe(false);
+  await expect(zoom).toHaveValue('1');
+
+  await page.mouse.move(anchor.x, anchor.y);
+  await page.mouse.down();
+  await page.mouse.move(anchor.x, anchor.y - 60);
+  await expect.poll(scale).toBeGreaterThan(1);
+  await page.keyboard.press('Escape');
+  expect(await captured()).toBe(false);
+  const interrupted = await scale();
+  await page.mouse.move(anchor.x, anchor.y + 60);
+  await page.mouse.up();
+  expect(await scale()).toBe(interrupted);
+  expect(await f.read()).toEqual(f.p);
+  expect(f.errors).toEqual([]);
+});
+
 async function setup(page: Page, project?: Project) {
   const p = project ?? newProject();
   if (!project) {
@@ -251,7 +302,9 @@ async function setup(page: Page, project?: Project) {
     p,
   );
   await page.goto('/');
-  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+  await recover.click();
+  await expect(recover).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   const canvas = page.getByLabel('Drawing stage', { exact: true }),
     h = page.getByRole('scrollbar', { name: 'Canvas horizontal scrollbar', exact: true }),
