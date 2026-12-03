@@ -32,7 +32,7 @@
   import NumberSlider from './NumberSlider.svelte';
   import GradientRamp from './GradientRamp.svelte';
   import LibraryHeader from './LibraryHeader.svelte';
-  import {prepareAudioCutKeys,prepareTimelineFrameInsertion,type AudioCutAnchor,type TimelineCellCommand} from './timeline-keyframe';
+  import {prepareAudioCutKeys,prepareTimelineFrameInsertion,prepareTimelineRowInsertions,type AudioCutAnchor,type TimelineCellCommand} from './timeline-keyframe';
   import {openMotionAt,timelineHeldKey,timelineTweenCell,tweenCellKind} from './timeline-tween-cell';
   import {prepareTimelineFrameMove} from './timeline-frame-move';
   import {captureAnimatedFrameClipboard,prepareAnimatedFramePaste,type AnimatedFrameClipboard} from '../../../packages/animation/src/animated-frame-clipboard';
@@ -12509,8 +12509,7 @@
         };
         admit();const before=structuredClone($state.snapshot(original)) as Project;admit();
         if(selectionTrajectoryStamp(before)!==stamp)throw Error('Original keyframe snapshot changed.');
-        let candidate=before;
-        for (const id of tracks) candidate=prepareTimelineFrameInsertion(candidate,id,at,action,admit,scopedSymbol?.session.id);
+        const candidate=prepareTimelineRowInsertions(before,tracks,at,action,admit,scopedSymbol?.session.id);
         const output=selectionTrajectoryStamp(candidate);
         const chosen=action==='frame'||removing?[...selected]:candidate.layers.find(l=>l.id===track)!.keys.find(k=>k.frame===at)!.shapes.map(s=>s.id);
         const label=action==='frame'?'Insert frame':action==='blank'?'Insert blank keyframe':action==='plain'?'Insert plain keyframe':action==='remove-motion'?'Remove motion tween':action==='remove-shape'?'Remove shape tween':'Insert keyframe';

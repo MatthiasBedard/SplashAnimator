@@ -139,6 +139,22 @@ it('inserts time inside live tween ownership and permits held time after its end
   expect(p).toEqual(before);
   expect(prepareTimelineFrameInsertion(p, 'track', 9, 'frame').layers).toEqual([p.layers[0], { ...p.layers[1], keys: [...p.layers[1].keys, { frame: p.duration, shapes: [], endOfLayer: true }] }]);
 });
+for (const live of [false, true]) {
+  it(`inserting a frame moves the key's annotations with its artwork, live=${live}`, () => {
+    const source = fixture(live);
+    const own = { frame: 8, layerId: 'track' };
+    source.frameLabels = [{ ...own, name: 'Arrival' }];
+    source.frameScripts = [{ ...own, source: 'stop();' }];
+    source.frameComments = [{ frame: 0, layerId: source.layers[1].id, text: 'Other row' }, { ...own, text: 'Hold' }];
+    const before = structuredClone(source);
+    const edited = prepareTimelineFrameInsertion(source, 'track', 4, 'frame');
+    expect(edited.layers[0].keys[1].frame).toBe(9);
+    expect(edited.frameLabels).toEqual([{ ...source.frameLabels[0], frame: 9 }]);
+    expect(edited.frameScripts).toEqual([{ ...source.frameScripts[0], frame: 9 }]);
+    expect(edited.frameComments).toEqual([source.frameComments[0], { ...source.frameComments[1], frame: 9 }]);
+    expect(source).toEqual(before);
+  });
+}
 for (const action of ['key', 'blank', 'frame'] as const)
   it(`rejects locked future ${action} insertion without extending duration`, () => {
     const p = fixture();

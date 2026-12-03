@@ -102,6 +102,40 @@ for (const command of ['F5', 'F6', 'F7', 'context menu'] as const) {
   });
 }
 
+test('F5 moves annotations together across selected rows and protects a stationary label', async ({ page }) => {
+  const project = insertionFixture();
+  const [outside, long, short] = project.layers;
+  long.keys.splice(1, 0, { frame: 3, shapes: [] });
+  const owners = [{ frame: 2, layerId: short.id }, { frame: 3, layerId: long.id }];
+  project.frameLabels = [...owners.map((owner, i) => ({ ...owner, name: 'Cue' + i })),
+    { frame: 8, layerId: outside.id, name: 'Stationary' }];
+  project.frameScripts = owners.map(owner => ({ ...owner, source: 'stop();' }));
+  project.frameComments = owners.map(owner => ({ ...owner, text: 'Sound cue' }));
+
+  const { timeline, read, select } = await openTimeline(page, project);
+  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  await select(1, 0, 1, 1);
+  await timeline.press('F5');
+  const shifted = <T extends { frame: number; layerId?: string }>(entry: T) =>
+    entry.layerId === outside.id ? entry : { ...entry, frame: entry.frame + 1 };
+  await expect.poll(async () => (await read()).frameLabels).toEqual(project.frameLabels.map(shifted));
+  const edited = await read();
+  expect(edited.frameScripts).toEqual(project.frameScripts.map(shifted));
+  expect(edited.frameComments).toEqual(project.frameComments.map(shifted));
+  for (const entry of edited.frameLabels!) {
+    expect(edited.layers.find(layer => layer.id === entry.layerId)?.keys.some(key => key.frame === entry.frame)).toBe(true);
+  }
+  await timeline.press('Control+z');
+  await expect.poll(read).toEqual(project);
+  await timeline.press('Control+Shift+z');
+  await expect.poll(read).toEqual(edited);
+  await timeline.press('Control+z');
+  await select(1, 0);
+  await timeline.press('F5');
+  await expect(page.getByRole('alert')).toContainText('destination already has a frame label');
+  expect(await read()).toEqual(project);
+});
+
 test('timeline insertion on selected symbol rows preserves the other row after saving', async ({ page }) => {
   const project = insertionFixture();
   project.symbols = [{

@@ -2,7 +2,7 @@ import { id, layerFrameCount, setLayerFrameCount, validateProject, type AudioCli
 import { isAudioKeyframe } from '../../../packages/animation/src/audio-frame-anchors';
 import { liveNumericChannels, liveColorChannels, validateLiveGraphicData } from '../../../packages/document/src/live-motion';
 import { insertRootKey, editRootExposure } from '../../../packages/animation/src/timeline';
-import { publishFrameAnnotations } from '../../../packages/animation/src/frame-annotations';
+import { mapFrameAnnotations, publishFrameAnnotations } from '../../../packages/animation/src/frame-annotations';
 import { selectionTrajectoryStamp } from '../../../packages/animation/src/selection-trajectory';
 import { createMotionFrameSampler } from '../../../packages/animation/src/motion-frames';
 import {
@@ -39,6 +39,35 @@ function insertTimeAfter(span: LiveMotionSpan, at: number): LiveMotionSpan {
 }
 export type TimelineCellCommand =
   'key' | 'blank' | 'frame' | 'plain' | 'remove-motion' | 'remove-shape';
+
+function annotationsAfterInsertion(source: Project, layers: ReadonlySet<string>, at: number) {
+  const annotations: Pick<Project, 'frameLabels' | 'frameComments' | 'frameScripts'> = {};
+  mapFrameAnnotations(source, annotations, entry =>
+    entry.layerId !== undefined && layers.has(entry.layerId) && entry.frame > at
+      ? { ...entry, frame: entry.frame + 1 } : entry);
+  return annotations;
+}
+
+export function prepareTimelineRowInsertions(source: Project, layerIds: readonly string[], at: number,
+    action: TimelineCellCommand, validate: () => void, symbolId?: string) {
+  let candidate = source;
+  const batchAnnotations = layerIds.length > 1 && action === 'frame' &&
+    (source.frameLabels?.length || source.frameScripts?.length || source.frameComments?.length);
+  // Adjacent annotated keys can move together into each other's old columns.
+  // Resolve ownership on the complete block before preparing individual rows.
+  const annotations = batchAnnotations ? annotationsAfterInsertion(source, new Set(layerIds), at) : undefined;
+  if (annotations) {
+    candidate = { ...source };
+    publishFrameAnnotations(candidate, {});
+  }
+  for (const id of layerIds) candidate = prepareTimelineFrameInsertion(candidate, id, at, action, validate, symbolId);
+  if (annotations) {
+    publishFrameAnnotations(candidate, annotations);
+    validateProject(candidate);
+  }
+  return candidate;
+}
+
 /** Prepare the ordinary timeline key command without writing source or history.
  * Private original recipes, never a public sampled scene, own the inserted pose. */
 export function prepareTimelineKeyframe(
@@ -291,9 +320,12 @@ export function prepareTimelineFrameInsertion(
     candidate.duration = duration;
     const originalLayer = source.layers.find((layer) => layer.id === layerId)!;
     const editedLayer = candidate.layers.find((layer) => layer.id === layerId)!;
-    const expectedSettings = action === 'frame' && at < originalLength && source.audioClips?.length
-      ? { ...source, audioClips: source.audioClips.map(clip => clip.layerId === layerId && clip.startFrame > at
-        ? { ...clip, startFrame: clip.startFrame + 1 } : clip) } : source;
+    const expectedSettings = { ...source };
+    if (action === 'frame' && at < originalLength) {
+      publishFrameAnnotations(expectedSettings, annotationsAfterInsertion(source, new Set([layerId]), at));
+      if (source.audioClips?.length) expectedSettings.audioClips = source.audioClips.map(clip =>
+        clip.layerId === layerId && clip.startFrame > at ? { ...clip, startFrame: clip.startFrame + 1 } : clip);
+    }
     const outsideKeys = (keys: typeof editedLayer.keys) => keys
       .filter(key => !extendingLayer || !key.endOfLayer || key.frame !== originalLength)
       .filter(key => !(extendingLayer && originalLength === 0 && key.frame === 0 && key.shapes.length === 0))

@@ -23,6 +23,7 @@ export default defineConfig({
     'timeline-layer-order.spec.ts',
     'timeline-scrollbars.spec.ts',
     'timeline-layer-ends.spec.ts',
+    'timeline-insertion.spec.ts',
     'timeline-block.spec.ts',
     'timeline-live-move.spec.ts',
     'timeline-extend.spec.ts',
