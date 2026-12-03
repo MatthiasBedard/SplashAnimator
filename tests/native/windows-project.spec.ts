@@ -3818,7 +3818,7 @@ test('Windows imports and reopens Sound Designer II with a raw resource fork', a
   }
 });
 
-for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','sowt.aifc','sowt24.aifc','sowt32.aifc','aifc','in24.aifc','in32.aifc','42n1.aifc','23ni.aifc','raw.aifc','ima4.aifc','ogg','wav','extensible.wav','partial-pcm.wav','wide24.wav','wide-side-float.wav','pcm8.wav','pcm8.aiff','float.wav','extensible-float.wav','pcm32.wav','pcm32.aiff','float.aifc','float64.aifc','extensible-float64.wav','mulaw.aifc','alaw.aifc','mulaw.wav','alaw.wav','rifx.wav','rf64.wav','bw64','au','little-endian.snd'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
+for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','sowt.aifc','sowt24.aifc','sowt32.aifc','aifc','in24.aifc','in32.aifc','42n1.aifc','23ni.aifc','raw.aifc','ima4.aifc','ogg','wav','extensible.wav','partial-pcm.wav','wide24.wav','wide-side-float.wav','5.1.4-back24.wav','5.1.4-side-float.wav','pcm8.wav','pcm8.aiff','float.wav','extensible-float.wav','pcm32.wav','pcm32.aiff','float.aifc','float64.aifc','extensible-float64.wav','mulaw.aifc','alaw.aifc','mulaw.wav','alaw.wav','rifx.wav','rf64.wav','bw64','au','little-endian.snd'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-wav-keys-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -3944,12 +3944,15 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
       const sowtDepth = extension === 'sowt24.aifc' ? 24 : extension === 'sowt32.aifc' ? 32 : undefined;
       const sowtSamples = sowtDepth === 24 ? pcm24 : pcm32;
       const littleAu = extension === 'little-endian.snd';
-      const wideFloat = extension === 'wide-side-float.wav';
-      const wideMask = wideFloat ? 0x6cf : extension === 'wide24.wav' ? 0xff : undefined;
-      const wideSamples = wideMask ? Array.from({ length: 8 }, (_, channel) =>
+      const heightLayout = extension === '5.1.4-back24.wav' || extension === '5.1.4-side-float.wav';
+      const surroundChannels = heightLayout ? 10 : 8;
+      const wideFloat = extension === 'wide-side-float.wav' || extension === '5.1.4-side-float.wav';
+      const wideMask = heightLayout ? (wideFloat ? 0x2d60f : 0x2d03f)
+        : wideFloat ? 0x6cf : extension === 'wide24.wav' ? 0xff : undefined;
+      const wideSamples = wideMask ? Array.from({ length: surroundChannels }, (_, channel) =>
         Array.from({ length: 11520 }, (_, frame) => {
-          const pulse = frame % 16;
-          return pulse === channel ? .5 : pulse === channel + 8 ? -.5 : 0;
+          const pulse = frame % (2 * surroundChannels);
+          return pulse === channel ? .5 : pulse === channel + surroundChannels ? -.5 : 0;
         })) : undefined;
       const source = littleAu ? Buffer.from(auFixture(pcm24, 4, 48000, false, true))
         : wideSamples
@@ -4070,9 +4073,12 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
         await writeFile(test.info().outputPath('imported-sowt.wav'), wave);
       }
       if (wideSamples) {
-        const expected = [0, 1].map(side => wideSamples[side].map((front, frame) => Math.round(
-          32768 * (front + Math.SQRT1_2 * wideSamples[2][frame] +
-            .5 * (wideSamples[4 + side][frame] + wideSamples[6 + side][frame])) / (2 + Math.SQRT1_2))));
+        const headroom = 1 + Math.SQRT1_2 + (surroundChannels - 4) * .25;
+        const expected = [0, 1].map(side => wideSamples[side].map((front, frame) => {
+          const rearHeight = heightLayout ? wideSamples[8 + side][frame] : 0;
+          const surround = wideSamples[4 + side][frame] + wideSamples[6 + side][frame] + rearHeight;
+          return Math.round(32768 * (front + Math.SQRT1_2 * wideSamples[2][frame] + .5 * surround) / headroom);
+        }));
         expect(wave).toEqual(Buffer.from(pcm16WavFixture(expected, 48000)));
         await writeFile(test.info().outputPath('imported-wide.wav'), wave);
       }
