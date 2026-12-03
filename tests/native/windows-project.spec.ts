@@ -16,6 +16,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { decodePcm16Wav } from '../../packages/audio/src/wav';
 import { execFile, spawn } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -2989,7 +2990,10 @@ test('Windows exports a browser script preview with two linked sounds', async ({
     expect((await loadProject(store)).project).toEqual(project);
     for (const source of sources) expect(await store.readAudio(source.path)).toEqual(source.wav);
 
-    const browser = await playwright.chromium.launch();
+    const firefoxRunner = process.env.SPLASH_QA_FIREFOX_PLAYWRIGHT;
+    const publishedPlayer = firefoxRunner
+      ? (createRequire(import.meta.url)(firefoxRunner) as typeof playwright).firefox : playwright.chromium;
+    const browser = await publishedPlayer.launch();
     try {
       const player = await browser.newPage({ offline: true });
       const requests: string[] = [];
@@ -3049,10 +3053,11 @@ test('Windows exports a browser script preview with two linked sounds', async ({
       });
       const play = player.getByRole('button', { name: 'Play scripts', exact: true });
       const pause = player.getByRole('button', { name: 'Pause scripts', exact: true });
-      await expect(player.getByRole('status')).toContainText('Ready. Press Play scripts');
+      const playerStatus = () => player.getByRole('status').textContent();
+      await expect.poll(playerStatus).toContain('Ready. Press Play scripts');
       expect(await probe()).toMatchObject({ starts: [], active: 0 });
       await play.click();
-      await expect(player.getByRole('status')).toContainText('NotAllowedError: Audio activation was denied.');
+      await expect.poll(playerStatus).toContain('NotAllowedError: Audio activation was denied.');
       await expect.poll(probe).toMatchObject({ starts: [], active: 0, state: 'suspended' });
       await play.click();
       await expect.poll(async () => (await probe()).samples.at(-1)?.tick ?? 0, { timeout: 20000 }).toBeGreaterThanOrEqual(301);
@@ -3070,7 +3075,7 @@ test('Windows exports a browser script preview with two linked sounds', async ({
       await play.click();
       await expect.poll(() => player.evaluate(() => !!Reflect.get(window, 'scriptPreviewDelayedResume').release)).toBe(true);
       await pause.click();
-      await expect(player.getByRole('status')).toHaveText('Script playback paused.');
+      await expect.poll(playerStatus).toBe('Script playback paused.');
       await player.evaluate(() => {
         const activation = Reflect.get(window, 'scriptPreviewDelayedResume');
         activation.hold = false;
@@ -3098,6 +3103,7 @@ test('Windows exports a browser script preview with two linked sounds', async ({
       await expect.poll(probe).toMatchObject({ active: 0, state: 'closed' });
       expect(requests).toEqual([]);
       await writeFile(testInfo.outputPath('windows-script-clock.json'), JSON.stringify({
+        engine: publishedPlayer.name(), version: browser.version(),
         checkpoint, drift, resumeTick, resumedCheckpoint, resumedDrift, starts: resumed.starts,
       }, null, 2));
     } finally {
