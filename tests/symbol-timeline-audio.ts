@@ -1639,8 +1639,9 @@ export async function cutSymbolAudio(page: Page, cut: SymbolAudioCut) {
   await expect(page.getByRole('menu', { name: 'Editing actions', exact: true })).toBeVisible();
   await expect(action).toHaveCount(0);
   await page.keyboard.press('Escape');
+  const position = workspace.locator('.timeline-accessible-text[role=status]');
   if (cut === 'stream') {
-    await timeline.click({ position: { x: 62, y: 65 } });
+    await expect(position).toContainText('Layer Locked sound.');
     const waveformSeek = workspace.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
     await waveformSeek.click({ button: 'right', position: { x: 135, y: 20 } });
     await expect(page.getByRole('menu', { name: 'Editing actions', exact: true })).toBeVisible();
@@ -1650,6 +1651,7 @@ export async function cutSymbolAudio(page: Page, cut: SymbolAudioCut) {
   } else await timeline.click({ button: 'right', position: { x: 62, y: 65 } });
   await expect(action).toBeEnabled();
   await action.press('Enter');
+  if (cut === 'stream') await expect(position).toContainText('Layer Locked sound.');
   await expect(bounds).toHaveAttribute('d', expected);
   await expect(waveform).toHaveAttribute('d', cut === 'split' || cut === 'window' || cut === 'stream' ? samples! : /^M/);
   await timeline.press('Control+z');

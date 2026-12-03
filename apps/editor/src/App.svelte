@@ -816,12 +816,12 @@
   }
   function timelineAudioCutActions(owner: string | undefined, at: number): ContextAction[] {
     const symbol = scopedSymbol !== null;
-    if ((symbol && scopedLibraryPlacementBlocked()) ||
-        at >= project.duration || !project.audioClips?.length) return [];
+    if (at >= project.duration || !project.audioClips?.length) return [];
     const roomForSplit = project.audioClips.length < 10000;
     if (!symbol && !roomForSplit) return [];
     const owners = new Set(!symbol && owner === undefined ? [undefined] : project.layers
-      .filter(layer => !layer.locked && layer.visible && (owner === undefined || layer.id === owner))
+      .filter(layer => (owner === undefined || layer.id === owner) &&
+        (symbol ? !scopedLibraryPlacementBlocked(null, layer) : !layer.locked && layer.visible))
       .map(layer => layer.id));
     const assets = new Map(project.assets.map(asset => [asset.id, asset.audio]));
     const outputRates = audioClipCutRates(project.assets);
@@ -852,7 +852,7 @@
   }
   function cutTimelineAudio(id: string, owner: string | undefined, at: number, action: 'split' | 'start' | 'end') {
     if (busy || gesture || preview || playing || timelineDrag || modal ||
-        (scopedSymbol && (owner === undefined || scopedLibraryPlacementBlocked()))) return;
+        (scopedSymbol && owner === undefined)) return;
     try {
       const clips = project.audioClips ?? [];
       const index = clips.findIndex(clip => clip.id === id);
@@ -860,6 +860,7 @@
       const layer = owner === undefined ? undefined : project.layers.find(layer => layer.id === owner);
       if (owner !== undefined && (!layer || layer.locked || !layer.visible))
         throw Error('Choose an unlocked, visible layer to cut its audio.');
+      if (scopedSymbol && scopedLibraryPlacementBlocked(null, layer)) return;
       if (!clip || clip.layerId !== owner || at >= project.duration || (action === 'split' && clips.length >= 10000))
         throw Error('This audio clip can no longer be cut at the selected frame.');
       if (scopedSymbol && clip.startMode === 'event')
@@ -870,7 +871,7 @@
       const [left, right] = splitAudioClip(clip, audio, project.fps, at, rightId, audioClipCutRates(project.assets), project);
       const parts = action === 'split' ? [left, right] : [action === 'start' ? right : left];
       editTimelineAudioClips([...clips.slice(0, index), ...parts, ...clips.slice(index + 1)],
-        action === 'split' ? 'Split audio' : `Trim audio ${action}`);
+        action === 'split' ? 'Split audio' : `Trim audio ${action}`, owner);
     } catch (cause) {
       error = String(cause);
     }
@@ -1759,16 +1760,17 @@
     return { instance, layer: layer.id };
   }
   type ScopedEditModal = 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | null;
-  function scopedLibraryPlacementBlocked(expectedModal: ScopedEditModal = null) {
+  function scopedLibraryPlacementBlocked(expectedModal: ScopedEditModal = null, destination = activeLayer) {
     return !canLeaveSymbolScene() || modal !== expectedModal || playing || (multiFrame && !crossLayerMode) ||
-      !!groupScope.length || activeLayer.locked || !activeLayer.visible || liveInputBlocked();
+      !!groupScope.length || destination.locked || !destination.visible || liveInputBlocked();
   }
   let placingScopedArtwork = false, scopedPlacementReentered = false;
   function editScopedArtwork(scope: SymbolEditScope, label: string,
       prepare: (candidate: Project, layer: Project['layers'][number], frame: number) => { layer: string; selected: string[]; placed: boolean },
-      expectedModal: ScopedEditModal = null) {
+      expectedModal: ScopedEditModal = null, destinationId?: string) {
     if (placingScopedArtwork) { scopedPlacementReentered = true; return; }
-    if (scopedLibraryPlacementBlocked(expectedModal)) return;
+    const destination = destinationId === undefined ? activeLayer : project.layers.find(layer => layer.id === destinationId);
+    if (!destination || scopedLibraryPlacementBlocked(expectedModal, destination)) return;
     placingScopedArtwork = true;
     scopedPlacementReentered = false;
     try {
@@ -1781,7 +1783,7 @@
       const selection = selectionTrajectoryStamp([selected, paintRegion, multiSelection]);
       const admit = () => {
         if (scopedPlacementReentered || scopedSymbol !== scope || project !== source || history !== owner || historyTick !== revision ||
-            layerId !== track || frame !== at || autoRefreshRemembered !== refresh || scopedLibraryPlacementBlocked(expectedModal) ||
+            layerId !== track || frame !== at || autoRefreshRemembered !== refresh || scopedLibraryPlacementBlocked(expectedModal, destination) ||
             selectionTrajectoryStamp([selected,paintRegion,multiSelection]) !== selection || selectionTrajectoryStamp(scene) !== root.sourceStamp ||
             stack.some(draft => selectionTrajectoryStamp(draft.state.project) !== draft.stamp))
           throw Error('The original artwork destination changed. Try the edit again.');
@@ -11856,17 +11858,18 @@
     else updated.startMode = startMode;
     return editTimelineAudioClips(clips.map(item => item === clip ? updated : item), 'Change keyframe audio sync');
   }
-  function editScopedAudioClips(scope: SymbolEditScope, clips: AudioClip[], action: string, expectedModal: ScopedEditModal = null) {
+  function editScopedAudioClips(scope: SymbolEditScope, clips: AudioClip[], action: string, expectedModal: ScopedEditModal = null,
+      destinationId?: string) {
     const revision = historyTick;
     editScopedArtwork(scope, action, candidate => {
       if (clips.some(clip => !clip.layerId)) throw Error('Every symbol clip needs a timeline layer.');
       setAudioClips(candidate, clips);
       return { layer: layerId, selected: [...selected], placed: false };
-    }, expectedModal);
+    }, expectedModal, destinationId);
     return historyTick !== revision;
   }
-  function editTimelineAudioClips(clips: AudioClip[], action: string) {
-    if (scopedSymbol) return editScopedAudioClips(scopedSymbol, clips, action);
+  function editTimelineAudioClips(clips: AudioClip[], action: string, destinationId?: string) {
+    if (scopedSymbol) return editScopedAudioClips(scopedSymbol, clips, action, null, destinationId);
     try {
       const before = clone(project);
       setAudioClips(project, clips);
