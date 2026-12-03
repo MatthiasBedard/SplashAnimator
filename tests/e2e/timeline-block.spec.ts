@@ -105,6 +105,7 @@ async function recoverProject(page: Page) {
   await expect(splash.or(recover)).toBeVisible();
   if (await splash.isVisible()) await splash.click();
   await recover.click();
+  await expect(page.getByLabel('Drawing stage', { exact: true })).toBeFocused();
 }
 
 async function setup(page: Page, mergeTrack?: number, frameLabels?: Project['frameLabels'], blankTail = false) {

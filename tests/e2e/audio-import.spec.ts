@@ -3498,6 +3498,7 @@ test('loops selected timeline audio, restores the selection on Stop and plays th
  await expect(recover.or(splash).first()).toBeVisible();
  if (await splash.isVisible()) await splash.click();
  await recover.click();
+ await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
  const timeline = page.getByLabel('Timeline frames', { exact: true });
  const waveform = page.getByRole('slider', { name: 'Audio waveform timeline position' });
  await timeline.click({ position: { x: 2 * 18 + 8, y: 40 } });

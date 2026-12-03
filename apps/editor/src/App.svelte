@@ -275,12 +275,12 @@
       !penDraft&&!modal&&!pendingDrawingJobs&&!futureTimelineBlock);
   }
   function canLoopSelectedTimelineAudio(){
-    return canStartTimelineAudio()&&rangeStart<rangeEnd&&rangeEnd<project.duration;
+    return canStartTimelineAudio()&&timelineRangeStart<timelineRangeEnd&&timelineRangeEnd<project.duration;
   }
   function loopSelectedTimelineAudio(){
     const folder=timelineAudioFolder;
     if(!folder||!canLoopSelectedTimelineAudio())return;
-    startTimelineAudio(folder,{startFrame:rangeStart,endFrame:rangeEnd+1});
+    startTimelineAudio(folder,{startFrame:timelineRangeStart,endFrame:timelineRangeEnd+1});
     menu='';
   }
   function playTimelineAudioInReverse(){
@@ -900,7 +900,7 @@
         if(!movieAudioClips.length&&!sceneAudioAssets.length)throw Error('No Movie Clip sounds are exposed within this scene.');
       } catch(cause){error=String(cause);return;}
     }
-    const initialRange=selected?{firstFrame:rangeStart+1,lastFrame:rangeEnd+1}:undefined;
+    const initialRange=selected?{firstFrame:timelineRangeStart+1,lastFrame:timelineRangeEnd+1}:undefined;
     audioPreviewConfig={fps:project.fps,duration:project.duration,exportOpus:format==='opus',initialRange,sceneSoundtrack:saved,movieAudioClips,presentationProject:desktop?undefined:snapshot??clone($state.snapshot(project)),savedProject:snapshot,
       loadSaved:saved ? timelineAudioPreviewLoader() : undefined,
       followFrame:next=>{if(!valid()||playing)throw new Error('Stage changed; reopen audio preview.');if(!Number.isSafeInteger(next)||next<0||next>=project.duration)throw new Error('Invalid audio stage frame.');owned=true;frame=next;},
@@ -4477,7 +4477,7 @@
       const original=project,snapshot=structuredClone($state.snapshot(project)),signature=JSON.stringify(snapshot);
       const validate=()=>{if(modal!=='rememberedPreview'||rememberedPreview?.snapshot!==snapshot||project!==original||JSON.stringify(project)!==signature)
         throw new Error('Motion source changed. Close and reopen this preview.');};
-      rememberedPreview={timeline,snapshot,ids:rememberedBatch?[...selectedBatchLayers]:[layerId],start:timeline?0:rangeStart,end:timeline?project.duration-1:rangeEnd,validate,
+      rememberedPreview={timeline,snapshot,ids:rememberedBatch?[...selectedBatchLayers]:[layerId],start:timeline?0:timelineRangeStart,end:timeline?project.duration-1:timelineRangeEnd,validate,
         promote:timeline?(owner,offset)=>{
           validate();
           if(busy||gesture||timelineDrag||penDraft)throw new Error('Finish the current edit before promoting a pose.');
@@ -5811,7 +5811,7 @@
     pan = { x: 0, y: 0 };
     frameStart = 0;
     layerStart = 0;
-    fit();
+    fitDocumentView();
   }
   function newDocument() {
     if (documentActionBlocked()) return;
@@ -5870,6 +5870,9 @@
   }
   function fit() {
     if (gesture || busy) return;
+    fitDocumentView();
+  }
+  function fitDocumentView() {
     if (zoomPress) stageDispatch.release();
     canvasTouch.end();
     endCanvasPan();
@@ -12086,7 +12089,7 @@
   function moveBatch() {
     if (busy || gesture || timelineDrag) return;
     publishFrameEdit('Move multi-layer frames', () =>
-      moveLayerFrames(project, selectedBatchLayers, rangeStart, rangeEnd, batchDestination - 1),
+      moveLayerFrames(project, selectedBatchLayers, timelineRangeStart, timelineRangeEnd, batchDestination - 1),
     );
   }
   let transferTarget = $state('');
@@ -12107,9 +12110,9 @@
       (assertLiveTimelineUntouched(mappings.flatMap(m=>[m.sourceId,m.targetId])),transferFrameTracks(
         project,
         mappings,
-        rangeStart,
-        rangeEnd,
-        action === 'swap' ? rangeStart : batchDestination - 1,
+        timelineRangeStart,
+        timelineRangeEnd,
+        action === 'swap' ? timelineRangeStart : batchDestination - 1,
         action,
       )),
     );
@@ -12121,8 +12124,8 @@
         project,
         layerId,
         transferTarget,
-        rangeStart,
-        rangeEnd,
+        timelineRangeStart,
+        timelineRangeEnd,
         batchDestination - 1,
         action,
       )),
@@ -12133,8 +12136,8 @@
     if (busy || gesture || timelineDrag) return;
     if (action === 'duplicate' || action === 'remove' || action === 'reverse') {
       const changed = publishFrameEdit(`${action === 'duplicate' ? 'Duplicate' : action === 'reverse' ? 'Reverse' : 'Remove'} frames on ${selectedBatchLayers.length} layers`, () => {
-        if (action === 'remove') removeTimelineFrames(project, selectedBatchLayers, rangeStart, rangeEnd);
-        else editLayerFrameRanges(project, selectedBatchLayers, rangeStart, rangeEnd, action, scopedSymbol?.session.id);
+        if (action === 'remove') removeTimelineFrames(project, selectedBatchLayers, timelineRangeStart, timelineRangeEnd);
+        else editLayerFrameRanges(project, selectedBatchLayers, timelineRangeStart, timelineRangeEnd, action, scopedSymbol?.session.id);
       });
       if (changed && action === 'remove') {
         clampTimelineAfterRemoval(frame);
@@ -12144,11 +12147,11 @@
     }
     if (action === 'clear') {
       publishFrameEdit(`Clear frames on ${selectedBatchLayers.length} layers`, () =>
-        editLayerFrameRanges(project, selectedBatchLayers, rangeStart, rangeEnd, action));
+        editLayerFrameRanges(project, selectedBatchLayers, timelineRangeStart, timelineRangeEnd, action));
       return;
     }
     edit(`${action} frames on ${selectedBatchLayers.length} layers`, () =>
-      editLayerFrameRanges(project, selectedBatchLayers, rangeStart, rangeEnd, action),
+      editLayerFrameRanges(project, selectedBatchLayers, timelineRangeStart, timelineRangeEnd, action),
     );
     selected = [];
   }
@@ -12193,9 +12196,9 @@
   function editRememberedChannel(remove=false,channel:'timing'|'transform'|'ease'|'opacity'|'position'|'scale'='ease', timing?:{property:'x'|'y'|'opacity'|'rotation'|'sx'|'sy'|'shear';frame:number;ease:MotionEase}){
     if(busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||sampledStageMode||sampledStageDrag)return;
     try{
-      const original=project,revision=historyTick,originalHistory=history,at=frame,track=layerId,start=rangeStart,end=rangeEnd,batch=rememberedBatch,input=existingOpacityRevision;
+      const original=project,revision=historyTick,originalHistory=history,at=frame,track=layerId,start=timelineRangeStart,end=timelineRangeEnd,batch=rememberedBatch,input=existingOpacityRevision;
       const ids=[...(batch?selectedBatchLayers:[track])],signature=selectionTrajectoryStamp(original),label=channel==='timing'?'Set remembered '+timing?.property+' interval easing':channel==='transform'?(remove?'Remove':'Set')+' remembered '+transformProperty+' key':channel==='scale'?(remove?'Remove':'Set')+' remembered '+scaleKeyAxis.toUpperCase()+' scale key':channel==='position'?(remove?'Remove':'Set')+' remembered '+positionKeyAxis.toUpperCase()+' key':channel==='opacity'?(remove?'Remove remembered opacity key':'Set remembered opacity key'):remove?'Remove remembered opacity override':'Apply remembered opacity easing';
-      const active=()=>{if(project!==original||history!==originalHistory||historyTick!==revision||frame!==at||layerId!==track||rangeStart!==start||rangeEnd!==end||rememberedBatch!==batch||existingOpacityRevision!==input||JSON.stringify(batch?selectedBatchLayers:[layerId])!==JSON.stringify(ids)||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||sampledStageMode||sampledStageDrag||selectionTrajectoryStamp(original)!==signature)throw Error('Remembered opacity source or inputs changed. Try the edit again.');};
+      const active=()=>{if(project!==original||history!==originalHistory||historyTick!==revision||frame!==at||layerId!==track||timelineRangeStart!==start||timelineRangeEnd!==end||rememberedBatch!==batch||existingOpacityRevision!==input||JSON.stringify(batch?selectedBatchLayers:[layerId])!==JSON.stringify(ids)||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||sampledStageMode||sampledStageDrag||selectionTrajectoryStamp(original)!==signature)throw Error('Remembered opacity source or inputs changed. Try the edit again.');};
       const target=remove?null:captureOpacityEase(existingOpacityEase)!;active();
       const candidate=structuredClone($state.snapshot(original));active();
       if(channel==='timing' && timing) setRememberedIntervalTiming(candidate,ids,start,end,timing.property,timing.frame,timing.ease,{validate:active});
@@ -12216,7 +12219,7 @@
   let existingPaintEase=$state<MotionEase>('linear');let existingPaintRevision=0,editingSavedPaint=false;
   let gradientKeyStop=$state(1);
   let colorKeyProperty=$state<'fill'|'stroke'|'gradient'>('fill'), colorKeyFrame=$state(2), colorKeyValue=$state('#000000');
-  const rememberedColorSpan=$derived(project.layers.find(l=>l.id===layerId)?.motionSpans?.find(s=>s.start===rangeStart && s.end===rangeEnd));
+  const rememberedColorSpan=$derived(project.layers.find(l=>l.id===layerId)?.motionSpans?.find(s=>s.start===timelineRangeStart && s.end===timelineRangeEnd));
   const rememberedColorKeys=$derived(colorKeyProperty==='gradient'
     ? rememberedColorSpan?.gradientColorTracks?.find(row=>row.stop===gradientKeyStop-1)?.keys
     : rememberedColorSpan?.[colorKeyProperty==='fill'?'fillColorKeys':'strokeColorKeys']);
@@ -12224,9 +12227,9 @@
     if(editingSavedPaint||rememberingPaint||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||sampledStageMode||sampledStageDrag)return;
     editingSavedPaint=true;const inputs=watchRememberedCreationInputs(document);
     try{
-      const original=project,revision=historyTick,originalHistory=history,at=frame,track=layerId,start=rangeStart,end=rangeEnd,batch=rememberedBatch,input=existingPaintRevision;
+      const original=project,revision=historyTick,originalHistory=history,at=frame,track=layerId,start=timelineRangeStart,end=timelineRangeEnd,batch=rememberedBatch,input=existingPaintRevision;
       const ids=[...(batch?selectedBatchLayers:[track])],signature=selectionTrajectoryStamp(original),label=timing?'Set remembered '+timing.property+' interval easing':keyEdit?(remove?'Remove':'Set')+' remembered '+colorKeyProperty+' key':remove?'Remove remembered paint override':'Apply remembered paint easing';
-      const active=()=>{inputs.validate();if(project!==original||history!==originalHistory||historyTick!==revision||frame!==at||layerId!==track||rangeStart!==start||rangeEnd!==end||rememberedBatch!==batch||existingPaintRevision!==input||JSON.stringify(batch?selectedBatchLayers:[layerId])!==JSON.stringify(ids)||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||sampledStageMode||sampledStageDrag||selectionTrajectoryStamp(original)!==signature)throw Error('Remembered paint source or inputs changed. Try the edit again.');};
+      const active=()=>{inputs.validate();if(project!==original||history!==originalHistory||historyTick!==revision||frame!==at||layerId!==track||timelineRangeStart!==start||timelineRangeEnd!==end||rememberedBatch!==batch||existingPaintRevision!==input||JSON.stringify(batch?selectedBatchLayers:[layerId])!==JSON.stringify(ids)||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||sampledStageMode||sampledStageDrag||selectionTrajectoryStamp(original)!==signature)throw Error('Remembered paint source or inputs changed. Try the edit again.');};
       const target=remove||keyEdit||timing?null:capturePaintEase(existingPaintEase,true)!;active();
       const candidate=structuredClone($state.snapshot(original));active();
       if(timing)setRememberedIntervalTiming(candidate,ids,start,end,timing.property,timing.frame,timing.ease,{validate:active});
@@ -12249,8 +12252,8 @@
   let rememberedRotation = $state(false);
   let rememberedPath = $state(false);
   let rememberedBatch = $state(false);
-  const savedOpacitySummary=$derived(rememberedOpacitySummary(project.layers,rememberedBatch?selectedBatchLayers:[layerId],rangeStart,rangeEnd));
-  const savedPaintSummary=$derived(rememberedPaintSummary(project.layers,rememberedBatch?selectedBatchLayers:[layerId],rangeStart,rangeEnd));
+  const savedOpacitySummary=$derived(rememberedOpacitySummary(project.layers,rememberedBatch?selectedBatchLayers:[layerId],timelineRangeStart,timelineRangeEnd));
+  const savedPaintSummary=$derived(rememberedPaintSummary(project.layers,rememberedBatch?selectedBatchLayers:[layerId],timelineRangeStart,timelineRangeEnd));
   let rememberedLength = $state(5);
   let rememberedSpanLengths = $state('');
   let rememberedSplit = $state(3);
@@ -12259,7 +12262,7 @@
   let rememberedDestination = $state(1);
   let rememberedDestinationLayer = $state('');
   let rememberedRipple = $state(false);
-  const activeSavedPath = $derived(activeLayer.motionSpans?.find(span => span.start === rangeStart && span.end === rangeEnd)?.path);
+  const activeSavedPath = $derived(activeLayer.motionSpans?.find(span => span.start === timelineRangeStart && span.end === timelineRangeEnd)?.path);
 
   function rememberedPaintInputs(){return selectionTrajectoryStamp([rememberedPaintEnabled,rememberedPaintEase,rememberedOpacityEnabled,rememberedOpacityEnabled?rememberedOpacityEase:undefined,rememberedEase,rememberedOptions,rememberedBatch,rememberedGradientPairs,rememberedGradientOrder,rememberedCorrespondence,rememberedCorrespondence?[motionContourOffsets,motionContourStart,motionContourDirections,motionContourReverse,motionContourOrder,motionNodeHints,motionMatchStraightNodes,motionMatchCurvedNodes,motionCurveDistance]:undefined,rememberedPath,rememberedPath?motionPath:undefined,rememberedRotation,rememberedRotation?motionRotation:undefined]);}
   function rememberedPaintRecipe(ids:string[],start:number,end:number):RememberedCreationRecipe{
@@ -12275,9 +12278,9 @@
     if(rememberingPaint||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||sampledStageMode||sampledStageDrag)return;
     rememberingPaint=true;const inputs=watchRememberedCreationInputs(document);
     try{
-      const original=project,originalHistory=history,revision=historyTick,at=frame,track=layerId,start=rangeStart,end=rangeEnd,batch=rememberedBatch,originalModal=modal,ids=[...(batch?selectedBatchLayers:[track])];
+      const original=project,originalHistory=history,revision=historyTick,at=frame,track=layerId,start=timelineRangeStart,end=timelineRangeEnd,batch=rememberedBatch,originalModal=modal,ids=[...(batch?selectedBatchLayers:[track])];
       const signature=selectionTrajectoryStamp(original),input=rememberedPaintInputs();
-      const active=()=>{inputs.validate();if(project!==original||history!==originalHistory||historyTick!==revision||frame!==at||layerId!==track||rangeStart!==start||rangeEnd!==end||rememberedBatch!==batch||modal!==originalModal||JSON.stringify(batch?selectedBatchLayers:[layerId])!==JSON.stringify(ids)||!rememberedPaintEnabled||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||sampledStageMode||sampledStageDrag||selectionTrajectoryStamp(original)!==signature||rememberedPaintInputs()!==input)throw Error('Remembered paint creation source or inputs changed. Try again.');};
+      const active=()=>{inputs.validate();if(project!==original||history!==originalHistory||historyTick!==revision||frame!==at||layerId!==track||timelineRangeStart!==start||timelineRangeEnd!==end||rememberedBatch!==batch||modal!==originalModal||JSON.stringify(batch?selectedBatchLayers:[layerId])!==JSON.stringify(ids)||!rememberedPaintEnabled||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||sampledStageMode||sampledStageDrag||selectionTrajectoryStamp(original)!==signature||rememberedPaintInputs()!==input)throw Error('Remembered paint creation source or inputs changed. Try again.');};
       active();const recipe=rememberedPaintRecipe(ids,start,end);active();const before=$state.snapshot(original),candidate=structuredClone(before);active();
       if(selectionTrajectoryStamp(candidate)!==selectionTrajectoryStamp(before))throw Error('Remembered paint creation snapshot changed.');
       createBasicMotionSpan(candidate,ids,start,end,recipe.ease,recipe.options,recipe.path,recipe.rotation,recipe.correspondence,recipe.opacityEase,recipe.paintEase);active();
@@ -12302,18 +12305,18 @@
       const explicitOptions={...legacyOptions,...(strokeColor?{strokeColor:true}:{}),...(pivots?{pivots:true}:{}),...(defaultPivots?{defaultPivots:true}:{})};
       const options = action === 'create' ? { ...explicitOptions, gradientStops: parseMotionGradientPairs(rememberedGradientPairs, rememberedOptions.gradientStops, rememberedGradientOrder) } : explicitOptions;
       if (action === 'create' && rememberedPath && !motionPath) throw new Error('Enable a motion path before remembering it.');
-      if (action === 'create') createBasicMotionSpan(project, ids, rangeStart, rangeEnd, rememberedEase, options, rememberedPath ? motionPath : undefined, rememberedRotation ? motionRotation : undefined, correspondence,rememberedOpacityEnabled?rememberedOpacityEase:undefined);
-      else if (action === 'live') setBasicMotionSpanAutoRefresh(project, ids, rangeStart, rangeEnd, rememberedLive);
-      else if (action === 'reverse') reverseBasicMotionSpan(project, ids, rangeStart, rangeEnd);
-      else if (action === 'promote') promoteSampledMotionFrame(project,ids,rangeStart,rangeEnd,rememberedSplit-1);
-      else if (action === 'split') splitBasicMotionSpan(project, ids, rangeStart, rangeEnd, rememberedSplit - 1, preserveRememberedSplit);
+      if (action === 'create') createBasicMotionSpan(project, ids, timelineRangeStart, timelineRangeEnd, rememberedEase, options, rememberedPath ? motionPath : undefined, rememberedRotation ? motionRotation : undefined, correspondence,rememberedOpacityEnabled?rememberedOpacityEase:undefined);
+      else if (action === 'live') setBasicMotionSpanAutoRefresh(project, ids, timelineRangeStart, timelineRangeEnd, rememberedLive);
+      else if (action === 'reverse') reverseBasicMotionSpan(project, ids, timelineRangeStart, timelineRangeEnd);
+      else if (action === 'promote') promoteSampledMotionFrame(project,ids,timelineRangeStart,timelineRangeEnd,rememberedSplit-1);
+      else if (action === 'split') splitBasicMotionSpan(project, ids, timelineRangeStart, timelineRangeEnd, rememberedSplit - 1, preserveRememberedSplit);
       else if (action === 'subdivide') {
         const entries = rememberedCuts.split(',').map(value => value.trim());
         if (entries.some(value => !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1))
           throw new Error('Enter increasing whole frame numbers separated by commas.');
         // Svelte proxies cannot be structured-cloned; snapshot preserves original numeric values.
         const draft = $state.snapshot(project);
-        subdividePreservedMotionSpan(draft, ids, rangeStart, rangeEnd, entries.map(value => Number(value) - 1));
+        subdividePreservedMotionSpan(draft, ids, timelineRangeStart, timelineRangeEnd, entries.map(value => Number(value) - 1));
         for (const id of new Set(ids)) {
           const target = project.layers.find(layer => layer.id === id)!;
           const prepared = draft.layers.find(layer => layer.id === id)!;
@@ -12321,21 +12324,21 @@
           target.motionSpans = prepared.motionSpans;
         }
       }
-      else if (action === 'spin') setRememberedMotionSpin(project,ids,rangeStart,rangeEnd,motionRotation);
+      else if (action === 'spin') setRememberedMotionSpin(project,ids,timelineRangeStart,timelineRangeEnd,motionRotation);
       else if (action === 'path' || action === 'clearPath') {
         if (action === 'path' && !motionPath) throw new Error('Enable a motion path before applying it.');
-        refreshBasicMotionSpan(project, ids, rangeStart, rangeEnd, undefined, action === 'clearPath' ? null : motionPath);
+        refreshBasicMotionSpan(project, ids, timelineRangeStart, timelineRangeEnd, undefined, action === 'clearPath' ? null : motionPath);
       }
-      else if (action === 'refresh' || action === 'ease') refreshBasicMotionSpan(project, ids, rangeStart, rangeEnd, action === 'ease' ? rememberedEase : undefined);
+      else if (action === 'refresh' || action === 'ease') refreshBasicMotionSpan(project, ids, timelineRangeStart, timelineRangeEnd, action === 'ease' ? rememberedEase : undefined);
       else if (action === 'retime') {
-        retimeBasicMotionSpan(project, ids, rangeStart, rangeEnd, effectiveLength, rememberedRipple, spanLengths);
-        frameAnchor = rangeStart; frameAnchorLayer = layerId; frame = rangeStart + effectiveLength - 1;
+        retimeBasicMotionSpan(project, ids, timelineRangeStart, timelineRangeEnd, effectiveLength, rememberedRipple, spanLengths);
+        frameAnchor = timelineRangeStart; frameAnchorLayer = layerId; frame = timelineRangeStart + effectiveLength - 1;
       } else if (action === 'move' || action === 'exchange') {
-        const count = rangeEnd - rangeStart;
-        moveBasicMotionSpan(project, ids, rangeStart, rangeEnd, rememberedDestination - 1, rememberedDestinationLayer || undefined, action === 'exchange');
+        const count = timelineRangeEnd - timelineRangeStart;
+        moveBasicMotionSpan(project, ids, timelineRangeStart, timelineRangeEnd, rememberedDestination - 1, rememberedDestinationLayer || undefined, action === 'exchange');
         if (rememberedDestinationLayer) layerId = rememberedDestinationLayer;
         frameAnchor = rememberedDestination - 1; frameAnchorLayer = layerId; frame = frameAnchor + count;
-      } else detachBasicMotionSpan(project, ids, rangeStart, rangeEnd);
+      } else detachBasicMotionSpan(project, ids, timelineRangeStart, timelineRangeEnd);
       playing = false;
       selected = [];
     }, true);
@@ -12343,7 +12346,7 @@
   function generateMotion(batch = false) {
     if (busy || gesture || timelineDrag) return;
     edit('Generate motion in-betweens', () => {
-      generateMotionFrames(project, batch ? selectedBatchLayers : [layerId], rangeStart, rangeEnd, motionEase, motionAffine, motionPaint, motionNodes, motionPath, motionPrimitives, motionGradientGeometry, motionRotation, motionStrokeWidth, motionGradientBasis, parseMotionGradientPairs(motionGradientPairs, motionGradientStops, motionGradientStopOrder), motionContourContacts ? 'contacts' : motionContourEdges ? 'edges' : motionContourAreas, parseMotionContourStarts(motionContourOffsets, motionContourStart), parseMotionContourDirections(motionContourDirections, motionContourReverse), parseMotionContourOrder(motionContourOrder), motionGradientPremultiplied, parseMotionNodeHints(motionNodeHints, motionMatchStraightNodes, motionMatchCurvedNodes, motionCurveDistance), motionCurveTangents, motionCurveSelfContacts);
+      generateMotionFrames(project, batch ? selectedBatchLayers : [layerId], timelineRangeStart, timelineRangeEnd, motionEase, motionAffine, motionPaint, motionNodes, motionPath, motionPrimitives, motionGradientGeometry, motionRotation, motionStrokeWidth, motionGradientBasis, parseMotionGradientPairs(motionGradientPairs, motionGradientStops, motionGradientStopOrder), motionContourContacts ? 'contacts' : motionContourEdges ? 'edges' : motionContourAreas, parseMotionContourStarts(motionContourOffsets, motionContourStart), parseMotionContourDirections(motionContourDirections, motionContourReverse), parseMotionContourOrder(motionContourOrder), motionGradientPremultiplied, parseMotionNodeHints(motionNodeHints, motionMatchStraightNodes, motionMatchCurvedNodes, motionCurveDistance), motionCurveTangents, motionCurveSelfContacts);
       playing = false;
     }, true);
     selected = [];
@@ -12351,8 +12354,8 @@
   let retimeLength = $state(12);
   function retimeRange(batch = false) {
     if (busy || gesture || timelineDrag) return;
-    const start = rangeStart,
-      end = rangeEnd;
+    const start = timelineRangeStart,
+      end = timelineRangeEnd;
     if (retimeLength === end - start + 1) return;
     if (publishFrameEdit('Retime frame range', () => retimeLayerFrameRanges(
       project, batch ? selectedBatchLayers : [layerId], start, end, retimeLength,
@@ -12368,8 +12371,8 @@
     if (busy || gesture || activeLayer.locked) return;
     if (action === 'duplicate' || action === 'remove' || action === 'reverse') {
       if (publishFrameEdit(action === 'duplicate' ? 'Duplicate frame range' : action === 'reverse' ? 'Reverse frame range' : 'Remove layer frame range', () => {
-        if (action === 'remove') removeTimelineFrames(project, [layerId], rangeStart, rangeEnd);
-        else editFrameRange(project, layerId, rangeStart, rangeEnd, action);
+        if (action === 'remove') removeTimelineFrames(project, [layerId], timelineRangeStart, timelineRangeEnd);
+        else editFrameRange(project, layerId, timelineRangeStart, timelineRangeEnd, action);
       })) {
         if (action === 'remove') clampTimelineAfterRemoval(frame);
         frameAnchor = null;
@@ -12378,7 +12381,7 @@
     }
     edit(
       'Key every frame',
-      () => editFrameRange(project, layerId, rangeStart, rangeEnd, action),
+      () => editFrameRange(project, layerId, timelineRangeStart, timelineRangeEnd, action),
     );
     frameAnchor = null;
     selected = [];
@@ -12957,8 +12960,8 @@
     const remembered=pngRemembered,original=project,revision=historyTick,originalHistory=history,live=project.layers.some(layer=>layer.liveMotionSpans?.length),inputRevision=pngLiveRevision;
     const capturedFrame=frame;
     const settings={remembered,transparent:pngTransparent,scale:pngScale,padding:pngSheetPadding,extrude:pngSheetExtrude,trim:pngSheetTrim};
-    const range=selectedRange?{start:rangeStart,end:rangeEnd}:undefined;
-    const options=()=>JSON.stringify([pngRemembered,pngTransparent,pngScale,pngSheetPadding,pngSheetExtrude,pngSheetTrim,selectedRange?rangeStart:null,selectedRange?rangeEnd:null,sequence?null:frame]);
+    const range=selectedRange?{start:timelineRangeStart,end:timelineRangeEnd}:undefined;
+    const options=()=>JSON.stringify([pngRemembered,pngTransparent,pngScale,pngSheetPadding,pngSheetExtrude,pngSheetTrim,selectedRange?timelineRangeStart:null,selectedRange?timelineRangeEnd:null,sequence?null:frame]);
     const expected=options();
     const raw=live?selectionTrajectoryStamp(original):'';
     const snapshot=(remembered||live)?structuredClone($state.snapshot(project)):clone(project),signature=remembered?JSON.stringify(snapshot):'';
@@ -13120,7 +13123,7 @@
     playing = false;
     if (preselect) exportFormat = preselect;
     if (imageType) stillFormat = imageType;
-    exportRangeStart = rangeStart + 1;
+    exportRangeStart = timelineRangeStart + 1;
     exportRangeEnd = project.duration;
     stillFrame = frame + 1;
     htmlAudioFormat = 'none';
@@ -13206,8 +13209,8 @@
     const remembered=gifRemembered,original=project,revision=historyTick;
     const live=original.layers.some(layer=>layer.liveMotionSpans?.length);
     const settings={remembered,transparent:gifTransparent,loop:gifLoop,dither:gifDither?'ordered' as const:'none' as const,compression:gifCompress?'dictionary' as const:'literal' as const};
-    const range=selected?{start:rangeStart,end:rangeEnd}:undefined;
-    const options=()=>JSON.stringify([gifRemembered,gifTransparent,gifLoop,gifDither,gifCompress,selected?rangeStart:null,selected?rangeEnd:null]);
+    const range=selected?{start:timelineRangeStart,end:timelineRangeEnd}:undefined;
+    const options=()=>JSON.stringify([gifRemembered,gifTransparent,gifLoop,gifDither,gifCompress,selected?timelineRangeStart:null,selected?timelineRangeEnd:null]);
     const expected=options(),snapshot=remembered||live?structuredClone($state.snapshot(project)):clone(project),signature=remembered||live?JSON.stringify(snapshot):'';
     const active=()=>{
       license.assertOutputAllowed();
@@ -13288,7 +13291,7 @@
     if(format==='mp4'&&(!mp4AudioAvailable||symbolEditing||sampledStageMode))return;
     menu='';
     try{
-      playing=false;const original=project,folder=projectFolder,savedManifest=manifest,revision=historyTick,range=selected?{start:rangeStart,end:rangeEnd}:undefined;
+      playing=false;const original=project,folder=projectFolder,savedManifest=manifest,revision=historyTick,range=selected?{start:timelineRangeStart,end:timelineRangeEnd}:undefined;
       const audioSettings=()=>format==='mp4'?[mp4AudioBitrate,mp4AudioChannels] as const:[videoAudioBitrate,videoAudioChannels] as const;
       const [audioBitrate,channelMode]=audioSettings();
       const bitrate=videoBitrate,keyFrameInterval=videoKeyFrameInterval,remembered=videoRemembered,
@@ -13296,7 +13299,7 @@
       if(!Number.isSafeInteger(keyFrameInterval)||keyFrameInterval<1||keyFrameInterval>300)throw Error('Video keyframe interval must be a whole number from 1 to 300.');
       const allowedBitrates=format==='mp4'?mp4AudioBitrates:opusBitratePresets;
       if(!allowedBitrates.includes(audioBitrate)||audioChannels===0)throw Error('Invalid video audio bitrate or channel choice.');
-      const options=()=>JSON.stringify([videoRemembered,videoBitrate,videoKeyFrameInterval,...audioSettings(),selected?rangeStart:null,selected?rangeEnd:null]),expected=options();
+      const options=()=>JSON.stringify([videoRemembered,videoBitrate,videoKeyFrameInterval,...audioSettings(),selected?timelineRangeStart:null,selected?timelineRangeEnd:null]),expected=options();
       const snapshot=structuredClone($state.snapshot(project)),signature=JSON.stringify(snapshot);
       const assets=offlineWavReferences(snapshot);
       if(!assets.length)throw Error('Project has no audio clips.');
@@ -13427,9 +13430,9 @@
       const original=project,revision=historyTick,folder=projectFolder,savedManifest=manifest;
       const Encoder=globalThis.VideoEncoder,Frame=globalThis.VideoFrame,Support=Encoder?.isConfigSupported;
       const remembered=videoRemembered,bitrate=videoBitrate,keyFrameInterval=videoKeyFrameInterval,
-        range=selectedRange?{start:rangeStart,end:rangeEnd}:undefined;
+        range=selectedRange?{start:timelineRangeStart,end:timelineRangeEnd}:undefined;
       const context=()=>JSON.stringify([frame,layerId,groupScope,modal,!!preview,!!symbolEditing,sampledStageMode,mp4OptionsRevision,
-        videoRemembered,videoBitrate,videoKeyFrameInterval,selectedRange?rangeStart:null,selectedRange?rangeEnd:null]);
+        videoRemembered,videoBitrate,videoKeyFrameInterval,selectedRange?timelineRangeStart:null,selectedRange?timelineRangeEnd:null]);
       const expected=context(),signature=JSON.stringify($state.snapshot(project));
       const snapshot=validateProject($state.snapshot(project));
       const active=()=>{
@@ -13487,8 +13490,8 @@
     try {
       if(videoRemembered||live)playing=false;
       const remembered=videoRemembered,original=project,revision=historyTick;
-      const range=selectedRange?{start:rangeStart,end:rangeEnd}:undefined,bitrate=videoBitrate,keyFrameInterval=videoKeyFrameInterval;
-      const options=()=>JSON.stringify([videoRemembered,videoBitrate,videoKeyFrameInterval,selectedRange?rangeStart:null,selectedRange?rangeEnd:null]);
+      const range=selectedRange?{start:timelineRangeStart,end:timelineRangeEnd}:undefined,bitrate=videoBitrate,keyFrameInterval=videoKeyFrameInterval;
+      const options=()=>JSON.stringify([videoRemembered,videoBitrate,videoKeyFrameInterval,selectedRange?timelineRangeStart:null,selectedRange?timelineRangeEnd:null]);
       const owned=remembered||live;
       const expected=options(),snapshot=owned?structuredClone($state.snapshot(project)):clone(project),signature=owned?JSON.stringify(snapshot):'';
       const active=()=>{
@@ -13540,9 +13543,9 @@
     if(busy||desktop||(save&&!gifSavePicker)||gesture||timelineDrag||penDraft||pendingDrawingJobs||preview)return;menu='';
     try{
       playing=false;const original=project,revision=historyTick,folder=projectFolder,savedManifest=manifest,capturedFrame=frame,optionRevision=ffmpegOptionsRevision;
-      const scale=pngScale,transparent=pngTransparent,remembered=pngRemembered,range=selected?{start:rangeStart,end:rangeEnd}:undefined;
+      const scale=pngScale,transparent=pngTransparent,remembered=pngRemembered,range=selected?{start:timelineRangeStart,end:timelineRangeEnd}:undefined;
       if(![0.5,1,2,4].includes(scale)||typeof transparent!=='boolean'||typeof remembered!=='boolean')throw Error('Invalid FFmpeg PNG settings.');
-      const options=()=>JSON.stringify([pngScale,pngTransparent,pngRemembered,selected?rangeStart:null,selected?rangeEnd:null,frame]);const expected=options();
+      const options=()=>JSON.stringify([pngScale,pngTransparent,pngRemembered,selected?timelineRangeStart:null,selected?timelineRangeEnd:null,frame]);const expected=options();
       const snapshot=structuredClone($state.snapshot(project)),signature=JSON.stringify(snapshot);
       let assets:NonNullable<typeof ffmpegConfig>['assets']=[],audioError='';
       try { assets=offlineWavReferences(snapshot); }
@@ -19088,16 +19091,16 @@
             outside={event=>queueMicrotask(()=>stageDispatch.down(event))}/>{/key}
         {/if}
         {#if !liveCurveConfig && !sampledStageMode && editNodeHintsOnStage && !playing}
-    {#key `${project.id}:${layerId}:${frame}:${rangeStart}:${rangeEnd}`}
-      <MotionNodeHints source={activeLayer.keys.find(k => k.frame === rangeStart)?.shapes[0]} target={activeLayer.keys.find(k => k.frame === rangeEnd)?.shapes[0]} bind:value={motionNodeHints} straight={motionMatchStraightNodes} curves={motionMatchCurvedNodes} distance={motionCurveDistance} offset={motionContourStart} offsets={motionContourOffsets} reverse={motionContourReverse} directions={motionContourDirections} order={motionContourOrder} label="Stage motion" stageBox={stageOverlayBox} stageMatrix={stageOverlayMatrix} stageScale={zoom} />
+    {#key `${project.id}:${layerId}:${frame}:${timelineRangeStart}:${timelineRangeEnd}`}
+      <MotionNodeHints source={activeLayer.keys.find(k => k.frame === timelineRangeStart)?.shapes[0]} target={activeLayer.keys.find(k => k.frame === timelineRangeEnd)?.shapes[0]} bind:value={motionNodeHints} straight={motionMatchStraightNodes} curves={motionMatchCurvedNodes} distance={motionCurveDistance} offset={motionContourStart} offsets={motionContourOffsets} reverse={motionContourReverse} directions={motionContourDirections} order={motionContourOrder} label="Stage motion" stageBox={stageOverlayBox} stageMatrix={stageOverlayMatrix} stageScale={zoom} />
     {/key}
   {/if}
   {#if !liveCurveConfig && !sampledStageMode && editMotionOnStage && !editNodeHintsOnStage && motionPath && !playing}
-          {@const pathStart=activeLayer.keys.find(k=>k.frame===rangeStart)?.shapes[0]}
-          {@const pathEnd=activeLayer.keys.find(k=>k.frame===rangeEnd)?.shapes[0]}
+          {@const pathStart=activeLayer.keys.find(k=>k.frame===timelineRangeStart)?.shapes[0]}
+          {@const pathEnd=activeLayer.keys.find(k=>k.frame===timelineRangeEnd)?.shapes[0]}
           {#if pathStart && pathEnd}
-            {#key `${project.id}:${layerId}:${frame}:${rangeStart}:${rangeEnd}`}
-              <MotionPathPreview groupSource={activeLayer.keys.find(k=>k.frame===rangeStart)?.shapes ?? []} groupTarget={activeLayer.keys.find(k=>k.frame===rangeEnd)?.shapes ?? []} groupRotation={motionRotation} bind:value={motionPath} start={pathStart} end={pathEnd} label="Stage motion path"
+            {#key `${project.id}:${layerId}:${frame}:${timelineRangeStart}:${timelineRangeEnd}`}
+              <MotionPathPreview groupSource={activeLayer.keys.find(k=>k.frame===timelineRangeStart)?.shapes ?? []} groupTarget={activeLayer.keys.find(k=>k.frame===timelineRangeEnd)?.shapes ?? []} groupRotation={motionRotation} bind:value={motionPath} start={pathStart} end={pathEnd} label="Stage motion path"
                 stageBox={stageOverlayBox} stageMatrix={stageOverlayMatrix} stageScale={zoom} />
             {/key}
           {/if}
@@ -19712,7 +19715,7 @@
                 title="Apply the X and Y offsets to this anchor on each selected path">Move multi-frame anchors</button>
             {/if}
           {/if}
-          <p>Frames {rangeStart + 1}–{rangeEnd + 1} · {rangeEnd - rangeStart + 1} selected</p>
+          <p>Frames {timelineRangeStart + 1}–{timelineRangeEnd + 1} · {timelineRangeEnd - timelineRangeStart + 1} selected</p>
           <p class="hint">
             Shift-click timeline cells to select a range. Removing frames shifts later keys on the
             active layer and can shorten the timeline when the selection reaches the end.
@@ -19754,7 +19757,7 @@
     <small>Checks polygon and closed Bezier contour areas throughout the tween. Rejects signed-area collapse or reversal; does not detect every edge crossing or hole contact. Other shape kinds are unchanged.</small>
     <label><input type="checkbox" aria-label="Edit motion path on stage" bind:checked={editMotionOnStage} disabled={!motionPath} />Edit motion path on stage</label>
     <small>While enabled, the stage edits path handles instead of artwork. Arrow keys move handles; Escape cancels a drag. Generate motion to write keys.</small>
-    <MotionPathControls groupSource={activeLayer.keys.find(k=>k.frame===rangeStart)?.shapes ?? []} groupTarget={activeLayer.keys.find(k=>k.frame===rangeEnd)?.shapes ?? []} groupRotation={motionRotation} guides={project.layers.filter(l=>l.visible).flatMap(l=>keyAt(l,frame).shapes)} bind:value={motionPath} label="Motion path" start={activeLayer.keys.find(k => k.frame === rangeStart)?.shapes[0]} end={activeLayer.keys.find(k => k.frame === rangeEnd)?.shapes[0]} />
+    <MotionPathControls groupSource={activeLayer.keys.find(k=>k.frame===timelineRangeStart)?.shapes ?? []} groupTarget={activeLayer.keys.find(k=>k.frame===timelineRangeEnd)?.shapes ?? []} groupRotation={motionRotation} guides={project.layers.filter(l=>l.visible).flatMap(l=>keyAt(l,frame).shapes)} bind:value={motionPath} label="Motion path" start={activeLayer.keys.find(k => k.frame === timelineRangeStart)?.shapes[0]} end={activeLayer.keys.find(k => k.frame === timelineRangeEnd)?.shapes[0]} />
             <label><input type="checkbox" aria-label="Motion interpolate scale and skew" bind:checked={motionAffine} />Interpolate scale and skew</label>
             <label><input type="checkbox" aria-label="Motion opacity weighted gradients" bind:checked={motionGradientPremultiplied} />Weight gradient colors by stop opacity (requires paint interpolation)</label>
     <small>Transparent stops contribute less color, including when matching offsets. Uses encoded RGB; fully transparent pairs keep ordinary hidden colors. Solid colors and object opacity keep their existing interpolation.</small>
@@ -19781,7 +19784,7 @@
     <label><input type="checkbox" aria-label="Edit node hints on stage" bind:checked={editNodeHintsOnStage} />Edit node hints on stage</label>
     <small>Stage picking shows the first artwork at its authored endpoint pose. Choose Source or Target to select anchors; shared hints change only when added. Stage hint mode takes priority over motion-path editing. Disable it to edit artwork.</small>
     <label>Interior node pairs<input aria-label="Motion node hints" bind:value={motionNodeHints} placeholder="1:2, 3:4" /></label>
-    <MotionNodeHints source={activeLayer.keys.find(k => k.frame === rangeStart)?.shapes[0]} target={activeLayer.keys.find(k => k.frame === rangeEnd)?.shapes[0]} bind:value={motionNodeHints} straight={motionMatchStraightNodes} curves={motionMatchCurvedNodes} distance={motionCurveDistance} offset={motionContourStart} offsets={motionContourOffsets} reverse={motionContourReverse} directions={motionContourDirections} order={motionContourOrder} label="Motion" />
+    <MotionNodeHints source={activeLayer.keys.find(k => k.frame === timelineRangeStart)?.shapes[0]} target={activeLayer.keys.find(k => k.frame === timelineRangeEnd)?.shapes[0]} bind:value={motionNodeHints} straight={motionMatchStraightNodes} curves={motionMatchCurvedNodes} distance={motionCurveDistance} offset={motionContourStart} offsets={motionContourOffsets} reverse={motionContourReverse} directions={motionContourDirections} order={motionContourOrder} label="Motion" />
     <small>Optional zero-based source:target interior anchors in increasing order. Separate contours with semicolons; endpoints are implicit. Hints apply after contour order/start/direction matching.</small>
     <small>Straight matching requires node interpolation and straight Bezier or polygon anchors without handles. Inserts points at both contours' proportional edge distances, retaining corners. Contour count and order must match; authored endpoint keys stay exact.</small>
             <small>Without node matching, Bezier anchors/handles and polygon contours match by order with equal counts and handle presence. Inspect generated fills: crossings and collapsing contours are not repaired.</small>
@@ -19808,9 +19811,9 @@
     <label>Matched gradient stop<input type="number" min="1" max="32" bind:value={gradientKeyStop} oninput={()=>existingPaintRevision++}/></label>
   {/if}
   {#each rememberedColorKeys ?? [] as key}
-    <button onclick={()=>{colorKeyFrame=rangeStart+key.offset+1;colorKeyValue=key.color;existingPaintRevision++}}>Frame {rangeStart+key.offset+1} · {colorKeyProperty} {key.color}</button>
+    <button onclick={()=>{colorKeyFrame=timelineRangeStart+key.offset+1;colorKeyValue=key.color;existingPaintRevision++}}>Frame {timelineRangeStart+key.offset+1} · {colorKeyProperty} {key.color}</button>
   {/each}
-  <label>Remembered color key frame<input type="number" min={rangeStart+2} max={rangeEnd} bind:value={colorKeyFrame} oninput={()=>existingPaintRevision++}/></label>
+  <label>Remembered color key frame<input type="number" min={timelineRangeStart+2} max={timelineRangeEnd} bind:value={colorKeyFrame} oninput={()=>existingPaintRevision++}/></label>
   <label>Remembered key color{#if colorKeyProperty==='gradient'}<input type="color" bind:value={colorKeyValue} oninput={()=>existingPaintRevision++}/>{:else}<ColorAlphaInput label="Remembered key color" value={colorKeyValue} onchange={color=>{colorKeyValue=color;existingPaintRevision++;}}/>{/if}</label>
   <button disabled={foregroundBusy} onclick={()=>editRememberedPaint(false,true)}>Set remembered color key</button>
   <button disabled={foregroundBusy} onclick={()=>editRememberedPaint(true,true)}>Remove remembered color key</button>
@@ -19834,10 +19837,10 @@
 <details>
   <summary>Remembered position keys</summary>
   <label>Remembered position axis<select bind:value={positionKeyAxis} onchange={()=>existingOpacityRevision++}><option value="x">X</option><option value="y">Y</option></select></label>
-  {#each project.layers.find(l=>l.id===layerId)?.motionSpans?.find(s=>s.start===rangeStart && s.end===rangeEnd)?.[positionKeyAxis==='x'?'xKeys':'yKeys'] ?? [] as key}
-    <button onclick={()=>{positionKeyFrame=rangeStart+key.offset+1;positionKeyValue=key.value;existingOpacityRevision++}}>Frame {rangeStart+key.offset+1} · {positionKeyAxis.toUpperCase()} {key.value}</button>
+  {#each project.layers.find(l=>l.id===layerId)?.motionSpans?.find(s=>s.start===timelineRangeStart && s.end===timelineRangeEnd)?.[positionKeyAxis==='x'?'xKeys':'yKeys'] ?? [] as key}
+    <button onclick={()=>{positionKeyFrame=timelineRangeStart+key.offset+1;positionKeyValue=key.value;existingOpacityRevision++}}>Frame {timelineRangeStart+key.offset+1} · {positionKeyAxis.toUpperCase()} {key.value}</button>
   {/each}
-  <label>Remembered position key frame<input type="number" min={rangeStart+2} max={rangeEnd} bind:value={positionKeyFrame} oninput={()=>existingOpacityRevision++}/></label>
+  <label>Remembered position key frame<input type="number" min={timelineRangeStart+2} max={timelineRangeEnd} bind:value={positionKeyFrame} oninput={()=>existingOpacityRevision++}/></label>
   <label>Document coordinate<input type="number" step="any" bind:value={positionKeyValue} oninput={()=>existingOpacityRevision++}/></label>
   <button disabled={foregroundBusy} onclick={()=>editRememberedChannel(false,'position')}>Set remembered position key</button>
   <button disabled={foregroundBusy} onclick={()=>editRememberedChannel(true,'position')}>Remove remembered position key</button>
@@ -19853,10 +19856,10 @@
 <details>
   <summary>Remembered scale keys</summary>
   <label>Remembered scale axis<select bind:value={scaleKeyAxis} onchange={()=>existingOpacityRevision++}><option value="x">X</option><option value="y">Y</option></select></label>
-  {#each project.layers.find(l=>l.id===layerId)?.motionSpans?.find(s=>s.start===rangeStart && s.end===rangeEnd)?.[scaleKeyAxis==='x'?'scaleXKeys':'scaleYKeys'] ?? [] as key}
-    <button onclick={()=>{scaleKeyFrame=rangeStart+key.offset+1;scaleKeyValue=key.value;existingOpacityRevision++}}>Frame {rangeStart+key.offset+1} · {scaleKeyAxis.toUpperCase()} {key.value}</button>
+  {#each project.layers.find(l=>l.id===layerId)?.motionSpans?.find(s=>s.start===timelineRangeStart && s.end===timelineRangeEnd)?.[scaleKeyAxis==='x'?'scaleXKeys':'scaleYKeys'] ?? [] as key}
+    <button onclick={()=>{scaleKeyFrame=timelineRangeStart+key.offset+1;scaleKeyValue=key.value;existingOpacityRevision++}}>Frame {timelineRangeStart+key.offset+1} · {scaleKeyAxis.toUpperCase()} {key.value}</button>
   {/each}
-  <label>Remembered scale key frame<input type="number" min={rangeStart+2} max={rangeEnd} bind:value={scaleKeyFrame} oninput={()=>existingOpacityRevision++}/></label>
+  <label>Remembered scale key frame<input type="number" min={timelineRangeStart+2} max={timelineRangeEnd} bind:value={scaleKeyFrame} oninput={()=>existingOpacityRevision++}/></label>
   <label>Scale factor<input type="number" step="any" bind:value={scaleKeyValue} oninput={()=>existingOpacityRevision++}/></label>
   <button disabled={foregroundBusy} onclick={()=>editRememberedChannel(false,'scale')}>Set remembered scale key</button>
   <button disabled={foregroundBusy} onclick={()=>editRememberedChannel(true,'scale')}>Remove remembered scale key</button>
@@ -19871,10 +19874,10 @@
 <details>
   <summary>Remembered rotation and shear keys</summary>
   <label>Remembered transform property<select bind:value={transformProperty} onchange={()=>existingOpacityRevision++}><option value="rotation">Rotation</option><option value="shear">Shear</option></select></label>
-  {#each project.layers.find(l=>l.id===layerId)?.motionSpans?.find(s=>s.start===rangeStart && s.end===rangeEnd)?.[transformProperty==='rotation'?'rotationKeys':'shearKeys'] ?? [] as key}
-    <button onclick={()=>{transformKeyFrame=rangeStart+key.offset+1;transformKeyValue=key.value;existingOpacityRevision++}}>Frame {rangeStart+key.offset+1} · {transformProperty} {key.value}</button>
+  {#each project.layers.find(l=>l.id===layerId)?.motionSpans?.find(s=>s.start===timelineRangeStart && s.end===timelineRangeEnd)?.[transformProperty==='rotation'?'rotationKeys':'shearKeys'] ?? [] as key}
+    <button onclick={()=>{transformKeyFrame=timelineRangeStart+key.offset+1;transformKeyValue=key.value;existingOpacityRevision++}}>Frame {timelineRangeStart+key.offset+1} · {transformProperty} {key.value}</button>
   {/each}
-  <label>Remembered transform key frame<input type="number" min={rangeStart+2} max={rangeEnd} bind:value={transformKeyFrame} oninput={()=>existingOpacityRevision++}/></label>
+  <label>Remembered transform key frame<input type="number" min={timelineRangeStart+2} max={timelineRangeEnd} bind:value={transformKeyFrame} oninput={()=>existingOpacityRevision++}/></label>
   <label>{transformProperty==='rotation'?'Rotation (degrees)':'Shear factor'}<input type="number" step="any" bind:value={transformKeyValue} oninput={()=>existingOpacityRevision++}/></label>
   <button disabled={foregroundBusy} onclick={()=>editRememberedChannel(false,'transform')}>Set remembered transform key</button>
   <button disabled={foregroundBusy} onclick={()=>editRememberedChannel(true,'transform')}>Remove remembered transform key</button>
@@ -19887,10 +19890,10 @@
 </details>
 <details>
   <summary>Remembered opacity keys</summary>
-  {#each project.layers.find(l=>l.id===layerId)?.motionSpans?.find(s=>s.start===rangeStart && s.end===rangeEnd)?.opacityKeys ?? [] as key}
-    <button onclick={()=>{opacityKeyFrame=rangeStart+key.offset+1;opacityKeyPercent=key.value*100;existingOpacityRevision++}}>Frame {rangeStart+key.offset+1} · {key.value*100}%</button>
+  {#each project.layers.find(l=>l.id===layerId)?.motionSpans?.find(s=>s.start===timelineRangeStart && s.end===timelineRangeEnd)?.opacityKeys ?? [] as key}
+    <button onclick={()=>{opacityKeyFrame=timelineRangeStart+key.offset+1;opacityKeyPercent=key.value*100;existingOpacityRevision++}}>Frame {timelineRangeStart+key.offset+1} · {key.value*100}%</button>
   {/each}
-  <label>Remembered opacity key frame<input type="number" min={rangeStart+2} max={rangeEnd} bind:value={opacityKeyFrame} oninput={()=>existingOpacityRevision++}/></label>
+  <label>Remembered opacity key frame<input type="number" min={timelineRangeStart+2} max={timelineRangeEnd} bind:value={opacityKeyFrame} oninput={()=>existingOpacityRevision++}/></label>
   <label>Remembered key opacity (%)<input type="number" step="any" min="0" max="100" bind:value={opacityKeyPercent} oninput={()=>existingOpacityRevision++}/></label>
   <button disabled={foregroundBusy} onclick={()=>editRememberedChannel(false,'opacity')}>Set remembered opacity key</button>
   <button disabled={foregroundBusy} onclick={()=>editRememberedChannel(true,'opacity')}>Remove remembered opacity key</button>
@@ -20073,7 +20076,7 @@
           </details>
           <details>
             <summary>Transfer frames between layers</summary>
-            <p>Source: {activeLayer.name} · frames {rangeStart + 1}–{rangeEnd + 1}</p>
+            <p>Source: {activeLayer.name} · frames {timelineRangeStart + 1}–{timelineRangeEnd + 1}</p>
             <label
               >Destination layer<select
                 aria-label="Frame transfer destination layer"
@@ -22178,7 +22181,7 @@
         <label>Format<select aria-label="Export format" disabled={busy} bind:value={exportFormat}><option value="still">Single frame</option><option value="png">PNG image / sequence / sprite sheet</option><option value="gif">Animated GIF</option><option value="html">HTML animation</option>{#if !desktop}<option value="windows-app">Windows desktop app</option><option value="android-app">Android app</option><option value="ios-app">iPhone and iPad app</option>{/if}<option value="webm">WebM video / audio</option><option value="mp4">MP4 video</option><option value="ivf">IVF video</option><option value="wav">WAV audio</option><option value="opus">Opus audio</option><option value="ffmpeg">FFmpeg input bundle</option><option value="all">All formats</option></select></label>
         {#if !['still','windows-app','android-app','ios-app'].includes(exportFormat)}
         <div class="export-range"><label>Start frame<input aria-label="Export start frame" type="number" min="1" max={project.duration} disabled={busy} bind:value={exportRangeStart}/></label><label>End frame<input aria-label="Export end frame" type="number" min="1" max={project.duration} disabled={busy} bind:value={exportRangeEnd}/></label><button disabled={busy} onclick={useExportRange}>Use frame range</button></div>
-        <p>Current frame: {frame+1}. Selected range: {rangeStart+1}–{rangeEnd+1}. Range commands use this timeline selection.{#if exportFormat!=='wav'&&exportFormat!=='opus'} HTML exports the full timeline. Each format keeps its supported background, playback and size limits.{/if}</p>
+        <p>Current frame: {frame+1}. Selected range: {timelineRangeStart+1}–{timelineRangeEnd+1}. Range commands use this timeline selection.{#if exportFormat!=='wav'&&exportFormat!=='opus'} HTML exports the full timeline. Each format keeps its supported background, playback and size limits.{/if}</p>
         {/if}
         <div class="export-options">
         {#if !['still','png','gif','ivf'].includes(exportFormat) && project.symbols?.some(symbol => symbol.timeline?.audioClips?.length)}

@@ -5638,6 +5638,7 @@ for(const range of [false,true])for(const transparent of [false,true]) test(`PNG
   p.layers.push({id:'button-track',name:'Button',visible:true,locked:false,keys:[{frame:0,shapes:[button]}]});
   await page.addInitScript(p=>localStorage.setItem('splash-recovery-v1',JSON.stringify({project:p,folder:null,manifest:null})),p);
   await page.goto('/'); await page.getByRole('button',{name:'Recover changes',exact:true}).click();
+  if (range && transparent) await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
   if(range){const box=(await page.getByLabel('Timeline frames').boundingBox())!;await page.mouse.click(box.x+45,box.y+40);await page.keyboard.down('Shift');await page.mouse.click(box.x+117,box.y+40);await page.keyboard.up('Shift');}
   const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
   await openExportSettings(page);

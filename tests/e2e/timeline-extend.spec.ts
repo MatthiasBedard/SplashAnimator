@@ -300,6 +300,8 @@ for (const live of [false, true])
       }
       expect(out).toEqual(expected);
       await expect(page.locator('.frame-readout')).toHaveText(`Frame ${at + 1} / ${at + 1}`);
+      // Clear the selection overlay before sampling the artwork color.
+      await f.canvas.press('Escape');
       await expect
         .poll(f.pixel)
         .toEqual(action === 'Insert blank keyframe' ? [255, 255, 255, 255] : [255, 0, 0, 255]);

@@ -1522,6 +1522,7 @@ test('configured angles control main multi-frame rotation and skew with a matchi
   }, project);
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.getByLabel('Drawing stage', { exact: true })).toBeFocused();
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   const view = page.getByRole('button', { name: 'View', exact: true });
   await view.click();
