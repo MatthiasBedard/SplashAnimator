@@ -5,7 +5,7 @@ import {encodePcm16Wav} from '../packages/audio/src/wav-encode';
 import {decodePcm16Wav,decodePcmWav} from '../packages/audio/src/wav';
 import {extensibleWavFixture,surroundPcm16WavFixture} from './wav-fixture';
 import {audioImportFormat} from '../packages/audio/src/import-formats';
-import {g711AifcFixture,float32AifcFixture,float64AifcFixture,leftAlignedAiffFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,dpcmAifcFixture,taggedPcmAifcFixture,twosPcmAifcFixture,unsignedPcmAifcFixture,withAiffChannelTag,blockAlignedAiffFixture,adp4AifcFixture} from './aiff-fixture';
+import {appleSurroundLayouts,g711AifcFixture,float32AifcFixture,float64AifcFixture,leftAlignedAiffFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,dpcmAifcFixture,taggedPcmAifcFixture,twosPcmAifcFixture,unsignedPcmAifcFixture,withAiffChannelTag,blockAlignedAiffFixture,adp4AifcFixture} from './aiff-fixture';
 
 it.each([
   ['ulaw', [0, 126, 255, 128], [-32124, -8, 0, 32124]],
@@ -187,6 +187,15 @@ it.each([
     const mapped = withAiffChannelTag(source, layout);
     expect(decodePcmAiff(mapped)).toEqual({ frames: order.length, sampleRate: 44100, channels: expected });
     expect(() => decodePcmAiff(withAiffChannelTag(source, layout + 1))).toThrow(/channel layout/);
+  }
+});
+
+it.each(appleSurroundLayouts)('imports the Apple $name speaker order in AIFF and AIFF-C', ({ tag, stereo }) => {
+  const pulses = stereo[0].map((_, channel) => stereo[0].map((_, frame) => frame === channel ? 32767 : 0));
+  for (const source of [pcm16AiffFixture(pulses), pcmAifcFixture(pulses, 16, 0, true)]) {
+    const decoded = decodePcmAiff(withAiffChannelTag(source, tag));
+    expect(decoded.channels.map(channel => Array.from(channel, sample => sample * 32768))).toEqual(stereo);
+    expect(() => decodePcmAiff(withAiffChannelTag(source, tag + 1))).toThrow(/channel layout/);
   }
 });
 

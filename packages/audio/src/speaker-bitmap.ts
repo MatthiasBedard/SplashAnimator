@@ -10,6 +10,7 @@ const speakerBitmapLayouts: ReadonlyMap<number, SpeakerBitmapLayout> = new Map([
   [0x107, { channels: 4, centers: [2, 3], surroundPairs: 0 }], // Front and back centers
   [0x10f, { channels: 5, centers: [2, 4], surroundPairs: 0, lfe: 3 }], // 4.1
   [0x033, { channels: 4, centers: [], surroundPairs: 1, firstSurround: 2 }], // Quadraphonic
+  [0x2d033, { channels: 8, centers: [], surroundPairs: 3, firstSurround: 2 }], // Cube
   [0x603, { channels: 4, centers: [], surroundPairs: 1, firstSurround: 2 }], // Quadraphonic (side)
   [0x037, { channels: 5, centers: [2], surroundPairs: 1, firstSurround: 3 }],
   [0x607, { channels: 5, centers: [2], surroundPairs: 1, firstSurround: 3 }],

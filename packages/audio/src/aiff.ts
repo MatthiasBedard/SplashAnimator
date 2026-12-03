@@ -26,6 +26,9 @@ type SurroundOrder = readonly [left: number, right: number, surrounds?: SpeakerP
   center?: number, lfe?: number, extra?: { backCenter?: number; pair?: SpeakerPair }];
 const surroundOrders = new Map<number, SurroundOrder>([
   [(108 << 16) | 4, [0, 1, [2, 3]]], // Apple quadraphonic
+  [(109 << 16) | 5, [0, 1, [2, 3], 4]], // Pentagonal
+  [(110 << 16) | 6, [0, 1, [2, 3], 4, undefined, { backCenter: 5 }]], // Hexagonal
+  [(111 << 16) | 8, [0, 1, [2, 3], 4, undefined, { backCenter: 5, pair: [6, 7] }]], // Octagonal
   [(113 << 16) | 3, [0, 1, undefined, 2]], // MPEG 3.0 A/B
   [(114 << 16) | 3, [1, 2, undefined, 0]],
   [(115 << 16) | 4, [0, 1, undefined, 2, undefined, { backCenter: 3 }]], // MPEG 4.0 A/B
@@ -57,6 +60,7 @@ const surroundOrders = new Map<number, SurroundOrder>([
 // WAVE tags follow bitmap order. In these Atmos layouts the side pair may
 // precede the rear pair, which has the same weight in the stereo mix.
 const namedDownmixMasks = new Map([
+  [(112 << 16) | 8, 0x2d033], // Apple cube, floor and ceiling quads
   [(132 << 16) | 4, 0x603],    // WAVE 4.0 A / ITU 2.2
   [(185 << 16) | 4, 0x033],    // WAVE 4.0 B
   [(186 << 16) | 5, 0x037],    // WAVE 5.0 B

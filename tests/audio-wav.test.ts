@@ -5,7 +5,7 @@ import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16
 const surroundMasks = [[3, 0xb], [3, 0x7], [3, 0x103], [4, 0xf], [4, 0x33], [4, 0x603], [4, 0x107], [5, 0x10f], [5, 0x37], [5, 0x607],
   [6, 0x3f], [6, 0x60f], [7, 0x13f], [7, 0x70f], [8, 0x63f], [8, 0xff], [8, 0x6cf],
   [6, 0x137], [6, 0x707], [6, 0x6c3],
-  [8, 0x503f], [8, 0x560f], [10, 0x2d03f], [10, 0x2d60f], [10, 0x563f], [12, 0x2d63f]];
+  [8, 0x2d033], [8, 0x503f], [8, 0x560f], [10, 0x2d03f], [10, 0x2d60f], [10, 0x563f], [12, 0x2d63f]];
 it.each(([24, 32] as const).flatMap(bits => surroundMasks.map(([count, mask]) => [bits, count, mask] as const)))(
   'imports PCM%i WAV with %i channels and mask %i at full precision', (bits, count, mask) => {
     const pcm16 = Array.from({ length: count }, (_, channel) =>

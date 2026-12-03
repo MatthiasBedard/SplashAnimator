@@ -40,6 +40,18 @@ export function blockAlignedAiffFixture(source: Uint8Array, blockSize: number, p
   return bytes;
 }
 
+// Expected stereo PCM16 for a full-scale impulse on each speaker in file order.
+export const appleSurroundLayouts = [
+  { name: 'pentagonal', tag: (109 << 16) | 5,
+    stereo: [[13573, 0, 9597, 0, 9597], [0, 13573, 0, 9597, 9597]] },
+  { name: 'hexagonal', tag: (110 << 16) | 6,
+    stereo: [[10498, 0, 7423, 0, 7423, 7423], [0, 10498, 0, 7423, 7423, 7423]] },
+  { name: 'octagonal', tag: (111 << 16) | 8,
+    stereo: [[9597, 0, 4799, 0, 6786, 6786, 4799, 0], [0, 9597, 0, 4799, 6786, 6786, 0, 4799]] },
+  { name: 'cube', tag: (112 << 16) | 8,
+    stereo: [[13107, 0, 6553, 0, 6553, 0, 6553, 0], [0, 13107, 0, 6553, 0, 6553, 0, 6553]] },
+] as const;
+
 export function withAiffChannelTag(source: Uint8Array, tag: number, bitmap = 0, labels: readonly number[] = []) {
   const common = source[12] === 70 ? 24 : 12; // FVER can precede COMM or follow SSND.
   const sound = common + 8 + new DataView(source.buffer, source.byteOffset).getUint32(common + 4);
