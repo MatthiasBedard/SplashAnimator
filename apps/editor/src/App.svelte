@@ -19372,7 +19372,7 @@
         {@const owner = activeLayer.id}
         {@const commandsBlocked = busy || !!modal || !!penDraft || !!preview || !!stageText}
         {@const tweenBlocked = commandsBlocked || activeLayer.locked || sampledStageMode || !!liveCurveConfig || multiFrameArtworkMode}
-        <DockPanel id="keyframe" heading="Keyframe">
+        <DockPanel id="keyframe" heading="KEYFRAME">
           <div class="keyframe-properties" data-keyframe-properties>
             <dl>
               <dt>Frame</dt><dd>{at + 1} · {activeLayer.name}</dd>

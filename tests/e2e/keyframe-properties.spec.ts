@@ -163,6 +163,7 @@ test('Keyframe properties target the selected key and reuse frame history and sc
   const comment = panel.getByRole('textbox', { name: 'Frame comment text', exact: true });
 
   await cell(0);
+  await expect(page.getByRole('heading', { name: 'KEYFRAME', exact: true })).toContainText('KEYFRAME');
   await expect(panel).toContainText('1 · Artwork');
   await expect(panel).toContainText('Blank');
   await expect(label).toHaveValue('Opening');
