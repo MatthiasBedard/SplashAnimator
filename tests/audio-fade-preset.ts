@@ -1,6 +1,7 @@
 import {expect,test,type Page} from '@playwright/test';
 import {newProject,type Project} from '../packages/document/src';
 import {pcm16WavFixture} from './wav-fixture';
+import {showAudioClipSection} from './audio-clip-section';
 
 export function audioFadeFixture(stereo = false){
  const project=newProject();project.duration=24;project.fps=24;project.schemaVersion=71;project.audioMasterGain=.5;
@@ -17,6 +18,7 @@ export async function trimAudioWaveform(page: Page, project: Project) {
  const open = async () => {
   await page.getByRole('button', { name: 'Control', exact: true }).click();
   await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
+  await showAudioClipSection(page,'Trim & fades');
  };
  const show = dialog.getByRole('button', { name: 'Show source waveform for clip 1', exact: true });
  const waveform = dialog.getByRole('region', { name: 'Clip 1 source trim waveform', exact: true });
@@ -106,7 +108,9 @@ export async function trimAudioWaveform(page: Page, project: Project) {
  await expect(outPoint).toHaveAttribute('aria-valuemin', '1100');
  await outPoint.press('Home');
  await expect(dialog.getByLabel('Clip 1 out point samples', { exact: true })).toHaveValue('1100');
+ await showAudioClipSection(page,'Mix & curves');
  await dialog.getByLabel('Clip 1 stereo balance', { exact: true }).fill('50');
+ await showAudioClipSection(page,'Trim & fades');
  const recording = await page.evaluateHandle(() => {
   const Original = window.AudioContext;
   const contexts: AudioContext[] = [], sources: AudioBufferSourceNode[] = [];
@@ -180,7 +184,7 @@ export async function trimAudioWaveform(page: Page, project: Project) {
 }
 
 export async function applyAudioFadePreset(page:Page){
- const open=async()=>{await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();};
+ const open=async()=>{await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();await showAudioClipSection(page,'Trim & fades');};
  await open();const dialog=page.getByRole('dialog',{name:'Edit audio clips',exact:true});
  const fadeIn=dialog.getByRole('button',{name:'Fade in across clip 1',exact:true}),fadeOut=dialog.getByRole('button',{name:'Fade out across clip 1',exact:true});
  await expect(fadeIn).toBeVisible();await fadeOut.click();await expect(dialog.getByLabel('Clip 1 fade out samples',{exact:true})).toHaveValue('2000');

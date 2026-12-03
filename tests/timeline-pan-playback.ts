@@ -1,3 +1,4 @@
+import { showAudioClipSection } from './audio-clip-section';
 import {expect,type Page} from '@playwright/test';
 import {newProject,type Project} from '../packages/document/src';
 import {pcm16WavFixture} from './wav-fixture';
@@ -22,6 +23,7 @@ export async function applyChannelPreset(page: Page, original: Project, balance:
  const before = await recovery();
  await page.getByRole('button', { name: 'Control', exact: true }).click();
  await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
+ await showAudioClipSection(page, 'Mix & curves');
  const dialog = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
  const preset = dialog.getByRole('combobox', { name: 'Clip 1 channel preset', exact: true });
  await expect(preset).toBeVisible();

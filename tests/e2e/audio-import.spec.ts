@@ -3,6 +3,7 @@ import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from 
 import {dropAudioOnStage,dropFlacOnTimeline,expectAudioImportComplete,importAudioIntoLibraryFolder,openLibraryAudioBatch,dropLibraryAudioBatch,dropAudioBatch} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline,moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
+import {showAudioClipSection} from '../audio-clip-section';
 import {dragCurveWithAnotherContact} from '../audio-envelope-pointer';
 import {largeDistinctAudioFixture,stereoTimelineWaveformFixture,verifyStereoTimelineWaveform,timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,prepareRangeBeforeMissingAudio,prepareRangeWithManualWav,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
 import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWaveformFixture,selectedHighRateOpusFixture,streamExportFixture,verifyStreamOpus,verifyStreamWav,verifyDenseEnvelopeWaveforms,verifyDenseEnvelopeWav,verifyRepeatWaveform} from '../timeline-audio-repeats';
@@ -215,6 +216,7 @@ test('Stream synchronization follows the next authored keyframe in the waveform 
   await page.getByRole('button', { name: 'Control', exact: true }).click();
   await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
   const clips = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
+  await showAudioClipSection(page,'Trim & fades');
   await clips.getByRole('button', { name: 'Split clip 1 at frame 4', exact: true }).click();
   await expect(clips.getByText(/Choose a frame inside the clip/)).toBeVisible();
   await clips.getByRole('button', { name: 'Close dialog', exact: true }).click();
@@ -290,7 +292,7 @@ test('Stream outside its layer stays silent and returns when the layer is extend
   await control.click();
   await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
   const editor = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
-  await editor.getByLabel('Stream clip 1 to the next keyframe').check();
+  await editor.getByLabel('Clip 1 sync mode', { exact: true }).selectOption('stream');
   await editor.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
   await editor.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await expect(waveform).toHaveAttribute('d', '');
@@ -484,6 +486,7 @@ test('edits independent left and right volume curves and exports the authored st
   await page.getByRole('button', { name: 'Control', exact: true }).click();
   await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
   const editor = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
+  await showAudioClipSection(page,'Mix & curves');
   await editor.getByText('Left and right volume curves', { exact: true }).click();
   for (const [side, first, last] of [['left', '0', '100'], ['right', '100', '50']] as const) {
     const add = editor.getByRole('button', { name: `Add clip 1 ${side} volume point`, exact: true });
@@ -3632,6 +3635,7 @@ for (const owner of ['layer', 'scene'] as const) test(`splits a trimmed ${owner}
  const open = async () => {
    await control();
    await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
+   await showAudioClipSection(page,'Trim & fades');
  };
  if (owner === 'layer') {
    await open();
@@ -3692,7 +3696,7 @@ for (const owner of ['layer', 'scene'] as const) test(`splits a trimmed ${owner}
  expect(await recovery(page)).toEqual(project);
  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
  await open();
- await expect(dialog.getByLabel('Clip 2 offset samples')).toHaveCount(0);
+ await expect(dialog.getByRole('button', { name: 'Select clip 2', exact: true })).toHaveCount(0);
  await split.click();
  await dialog.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
  const applied = await recovery(page);
@@ -3759,6 +3763,7 @@ for (const owner of ['layer', 'scene'] as const) test(`splits a trimmed ${owner}
  if (owner === 'layer') {
    await timeline.press('Control+z');
    await open();
+   await showAudioClipSection(page, 'Clip settings');
    await dialog.getByRole('button', { name: 'Duplicate clip 1', exact: true }).click();
    await dialog.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
    const overlapping = (await recovery(page)).audioClips!;
@@ -3792,17 +3797,33 @@ test('clears one clip effects with draft discard undo and unchanged timing in ex
  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
  const open=async()=>{await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();};
  await open();const dialog=page.getByRole('dialog',{name:'Edit audio clips',exact:true}),clear=dialog.getByRole('button',{name:'Clear clip 1 effects',exact:true});
+ await showAudioClipSection(page,'Mix & curves',3);
  await expect(dialog.getByRole('button',{name:'Clear clip 3 effects',exact:true})).toBeDisabled();
+ await showAudioClipSection(page,'Trim & fades');
  await expect(dialog.getByRole('button',{name:'Fade in across clip 3',exact:true})).toBeDisabled();
- await expect(dialog.getByRole('button',{name:'Move clip 3 to frame 1',exact:true})).toBeDisabled();
  await expect(dialog.getByRole('button',{name:'Fade out across clip 3',exact:true})).toBeDisabled();
- await clear.press('Enter');await expect(clear).toBeFocused();await expect(dialog.getByLabel('Clip 1 fade in samples',{exact:true})).toHaveValue('0');await expect(dialog.getByLabel('Clip 1 fade out samples',{exact:true})).toHaveValue('0');
- await expect(dialog.getByLabel('Clip 1 stereo balance',{exact:true})).toHaveValue('0');await expect(dialog.getByLabel('Clip 1 stereo balance',{exact:true})).toBeEnabled();
- await expect(dialog.getByLabel('Clip 1 envelope point 1 sample',{exact:true})).toHaveCount(0);await expect(dialog.getByLabel('Clip 1 balance point 1 sample',{exact:true})).toHaveCount(0);
- await expect(dialog.getByLabel('Clip 1 volume (%)',{exact:true})).toHaveValue('50');await expect(dialog.getByLabel('Clip 1 offset samples',{exact:true})).toHaveValue('400');await expect(dialog.getByLabel('Clip 1 out point samples',{exact:true})).toHaveValue('6400');
+ await showAudioClipSection(page,'Clip settings');
+ await expect(dialog.getByRole('button',{name:'Move clip 3 to frame 1',exact:true})).toBeDisabled();
+ await showAudioClipSection(page,'Mix & curves',1);
+ await clear.press('Enter');
+ await expect(clear).toBeFocused();
+ await expect(dialog.getByLabel('Clip 1 stereo balance',{exact:true})).toHaveValue('0');
+ await expect(dialog.getByLabel('Clip 1 stereo balance',{exact:true})).toBeEnabled();
+ await expect(dialog.getByLabel('Clip 1 envelope point 1 sample',{exact:true})).toHaveCount(0);
+ await expect(dialog.getByLabel('Clip 1 balance point 1 sample',{exact:true})).toHaveCount(0);
+ await showAudioClipSection(page,'Trim & fades');
+ await expect(dialog.getByLabel('Clip 1 fade in samples',{exact:true})).toHaveValue('0');
+ await expect(dialog.getByLabel('Clip 1 fade out samples',{exact:true})).toHaveValue('0');
+ await expect(dialog.getByLabel('Clip 1 offset samples',{exact:true})).toHaveValue('400');
+ await expect(dialog.getByLabel('Clip 1 out point samples',{exact:true})).toHaveValue('6400');
+ await showAudioClipSection(page,'Clip settings');
+ await expect(dialog.getByLabel('Clip 1 volume (%)',{exact:true})).toHaveValue('50');
  await expect(dialog.getByLabel('Loop clip 1 to scene end',{exact:true})).toBeChecked();await expect(dialog.getByLabel('Solo clip 1 in project mix',{exact:true})).toBeChecked();
  expect(await recovery(page)).toEqual(project);await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();await open();
- await expect(dialog.getByLabel('Clip 1 fade in samples',{exact:true})).toHaveValue('80');await expect(dialog.getByLabel('Clip 1 envelope point 1 volume (%)',{exact:true})).toHaveValue('25');
+ await showAudioClipSection(page,'Trim & fades');
+ await expect(dialog.getByLabel('Clip 1 fade in samples',{exact:true})).toHaveValue('80');
+ await showAudioClipSection(page,'Mix & curves');
+ await expect(dialog.getByLabel('Clip 1 envelope point 1 volume (%)',{exact:true})).toHaveValue('25');
  await clear.click();await dialog.getByRole('button',{name:'Apply audio clips',exact:true}).click();
  const expected=structuredClone(project),clip=expected.audioClips![0];delete clip.fadeInSamples;delete clip.fadeOutSamples;delete clip.volumeEnvelope;delete clip.balance;delete clip.balanceEnvelope;
  expect(await recovery(page)).toEqual(expected);await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
@@ -4037,7 +4058,10 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
  if(placeOnTimeline){
   // Put both clips on another layer, then move one back to test independent frame edits.
   await control.click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
-  for(const i of [1,2])await page.getByRole('combobox',{name:`Clip ${i} timeline layer`,exact:true}).selectOption(project.layers[1].id);
+  for(const i of [1,2]){
+   await showAudioClipSection(page,'Clip settings',i);
+   await page.getByRole('combobox',{name:`Clip ${i} timeline layer`,exact:true}).selectOption(project.layers[1].id);
+  }
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
  }
@@ -4167,13 +4191,16 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect(endWarning).toHaveCount(0);
   await page.getByLabel('Clip 1 start frame',{exact:true}).fill('200');
   await expect(endWarning).toContainText('Only 0.042 of its 0.240 seconds');
+  await showAudioClipSection(page,'Trim & fades');
   await page.getByLabel('Clip 1 source in point (seconds)',{exact:true}).fill('0.22');
   await expect(endWarning).toHaveCount(0);
   await page.getByLabel('Clip 1 source in point (seconds)',{exact:true}).fill('0');
   await expect(endWarning).toBeVisible();
   expect(await recovery(page)).toEqual(imported);
+  await showAudioClipSection(page,'Clip settings');
   await page.getByLabel('Clip 1 start frame',{exact:true}).fill('7');
   await expect(endWarning).toHaveCount(0);
+  await page.getByText('Gain multiplier',{exact:true}).click();
   await page.getByLabel('Clip 1 volume slider',{exact:true}).press('Home');
   await expect(page.getByLabel('Clip 1 gain',{exact:true})).toHaveValue('0');
   await page.getByLabel('Clip 1 volume slider',{exact:true}).press('ArrowRight');
@@ -4193,6 +4220,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
    await expect(page.getByLabel('Clip 1 volume (%)',{exact:true})).toHaveAttribute('aria-invalid','true');
    expect(await recovery(page)).toEqual(imported);
   }
+  await page.getByText('Gain multiplier',{exact:true}).click();
   await page.getByLabel('Clip 1 gain',{exact:true}).fill('1');
   await expect(page.getByLabel('Clip 1 volume (%)',{exact:true})).toHaveValue('100');
   await page.getByLabel('Clip 1 gain',{exact:true}).fill('-1');
@@ -4209,6 +4237,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect(lane).toHaveAttribute('data-waveform-state','ready');
   await expect(lane.locator('[data-waveform-samples]')).toHaveAttribute('d',originalWave!);
   await editClips();
+  await showAudioClipSection(page,'Trim & fades');
   await page.getByLabel('Clip 1 source in point (seconds)',{exact:true}).fill('-0.000001');
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
   await expect(page.getByRole('alert')).toBeVisible();
@@ -4227,6 +4256,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect(lane).toHaveAttribute('data-waveform-state','ready');
   await expect(lane.locator('[data-waveform-samples]')).toHaveAttribute('d',originalWave!);
   await editClips();
+  await showAudioClipSection(page,'Trim & fades');
   for(const invalidFade of ['-0.000001','0.240001']){
    await page.getByLabel('Clip 1 fade in (seconds)',{exact:true}).fill(invalidFade);
    await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
@@ -4247,6 +4277,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect(lane).toHaveAttribute('data-waveform-state','ready');
   await expect(lane.locator('[data-waveform-samples]')).toHaveAttribute('d',originalWave!);
   await editClips();
+  await showAudioClipSection(page,'Trim & fades');
   await page.getByLabel('Clip 1 source out point (seconds)',{exact:true}).fill('0.1');
   await expect(page.getByLabel('Clip 1 out point samples',{exact:true})).toHaveValue('4800');
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
@@ -4259,21 +4290,28 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect.poll(()=>recovery(page)).toEqual(imported);
   await editClips();
   await page.getByLabel('Clip 1 volume (%)',{exact:true}).fill('50');
+  await showAudioClipSection(page,'Trim & fades');
   await page.getByLabel('Clip 1 source in point (seconds)',{exact:true}).fill('0.1');
   await page.getByLabel('Clip 1 fade in (seconds)',{exact:true}).fill('0.05');
+  await showAudioClipSection(page,'Clip settings');
   await page.getByRole('button',{name:'Duplicate clip 1',exact:true}).click();
   await expect(page.getByRole('combobox',{name:'Clip 2 asset',exact:true})).toBeFocused();
+  await showAudioClipSection(page,'Mix & curves',1);
   await page.getByLabel('Clip 1 stereo balance',{exact:true}).fill('101');
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
   await expect(page.getByRole('alert')).toContainText('balance');
   expect(await recovery(page)).toEqual(imported);
   await page.getByLabel('Clip 1 balance slider',{exact:true}).press('Home');
   await expect(page.getByLabel('Clip 1 stereo balance',{exact:true})).toHaveValue('-100');
+  await showAudioClipSection(page,'Mix & curves',2);
   await page.getByLabel('Clip 2 stereo balance',{exact:true}).fill('-100');
+  await showAudioClipSection(page,'Clip settings');
   await expect(page.getByLabel('Clip 2 volume (%)',{exact:true})).toHaveValue('50');
+  await showAudioClipSection(page,'Trim & fades');
   await expect(page.getByLabel('Clip 2 source in point (seconds)',{exact:true})).toHaveValue('0.1');
   await expect(page.getByLabel('Clip 2 fade in (seconds)',{exact:true})).toHaveValue('0.05');
   expect(await recovery(page)).toEqual(imported);
+  await showAudioClipSection(page,'Clip settings',1);
   await page.getByLabel('Clip 1 volume (%)',{exact:true}).fill('1601');
   await page.getByRole('button',{name:'Preview draft audio',exact:true}).click();
   await expect(page.getByRole('alert')).toContainText('before previewing audio clips');
@@ -4299,14 +4337,19 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByRole('button',{name:'Return to audio edits',exact:true}).click();
   await expect(page.getByRole('button',{name:'Preview draft audio',exact:true})).toBeFocused();
   await expect.poll(()=>page.evaluate(()=>(Reflect.get(window,'draftAudioContexts') as AudioContext[]).map(context=>context.state))).toEqual(['closed']);
+  await showAudioClipSection(page,'Trim & fades',2);
   await expect(page.getByLabel('Clip 2 source in point (seconds)',{exact:true})).toHaveValue('0.1');
   await expect(page.getByLabel('Clip 2 fade in (seconds)',{exact:true})).toHaveValue('0.05');
   expect(await recovery(page)).toEqual(imported);
+  await showAudioClipSection(page,'Clip settings',2);
   // Solo is a detached audition of the edited clip, not a saved mute/solo mutation.
   await page.getByLabel('Clip 2 total plays',{exact:true}).fill('0');
+  await showAudioClipSection(page,'Clip settings',1);
   await page.getByRole('button',{name:'Preview clip 1 solo',exact:true}).click();
   await expect(page.getByRole('alert')).toContainText('repeat count');
+  await showAudioClipSection(page,'Clip settings',2);
   await page.getByLabel('Clip 2 total plays',{exact:true}).fill('1');
+  await showAudioClipSection(page,'Clip settings',1);
   await page.getByRole('button',{name:'Preview clip 1 solo',exact:true}).click();
   await expect(page.getByText('Solo preview of clip 1.',{exact:false})).toBeVisible();
   await expect(page.getByRole('button',{name:'Return to audio edits',exact:true})).toBeFocused();
@@ -4340,6 +4383,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect(groupPreview).toBeDisabled();
   await page.getByLabel('Select clip 1 for group preview',{exact:true}).check();
   await page.getByLabel('Select clip 2 for group preview',{exact:true}).check();
+  await showAudioClipSection(page,'Clip settings',3);
   const excludedVolume=await page.getByLabel('Clip 3 volume (%)',{exact:true}).inputValue();
   await page.getByLabel('Clip 3 volume (%)',{exact:true}).fill('1601');await groupPreview.click();
   await expect(page.getByRole('alert')).toContainText('before previewing audio clips');
@@ -4368,6 +4412,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect(page.getByLabel('Select clip 1 for group preview',{exact:true})).toBeChecked();
   await page.getByRole('button',{name:'Clear group selection',exact:true}).click();await expect(groupPreview).toBeDisabled();
   expect(await recovery(page)).toEqual(imported);
+  await showAudioClipSection(page, 'Clip settings', 1);
   await expect(page.getByLabel('Clip 1 volume (%)',{exact:true})).toHaveValue('50');
   expect(await recovery(page)).toEqual(imported);
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
@@ -4570,14 +4615,18 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   expect(await recovery(page)).toEqual(dropped);
   // Trim and fade through normal controls, then keep source duration while FPS changes.
   await page.getByRole('button',{name:'Edit timeline audio clips',exact:true}).click();
+  await showAudioClipSection(page,'Trim & fades');
   await page.getByLabel('Clip 1 source in point (seconds)',{exact:true}).fill('0.05');
   await page.getByLabel('Clip 1 source out point (seconds)',{exact:true}).fill('0.15');
+  await showAudioClipSection(page,'Clip settings');
   await page.getByLabel('Clip 1 total plays',{exact:true}).fill('0');
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
   await expect(page.getByRole('alert')).toContainText('repeat count');
   expect(await recovery(page)).toEqual(dropped);
   await page.getByLabel('Clip 1 total plays',{exact:true}).fill('3');
+  await showAudioClipSection(page,'Trim & fades');
   await page.getByLabel('Clip 1 fade out (seconds)',{exact:true}).fill('0.05');
+  await showAudioClipSection(page,'Clip settings');
   await page.getByLabel('Clip 1 volume (%)',{exact:true}).fill('50');
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
@@ -4703,15 +4752,21 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   expect(await recovery(page)).toEqual(afterDrop);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await page.getByRole('button',{name:'Edit timeline audio clips',exact:true}).click();
-  await page.getByLabel('Clip 1 source in point (seconds)',{exact:true}).fill('0.1');
   await page.getByLabel('Clip 1 volume (%)',{exact:true}).fill('50');
+  await showAudioClipSection(page,'Trim & fades');
+  await page.getByLabel('Clip 1 source in point (seconds)',{exact:true}).fill('0.1');
   await page.getByLabel('Clip 1 fade in (seconds)',{exact:true}).fill('0.05');
   await page.getByLabel('Clip 1 fade out (seconds)',{exact:true}).fill('0.1');
   await page.getByLabel('Clip 1 source out point (seconds)',{exact:true}).fill('0.2');
+  await showAudioClipSection(page,'Clip settings');
   await page.getByLabel('Clip 1 total plays',{exact:true}).fill('2');
+  await showAudioClipSection(page,'Mix & curves');
   await page.getByLabel('Clip 1 stereo balance',{exact:true}).fill('-50');
+  await showAudioClipSection(page,'Mix & curves',2);
   await page.getByLabel('Clip 2 stereo balance',{exact:true}).fill('50');
+  await showAudioClipSection(page,'Clip settings');
   await page.getByLabel('Clip 2 volume (%)',{exact:true}).fill('1600');
+  await showAudioClipSection(page,'Mix & curves',1);
   await page.getByRole('button',{name:'Add clip 1 envelope point',exact:true}).click();
   await page.getByLabel('Clip 1 envelope point 1 volume (%)',{exact:true}).fill('25');
   await page.getByRole('button',{name:'Add clip 1 envelope point',exact:true}).click();
@@ -4788,10 +4843,17 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByLabel('Scene master volume (%)',{exact:true}).fill('50');
   await page.getByLabel('Scene master volume slider',{exact:true}).press('ArrowRight');await expect(page.getByLabel('Scene master volume (%)',{exact:true})).toHaveValue('51');
   await page.getByLabel('Scene master volume slider',{exact:true}).press('ArrowLeft');
+  await showAudioClipSection(page,'Mix & curves');
   await page.getByRole('button',{name:'Fade clip 1 left to right',exact:true}).click();
   await expect(page.getByLabel('Clip 1 balance point 1 balance (%)',{exact:true})).toHaveValue('-100');await expect(page.getByLabel('Clip 1 balance point 2 balance (%)',{exact:true})).toHaveValue('100');await expect(page.getByLabel('Clip 1 balance point 2 sample',{exact:true})).toHaveValue('4799');
-  await page.getByLabel('Clip 1 out point samples',{exact:true}).fill('4801');await page.getByRole('button',{name:'Fade clip 1 right to left',exact:true}).click();await expect(page.getByRole('alert')).toContainText('at least two samples');await expect(page.getByLabel('Clip 1 balance point 1 balance (%)',{exact:true})).toHaveValue('-100');
-  await page.getByLabel('Clip 1 out point samples',{exact:true}).fill('9600');await page.getByRole('button',{name:'Fade clip 1 right to left',exact:true}).click();
+  await showAudioClipSection(page,'Trim & fades');
+  await page.getByLabel('Clip 1 out point samples',{exact:true}).fill('4801');
+  await showAudioClipSection(page,'Mix & curves');
+  await page.getByRole('button',{name:'Fade clip 1 right to left',exact:true}).click();await expect(page.getByRole('alert')).toContainText('at least two samples');await expect(page.getByLabel('Clip 1 balance point 1 balance (%)',{exact:true})).toHaveValue('-100');
+  await showAudioClipSection(page,'Trim & fades');
+  await page.getByLabel('Clip 1 out point samples',{exact:true}).fill('9600');
+  await showAudioClipSection(page,'Mix & curves');
+  await page.getByRole('button',{name:'Fade clip 1 right to left',exact:true}).click();
   await expect(page.getByLabel('Clip 1 balance point 1 balance (%)',{exact:true})).toHaveValue('100');await expect(page.getByLabel('Clip 1 balance point 2 balance (%)',{exact:true})).toHaveValue('-100');await expect(page.getByLabel('Clip 1 balance point 3 sample',{exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Fade clip 1 left to right',exact:true}).click();expect(await recovery(page)).toEqual(mixedProject);
   await page.getByLabel('Clip 1 balance point 2 sample',{exact:true}).fill('2400');await page.getByLabel('Clip 1 balance point 2 balance (%)',{exact:true}).fill('101');
@@ -4809,6 +4871,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   const movedBalanceBox=(await balanceHandle.boundingBox())!;await page.mouse.move(movedBalanceBox.x+movedBalanceBox.width/2,movedBalanceBox.y+movedBalanceBox.height/2);await page.mouse.down();await page.mouse.move(balancePlot.x,balancePlot.y+balancePlot.height,{steps:4});await page.mouse.up();
   await expect(balanceValue).toHaveValue('-100');await balanceHandle.press('ArrowDown');await expect(balanceValue).toHaveValue('-100');await expect(page.getByLabel('Clip 1 balance point 1 sample',{exact:true})).toHaveValue('0');
   expect(await recovery(page)).toEqual(mixedProject);await balanceGraph.screenshot({path:test.info().outputPath('audio-balance-graph.png')});
+  await showAudioClipSection(page,'Clip settings');
   await page.getByLabel('Loop clip 1 to scene end',{exact:true}).check();await expect(page.getByLabel('Clip 1 total plays',{exact:true})).toBeDisabled();
   await page.getByLabel('Solo clip 1 in project mix',{exact:true}).check();expect(await recovery(page)).toEqual(mixedProject);
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
@@ -4833,10 +4896,15 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByRole('button',{name:'Edit timeline audio clips',exact:true}).click();await expect(page.getByLabel('Solo clip 1 in project mix',{exact:true})).toBeChecked();
   await expect(page.getByLabel('Scene master volume (%)',{exact:true})).toHaveValue('50');
   await expect(page.getByLabel('Loop clip 1 to scene end',{exact:true})).toBeChecked();
+  await showAudioClipSection(page,'Mix & curves');
   await expect(page.getByLabel('Clip 1 balance point 1 balance (%)',{exact:true})).toHaveValue('-100');await expect(page.getByLabel('Clip 1 balance point 2 sample',{exact:true})).toHaveValue('2400');
   await page.getByRole('button',{name:'Remove clip 1 balance point 2',exact:true}).click();await page.getByRole('button',{name:'Remove clip 1 balance point 1',exact:true}).click();
   await expect(page.getByLabel('Clip 1 stereo balance',{exact:true})).toBeEnabled();await expect(page.getByLabel('Clip 1 stereo balance',{exact:true})).toHaveValue('-50');expect(await recovery(page)).toEqual(soloProject);
-  await page.getByRole('button',{name:'Close dialog',exact:true}).click();await page.getByRole('button',{name:'Edit timeline audio clips',exact:true}).click();await expect(page.getByLabel('Clip 1 balance point 2 balance (%)',{exact:true})).toHaveValue('100');
+  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await page.getByRole('button',{name:'Edit timeline audio clips',exact:true}).click();
+  await showAudioClipSection(page,'Mix & curves');
+  await expect(page.getByLabel('Clip 1 balance point 2 balance (%)',{exact:true})).toHaveValue('100');
+  await showAudioClipSection(page,'Clip settings');
   await page.getByLabel('Loop clip 1 to scene end',{exact:true}).uncheck();await expect(page.getByLabel('Clip 1 total plays',{exact:true})).toBeEnabled();await expect(page.getByLabel('Clip 1 total plays',{exact:true})).toHaveValue('2');
   await page.getByLabel('Loop clip 1 to scene end',{exact:true}).check();
   await page.getByLabel('Scene master volume (%)',{exact:true}).fill('0');await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
@@ -4849,7 +4917,10 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByLabel('Drawing stage').press('Control+Shift+z');await expect.poll(()=>recovery(page)).toEqual(soloProject);
   await page.getByLabel('Drawing stage').press('Control+z');await expect.poll(()=>recovery(page)).toEqual(mixedProject);
   await page.getByRole('button',{name:'Edit timeline audio clips',exact:true}).click();
-  for(let i=1;i<=3;i++)await page.getByLabel(`Mute clip ${i}`,{exact:true}).check();
+  for(let i=1;i<=3;i++){
+   await showAudioClipSection(page,'Clip settings',i);
+   await page.getByLabel(`Mute clip ${i}`,{exact:true}).check();
+  }
   expect(await recovery(page)).toEqual(mixedProject);
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
   const mutedProject=await recovery(page) as Project;

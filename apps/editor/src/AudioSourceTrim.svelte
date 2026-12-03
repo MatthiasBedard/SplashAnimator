@@ -333,7 +333,7 @@
 </section>
 
 <style>
-  section { max-width: 640px; margin: 8px 0; padding: 0 18px; }
+  section { min-width: 0; margin: 8px 0; padding: 0 18px; }
   p, .time, .trim-times, .time-unit { font-size: .85rem; }
   .view-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; }
   .time-unit { display: flex; align-items: center; gap: 4px; }

@@ -1103,6 +1103,16 @@ dialog.script-preview-dialog::backdrop,
 .bitmap-trace-dialog.bitmap-trace-dialog {
   width: min(1060px, calc(100vw - 32px));
 }
+dialog.audio-clips-dialog {
+  width: min(1120px, calc(100vw - 24px));
+  height: min(780px, calc(100dvh - 24px));
+  max-height: calc(100dvh - 24px);
+}
+.audio-clips-dialog > .popup-body {
+  container: audio-clip-workspace / inline-size;
+  overflow: hidden;
+  padding: 0;
+}
 .dialog p {
   line-height: 1.7;
 }

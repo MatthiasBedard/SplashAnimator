@@ -1,3 +1,4 @@
+import { showAudioClipSection } from '../audio-clip-section';
 import {audioTailFixture,removeArtworkTail,removeFramesBeforeAudio,shiftedAudioTailFixture} from '../audio-tail-removal';
 import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from '../audio-reduce-clipping';
 import {dropAudioOnStage,dropFlacOnTimeline,expectAudioImportComplete,importAudioIntoLibraryFolder,dropLibraryAudioBatch,dropAudioBatch} from '../audio-file-drop';
@@ -1257,7 +1258,9 @@ test('Windows saves and reopens independent curves on a symbol audio clip', asyn
       await openButtonSoundTools(page);
       await page.getByRole('button', { name: 'Control', exact: true }).click();
       await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
+      await showAudioClipSection(page, 'Trim & fades');
       await expect(editor.getByLabel('Clip 1 offset samples', { exact: true })).toHaveValue('4800');
+      await showAudioClipSection(page, 'Mix & curves');
       await editor.getByText('Left and right volume curves', { exact: true }).first().click();
     };
     await openCurves();
@@ -2115,6 +2118,7 @@ for (const operation of ['split', 'repeat split', 'trim', 'remove', 'waveform tr
     await openNativeProject(app, folder);
     await page.getByRole('button', { name: 'Control', exact: true }).click();
     await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
+    await showAudioClipSection(page, 'Trim & fades');
     await expect(page.getByLabel('Clip 1 offset samples', { exact: true })).toHaveValue('3989');
     await expect(page.getByLabel('Clip 1 out point samples', { exact: true })).toHaveValue('4000');
     expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
@@ -2195,6 +2199,7 @@ for (const operation of ['split', 'repeat split', 'trim', 'remove', 'waveform tr
     await expect(timeline).toBeFocused();
   } else {
     await open();
+    await showAudioClipSection(page, 'Trim & fades');
     await dialog.getByRole('button', { name: 'Split clip 1 at frame 6', exact: true }).click();
     await dialog.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
     await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
@@ -2225,8 +2230,12 @@ for (const operation of ['split', 'repeat split', 'trim', 'remove', 'waveform tr
   await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
   await openNativeProject(app, folder);
   await open();
+  await showAudioClipSection(page, 'Trim & fades', tailNumber);
   await expect(dialog.getByLabel(`Clip ${tailNumber} offset samples`, { exact: true })).toHaveValue(repeated ? '400' : '1067');
-  if (repeated) await expect(dialog.getByLabel('Clip 2 total plays', { exact: true })).toHaveValue('2');
+  if (repeated) {
+    await showAudioClipSection(page, 'Clip settings');
+    await expect(dialog.getByLabel('Clip 2 total plays', { exact: true })).toHaveValue('2');
+  }
   expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
  } finally {
   await app?.close();
@@ -2260,10 +2269,15 @@ for (const duplicate of [false, true]) test(`Windows timeline audio ${duplicate 
   await page.getByRole('button',{name:'Close '+fixtureName,exact:true}).click();await openNativeProject(app,folder);
   await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
   const clipNumber = duplicate ? 2 : 1;
+  await showAudioClipSection(page, 'Clip settings', clipNumber);
   await expect(page.getByLabel(`Clip ${clipNumber} start frame`,{exact:true})).toHaveValue(duplicate ? '7' : '4');
   await expect(page.getByRole('combobox',{name:`Clip ${clipNumber} timeline layer`,exact:true})).toHaveValue(destination.id);
+  await showAudioClipSection(page, 'Trim & fades', clipNumber);
   await expect(page.getByLabel(`Clip ${clipNumber} offset samples`,{exact:true})).toHaveValue('400');
-  if (duplicate) await expect(page.getByLabel('Clip 1 start frame',{exact:true})).toHaveValue('4');
+  if (duplicate) {
+    await showAudioClipSection(page, 'Clip settings', 1);
+    await expect(page.getByLabel('Clip 1 start frame',{exact:true})).toHaveValue('4');
+  }
   expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
  }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 });
@@ -2529,11 +2543,18 @@ test('Windows full-clip fades survive project save and reopen',async({playwright
   app=await launchNative(playwright.chromium,root,'fade-preset');const {page}=app;await page.getByRole('button',{name:'Open editor',exact:true}).click();
   await page.getByRole('button',{name:'Help',exact:true}).click();await page.getByRole('button',{name:'Register…',exact:true}).click();
   const registration=page.getByRole('dialog',{name:'Register Splash Animator',exact:true});
-  await registration.getByLabel('Signed license code').fill(await readFile(license!,'utf8'));await registration.getByRole('button',{name:'Register license',exact:true}).click();await expect(registration.getByRole('status')).toContainText('License registered.');await page.keyboard.press('Escape');
+  const code=registration.getByLabel('Signed license code');
+  if(await code.isVisible()){
+   await code.fill(await readFile(license!,'utf8'));
+   await registration.getByRole('button',{name:'Register license',exact:true}).click();
+   await expect(registration.getByRole('status')).toContainText('License registered.');
+  }
+  await page.keyboard.press('Escape');
   await openNativeProject(app,folder);const expected=await applyAudioFadePreset(page);
   await page.keyboard.press('Control+s');await expect.poll(async()=>(await loadProject(store)).project).toEqual(expected);
   await page.getByRole('button',{name:'Close '+fixtureName,exact:true}).click();await openNativeProject(app,folder);
   await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
+  await showAudioClipSection(page, 'Trim & fades');
   await expect(page.getByLabel('Clip 1 fade in samples',{exact:true})).toHaveValue('2000');await expect(page.getByLabel('Clip 1 fade out samples',{exact:true})).toHaveValue('100');expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
  }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 });
@@ -4790,6 +4811,7 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
     const originalAudio=await Promise.all(placed.assets.map(asset=>readFile(path.join(folder,asset.path))));
     await control.click();
     await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
+    await showAudioClipSection(page, 'Trim & fades');
     const outPoint=page.getByLabel('Clip 1 source out point (seconds)',{exact:true});
     await outPoint.fill('0.240000001');
     await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
@@ -4803,13 +4825,17 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
     await page.getByLabel('Clip 1 source in point (seconds)',{exact:true}).fill('0.05');
     await outPoint.fill('0.15');
     await page.getByLabel('Clip 1 fade out (seconds)',{exact:true}).fill('0.05');
+    await showAudioClipSection(page, 'Clip settings');
     await page.getByRole('combobox',{name:'Clip 1 timeline layer',exact:true}).selectOption(placed.layers[0].id);
+    await showAudioClipSection(page, 'Clip settings', 2);
     await page.getByRole('combobox',{name:'Clip 2 timeline layer',exact:true}).selectOption(destination.id);
+    await showAudioClipSection(page, 'Clip settings', 1);
     await page.getByLabel('Mute clip 1',{exact:true}).check();
     await page.getByLabel('Solo clip 1 in project mix',{exact:true}).check();
     await page.getByLabel('Scene master volume (%)',{exact:true}).fill('50');
     await page.getByLabel('Clip 1 total plays',{exact:true}).fill('3');
     await page.getByLabel('Loop clip 1 to scene end',{exact:true}).check();
+    await showAudioClipSection(page, 'Mix & curves');
     await page.getByLabel('Clip 1 stereo balance',{exact:true}).fill('-50');
     await page.getByRole('button',{name:'Fade clip 1 left to right',exact:true}).click();
     await expect(page.getByLabel('Clip 1 balance point 2 sample',{exact:true})).toHaveValue('4799');await page.getByLabel('Clip 1 balance point 2 sample',{exact:true}).fill('2400');
@@ -4843,21 +4869,28 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
     await control.click();
     await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
     await expect(page.getByLabel('Clip 1 start frame',{exact:true})).toHaveValue('7');
+    await showAudioClipSection(page, 'Clip settings', 2);
     await expect(page.getByLabel('Clip 2 start frame',{exact:true})).toHaveValue('7');
+    await showAudioClipSection(page, 'Trim & fades', 1);
     await expect(page.getByLabel('Clip 1 source in point (seconds)',{exact:true})).toHaveValue('0.05');
     await expect(page.getByLabel('Clip 1 source out point (seconds)',{exact:true})).toHaveValue('0.15');
     await expect(page.getByLabel('Clip 1 fade out (seconds)',{exact:true})).toHaveValue('0.05');
+    await showAudioClipSection(page, 'Clip settings');
     await expect(page.getByLabel('Mute clip 1',{exact:true})).toBeChecked();
     await expect(page.getByLabel('Solo clip 1 in project mix',{exact:true})).toBeChecked();
     await expect(page.getByLabel('Scene master volume (%)',{exact:true})).toHaveValue('50');
     await expect(page.getByLabel('Clip 1 total plays',{exact:true})).toHaveValue('3');
     await expect(page.getByLabel('Clip 1 total plays',{exact:true})).toBeDisabled();await expect(page.getByLabel('Loop clip 1 to scene end',{exact:true})).toBeChecked();
+    await showAudioClipSection(page, 'Mix & curves');
     await expect(page.getByLabel('Clip 1 stereo balance',{exact:true})).toHaveValue('-50');await expect(page.getByLabel('Clip 1 stereo balance',{exact:true})).toBeDisabled();
     await expect(page.getByLabel('Clip 1 balance point 1 balance (%)',{exact:true})).toHaveValue('-100');await expect(page.getByLabel('Clip 1 balance point 2 sample',{exact:true})).toHaveValue('2400');
     await expect(page.getByLabel('Clip 1 envelope point 1 volume (%)',{exact:true})).toHaveValue('25');
     await expect(page.getByLabel('Clip 1 envelope point 2 sample',{exact:true})).toHaveValue('2400');
+    await showAudioClipSection(page, 'Clip settings');
     await expect(page.getByRole('combobox',{name:'Clip 1 timeline layer',exact:true})).toHaveValue(placed.layers[0].id);
+    await showAudioClipSection(page, 'Clip settings', 2);
     await expect(page.getByRole('combobox',{name:'Clip 2 timeline layer',exact:true})).toHaveValue(destination.id);
+    await showAudioClipSection(page, 'Clip settings', 1);
     // Closing a draft with a changed owner must not change the reopened document.
     await page.getByRole('combobox',{name:'Clip 1 timeline layer',exact:true}).selectOption(destination.id);
     expect((await loadProject(new NodeDirectoryStore(folder))).project).toEqual(trimmed);
@@ -4879,8 +4912,12 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
     const beforeClear=await projectSnapshot(page),cleared=structuredClone(beforeClear),clearClip=cleared.audioClips![0];
     delete clearClip.fadeInSamples;delete clearClip.fadeOutSamples;delete clearClip.volumeEnvelope;delete clearClip.balance;delete clearClip.balanceEnvelope;
     await control.click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
+    await showAudioClipSection(page, 'Mix & curves');
     await page.getByRole('button',{name:'Clear clip 1 effects',exact:true}).press('Enter');
-    await expect(page.getByLabel('Clip 1 fade out samples',{exact:true})).toHaveValue('0');await expect(page.getByLabel('Clip 1 stereo balance',{exact:true})).toHaveValue('0');
+    await showAudioClipSection(page, 'Trim & fades');
+    await expect(page.getByLabel('Clip 1 fade out samples',{exact:true})).toHaveValue('0');
+    await showAudioClipSection(page, 'Mix & curves');
+    await expect(page.getByLabel('Clip 1 stereo balance',{exact:true})).toHaveValue('0');
     expect(await projectSnapshot(page)).toEqual(beforeClear);
     await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();await page.keyboard.press('Escape');
     await expect.poll(()=>projectSnapshot(page)).toEqual(cleared);
@@ -4889,7 +4926,10 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
     expect(await Promise.all(cleared.assets.map(asset=>readFile(path.join(folder,asset.path))))).toEqual(originalAudio);
     await page.getByRole('button',{name:'Close '+fixtureName,exact:true}).click();await openNativeProject(app,folder);
     await control.click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
-    await expect(page.getByLabel('Clip 1 fade out samples',{exact:true})).toHaveValue('0');await expect(page.getByLabel('Clip 1 stereo balance',{exact:true})).toHaveValue('0');
+    await showAudioClipSection(page, 'Trim & fades');
+    await expect(page.getByLabel('Clip 1 fade out samples',{exact:true})).toHaveValue('0');
+    await showAudioClipSection(page, 'Mix & curves');
+    await expect(page.getByLabel('Clip 1 stereo balance',{exact:true})).toHaveValue('0');
     await expect(page.getByLabel('Clip 1 envelope point 1 sample',{exact:true})).toHaveCount(0);await expect(page.getByLabel('Clip 1 balance point 1 sample',{exact:true})).toHaveCount(0);
     if (stereoFormat === 'wav') {
       await page.keyboard.press('Escape');

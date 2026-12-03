@@ -1,3 +1,4 @@
+import { showAudioClipSection } from './audio-clip-section';
 import {expect,test,type Page} from '@playwright/test';
 import {newLayer,newProject,setAudioClips,type Project} from '../packages/document/src';
 import {pcm16WavFixture} from './wav-fixture';
@@ -237,7 +238,9 @@ export async function verifyTimelineAudioState(page:Page,original:Project){
  await waveform.press('Control+z');
  await expect.poll(readProject).toEqual(original);
  const edit=async()=>{await lane.getByRole('button',{name:'Edit timeline audio clips',exact:true}).click();};
- await edit();await page.getByLabel('Solo clip 4 in project mix',{exact:true}).uncheck();await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();await page.keyboard.press('Escape');
+ await edit();
+ await showAudioClipSection(page, 'Clip settings', 4);
+ await page.getByLabel('Solo clip 4 in project mix',{exact:true}).uncheck();await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();await page.keyboard.press('Escape');
  await expect(description).toHaveAttribute('title',/clip volume 0/);
  await expect(lane.locator('[data-current-enabled-audio-spans]')).not.toHaveAttribute('d','');
  await expect(lane.locator('[data-current-silent-audio-spans]')).not.toHaveAttribute('d','');

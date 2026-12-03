@@ -69,7 +69,7 @@ export async function placeSoundAtSelectedKeyframe(page: Page, source: Project, 
   const number = expected.audioClips!.length;
   await expect(dialog.getByLabel(`Clip ${number} start frame`, { exact: true })).toHaveValue('4');
   await expect(dialog.getByRole('combobox', { name: `Clip ${number} timeline layer`, exact: true })).toHaveValue(source.layers[0].id);
-  if (idle) await expect(dialog.getByRole('checkbox', { name: `Start clip ${number} only if this sound is idle`, exact: true })).toBeChecked();
+  if (idle) await expect(dialog.getByLabel(`Clip ${number} sync mode`, {exact:true})).toHaveValue('if-idle');
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await expect(edit).toBeFocused();
   expect(await read()).toEqual(expected);

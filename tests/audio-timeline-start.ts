@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { newLayer, type Project } from '../packages/document/src';
 import { audioFadeFixture } from './audio-fade-preset';
 import { pcm16WavFixture } from './wav-fixture';
+import { showAudioClipSection } from './audio-clip-section';
 
 export function timelineStartFixture(highRate = false) {
   const { project, bytes } = audioFadeFixture();
@@ -31,9 +32,10 @@ export async function enableTimelineStarts(page: Page, project: Project) {
   await control.click();
   await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
-  for (const number of [2, 3]) await dialog.getByRole('checkbox', {
-    name: `Start clip ${number} only if this sound is idle`, exact: true,
-  }).check({ timeout: 5000 });
+  for (const number of [2, 3]) {
+    await showAudioClipSection(page,'Clip settings',number);
+    await dialog.getByLabel(`Clip ${number} sync mode`,{exact:true}).selectOption('if-idle');
+  }
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
   await dialog.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();

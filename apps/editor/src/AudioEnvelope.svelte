@@ -50,7 +50,7 @@
  }
 </script>
 <div class="envelope" role="group" aria-label={`Clip ${clipNumber} ${mode} envelope graph`}>
- <p>{balanced?'Drag left/right for time; up moves sound toward the right channel and down toward the left. The middle line is centered balance.':'Drag a point left/right for time and up/down for volume.'} {#if canAdd}Click the curve to add a point.{/if} Arrow keys move one sample or 1%; Shift moves ten. Points cannot cross. {balanced?'Balance points replace static balance.':'This curve multiplies clip volume and fades.'}</p>
+ <p>{balanced?'Drag points to change timing and stereo balance.':'Drag points to change timing and volume.'} {#if canAdd}Click the curve to add a point.{/if} Use the arrow keys for fine adjustments.</p>
  {#if !valid}<p role="status">Correct the envelope points or source trim in the numeric controls to edit the graph.</p>{:else}
  <div class="labels"><span>{balanced?'Right · 100%':'100%'}</span><span>Trimmed source · samples 0–{span-1}</span></div>
  <div class="frame">
@@ -72,7 +72,7 @@
  {/if}
 </div>
 <style>
- .envelope{margin:12px 0;max-width:640px}
+ .envelope{margin:8px 0;min-width:0}
  p{font-size:.85rem}
  .frame{padding:16px;border:1px solid var(--border,#888);border-radius:4px;background:var(--panel-bg,#20242b)}
  .plot{position:relative;height:128px}

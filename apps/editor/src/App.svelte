@@ -22535,7 +22535,7 @@
       ? { selector: `[data-audio-clip="${CSS.escape(audioClipFocus)}"] select`, scroll: true }
       : '[data-audio-clip-add]:not(:disabled)'} onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissAudioClips();}}>
-    <AudioClips snapshot={audioClipSnapshot!} currentFrame={audioClipFrame} activeLayerId={audioClipLayer} symbolId={scopedSymbol?.session.id}
+    <AudioClips snapshot={audioClipSnapshot!} currentFrame={audioClipFrame} activeLayerId={audioClipLayer} initialClipId={audioClipFocus} symbolId={scopedSymbol?.session.id}
       apply={applyAudioClips} loadSaved={audioClipLoader} />
   </PopupWindow>
 {:else if modal==='librarySoundPlacement' && librarySoundPlacement}

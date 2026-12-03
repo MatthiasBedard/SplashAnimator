@@ -1,3 +1,4 @@
+import { showAudioClipSection } from './audio-clip-section';
 import { expect, type Page } from '@playwright/test';
 import { expectAudioImportComplete } from './audio-file-drop';
 import { buttonSoundFixture, openButtonSoundTools } from './button-sound';
@@ -1427,7 +1428,8 @@ export async function editSoundInSymbolKeyframe(page: Page, verifyPreview: (dial
 
   await sound.getByRole('button', { name: 'Edit audio clip: Beep', exact: true }).click();
   const editor = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
-  await expect(editor.getByText('Choose a keyframe on an unlocked layer for each new clip or changed start frame.')).toBeVisible();
+  await expect(editor.getByText('New placements and moves need an unlocked keyframe.')).toBeVisible();
+  await showAudioClipSection(page, 'Trim & fades');
   await editor.getByLabel('Clip 1 out point samples', { exact: true }).fill('3000');
   await editor.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
   await expect(editor.getByText('Audio clips applied.', { exact: true })).toBeVisible();
@@ -1707,7 +1709,9 @@ export async function editOverlappingSymbolAudioClip(page: Page) {
     await expect(action).toBeEnabled();
     await action.press('Enter');
     await expect(editor.getByRole('combobox', { name: 'Clip 3 asset', exact: true })).toBeFocused();
+    await showAudioClipSection(page, 'Clip settings', 2);
     await expect(editor.getByLabel('Clip 2 volume (%)', { exact: true })).toBeDisabled();
+    await showAudioClipSection(page, 'Clip settings', 3);
     await expect(volume).toHaveValue(value);
   };
 
@@ -1972,22 +1976,33 @@ export async function authorSymbolClipEffects(page: Page, verifyPreview: (editor
   const close = editor.getByRole('button', { name: 'Close dialog', exact: true });
   const trim = editor.getByLabel('Clip 1 offset samples', { exact: true });
   await open();
-  await expect(editor.getByLabel('Clip 2 offset samples', { exact: true })).toBeDisabled();
   await expect(editor.getByLabel('Clip 1 timeline layer', { exact: true }).locator('option[value=""]')).toHaveCount(0);
   await expect(editor.getByLabel('Scene master volume (%)', { exact: true })).toHaveCount(0);
+  await showAudioClipSection(page, 'Trim & fades', 2);
+  await expect(editor.getByLabel('Clip 2 offset samples', { exact: true })).toBeDisabled();
+  await showAudioClipSection(page, 'Trim & fades', 1);
   await trim.fill('3000');
   await close.click();
   await open();
+  await showAudioClipSection(page, 'Trim & fades');
   await expect(trim).toHaveValue('2400');
   await trim.fill('4800');
   await editor.getByLabel('Clip 1 out point samples', { exact: true }).fill('9600');
+  await showAudioClipSection(page, 'Clip settings');
   await editor.getByLabel('Clip 1 total plays', { exact: true }).fill('2');
+  await showAudioClipSection(page, 'Trim & fades');
   await editor.getByLabel('Clip 1 fade in samples', { exact: true }).fill('3');
+  await showAudioClipSection(page, 'Mix & curves');
   await editor.getByLabel('Clip 1 stereo balance', { exact: true }).fill('50');
   if (channelCurves) {
     const curves = editor.getByText('Left and right volume curves', { exact: true });
-    await curves.nth(1).click();
-    await curves.first().click();
+    await showAudioClipSection(page, 'Mix & curves', 2);
+    await curves.click();
+    for (const side of ['left', 'right']) {
+      await expect(editor.getByRole('button', { name: `Add clip 2 ${side} volume point`, exact: true })).toBeDisabled();
+    }
+    await showAudioClipSection(page, 'Mix & curves', 1);
+    await curves.click();
     for (const [side, first, last] of [['left', '0', '100'], ['right', '100', '0']] as const) {
       const add = editor.getByRole('button', { name: `Add clip 1 ${side} volume point`, exact: true });
       await add.click();
@@ -1995,7 +2010,6 @@ export async function authorSymbolClipEffects(page: Page, verifyPreview: (editor
       await add.click();
       await editor.getByLabel(`Clip 1 ${side} volume point 2 sample`, { exact: true }).fill('4799');
       await editor.getByLabel(`Clip 1 ${side} volume point 2 (%)`, { exact: true }).fill(last);
-      await expect(editor.getByRole('button', { name: `Add clip 2 ${side} volume point`, exact: true })).toBeDisabled();
     }
     await editor.getByRole('button', { name: 'Add clip 1 left volume point', exact: true }).click();
     await expect(editor.getByLabel('Clip 1 left volume point 2 sample', { exact: true })).toHaveValue('2399');
@@ -2019,13 +2033,20 @@ export async function authorSymbolClipEffects(page: Page, verifyPreview: (editor
   await close.click();
   await timeline.press('Control+z');
   await open();
+  await showAudioClipSection(page, 'Trim & fades');
   await expect(trim).toHaveValue('2400');
-  if (channelCurves) await expect(editor.getByLabel('Clip 1 left volume point 1 (%)', { exact: true })).toHaveCount(0);
+  if (channelCurves) {
+    await showAudioClipSection(page, 'Mix & curves');
+    await editor.getByText('Left and right volume curves', { exact: true }).click();
+    await expect(editor.getByLabel('Clip 1 left volume point 1 (%)', { exact: true })).toHaveCount(0);
+  }
   await close.click();
   await timeline.press('Control+Shift+z');
   await open();
+  await showAudioClipSection(page, 'Trim & fades');
   await expect(trim).toHaveValue('4800');
   if (channelCurves) {
+    await showAudioClipSection(page, 'Mix & curves');
     await editor.getByText('Left and right volume curves', { exact: true }).first().click();
     await expect(editor.getByLabel('Clip 1 left volume point 1 (%)', { exact: true })).toHaveValue('0');
     await expect(editor.getByLabel('Clip 1 left volume point 2 sample', { exact: true })).toHaveValue('2399');
