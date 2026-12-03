@@ -44,22 +44,20 @@ export function qualifyLiveGraphicMotion(
     }
   let work = 0;
   const heights = new Map<string, number>();
-  const playback = (shape: Vector) => {
+  const playback = (shape: Vector, allowMovie = false) => {
     const p = shape.symbolPlayback;
     if (
       p !== undefined &&
       (!p ||
-        !['loop', 'once', 'single'].includes(p.mode) ||
+        !['loop', 'once', 'single', 'movie'].includes(p.mode) ||
+        (p.mode === 'movie' && !allowMovie) ||
         !Number.isSafeInteger(p.firstFrame) ||
         p.firstFrame < 0 ||
         p.firstFrame >= 10000 ||
-        ('keyframeCut' in p && p.keyframeCut !== true))
+        ('keyframeCut' in p && (p.keyframeCut !== true || p.mode === 'movie')))
     )
       throw Error('Live graphics exclude movie playback.');
-    return { mode: p?.mode ?? 'loop', firstFrame: p?.firstFrame ?? 0 } as {
-      mode: 'loop' | 'once' | 'single';
-      firstFrame: number;
-    };
+    return { mode: p?.mode ?? 'loop', firstFrame: p?.firstFrame ?? 0 };
   };
   function inspect(id: string, ancestry: string[]): number {
     if (ancestry.includes(id) || ancestry.length >= 8)
@@ -81,11 +79,7 @@ export function qualifyLiveGraphicMotion(
         if (++work > MAX_SYMBOL_ARTWORK)
           throw Error('Live graphic graph exceeds the existing artwork budget.');
         if (child.kind === 'symbol') {
-          if (recipe.nestedGraphicMovies && child.symbolPlayback?.mode === 'movie') {
-            const offset = child.symbolPlayback.firstFrame;
-            if (!Number.isSafeInteger(offset) || offset < 0 || offset >= 10000)
-              throw Error('Invalid nested movie frame offset.');
-          } else playback(child);
+          playback(child, !!recipe.nestedGraphicMovies);
           height = Math.max(height, 1 + inspect(child.symbolId!, [...ancestry, id]));
         }
       }
@@ -109,12 +103,13 @@ export function qualifyLiveGraphicMotion(
       requireGroupMovieMember(a,b);
       continue;
     }
-    const from = playback(a),
-      to = playback(b),
+    const keyframed = recipe.nestedGraphicMovies === 'keyframed-instances';
+    const from = playback(a, keyframed),
+      to = playback(b, keyframed),
       duration = definitions.get(a.symbolId!)!.timeline?.duration ?? 1;
     // The renderer samples the starting clock until it reaches the exact end
     // key. Owning the cut at the end also preserves it when splitting the span.
-    if (b.symbolPlayback?.keyframeCut) continue;
+    if (from.mode === 'movie' || to.mode === 'movie' || b.symbolPlayback?.keyframeCut) continue;
     if (
       from.mode !== to.mode ||
       graphicFrameAtAge(duration, from.mode, from.firstFrame, recipe.end - recipe.start) !==

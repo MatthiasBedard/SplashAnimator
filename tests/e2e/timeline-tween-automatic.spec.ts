@@ -827,6 +827,47 @@ test('lengthening the animation inside a tweened symbol keeps it visible on its 
   await expect.poll(f.read).toEqual(before);
 });
 
+test('changing a tween key from Graphic to Movie Clip keeps its motion and neighboring instance types', async ({ page }) => {
+  const f = await setup(page, 'symbol', true, false, false, 'plain', true);
+  await f.convert('motion');
+  await f.seek(6);
+  await f.timeline.press('F6');
+  await f.seek(4);
+  await f.timeline.press('F6');
+  const before = await f.read();
+  const type = page.getByLabel('Symbol instance type', { exact: true });
+  await type.selectOption('movie');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  const converted = await f.read();
+  const keys = converted.layers[0].keys;
+  expect(keys.map(key => [key.frame, key.shapes[0]?.symbolPlayback?.mode]))
+    .toEqual([[0, 'loop'], [4, 'movie'], [6, 'loop'], [8, 'loop'], [10, undefined]]);
+  expect(converted.layers[0].liveMotionSpans?.map(span => span.id))
+    .toEqual(before.layers[0].liveMotionSpans?.map(span => span.id));
+  expect(converted.symbols).toEqual(before.symbols);
+  await type.selectOption('graphic');
+  await expect.poll(async () => (await f.read()).layers[0].keys[1].shapes[0].symbolPlayback?.mode).toBe('loop');
+  await f.canvas.press('Control+z');
+  await expect.poll(f.read).toEqual(converted);
+  await f.canvas.press('Control+z');
+  await expect.poll(f.read).toEqual(before);
+  await f.canvas.press('Control+Shift+z');
+  await expect.poll(f.read).toEqual(converted);
+  for (const frame of [3, 5, 7]) {
+    await f.seek(frame);
+    await expect.poll(async () => {
+      const [r, g, b, a] = await f.pixel(25 + frame * 10, 35 + frame * 5);
+      return g === 0 && a === 255 && ((r === 255 && b === 0) || (r === 0 && b === 255));
+    }).toBe(true);
+  }
+  await f.seek(5);
+  await f.timeline.press('F6');
+  await expect.poll(async () => (await f.read()).layers[0].keys.find(key => key.frame === 5)?.shapes[0].symbolPlayback)
+    .toEqual({ mode: 'movie', firstFrame: 0 });
+  await f.canvas.press('Control+z');
+  await expect.poll(f.read).toEqual(converted);
+});
+
 test('a graphic playback change at a tween key takes effect at that key', async ({ page }) => {
   const f = await setup(page, 'symbol', true, false, false, 'plain', true);
   await f.convert('motion');

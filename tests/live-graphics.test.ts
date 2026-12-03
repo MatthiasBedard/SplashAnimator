@@ -6,6 +6,7 @@ import {
   MAX_SYMBOL_ARTWORK,
   type Project,
 } from '../packages/document/src';
+import { compileMovieClockPlan } from '../packages/animation/src/movie-clock-plan';
 import { liveGraphicFixture, createLiveGraphics as create } from './live-graphics-fixture';
 import {
   captureLiveMotionTimeline,
@@ -588,6 +589,27 @@ it.each(['loop', 'once'])('preserves %s playback keys in every scene when a shar
     expect(owner.sample(6)[0].key.shapes).toHaveLength(1);
     owner.dispose();
   }
+});
+
+it.each(['start', 'end'] as const)('switches to an independent movie clock at the authored %s key', async where => {
+  const { p, span } = liveGraphicFixture();
+  span.nestedGraphicMovies = 'keyframed-instances';
+  const startIsMovie = where === 'start';
+  const keys = p.layers[0].keys;
+  keys[startIsMovie ? 1 : 2].shapes[0].symbolPlayback = { mode: 'movie', firstFrame: 3 };
+  const saved = create(p, span);
+  const project = migrateProject(JSON.parse(JSON.stringify(saved)));
+  expect(project).toEqual(saved);
+  const clocks = compileMovieClockPlan(project);
+  expect(clocks.layers[0].keys.filter(key => key.shapes.length).map(key => key.frame))
+    .toEqual([startIsMovie ? span.start : span.end]);
+  const projectAt = await prepareLiveMotionFrameCapture(() => ({ project, revision: 0 }), 6);
+  const pose = projectAt.layers[0].keys.find(key => key.frame === 6)!.shapes[0];
+  expect(pose.symbolPlayback).toEqual(startIsMovie ? { mode: 'movie', firstFrame: 3 } : { mode: 'loop', firstFrame: 0 });
+  expect(compileMovieClockPlan(projectAt)).toEqual(clocks);
+  const movie = keys[startIsMovie ? 1 : 2].shapes[0].symbolPlayback!;
+  movie.keyframeCut = true;
+  expect(() => create(p, span)).toThrow();
 });
 
 it('keeps distinct single-frame selections that previously clamped to the same last frame', () => {

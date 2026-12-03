@@ -133,7 +133,7 @@ export type LiveMotionSpan = Omit<BasicMotionSpan, 'baseline' | 'autoRefresh'> &
   strokeColorKeys?: readonly LiveColorKey[];
   fillColorKeys?: readonly LiveColorKey[];
   guide?: { layerId: string; frame: number; shapeId: string; offset?: { x: number; y: number }; tangent?: true; interval?: { start: number; end: number } };
-  nestedGraphicMovies?: true | 'members-and-descendants' | 'single-graphic';
+  nestedGraphicMovies?: true | 'members-and-descendants' | 'single-graphic' | 'keyframed-instances';
   symbolContinuity?: 'graphics' | 'movies' | 'movie-trees';
   groupPaths?: readonly GroupMotionPath[];
 };
@@ -249,6 +249,7 @@ export function validateNestedGraphicMovies(recipe: Pick<LiveMotionSpan,'nestedG
   if (!('nestedGraphicMovies' in recipe)) return;
   validateLiveGraphicData(recipe);
   const field = Object.getOwnPropertyDescriptor(recipe,'nestedGraphicMovies');
+  if (field?.enumerable && 'value' in field && field.value === 'keyframed-instances' && recipe.symbolContinuity === 'graphics') return;
   if (!field?.enumerable || !('value' in field) || recipe.symbolContinuity !== 'graphics' ||
       (field.value === 'single-graphic'
         ? recipe.rotation?.rigidGroups
@@ -519,11 +520,10 @@ export function validateLiveMotionLayer(
                   !first?.enumerable ||
                   !('value' in mode) ||
                   !('value' in first) ||
-                  !(
-                    span.symbolContinuity === 'movies' || span.symbolContinuity === 'movie-trees' || span.nestedGraphicMovies === 'members-and-descendants'
-                      ? ['loop', 'once', 'single', 'movie']
-                      : ['loop', 'once', 'single']
-                  ).includes(mode.value) ||
+                  !['loop', 'once', 'single', 'movie'].includes(mode.value) ||
+                  (mode.value === 'movie' && (frame.value === span.start || frame.value === span.end) &&
+                    span.symbolContinuity === 'graphics' && span.nestedGraphicMovies !== 'members-and-descendants' &&
+                    span.nestedGraphicMovies !== 'keyframed-instances') ||
                   !Number.isSafeInteger(first.value) ||
                   first.value < 0 ||
                   first.value >= 10000 ||

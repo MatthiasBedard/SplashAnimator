@@ -1543,17 +1543,24 @@
     if (mode === (instance.symbolPlayback?.mode ?? 'loop') && firstFrame === (instance.symbolPlayback?.firstFrame ?? 0)) return;
     editSymbolInstance(instance, 'Change symbol playback', () => {
       const layer = inspectorLayer, key = keyAt(layer, frame);
-      const graphicSpans = layer.liveMotionSpans?.filter(span => span.symbolContinuity === 'graphics') ?? [];
+      const movieClock = mode === 'movie' || instance.symbolPlayback?.mode === 'movie';
       instance.symbolPlayback = { mode, firstFrame };
-      if (mode !== 'movie') {
-        if (graphicSpans.some(span => span.end === key.frame))
+      for (const span of layer.liveMotionSpans ?? []) {
+        if (!span.symbolContinuity || (span.start !== key.frame && span.end !== key.frame)) continue;
+        if (movieClock) {
+          // An instance can change clock at this key without changing the type on neighboring keys.
+          span.symbolContinuity = 'graphics';
+          span.nestedGraphicMovies = 'keyframed-instances';
+        }
+        if (mode === 'movie' || span.symbolContinuity !== 'graphics') continue;
+        if (span.end === key.frame) {
           instance.symbolPlayback.keyframeCut = true;
-        const outgoing = graphicSpans.find(span => span.start === key.frame);
-        if (outgoing) {
-          const next = layer.keys.find(key => key.frame === outgoing.end)?.shapes.find(shape => shape.id === instance.id);
+        } else {
+          const next = layer.keys.find(key => key.frame === span.end)?.shapes.find(shape => shape.id === instance.id);
           if (!next || next.kind !== 'symbol' || next.symbolId !== instance.symbolId)
             throw Error('The next graphic tween key changed.');
-          next.symbolPlayback = { ...(next.symbolPlayback ?? { mode: 'loop', firstFrame: 0 }), keyframeCut: true };
+          if (next.symbolPlayback?.mode !== 'movie')
+            next.symbolPlayback = { ...(next.symbolPlayback ?? { mode: 'loop', firstFrame: 0 }), keyframeCut: true };
         }
       }
       if (layer.liveMotionSpans?.length) validateProject(project);
