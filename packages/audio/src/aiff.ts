@@ -70,7 +70,7 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
  const aifc=text(8)==='AIFC';
  if(text(0)!=='FORM'||(!aifc&&text(8)!=='AIFF')||view.getUint32(4)!==bytes.length-8)throw new Error('Expected a valid AIFF or AIFF-C FORM header.');
  let version=false,channelTag:number|undefined;
- let format:{count:number;frames:number;sampleRate:number;width:number;paddingMask:number;little:boolean;unsigned:boolean;floating:boolean;ima4:boolean;dpcm?:AiffDpcm;g711?:'alaw'|'ulaw'}|undefined,data:{at:number;size:number}|undefined,chunks=0;
+ let format:{count:number;frames:number;sampleRate:number;width:number;paddingMask:number;little:boolean;unsigned:boolean;floating:boolean;ima4:boolean;dpcm?:AiffDpcm;g711?:'alaw'|'ulaw'}|undefined,data:{at:number;size:number;blockSize:number}|undefined,chunks=0;
  for(let at=12;at<bytes.length;){
   if(++chunks>maxChunks)throw new Error('AIFF exceeds the chunk budget.');
   if(bytes.length-at<8)throw new Error('Truncated AIFF chunk header.');
@@ -127,13 +127,19 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
   }else if(kind==='SSND'){
    if(data||size<8)throw new Error('Invalid or duplicate AIFF sound chunk.');
    const offset=view.getUint32(start),blockSize=view.getUint32(start+4);
-   if(offset>size-8||blockSize!==0)throw new Error('Unsupported AIFF sound offset or block alignment.');
-   data={at:start+8+offset,size:size-8-offset};
+   const audioStart=start+8+offset;
+   if(offset>size-8||(blockSize!==0&&audioStart%blockSize!==0))throw new Error('Invalid AIFF sound offset or block alignment.');
+   data={at:audioStart,size:size-8-offset,blockSize};
   }
   at=next;
  }
  if(aifc&&!version)throw new Error('Missing AIFF-C format version.');
- if(!format||!data||data.size!==(format.ima4?format.frames/ima4FramesPerPacket:format.frames)*format.count*format.width)throw new Error('Missing or inconsistent AIFF audio data.');
+ if(!format||!data)throw new Error('Missing or inconsistent AIFF audio data.');
+ const encodedFrames=format.ima4?format.frames/ima4FramesPerPacket:format.frames;
+ const encodedSize=encodedFrames*format.count*format.width;
+ // The last disk block can extend beyond the frame count in COMM.
+ const blockEnd=data.blockSize?Math.ceil(encodedSize/data.blockSize)*data.blockSize:encodedSize;
+ if(data.size!==encodedSize&&data.size!==blockEnd)throw new Error('Missing or inconsistent AIFF audio data.');
  const {frames,sampleRate,count,width,paddingMask,little,unsigned,floating,g711}=format;
  if(count===6){
   const order=channelTag===undefined?undefined:surroundOrders.get(channelTag);

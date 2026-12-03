@@ -12,6 +12,34 @@ export function pcmAifcFixture(channels:readonly number[][],bits:8|16|24|32=16,o
  if(little){bytes.set(new TextEncoder().encode('sowt'),38);for(let at=74+offset;at<74+offset+channels.length*channels[0].length*bits/8;at+=bits/8)bytes.subarray(at,at+bits/8).reverse();}
  return bytes;
 }
+export function blockAlignedAiffFixture(source: Uint8Array, blockSize: number, padTail = true) {
+  const input = new DataView(source.buffer, source.byteOffset, source.byteLength);
+  let chunk = 12;
+  while (input.getUint32(chunk) !== 0x53534e44) {
+    const length = input.getUint32(chunk + 4);
+    chunk += 8 + length + length % 2;
+  }
+  const audioStart = chunk + 16;
+  const audioSize = input.getUint32(chunk + 4) - 8;
+  const offset = (blockSize - audioStart % blockSize) % blockSize;
+  const tail = padTail ? (blockSize - audioSize % blockSize) % blockSize : 0;
+  const end = audioStart + audioSize + audioSize % 2;
+  const alignedSize = offset + audioSize + tail;
+  const nextChunk = audioStart + alignedSize + alignedSize % 2;
+  const bytes = new Uint8Array(nextChunk + source.length - end);
+  bytes.set(source.subarray(0, audioStart));
+  bytes.fill(0x57, audioStart, audioStart + offset);
+  bytes.set(source.subarray(audioStart, audioStart + audioSize), audioStart + offset);
+  bytes.fill(0x57, audioStart + offset + audioSize, audioStart + alignedSize);
+  bytes.set(source.subarray(end), nextChunk);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(4, bytes.length - 8);
+  view.setUint32(chunk + 4, 8 + alignedSize);
+  view.setUint32(chunk + 8, offset);
+  view.setUint32(chunk + 12, blockSize);
+  return bytes;
+}
+
 export function withAiffChannelTag(source: Uint8Array, tag: number) {
   const common = source[11] === 67 ? 24 : 12; // Fixtures put AIFC's FVER before COMM.
   const sound = common + 8 + new DataView(source.buffer, source.byteOffset).getUint32(common + 4);

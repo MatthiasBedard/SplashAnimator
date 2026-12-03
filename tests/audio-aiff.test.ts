@@ -4,7 +4,29 @@ import {decodePcmAiff} from '../packages/audio/src/aiff';
 import {encodePcm16Wav} from '../packages/audio/src/wav-encode';
 import {decodePcm16Wav} from '../packages/audio/src/wav';
 import {audioImportFormat} from '../packages/audio/src/import-formats';
-import {g711AifcFixture,float32AifcFixture,float64AifcFixture,leftAlignedAiffFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,dpcmAifcFixture,taggedPcmAifcFixture,twosPcmAifcFixture,unsignedPcmAifcFixture,withAiffChannelTag} from './aiff-fixture';
+import {g711AifcFixture,float32AifcFixture,float64AifcFixture,leftAlignedAiffFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,dpcmAifcFixture,taggedPcmAifcFixture,twosPcmAifcFixture,unsignedPcmAifcFixture,withAiffChannelTag,blockAlignedAiffFixture} from './aiff-fixture';
+
+it('imports block-aligned AIFF and AIFF-C without treating alignment bytes as samples', () => {
+  const samples = [[-32768, 1, 32767], [1234, -1234, 0]];
+  for (const [source, offsetAt, framesAt] of [
+    [pcm16AiffFixture(samples), 46, 22],
+    [leftAlignedAiffFixture(samples, 16, true, 0, true), 78, 34],
+  ] as const) {
+    for (const padTail of [true, false]) {
+      const aligned = blockAlignedAiffFixture(source, 512, padTail);
+      const before = aligned.slice();
+      expect(decodePcmAiff(aligned)).toEqual(decodePcmAiff(source));
+      expect(aligned).toEqual(before);
+      const displaced = aligned.slice();
+      const view = new DataView(displaced.buffer);
+      view.setUint32(offsetAt, view.getUint32(offsetAt) - 1);
+      expect(() => decodePcmAiff(displaced)).toThrow(/block alignment/);
+      const truncated = aligned.slice();
+      new DataView(truncated.buffer).setUint32(framesAt, padTail ? 129 : 4);
+      expect(() => decodePcmAiff(truncated)).toThrow(/inconsistent AIFF audio data/);
+    }
+  }
+});
 
 it.each([
   [121, [0, 1, 2, 3, 4, 5]],
@@ -210,7 +232,7 @@ it('preserves every mono/stereo signed PCM sample through WAV normalization, off
 it('rejects unsupported encodings, fractional rates, inconsistent lengths and original budgets',()=>{
  const mutations=[(v:DataView)=>v.setUint16(26,32),(v:DataView)=>v.setUint16(26,24),(v:DataView)=>v.setUint16(20,3),(v:DataView)=>v.setUint32(22,4),
   (v:DataView)=>v.setUint16(28,0xc00e),(v:DataView)=>v.setUint32(34,1),(v:DataView)=>v.setUint32(46,100),
-  (v:DataView)=>v.setUint32(50,1),(v:DataView)=>v.setUint32(42,0xffffffff),(v:DataView)=>v.setUint32(4,10),
+  (v:DataView)=>v.setUint32(50,64),(v:DataView)=>v.setUint32(42,0xffffffff),(v:DataView)=>v.setUint32(4,10),
   (v:DataView)=>v.setUint8(11,67)];
  for(const mutate of mutations){const bytes=pcm16AiffFixture([[0,1,2]]);mutate(new DataView(bytes.buffer));expect(()=>decodePcmAiff(bytes)).toThrow();}
  for(const options of [{maxPcmBytes:11},{maxChunks:1},{maxInputBytes:12},{maxPcmBytes:NaN}])expect(()=>decodePcmAiff(pcm16AiffFixture([[0,1,2]]),options)).toThrow();
