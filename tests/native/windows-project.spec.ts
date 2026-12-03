@@ -1928,19 +1928,29 @@ for (const mode of ['low-rate', 'high-rate', 'stream'] as const) test(mode === '
   }
 });
 
-for (const operation of ['split', 'repeat split', 'trim', 'remove', 'waveform trim', 'stereo waveform trim'] as const) test(operation === 'remove'
+for (const operation of ['split', 'repeat split', 'trim', 'remove', 'waveform trim', 'stereo waveform trim', 'waveform Stream split'] as const) test(operation === 'remove'
  ? 'Windows remove audio preserves source bytes and layers after save and reopen'
+ : operation === 'waveform Stream split' ? 'Windows splits layer-owned Stream audio from the scene waveform'
  : operation.endsWith('waveform trim') ? `Windows ${operation} preserves exact samples and source bytes after save and reopen`
- : `Windows ${operation} audio preserves clip effects and source bytes after save and reopen`, async ({ playwright }) => {
+ : `Windows ${operation} audio preserves clip effects and source bytes after save and reopen`, async ({ playwright }, testInfo) => {
  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged editor and fixture license.');
  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-audio-cut-'));
  let app: Awaited<ReturnType<typeof launchNative>> | undefined;
  try {
   const waveformTrim = operation === 'waveform trim' || operation === 'stereo waveform trim';
-  const { project, bytes } = audioFadeFixture(operation === 'stereo waveform trim');
+  const waveformStream = operation === 'waveform Stream split';
+  const { project, bytes: source } = audioFadeFixture(operation === 'stereo waveform trim');
+  const samples = waveformStream ? Array.from({ length: 4000 }, (_, i) => (i * 19) % 5000 - 2500) : [];
+  const bytes = waveformStream ? pcm16WavFixture([samples.map(sample => sample * 4)], 8000) : source;
   project.name = fixtureName;
   const clip = project.audioClips![0];
-  if (!waveformTrim) {
+  if (waveformStream) {
+    project.fps = 20;
+    const layer = project.layers[0];
+    layer.keys = [0, 1, 8].map(frame => ({ frame, shapes: [] }));
+    delete clip.repeatCount;
+    setAudioClips(project, [{ ...clip, startFrame: 1, layerId: layer.id, startMode: 'stream', loopToEnd: true }]);
+  } else if (!waveformTrim) {
     delete clip.repeatCount;
     clip.layerId = project.layers[0].id;
     clip.fadeInSamples = 80;
@@ -1987,6 +1997,52 @@ for (const operation of ['split', 'repeat split', 'trim', 'remove', 'waveform tr
     return;
   }
   const timeline = page.getByLabel('Timeline frames', { exact: true });
+  if (waveformStream) {
+    const waveform = page.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
+    const split = page.getByRole('menuitem', { name: 'Split audio', exact: true });
+    await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state', 'ready');
+    await waveform.click({ button: 'right', position: { x: 8 * 18 + 8, y: 16 } });
+    await expect(page.getByRole('menu', { name: 'Editing actions', exact: true })).toBeVisible();
+    await expect(split).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await waveform.click({ button: 'right', position: { x: 4 * 18 + 8, y: 16 } });
+    await split.press('Enter');
+    const expected = await projectSnapshot(page);
+    const [left, right] = expected.audioClips!;
+    expect(expected.audioClips).toEqual([
+      { ...project.audioClips![0], playbackWindowFrames: 3 },
+      { ...project.audioClips![0], id: right.id, startFrame: 4, playbackOffsetFrames: 3 },
+    ]);
+    expect(left.id).not.toBe(right.id);
+    await timeline.press('Control+z');
+    await expect.poll(() => projectSnapshot(page)).toEqual(project);
+    await timeline.press('Control+Shift+z');
+    await expect.poll(() => projectSnapshot(page)).toEqual(expected);
+    await page.keyboard.press('Control+s');
+    await expect.poll(async () => (await loadProject(store)).project).toEqual(expected);
+    await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
+    await openNativeProject(app, folder);
+    await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state', 'ready');
+    await page.evaluate(() => Reflect.set(window, 'showSaveFilePicker', undefined));
+    await page.getByRole('button', { name: 'Control', exact: true }).click();
+    await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+    const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+    await preview.getByLabel('Use project folder WAV files').check();
+    await preview.getByLabel('Audio output sample rate').selectOption('8000');
+    await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+    await expect(preview.getByText(/Audio prepared\. Playback starts/)).toBeVisible();
+    await Promise.all([selectFolder(app.owner, 'Save WAV audio', root),
+      preview.getByRole('button', { name: 'Save prepared WAV to file...', exact: true }).click()]);
+    await expect(preview.getByRole('status')).toContainText('WAV file saved');
+    const wav = await readFile(path.join(root, 'splash-audio.wav'));
+    const pcm = Float32Array.from({ length: 9600 }, (_, i) =>
+      i >= 400 && i < 3200 ? samples[400 + (i - 400) % 2000] / 32768 : 0);
+    expect(decodePcm16Wav(wav)).toEqual({ sampleRate: 8000, frames: 9600, channels: [pcm] });
+    await writeFile(testInfo.outputPath('scene-stream-split.wav'), wav);
+    await writeFile(testInfo.outputPath('scene-stream-source.wav'), bytes);
+    expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
+    return;
+  }
   if (operation === 'remove') {
     const waveform = page.getByRole('slider', { name: 'Audio waveform timeline position' });
     await waveform.click({ button: 'right', position: { x: 5 * 18 + 8, y: 16 } });
