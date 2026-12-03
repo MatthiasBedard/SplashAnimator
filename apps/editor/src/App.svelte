@@ -13124,7 +13124,7 @@
     if (preselect) exportFormat = preselect;
     if (imageType) stillFormat = imageType;
     exportRangeStart = timelineRangeStart + 1;
-    exportRangeEnd = project.duration;
+    exportRangeEnd = timelineBlockSelected || timelineRangeStart < timelineRangeEnd ? timelineRangeEnd + 1 : project.duration;
     stillFrame = frame + 1;
     htmlAudioFormat = 'none';
     htmlIncludeMovieAudio = true;

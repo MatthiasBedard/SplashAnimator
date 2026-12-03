@@ -1,5 +1,5 @@
 import { readFile, writeFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { livePresentationFixture } from '../live-motion-presentation-fixture';
 import { newProject, setAudioClips, type Vector } from '../../packages/document/src';
 import { pcm16WavFixture } from '../wav-fixture';
@@ -10,6 +10,13 @@ import { graphicVideoAudioFixture } from '../symbol-timeline-audio';
 const path = 'assets/audio/tone.wav';
 const stereoPath = 'assets/audio/stereo.wav';
 const frequency = 443;
+
+async function selectTimelineFrames(page: Page, first: number, last: number) {
+  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  await timeline.click({ position: { x: (first - 1) * 18 + 9, y: 40 } });
+  await timeline.click({ position: { x: (last - 1) * 18 + 9, y: 40 }, modifiers: ['Shift'] });
+}
 
 for (const [format, saved] of [['MP4', true], ['MP4', false], ['WebM', true]] as const)
 test(`desktop ${format} ${saved ? 'offers project audio from Export' : 'requires a saved soundtrack'}`, async ({ page }) => {
@@ -31,10 +38,11 @@ test(`desktop ${format} ${saved ? 'offers project audio from Export' : 'requires
   }, { project, folder, license });
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await selectTimelineFrames(page, 4, 9);
   const settings = await openExportSettings(page);
   await settings.getByLabel('Export format', { exact: true }).selectOption(format.toLowerCase());
-  await settings.getByLabel('Export start frame', { exact: true }).fill('4');
-  await settings.getByLabel('Export end frame', { exact: true }).fill('9');
+  await expect(settings.getByLabel('Export start frame', { exact: true })).toHaveValue('4');
+  await expect(settings.getByLabel('Export end frame', { exact: true })).toHaveValue('9');
   const launch = settings.getByRole('button', { name: `Save selected ${format} with project audio…`, exact: true });
   await expect(launch).toBeEnabled({ timeout: 4500 });
   await launch.click();
@@ -276,6 +284,7 @@ for (const { selected, save } of [false, true].flatMap((selected) =>
     await page.goto('/');
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
     const recovery = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+    if (selected) await selectTimelineFrames(page, 2, 6);
     const settings = await openExportSettings(page);
     const format = settings.getByLabel('Export format');
     await format.selectOption('mp4');
@@ -292,11 +301,6 @@ for (const { selected, save } of [false, true].flatMap((selected) =>
       await format.selectOption('mp4');
       await expect(bitrate).toHaveValue(String(customAudio.bitrate));
       await expect(layout).toHaveValue(customAudio.layout);
-    }
-    if (selected) {
-      await settings.getByLabel('Export start frame').fill('2');
-      await settings.getByLabel('Export end frame').fill('6');
-      await settings.getByRole('button', { name: 'Use frame range', exact: true }).click();
     }
     await settings
       .getByRole('button', {
