@@ -594,7 +594,7 @@ test('symbol clip editor applies independent stereo curves with trims, fades, re
     { ...project.symbols![0].timeline!.audioClips![0], offsetSamples: 4800, endSamples: 9600,
       repeatCount: 2, fadeInSamples: 3, balance: .5,
       leftVolumeEnvelope: [{ sample: 0, gain: 0 }, { sample: 2399, gain: 2399 / 4799 }, { sample: 4799, gain: 1 }],
-      rightVolumeEnvelope: [{ sample: 0, gain: 1 }, { sample: 4799, gain: 0 }] },
+      rightVolumeEnvelope: [{ sample: 0, gain: 1 }, { sample: 2399, gain: ((1 - 2399 / 4799) * 100) / 100 }, { sample: 4799, gain: 0 }] },
     project.symbols![0].timeline!.audioClips![1],
   ]);
   expect(saved.audioClips).toBeUndefined();

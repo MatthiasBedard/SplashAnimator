@@ -1996,6 +1996,16 @@ export async function authorSymbolClipEffects(page: Page, verifyPreview: (editor
     await editor.getByRole('button', { name: 'Add clip 1 left volume point', exact: true }).click();
     await expect(editor.getByLabel('Clip 1 left volume point 2 sample', { exact: true })).toHaveValue('2399');
     await expect(editor.getByLabel('Clip 1 left volume point 3 sample', { exact: true })).toHaveValue('4799');
+    const rightGraph = editor.getByRole('group', { name: 'Clip 1 right volume envelope graph', exact: true });
+    const plot = rightGraph.locator('.plot');
+    await plot.scrollIntoViewIfNeeded();
+    const box = (await plot.boundingBox())!;
+    // Put the pointer halfway through the curve's sample domain, rounded by the pointer coordinate.
+    await plot.click({ position: { x: box.width / 2, y: box.height / 2 } });
+    const added = rightGraph.getByRole('button', { name: /point 2 graph handle/ });
+    await expect(added).toBeFocused();
+    await editor.getByLabel('Clip 1 right volume point 2 sample', { exact: true }).fill('2399');
+    await editor.getByLabel('Clip 1 right volume point 2 (%)', { exact: true }).fill(String((1 - 2399 / 4799) * 100));
   }
   await editor.getByRole('button', { name: 'Preview draft audio', exact: true }).click();
   await verifyPreview(editor);
@@ -2015,7 +2025,8 @@ export async function authorSymbolClipEffects(page: Page, verifyPreview: (editor
     await editor.getByText('Left and right volume curves', { exact: true }).first().click();
     await expect(editor.getByLabel('Clip 1 left volume point 1 (%)', { exact: true })).toHaveValue('0');
     await expect(editor.getByLabel('Clip 1 left volume point 2 sample', { exact: true })).toHaveValue('2399');
-    await expect(editor.getByLabel('Clip 1 right volume point 2 (%)', { exact: true })).toHaveValue('0');
+    await expect(editor.getByLabel('Clip 1 right volume point 2 sample', { exact: true })).toHaveValue('2399');
+    await expect(editor.getByLabel('Clip 1 right volume point 3 (%)', { exact: true })).toHaveValue('0');
   }
   await close.click();
   await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();

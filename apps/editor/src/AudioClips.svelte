@@ -135,7 +135,7 @@
    delete clip.balance;delete clip.balanceEnvelope;
    status='Clip effects cleared in this draft. Placement, trim, volume, mute, Solo and loops are retained.';
  }
- function addEnvelopePoint(clip:AudioClip,field:GainField='volumeEnvelope'){
+ function addEnvelopePoint(clip:AudioClip,field:GainField='volumeEnvelope',at?:number){
    const audio=assets.find(asset=>asset.id===clip.assetId)?.audio;
    const span=(clip.endSamples??audio?.frames??0)-clip.offsetSamples,points=clip[field]??[];
    if(!Number.isSafeInteger(span)||span<1||points.length>=8)return;
@@ -145,8 +145,15 @@
      error = 'Enter ordered envelope points within the trim with volume from 0% to 100%.';
      return;
    }
-   let index = points.length, sample = (points.at(-1)?.sample ?? -1) + 1, gain = 1;
-   if (sample >= span) {
+   let index = points.length, sample = at ?? ((points.at(-1)?.sample ?? -1) + 1);
+   if (at !== undefined) {
+     if (!Number.isSafeInteger(at) || at < 0 || at >= span) return;
+     const next = points.findIndex(point => point.sample >= at);
+     if (next >= 0) {
+       if (points[next].sample === at) return;
+       index = next;
+     }
+   } else if (sample >= span) {
      let largestGap = 0;
      for (const [nextIndex, next] of points.entries()) {
        const previous = points[nextIndex - 1], before = previous?.sample ?? -1;
@@ -155,18 +162,20 @@
        largestGap = freeSamples;
        index = nextIndex;
        sample = before + Math.ceil(freeSamples / 2);
-       gain = previous
-         ? previous.gain + (next.gain - previous.gain) * (sample - before) / (next.sample - before)
-         : next.gain;
      }
      if (!largestGap) {
        error = 'Every sample in the trimmed source already has an envelope point.';
        return;
      }
    }
+   const previous = points[index - 1], next = points[index];
+   const gain = previous && next
+     ? previous.gain + (next.gain - previous.gain) * (sample - previous.sample) / (next.sample - previous.sample)
+     : next?.gain ?? (at === undefined ? 1 : previous?.gain ?? 1);
    clip[field] = [...points.slice(0, index), { sample, gain }, ...points.slice(index)];
    error = '';
    status = 'Unapplied changes.';
+   return index;
  }
  function removeEnvelopePoint(clip:AudioClip,index:number,field:GainField='volumeEnvelope'){
    clip[field]?.splice(index,1);if(!clip[field]?.length)delete clip[field];
@@ -374,6 +383,7 @@
  <button disabled={(clip.volumeEnvelope?.length??0)>=8||!audio||(clip.endSamples??audio.frames)<=clip.offsetSamples} onclick={()=>addEnvelopePoint(clip)}>Add clip {i+1} envelope point</button>
  {#if audio}
  <AudioEnvelope points={clip.volumeEnvelope??[]} span={(clip.endSamples??audio.frames)-clip.offsetSamples} clipNumber={i+1} disabled={locked}
+  add={sample=>addEnvelopePoint(clip,'volumeEnvelope',sample)}
   change={(index,sample,gain)=>{const point=clip.volumeEnvelope?.[index];if(point){point.sample=sample;point.gain=gain;status='Unapplied changes.';}}}/>
  {/if}
  {#each clip.volumeEnvelope??[] as point,j}
@@ -393,6 +403,7 @@
          Add clip {i + 1} {mode} point
        </button>
        <AudioEnvelope {mode} points={clip[field] ?? []} {span} clipNumber={i + 1} disabled={locked}
+         add={sample => addEnvelopePoint(clip, field, sample)}
          change={(index, sample, gain) => {
            const point = clip[field]?.[index];
            if (point) { point.sample = sample; point.gain = gain; status = 'Unapplied changes.'; }

@@ -430,12 +430,18 @@ test('edits independent left and right volume curves and exports the authored st
   await expect(editor.getByLabel('Clip 1 left volume point 2 sample', { exact: true })).toHaveValue('39');
   await expect(editor.getByLabel('Clip 1 left volume point 3 sample', { exact: true })).toHaveValue('79');
   await expect(editor.getByLabel('Clip 1 right volume point 3 sample', { exact: true })).toHaveCount(0);
+  const rightGraph = editor.getByRole('group', { name: 'Clip 1 right volume envelope graph', exact: true });
+  const plot = rightGraph.locator('.plot');
+  const plotBox = (await plot.boundingBox())!;
+  await plot.click({ position: { x: plotBox.width * 40 / 79, y: plotBox.height * 20 / 79 } });
+  await expect(editor.getByLabel('Clip 1 right volume point 2 sample', { exact: true })).toHaveValue('40');
+  await expect(rightGraph.getByRole('button', { name: /point 2 graph handle/ })).toBeFocused();
   await editor.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
   await expect.poll(async () => (await recovery(page) as Project).schemaVersion).toBe(80);
   const saved = await recovery(page) as Project;
   expect(saved.audioClips?.[0]).toEqual({ ...project.audioClips![0],
     leftVolumeEnvelope: [{ sample: 0, gain: 0 }, { sample: 39, gain: 39 / 79 }, { sample: 79, gain: 1 }],
-    rightVolumeEnvelope: [{ sample: 0, gain: 1 }, { sample: 79, gain: .5 }],
+    rightVolumeEnvelope: [{ sample: 0, gain: 1 }, { sample: 40, gain: 1 - 20 / 79 }, { sample: 79, gain: .5 }],
   });
   await editor.getByRole('button', { name: 'Close dialog', exact: true }).click();
   const timeline = page.getByLabel('Timeline frames', { exact: true });

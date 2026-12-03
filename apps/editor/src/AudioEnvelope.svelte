@@ -1,6 +1,7 @@
 <script lang="ts">
+ import { tick } from 'svelte';
  type Point={sample:number;gain:number};
- let {points,span,clipNumber,disabled=false,mode='volume',change}:{points:Point[];span:number;clipNumber:number;disabled?:boolean;mode?:'volume'|'balance'|'left volume'|'right volume';change:(index:number,sample:number,gain:number)=>void}=$props();
+ let {points,span,clipNumber,disabled=false,mode='volume',add,change}:{points:Point[];span:number;clipNumber:number;disabled?:boolean;mode?:'volume'|'balance'|'left volume'|'right volume';add?:(sample:number)=>number|undefined;change:(index:number,sample:number,gain:number)=>void}=$props();
  const balanced=$derived(mode==='balance');
  const percent=(gain:number)=>Math.round((balanced?gain*2-1:gain)*100);
  let plot=$state<HTMLDivElement>();
@@ -8,6 +9,17 @@
  const valid=$derived(Number.isSafeInteger(span)&&span>0&&points.length<=8&&points.every((p,i)=>Number.isSafeInteger(p.sample)&&p.sample>=0&&p.sample<span&&(!i||p.sample>points[i-1].sample)&&Number.isFinite(p.gain)&&p.gain>=0&&p.gain<=1));
  const extent=$derived(Math.max(1,span-1));
  const line=$derived(valid?(points.length?`M0,${100-points[0].gain*100} `+points.map(p=>`L${p.sample/extent*1000},${100-p.gain*100}`).join(' ')+` L1000,${100-points[points.length-1].gain*100}`:'M0,0 L1000,0'):'');
+ const canAdd = $derived(!!add && !disabled && valid && points.length < Math.min(8, span));
+ async function addOnCurve(event: MouseEvent) {
+  if (!canAdd || !plot || drag) return;
+  const bounds = plot.getBoundingClientRect();
+  if (!bounds.width) return;
+  const sample = Math.max(0, Math.min(span - 1, Math.round((event.clientX - bounds.left) / bounds.width * (span - 1))));
+  const index = add?.(sample);
+  if (index === undefined) return;
+  await tick();
+  plot?.querySelectorAll<HTMLButtonElement>('.handle')[index]?.focus();
+ }
  function update(index:number,sample:number,gain:number){
   if(disabled||!valid||!points[index]||!Number.isFinite(sample)||!Number.isFinite(gain))return;
   const min=index?points[index-1].sample+1:0,max=index+1<points.length?points[index+1].sample-1:span-1;
@@ -38,7 +50,7 @@
  }
 </script>
 <div class="envelope" role="group" aria-label={`Clip ${clipNumber} ${mode} envelope graph`}>
- <p>{balanced?'Drag left/right for time; up moves sound toward the right channel and down toward the left. The middle line is centered balance.':'Drag a point left/right for time and up/down for volume.'} Arrow keys move one sample or 1%; Shift moves ten. Points cannot cross. {balanced?'Balance points replace static balance.':'This curve multiplies clip volume and fades.'}</p>
+ <p>{balanced?'Drag left/right for time; up moves sound toward the right channel and down toward the left. The middle line is centered balance.':'Drag a point left/right for time and up/down for volume.'} {#if canAdd}Click the curve to add a point.{/if} Arrow keys move one sample or 1%; Shift moves ten. Points cannot cross. {balanced?'Balance points replace static balance.':'This curve multiplies clip volume and fades.'}</p>
  {#if !valid}<p role="status">Correct the envelope points or source trim in the numeric controls to edit the graph.</p>{:else}
  <div class="labels"><span>{balanced?'Right · 100%':'100%'}</span><span>Trimmed source · samples 0–{span-1}</span></div>
  <div class="frame">
@@ -46,6 +58,7 @@
    <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
     <path class="grid" d="M0,0 H1000 M0,50 H1000 M0,100 H1000"/>
     <path class="curve" d={line}/>
+    {#if canAdd}<path class="curve-target" d={line} role="presentation" onclick={addOnCurve}/>{/if}
    </svg>
    {#each points as point,index}
     <button type="button" {disabled} class="handle" style:left={`${point.sample/extent*100}%`} style:top={`${100-point.gain*100}%`}
@@ -67,6 +80,7 @@
  path{fill:none;vector-effect:non-scaling-stroke}
  .grid{stroke:#888;stroke-width:1;stroke-dasharray:3 3}
  .curve{stroke:#70c8ff;stroke-width:2}
+ .curve-target{stroke:transparent;stroke-width:12;pointer-events:stroke;cursor:crosshair}
  .handle{position:absolute;transform:translate(-50%,-50%);width:24px;height:24px;min-width:24px;padding:0;margin:0;border:2px solid #163e62;border-radius:50%;color:#102030;background:#a4ddff;font-size:12px;cursor:move;touch-action:none;user-select:none}
  .handle:focus-visible{outline:3px solid #ffd45b;outline-offset:2px}
  .handle:disabled{cursor:default;opacity:.6}
