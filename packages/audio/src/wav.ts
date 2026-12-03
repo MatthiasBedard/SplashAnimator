@@ -129,7 +129,7 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
         if (signedPcm || normalizedFloat) downmix = speakerBitmapLayout(mask, channels);
         const monoOrStereo=channels===1?(mask===0||mask===4):channels===2&&(mask===0||mask===3);
         if(!monoOrStereo&&!downmix)
-          throw new Error('Extensible WAV requires mono center or stereo left/right channels, or a supported 2.1, 3.0, 3.1, 4.0, 4.1, quadraphonic, 5.0, 5.1, 5.1.2, 5.1.4, 6.1, 7.0, 7.1, 7.1.2, or 7.1.4 speaker mask with signed 16-, 24-, or 32-bit PCM containers or normalized float32/64.');
+          throw new Error('Extensible WAV requires mono center or stereo left/right channels, or a supported 2.1, 3.0, 3.1, 4.0, 4.1, quadraphonic, 5.0, 5.1, 5.1.2, 5.1.4, 6.0, 6.1, 7.0, 7.1, 7.1.2, or 7.1.4 speaker mask with signed 16-, 24-, or 32-bit PCM containers or normalized float32/64.');
       }
       if (bw64 && encoding !== 1) throw Error('BW64 WAV supports integer PCM only.');
       const validPcm=encoding===1&&(bits===16||(!pcm16Only&&(bits===24||bits===32||(bits===8&&!extensible))));

@@ -37,6 +37,14 @@ it('imports unsigned 8-bit AIFF-C surround with midpoint silence and signed extr
   expect(() => decodePcmAiff(source)).toThrow(/supported channel layout/);
 });
 
+it.each([0x137, 0x707, 0x6c3])('imports a 6.0 AIFF-C speaker bitmap in WAVE channel order (%i)', mask => {
+  const samples = Array.from({ length: 6 }, (_, speaker) => [1024 * speaker, -2048 * speaker, 32767]);
+  const source = float64AifcFixture(samples.map(channel => channel.map(sample => sample / 32768)));
+  const expected = decodePcmWav(extensibleWavFixture(samples, 44100, 16, false, 16, mask));
+  expect(decodePcmAiff(withAiffChannelTag(source, 1 << 16, mask)).channels).toEqual(expected.channels);
+  expect(() => decodePcmAiff(withAiffChannelTag(source, 1 << 16, mask | 8))).toThrow(/channel layout/);
+});
+
 it('imports block-aligned AIFF and AIFF-C without treating alignment bytes as samples', () => {
   const samples = [[-32768, 1, 32767], [1234, -1234, 0]];
   for (const [source, offsetAt, framesAt] of [

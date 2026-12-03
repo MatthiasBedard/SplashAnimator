@@ -15,6 +15,9 @@ const speakerBitmapLayouts: ReadonlyMap<number, SpeakerBitmapLayout> = new Map([
   [0x607, { channels: 5, centers: [2], surroundPairs: 1, firstSurround: 3 }],
   [0x03f, { channels: 6, centers: [2], surroundPairs: 1, firstSurround: 4, lfe: 3 }],
   [0x60f, { channels: 6, centers: [2], surroundPairs: 1, firstSurround: 4, lfe: 3 }],
+  [0x137, { channels: 6, centers: [2, 5], surroundPairs: 1, firstSurround: 3 }], // Hexagonal
+  [0x707, { channels: 6, centers: [2, 3], surroundPairs: 1, firstSurround: 4 }], // 6.0
+  [0x6c3, { channels: 6, centers: [], surroundPairs: 2, firstSurround: 2 }], // 6.0(front)
   [0x13f, { channels: 7, centers: [2, 6], surroundPairs: 1, firstSurround: 4, lfe: 3 }], // 6.1(back)
   [0x70f, { channels: 7, centers: [2, 4], surroundPairs: 1, firstSurround: 5, lfe: 3 }], // 6.1
   [0x637, { channels: 7, centers: [2], surroundPairs: 2, firstSurround: 3 }], // 7.0

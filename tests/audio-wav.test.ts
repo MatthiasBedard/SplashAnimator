@@ -4,6 +4,7 @@ import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16
 
 const surroundMasks = [[3, 0xb], [3, 0x7], [3, 0x103], [4, 0xf], [4, 0x33], [4, 0x603], [4, 0x107], [5, 0x10f], [5, 0x37], [5, 0x607],
   [6, 0x3f], [6, 0x60f], [7, 0x13f], [7, 0x70f], [8, 0x63f], [8, 0xff], [8, 0x6cf],
+  [6, 0x137], [6, 0x707], [6, 0x6c3],
   [8, 0x503f], [8, 0x560f], [10, 0x2d03f], [10, 0x2d60f], [10, 0x563f], [12, 0x2d63f]];
 it.each(([24, 32] as const).flatMap(bits => surroundMasks.map(([count, mask]) => [bits, count, mask] as const)))(
   'imports PCM%i WAV with %i channels and mask %i at full precision', (bits, count, mask) => {
@@ -38,6 +39,17 @@ it.each([16, 24, 32] as const)('downmixes left-aligned 5.1 PCM in %i-bit contain
   const invalidLfe = source.slice();
   invalidLfe[68 + 3 * (bits / 8)] |= 1;
   expect(() => decodePcmWav(invalidLfe)).toThrow(/padding bits/);
+});
+
+it.each([
+  [0x137, [10498, 0, 7423, 7423, 0, 7423], [0, 10498, 7423, 0, 7423, 7423]],
+  [0x707, [10498, 0, 7423, 7423, 7423, 0], [0, 10498, 7423, 7423, 0, 7423]],
+  [0x6c3, [16384, 0, 8192, 0, 8192, 0], [0, 16384, 0, 8192, 0, 8192]],
+] as const)('downmixes each speaker in a 6.0 WAV with mask %i', (mask, left, right) => {
+  const impulses = Array.from({ length: 6 }, (_, speaker) =>
+    Array.from({ length: 6 }, (_, frame) => frame === speaker ? 32767 : 0));
+  const result = decodePcmWav(surroundPcm16WavFixture(impulses, 44100, mask));
+  expect(result.channels.map(channel => Array.from(channel, sample => sample * 32768))).toEqual([left, right]);
 });
 
 it.each([0x637, 0x6c7])('imports 7.0 WAV with explicit speaker mask %i', mask => {
