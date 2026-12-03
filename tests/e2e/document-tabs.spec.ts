@@ -123,6 +123,8 @@ test('unsaved project close is keyboard-safe and restores document focus', async
   const closeDialog = dialog.getByRole('button', { name: 'Close dialog', exact: true });
   const title = dialog.getByRole('heading', { name: 'Close project', exact: true });
   await expect(save).toBeDisabled();
+  await expect(cancel).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(discard).not.toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
   const [saveBox, discardBox, cancelBox] = await Promise.all([save.boundingBox(), discard.boundingBox(), cancel.boundingBox()]);
   expect(saveBox!.y).toBe(discardBox!.y);
   expect(discardBox!.y).toBe(cancelBox!.y);

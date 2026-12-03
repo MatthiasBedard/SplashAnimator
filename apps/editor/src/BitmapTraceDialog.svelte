@@ -351,7 +351,7 @@
   .preview { display: grid; gap: 8px; min-width: 0; }
   .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
   .views { display: inline-flex; gap: 2px; padding: 2px; border-radius: 5px; background: #8882; }
-  .views button { padding: 3px 10px; border: 0; border-radius: 4px; background: none; color: inherit; }
+  .views button { padding: 3px 10px; border-radius: 4px; }
   .views button[aria-checked='true'] { background: #1f6fe5; color: #fff; }
   .zoom { display: flex; align-items: center; gap: 6px; font-size: 12px; }
   .frames { position: relative; display: flex; gap: 12px; flex-wrap: wrap; }

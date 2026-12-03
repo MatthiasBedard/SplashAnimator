@@ -91,8 +91,10 @@
   <p>Timeline layer: {timelineLayerName}. {selectedSounds.length>1?'The clips will':'The clip will'} follow this layer during frame edits.</p>
  {/if}
 {/if}
-<button data-import-audio bind:this={importButton} disabled={!files.length||running} onclick={run}>{replacement?'Replace sound':selectedSounds.length>1?'Import audio assets':'Import audio asset'}</button>
-{#if running}<button bind:this={cancelButton} onclick={()=>controller?.abort()}>{replacement?'Cancel replacement':'Cancel audio import'}</button>{/if}
+<div class="import-actions">
+ <button type="button" class="primary-button" data-import-audio bind:this={importButton} disabled={!files.length||running} onclick={run}>{replacement?'Replace sound':selectedSounds.length>1?'Import audio assets':'Import audio asset'}</button>
+ {#if running}<button type="button" bind:this={cancelButton} onclick={()=>controller?.abort()}>{replacement?'Cancel replacement':'Cancel audio import'}</button>{/if}
+</div>
 <p role="status">{message}</p>{#if error}<p role="alert">{error}</p>{/if}
 <details>
  <summary>Supported audio formats</summary>
@@ -124,4 +126,10 @@
  </ul>
  <p>Floating-point samples must be finite and within −1 to 1. Higher-precision PCM and floating-point samples round to PCM16 without dither. AIFF and Sun AU retain their source rates.</p>
 </details>
-<style>p{max-width:580px}label{display:block;margin:12px 0}button{margin-right:8px}</style>
+<style>
+ p { max-width: 580px; }
+ label { display: block; margin: 12px 0; }
+ .import-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+ .import-actions button { min-height: 32px; padding: 5px 12px; }
+ .import-actions .primary-button { width: auto; margin: 0; }
+</style>

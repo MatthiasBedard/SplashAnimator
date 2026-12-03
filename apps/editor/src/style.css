@@ -47,6 +47,35 @@ button:disabled {
   opacity: 0.35;
   cursor: default;
 }
+/* Dialog controls use a visible surface and outline. */
+:where(.popup-window, .popup-header) button,
+:where(.popup-window input[type='file'])::file-selector-button {
+  background-color: color-mix(in srgb, var(--surface-dark) 87%, var(--surface-text));
+  border: 1px solid color-mix(in srgb, var(--surface-dark) 47%, var(--surface-text));
+}
+:where(.popup-window, .popup-header) button:hover:where(:not(:disabled)),
+:where(.popup-window input[type='file']:enabled)::file-selector-button:hover {
+  background-color: color-mix(in srgb, var(--surface-dark) 76%, var(--surface-text));
+}
+:where(.popup-window, .popup-header) button:active:where(:not(:disabled, .primary-button)),
+:where(.popup-window input[type='file']:enabled)::file-selector-button:active {
+  background-color: color-mix(in srgb, var(--surface-dark) 68%, var(--surface-text));
+}
+:where(.popup-window, .popup-header) button:disabled,
+:where(.popup-window input[type='file']:disabled)::file-selector-button {
+  opacity: 0.6;
+  cursor: default;
+}
+:where(.popup-window input[type='file'])::file-selector-button {
+  border-radius: 3px;
+  margin-inline-end: 8px;
+  padding: 4px 8px;
+  color: inherit;
+  font: inherit;
+}
+:where(.popup-window input[type='file']:enabled)::file-selector-button {
+  cursor: pointer;
+}
 button:focus-visible,
 input:focus-visible,
 select:focus-visible {
@@ -1109,9 +1138,6 @@ dialog.script-preview-dialog::backdrop,
   min-height: 36px;
   margin: 0;
   padding: 6px 12px;
-}
-.close-document-actions button:not(.primary-button) {
-  border-color: var(--accent-divider);
 }
 /* Use dialog-muted for secondary copy outside the usual prose elements. */
 .dialog :where(p:not([role='alert']), small, dt, dd),

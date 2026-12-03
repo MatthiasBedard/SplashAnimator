@@ -83,7 +83,9 @@ test('traces with presets, a live before and after preview, and one Apply histor
   await expect(apply).toBeEnabled();
 
   // Every view shows the same trace.
-  await f.dialog.getByRole('radio', { name: 'Compare', exact: true }).click();
+  const compare = f.dialog.getByRole('radio', { name: 'Compare', exact: true });
+  await expect(compare).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await compare.click();
   await expect(f.dialog.getByLabel('Compare position', { exact: true })).toBeVisible();
   await f.dialog.getByRole('radio', { name: 'Outlines', exact: true }).click();
   await expect(f.dialog.getByLabel('Bitmap trace outlines', { exact: true })).toBeVisible();

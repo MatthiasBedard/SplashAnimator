@@ -8,7 +8,7 @@ async function openThemes(page: Page) {
   return preferences;
 }
 
-test('the browser uses bundled themes and restores the saved appearance', async ({ page }) => {
+test('the browser uses bundled themes and restores the saved appearance', async ({ page }, testInfo) => {
   await page.goto('/');
   const root = page.locator('html');
   let preferences = await openThemes(page);
@@ -31,7 +31,11 @@ test('the browser uses bundled themes and restores the saved appearance', async 
   await expect.poll(() => rulerPixel('canvas[aria-label="Timeline frames"]', 100)).toEqual([225, 233, 244, 255]);
 
   await expect(preferences.getByText('Changes apply immediately.')).toHaveCSS('color', 'rgb(64, 91, 122)');
-  await preferences.getByRole('tab', { name: 'Code Editor', exact: true }).click();
+  const codeEditorTab = preferences.getByRole('tab', { name: 'Code Editor', exact: true });
+  await expect(codeEditorTab).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(codeEditorTab).not.toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+  await preferences.screenshot({ path: testInfo.outputPath('light-preferences.png') });
+  await codeEditorTab.click();
   await expect(preferences.getByText(/^When detection is enabled/)).toHaveCSS('color', 'rgb(64, 91, 122)');
   await preferences.getByRole('button', { name: 'Done', exact: true }).click();
   await page.getByRole('button', { name: 'File', exact: true }).click();
@@ -40,6 +44,8 @@ test('the browser uses bundled themes and restores the saved appearance', async 
   await exportDialog.getByLabel('Export format').selectOption('mp4');
   await expect(exportDialog.getByText(/^Current frame:/)).toHaveCSS('color', 'rgb(64, 91, 122)');
   await expect(exportDialog.getByText(/^1 makes every frame independent/)).toHaveCSS('color', 'rgb(64, 91, 122)');
+  await expect(exportDialog.getByRole('button', { name: 'Close export', exact: true }))
+    .not.toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
   await exportDialog.getByRole('button', { name: 'Close export', exact: true }).click();
 
   await page.getByRole('button', { name: 'Help', exact: true }).click();

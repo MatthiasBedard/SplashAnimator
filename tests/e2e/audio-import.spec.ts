@@ -1124,7 +1124,18 @@ test('imports audio from an empty timeline cell onto its unlocked layer', async 
   })).toEqual({ top: 0, left: 0, labelInset: 20 });
   await expect.poll(() => dialog.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(false);
   await expect(file).toBeInViewport({ ratio: 1 });
-  await expect(dialog.getByRole('button', { name: 'Import audio asset', exact: true })).toBeInViewport({ ratio: 1 });
+  const importAction = dialog.getByRole('button', { name: 'Import audio asset', exact: true });
+  await expect(importAction).toBeInViewport({ ratio: 1 });
+  await expect(importAction).toBeDisabled();
+  await expect(importAction).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(dialog.getByRole('button', { name: 'Close dialog', exact: true }))
+    .not.toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+  const fileButton = await file.evaluate(input => {
+    const style = getComputedStyle(input, '::file-selector-button');
+    return { border: style.borderTopStyle, background: style.backgroundColor };
+  });
+  expect(fileButton.border).toBe('solid');
+  expect(fileButton.background).not.toBe('rgba(0, 0, 0, 0)');
   await page.screenshot({ path: testInfo.outputPath('import-audio.png') });
   const help = dialog.locator('details');
   const summary = help.locator('summary');
@@ -1154,7 +1165,10 @@ test('imports audio from an empty timeline cell onto its unlocked layer', async 
   const samples = [Array.from({ length: 1200 }, (_, i) => i % 2 ? -16384 : 8192)];
   const bytes = pcm16WavFixture(samples);
   await file.setInputFiles({ name: 'cell.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes) });
-  await dialog.getByRole('button', { name: 'Import audio asset', exact: true }).press('Enter');
+  await expect(importAction).toBeEnabled();
+  await expect(importAction).toHaveCSS('opacity', '1');
+  await dialog.screenshot({ path: testInfo.outputPath('import-audio-ready.png') });
+  await importAction.press('Enter');
   await expect(dialog.getByRole('status')).toContainText('Placed on the timeline at frame 7.');
   const imported = await recovery(page) as Project;
   expect(imported.layers).toEqual(project.layers);

@@ -88,7 +88,7 @@
     display: flex; flex-direction: column; gap: 4px; padding: 12px 8px;
     background: var(--surface-dark, #202228); border-right: 1px solid var(--accent-divider); overflow: auto;
   }
-  .categories button { background: transparent; text-align: left; min-height: 38px; padding: 8px 12px; border: 1px solid transparent; }
+  .categories button { text-align: left; min-height: 38px; padding: 8px 12px; }
   .categories button[aria-selected='true'] { background: var(--accent-surface, #3c4450); border-color: var(--accent-divider); color: var(--accent-text); }
   .preference-page { min-width: 0; padding: 16px 20px; overflow: auto; }
   h3 { font-size: 15px; font-weight: 650; margin: 0 0 14px; }
