@@ -40,18 +40,21 @@ export function blockAlignedAiffFixture(source: Uint8Array, blockSize: number, p
   return bytes;
 }
 
-export function withAiffChannelTag(source: Uint8Array, tag: number, bitmap = 0) {
+export function withAiffChannelTag(source: Uint8Array, tag: number, bitmap = 0, labels: readonly number[] = []) {
   const common = source[12] === 70 ? 24 : 12; // FVER can precede COMM or follow SSND.
   const sound = common + 8 + new DataView(source.buffer, source.byteOffset).getUint32(common + 4);
-  const bytes = new Uint8Array(source.length + 20);
+  const chunkSize = 12 + labels.length * 20;
+  const bytes = new Uint8Array(source.length + 8 + chunkSize);
   bytes.set(source.subarray(0, sound));
   bytes.set(new TextEncoder().encode('CHAN'), sound);
   const view = new DataView(bytes.buffer);
   view.setUint32(4, bytes.length - 8);
-  view.setUint32(sound + 4, 12);
+  view.setUint32(sound + 4, chunkSize);
   view.setUint32(sound + 8, tag);
   view.setUint32(sound + 12, bitmap);
-  bytes.set(source.subarray(sound), sound + 20);
+  view.setUint32(sound + 16, labels.length);
+  labels.forEach((label, index) => view.setUint32(sound + 20 + index * 20, label));
+  bytes.set(source.subarray(sound), sound + 8 + chunkSize);
   return bytes;
 }
 

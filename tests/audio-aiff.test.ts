@@ -45,6 +45,26 @@ it.each([0x137, 0x707, 0x6c3])('imports a 6.0 AIFF-C speaker bitmap in WAVE chan
   expect(() => decodePcmAiff(withAiffChannelTag(source, 1 << 16, mask | 8))).toThrow(/channel layout/);
 });
 
+it('maps explicitly described AIFF-C speakers in file order before mixing', () => {
+  const labels = [6, 4, 1, 3, 2, 5];
+  const planes = labels.map(label => [1200 * label, -51 * label, label * label * 257]);
+  const pcm = pcmAifcFixture(planes);
+  const expected = withAiffChannelTag(pcmAifcFixture([1, 2, 3, 4, 5, 6].map(label => planes[labels.indexOf(label)])), 1 << 16, 0x3f);
+  const described = withAiffChannelTag(pcm, 0, 0, labels);
+  expect(decodePcmAiff(described)).toEqual(decodePcmAiff(expected));
+  const truncatedTable = described.slice();
+  const chunk = Buffer.from(truncatedTable).indexOf('CHAN');
+  new DataView(truncatedTable.buffer).setUint32(chunk + 16, labels.length + 1);
+  expect(() => decodePcmAiff(truncatedTable)).toThrow(/channel layout/);
+  expect(() => decodePcmAiff(described, { maxPcmBytes: 71 })).toThrow(/budget/);
+  for (const invalid of [[6, 4, 1, 3, 2, 6], [6, 4, 1, 3, 2], [6, 4, 1, 3, 2, 100]]) {
+    expect(() => decodePcmAiff(withAiffChannelTag(pcm, 0, 0, invalid))).toThrow(/channel layout/);
+  }
+  expect(() => decodePcmAiff(withAiffChannelTag(described, 1 << 16, 0x3f))).toThrow(/channel layout/);
+  const float = float32AifcFixture(labels.map(label => [label === 4 ? Infinity : 0]));
+  expect(() => decodePcmAiff(withAiffChannelTag(float, 0, 0, labels))).toThrow(/finite/);
+});
+
 it('imports block-aligned AIFF and AIFF-C without treating alignment bytes as samples', () => {
   const samples = [[-32768, 1, 32767], [1234, -1234, 0]];
   for (const [source, offsetAt, framesAt] of [

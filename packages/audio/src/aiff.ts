@@ -69,6 +69,25 @@ const namedDownmixMasks = new Map([
   [(192 << 16) | 12, 0x2d63f], // 7.1.4
 ]);
 
+function describedSpeakers(view: DataView, start: number, size: number) {
+  const count = view.getUint32(start + 8);
+  if (count < 3 || count > 12 || size !== 12 + count * 20 || view.getUint32(start + 4) !== 0) return;
+  // Core Audio speaker labels 1–18 correspond to the first 18 WAVE bitmap bits.
+  // Their description order is the sample order in SSND.
+  const labels: number[] = [];
+  let bitmap = 0;
+  for (let i = 0; i < count; i++) {
+    const label = view.getUint32(start + 12 + i * 20);
+    if (label < 1 || label > 18) return;
+    const bit = 1 << (label - 1);
+    if (bitmap & bit) return;
+    bitmap |= bit;
+    labels.push(label);
+  }
+  const order = labels.map((_, i) => i).sort((a, b) => labels[a] - labels[b]);
+  return { bitmap, order };
+}
+
 function readAiffInteger(view: DataView, at: number, width: number, little: boolean, paddingMask: number, unsigned: boolean) {
   if (view.getUint8(little ? at : at + width - 1) & paddingMask)
     throw new Error('AIFF PCM samples must have zero padding bits.');
@@ -129,6 +148,7 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
  const aifc=text(8)==='AIFC';
  if(text(0)!=='FORM'||(!aifc&&text(8)!=='AIFF')||view.getUint32(4)!==bytes.length-8)throw new Error('Expected a valid AIFF or AIFF-C FORM header.');
  let version=false,channelTag:number|undefined,channelBitmap=0;
+ let speakers: ReturnType<typeof describedSpeakers>;
  let format:{count:number;frames:number;encodedFrames:number;sampleRate:number;width:number;paddingMask:number;little:boolean;unsigned:boolean;floating:boolean;ima4:boolean;adp4:boolean;dpcm?:AiffDpcm;g711?:'alaw'|'ulaw'}|undefined,data:{at:number;size:number;blockSize:number}|undefined,chunks=0;
  for(let at=12;at<bytes.length;){
   if(++chunks>maxChunks)throw new Error('AIFF exceeds the chunk budget.');
@@ -185,10 +205,16 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
    version=true;
   }else if(kind==='CHAN'){
    // A second or malformed CHAN cannot safely determine a multichannel order.
-   if (channelTag === undefined && size === 12 && view.getUint32(start + 8) === 0) {
+   if (channelTag !== undefined || size < 12) {
+    channelTag = -1;
+    speakers = undefined;
+   } else if (view.getUint32(start) === 0) {
+    channelTag = 0;
+    speakers = describedSpeakers(view, start, size);
+   } else if (size === 12 && view.getUint32(start + 8) === 0) {
     channelTag = view.getUint32(start);
     channelBitmap = view.getUint32(start + 4);
-   } else channelTag = 0;
+   } else channelTag = -1;
   }else if(kind==='SSND'){
    if(data||size<8)throw new Error('Invalid or duplicate AIFF sound chunk.');
    const offset=view.getUint32(start),blockSize=view.getUint32(start+4);
@@ -207,14 +233,14 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
  const {frames,sampleRate,count,width,paddingMask,little,unsigned,floating,g711}=format;
  const decodeCompanded = g711 === 'alaw' ? decodeALaw : g711 === 'ulaw' ? decodeMuLaw : undefined;
  if(count>2){
-  const mask = channelTag === (1 << 16) ? channelBitmap : namedDownmixMasks.get(channelTag ?? 0);
+  const mask = speakers?.bitmap ?? (channelTag === (1 << 16) ? channelBitmap : namedDownmixMasks.get(channelTag ?? 0));
   const bitmapLayout = mask === undefined ? undefined : speakerBitmapLayout(mask, count);
   const readSample = decodeCompanded ? (at: number) => decodeCompanded(bytes[at]) / 32768 :
     floating ? (at: number) => readAiffFloat(view, at, width) :
     (at: number) => readAiffInteger(view, at, width, little, paddingMask, unsigned);
   const validateLfe = floating || paddingMask !== 0;
   if (bitmapLayout) {
-   const channels = downmixSpeakerBitmap(data.at, frames, width, bitmapLayout, readSample, 1 / 32768, validateLfe);
+   const channels = downmixSpeakerBitmap(data.at, frames, width, bitmapLayout, readSample, 1 / 32768, validateLfe, speakers?.order);
    return {frames,sampleRate,channels};
   }
   const order=channelTag!==undefined&&(channelTag&0xffff)===count?surroundOrders.get(channelTag):undefined;

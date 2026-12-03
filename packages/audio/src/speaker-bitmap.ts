@@ -40,27 +40,32 @@ export function speakerBitmapLayout(bitmap: number, channels: number) {
 
 /** Mix in the source precision, then round once to the project's PCM16 precision. */
 export function downmixSpeakerBitmap(start: number, frames: number, width: number, layout: SpeakerBitmapLayout,
-  read: (at: number) => number, pcm16Scale: number, validateLfe: boolean,
+  read: (at: number) => number, pcm16Scale: number, validateLfe: boolean, sourceOrder?: readonly number[],
 ) {
   const left = new Float32Array(frames), right = new Float32Array(frames);
   const { channels, centers, surroundPairs, firstSurround = 0, lfe } = layout;
+  const offset = (channel: number) => (sourceOrder?.[channel] ?? channel) * width;
+  const leftOffset = offset(0), rightOffset = offset(1);
+  const centerOffsets = centers.map(offset);
+  const lfeOffset = validateLfe && lfe !== undefined ? offset(lfe) : undefined;
+  const pairs = Array.from({ length: surroundPairs }, (_, i) =>
+    [offset(firstSurround + 2 * i), offset(firstSurround + 2 * i + 1)] as const);
   const centerGain = Math.SQRT1_2;
   const surroundGain = surroundPairs >= 2 ? 0.5 : Math.SQRT1_2;
   const headroom = (1 + centers.length * centerGain + surroundPairs * surroundGain) * pcm16Scale;
   const quantize = (sample: number) => Math.min(32767, Math.max(-32768, Math.round(sample / headroom))) / 32768 || 0;
   for (let frame = 0, at = start; frame < frames; frame++, at += channels * width) {
     // Validate the omitted LFE as well as the channels used in the mix.
-    if (validateLfe && lfe !== undefined) read(at + lfe * width);
+    if (lfeOffset !== undefined) read(at + lfeOffset);
     let center = 0;
-    for (const channel of centers) center += centerGain * read(at + channel * width);
+    for (const delta of centerOffsets) center += centerGain * read(at + delta);
     let leftSurround = 0, rightSurround = 0;
-    for (let pair = 0; pair < surroundPairs; pair++) {
-      const offset = at + (firstSurround + pair * 2) * width;
-      leftSurround += read(offset);
-      rightSurround += read(offset + width);
+    for (const [leftDelta, rightDelta] of pairs) {
+      leftSurround += read(at + leftDelta);
+      rightSurround += read(at + rightDelta);
     }
-    left[frame] = quantize(read(at) + center + surroundGain * leftSurround);
-    right[frame] = quantize(read(at + width) + center + surroundGain * rightSurround);
+    left[frame] = quantize(read(at + leftOffset) + center + surroundGain * leftSurround);
+    right[frame] = quantize(read(at + rightOffset) + center + surroundGain * rightSurround);
   }
   return [left, right];
 }
