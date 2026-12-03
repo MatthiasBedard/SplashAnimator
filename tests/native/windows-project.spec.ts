@@ -5495,6 +5495,7 @@ const desktopAudioProfiles: DesktopAudioProfile[] = [
   {name:'direct H.264 MP4 Stream curves selected range',format:'avc',extension:'mp4',title:'Save H.264 MP4 video',label:'H.264 MP4',codec:'h264',start:2,end:5,full:false,direct:'MP4',audioBitrate:192000,output:'stereo',stream:true},
   {name:'direct WebM full timeline',format:'webm',extension:'webm',title:'Save WebM video',label:'WebM',codec:'vp8',start:0,end:6,full:true,direct:'WebM',audioBitrate:192000,output:'stereo'},
   {name:'direct WebM selected range',format:'webm',extension:'webm',title:'Save WebM video',label:'WebM',codec:'vp8',start:2,end:5,full:false,direct:'WebM',audioBitrate:192000,output:'mono',clipping:true},
+  {name:'direct WebM Stream curves selected range',format:'webm',extension:'webm',title:'Save WebM video',label:'WebM',codec:'vp8',start:2,end:5,full:false,direct:'WebM',audioBitrate:192000,output:'stereo',stream:true},
   {name:'HEVC MP4 full timeline',format:'hevc',extension:'mp4',title:'Save HEVC MP4 video',label:'HEVC MP4',codec:'hevc',start:0,end:6,full:true},
   {name:'HEVC MP4 selected range',format:'hevc',extension:'mp4',title:'Save HEVC MP4 video',label:'HEVC MP4',codec:'hevc',start:2,end:5,full:false},
   {name:'MPEG-2 full timeline',format:'mpeg',extension:'mpg',title:'Save MPEG-2 video',label:'MPEG-2',codec:'mpeg2video',start:0,end:6,full:true},
@@ -5643,7 +5644,7 @@ for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='ma
       expect(pcm.length).toBeLessThan((last - first + 1024) * outputChannels * 2);
     } else expect(pcm.length).toBe((last - first) * outputChannels * 2);
     let peak = 0, squaredError = 0, referenceEnergy = 0;
-    const streamAac = aac && profile.stream;
+    const lossyStream = (aac || opus) && profile.stream;
     const openingError = [0, 0], openingEnergy = [0, 0];
     let silencePeak = 0;
     for(let i=0;i<last-first;i++)for(let channel=0;channel<outputChannels;channel++){
@@ -5674,18 +5675,18 @@ for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='ma
         squaredError += (actual - expected) ** 2;
         referenceEnergy += expected ** 2;
       } else expect(actual).toBe(expected);
-      if (streamAac && i < 400) {
+      if (lossyStream && i < 400) {
         openingError[channel] += (actual - expected) ** 2;
         openingEnergy[channel] += expected ** 2;
       }
-      if (streamAac && first + i >= streamCutoff + 1024)
+      if (lossyStream && first + i >= streamCutoff + 1024)
         silencePeak = Math.max(silencePeak, Math.abs(actual));
       peak = Math.max(peak, Math.abs(expected));
     }
     if (aac || opus) expect(Math.sqrt(squaredError / referenceEnergy)).toBeLessThan(.15);
-    if (streamAac) {
-      // Check each channel immediately at the in-point and again after the AAC
-      // overlap window has cleared the authored Stream cutoff.
+    if (lossyStream) {
+      // Check each channel at the in-point and after the codec overlap has
+      // cleared the authored Stream cutoff.
       const openingRelativeError = openingError.map((error, channel) => Math.sqrt(error / openingEnergy[channel]));
       await writeFile(path.join(root, 'stream-timing.json'), JSON.stringify({
         first, last, streamCutoff, openingRelativeError, silencePeak,
