@@ -3914,7 +3914,7 @@ for (const wrapped of [false, true]) test(
   }
 });
 
-for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','sowt.aifc','sowt24.aifc','sowt32.aifc','sowt20.aifc','pcm20.aifc','aifc','in24.aifc','in32.aifc','42n1.aifc','23ni.aifc','raw.aifc','ima4.aifc','ogg','wav','extensible.wav','partial-pcm.wav','wide24.wav','wide-side-float.wav','5.1.4-back24.wav','5.1.4-side-float.wav','7.1.2-float.wav','7.1.4-pcm24.wav','pcm8.wav','pcm8.aiff','float.wav','extensible-float.wav','pcm32.wav','pcm32.aiff','float.aifc','float64.aifc','extensible-float64.wav','mulaw.aifc','alaw.aifc','mulaw.wav','alaw.wav','rifx.wav','rf64.wav','bw64','au','little-endian.snd'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
+for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','sowt.aifc','sowt24.aifc','sowt32.aifc','sowt20.aifc','pcm20.aifc','aifc','in24.aifc','in32.aifc','42n1.aifc','23ni.aifc','raw.aifc','ima4.aifc','ogg','wav','extensible.wav','partial-pcm.wav','wide24.wav','wide-side-float.wav','5.1.4-back24.wav','5.1.4-side-float.wav','7.1.2-float.wav','7.1.4-pcm20.wav','7.1.4-pcm24.wav','pcm8.wav','pcm8.aiff','float.wav','extensible-float.wav','pcm32.wav','pcm32.aiff','float.aifc','float64.aifc','extensible-float64.wav','mulaw.aifc','alaw.aifc','mulaw.wav','alaw.wav','rifx.wav','rf64.wav','bw64','au','little-endian.snd'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-wav-keys-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -4042,6 +4042,7 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
       const sowtDepth = extension === 'sowt24.aifc' ? 24 : extension === 'sowt32.aifc' ? 32 : undefined;
       const sowtSamples = sowtDepth === 24 ? pcm24 : pcm32;
       const littleAu = extension === 'little-endian.snd';
+      const surroundPcm20 = extension === '7.1.4-pcm20.wav';
       const surroundLayouts = new Map([
         ['wide24.wav', { channels: 8, mask: 0xff, floating: false }],
         ['wide-side-float.wav', { channels: 8, mask: 0x6cf, floating: true }],
@@ -4049,17 +4050,19 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
         ['5.1.4-side-float.wav', { channels: 10, mask: 0x2d60f, floating: true }],
         ['7.1.2-float.wav', { channels: 10, mask: 0x563f, floating: true }],
         ['7.1.4-pcm24.wav', { channels: 12, mask: 0x2d63f, floating: false }],
+        ['7.1.4-pcm20.wav', { channels: 12, mask: 0x2d63f, floating: false }],
       ]);
       const layout = surroundLayouts.get(extension);
       const wideSamples = layout ? Array.from({ length: layout.channels }, (_, channel) =>
         Array.from({ length: 11520 }, (_, frame) => {
           const pulse = frame % (2 * layout.channels);
-          return pulse === channel ? .5 : pulse === channel + layout.channels ? -.5 : 0;
+          const peak = surroundPcm20 ? .5 + 2 ** -19 : .5;
+          return pulse === channel ? peak : pulse === channel + layout.channels ? -peak : 0;
         })) : undefined;
       const source = littleAu ? Buffer.from(auFixture(pcm24, 4, 48000, false, true))
         : wideSamples && layout
         ? Buffer.from(extensibleWavFixture(wideSamples.map(samples => samples.map(sample => layout.floating ? sample : sample * 8388608)),
-          48000, layout.floating ? 32 : 24, layout.floating, layout.floating ? 32 : 24, layout.mask))
+          48000, layout.floating ? 32 : 24, layout.floating, surroundPcm20 ? 20 : layout.floating ? 32 : 24, layout.mask))
         : aifc20 ? Buffer.from(leftAlignedAiffFixture(pcm24.map(channel => channel.map(sample => sample >> 4)), 20, true, 3, sowt20))
         : sowtDepth ? Buffer.from(pcmAifcFixture(sowtSamples, sowtDepth, 3, true))
         : pcm16 ? Buffer.from(rifx ? rifxWavFixture(pcm16, 48000, 16, true) :
@@ -4077,17 +4080,22 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
       if (oggFlac) await writeFile(test.info().outputPath('source-ogg-flac.oga'), source);
       if (sowtDepth || layout || littleAu || aifc20) {
         const malformed = Buffer.from(source);
-        if (layout) malformed.writeUInt32LE(0, 40);
+        if (surroundPcm20) malformed[68 + 3 * 3] |= 1; // Padding in the omitted LFE.
+        else if (layout) malformed.writeUInt32LE(0, 40);
         else if (littleAu) malformed.writeUInt32LE(malformed.length, 4);
         else if (aifc20) malformed[sowt20 ? 89 : 91] |= 1;
         else malformed.writeUInt16BE(16, 26);
         const beforeRejected = await recovery();
         const assetsBefore = await readdir(path.join(folder, 'assets', 'audio'));
-        await input.setInputFiles({ name: littleAu ? 'invalid.snd' : layout ? 'unmapped.wav' : 'invalid.aifc',
+        if (surroundPcm20) {
+          const invalidFile = test.info().outputPath('nonzero-lfe-padding.wav');
+          await writeFile(invalidFile, malformed);
+          await input.setInputFiles(invalidFile);
+        } else await input.setInputFiles({ name: littleAu ? 'invalid.snd' : layout ? 'unmapped.wav' : 'invalid.aifc',
           mimeType: littleAu ? 'audio/basic' : layout ? 'audio/wav' : 'audio/aiff', buffer: malformed });
         await action.press('Enter');
         await expect(dialog.getByRole('alert')).toContainText(
-          littleAu ? 'Invalid AU audio data offset' : layout ? 'speaker mask' : aifc20 ? 'zero padding bits' : 'inconsistent AIFF audio data');
+          littleAu ? 'Invalid AU audio data offset' : surroundPcm20 || aifc20 ? 'zero padding bits' : layout ? 'speaker mask' : 'inconsistent AIFF audio data');
         expect(await recovery()).toBe(beforeRejected);
         expect(await readdir(path.join(folder, 'assets', 'audio'))).toEqual(assetsBefore);
       }
