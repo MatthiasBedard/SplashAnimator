@@ -1795,8 +1795,8 @@ test('Windows saves an individual Library sound as Opus', async ({ playwright },
   }
 });
 
-for (const mode of ['low-rate', 'high-rate', 'stream'] as const) test(mode === 'stream'
-  ? 'Windows saves selected audio-only Opus with Stream phase and stereo curves'
+for (const mode of ['low-rate', 'high-rate', 'stream', 'full-stream'] as const) test(mode === 'stream' || mode === 'full-stream'
+  ? `Windows saves ${mode === 'stream' ? 'selected' : 'full-timeline'} audio-only Opus with Stream phase and stereo curves`
   : mode === 'high-rate' ? 'Windows exports audio-only Opus with 96 kHz edits in a selected range'
   : 'Windows exports audio-only Opus from a prepared 8 kHz project mix', async ({ playwright }, testInfo) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor.');
@@ -1804,7 +1804,7 @@ for (const mode of ['low-rate', 'high-rate', 'stream'] as const) test(mode === '
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
     const highRate = mode === 'high-rate';
-    const stream = mode === 'stream' ? streamOpusFixture() : undefined;
+    const stream = mode === 'stream' || mode === 'full-stream' ? streamOpusFixture() : undefined;
     const { project, bytes } = stream ?? (highRate ? selectedHighRateOpusFixture() : {
       ...audioFadeFixture(),
       bytes: pcm16WavFixture([Array.from({ length: 4000 }, (_, i) =>
@@ -1858,7 +1858,7 @@ for (const mode of ['low-rate', 'high-rate', 'stream'] as const) test(mode === '
     await page.getByRole('button', { name: 'File', exact: true }).click();
     await page.getByRole('button', { name: 'Export…', exact: true }).click();
     const settings = page.getByRole('dialog', { name: 'Export', exact: true });
-    const range = stream ? [4, 13] as const : highRate ? [3, 9] as const : undefined;
+    const range = mode === 'stream' ? [4, 13] as const : highRate ? [3, 9] as const : undefined;
     const selectedAction = range ? await prepareSelectedAudioExport(settings, 'opus', range[0], range[1]) : undefined;
     if (!selectedAction) {
       await settings.getByLabel('Export format').selectOption('opus');
@@ -1869,6 +1869,9 @@ for (const mode of ['low-rate', 'high-rate', 'stream'] as const) test(mode === '
     if (range) {
       await expect(dialog.getByLabel('Audio range first frame')).toHaveValue(String(range[0]));
       await expect(dialog.getByLabel('Audio range last frame')).toHaveValue(String(range[1]));
+    } else if (stream) {
+      await expect(dialog.getByLabel('Audio range first frame')).toHaveValue('1');
+      await expect(dialog.getByLabel('Audio range last frame')).toHaveValue(String(project.duration));
     } else {
       await dialog.getByLabel('Audio output sample rate').selectOption('8000');
     }
@@ -1899,11 +1902,15 @@ for (const mode of ['low-rate', 'high-rate', 'stream'] as const) test(mode === '
       return { frames: decoded.length, rate: decoded.sampleRate, channels: decoded.numberOfChannels, filename: Reflect.get(window, 'nativeOpusFilename'),
         error: Math.sqrt(error / energy), bytes: [...new Uint8Array(bytes)] };
     }, { highRate, stream: !!stream });
-    expect(artifact).toMatchObject({ frames: stream ? 24000 : highRate ? 11211 : 48000,
+    const firstSample = mode === 'stream' ? 7200 : 0;
+    const expectedFrames = mode === 'full-stream' ? 33600 : mode === 'stream' ? 24000 : highRate ? 11211 : 48000;
+    expect(artifact).toMatchObject({ frames: expectedFrames,
       rate: 48000, channels: stream ? 2 : 1, filename: 'splash-audio.opus' });
     await writeFile(testInfo.outputPath('native-project.opus'), Uint8Array.from(artifact.bytes));
-    if (stream) await verifyStreamOpus(page, artifact.bytes, stream.source, 7200, 24000);
-    else expect(artifact.error).toBeLessThan(.16);
+    if (stream) {
+      await verifyStreamOpus(page, artifact.bytes, stream.source, firstSample, expectedFrames);
+      await writeFile(testInfo.outputPath('stream-source.wav'), bytes);
+    } else expect(artifact.error).toBeLessThan(.16);
     const saveOpus = dialog.getByRole('button', { name: 'Save prepared Opus to file...', exact: true });
     if (highRate) await saveOpus.click();
     else await Promise.all([selectFolder(app.owner, 'Save Opus audio', root), saveOpus.press('Enter')]);
