@@ -37,7 +37,7 @@ import { expectSource, fillSource, sourceEditor } from '../e2e/monaco-source';
 import { auFixture } from '../au-fixture';
 import { macBinarySoundDesignerFixture, soundDesignerFixture, splitSoundDesignerFixture } from '../sound-designer-fixture';
 import { pcm32WavFixture, float32WavFixture, pcm8WavFixture, pcm16WavFixture, pcm24WavFixture, extensibleWavFixture, g711WavFixture, rifxWavFixture, rf64WavFixture, bw64WavFixture } from '../wav-fixture';
-import { g711AifcFixture, float32AifcFixture, float64AifcFixture, pcm32AiffFixture, pcmAifcFixture, leftAlignedAiffFixture, pcm8AiffFixture, pcm24AiffFixture, taggedPcmAifcFixture, unsignedPcmAifcFixture } from '../aiff-fixture';
+import { g711AifcFixture, float32AifcFixture, float64AifcFixture, pcm32AiffFixture, pcmAifcFixture, leftAlignedAiffFixture, pcm8AiffFixture, pcm24AiffFixture, taggedPcmAifcFixture, unsignedPcmAifcFixture, withAiffChannelTag } from '../aiff-fixture';
 import { applyChannelPreset, stereoChannelPresetFixture, timelinePanFixture, verifyTimelinePanPlayback } from '../timeline-pan-playback';
 import { highRateClipAuditionFixture, playHighRateClipAudition, prepareHighRateClipAudition, timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
 import { findLibrarySoundUses, librarySoundUsesFixture, libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
@@ -3979,7 +3979,7 @@ for (const wrapped of [false, true]) test(
   }
 });
 
-for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','sowt.aifc','sowt24.aifc','sowt32.aifc','sowt20.aifc','pcm20.aifc','aifc','in24.aifc','in32.aifc','42n1.aifc','23ni.aifc','raw.aifc','ima4.aifc','ogg','wav','extensible.wav','partial-pcm.wav','wide24.wav','wide-side-float.wav','7.0.wav','7.0-front.wav','5.1.4-back24.wav','5.1.4-side-float.wav','7.1.2-float.wav','7.1.4-pcm20.wav','7.1.4-pcm24.wav','pcm8.wav','pcm8.aiff','float.wav','extensible-float.wav','pcm32.wav','pcm32.aiff','float.aifc','float64.aifc','extensible-float64.wav','mulaw.aifc','alaw.aifc','mulaw.wav','alaw.wav','rifx.wav','rf64.wav','bw64','au','little-endian.snd'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
+for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','sowt.aifc','sowt24.aifc','sowt32.aifc','sowt20.aifc','pcm20.aifc','5.1-sowt.aifc','aifc','in24.aifc','in32.aifc','42n1.aifc','23ni.aifc','raw.aifc','ima4.aifc','ogg','wav','extensible.wav','partial-pcm.wav','wide24.wav','wide-side-float.wav','7.0.wav','7.0-front.wav','5.1.4-back24.wav','5.1.4-side-float.wav','7.1.2-float.wav','7.1.4-pcm20.wav','7.1.4-pcm24.wav','pcm8.wav','pcm8.aiff','float.wav','extensible-float.wav','pcm32.wav','pcm32.aiff','float.aifc','float64.aifc','extensible-float64.wav','mulaw.aifc','alaw.aifc','mulaw.wav','alaw.wav','rifx.wav','rf64.wav','bw64','au','little-endian.snd'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-wav-keys-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -4126,7 +4126,12 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
           const peak = surroundPcm20 ? .5 + 2 ** -19 : .5;
           return pulse === channel ? peak : pulse === channel + layout.channels ? -peak : 0;
         })) : undefined;
-      const source = littleAu ? Buffer.from(auFixture(pcm24, 4, 48000, false, true))
+      const taggedSurroundAiff = extension === '5.1-sowt.aifc';
+      const untaggedAiff = taggedSurroundAiff ? leftAlignedAiffFixture([0, 1, 4, 5, 2, 3].map(speaker =>
+        Array.from({ length: 11520 }, (_, frame) => frame % 6 === speaker ? 4194304 : 0)), 24, true, 3, true) : undefined;
+      untaggedAiff?.set([0x40, 0x0e, 0xbb, 0x80, 0, 0, 0, 0, 0, 0], 40); // Exact 48000 Hz extended rate.
+      const source = untaggedAiff ? Buffer.from(withAiffChannelTag(untaggedAiff, (122 << 16) | 6))
+        : littleAu ? Buffer.from(auFixture(pcm24, 4, 48000, false, true))
         : wideSamples && layout
         ? Buffer.from(extensibleWavFixture(wideSamples.map(samples => samples.map(sample => layout.floating ? sample : sample * 8388608)),
           48000, layout.floating ? 32 : 24, layout.floating, surroundPcm20 ? 20 : layout.floating ? 32 : 24, layout.mask))
@@ -4145,29 +4150,29 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
         await writeFile(test.info().outputPath('source-recorded.flac'), source);
       }
       if (oggFlac) await writeFile(test.info().outputPath('source-ogg-flac.oga'), source);
-      if (sowtDepth || layout || littleAu || aifc20) {
-        const malformed = Buffer.from(source);
+      if (sowtDepth || layout || littleAu || aifc20 || untaggedAiff) {
+        const malformed = Buffer.from(untaggedAiff ?? source);
         if (surroundPcm20) malformed[68 + 3 * 3] |= 1; // Padding in the omitted LFE.
         else if (layout) malformed.writeUInt32LE(0, 40);
         else if (littleAu) malformed.writeUInt32LE(malformed.length, 4);
         else if (aifc20) malformed[sowt20 ? 89 : 91] |= 1;
-        else malformed.writeUInt16BE(16, 26);
+        else if (!untaggedAiff) malformed.writeUInt16BE(16, 26);
         const beforeRejected = await recovery();
         const assetsBefore = await readdir(path.join(folder, 'assets', 'audio'));
-        if (surroundPcm20) {
-          const invalidFile = test.info().outputPath('nonzero-lfe-padding.wav');
+        if (surroundPcm20 || untaggedAiff) {
+          const invalidFile = test.info().outputPath(untaggedAiff ? 'untagged-5.1.aifc' : 'nonzero-lfe-padding.wav');
           await writeFile(invalidFile, malformed);
           await input.setInputFiles(invalidFile);
         } else await input.setInputFiles({ name: littleAu ? 'invalid.snd' : layout ? 'unmapped.wav' : 'invalid.aifc',
           mimeType: littleAu ? 'audio/basic' : layout ? 'audio/wav' : 'audio/aiff', buffer: malformed });
         await action.press('Enter');
         await expect(dialog.getByRole('alert')).toContainText(
-          littleAu ? 'Invalid AU audio data offset' : surroundPcm20 || aifc20 ? 'zero padding bits' : layout ? 'speaker mask' : 'inconsistent AIFF audio data');
+          untaggedAiff ? 'MPEG 5.1 channel layout' : littleAu ? 'Invalid AU audio data offset' : surroundPcm20 || aifc20 ? 'zero padding bits' : layout ? 'speaker mask' : 'inconsistent AIFF audio data');
         expect(await recovery()).toBe(beforeRejected);
         expect(await readdir(path.join(folder, 'assets', 'audio'))).toEqual(assetsBefore);
       }
       const original=Buffer.from(source);
-      const diskSource = layout || littleAu || aifc20 ? test.info().outputPath(`keyboard.${extension}`) : undefined;
+      const diskSource = layout || littleAu || aifc20 || taggedSurroundAiff ? test.info().outputPath(`keyboard.${extension}`) : undefined;
       if (diskSource) {
         await writeFile(diskSource, source);
         await input.setInputFiles(diskSource);
@@ -4255,6 +4260,12 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
           Math.min(32767, Math.max(-32768, Math.round(sample / scale)))));
         expect(wave).toEqual(Buffer.from(pcm16WavFixture(expected, 48000)));
         await writeFile(test.info().outputPath('imported-sowt.wav'), wave);
+      }
+      if (taggedSurroundAiff) {
+        const pulses = [[6786, 0, 4799, 0, 4799, 0], [0, 6786, 4799, 0, 0, 4799]];
+        const expected = pulses.map(channel => Array.from({ length: 11520 }, (_, frame) => channel[frame % 6]));
+        expect(wave).toEqual(Buffer.from(pcm16WavFixture(expected, 48000)));
+        await writeFile(test.info().outputPath('imported-51.wav'), wave);
       }
       if (wideSamples && layout) {
         const firstPair = layout.channels === 7 ? 3 : 4;
