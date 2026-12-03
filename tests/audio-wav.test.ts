@@ -2,7 +2,7 @@ import {expect,it} from 'vitest';
 import {decodePcm16Wav,decodePcmWav} from '../packages/audio/src/wav';
 import {pcm32WavFixture,float32WavFixture,float64WavFixture,pcm8WavFixture,pcm16WavFixture,pcm24WavFixture,extensibleWavFixture,g711WavFixture,rifxWavFixture,rf64WavFixture,bw64WavFixture,surroundPcm16WavFixture} from './wav-fixture';
 
-const surroundMasks = [[3, 0x7], [3, 0x103], [4, 0xf], [4, 0x33], [4, 0x107], [5, 0x10f], [5, 0x37], [5, 0x607],
+const surroundMasks = [[3, 0xb], [3, 0x7], [3, 0x103], [4, 0xf], [4, 0x33], [4, 0x603], [4, 0x107], [5, 0x10f], [5, 0x37], [5, 0x607],
   [6, 0x3f], [6, 0x60f], [7, 0x13f], [7, 0x70f], [8, 0x63f]];
 it.each(([24, 32] as const).flatMap(bits => surroundMasks.map(([count, mask]) => [bits, count, mask] as const)))(
   'imports PCM%i WAV with %i channels and mask %i at full precision', (bits, count, mask) => {
@@ -17,7 +17,8 @@ it.each(([24, 32] as const).flatMap(bits => surroundMasks.map(([count, mask]) =>
     const result = decodePcmWav(source);
     const reference = decodePcmWav(surroundPcm16WavFixture(pcm16, 48000, mask));
     expect(result).toMatchObject({ frames: count + 6, sampleRate: 48000, bitsPerSample: bits });
-    expect(result.channels).toEqual(reference.channels.map(channel => Float32Array.from([...channel, 32767 / 32768, 0, 1 / 32768, 0])));
+    expect(result.channels).toEqual(reference.channels.map((channel, side) =>
+      Float32Array.from([...channel, 32767 / 32768, mask === 0xb && side === 0 ? 1 / 32768 : 0, 1 / 32768, 0])));
     expect(source).toEqual(original);
     expect(() => decodePcmWav(source, { maxPcmBytes: (count + 6) * count * 4 - 1 })).toThrow(/budget/);
     expect(() => decodePcmWav(extensibleWavFixture(pcm, 48000, bits, false, bits - 4, mask))).toThrow(/speaker mask/);
@@ -25,10 +26,10 @@ it.each(([24, 32] as const).flatMap(bits => surroundMasks.map(([count, mask]) =>
   },
 );
 
-it('downmixes quadraphonic PCM16 WAV front and back speakers into their stereo sides', () => {
+it.each([0x33, 0x603])('downmixes quadraphonic PCM16 WAV mask %i into its stereo sides', mask => {
   const pulses = Array.from({ length: 4 }, (_, channel) =>
     [...Array.from({ length: 4 }, (_, frame) => frame === channel ? 32767 : 0), 32767, -32768]);
-  const source = surroundPcm16WavFixture(pulses, 44100, 0x33);
+  const source = surroundPcm16WavFixture(pulses, 44100, mask);
   const original = source.slice();
   const result = decodePcmWav(source);
   expect(result).toMatchObject({ frames: 6, sampleRate: 44100, bitsPerSample: 16, extensible: true });
@@ -38,8 +39,8 @@ it('downmixes quadraphonic PCM16 WAV front and back speakers into their stereo s
   expect(source).toEqual(original);
   expect(() => decodePcm16Wav(source)).toThrow();
   expect(() => decodePcmWav(source, { maxPcmBytes: 95 })).toThrow(/budget/);
-  for (const mask of [0, 0x603, 0x3f]) {
-    expect(() => decodePcmWav(surroundPcm16WavFixture(pulses, 44100, mask))).toThrow(/speaker mask/);
+  for (const invalid of [0, 0x303, 0x3f]) {
+    expect(() => decodePcmWav(surroundPcm16WavFixture(pulses, 44100, invalid))).toThrow(/speaker mask/);
   }
 });
 
@@ -56,9 +57,21 @@ it('downmixes 3.0 PCM16 WAV with an explicit front-center speaker to stereo', ()
   expect(source).toEqual(original);
   expect(() => decodePcm16Wav(source)).toThrow();
   expect(() => decodePcmWav(source, { maxPcmBytes: 59 })).toThrow(/budget/);
-  for (const mask of [0, 0xb, 0x3f]) {
+  for (const mask of [0, 0xd, 0x3f]) {
     expect(() => decodePcmWav(surroundPcm16WavFixture(speakers, 44100, mask))).toThrow(/speaker mask/);
   }
+});
+
+it('retains front channels and ignores the LFE in 2.1 PCM16 WAV', () => {
+  const front = [[32767, 0, 0, -32768], [0, 32767, 0, 16384]];
+  const source = surroundPcm16WavFixture([...front, [0, 0, 32767, -32768]], 48000, 0xb);
+  const original = source.slice();
+  const result = decodePcmWav(source);
+  expect(result).toMatchObject({ frames: 4, sampleRate: 48000, bitsPerSample: 16, extensible: true });
+  expect(result.channels).toEqual(front.map(channel => Float32Array.from(channel, value => value / 32768)));
+  expect(source).toEqual(original);
+  expect(() => decodePcm16Wav(source)).toThrow();
+  expect(() => decodePcmWav(source, { maxPcmBytes: 47 })).toThrow(/budget/);
 });
 
 it.each([

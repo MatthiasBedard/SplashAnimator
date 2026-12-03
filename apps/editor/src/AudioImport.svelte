@@ -101,7 +101,8 @@
   <li><strong>3.0 WAV</strong> with front left/right and a front or back center speaker mask and signed PCM16, PCM24, or PCM32 imports as stereo. The center feeds both channels.</li>
   <li><strong>4.0 WAV</strong> with front left/right and both front and back center speakers imports as stereo with signed PCM16, PCM24, or PCM32. The centers feed both channels.</li>
   <li><strong>3.1 and 4.1 WAV</strong> import as stereo with signed PCM16, PCM24, or PCM32. The center speakers feed both channels, and the low-frequency effects channel is omitted.</li>
-  <li><strong>Quadraphonic WAV</strong> with a front and back speaker mask and signed PCM16, PCM24, or PCM32 imports as stereo. Each back speaker feeds its corresponding side.</li>
+  <li><strong>2.1 WAV</strong> with signed PCM16, PCM24, or PCM32 retains the front left and right channels and omits the low-frequency effects channel.</li>
+  <li><strong>Quadraphonic WAV</strong> with back or side speakers and signed PCM16, PCM24, or PCM32 imports as stereo. Each surround speaker feeds its corresponding side.</li>
   <li><strong>5.0 WAV</strong> with a standard back- or side-surround mask and signed PCM16, PCM24, or PCM32 imports as stereo. The center feeds both channels and the surrounds feed their corresponding sides.</li>
   <li><strong>5.1 WAV</strong> with a standard back- or side-surround mask and signed PCM16, PCM24, or PCM32 imports as stereo. The center feeds both channels, the surrounds feed their corresponding sides, and the low-frequency effects channel is omitted.</li>
   <li><strong>6.1 WAV</strong> with a standard back- or side-surround mask and signed PCM16, PCM24, or PCM32 imports as stereo. The front and back centers feed both channels, and the low-frequency effects channel is omitted.</li>
