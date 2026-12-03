@@ -882,6 +882,84 @@ for (const [batch, separateLayers] of [[false, false], [true, false], [true, tru
   }
 });
 
+test('Windows authors and exports a Stream cutoff from the shared symbol timeline', async ({ playwright }, testInfo) => {
+  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
+  const root = testInfo.outputPath('symbol-stream');
+  const { project, path: assetPath, bytes } = sceneGraphicAudioFixture(fixtureName, 48000);
+  const symbol = project.symbols![0], symbolTimeline = symbol.timeline!;
+  symbolTimeline.duration = 6;
+  symbolTimeline.keys = [1, 3].map(frame => ({ frame, shapes: [] }));
+  const graphic = project.layers[1].keys[1].shapes[0];
+  graphic.symbolPlayback = { mode: 'once', firstFrame: 0 };
+  project.layers[0].keys = [{ frame: 0, shapes: [graphic] }];
+  project.layers = project.layers.slice(0, 1);
+  project.duration = 6;
+  const folder = path.join(root, `${project.name}.spl`);
+  await mkdir(folder, { recursive: true });
+  const store = new NodeDirectoryStore(folder);
+  await store.writeNewAudio(assetPath, bytes);
+  await saveProject(store, project, null);
+  const app = await launchNative(playwright.chromium, root, 'symbol-stream-preview');
+  try {
+    const { page, owner } = app;
+    await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    const menu = (name: string) => page.getByRole('button', { name, exact: true }).click();
+    await menu('Help');
+    await menu('Register…');
+    const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+    const code = registration.getByLabel('Signed license code');
+    await expect(code.or(registration.getByRole('button', { name: 'Replace license', exact: true }))).toBeVisible();
+    if (await code.isVisible()) {
+      await code.fill(await readFile(license!, 'utf8'));
+      await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+      await expect(registration.getByRole('status')).toContainText('License registered.');
+    }
+    await page.keyboard.press('Escape');
+    await openNativeProject(app, folder);
+    const workspace = await openButtonSoundTools(page);
+    const timeline = workspace.getByLabel('Timeline frames', { exact: true });
+    const bounds = workspace.locator('[data-layer-audio="@base"] .bounds');
+    await expect(bounds).toHaveAttribute('d', 'M18,2H90V26H18Z');
+    await timeline.click({ position: { x: 27, y: 37 } });
+    await workspace.getByLabel('Sound sync for Beep', { exact: true }).selectOption('stream');
+    await expect(bounds).toHaveAttribute('d', 'M18,2H54V26H18Z');
+    await timeline.click({ position: { x: 45, y: 37 } });
+    await timeline.press('F7');
+    await expect(bounds).toHaveAttribute('d', 'M18,2H36V26H18Z');
+    await timeline.press('Control+z');
+    await expect(bounds).toHaveAttribute('d', 'M18,2H54V26H18Z');
+    await timeline.press('Control+Shift+z');
+    await expect(bounds).toHaveAttribute('d', 'M18,2H36V26H18Z');
+    await workspace.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+    await page.keyboard.press('Control+s');
+    const expectedTimeline = {
+      ...symbolTimeline, keys: [1, 2, 3].map(frame => ({ frame, shapes: [] })),
+      audioClips: [{ ...symbolTimeline.audioClips![0], startMode: 'stream' }],
+    };
+    await expect.poll(async () => (await loadProject(store)).project.symbols![0].timeline).toEqual(expectedTimeline);
+    await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
+    await openNativeProject(app, folder);
+    await page.evaluate(() => Reflect.set(window, 'showSaveFilePicker', undefined));
+    await menu('Control');
+    await menu('Preview saved audio...');
+    const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+    await preview.getByLabel('Use project folder WAV files', { exact: true }).check();
+    await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+    await expect(preview.getByText(/Audio prepared\. Playback starts/)).toBeVisible();
+    await Promise.all([selectFolder(owner, 'Save WAV audio', root),
+      preview.getByRole('button', { name: 'Save prepared WAV to file...', exact: true }).click()]);
+    await expect(preview.getByRole('status')).toContainText('WAV file saved');
+    const output = decodePcm16Wav(await readFile(path.join(root, 'splash-audio.wav')));
+    const source = decodePcm16Wav(bytes);
+    expect(output).toMatchObject({ sampleRate: 48000, frames: 14400 });
+    expect(output.channels).toEqual([Float32Array.from({ length: 14400 }, (_, sample) =>
+      sample >= 2400 && sample < 4800 ? source.channels[0][sample] * .5 : 0)]);
+    expect(await store.readAudio(assetPath)).toEqual(bytes);
+  } finally {
+    await app.close();
+  }
+});
+
 test('Windows edits and auditions sound in symbol Keyframe Properties', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-symbol-keyframe-sound-'));
