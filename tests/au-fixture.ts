@@ -1,8 +1,8 @@
-export function auFixture(channels: number[][], encoding = 4, rate = 44100, unknownSize = false, little = false) {
+export function auFixture(channels: number[][], encoding = 4, rate = 44100, unknownSize = false, little = false, dec = false) {
   const width = [0, 1, 1, 2, 3, 4, 4, 8][encoding] ?? 1;
   const offset = 32, size = channels[0].length * channels.length * width;
   const bytes = new Uint8Array(offset + size), view = new DataView(bytes.buffer);
-  bytes.set(new TextEncoder().encode(little ? 'dns.' : '.snd'));
+  bytes.set(new TextEncoder().encode(dec ? (little ? '\0ds.' : '.sd\0') : (little ? 'dns.' : '.snd')));
   view.setUint32(4, offset, little);
   view.setUint32(8, unknownSize ? 0xffffffff : size, little);
   view.setUint32(12, encoding, little);

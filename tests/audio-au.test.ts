@@ -12,9 +12,9 @@ it.each([
   [6, [-1, 0, .5, 1], [-32768, 0, 16384, 32767]],
   [7, [-1, 1 / 65536 - Number.EPSILON, .5, 1], [-32768, 0, 16384, 32767]],
   [27, [0, 85, 128, 213], [-5504, -8, 5504, 8]],
-] as const)('decodes Sun AU encoding %i at the source rate in either byte order', (encoding, samples, expected) => {
-  for (const little of [false, true]) {
-    const input = auFixture([[...samples], [...samples].reverse()], encoding, 44100, true, little);
+] as const)('decodes Sun and DEC AU encoding %i at the source rate in either byte order', (encoding, samples, expected) => {
+  for (const dec of [false, true]) for (const little of [false, true]) {
+    const input = auFixture([[...samples], [...samples].reverse()], encoding, 44100, true, little, dec);
     const original = input.slice();
     const result = decodePcmAu(input);
     expect(result.frames).toBe(samples.length);
@@ -23,6 +23,16 @@ it.each([
       .toEqual([[...expected], [...expected].reverse()]);
     expect(input).toEqual(original);
   }
+});
+
+it('validates DEC AU declarations in their indicated byte order', () => {
+  const file = auFixture([[-8388608, 8388607]], 4, 48000, false, true, true);
+  expect(decodePcmAu(file).channels[0]).toEqual(new Float32Array([-1, 32767 / 32768]));
+  const mismatched = file.slice();
+  mismatched.set([0x2e, 0x73, 0x64, 0x00]);
+  expect(() => decodePcmAu(mismatched)).toThrow();
+  const short = file.subarray(0, file.length - 1);
+  expect(() => decodePcmAu(short)).toThrow(/alignment|size/);
 });
 
 it('validates the magic, file extent, encoding, rate, channels and memory bounds', () => {

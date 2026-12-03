@@ -120,7 +120,7 @@
   <li><strong>5.1 AIFF and AIFF-C</strong> with an MPEG 5.1 channel layout and signed PCM import as stereo at the source rate. The low-frequency effects channel is omitted.</li>
   <li><strong>5.0 AIFF and AIFF-C</strong> with an MPEG 5.0 channel layout and signed PCM import as stereo at the source rate. The center feeds both channels and each surround feeds its corresponding side.</li>
   <li><strong>Quadraphonic AIFF and AIFF-C</strong> with a quadraphonic channel layout and signed PCM import as stereo at the source rate. Each surround speaker feeds its corresponding side.</li>
-  <li><strong>Sun AU</strong> (.au or .snd) supports big- and little-endian files with signed 8-, 16-, 24- and 32-bit PCM, normalized 32- and 64-bit float, or G.711 A-law or μ-law.</li>
+  <li><strong>Sun AU</strong> (.au or .snd), including DEC variants, supports big- and little-endian files with signed 8-, 16-, 24- and 32-bit PCM, normalized 32- and 64-bit float, or G.711 A-law or μ-law.</li>
   <li><strong>Sound Designer II</strong> (.sd2 or .sd2.bin) imports mono or stereo PCM at its original sample rate from AppleSingle v1/v2 or MacBinary I/II/III files. For a split recording, select the audio data file and its raw resource fork or AppleDouble companion. Select or drop <code>filename.sd2</code> and <code>._filename.sd2</code> together to pair them automatically.</li>
   <li><strong>MP3, Ogg Opus/Vorbis and FLAC</strong> convert to 48 kHz. Ogg Opus, Vorbis and FLAC support sequential mono and stereo links. If a link is stereo, the import copies any mono links to both channels. FLAC supports native files and Ogg FLAC (.ogg, .oga or .flac) with 8-, 16- or 24-bit samples, including recordings without a declared sample count.</li>
  </ul>

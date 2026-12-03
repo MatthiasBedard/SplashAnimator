@@ -25,7 +25,7 @@ function readSample(view: DataView, at: number, encoding: number, little: boolea
   }
 }
 
-/** Decode Sun AU samples for project PCM16 import. */
+/** Decode Sun/NeXT and DEC AU samples for project PCM16 import. */
 export function decodePcmAu(bytes: Uint8Array, options: WavDecodeOptions = {}) {
   const { maxInputBytes = 64 * 1024 * 1024, maxPcmBytes = 128 * 1024 * 1024 } = options;
   for (const [value, limit] of [[maxInputBytes, 64 * 1024 * 1024], [maxPcmBytes, 128 * 1024 * 1024]])
@@ -36,8 +36,10 @@ export function decodePcmAu(bytes: Uint8Array, options: WavDecodeOptions = {}) {
   catch { throw new Error('AU input must use a nonshared buffer.'); }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const magic = view.getUint32(0);
-  const little = magic === 0x646e732e; // dns.
-  if (!little && magic !== 0x2e736e64) throw new Error('Expected a Sun AU .snd or dns. header.');
+  // DEC uses a different signature and, like Sun/NeXT, has a byte-swapped variant.
+  const little = magic === 0x646e732e || magic === 0x0064732e;
+  if (!little && magic !== 0x2e736e64 && magic !== 0x2e736400)
+    throw new Error('Expected a Sun/NeXT or DEC AU header.');
   const offset = view.getUint32(4, little), declaredSize = view.getUint32(8, little), encoding = view.getUint32(12, little);
   const sampleRate = view.getUint32(16, little), count = view.getUint32(20, little), width = sampleWidths[encoding];
   if (!width) throw new Error('Unsupported AU encoding. Use integer PCM, normalized float, or G.711 A-law/μ-law.');
