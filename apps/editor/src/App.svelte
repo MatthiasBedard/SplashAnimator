@@ -18157,7 +18157,6 @@
                 {/if}
               {/if}
               <button disabled={documentActionBlocked()} onclick={()=>{menu='';workspaceManagerOpen=true;}}>Workspaces…</button>
-              <button aria-pressed={panelLayout.sidebarVisible} onclick={()=>panelLayout={...panelLayout,sidebarVisible:!panelLayout.sidebarVisible}}>Show properties sidebar</button>
               <hr />
               {#each PANEL_CATALOG as [id,label]}<button aria-pressed={!panelLayout.hidden.includes(id)} onclick={()=>{panelLayout=togglePanel(panelLayout,id,'hidden');if(!panelLayout.hidden.includes(id))panelLayout={...panelLayout,sidebarVisible:true,sidebarCollapsed:false};}}><span aria-hidden="true">{panelLayout.hidden.includes(id)?'　':'✓'} </span>{label}</button>{/each}
               <hr />

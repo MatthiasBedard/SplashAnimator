@@ -506,25 +506,16 @@ test('dismissing recovery with Space returns focus to the current stage', async 
   expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBeNull();
 });
 
-test('Window shows/hides every property panel and the entire sidebar without document edits', async ({
+test('Window toggles individual property panels without a sidebar visibility command', async ({
   page,
 }) => {
   const read = await setup(page),
     original = await read();
   const menu = await windowMenu(page);
+  await expect(menu.getByRole('button', { name: 'Show properties sidebar', exact: true })).toHaveCount(0);
   await menu.getByRole('button', { name: 'Layer', exact: true }).click();
   await expect(body(page, 'layer')).toBeHidden();
   await menu.getByRole('button', { name: 'Layer', exact: true }).click();
-  await expect(body(page, 'layer')).toBeVisible();
-  const width = await page
-    .getByLabel('Drawing stage', { exact: true })
-    .evaluate((n) => n.clientWidth);
-  await menu.getByRole('button', { name: 'Show properties sidebar', exact: true }).click();
-  await expect(page.locator('aside.inspector')).toBeHidden();
-  await expect
-    .poll(() => page.getByLabel('Drawing stage', { exact: true }).evaluate((n) => n.clientWidth))
-    .toBeGreaterThan(width);
-  await menu.getByRole('button', { name: 'Show properties sidebar', exact: true }).click();
   await expect(body(page, 'layer')).toBeVisible();
   expect(await read()).toEqual(original);
 });
@@ -671,9 +662,9 @@ test('numeric tool drafts survive hide, collapse, tabs and sidebar changes', asy
   await page.getByRole('tab', { name: 'Pencil', exact: true }).click();
   await expect(input).toHaveValue('83');
   await page.getByRole('button', { name: 'Collapse Pencil panel', exact: true }).click();
+  await page.getByRole('button', { name: 'Collapse Properties sidebar', exact: true }).click();
+  await page.getByRole('button', { name: 'Expand Properties sidebar', exact: true }).click();
   const menu = await windowMenu(page);
-  await menu.getByRole('button', { name: 'Show properties sidebar', exact: true }).click();
-  await menu.getByRole('button', { name: 'Show properties sidebar', exact: true }).click();
   await menu.getByRole('button', { name: 'Expand all panels', exact: true }).click();
   await expect(input).toHaveValue('83');
   expect(await node!.evaluate((n) => n.isConnected)).toBe(true);

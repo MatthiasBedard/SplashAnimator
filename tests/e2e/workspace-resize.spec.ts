@@ -229,18 +229,18 @@ test('a taller timeline reveals and targets additional rows and keeps the playhe
   expect(await f.read()).toEqual(f.project);
 });
 
-test('sidebar hide/show and Window reset preserve saved sizes or restore defaults', async ({
+test('sidebar collapse and Window reset preserve saved sizes or restore defaults', async ({
   page,
 }) => {
   const f = await setup(page);
   await f.drag('inspector', -100);
   await f.drag('tools', 40);
   await f.drag('timeline', 0, -56);
-  await page.getByRole('button', { name: 'Window', exact: true }).click();
-  await page.getByRole('button', { name: 'Show properties sidebar', exact: true }).click();
+  await page.getByRole('button', { name: 'Collapse Properties sidebar', exact: true }).click();
   await expect(f.handles.inspector).toHaveCount(0);
-  await page.getByRole('button', { name: 'Show properties sidebar', exact: true }).click();
+  await page.getByRole('button', { name: 'Expand Properties sidebar', exact: true }).click();
   expect(await f.size('inspector')).toBe(362);
+  await page.getByRole('button', { name: 'Window', exact: true }).click();
   await page.getByRole('button', { name: 'Reset panel layout', exact: true }).click();
   await expect.poll(() => f.size('tools')).toBe(84);
   expect(await f.size('inspector')).toBe(262);
