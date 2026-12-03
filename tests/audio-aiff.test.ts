@@ -76,6 +76,31 @@ it.each([
 });
 
 it.each([
+  [125, [0, 1, 2, 3, 4, 5, 6]],
+  [142, [2, 0, 1, 4, 5, 6, 3]],
+] as const)('imports explicitly ordered 6.1 AIFF and AIFF-C layout %i', (tag, order) => {
+  const pulses = Array.from({ length: 7 }, (_, speaker) =>
+    Array.from({ length: 7 }, (_, frame) => speaker === frame ? 32767 : 0));
+  const source = order.map(speaker => pulses[speaker]);
+  const reference = decodePcmWav(surroundPcm16WavFixture([0, 1, 2, 3, 6, 4, 5].map(speaker => pulses[speaker]), 44100, 0x70f));
+  const layout = (tag << 16) | 7;
+  for (const fixture of [
+    pcm16AiffFixture(source), leftAlignedAiffFixture(source, 16, true, 3, true),
+    float64AifcFixture(source.map(channel => channel.map(sample => sample / 32768)), 3),
+  ]) {
+    const tagged = withAiffChannelTag(fixture, layout);
+    const decoded = decodePcmAiff(tagged);
+    expect(decoded).toMatchObject({ frames: 7, sampleRate: 44100, channels: reference.channels });
+    expect(decoded.channels.map(channel => Array.from(channel, sample => sample * 32768))).toEqual([
+      [10498, 0, 7423, 0, 7423, 0, 7423],
+      [0, 10498, 7423, 0, 0, 7423, 7423],
+    ]);
+    expect(() => decodePcmAiff(fixture)).toThrow(/6\.1 channel layout/);
+    expect(() => decodePcmAiff(tagged, { maxPcmBytes: 195 })).toThrow(/budget/);
+  }
+});
+
+it.each([
   [126, [0, 1, 2, 3, 4, 5, 6, 7]],
   [127, [2, 6, 7, 0, 1, 4, 5, 3]],
   [128, [0, 1, 2, 3, 4, 5, 6, 7]],

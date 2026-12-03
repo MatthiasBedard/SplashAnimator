@@ -20,7 +20,7 @@ function decodeAiffDpcm(view: DataView, start: number, channels: Float32Array[],
 }
 
 type SurroundOrder = readonly [left: number, right: number, leftSurround: number, rightSurround: number,
-  center?: number, lfe?: number, additionalPair?: readonly [left: number, right: number]];
+  center?: number, lfe?: number, extra?: { backCenter?: number; pair?: readonly [left: number, right: number] }];
 const surroundOrders = new Map<number, SurroundOrder>([
   [(108 << 16) | 4, [0, 1, 2, 3]], // Apple quadraphonic
   [(117 << 16) | 5, [0, 1, 3, 4, 2]], // MPEG 5.0 A–D
@@ -31,9 +31,11 @@ const surroundOrders = new Map<number, SurroundOrder>([
   [(122 << 16) | 6, [0, 1, 2, 3, 4, 5]],
   [(123 << 16) | 6, [0, 2, 3, 4, 1, 5]],
   [(124 << 16) | 6, [1, 2, 3, 4, 0, 5]],
-  [(126 << 16) | 8, [0, 1, 4, 5, 2, 3, [6, 7]]], // MPEG 7.1 A–C
-  [(127 << 16) | 8, [3, 4, 5, 6, 0, 7, [1, 2]]],
-  [(128 << 16) | 8, [0, 1, 4, 5, 2, 3, [6, 7]]],
+  [(125 << 16) | 7, [0, 1, 4, 5, 2, 3, { backCenter: 6 }]], // MPEG 6.1 A
+  [(142 << 16) | 7, [1, 2, 3, 4, 0, 6, { backCenter: 5 }]], // AAC 6.1 speaker order
+  [(126 << 16) | 8, [0, 1, 4, 5, 2, 3, { pair: [6, 7] }]], // MPEG 7.1 A–C
+  [(127 << 16) | 8, [3, 4, 5, 6, 0, 7, { pair: [1, 2] }]],
+  [(128 << 16) | 8, [0, 1, 4, 5, 2, 3, { pair: [6, 7] }]],
 ]);
 
 function readAiffInteger(view: DataView, at: number, width: number, little: boolean, paddingMask: number) {
@@ -58,20 +60,23 @@ function readAiffFloat(view: DataView, at: number, width: number) {
 
 function downmixAiffSurround(start: number, frames: number, count: number, width: number,
   readSample: (at: number) => number, validateLfe: boolean, order: SurroundOrder) {
-  const [left, right, leftSurround, rightSurround, center, lfe, additionalPair] = order;
+  const [left, right, leftSurround, rightSurround, center, lfe, extra] = order;
+  const { pair, backCenter } = extra ?? {};
   const output = [new Float32Array(frames), new Float32Array(frames)];
   const centerGain = Math.SQRT1_2;
-  const surroundGain = additionalPair ? 0.5 : Math.SQRT1_2;
-  const headroom = 1 + Number(center !== undefined) * centerGain + (additionalPair ? 2 : 1) * surroundGain;
+  const surroundGain = pair ? 0.5 : Math.SQRT1_2;
+  const centerCount = Number(center !== undefined) + Number(backCenter !== undefined);
+  const headroom = 1 + centerCount * centerGain + (pair ? 2 : 1) * surroundGain;
   const read = (at: number, channel: number) => readSample(at + channel * width);
   for (let frame = 0, at = start; frame < frames; frame++, at += count * width) {
     if (validateLfe && lfe !== undefined) read(at, lfe);
-    const shared = center === undefined ? 0 : read(at, center) * centerGain;
+    let shared = center === undefined ? 0 : read(at, center) * centerGain;
+    if (backCenter !== undefined) shared += read(at, backCenter) * centerGain;
     let leftPair = read(at, leftSurround);
     let rightPair = read(at, rightSurround);
-    if (additionalPair) {
-      leftPair += read(at, additionalPair[0]);
-      rightPair += read(at, additionalPair[1]);
+    if (pair) {
+      leftPair += read(at, pair[0]);
+      rightPair += read(at, pair[1]);
     }
     output[0][frame] = quantizePcm16((read(at, left) + shared + leftPair * surroundGain) / headroom);
     output[1][frame] = quantizePcm16((read(at, right) + shared + rightPair * surroundGain) / headroom);
@@ -136,7 +141,7 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
    const sampleRate=Number(mantissa>>BigInt(shift));
    const uncompressed = encoding === 'NONE' || encoding === 'sowt';
    const supportedSize = uncompressed ? bits >= 1 && bits <= 32 : ima4 || adp4 || floatBits || [8, 16, 24, 32].includes(bits);
-   const surroundPcm = ((count >= 4 && count <= 6) || count === 8) &&
+   const surroundPcm = count >= 4 && count <= 8 &&
      (uncompressed || encoding === 'twos' || taggedPcmBits !== undefined || floatBits !== undefined);
    if(!supportedSize||(count!==1&&count!==2&&!surroundPcm)||!frames||sampleRate<8000||sampleRate>192000)throw new Error('AIFF requires supported mono, stereo, or tagged surround samples at 8000–192000 Hz.');
    if(frames*count*4>maxPcmBytes)throw new Error('AIFF decoded PCM exceeds the byte budget.');
@@ -169,7 +174,8 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
  if(count>2){
   const order=channelTag!==undefined&&(channelTag&0xffff)===count?surroundOrders.get(channelTag):undefined;
   if(!order){
-   const layout = count === 4 ? 'quadraphonic' : count === 8 ? 'MPEG 7.1' : `MPEG 5.${count - 5}`;
+   const layout = count === 4 ? 'quadraphonic' : count === 7 ? '6.1' :
+     count === 8 ? 'MPEG 7.1' : `MPEG 5.${count - 5}`;
    throw new Error(`AIFF with ${count} channels requires a supported ${layout} channel layout in its CHAN chunk.`);
   }
   const readSample = floating ? (at: number) => readAiffFloat(view, at, width) :
