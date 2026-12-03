@@ -2332,6 +2332,7 @@
   import { onMount, onDestroy, setContext, tick, untrack } from 'svelte';
   import TimelinePanel from './TimelinePanel.svelte';
   import CanvasResizeOverlay, { type CanvasResizeBounds } from './CanvasResizeOverlay.svelte';
+  import InlineLayerName from './InlineLayerName.svelte';
   import TimelineLayerControls from './TimelineLayerControls.svelte';
   import {paintTimeline} from './timeline-paint';
   import { canvasTheme } from './canvas-theme';
@@ -4951,6 +4952,7 @@
     'Toggle layer visibility',
     'Toggle layer lock',
     'Rename layer',
+    'Rename folder',
     'Toggle layer outline',
     'Edit layer properties',
     'Place library audio on timeline',
@@ -6698,25 +6700,41 @@
     if(scopedSymbol && candidate.layers[0].id!=='@base')throw Error('Keep the symbol base layer at the bottom of the timeline.');
     project=candidate;
   },true);}
-  type LayerRenameOwner={source:Project;history:typeof history;revision:number;id:string;layer:Project['layers'][number];name:string};
-  let layerRename=$state.raw<LayerRenameOwner|null>(null);
-  function layerRenameCurrent(owner:LayerRenameOwner){return project===owner.source&&history===owner.history&&historyTick===owner.revision&&project.layers.includes(owner.layer)&&owner.layer.name===owner.name&&!busy&&!gesture&&!timelineDrag&&!playing&&!preview&&!modal;}
-  function beginLayerRename(id:string){
-    if(busy||gesture||timelineDrag||playing||preview||modal)return;
-    const layer=project.layers.find(l=>l.id===id);if(!layer)return;
-    layerRename={source:project,history,revision:historyTick,id,layer,name:layer.name};
+  type RenameKind = 'layer' | 'folder';
+  type TimelineRename = {
+    kind: RenameKind;
+    item: { id: string; name: string };
+    name: string;
+    source: Project;
+    history: typeof history;
+    revision: number;
+  };
+  let timelineRename = $state.raw<TimelineRename | null>(null);
+  function timelineRenameCurrent(owner: TimelineRename) {
+    const items = owner.kind === 'folder' ? project.folders : project.layers;
+    return project === owner.source && history === owner.history && historyTick === owner.revision &&
+      items?.some(item => item === owner.item) && owner.item.name === owner.name &&
+      !busy && !gesture && !timelineDrag && !playing && !preview && !modal;
   }
-  function closeLayerRename(owner:LayerRenameOwner,restoreFocus:boolean,name?:string){
-    if(layerRename!==owner)return;
-    const current=layerRenameCurrent(owner);layerRename=null;
-    if(current&&name!==undefined&&name!==owner.name&&name.trim()&&name.length<=80)
-      edit('Rename layer',()=>{owner.layer.name=name;},true);
-    if(restoreFocus)void tick().then(()=>{
-      if(project!==owner.source||layerRename)return;
-      Array.from(document.querySelectorAll<HTMLElement>('.layer-row')).find(row=>row.dataset.contextId===owner.id)?.querySelector<HTMLButtonElement>('button.layer-name')?.focus();
+  function beginTimelineRename(kind: RenameKind, id: string) {
+    if (busy || gesture || timelineDrag || playing || preview || modal) return;
+    const items = kind === 'folder' ? project.folders : project.layers;
+    const item = items?.find(item => item.id === id);
+    if (item) timelineRename = { kind, item, name: item.name, source: project, history, revision: historyTick };
+  }
+  function closeTimelineRename(owner: TimelineRename, restoreFocus: boolean, name?: string) {
+    if (timelineRename !== owner) return;
+    const current = timelineRenameCurrent(owner);
+    timelineRename = null;
+    if (current && name !== undefined && name !== owner.name && name.trim() && name.length <= 80)
+      edit(owner.kind === 'folder' ? 'Rename folder' : 'Rename layer', () => { owner.item.name = name; }, true);
+    if (restoreFocus) void tick().then(() => {
+      if (project !== owner.source || timelineRename) return;
+      const row = `[data-context="${owner.kind}"][data-context-id="${CSS.escape(owner.item.id)}"]`;
+      layerList?.querySelector<HTMLButtonElement>(`${row} .${owner.kind}-name`)?.focus();
     });
   }
-  $effect(()=>{const owner=layerRename;if(owner&&!layerRenameCurrent(owner))layerRename=null;});
+  $effect(() => { if (timelineRename && !timelineRenameCurrent(timelineRename)) timelineRename = null; });
   let layerProperties=$state.raw<{allowGuide:boolean;mask:boolean;layer:Project['layers'][number];apply:(values:{mask:boolean;guide:boolean;name:string;visible:boolean;locked:boolean;outline:boolean;outlineColor:string})=>void}>();
   let layerPropertiesError=$state('');
   $effect(()=>{if(modal!=='layerProperties')layerProperties=undefined;});
@@ -12530,7 +12548,7 @@
       case 'outlineLayer': toggleLayerOption(activeLayer,'outline'); break;
       case 'showLayer': toggleLayerOption(activeLayer,'visible'); break;
       case 'lockLayer': toggleLayerOption(activeLayer,'locked'); break;
-      case 'renameLayer': beginLayerRename(layerId); break;
+      case 'renameLayer': beginTimelineRename('layer', layerId); break;
       case 'stereoWaveforms': if(layerWaveformsAvailable||timelineAudioLaneHeight)showStereoWaveforms=!showStereoWaveforms; break;
       case 'auditionSeeking': timelineWaveform?.toggleAudition(); break;
       case 'refreshWaveform': timelineWaveform?.refreshWaveform(); break;
@@ -19250,8 +19268,10 @@
         {#snippet rows()}
             {#each visibleLayers as layer}
               {@const depth = layer.folderRowId ? folderPath(project, layer.folderRowId).length - 1 : folderPath(project, layer.folderId).length}
+              {@const rename = timelineRename?.kind === (layer.folderRowId ? 'folder' : 'layer') &&
+                timelineRename.item.id === (layer.folderRowId ?? layer.id) ? timelineRename : null}
               <div
-                draggable={layerRename?.id!==layer.id}
+                draggable={!rename}
                 role="group"
                 aria-label={layer.folderRowId
                   ? 'Folder row ' + layer.name
@@ -19295,18 +19315,29 @@
                       layerStart = 0;
                     }}>{collapsedFolders.includes(layer.folderRowId) ? '▸' : '▾'}</button
                   >
-                  <button
+                  {#if rename}
+                    <InlineLayerName label="Rename folder" name={rename.name}
+                      commit={(name, restore)=>closeTimelineRename(rename, restore, name)}
+                      cancel={restore=>closeTimelineRename(rename, restore)} />
+                  {:else}<button
                     class="folder-name"
-                    ondblclick={() => openFolderDialog(layer.folderRowId)}
+                    aria-keyshortcuts={shortcutAria(shortcutOverrides,'renameLayer',macShortcuts)}
+                    title={shortcutTitle('Rename '+layer.name,'renameLayer')}
+                    onkeydown={event=>{
+                      if (event.defaultPrevented || shortcutForKey(event,shortcutOverrides) !== 'renameLayer') return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      if (!event.repeat) beginTimelineRename('folder', layer.folderRowId!);
+                    }}
+                    ondblclick={() => beginTimelineRename('folder', layer.folderRowId!)}
                     onclick={() => {
                       selectedFolder = layer.folderRowId!;
                       frameAnchor = frame;
                       frameAnchorLayer = layerId;
-                    }}>{layer.name}</button
-                  >
+                    }}>{layer.name}</button>{/if}
                 {:else}
-                  <TimelineLayerControls {shortcutTitle} renameShortcut={shortcutAria(shortcutOverrides,'renameLayer',macShortcuts)} isRenameKey={event=>shortcutForKey(event,shortcutOverrides)==='renameLayer'} {layer} current={layer.id===layerId} icon={project.layerMasks?.some(m=>m.maskLayerId===layer.id)?'◩':maskOwner(layer.id)?'↳':layer.guideLayer?'⌁':'▱'} tween={tweenLayerLabel(layer)} renaming={layerRename?.id===layer.id} name={layerRename?.id===layer.id?layerRename.name:layer.name}
-                  select={()=>{layerId=layer.id;selected=[];}} rename={()=>beginLayerRename(layer.id)} commit={(name,restore)=>{if(layerRename)closeLayerRename(layerRename,restore,name);}} cancel={restore=>{if(layerRename)closeLayerRename(layerRename,restore);}}
+                  <TimelineLayerControls {shortcutTitle} renameShortcut={shortcutAria(shortcutOverrides,'renameLayer',macShortcuts)} isRenameKey={event=>shortcutForKey(event,shortcutOverrides)==='renameLayer'} {layer} current={layer.id===layerId} icon={project.layerMasks?.some(m=>m.maskLayerId===layer.id)?'◩':maskOwner(layer.id)?'↳':layer.guideLayer?'⌁':'▱'} tween={tweenLayerLabel(layer)} renaming={!!rename} name={rename?.name ?? layer.name}
+                  select={()=>{layerId=layer.id;selected=[];}} rename={()=>beginTimelineRename('layer',layer.id)} commit={(name,restore)=>{if(rename)closeTimelineRename(rename,restore,name);}} cancel={restore=>{if(rename)closeTimelineRename(rename,restore);}}
                   toggle={kind=>toggleLayerOption(layer,kind)}/>
 
                 {/if}

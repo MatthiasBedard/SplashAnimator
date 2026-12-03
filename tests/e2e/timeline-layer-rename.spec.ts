@@ -75,6 +75,42 @@ test('double-click layer name renames in place with selected text, one Undo/Redo
   expect(await f.read()).toEqual(expected);
   expect(f.errors).toEqual([]);
 });
+test('double-click folder name edits it inline with cancel, blur, undo and redo', async ({ page }) => {
+  const { p, read, errors } = await setup(page);
+  const row = page.locator('[data-context="folder"][data-context-id="art"]');
+  const button = row.locator('.folder-name');
+  const input = row.getByRole('textbox', { name: 'Rename folder' });
+  await button.dblclick();
+  await expect(input).toBeFocused();
+  expect(await input.evaluate((field: HTMLInputElement) =>
+    field.value.substring(field.selectionStart!, field.selectionEnd!))).toBe('Art');
+  await expect(row).toHaveAttribute('draggable', 'false');
+  await input.fill('Canceled');
+  await input.press('Escape');
+  await expect(button).toBeFocused();
+  expect(await read()).toEqual(p);
+
+  await button.dblclick();
+  await input.fill('Characters');
+  await input.press('Enter');
+  await expect(button).toBeFocused();
+  const renamed = structuredClone(p);
+  renamed.folders![0].name = 'Characters';
+  await expect.poll(read).toEqual(renamed);
+  await page.keyboard.press('Control+z');
+  await expect.poll(read).toEqual(p);
+  await page.keyboard.press('Control+Shift+z');
+  await expect.poll(read).toEqual(renamed);
+
+  await button.press('F2');
+  await input.fill('Cast');
+  await input.press('Tab');
+  await expect(button).toHaveText('Cast');
+  renamed.folders![0].name = 'Cast';
+  await expect.poll(read).toEqual(renamed);
+  expect(errors).toEqual([]);
+});
+
 test('F2 renames the focused layer without selecting it first', async ({ page }) => {
   const f = await setup(page);
   const row = (name: string) => f.row(name).locator('button.layer-name');

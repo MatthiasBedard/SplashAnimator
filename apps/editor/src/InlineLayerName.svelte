@@ -2,10 +2,12 @@
   import { onMount, untrack } from 'svelte';
   let {
     name,
+    label = 'Rename layer',
     commit,
     cancel,
   }: {
     name: string;
+    label?: string;
     commit: (name: string, restoreFocus: boolean) => void;
     cancel: (restoreFocus: boolean) => void;
   } = $props();
@@ -33,7 +35,7 @@
 
 <input
   class="rename-layer-input"
-  aria-label="Rename layer"
+  aria-label={label}
   title="Enter to save; Escape to cancel"
   maxlength="80"
   bind:this={input}
