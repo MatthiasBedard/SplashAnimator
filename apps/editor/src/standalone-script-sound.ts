@@ -12,21 +12,28 @@ export function createStandaloneScriptSound(packed:readonly PackedScriptSound[])
   if(packed.length>256||assets.size!==packed.length||packed.reduce((sum,value)=>sum+value.bytes.length,0)>32*1024*1024||
       packed.reduce((sum,value)=>sum+value.item.frames*value.item.channels*4,0)>128*1024*1024)throw Error('Published sound exceeds its source budget.');
   let context:AudioContext|undefined,closed=false;
+  let activationRequested = false;
   const buffers=new Map<string,AudioBuffer>();
   let voices:{source:AudioBufferSourceNode;gain:GainNode}[]=[];
   function stop(){for(const voice of voices){voice.source.onended=null;try{voice.source.stop();}catch{/* Already ended. */}voice.source.disconnect();voice.gain.disconnect();}voices=[];}
   return {
     async activate(){
       if(closed)throw Error('Published sound is closed.');
-      context??=new AudioContext();
-      await context.resume();
-      if(context.state!=='running')throw Error('Press a playback control to enable audio.');
+      const current = context ??= new AudioContext();
+      activationRequested = true;
+      await current.resume();
+      if (closed) throw Error('Published sound is closed.');
+      if (!activationRequested) {
+        await current.suspend();
+        throw Error('Published audio was interrupted.');
+      }
+      if(current.state!=='running')throw Error('Press a playback control to enable audio.');
     },
     currentTime() {
       if (!context || closed) throw Error('Published audio is not active.');
       return context.currentTime;
     },
-    pause(){stop();if(context)void context.suspend().catch(()=>{});},
+    pause(){activationRequested=false;stop();if(context)void context.suspend().catch(()=>{});},
     close(){closed=true;stop();buffers.clear();if(context)void context.close().catch(()=>{});},
     prepare(state:ScriptState,tick:number,fps:number){
       if(!context||context.state!=='running'||closed)throw Error('Published audio is not active.');
@@ -50,12 +57,13 @@ export function createStandaloneScriptSound(packed:readonly PackedScriptSound[])
         if(closed||context?.state!=='running')throw Error('Published audio was interrupted.');
         const candidate:typeof voices=[];
         try{
+          const when = context.currentTime;
           for(const item of prepared){
             const source=context.createBufferSource(),gain=context.createGain();candidate.push({source,gain});
             source.buffer=item.buffer;source.loop=item.loop;source.loopEnd=item.buffer.duration;gain.gain.value=item.gain;
             source.connect(gain);gain.connect(context.destination);
             source.onended=()=>{source.disconnect();gain.disconnect();voices=voices.filter(voice=>voice.source!==source);};
-            source.start(context.currentTime,item.offset);if(Number.isFinite(item.duration))source.stop(context.currentTime+item.duration);
+            source.start(when,item.offset);if(Number.isFinite(item.duration))source.stop(when+item.duration);
           }
         }catch(error){for(const voice of candidate){try{voice.source.stop();}catch{/* Not started. */}voice.source.disconnect();voice.gain.disconnect();}throw error;}
         stop();voices=candidate;
