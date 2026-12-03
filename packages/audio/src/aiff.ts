@@ -53,6 +53,15 @@ const surroundOrders = new Map<number, SurroundOrder>([
   [(184 << 16) | 8, [1, 2, [3, 4], 0, 5, { pair: [6, 7] }]], // AAC 7.1 C, height pair
 ]);
 
+// Reuse the mask with the same downmix positions: L, R, C, LFE, then stereo
+// pairs. Side, rear and height pairs all have the same weight in this mix.
+const atmosDownmixMasks = new Map([
+  [(194 << 16) | 8, 0x560f],  // 5.1.2
+  [(195 << 16) | 10, 0x2d60f], // 5.1.4
+  [(196 << 16) | 10, 0x563f],  // 7.1.2
+  [(192 << 16) | 12, 0x2d63f], // 7.1.4
+]);
+
 function readAiffInteger(view: DataView, at: number, width: number, little: boolean, paddingMask: number) {
   if (view.getUint8(little ? at : at + width - 1) & paddingMask)
     throw new Error('AIFF PCM samples must have zero padding bits.');
@@ -190,7 +199,8 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
  if(data.size!==encodedSize&&data.size!==blockEnd)throw new Error('Missing or inconsistent AIFF audio data.');
  const {frames,sampleRate,count,width,paddingMask,little,unsigned,floating,g711}=format;
  if(count>2){
-  const bitmapLayout = channelTag === (1 << 16) ? speakerBitmapLayout(channelBitmap, count) : undefined;
+  const mask = channelTag === (1 << 16) ? channelBitmap : atmosDownmixMasks.get(channelTag ?? 0);
+  const bitmapLayout = mask === undefined ? undefined : speakerBitmapLayout(mask, count);
   const readSample = floating ? (at: number) => readAiffFloat(view, at, width) :
     (at: number) => readAiffInteger(view, at, width, little, paddingMask);
   const validateLfe = floating || paddingMask !== 0;
