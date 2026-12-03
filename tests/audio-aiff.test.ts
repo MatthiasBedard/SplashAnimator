@@ -52,6 +52,31 @@ it('validates floating-point samples on an omitted bitmap LFE channel', () => {
 });
 
 it.each([
+  [113, [0, 1, 2], 0x007],        // MPEG 3.0 A
+  [114, [2, 0, 1], 0x007],        // MPEG 3.0 B
+  [115, [0, 1, 2, 3], 0x107],     // MPEG 4.0 A
+  [116, [2, 0, 1, 3], 0x107],     // MPEG 4.0 B
+  [131, [0, 1, 2], 0x103],        // ITU back center
+  [133, [0, 1, 2], 0x00b],        // DVD 2.1
+  [136, [0, 1, 2, 3], 0x00f],     // DVD 3.1
+  [137, [0, 1, 2, 3, 4], 0x10f],  // DVD 4.1
+] as const)('imports AIFF and AIFF-C with named center and LFE layout %i', (tag, speakerOrder, bitmap) => {
+  const pulses = speakerOrder.map((_, index) => speakerOrder.map((_, frame) => frame === index ? .5 : 0));
+  const expected = decodePcmWav(extensibleWavFixture(pulses, 44100, 32, true, 32, bitmap));
+  const ordered = speakerOrder.map(index => pulses[index]);
+  const sources = [pcm16AiffFixture(ordered.map(channel => channel.map(sample => sample * 32768))), float64AifcFixture(ordered)];
+  for (const source of sources) {
+    const decoded = decodePcmAiff(withAiffChannelTag(source, (tag << 16) | speakerOrder.length));
+    expect(decoded).toEqual({ frames: speakerOrder.length, sampleRate: 44100, channels: expected.channels });
+  }
+});
+
+it('validates floating-point samples on an omitted DVD LFE channel', () => {
+  const source = float64AifcFixture([[0], [0], [0], [Infinity], [0]]);
+  expect(() => decodePcmAiff(withAiffChannelTag(source, (137 << 16) | 5))).toThrow(/samples must be finite/);
+});
+
+it.each([
   [121, [0, 1, 2, 3, 4, 5]],
   [122, [0, 1, 4, 5, 2, 3]],
   [123, [0, 2, 1, 4, 5, 3]],
@@ -92,8 +117,8 @@ it.each([
     ]);
     expect(tagged).toEqual(original);
     expect(() => decodePcmAiff(tagged, { maxPcmBytes: 99 })).toThrow(/budget/);
-    expect(() => decodePcmAiff(source)).toThrow(/MPEG 5\.0 channel layout/);
-    expect(() => decodePcmAiff(withAiffChannelTag(source, (121 << 16) | 6))).toThrow(/MPEG 5\.0 channel layout/);
+    expect(() => decodePcmAiff(source)).toThrow(/requires a supported channel layout/);
+    expect(() => decodePcmAiff(withAiffChannelTag(source, (121 << 16) | 6))).toThrow(/requires a supported channel layout/);
   }
 });
 
@@ -117,7 +142,7 @@ it.each([
       [10498, 0, 7423, 0, 7423, 0, 7423],
       [0, 10498, 7423, 0, 0, 7423, 7423],
     ]);
-    expect(() => decodePcmAiff(fixture)).toThrow(/6\.1 channel layout/);
+    expect(() => decodePcmAiff(fixture)).toThrow(/requires a supported channel layout/);
     expect(() => decodePcmAiff(tagged, { maxPcmBytes: 195 })).toThrow(/budget/);
   }
 });
@@ -144,7 +169,7 @@ it.each([
     expect(decoded.channels).toEqual(decodePcmWav(wave).channels);
     expect(tagged).toEqual(original);
     expect(() => decodePcmAiff(tagged, { maxPcmBytes: 255 })).toThrow(/budget/);
-    expect(() => decodePcmAiff(source)).toThrow(/MPEG 7\.1 channel layout/);
+    expect(() => decodePcmAiff(source)).toThrow(/requires a supported channel layout/);
     expect(() => decodePcmAiff(withAiffChannelTag(tagged, layout))).toThrow(/channel layout/);
   }
 });
@@ -167,7 +192,7 @@ it.each([
   expect(result).toMatchObject({ frames: 12, sampleRate: 44100, channels: reference.channels });
   if (bits === 64) expect(Array.from(result.channels[0].slice(-2))).toEqual([0, 1 / 32768]);
   expect(tagged).toEqual(original);
-  expect(() => decodePcmAiff(source)).toThrow(/MPEG 7\.1 channel layout/);
+  expect(() => decodePcmAiff(source)).toThrow(/requires a supported channel layout/);
   expect(() => decodePcmAiff(tagged, { maxPcmBytes: 383 })).toThrow(/budget/);
 
   for (const invalid of [NaN, Infinity, 1.125, -1.125]) {

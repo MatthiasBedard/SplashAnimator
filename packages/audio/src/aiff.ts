@@ -20,23 +20,32 @@ function decodeAiffDpcm(view: DataView, start: number, channels: Float32Array[],
   }
 }
 
-type SurroundOrder = readonly [left: number, right: number, leftSurround: number, rightSurround: number,
-  center?: number, lfe?: number, extra?: { backCenter?: number; pair?: readonly [left: number, right: number] }];
+type SpeakerPair = readonly [left: number, right: number];
+type SurroundOrder = readonly [left: number, right: number, surrounds?: SpeakerPair,
+  center?: number, lfe?: number, extra?: { backCenter?: number; pair?: SpeakerPair }];
 const surroundOrders = new Map<number, SurroundOrder>([
-  [(108 << 16) | 4, [0, 1, 2, 3]], // Apple quadraphonic
-  [(117 << 16) | 5, [0, 1, 3, 4, 2]], // MPEG 5.0 A–D
-  [(118 << 16) | 5, [0, 1, 2, 3, 4]],
-  [(119 << 16) | 5, [0, 2, 3, 4, 1]],
-  [(120 << 16) | 5, [1, 2, 3, 4, 0]],
-  [(121 << 16) | 6, [0, 1, 4, 5, 2, 3]], // MPEG 5.1 A–D
-  [(122 << 16) | 6, [0, 1, 2, 3, 4, 5]],
-  [(123 << 16) | 6, [0, 2, 3, 4, 1, 5]],
-  [(124 << 16) | 6, [1, 2, 3, 4, 0, 5]],
-  [(125 << 16) | 7, [0, 1, 4, 5, 2, 3, { backCenter: 6 }]], // MPEG 6.1 A
-  [(142 << 16) | 7, [1, 2, 3, 4, 0, 6, { backCenter: 5 }]], // AAC 6.1 speaker order
-  [(126 << 16) | 8, [0, 1, 4, 5, 2, 3, { pair: [6, 7] }]], // MPEG 7.1 A–C
-  [(127 << 16) | 8, [3, 4, 5, 6, 0, 7, { pair: [1, 2] }]],
-  [(128 << 16) | 8, [0, 1, 4, 5, 2, 3, { pair: [6, 7] }]],
+  [(108 << 16) | 4, [0, 1, [2, 3]]], // Apple quadraphonic
+  [(113 << 16) | 3, [0, 1, undefined, 2]], // MPEG 3.0 A/B
+  [(114 << 16) | 3, [1, 2, undefined, 0]],
+  [(115 << 16) | 4, [0, 1, undefined, 2, undefined, { backCenter: 3 }]], // MPEG 4.0 A/B
+  [(116 << 16) | 4, [1, 2, undefined, 0, undefined, { backCenter: 3 }]],
+  [(117 << 16) | 5, [0, 1, [3, 4], 2]], // MPEG 5.0 A–D
+  [(118 << 16) | 5, [0, 1, [2, 3], 4]],
+  [(119 << 16) | 5, [0, 2, [3, 4], 1]],
+  [(120 << 16) | 5, [1, 2, [3, 4], 0]],
+  [(121 << 16) | 6, [0, 1, [4, 5], 2, 3]], // MPEG 5.1 A–D
+  [(122 << 16) | 6, [0, 1, [2, 3], 4, 5]],
+  [(123 << 16) | 6, [0, 2, [3, 4], 1, 5]],
+  [(124 << 16) | 6, [1, 2, [3, 4], 0, 5]],
+  [(125 << 16) | 7, [0, 1, [4, 5], 2, 3, { backCenter: 6 }]], // MPEG 6.1 A
+  [(126 << 16) | 8, [0, 1, [4, 5], 2, 3, { pair: [6, 7] }]], // MPEG 7.1 A–C
+  [(127 << 16) | 8, [3, 4, [5, 6], 0, 7, { pair: [1, 2] }]],
+  [(128 << 16) | 8, [0, 1, [4, 5], 2, 3, { pair: [6, 7] }]],
+  [(131 << 16) | 3, [0, 1, undefined, 2]], // ITU left, right, rear center
+  [(133 << 16) | 3, [0, 1, undefined, undefined, 2]], // DVD 2.1
+  [(136 << 16) | 4, [0, 1, undefined, 2, 3]], // DVD 3.1
+  [(137 << 16) | 5, [0, 1, undefined, 2, 3, { backCenter: 4 }]], // DVD 4.1
+  [(142 << 16) | 7, [1, 2, [3, 4], 0, 6, { backCenter: 5 }]], // AAC 6.1 speaker order
 ]);
 
 function readAiffInteger(view: DataView, at: number, width: number, little: boolean, paddingMask: number) {
@@ -61,11 +70,11 @@ function readAiffFloat(view: DataView, at: number, width: number) {
 
 function downmixAiffSurround(start: number, frames: number, count: number, width: number,
   readSample: (at: number) => number, validateLfe: boolean, order: SurroundOrder) {
-  const [left, right, leftSurround, rightSurround, center, lfe, extra] = order;
+  const [left, right, surrounds, center, lfe, extra] = order;
   const { pair, backCenter } = extra ?? {};
   const output = [new Float32Array(frames), new Float32Array(frames)];
   const centerGain = Math.SQRT1_2;
-  const surroundGain = pair ? 0.5 : Math.SQRT1_2;
+  const surroundGain = pair ? 0.5 : surrounds ? Math.SQRT1_2 : 0;
   const centerCount = Number(center !== undefined) + Number(backCenter !== undefined);
   const headroom = 1 + centerCount * centerGain + (pair ? 2 : 1) * surroundGain;
   const read = (at: number, channel: number) => readSample(at + channel * width);
@@ -73,8 +82,8 @@ function downmixAiffSurround(start: number, frames: number, count: number, width
     if (validateLfe && lfe !== undefined) read(at, lfe);
     let shared = center === undefined ? 0 : read(at, center) * centerGain;
     if (backCenter !== undefined) shared += read(at, backCenter) * centerGain;
-    let leftPair = read(at, leftSurround);
-    let rightPair = read(at, rightSurround);
+    let leftPair = surrounds ? read(at, surrounds[0]) : 0;
+    let rightPair = surrounds ? read(at, surrounds[1]) : 0;
     if (pair) {
       leftPair += read(at, pair[0]);
       rightPair += read(at, pair[1]);
@@ -185,11 +194,7 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
    return {frames,sampleRate,channels};
   }
   const order=channelTag!==undefined&&(channelTag&0xffff)===count?surroundOrders.get(channelTag):undefined;
-  if(!order){
-   const layout = count === 4 ? 'quadraphonic' : count === 7 ? '6.1' :
-     count === 8 ? 'MPEG 7.1' : count === 5 || count === 6 ? `MPEG 5.${count - 5}` : 'surround';
-   throw new Error(`AIFF with ${count} channels requires a supported ${layout} channel layout in its CHAN chunk.`);
-  }
+  if(!order)throw new Error(`AIFF with ${count} channels requires a supported channel layout in its CHAN chunk.`);
   const channels = downmixAiffSurround(data.at, frames, count, width, readSample, validateLfe, order);
   return {frames,sampleRate,channels};
  }
