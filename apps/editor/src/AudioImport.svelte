@@ -95,7 +95,7 @@
  {:else if showSeparateLayers&&separateLayers}
   <p>Timeline layer: {timelineLayerName}. New sound layers will start at this frame.</p>
  {:else}
-  <p>Timeline layer: {timelineLayerName}. {selectedSounds.length>1?'The clips will':'The clip will'} follow this layer during frame edits.</p>
+  <p>Timeline layer: {timelineLayerName}. {selectedSounds.length > 1 ? 'The first sound uses this layer. Each additional sound gets a new layer.' : 'The clip will follow this layer during frame edits.'}</p>
  {/if}
 {/if}
 <div class="import-actions">

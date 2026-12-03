@@ -591,15 +591,16 @@ for (const stream of [false, true]) test(stream
   await timeline.click({ position: { x: 6 * 18 + 8, y: 40 + 28 * eventRow } });
   const sound = page.locator('[data-keyframe-properties]').getByRole('region', { name: 'Keyframe sound', exact: true });
   await sound.getByLabel('Library sound', { exact: true }).selectOption('tone');
-  await sound.getByLabel('Sound sync mode', { exact: true }).selectOption('event', { timeout: 4000 });
-  await sound.getByRole('button', { name: 'Add sound', exact: true }).click();
+  await sound.getByLabel('Sound sync for Tone', { exact: true }).selectOption('event');
   const expected = { ...project, schemaVersion: Math.max(project.schemaVersion ?? 0, 75),
     audioClips: [...project.audioClips!, { ...event, id: expect.any(String) }] };
   await expect.poll(() => recovery(page)).toEqual(expected);
   await expect.poll(() => audioMarkerPixel(page, 6, eventRow)).toEqual(speakerPixel);
   await timeline.press('Control+z');
+  await timeline.press('Control+z');
   await expect.poll(() => recovery(page)).toEqual(project);
   await expect.poll(() => audioMarkerPixel(page, 6, eventRow)).not.toEqual(speakerPixel);
+  await timeline.press('Control+Shift+z');
   await timeline.press('Control+Shift+z');
   await expect.poll(() => recovery(page)).toEqual(expected);
   const trackEnd = stream ? 5600 : 6400;
@@ -1004,7 +1005,7 @@ for (const [mixedRates, separateLayers] of [[false, false], [true, false], [fals
 
 for (const [destination, separateLayers] of [['timeline', false], ['Stage', false], ['timeline', true]] as const) test(separateLayers
   ? 'imports a timeline drop onto separate named layers'
-  : `drops multiple external sounds on one timeline layer and frame from the ${destination}`, async ({ page }, testInfo) => {
+  : `drops multiple external sounds on distinct layers at one frame from the ${destination}`, async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
   const project = newProject(), target = newLayer('Audio target');
@@ -1073,10 +1074,10 @@ for (const [destination, separateLayers] of [['timeline', false], ['Stage', fals
   expect(after.assets.map(asset => asset.audio?.name)).toEqual(names);
   expect(after.layers.slice(0, project.layers.length)).toEqual(project.layers);
   const newLayers = after.layers.slice(project.layers.length).reverse();
-  expect(newLayers.map(layer => layer.name)).toEqual(separateLayers ? names : []);
+  expect(newLayers.map(layer => layer.name)).toEqual(names.slice(separateLayers ? 0 : 1));
   expect(newLayers.every(layer => layer.keys.some(key => key.frame === 6 && !key.endOfLayer))).toBe(true);
   expect(after.audioClips).toEqual(after.assets.map((asset, i) => ({
-    id: expect.any(String), assetId: asset.id, startFrame: 6, layerId: newLayers[i]?.id ?? target.id, offsetSamples: 0, gain: 1,
+    id: expect.any(String), assetId: asset.id, startFrame: 6, layerId: newLayers[separateLayers ? i : i - 1]?.id ?? target.id, offsetSamples: 0, gain: 1,
   })));
   await expect(origin).toBeFocused();
   const verifyWaveforms = async () => {
@@ -1258,6 +1259,13 @@ test('imports audio onto a keyframe and rejects a regular timeline cell', async 
   await timeline.press('Control+Shift+z');
   await expect.poll(() => recovery(page)).toEqual(imported);
   await expect(wave).toHaveAttribute('d', /^M108\.5,/);
+  await open();
+  await file.setInputFiles({ name: 'second.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes) });
+  await importAction.click();
+  await expect(dialog.getByRole('alert')).toContainText('A keyframe can hold only one sound');
+  expect(await recovery(page)).toEqual(imported);
+  expect(await page.evaluate(() => Reflect.get(window, 'timelineImportFiles').size)).toBe(1);
+  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await clickCell(68);
   await page.getByRole('menuitem', { name: 'Remove keyframes', exact: true }).click();
   await expect.poll(async () => (await recovery(page) as Project).audioClips).toBeUndefined();
@@ -3812,15 +3820,9 @@ for (const owner of ['layer', 'scene'] as const) test(`splits a trimmed ${owner}
    await showAudioClipSection(page, 'Clip settings');
    await dialog.getByRole('button', { name: 'Duplicate clip 1', exact: true }).click();
    await dialog.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
-   const overlapping = (await recovery(page)).audioClips!;
+   await expect(dialog.getByRole('alert')).toContainText('A keyframe can hold only one sound');
+   expect(await recovery(page)).toEqual(project);
    await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
-   await openTimelineAudioMenu(timeline, { x: 5 * 18 + 8, y: 40 });
-   await page.getByRole('menuitem', { name: 'Split audio: Tone (clip 2)', exact: true }).click();
-   const result = (await recovery(page)).audioClips!;
-   expect(result).toHaveLength(3);
-   expect(result[0]).toEqual(overlapping[0]);
-   expect(result[1]).toMatchObject({ id: overlapping[1].id, endSamples: 2000 });
-   expect(result[2]).toMatchObject({ startFrame: 5, offsetSamples: 2000 });
  }
 });
 
@@ -4010,6 +4012,13 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   expect(wav.frames).toBe(11520);
   expect(wav.channels).toHaveLength(channels);
   expect(wav.channels[0].subarray(1000,6000).some(n=>Math.abs(n)>0.07)).toBe(true);
+  if (placeOnTimeline && format === 'mp3') {
+    await control.click();
+    await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
+    await page.getByLabel('Clip 1 timeline layer', { exact: true }).selectOption(project.layers[1].id);
+    await page.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
+    await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  }
  }
  if(!placeOnTimeline){
   const projectBeforeSave=await recovery(page) as Project;
@@ -4102,12 +4111,10 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
  }
  const stage=page.getByLabel('Drawing stage',{exact:true});
  if(placeOnTimeline){
-  // Put both clips on another layer, then move one back to test independent frame edits.
+  // Keep each sound on its own layer before testing independent time edits.
   await control.click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
-  for(const i of [1,2]){
-   await showAudioClipSection(page,'Clip settings',i);
-   await page.getByRole('combobox',{name:`Clip ${i} timeline layer`,exact:true}).selectOption(project.layers[1].id);
-  }
+  await showAudioClipSection(page,'Clip settings',2);
+  await page.getByLabel('Clip 2 timeline layer',{exact:true}).selectOption(project.layers[2].id);
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
  }
@@ -4116,7 +4123,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   const lane=page.locator('[data-waveform-state]');
   await expect(lane).toHaveAttribute('data-waveform-state','ready');
   await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveText('2 clips');
-  const description=`At this frame: tone.mp3 (${project.layers[1].name}), tone.opus (${project.layers[1].name}). Silent clips are included.`;
+  const description=`At this frame: tone.mp3 (${project.layers[1].name}), tone.opus (${project.layers[2].name}). Silent clips are included.`;
   await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveAttribute('title',description);
   await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveAccessibleDescription(description);
   await expect(lane.locator('[data-current-enabled-audio-spans]')).not.toHaveAttribute('d','');
@@ -4342,6 +4349,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await showAudioClipSection(page,'Clip settings');
   await page.getByRole('button',{name:'Duplicate clip 1',exact:true}).click();
   await expect(page.getByRole('combobox',{name:'Clip 2 asset',exact:true})).toBeFocused();
+  await page.getByLabel('Clip 2 timeline layer',{exact:true}).selectOption(project.layers[3].id);
   await showAudioClipSection(page,'Mix & curves',1);
   await page.getByLabel('Clip 1 stereo balance',{exact:true}).fill('101');
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
@@ -4464,7 +4472,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
   const duplicated=await recovery(page) as Project;
   expect(duplicated.audioClips).toHaveLength(3);
-  expect(duplicated.audioClips![1]).toEqual({...duplicated.audioClips![0],id:duplicated.audioClips![1].id});
+  expect(duplicated.audioClips![1]).toEqual({...duplicated.audioClips![0],id:duplicated.audioClips![1].id,layerId:project.layers[3].id});
   expect(duplicated.audioClips![1].id).not.toBe(duplicated.audioClips![0].id);
   expect(duplicated.assets).toEqual(imported.assets);
   expect(await writes()).toHaveLength(2);
@@ -4498,13 +4506,13 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.evaluate(()=>Reflect.set(window,'holdWaveformRead',true));
   await page.getByRole('button',{name:'Refresh audio waveform',exact:true}).click();
   await expect.poll(()=>page.evaluate(()=>typeof Reflect.get(window,'finishWaveformRead'))).toBe('function');
-  for(let i=0;i<3;i++)await timeline.press('Control+z');
+  for(let i=0;i<4;i++)await timeline.press('Control+z');
   await expect(page.locator('[data-waveform-state]')).toHaveCount(0);
   await page.evaluate(()=>Reflect.get(window,'finishWaveformRead')());
   await page.waitForTimeout(150);
   await expect(page.locator('[data-waveform-state]')).toHaveCount(0);
   expect((await recovery(page) as Project).assets).toHaveLength(0);
-  for(let i=0;i<3;i++)await timeline.press('Control+Shift+z');
+  for(let i=0;i<4;i++)await timeline.press('Control+Shift+z');
   await expect.poll(()=>recovery(page)).toEqual(imported);
   await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
  }

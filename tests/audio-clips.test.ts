@@ -152,3 +152,20 @@ it('owns versioned envelope points and rejects invalid edits atomically',()=>{
  }
  setAudioClips(p,[clip()]);expect(p.schemaVersion).toBe(67);
 });
+
+it('allows one sound per layer keyframe and rejects conflicting placements atomically', () => {
+  const p = project();
+  const first = { ...clip(), layerId: p.layers[0].id };
+  const next = { ...first, id: 'next', startFrame: first.startFrame + 1 };
+  const other = { ...first, id: 'other', layerId: 'other-layer' };
+  p.layers.push({ ...clone(p.layers[0]), id: other.layerId });
+  setAudioClips(p, [first, next, other, { ...clip(), id: 'scene' }]);
+  const before = clone(p);
+  expect(() => setAudioClips(p, [...p.audioClips!, { ...first, id: 'copy' }])).toThrow(/only one sound/);
+  expect(() => setAudioMix(p, [first, { ...next, startFrame: first.startFrame }], .5)).toThrow(/only one sound/);
+  expect(p).toEqual(before);
+  p.audioClips!.push({ ...first, id: 'old-overlap' });
+  expect(validateProject(p)).toEqual(p);
+  setAudioClips(p, p.audioClips!.map(clip => ({ ...clip, gain: .25 })));
+  expect(() => setAudioClips(p, [...p.audioClips!, { ...first, id: 'third' }])).toThrow(/only one sound/);
+});

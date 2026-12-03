@@ -39,7 +39,8 @@ it('duplicates owned clips with fresh identities and deletes only the removed la
 
 it('rejects duplicate overflow and locked layer removal before changing any metadata',()=>{
   const p=fixture(),owner=p.layers[0].id;
-  setAudioClips(p,Array.from({length:10000},(_,i)=>({...clip,id:`cue-${i}`,layerId:owner})));
+  p.duration=10000;
+  setAudioClips(p,Array.from({length:10000},(_,i)=>({...clip,id:`cue-${i}`,startFrame:i,layerId:owner})));
   let before=clone(p);expect(()=>duplicateLayer(p,owner)).toThrow(/count/);expect(p).toEqual(before);
   p.layers[0].locked=true;before=clone(p);
   expect(()=>removeRootLayer(p,owner)).toThrow(/unlocked/);expect(p).toEqual(before);

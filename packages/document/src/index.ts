@@ -1854,9 +1854,30 @@ function validateAudioClips(clips:unknown,duration:number,assets:Asset[],schemaV
     for(const fade of [clip.fadeInSamples,clip.fadeOutSamples])assert(fade===undefined||(Number.isSafeInteger(fade)&&fade>=0&&fade<=end-clip.offsetSamples),'audio clip fade');
   }
 }
+/** Existing overlaps stay readable until the user changes their assignments. */
+export function assertSingleKeyframeSound(previous: readonly AudioClip[], next: readonly AudioClip[]): void {
+  const original = new Map(previous.map(clip => [clip.id, clip]));
+  const occupied = new Map<string, AudioClip>();
+  for (const clip of next) {
+    if (clip.layerId === undefined) continue;
+    const slot = `${clip.startFrame}:${clip.layerId}`;
+    const first = occupied.get(slot);
+    if (!first) {
+      occupied.set(slot, clip);
+      continue;
+    }
+    const stayed = (item: AudioClip) => {
+      const prior = original.get(item.id);
+      return prior?.layerId === clip.layerId && prior?.startFrame === clip.startFrame && prior?.assetId === item.assetId;
+    };
+    if (!stayed(first) || !stayed(clip))
+      throw Error('A keyframe can hold only one sound. Choose another keyframe or layer, or replace the sound in Keyframe Properties.');
+  }
+}
 /** Validates the original project and proposed references before the only write. */
 export function setAudioClips(project:Project,clips:readonly AudioClip[]):void {
   validateProject(project);
+  assertSingleKeyframeSound(project.audioClips ?? [], clips);
   const required=clips.some(hasAudioChannelEnvelopes)?80:clips.some(clip=>clip.startMode==='stream')?79:clips.some(hasAudioPlaybackWindow)?78:clips.some(clip=>clip.startMode==='event')?75:clips.some(clip=>clip.startMode!==undefined)?74:clips.some(clip=>clip.playbackFrames!==undefined)?73:clips.some(clip=>clip.balanceEnvelope!==undefined)?71:clips.some(clip=>clip.loopToEnd!==undefined)?70:clips.some(clip=>clip.solo!==undefined)?68:clips.some(clip=>clip.volumeEnvelope!==undefined)?67:clips.some(clip=>clip.balance!==undefined)?66:clips.some(clip=>clip.repeatCount!==undefined)?65:clips.some(clip=>clip.muted!==undefined)?64:clips.some(clip=>clip.layerId!==undefined)?63:clips.some(clip=>clip.endSamples!==undefined)?62:project.schemaVersion;
   const schemaVersion=required>project.schemaVersion?required:project.schemaVersion;
   const next=validateProject({...project,schemaVersion,audioClips:clips});

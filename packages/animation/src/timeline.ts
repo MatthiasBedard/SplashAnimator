@@ -15,6 +15,7 @@ import {
 import { prepareRootOpacityBindings } from '../../document/src/opacity-bindings';
 import { validateLiveGraphicData, type LiveMotionSpan } from '../../document/src/live-motion';
 import {
+  assertSingleKeyframeSound,
   clone,
   hasAudioPlaybackWindow, hasAudioChannelEnvelopes,
   id,
@@ -32,6 +33,7 @@ import {
   type AudioClip,
 } from '@splash/document';
 function publishAudioClips(project:Project,clips:AudioClip[]){
+  assertSingleKeyframeSound(project.audioClips ?? [], clips);
   if(clips.length)project.audioClips=clips;else delete project.audioClips;
 }
 /** Active-layer edits: other layers keep their frame positions. */

@@ -44,35 +44,29 @@ export function audioAssetStopFixture(locked = false, keyframe = false) {
 export async function stopSoundAcrossLayers(page: Page, project: Project, locked = false, keyframe = false) {
   const timeline = page.getByLabel('Timeline frames', { exact: true });
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+  let assigned = project;
   if (keyframe) {
     await timeline.click({ position: { x: 11 * 18 + 8, y: 68 } });
     const panel = page.locator('[data-keyframe-properties]');
-    const sync = panel.getByLabel('Sound sync mode', { exact: true });
     const sound = panel.getByLabel('Library sound', { exact: true });
-    await sync.selectOption('stop', { timeout: 5000 });
-    const stop = panel.getByRole('button', { name: 'Stop sound', exact: true });
-    await expect(stop).toBeDisabled();
     await sound.selectOption('tone');
-    await stop.press('Enter');
-    if (!locked) {
-      await expect(sound).toBeFocused();
-      await expect(sound).toHaveValue('');
-      await expect(sync).toHaveValue('overlap');
-    }
+    assigned = await read();
+    await panel.getByLabel('Sound sync for Tone', { exact: true }).selectOption('stop');
+    if (!locked) await expect(sound).toHaveValue('');
   } else {
     await openTimelineAudioMenu(timeline, { x: 11 * 18 + 8, y: 68 });
     await page.getByRole('menuitem', { name: 'Stop all clips for Tone here', exact: true }).click({ timeout: 5000 });
   }
   if (locked) {
     await expect(page.getByText(/Unlock the affected layers before stopping this sound/)).toBeVisible();
-    expect(await read()).toEqual(project);
-    return project;
+    expect(await read()).toEqual(assigned);
+    return assigned;
   }
   const expected: Project = { ...project, schemaVersion: 73, audioClips: project.audioClips!.map((clip, index) =>
     index < 3 ? { ...clip, playbackFrames: 11 - clip.startFrame } : clip) };
   expect(await read()).toEqual(expected);
   await timeline.press('Control+z');
-  expect(await read()).toEqual(project);
+  expect(await read()).toEqual(assigned);
   await timeline.press('Control+Shift+z');
   expect(await read()).toEqual(expected);
   return expected;

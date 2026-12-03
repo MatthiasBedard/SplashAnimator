@@ -1333,7 +1333,7 @@ export async function importAudioIntoSymbol(page: Page, bytes: Uint8Array, mode:
   await expect(dialog).toHaveCount(0);
   const checkTarget = async () => {
     await expect(dialog.getByLabel('Place on timeline at frame 2', { exact: true })).toBeChecked({ timeout: 4500 });
-    await expect(dialog.getByText(/^Timeline layer: Artwork\. The clips? will follow this layer during frame edits\.$/)).toBeVisible();
+    await expect(dialog.getByText(second ? 'Timeline layer: Artwork. The first sound uses this layer. Each additional sound gets a new layer.' : 'Timeline layer: Artwork. The clip will follow this layer during frame edits.', { exact: true })).toBeVisible();
   };
   const chooseSeparateLayers = async () => {
     if (!separateLayers) return;
@@ -1417,8 +1417,7 @@ export async function editSoundInSymbolKeyframe(page: Page, verifyPreview: (dial
   await expect(sound.getByLabel('Library sound', { exact: true })).toBeDisabled();
   await timeline.click({ position: { x: 9, y: 65 } });
   await sound.getByLabel('Library sound', { exact: true }).selectOption('beep');
-  await sound.getByLabel('Sound sync mode', { exact: true }).selectOption('event');
-  await sound.getByRole('button', { name: 'Add sound', exact: true }).click();
+  await sound.getByLabel('Sound sync for Beep', { exact: true }).selectOption('event');
   const sync = sound.getByLabel('Sound sync for Beep', { exact: true });
   await expect(sync).toHaveValue('event');
   await sync.selectOption('if-idle');
@@ -1446,15 +1445,14 @@ export async function editSoundInSymbolKeyframe(page: Page, verifyPreview: (dial
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await expect(preview).toBeFocused();
 
-  await sound.getByRole('button', { name: 'Remove audio clip: Beep', exact: true }).click();
+  await sound.getByLabel('Library sound', { exact: true }).selectOption('');
   await expect(preview).toHaveCount(0);
   await timeline.press('Control+z');
   await expect(preview).toBeVisible();
   await timeline.click({ position: { x: 27, y: 65 } });
   await expect(sound).toBeVisible();
-  await sound.getByLabel('Sound sync mode', { exact: true }).selectOption('stop');
   await sound.getByLabel('Library sound', { exact: true }).selectOption('beep');
-  await sound.getByRole('button', { name: 'Stop sound', exact: true }).click();
+  await sound.getByLabel('Sound sync for Beep', { exact: true }).selectOption('stop');
   await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
 }
 

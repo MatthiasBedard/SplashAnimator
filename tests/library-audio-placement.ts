@@ -205,14 +205,14 @@ export async function placeLibraryAudioSelection(page: Page, original: Project, 
   await expect(drum).toBeFocused();
   await expect(bell).toHaveAttribute('aria-selected', 'true');
   await expect(drum).toHaveAttribute('aria-selected', 'true');
-  if (separateLayers) await expect.poll(async () => (await read())?.layers.length).toBe(original.layers.length + original.assets.length);
-  const layers = (await read())!.layers;
-  const newLayers = separateLayers ? layers.slice(original.layers.length).reverse() : [];
-  expect(newLayers).toEqual(separateLayers ? original.assets.map(asset => ({
+  const extra = original.assets.slice(separateLayers ? 0 : 1);
+  await expect.poll(async () => (await read())?.layers.length).toBe(original.layers.length + extra.length);
+  const newLayers = (await read())!.layers.slice(original.layers.length).reverse();
+  expect(newLayers).toEqual(extra.map(asset => ({
     id: expect.any(String), name: asset.audio!.name, visible: true, locked: false, keys: [{ frame: 0, shapes: [] }, { frame: 6, shapes: [] }],
-  })) : []);
+  })));
   const audioClips = original.assets.map((asset, i) => ({
-    id: expect.any(String), assetId: asset.id, startFrame: 6, layerId: newLayers[i]?.id ?? original.layers[0].id,
+    id: expect.any(String), assetId: asset.id, startFrame: 6, layerId: newLayers[separateLayers ? i : i - 1]?.id ?? original.layers[0].id,
     offsetSamples: 0, gain: 1,
   }));
   const expected = { ...original, layers: [...original.layers, ...[...newLayers].reverse()], schemaVersion: Math.max(63, original.schemaVersion), audioClips };

@@ -374,9 +374,9 @@ for (const [batch, separateLayers] of [[false, false], [true, false], [true, tru
   const savedTimeline = saved.symbols![0].timeline!, originalTimeline = project.symbols![0].timeline!;
   expect(savedTimeline.layers!.slice(0, originalTimeline.layers!.length)).toEqual(originalTimeline.layers);
   const newLayers = savedTimeline.layers!.slice(originalTimeline.layers!.length).reverse();
-  expect(newLayers.map(layer => layer.name)).toEqual(separateLayers ? names : []);
+  expect(newLayers.map(layer => layer.name)).toEqual(names.slice(separateLayers ? 0 : 1));
   expect(savedTimeline.audioClips).toEqual(assets.map((asset, i) => ({
-    id: expect.any(String), assetId: asset.id, layerId: newLayers[i]?.id ?? '@base', startFrame: 1, offsetSamples: 0, gain: 1,
+    id: expect.any(String), assetId: asset.id, layerId: newLayers[separateLayers ? i : i - 1]?.id ?? '@base', startFrame: 1, offsetSamples: 0, gain: 1,
   })));
   expect(await page.evaluate(() => [...(Reflect.get(window, 'symbolAudioWrites') as Map<string, Uint8Array>)]
     .map(([path, payload]) => [path, [...payload]]))).toEqual(assets.map((asset, index) => [asset.path, [...sources[index]]]));

@@ -944,9 +944,9 @@ for (const [batch, separateLayers] of [[false, false], [true, false], [true, tru
     const savedTimeline = saved.symbols![0].timeline!, originalTimeline = project.symbols![0].timeline!;
     expect(savedTimeline.layers!.slice(0, originalTimeline.layers!.length)).toEqual(originalTimeline.layers);
     const newLayers = savedTimeline.layers!.slice(originalTimeline.layers!.length).reverse();
-    expect(newLayers.map(layer => layer.name)).toEqual(separateLayers ? assets.map(asset => asset.audio!.name) : []);
+    expect(newLayers.map(layer => layer.name)).toEqual(assets.slice(separateLayers ? 0 : 1).map(asset => asset.audio!.name));
     expect(savedTimeline.audioClips).toEqual(assets.map((asset, i) => ({
-      id: expect.any(String), assetId: asset.id, layerId: newLayers[i]?.id ?? '@base', startFrame: 1, offsetSamples: 0, gain: 1,
+      id: expect.any(String), assetId: asset.id, layerId: newLayers[separateLayers ? i : i - 1]?.id ?? '@base', startFrame: 1, offsetSamples: 0, gain: 1,
     })));
     expect(await Promise.all([assetPath, ...assets.map(asset => asset.path)].map(path => store.readAudio(path))))
       .toEqual([bytes, bytes, ...(harmony ? [harmony] : [])]);
@@ -1797,9 +1797,9 @@ for (const [destination, separateLayers] of [['timeline', false], ['Stage', fals
     const names = ['drop-first.wav', 'drop-second.wav'];
     expect(imported.assets.map(asset => asset.audio?.name)).toEqual(names);
     const newLayers = imported.layers.slice(project.layers.length).reverse();
-    expect(newLayers.map(layer => layer.name)).toEqual(separateLayers ? names : []);
+    expect(newLayers.map(layer => layer.name)).toEqual(names.slice(separateLayers ? 0 : 1));
     expect(imported.audioClips).toEqual(imported.assets.map((asset, i) => ({
-      id: expect.any(String), assetId: asset.id, layerId: newLayers[i]?.id ?? layer.id, startFrame: 6, offsetSamples: 0, gain: 1,
+      id: expect.any(String), assetId: asset.id, layerId: newLayers[separateLayers ? i : i - 1]?.id ?? layer.id, startFrame: 6, offsetSamples: 0, gain: 1,
     })));
     await expect(origin).toBeFocused();
     await origin.press('Control+s');
@@ -2377,7 +2377,7 @@ test('Windows saves and reopens clip volume changed in Keyframe Properties', asy
     await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
     await openNativeProject(app, folder);
     await page.getByLabel('Timeline frames', { exact: true }).click({ position: { x: 62, y: 68 } });
-    await expect(page.getByRole('spinbutton', { name: 'Volume (%) for Tone (clip 2)', exact: true })).toHaveValue('75');
+    await expect(page.getByRole('spinbutton', { name: 'Volume (%) for Tone', exact: true })).toHaveValue('75');
     expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
   } finally {
     await app?.close();

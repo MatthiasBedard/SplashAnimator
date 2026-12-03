@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { newProject, type Project } from '../../packages/document/src';
 import { decodePcm16Wav } from '../../packages/audio/src/wav';
-import { changeKeyframeClipVolume, keyframeAudioFixture, keyframeVolumeFixture, placeSoundAtSelectedKeyframe, removeSoundAtSelectedKeyframe } from '../keyframe-audio';
+import { changeKeyframeClipVolume, keyframeAudioFixture, keyframeVolumeFixture, placeSoundAtSelectedKeyframe } from '../keyframe-audio';
 
 test('Keyframe properties place and edit Library sound on the selected layer and frame', async ({ page }) => {
   const { project } = keyframeAudioFixture();
@@ -18,7 +18,7 @@ test('Keyframe properties place and edit Library sound on the selected layer and
   await placeSoundAtSelectedKeyframe(page, project);
 });
 
-test('Keyframe properties add a Start-only Library cue with one undo step', async ({ page }, testInfo) => {
+test('Keyframe properties assign a Library cue and change its sync to Start only', async ({ page }, testInfo) => {
   const { project, bytes } = keyframeAudioFixture(true);
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing test fixture.');
@@ -88,8 +88,9 @@ test('Keyframe properties change one audio clip volume and preserve its polarity
   expect(decodePcm16Wav(exported)).toMatchObject({ sampleRate: 8000, frames: 8000, channels: [expected] });
 });
 
-test('Keyframe properties remove only the chosen instance of an overlapping Library sound', async ({ page }) => {
+test('Keyframe properties replace and clear the sound on one keyframe, including older overlapping assignments', async ({ page }) => {
   const { project } = keyframeAudioFixture();
+  project.assets.push({ ...project.assets[0], id: 'bell', path: 'assets/audio/bell.wav', audio: { ...project.assets[0].audio!, name: 'Bell' } });
   const cue = { assetId: 'tone', startFrame: 3, offsetSamples: 0, gain: .5 };
   const owned = { ...cue, layerId: project.layers[0].id };
   project.audioClips = [
@@ -110,13 +111,26 @@ test('Keyframe properties remove only the chosen instance of an overlapping Libr
   const timeline = page.getByLabel('Timeline frames', { exact: true });
   const panel = page.locator('[data-keyframe-properties]');
   await timeline.click({ position: { x: 62, y: 68 } });
-  await removeSoundAtSelectedKeyframe(page, project, 'chosen', 'Tone (clip 2)');
-  const remove = panel.getByRole('button', { name: 'Remove audio clip: Tone', exact: true });
-  await expect(remove).toBeEnabled();
-  await expect(panel.getByRole('button', { name: /^Remove audio clip:/ })).toHaveCount(1);
+  const picker = panel.getByLabel('Library sound', { exact: true });
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+  await expect(picker.locator('option:checked')).toHaveText('Multiple sounds — choose one');
+  await picker.selectOption('tone');
+  const retained = project.audioClips.slice(2);
+  await expect.poll(async () => (await read()).audioClips).toEqual([...retained, { ...owned, gain: 1, id: expect.any(String) }]);
+  await picker.selectOption('bell');
+  const replacement = { ...owned, gain: 1, id: expect.any(String), assetId: 'bell' };
+  await expect.poll(async () => (await read()).audioClips).toEqual([...retained, replacement]);
+  await picker.selectOption('');
+  await expect.poll(async () => (await read()).audioClips).toEqual(retained);
+  await expect(panel.getByRole('button', { name: /audio clip:/ })).toHaveCount(0);
+  await timeline.press('Control+z');
+  await expect(picker).toHaveValue('bell');
+  await expect.poll(async () => (await read()).audioClips).toEqual([...retained, replacement]);
+  await timeline.press('Control+Shift+z');
+  await expect(picker).toHaveValue('');
   await timeline.click({ position: { x: 8, y: 40 } });
-  await expect(panel).toContainText('1 · Locked layer');
-  await expect(remove).toBeDisabled();
+  await expect(picker).toHaveValue('tone');
+  await expect(picker).toBeDisabled();
 });
 
 test('Keyframe properties target the selected key and reuse frame history and script authoring', async ({ page }) => {

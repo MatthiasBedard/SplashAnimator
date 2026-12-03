@@ -114,7 +114,7 @@ export async function verifyTimelineClipAudition(page: Page, project: Project, s
       await surface.click({ position: { x: 3 * 18 + 8, y: 40 } });
       const panel = page.locator('[data-keyframe-properties]');
       await expect(panel.getByRole('button', { name: 'Edit audio clip: Tone', exact: true })).toBeDisabled();
-      await expect(panel.getByRole('button', { name: 'Remove audio clip: Tone', exact: true })).toBeDisabled();
+      await expect(panel.getByLabel('Library sound', { exact: true })).toBeDisabled();
       origin = panel.getByRole('button', { name: 'Preview audio clip: Tone', exact: true });
       await origin.press('Enter', { timeout: 4000 });
     } else {

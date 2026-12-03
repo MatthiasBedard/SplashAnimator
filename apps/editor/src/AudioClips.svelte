@@ -35,7 +35,6 @@
    const layer=snapshot.layers.find(layer=>layer.id===layerId);
    return at!==undefined&&!!layer&&!layer.locked&&(!inSymbol||layer.visible)&&isAudioKeyframe(layer,at);
  }
- const canAddAtPlayhead=$derived(canPlaceAt(activeLayerId,placementFrame));
  let cutAnchors:AudioCutAnchor[]=[];
  let preview=$state.raw<Project|undefined>();
  let soloId=$state<string|undefined>(),soloNumber=$state(0);
@@ -71,6 +70,8 @@
    const button=group?groupButton:selected?workspace?.querySelector<HTMLButtonElement>(`[data-audio-solo="${CSS.escape(selected)}"]`):previewButton;
    (button??previewButton)?.focus();}
  let clips=$state<AudioClip[]>(untrack(()=>clone(snapshot.audioClips??[]))),error=$state(''),status=$state('Changes stay in this draft until Apply.');
+ const canAddAtPlayhead=$derived(canPlaceAt(activeLayerId,placementFrame) &&
+   !clips.some(clip => clip.layerId === activeLayerId && clip.startFrame === placementFrame));
  const draftCanPreview=$derived(clips.length>0||sceneSoundtrackClips({...snapshot,audioClips:undefined}).length>0);
  let masterVolume=$state(untrack(()=>(snapshot.audioMasterGain??1)*100));
  function reduceClipping(peak:number){
@@ -148,7 +149,7 @@
    const copy={...$state.snapshot(clip),id:crypto.randomUUID()};
    clips.splice(clips.indexOf(clip)+1,0,copy);
    if(invalidVolumes[clip.id]){invalidVolumes[copy.id]=true;volumeDrafts[copy.id]=volumeDrafts[clip.id];}
-   status='Clip duplicated at the same start frame. Adjust its placement before Apply if needed.';
+   status='Choose a free keyframe or layer for the duplicate before applying.';
    await focusClip(copy.id);
  }
  async function editAtPlayhead(clip: AudioClip, action: 'split' | 'start' | 'end') {
@@ -323,7 +324,7 @@
          </div>
          {#if !assets.length}<p>Import a Library sound first.</p>
          {:else if canAddAtPlayhead}<p>Adds at frame {placementFrame!+1}.</p>
-         {:else}<p>Select an unlocked keyframe on the timeline to add a clip.</p>{/if}
+         {:else}<p>Select an unlocked keyframe without a sound to add a clip.</p>{/if}
        </div>
        {#if clips.length}
          <div class="list-heading" aria-hidden="true"><span>Sound</span><span>Preview</span></div>
