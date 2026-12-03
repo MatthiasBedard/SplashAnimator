@@ -120,13 +120,53 @@ test('Windows saves and reopens a large audio timeline and exports the edited ra
     await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
     await expect(preview.getByText(/Audio prepared\. Playback starts/)).toBeVisible();
     const save = preview.getByRole('button', { name: 'Save prepared WAV to file...', exact: true });
-    await Promise.all([selectFolder(owner, 'Save WAV audio', root), save.press('Enter')]);
+    await Promise.all([selectFolder(owner, 'Save WAV audio', root), save.click()]);
     await expect(preview.getByRole('status')).toContainText('WAV file saved.');
     const exported = await readFile(path.join(root, 'splash-audio.wav'));
     const expected = project.assets.slice(84).reduce((sum, _, index) => sum + level(index + 84) / 8, level(95) / 8);
     expect(decodePcm16Wav(exported)).toEqual({ sampleRate: 8000, frames: 400,
       channels: [new Float32Array(400).fill(expected / 32768)] });
     await writeFile(testInfo.outputPath('native-reopened-range.wav'), exported);
+    await preview.getByRole('button', { name: 'Close dialog', exact: true }).click();
+    const seek = page.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
+    const box = (await seek.boundingBox())!;
+    const point = (column: number, y = box.y + box.height / 2) => ({ x: box.x + column * 18 + 9, y });
+    const selectFrame = (column: number) => expect(seek).toHaveAttribute('aria-valuenow', String(lateFrame + column + 1));
+    await seek.evaluate(element => {
+      const pointerTypes: string[] = [];
+      Reflect.set(window, 'nativeSeekPointerTypes', pointerTypes);
+      element.addEventListener('pointerdown', event => pointerTypes.push((event as PointerEvent).pointerType));
+    });
+    const session = await page.context().newCDPSession(page);
+    try {
+      await session.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point(1)] });
+      await selectFrame(1);
+      await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point(3, box.y - 10)] });
+      await selectFrame(3);
+      await session.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+      await session.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+
+      await session.send('Input.dispatchMouseEvent', {
+        type: 'mousePressed', ...point(2), button: 'left', buttons: 1, clickCount: 1, pointerType: 'pen', force: .4,
+      });
+      await selectFrame(2);
+      await session.send('Input.dispatchMouseEvent', {
+        type: 'mouseMoved', ...point(0, box.y - 10), buttons: 1, pointerType: 'pen', force: .4,
+      });
+      await selectFrame(0);
+      await session.send('Input.dispatchMouseEvent', {
+        type: 'mouseReleased', ...point(0, box.y - 10), button: 'left', clickCount: 1, pointerType: 'pen',
+      });
+      await session.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point(5), pointerType: 'pen' });
+      await selectFrame(0);
+    } finally {
+      await session.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+      await session.detach();
+    }
+    expect(await page.evaluate(() => Reflect.get(window, 'nativeSeekPointerTypes'))).toEqual(['touch', 'pen']);
+    await expect(overlay).toHaveAttribute('data-start-frame', String(lateFrame));
+    await expect(wave).toHaveAttribute('d', editedWave);
     expect((await loadProject(store)).project).toEqual(project);
     for (const [row, asset] of project.assets.entries()) expect(await store.readAudio(asset.path)).toEqual(files[row]);
   } finally {
