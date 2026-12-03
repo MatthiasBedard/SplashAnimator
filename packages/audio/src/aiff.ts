@@ -19,7 +19,7 @@ function decodeAiffDpcm(view: DataView, start: number, channels: Float32Array[],
   }
 }
 
-/** Left-aligned signed PCM in AIFF/AIFF-C NONE, PCM8/16/24/32 twos or sowt, unsigned PCM8 raw, fl32/fl64, G.711, Apple IMA4, SDX2 or CBD2.
+/** Left-aligned signed PCM in AIFF/AIFF-C NONE or sowt, PCM8/16/24/32 twos, unsigned PCM8 raw, fl32/fl64, G.711, Apple IMA4, SDX2 or CBD2.
  * AIFF-C in24/in32 and 42n1/23ni carry big- and little-endian PCM, respectively.
  * PCM32 and fl64 are rounded to project PCM16 before Float32 storage to avoid double rounding. */
 export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
@@ -72,12 +72,12 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
    const shift=63-(exponent-16383),mantissa=(BigInt(high)<<32n)|BigInt(low);
    if(exponent<16395||exponent>16400||(high&0x80000000)===0||mantissa%(1n<<BigInt(shift))!==0n)throw new Error('Unsupported AIFF sample rate.');
    const sampleRate=Number(mantissa>>BigInt(shift));
-   const uncompressed = encoding === 'NONE';
+   const uncompressed = encoding === 'NONE' || encoding === 'sowt';
    const supportedSize = uncompressed ? bits >= 1 && bits <= 32 : ima4 || floatBits || [8, 16, 24, 32].includes(bits);
    if(!supportedSize||(count!==1&&count!==2)||!frames||sampleRate<8000||sampleRate>192000)throw new Error('AIFF requires supported mono or stereo samples at 8000–192000 Hz.');
    if(frames*count*4>maxPcmBytes)throw new Error('AIFF decoded PCM exceeds the byte budget.');
    const storedBytes = Math.ceil(bits / 8);
-   // In uncompressed AIFF the unused low bits of the big-endian sample are zero.
+   // Padding is in the least significant byte of the stored sample.
    const paddingMask = uncompressed ? (1 << (storedBytes * 8 - bits)) - 1 : 0;
    format={count,frames,sampleRate,width:ima4?ima4BytesPerPacket:g711||dpcm?1:storedBytes,paddingMask,little,unsigned,floating:floatBits!==undefined,ima4,dpcm,g711};
   }else if(kind==='FVER'&&aifc){
@@ -104,7 +104,7 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
  }
  for(let frame=0;frame<frames;frame++)for(let channel=0;channel<count;channel++){
   const at=data.at+(frame*count+channel)*width;
-  if (bytes[at + width - 1] & paddingMask) throw new Error('AIFF PCM samples must have zero padding bits.');
+  if (bytes[little ? at : at + width - 1] & paddingMask) throw new Error('AIFF PCM samples must have zero padding bits.');
   if(g711==='alaw'){
    channels[channel][frame]=decodeALaw(bytes[at])/32768;
    continue;

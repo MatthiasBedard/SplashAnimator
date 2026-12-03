@@ -40,10 +40,10 @@ function moveAifcVersionBeforeCommonChunk(bytes: Uint8Array) {
   return bytes;
 }
 
-export function leftAlignedAiffFixture(channels: readonly number[][], sampleBits: number, aifc = false, offset = 0) {
+export function leftAlignedAiffFixture(channels: readonly number[][], sampleBits: number, aifc = false, offset = 0, little = false) {
   const storageBits = (Math.ceil(sampleBits / 8) * 8) as 8 | 16 | 24 | 32;
   const padded = channels.map(channel => channel.map(sample => sample * 2 ** (storageBits - sampleBits)));
-  const bytes = aifc ? pcmAifcFixture(padded, storageBits, offset) : pcmAiffFixture(padded, offset, storageBits);
+  const bytes = aifc ? pcmAifcFixture(padded, storageBits, offset, little) : pcmAiffFixture(padded, offset, storageBits);
   new DataView(bytes.buffer).setUint16(26, sampleBits);
   return aifc ? moveAifcVersionBeforeCommonChunk(bytes) : bytes;
 }
