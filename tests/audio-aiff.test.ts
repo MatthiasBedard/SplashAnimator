@@ -4,7 +4,25 @@ import {decodePcmAiff} from '../packages/audio/src/aiff';
 import {encodePcm16Wav} from '../packages/audio/src/wav-encode';
 import {decodePcm16Wav} from '../packages/audio/src/wav';
 import {audioImportFormat} from '../packages/audio/src/import-formats';
-import {g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,dpcmAifcFixture,taggedPcmAifcFixture,twosPcmAifcFixture,unsignedPcmAifcFixture} from './aiff-fixture';
+import {g711AifcFixture,float32AifcFixture,float64AifcFixture,leftAlignedAiffFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,dpcmAifcFixture,taggedPcmAifcFixture,twosPcmAifcFixture,unsignedPcmAifcFixture} from './aiff-fixture';
+
+it.each([7, 12, 20, 28])('imports left-aligned %i-bit PCM with zero padding in AIFF and AIFF-C NONE', bits => {
+  const peak = 2 ** (bits - 1);
+  const channels = [[-peak, -1, 0, 1, peak - 1], [0, 1, -1, peak - 1, -peak]];
+  for (const aifc of [false, true]) {
+    const source = leftAlignedAiffFixture(channels, bits, aifc, 3), original = source.slice();
+    const decoded = decodePcmAiff(source);
+    expect(decoded).toMatchObject({ sampleRate: 44100, frames: 5 });
+    const pcm = decodePcm16Wav(encodePcm16Wav(decoded.channels, decoded.sampleRate));
+    expect(pcm.channels.map(channel => Array.from(channel, value => value * 32768))).toEqual(channels.map(channel =>
+      channel.map(value => Math.min(32767, Math.floor(value * 32768 / peak + .5)))));
+    expect(source).toEqual(original);
+    expect(() => decodePcmAiff(source, { maxPcmBytes: 39 })).toThrow(/budget/);
+    const malformed = source.slice();
+    malformed[(aifc ? 86 : 54) + 3 + Math.ceil(bits / 8) - 1] |= 1;
+    expect(() => decodePcmAiff(malformed)).toThrow(/padding bits/);
+  }
+});
 
 it.each(['SDX2', 'CBD2'] as const)('decodes AIFF-C %s with independent history and sample saturation', encoding => {
   const left = [10, 3, 5, 4, -3, 127, 127, 2, -128, -1];

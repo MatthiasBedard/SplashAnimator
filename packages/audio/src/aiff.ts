@@ -19,7 +19,7 @@ function decodeAiffDpcm(view: DataView, start: number, channels: Float32Array[],
   }
 }
 
-/** Strict PCM8/16/24/32 AIFF/AIFF-C NONE, twos or sowt, unsigned PCM8 raw, fl32/fl64, G.711, Apple IMA4, SDX2 or CBD2.
+/** Left-aligned signed PCM in AIFF/AIFF-C NONE, PCM8/16/24/32 twos or sowt, unsigned PCM8 raw, fl32/fl64, G.711, Apple IMA4, SDX2 or CBD2.
  * AIFF-C in24/in32 and 42n1/23ni carry big- and little-endian PCM, respectively.
  * PCM32 and fl64 are rounded to project PCM16 before Float32 storage to avoid double rounding. */
 export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
@@ -33,7 +33,7 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
  const aifc=text(8)==='AIFC';
  if(text(0)!=='FORM'||(!aifc&&text(8)!=='AIFF')||view.getUint32(4)!==bytes.length-8)throw new Error('Expected a valid AIFF or AIFF-C FORM header.');
  let version=false;
- let format:{count:number;frames:number;sampleRate:number;width:number;little:boolean;unsigned:boolean;floating:boolean;ima4:boolean;dpcm?:AiffDpcm;g711?:'alaw'|'ulaw'}|undefined,data:{at:number;size:number}|undefined,chunks=0;
+ let format:{count:number;frames:number;sampleRate:number;width:number;paddingMask:number;little:boolean;unsigned:boolean;floating:boolean;ima4:boolean;dpcm?:AiffDpcm;g711?:'alaw'|'ulaw'}|undefined,data:{at:number;size:number}|undefined,chunks=0;
  for(let at=12;at<bytes.length;){
   if(++chunks>maxChunks)throw new Error('AIFF exceeds the chunk budget.');
   if(bytes.length-at<8)throw new Error('Truncated AIFF chunk header.');
@@ -72,9 +72,14 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
    const shift=63-(exponent-16383),mantissa=(BigInt(high)<<32n)|BigInt(low);
    if(exponent<16395||exponent>16400||(high&0x80000000)===0||mantissa%(1n<<BigInt(shift))!==0n)throw new Error('Unsupported AIFF sample rate.');
    const sampleRate=Number(mantissa>>BigInt(shift));
-   if((!ima4&&!floatBits&&bits!==8&&bits!==16&&bits!==24&&bits!==32)||(count!==1&&count!==2)||!frames||sampleRate<8000||sampleRate>192000)throw new Error('AIFF requires supported mono or stereo samples at 8000–192000 Hz.');
+   const uncompressed = encoding === 'NONE';
+   const supportedSize = uncompressed ? bits >= 1 && bits <= 32 : ima4 || floatBits || [8, 16, 24, 32].includes(bits);
+   if(!supportedSize||(count!==1&&count!==2)||!frames||sampleRate<8000||sampleRate>192000)throw new Error('AIFF requires supported mono or stereo samples at 8000–192000 Hz.');
    if(frames*count*4>maxPcmBytes)throw new Error('AIFF decoded PCM exceeds the byte budget.');
-   format={count,frames,sampleRate,width:ima4?ima4BytesPerPacket:g711||dpcm?1:bits/8,little,unsigned,floating:floatBits!==undefined,ima4,dpcm,g711};
+   const storedBytes = Math.ceil(bits / 8);
+   // In uncompressed AIFF the unused low bits of the big-endian sample are zero.
+   const paddingMask = uncompressed ? (1 << (storedBytes * 8 - bits)) - 1 : 0;
+   format={count,frames,sampleRate,width:ima4?ima4BytesPerPacket:g711||dpcm?1:storedBytes,paddingMask,little,unsigned,floating:floatBits!==undefined,ima4,dpcm,g711};
   }else if(kind==='FVER'&&aifc){
    if(version||size!==4||view.getUint32(start)!==0xa2805140)throw new Error('Invalid or duplicate AIFF-C format version.');
    version=true;
@@ -88,7 +93,7 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
  }
  if(aifc&&!version)throw new Error('Missing AIFF-C format version.');
  if(!format||!data||data.size!==(format.ima4?format.frames/ima4FramesPerPacket:format.frames)*format.count*format.width)throw new Error('Missing or inconsistent AIFF audio data.');
- const {frames,sampleRate,count,width,little,unsigned,floating,g711}=format,channels=Array.from({length:count},()=>new Float32Array(frames));
+ const {frames,sampleRate,count,width,paddingMask,little,unsigned,floating,g711}=format,channels=Array.from({length:count},()=>new Float32Array(frames));
  if (format.ima4) {
   decodeIma4Packets(view, data.at, channels);
   return { frames, sampleRate, channels };
@@ -99,6 +104,7 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
  }
  for(let frame=0;frame<frames;frame++)for(let channel=0;channel<count;channel++){
   const at=data.at+(frame*count+channel)*width;
+  if (bytes[at + width - 1] & paddingMask) throw new Error('AIFF PCM samples must have zero padding bits.');
   if(g711==='alaw'){
    channels[channel][frame]=decodeALaw(bytes[at])/32768;
    continue;
