@@ -682,6 +682,35 @@ for (const layers of ['active', 'visible'] as const) {
   });
 }
 
+for (const mode of ['active', 'visible'] as const)
+test(`a fully transparent tween symbol can be selected at its sampled position in ${mode} mode`, async ({ page }) => {
+  const f = await setup(page, 'symbol');
+  await f.convert('motion');
+  for (const [frame, x, y] of [[0, 38, 48], [8, 115, 87]]) {
+    await f.seek(frame);
+    const box = (await f.canvas.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2 + x - 150, box.y + box.height / 2 + y - 100);
+    await page.getByLabel('Add effect', { exact: true }).selectOption('opacity');
+    const opacity = page.getByLabel('Object opacity', { exact: true });
+    await opacity.fill('0');
+    await opacity.press('Tab');
+  }
+  const before = await f.read();
+  await page.getByLabel('Selection layers', { exact: true }).selectOption(mode);
+  await f.seek(4);
+  await expect(page.getByLabel('Live stage status')).toContainText('Click a tween symbol');
+  await expect.poll(() => f.pixel(75, 65)).toEqual([255, 255, 255, 255]);
+  const [x, y] = await tweenSymbolPoint(f.canvas);
+  await page.mouse.click(x - 45, y);
+  expect(await f.read()).toEqual(before);
+  await page.mouse.click(...await tweenSymbolPoint(f.canvas));
+  await expect(page.getByLabel('Shape X', { exact: true })).toHaveValue('60');
+  const keyed = await f.read();
+  expect(keyed.layers[0].keys.find(key => key.frame === 4)?.shapes[0]).toMatchObject({ kind: 'symbol', opacity: 0, x: 60 });
+  await f.canvas.press('Control+z');
+  await expect.poll(f.read).toEqual(before);
+});
+
 test('double-clicking a live tween symbol opens the shared editor from its current pose', async ({ page }) => {
   const f = await setup(page, 'symbol');
   await f.convert('motion');

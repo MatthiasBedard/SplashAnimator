@@ -788,6 +788,27 @@ for (const destination of [
   await expect.poll(f.read).toEqual(pasted);
 });
 
+for (const mode of ['active', 'visible'] as const) {
+  test(`context paste inside a selected range uses the clicked column in ${mode} mode`, async ({ page }) => {
+    const f = await setup(page);
+    await page.getByLabel('Selection layers', { exact: true }).selectOption(mode);
+    await f.drag(2, 0, 2, 0);
+    await f.timeline.press('Control+c');
+    await f.drag(7, 1, 11, 1);
+    const target = await f.point(9, 1);
+    await page.mouse.click(target.x, target.y, { button: 'right' });
+    await page.getByRole('menuitem', { name: 'Paste frames', exact: true }).click();
+    const pasted = await f.read();
+    expect(pasted.layers[2].keys.find(key => key.frame === 9)?.shapes[0]?.x).toBe(122);
+    expect(pasted.layers[2].keys.some(key => key.frame === 11)).toBe(false);
+    expect(pasted.layers[3]).toEqual(f.p.layers[3]);
+    await f.timeline.press('Control+z');
+    await expect.poll(f.read).toEqual(f.p);
+    await f.timeline.press('Control+Shift+z');
+    await expect.poll(f.read).toEqual(pasted);
+  });
+}
+
 test('multi-layer context Cut preserves the selected rectangle and can paste all its tracks', async ({
   page,
 }) => {

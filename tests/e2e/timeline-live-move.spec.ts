@@ -221,7 +221,11 @@ test('internal Copy Cut and Paste preserve animated frame blocks and undo each e
     expect(layer.liveMotionSpans).toBeUndefined();
     expect(layer.motionSpans).toBeUndefined();
   }
-  await pasteAt(2);
+  await f.drag(1, 5, 2);
+  const destination = await f.point(2, 2);
+  await page.mouse.click(destination.x, destination.y, { button: 'right' });
+  await page.getByRole('menuitem', { name: 'Paste frames', exact: true }).click();
+  await expect(f.timeline).toHaveAccessibleDescription(/Frames 3 to 11 selected across 2 layers/);
   const pasted = await f.read();
   expect(pasted.layers.slice(2)).toEqual(cut.layers.slice(2));
   expect(pasted.duration).toBe(f.p.duration);

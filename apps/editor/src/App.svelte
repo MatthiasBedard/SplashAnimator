@@ -7068,7 +7068,7 @@
         {
           label: 'Paste frames',
           disabled: locked || !hasFrameClipboard,
-          run: pasteTimeline,
+          run: () => pasteTimeline(timelineAt),
         },
       ];
     }
@@ -11167,8 +11167,8 @@
       error = String(cause);
     }
   }
-  function pasteTimeline() {
-    const pick = futureTimelineCell, at = pick?.frame ?? frame;
+  function pasteTimeline(at = timelineInsertionFrame()) {
+    const pick = futureTimelineCell;
     const options = { holdPastedArtwork: true };
     const outsideLayer = (layer: typeof activeLayer) => at >= layerFrameCount(layer, project.duration);
     const checkDestination = () => {
@@ -11186,7 +11186,7 @@
       };
       if ('kind' in clipboard) {
         if (publishFrameTransaction('Paste animated frame block', source => prepareAnimatedFramePaste(source, at, ids, clipboard), validate)) {
-          if (outside) navigateFrame(at);
+          if (outside || frame !== at) navigateFrame(at);
           selectBatchLayers(ids);
           frameAnchor = at + clipboard.duration - 1;
           frameAnchorLayer = layerId;
@@ -19540,7 +19540,7 @@
           >
           <button
             disabled={foregroundBusy || activeLayer.locked || !hasFrameClipboard}
-            onclick={pasteTimeline}>Paste frames</button
+            onclick={() => pasteTimeline()}>Paste frames</button
           >
           <label><input type="checkbox" bind:checked={dragFrames} />Drag selected frames</label>
           <label

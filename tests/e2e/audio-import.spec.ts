@@ -3199,7 +3199,11 @@ for(const bits of [8,16,24,32,'raw','in24','in32','42n1','23ni','twos','sowt8','
   expect(await page.evaluate(()=>Reflect.get(window,'importedAudio').size)).toBe(0);
  }
  if (taggedPcm || unsignedAifc) {
-  if (unsignedAifc) await expect(dialog).toContainText('AIFF-C raw imports unsigned 8-bit PCM');
+  if (unsignedAifc) {
+    await dialog.getByText('Supported audio formats', { exact: true }).click();
+    const format = dialog.getByRole('listitem').filter({ has: page.getByText('AIFF and AIFF-C', { exact: true }) });
+    await expect(format).toContainText('unsigned 8-bit raw');
+  }
   const invalid = Uint8Array.from(source);
   new DataView(invalid.buffer).setUint16(38, 16);
   await input.setInputFiles({name:'wrong-width.aifc',mimeType:'audio/aiff',buffer:Buffer.from(invalid)});

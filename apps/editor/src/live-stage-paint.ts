@@ -22,16 +22,19 @@ import { renderData, paintCommands, canvasPath } from '../../../packages/stage/s
 import { paintStyledText } from '../../../packages/stage/src/rich-text';
 import { wrapText } from '../../../packages/geometry/src/text-layout';
 import { hit } from '../../../packages/geometry/src';
+import { hitSymbolArtwork } from '../../../packages/geometry/src/symbol-selection';
 import { createMaskedPlacementHit } from './masked-placement-hit';
 
 export type LiveStageTranslation = { layerId: string; ids: ReadonlySet<string>; offset: Point };
 
 function artworkRoots(project: Project, layerId: string, frame: number) {
   const layer = project.layers.find(layer => layer.id === layerId)!;
-  const roots = keyAt(layer, frame).shapes;
+  const key = keyAt(layer, frame);
+  const roots = key.shapes;
   const byId = new Map(roots.map(shape => [shape.id, shape]));
   return {
     roots,
+    age: frame - key.frame,
     find(id: string) {
       let root = byId.get(id);
       // Expanded symbol children use the authored root ID as their namespace.
@@ -225,15 +228,24 @@ export function createLiveStagePainter(
           if (!layer.visible || data.masks.some(mask => mask.maskLayerId === layer.layerId)) continue;
           const owners = maskAncestors(data.masks, layer.layerId);
           let index: ReturnType<typeof artworkRoots> | undefined;
+          const sampled = r.frame.sampledLayerIds.includes(layer.layerId);
+          const missedSymbols = new Set<string>();
           for (const leaf of [...layer.shapes].reverse()) {
-            if (leaf.opacity === 0 || !hit(leaf, point, tolerance)) continue;
+            if ((!sampled && leaf.opacity === 0) || !hit(leaf, point, tolerance)) continue;
             index ??= artworkRoots(r.frame.project, layer.layerId, at);
             const root = index.find(leaf.id);
             if (!root) return null;
+            if (leaf.opacity === 0) {
+              if (root.kind !== 'symbol' || missedSymbols.has(root.id)) continue;
+              if (!hitSymbolArtwork(r.frame.project, root, layer.layerId, index.age, point, tolerance, r.movieFrames)) {
+                missedSymbols.add(root.id);
+                continue;
+              }
+            }
             if ((owners.length || hasSymbolMasks && root.kind === 'symbol') &&
                 !maskedHit(r.frame.project, at, r.movieFrames, layer.layerId, root.id, owners,
-                  owners.length > 0, owners.length > 0, point)) continue;
-            if (!r.frame.sampledLayerIds.includes(layer.layerId)) return null;
+                  owners.length > 0, owners.length > 0, point, sampled && root.kind === 'symbol')) continue;
+            if (!sampled) return null;
             return { layerId: layer.layerId, shapeId: root.id, roots: index.roots };
           }
         }
