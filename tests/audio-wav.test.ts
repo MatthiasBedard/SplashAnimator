@@ -145,6 +145,35 @@ it.each([
   expect(() => decodePcmWav(surroundPcm16WavFixture(pulses, 48000, 0x60f))).toThrow(/speaker mask/);
 });
 
+it.each([32, 64] as const)('downmixes normalized %i-bit float 5.1 before rounding to PCM16', bits => {
+  const pulses = Array.from({ length: 6 }, (_, channel) =>
+    [...Array.from({ length: 6 }, (_, frame) => frame === channel ? 1 : 0), 1, -1]);
+  const source = extensibleWavFixture(pulses, 48000, bits, true, bits, 0x60f);
+  const original = source.slice();
+  const result = decodePcmWav(source);
+  expect(result).toMatchObject({ frames: 8, sampleRate: 48000, bitsPerSample: bits, extensible: true });
+  expect(result.channels.map(channel => Array.from(channel, value => value * 32768))).toEqual([
+    [13573, 0, 9598, 0, 9598, 0, 32767, -32768],
+    [0, 13573, 9598, 0, 0, 9598, 32767, -32768],
+  ]);
+  expect(source).toEqual(original);
+  expect(() => decodePcm16Wav(source)).toThrow();
+  expect(() => decodePcmWav(source, { maxPcmBytes: 191 })).toThrow(/budget/);
+  expect(() => decodePcmWav(extensibleWavFixture(pulses, 48000, bits, true, bits, 0))).toThrow(/speaker mask/);
+  for (const [channel, value, message] of [[3, NaN, /finite/], [3, 1.25, /outside/], [4, -1.25, /outside/]] as const) {
+    const invalid = pulses.map(samples => [...samples]);
+    invalid[channel][0] = value;
+    expect(() => decodePcmWav(extensibleWavFixture(invalid, 48000, bits, true, bits, 0x60f))).toThrow(message);
+  }
+});
+
+it('rounds multichannel Float64 after the mix without converting the input to Float32 first', () => {
+  const boundary = 1 / 65536;
+  const source = extensibleWavFixture([[boundary - 2 ** -45, boundary + 2 ** -45], [0, 0], [1, -1]],
+    48000, 64, true, 64, 0xb);
+  expect(decodePcmWav(source).channels).toEqual([Float32Array.of(0, 1 / 32768), Float32Array.of(0, 0)]);
+});
+
 it('downmixes standard 7.1 PCM16 WAV with back and side channels and retains headroom', () => {
   const pulses = Array.from({ length: 8 }, (_, channel) =>
     [...Array.from({ length: 8 }, (_, frame) => frame === channel ? 32767 : 0), 32767, -32768]);

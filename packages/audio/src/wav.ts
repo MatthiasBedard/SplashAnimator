@@ -11,43 +11,53 @@ export function decodePcm16Wav(bytes:Uint8Array,options:WavDecodeOptions={}){
   return {channels,sampleRate,frames};
 }
 type WavBitDepth = 8|16|24|32|64;
-type WaveSpeakerLayout = { channels: number; centers: readonly number[]; surroundPairs: number; firstSurround?: number };
+type WaveSpeakerLayout = { channels: number; centers: readonly number[]; surroundPairs: number; firstSurround?: number; lfe?: number };
 // Channel indices follow WAVEFORMATEXTENSIBLE mask order. LFE never feeds stereo.
 const waveSpeakerLayouts: ReadonlyMap<number, WaveSpeakerLayout> = new Map([
-  [0x00b, { channels: 3, centers: [], surroundPairs: 0 }], // 2.1
+  [0x00b, { channels: 3, centers: [], surroundPairs: 0, lfe: 2 }], // 2.1
   [0x007, { channels: 3, centers: [2], surroundPairs: 0 }], // Front center
   [0x103, { channels: 3, centers: [2], surroundPairs: 0 }], // Back center
-  [0x00f, { channels: 4, centers: [2], surroundPairs: 0 }], // 3.1
+  [0x00f, { channels: 4, centers: [2], surroundPairs: 0, lfe: 3 }], // 3.1
   [0x107, { channels: 4, centers: [2, 3], surroundPairs: 0 }], // Front and back centers
-  [0x10f, { channels: 5, centers: [2, 4], surroundPairs: 0 }], // 4.1
+  [0x10f, { channels: 5, centers: [2, 4], surroundPairs: 0, lfe: 3 }], // 4.1
   [0x033, { channels: 4, centers: [], surroundPairs: 1, firstSurround: 2 }], // Quadraphonic
   [0x603, { channels: 4, centers: [], surroundPairs: 1, firstSurround: 2 }], // Quadraphonic (side)
   [0x037, { channels: 5, centers: [2], surroundPairs: 1, firstSurround: 3 }],
   [0x607, { channels: 5, centers: [2], surroundPairs: 1, firstSurround: 3 }],
-  [0x03f, { channels: 6, centers: [2], surroundPairs: 1, firstSurround: 4 }],
-  [0x60f, { channels: 6, centers: [2], surroundPairs: 1, firstSurround: 4 }],
-  [0x13f, { channels: 7, centers: [2, 6], surroundPairs: 1, firstSurround: 4 }], // 6.1(back)
-  [0x70f, { channels: 7, centers: [2, 4], surroundPairs: 1, firstSurround: 5 }], // 6.1
-  [0x63f, { channels: 8, centers: [2], surroundPairs: 2, firstSurround: 4 }],
+  [0x03f, { channels: 6, centers: [2], surroundPairs: 1, firstSurround: 4, lfe: 3 }],
+  [0x60f, { channels: 6, centers: [2], surroundPairs: 1, firstSurround: 4, lfe: 3 }],
+  [0x13f, { channels: 7, centers: [2, 6], surroundPairs: 1, firstSurround: 4, lfe: 3 }], // 6.1(back)
+  [0x70f, { channels: 7, centers: [2, 4], surroundPairs: 1, firstSurround: 5, lfe: 3 }], // 6.1
+  [0x63f, { channels: 8, centers: [2], surroundPairs: 2, firstSurround: 4, lfe: 3 }],
 ]);
 const extendedSize = 0xffffffff;
 function readPcm24(view: DataView, at: number, littleEndian: boolean) {
   return view.getInt8(littleEndian ? at + 2 : at) * 65536 + view.getUint16(littleEndian ? at : at + 1, littleEndian);
 }
 
+function readFloatWavSample(view: DataView, at: number, bits: WavBitDepth) {
+  const value = bits === 64 ? view.getFloat64(at, true) : view.getFloat32(at, true);
+  if (!Number.isFinite(value)) throw new Error('Float WAV samples must be finite.');
+  if (value < -1 || value > 1)
+    throw new Error('Float WAV sample is outside the -1 to 1 range. Lower the source level before importing; samples are not clipped automatically.');
+  return value;
+}
+
 /** Mix in the source precision, then round once to the project's PCM16 precision. */
-function downmixPcmToStereo(view: DataView, start: number, frames: number, layout: WaveSpeakerLayout, bits: number) {
+function downmixPcmToStereo(view: DataView, start: number, frames: number, layout: WaveSpeakerLayout, bits: WavBitDepth, floating: boolean) {
   const left = new Float32Array(frames), right = new Float32Array(frames);
   const width = bits / 8;
-  const read = bits === 16 ? (at: number) => view.getInt16(at, true)
+  const read = floating ? (at: number) => readFloatWavSample(view, at, bits) : bits === 16 ? (at: number) => view.getInt16(at, true)
     : bits === 24 ? (at: number) => readPcm24(view, at, true)
     : (at: number) => view.getInt32(at, true);
-  const { channels, centers, surroundPairs, firstSurround = 0 } = layout;
+  const { channels, centers, surroundPairs, firstSurround = 0, lfe } = layout;
   const centerGain = Math.SQRT1_2;
   const surroundGain = surroundPairs === 2 ? 0.5 : Math.SQRT1_2;
-  const headroom = (1 + centers.length * centerGain + surroundPairs * surroundGain) * 2 ** (bits - 16);
+  const headroom = (1 + centers.length * centerGain + surroundPairs * surroundGain) * 2 ** (floating ? -15 : bits - 16);
   const quantize = (sample: number) => Math.min(32767, Math.max(-32768, Math.round(sample / headroom))) / 32768 || 0;
   for (let frame = 0, at = start; frame < frames; frame++, at += channels * width) {
+    // Validate normalized float in every input channel, including the omitted LFE.
+    if (floating && lfe !== undefined) read(at + lfe * width);
     let center = 0;
     for (const channel of centers) center += centerGain * read(at + channel * width);
     let leftSurround = 0, rightSurround = 0;
@@ -144,13 +154,15 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
         const pcmGuid=[encoding,0,0,0,0,0,16,0,128,0,0,170,0,56,155,113];
         if(pcmGuid.some((value,index)=>bytes[start+24+index]!==value))throw new Error('Invalid extensible WAV subformat GUID.');
         const mask=view.getUint32(start+20,true);
-        if (encoding === 1 && (bits === 16 || bits === 24 || bits === 32) && validBits === bits) {
+        const fullWidthPcm = encoding === 1 && (bits === 16 || bits === 24 || bits === 32) && validBits === bits;
+        const normalizedFloat = encoding === 3 && (bits === 32 || bits === 64);
+        if (fullWidthPcm || normalizedFloat) {
           const layout = waveSpeakerLayouts.get(mask);
           if (layout?.channels === channels) downmix = layout;
         }
         const monoOrStereo=channels===1?(mask===0||mask===4):channels===2&&(mask===0||mask===3);
         if(!monoOrStereo&&!downmix)
-          throw new Error('Extensible WAV requires mono center or stereo left/right channels, or a supported 2.1, 3.0, 3.1, 4.0, 4.1, quadraphonic, 5.0, 5.1, 6.1, or 7.1 speaker mask with full-width PCM16, PCM24 or PCM32.');
+          throw new Error('Extensible WAV requires mono center or stereo left/right channels, or a supported 2.1, 3.0, 3.1, 4.0, 4.1, quadraphonic, 5.0, 5.1, 6.1, or 7.1 speaker mask with full-width integer PCM or normalized float32/64.');
       }
       if (bw64 && encoding !== 1) throw Error('BW64 WAV supports integer PCM only.');
       const validPcm=encoding===1&&(bits===16||(!pcm16Only&&(bits===24||bits===32||(bits===8&&!extensible))));
@@ -181,15 +193,13 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
   if(frames*format.channels*4>maxPcmBytes)throw new Error('WAV decoded PCM exceeds the byte budget.');
   const metadata = { sampleRate: format.sampleRate, frames, bitsPerSample: format.bits, extensible: format.extensible,
     ...(rifx || rf64 || bw64 ? { container } : {}) };
-  if (format.downmix) return { channels: downmixPcmToStereo(view, data.at, frames, format.downmix, format.bits), ...metadata };
+  if (format.downmix) return { channels: downmixPcmToStereo(view, data.at, frames, format.downmix, format.bits, format.floating), ...metadata };
   const channels=Array.from({length:format.channels},()=>new Float32Array(frames));
   const paddingMask=2**format.paddingBits-1;
   for(let i=0;i<frames;i++)for(let c=0;c<format.channels;c++){
     const at=data.at+i*format.blockAlign+c*(format.bits/8);
     if(format.floating){
-      const value=format.bits===64?view.getFloat64(at,true):view.getFloat32(at,true);
-      if(!Number.isFinite(value))throw new Error('Float WAV samples must be finite.');
-      if(value< -1||value>1)throw new Error('Float WAV sample is outside the -1 to 1 range. Lower the source level before importing; samples are not clipped automatically.');
+      const value=readFloatWavSample(view,at,format.bits);
       // Quantize doubles at source precision before assigning to the Float32 buffer.
       channels[c][i]=format.bits===64?Math.min(32767,Math.max(-32768,Math.round(value*32768)))/32768:value;
       continue;
