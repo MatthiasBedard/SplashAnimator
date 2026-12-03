@@ -738,6 +738,39 @@ export async function verifyPublishedMovieLoop(page: Page, samples: number[], in
   expect((await clock()).records.filter(record => record.loop).at(-1)).toMatchObject({ when: .9, offset: 0 });
 }
 
+export async function verifyPublishedMovieOnePass(page: Page, samples: number[]) {
+  const clock = await installMovieAudioClock(page, 48000);
+  const canvas = page.locator('canvas');
+  const play = page.getByRole('button', { name: 'Play animation', exact: true });
+  const replay = page.getByRole('button', { name: 'Replay animation', exact: true });
+  const at = (seconds: number) => page.evaluate(time => { Reflect.get(window, 'movieAudioClock').time = time; }, seconds);
+  await play.click();
+  await expect(canvas).toHaveAttribute('data-audio', 'playing');
+  const main = (await clock()).records[0];
+  expect(main).toMatchObject({ loop: false, rate: 48000, offset: 0 });
+  expect(main.samples).toHaveLength(7200);
+  expect(main.samples.reduce((peak, sample, index) =>
+    Math.max(peak, Math.abs(sample * main.gain - samples[index])), 0)).toBeLessThanOrEqual(main.gain / 32768);
+  await at(.053);
+  await expect.poll(async () => (await clock()).records.filter(record => record.samples.length === 4800).length).toBe(1);
+  await at(.153);
+  await expect(canvas).toHaveAttribute('data-frame', '2');
+  await expect(canvas).toHaveAttribute('data-audio', 'tail');
+  const stopEvent = page.getByRole('button', { name: 'Stop Event sounds', exact: true });
+  await expect(stopEvent).toBeEnabled();
+  expect((await clock()).records.filter(record => record.samples.length === 9600).map(record => record.when)).toEqual([.1]);
+  await at(.31);
+  await expect(replay).toBeEnabled();
+  await expect(canvas).toHaveAttribute('data-frame', '2');
+  expect(await clock()).toMatchObject({ closed: 1 });
+  await replay.click();
+  await expect(canvas).toHaveAttribute('data-frame', '0');
+  await at(.463);
+  await expect(canvas).toHaveAttribute('data-audio', 'tail');
+  await stopEvent.press('Enter');
+  await expect(replay).toBeFocused();
+}
+
 export function sceneGraphicWaveformFixture(name?: string) {
   const fixture = sceneGraphicAudioFixture(name, 48000);
   const { project } = fixture;

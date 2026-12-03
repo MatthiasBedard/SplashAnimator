@@ -2,14 +2,13 @@ import { openExportSettings } from './export-settings';
 import { readFile, writeFile } from 'node:fs/promises';
 import { pcm16WavFixture } from '../wav-fixture';
 import { openWebExport, readWebDownload } from './web-export-files';
-import { installMovieAudioClock } from '../test-movie-audio';
 import { generateMotionFrames } from '../../packages/animation/src/motion-frames';
 import { test, expect, type Page } from '@playwright/test';
 import { newProject, type Project } from '../../packages/document/src';
 import { convertToSymbol, symbolInstance } from '../../packages/geometry/src/symbols';
 import { exportHTML } from '../../packages/export-web/src';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { symbolAudioPlacementFixture, moveAndDuplicateSymbolAudio, expectSymbolAudioPlacement, previewSymbolAudioClip, overlappingSymbolAudioFixture, removeSymbolAudioClip, expectSymbolAudioRemoval, editOverlappingSymbolAudioClip, expectEditedSymbolAudioClip, symbolAudioMixFixture, soloSymbolAudioClip, expectSymbolAudioSolo, symbolAudioCutFixture, expectSymbolAudioCut, cutSymbolAudio, symbolLibraryDropFixture, librarySymbolPlaybackFixture, playSymbolAudioFromLibraryTimeline, playSharedSymbolAudio, verifySymbolLibraryDrop, symbolLibraryLayersFixture, placeLibrarySoundsOnSeparateSymbolLayers, expectLibrarySoundsOnSeparateSymbolLayers, librarySoundTestFixture, openSymbolLibrarySoundTest, placeLibrarySoundFromSymbolStageAndFrameMenu, importAudioIntoSymbol, symbolKeyframeSoundFixture, editSoundInSymbolKeyframe, authorSymbolClipEffects, expectedSymbolClipEffectsSample, symbolClipEffectsFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, graphicVideoAudioFixture, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { symbolAudioPlacementFixture, moveAndDuplicateSymbolAudio, expectSymbolAudioPlacement, previewSymbolAudioClip, overlappingSymbolAudioFixture, removeSymbolAudioClip, expectSymbolAudioRemoval, editOverlappingSymbolAudioClip, expectEditedSymbolAudioClip, symbolAudioMixFixture, soloSymbolAudioClip, expectSymbolAudioSolo, symbolAudioCutFixture, expectSymbolAudioCut, cutSymbolAudio, symbolLibraryDropFixture, librarySymbolPlaybackFixture, playSymbolAudioFromLibraryTimeline, playSharedSymbolAudio, verifySymbolLibraryDrop, symbolLibraryLayersFixture, placeLibrarySoundsOnSeparateSymbolLayers, expectLibrarySoundsOnSeparateSymbolLayers, librarySoundTestFixture, openSymbolLibrarySoundTest, placeLibrarySoundFromSymbolStageAndFrameMenu, importAudioIntoSymbol, symbolKeyframeSoundFixture, editSoundInSymbolKeyframe, authorSymbolClipEffects, expectedSymbolClipEffectsSample, symbolClipEffectsFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, verifyPublishedMovieOnePass, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, graphicVideoAudioFixture, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolWaveforms } from '../symbol-timeline-audio';
 
 test('routes Library Edit timeline to the shared symbol workspace and plays trimmed audio', async ({ page }) => {
   const { project, bytes } = librarySymbolPlaybackFixture();
@@ -1063,36 +1062,7 @@ test('published HTML plays one pass with Movie Clip audio and independent scene 
   const player = await browser.newPage();
   try {
     await openWebExport(player, files);
-    const clock = await installMovieAudioClock(player, 48000);
-    const canvas = player.locator('canvas');
-    const play = player.getByRole('button', { name: 'Play animation', exact: true });
-    const replay = player.getByRole('button', { name: 'Replay animation', exact: true });
-    const at = (seconds: number) => player.evaluate(time => { Reflect.get(window, 'movieAudioClock').time = time; }, seconds);
-    await play.click();
-    await expect(canvas).toHaveAttribute('data-audio', 'playing');
-    const main = (await clock()).records[0];
-    expect(main).toMatchObject({ loop: false, rate: 48000, offset: 0 });
-    expect(main.samples).toHaveLength(7200);
-    expect(main.samples.reduce((peak, sample, index) =>
-      Math.max(peak, Math.abs(sample * main.gain - samples[index])), 0)).toBeLessThanOrEqual(main.gain / 32768);
-    await at(.053);
-    await expect.poll(async () => (await clock()).records.filter(record => record.samples.length === 4800).length).toBe(1);
-    await at(.153);
-    await expect(canvas).toHaveAttribute('data-frame', '2');
-    await expect(canvas).toHaveAttribute('data-audio', 'tail');
-    const stopEvent = player.getByRole('button', { name: 'Stop Event sounds', exact: true });
-    await expect(stopEvent).toBeEnabled();
-    expect((await clock()).records.filter(record => record.samples.length === 9600).map(record => record.when)).toEqual([.1]);
-    await at(.31);
-    await expect(replay).toBeEnabled();
-    await expect(canvas).toHaveAttribute('data-frame', '2');
-    expect(await clock()).toMatchObject({ closed: 1 });
-    await replay.click();
-    await expect(canvas).toHaveAttribute('data-frame', '0');
-    await at(.463);
-    await expect(canvas).toHaveAttribute('data-audio', 'tail');
-    await stopEvent.press('Enter');
-    await expect(replay).toBeFocused();
+    await verifyPublishedMovieOnePass(player, samples);
   } finally { await player.close(); }
 });
 
