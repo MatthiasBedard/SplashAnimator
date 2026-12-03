@@ -150,3 +150,20 @@ it('pairs selected Sound Designer II data and AppleDouble companions without cha
   const fake = new File([new Uint8Array(32)], '._Lead.SD2');
   await expect(pairSelectedSoundDesignerForks([raw, fake])).rejects.toThrow(/valid AppleDouble companion/);
 });
+
+it('matches transferred SD2 fork names across Unicode normalization and case without guessing between recordings', async () => {
+  const { data, companion } = appleDoubleSoundDesignerFixture(soundDesignerFixture([[1024, -512]], 16));
+  const raw = new File([Uint8Array.from(data)], 'Café.SD2');
+  const similar = new File([Uint8Array.from(data)], 'CAFÉ.sd2');
+  const transferred = new File([Uint8Array.from(companion)], '._cafe\u0301.sd2');
+  const exact = new File([Uint8Array.from(companion)], '._Café.SD2');
+  const [paired] = await pairSelectedSoundDesignerForks([transferred, raw]);
+  expect(paired.name).toBe(raw.name);
+  expect(decodeSoundDesignerII(new Uint8Array(await paired.arrayBuffer())).channels[0])
+    .toEqual(Float32Array.of(1024 / 32768, -512 / 32768));
+  await expect(pairSelectedSoundDesignerForks([similar, transferred, raw])).rejects.toThrow(/one .* recording/);
+  await expect(pairSelectedSoundDesignerForks([exact, raw, transferred])).rejects.toThrow(/one .* recording/);
+  const selected = await pairSelectedSoundDesignerForks([similar, exact, raw]);
+  expect(selected[0]).toBe(similar);
+  expect(await selected[1].arrayBuffer()).toEqual(await paired.arrayBuffer());
+});

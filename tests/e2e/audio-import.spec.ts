@@ -328,7 +328,7 @@ test('Stream outside its layer stays silent and returns when the layer is extend
   await expect(waveform).toHaveAttribute('d', '');
 });
 
-for (const wrapper of ['AppleSingle v1', 'AppleSingle v2', 'MacBinary I', 'MacBinary III', 'AppleDouble', 'AppleDouble drop', 'swapped AppleDouble', 'raw resource'] as const)
+for (const wrapper of ['AppleSingle v1', 'AppleSingle v2', 'MacBinary I', 'MacBinary III', 'AppleDouble', 'AppleDouble drop', 'transferred AppleDouble', 'swapped AppleDouble', 'raw resource'] as const)
 test(`imports Sound Designer II with both ${wrapper} forks onto the timeline`, async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
@@ -379,7 +379,7 @@ test(`imports Sound Designer II with both ${wrapper} forks onto the timeline`, a
   const wrapped = macBinary
     ? macBinarySoundDesignerFixture(source, wrapper === 'MacBinary I' ? 0 : 130, wrapper === 'MacBinary III')
     : source;
-  const name = 'Legacy' + extension;
+  const name = (wrapper === 'transferred AppleDouble' ? 'Café' : 'Legacy') + extension;
   if (wrapper === 'MacBinary III') {
     const corrupt = wrapped.slice();
     corrupt[124] ^= 1;
@@ -400,13 +400,13 @@ test(`imports Sound Designer II with both ${wrapper} forks onto the timeline`, a
     await expect(dialog.getByRole('alert')).toContainText('AppleSingle entry bounds');
     expect(await page.evaluate(() => Reflect.get(window, 'legacySoundAssets').size)).toBe(0);
   }
-  const dropPair = wrapper === 'AppleDouble drop';
+  const dropPair = wrapper === 'AppleDouble drop' || wrapper === 'transferred AppleDouble';
   const appleDouble = wrapper === 'AppleDouble' || dropPair || swapped;
   const split = appleDouble || wrapper === 'raw resource';
   if (split) {
     const { data, resource: fork } = splitSoundDesignerFixture(source);
     const companion = appleDouble ? appleDoubleSoundDesignerFixture(source).companion : fork;
-    const companionName = appleDouble ? '._' + name : 'Legacy.rsrc';
+    const companionName = wrapper === 'transferred AppleDouble' ? '._cafe\u0301.sd2' : appleDouble ? '._' + name : 'Legacy.rsrc';
     const file = (filename: string, bytes: Uint8Array) =>
       ({ name: filename, mimeType: 'application/octet-stream', buffer: Buffer.from(bytes) });
     const resource = dialog.getByLabel('Resource fork companion (optional)', { exact: true });

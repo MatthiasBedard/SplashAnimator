@@ -80,14 +80,22 @@ export async function pairSoundDesignerForks(data: File, companion: File, signal
 export async function pairSelectedSoundDesignerForks(files: readonly File[], signal?: AbortSignal) {
   signal?.throwIfAborted();
   const sources = files.filter(file => !isSoundDesignerSidecar(file.name));
-  const byName = new Map<string, File | undefined>();
-  for (const source of sources)
-    byName.set(source.name, byName.has(source.name) ? undefined : source);
+  const transferName = (name: string) => name.normalize('NFC').toLowerCase();
+  function indexNames(key: (name: string) => string) {
+    const index = new Map<string, File | undefined>();
+    for (const source of sources) {
+      const name = key(source.name);
+      index.set(name, index.has(name) ? undefined : source);
+    }
+    return index;
+  }
+  const byName = indexNames(name => name);
+  const byTransferName = indexNames(transferName);
   const companions = new Map<File, File>();
   for (const companion of files) {
     if (!isSoundDesignerSidecar(companion.name)) continue;
     const name = companion.name.slice(2);
-    const source = byName.get(name);
+    const source = byName.has(name) ? byName.get(name) : byTransferName.get(transferName(name));
     if (!source || companions.has(source))
       throw Error(`Select one ${name} recording with one ${companion.name} resource fork.`);
     companions.set(source, companion);
