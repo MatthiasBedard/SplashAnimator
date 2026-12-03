@@ -2383,6 +2383,21 @@ test('keeps waveforms aligned when scrolling and seeking with touch and pen on a
   await expect(waveform(1)).toHaveAttribute('d', /^M54\.5,/);
   expect(await reads()).toBe(5);
   const seek = page.getByRole('slider', { name: 'Audio waveform timeline position' });
+  const audition = page.getByRole('button', { name: 'Audition timeline seeking', exact: true });
+  await page.evaluate(() => {
+    const Base = window.AudioContext;
+    Reflect.set(window, 'waveformAuditions', 0);
+    window.AudioContext = class extends Base {
+      override createBufferSource() {
+        Reflect.set(window, 'waveformAuditions', Number(Reflect.get(window, 'waveformAuditions')) + 1);
+        return super.createBufferSource();
+      }
+    };
+  });
+  await audition.click();
+  await expect(audition).toHaveAttribute('data-audition-ready', 'true');
+  const preparedReads = await reads();
+  const auditions = () => page.evaluate(() => Number(Reflect.get(window, 'waveformAuditions')));
   const box = (await seek.boundingBox())!;
   const point = (column: number, y = box.y + box.height / 2) => ({ x: box.x + column * 18 + 9, y });
   const inputs: string[] = [];
@@ -2394,8 +2409,11 @@ test('keeps waveforms aligned when scrolling and seeking with touch and pen on a
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point(2)] });
     await expect(seek).toHaveAttribute('aria-valuenow', '126');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...point(2, box.y + 8), x: point(2).x + 3 }] });
+    expect(await auditions()).toBe(1);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point(5, box.y - 10)] });
     await expect(seek).toHaveAttribute('aria-valuenow', '129');
+    expect(await auditions()).toBe(2);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
 
@@ -2404,9 +2422,14 @@ test('keeps waveforms aligned when scrolling and seeking with touch and pen on a
     });
     await expect(seek).toHaveAttribute('aria-valuenow', '131');
     await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved', ...point(7, box.y + 8), buttons: 1, pointerType: 'pen', force: .4,
+    });
+    expect(await auditions()).toBe(3);
+    await cdp.send('Input.dispatchMouseEvent', {
       type: 'mouseMoved', ...point(9, box.y - 10), buttons: 1, pointerType: 'pen', force: .4,
     });
     await expect(seek).toHaveAttribute('aria-valuenow', '133');
+    expect(await auditions()).toBe(4);
     await cdp.send('Input.dispatchMouseEvent', {
       type: 'mouseReleased', ...point(9, box.y - 10), button: 'left', clickCount: 1, pointerType: 'pen',
     });
@@ -2416,7 +2439,7 @@ test('keeps waveforms aligned when scrolling and seeking with touch and pen on a
     await cdp.detach();
   }
   expect(inputs).toEqual(['touch', 'pen']);
-  expect(await reads()).toBe(5);
+  expect(await reads()).toBe(preparedReads);
   expect(await recovery(page)).toEqual(project);
 });
 

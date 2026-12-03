@@ -32,13 +32,20 @@
       node.start();
     }catch(cause){if(auditionContext===context){stopAudition();message=`Frame audition failed: ${String(cause)}`;}}
   }
-  const moveTo=(value:number)=>{const next=Math.max(0,Math.min(project.duration-1,value));if(seek(next))void auditionFrameAt(next);};
+  const timelineFrame = (value: number) => Math.max(0, Math.min(project.duration - 1, value));
+  function moveTo(next: number) {
+    if (!seek(next)) return false;
+    void auditionFrameAt(next);
+    return true;
+  }
   $effect(()=>{if(!auditionAllowed||frame!==auditionFrame)stopAudition();});
   let seekPointer:number|undefined;
   let seekTarget:HTMLElement|undefined;
+  let lastPointerFrame: number | undefined;
   function seekAtPointer(event:PointerEvent){
     const box=(event.currentTarget as HTMLElement).getBoundingClientRect();
-    moveTo(frameStart+Math.floor((event.clientX-box.left)/cellWidth));
+    const next = timelineFrame(frameStart + Math.floor((event.clientX - box.left) / cellWidth));
+    if (next !== lastPointerFrame && moveTo(next)) lastPointerFrame = next;
   }
   function beginSeek(event:PointerEvent){
     if(event.button!==0||!event.isPrimary||seekPointer!==undefined)return;
@@ -47,7 +54,7 @@
   }
   function endSeek(event:PointerEvent){
     if(seekPointer!==event.pointerId)return;
-    seekPointer=undefined;seekTarget=undefined;const target=event.currentTarget as HTMLElement;
+    seekPointer=undefined;seekTarget=undefined;lastPointerFrame=undefined;const target=event.currentTarget as HTMLElement;
     if(target.hasPointerCapture(event.pointerId))target.releasePointerCapture(event.pointerId);
   }
   function cancelSeek(event:PointerEvent){
@@ -55,7 +62,7 @@
     endSeek(event);stopAudition();
   }
   function interruptSeek(){
-    const pointer=seekPointer,target=seekTarget;seekPointer=undefined;seekTarget=undefined;
+    const pointer=seekPointer,target=seekTarget;seekPointer=undefined;seekTarget=undefined;lastPointerFrame=undefined;
     if(pointer!==undefined&&target?.hasPointerCapture(pointer))target.releasePointerCapture(pointer);
     stopAudition();
   }
@@ -63,7 +70,7 @@
     const next=event.key==='Home'?0:event.key==='End'?project.duration-1:
       event.key==='ArrowLeft'?frame-1:event.key==='ArrowRight'?frame+1:undefined;
     if(next===undefined)return;
-    event.preventDefault();event.stopPropagation();moveTo(next);
+    event.preventDefault();event.stopPropagation();moveTo(timelineFrame(next));
   }
   const emptyWaveform = {combined:'',left:'',right:''};
   let waveformPaths=$state.raw(emptyWaveform);

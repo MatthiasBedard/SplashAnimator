@@ -357,8 +357,13 @@ async function verifyRootAudioSeeking(page:Page){
  // A platform/competing gesture can release capture before pointerup. Pending audio must not outlive that drag.
  await slider.evaluate(element=>element.addEventListener('pointerdown',event=>Reflect.set(window,'scrubPointerId',(event as PointerEvent).pointerId),{once:true}));
  await page.evaluate(()=>{Reflect.set(window,'holdScrubResume',true);Reflect.deleteProperty(window,'releaseScrubResume');});
+ const sources = () => page.evaluate(() => (Reflect.get(window, 'scrubSources') as AudioBufferSourceNode[]).length);
+ const beforeDrag = await sources();
  await page.mouse.move(box.x+5*18+9,box.y+20);await page.mouse.down();
  await page.mouse.move(box.x+5*18+10,box.y+20);
+ await page.mouse.move(box.x+5*18+12,box.y+20);
+ await expect(slider).toHaveAttribute('aria-valuenow','6');
+ expect(await sources()).toBe(beforeDrag + 1);
  await expect.poll(()=>page.evaluate(()=>typeof Reflect.get(window,'releaseScrubResume'))).toBe('function');
  const beforeLoss=await page.evaluate(()=>Reflect.get(window,'scrubStarts'));
  await slider.evaluate(element=>element.releasePointerCapture(Reflect.get(window,'scrubPointerId')));
