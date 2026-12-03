@@ -5588,8 +5588,10 @@ const desktopAudioProfiles: DesktopAudioProfile[] = [
   {name:'direct WebM Stream curves selected range',format:'webm',extension:'webm',title:'Save WebM video',label:'WebM',codec:'vp8',start:2,end:5,full:false,direct:'WebM',audioBitrate:192000,output:'stereo',stream:true},
   {name:'HEVC MP4 full timeline',format:'hevc',extension:'mp4',title:'Save HEVC MP4 video',label:'HEVC MP4',codec:'hevc',start:0,end:6,full:true},
   {name:'HEVC MP4 selected range',format:'hevc',extension:'mp4',title:'Save HEVC MP4 video',label:'HEVC MP4',codec:'hevc',start:2,end:5,full:false},
+  {name:'HEVC MP4 Stream curves selected range',format:'hevc',extension:'mp4',title:'Save HEVC MP4 video',label:'HEVC MP4',codec:'hevc',start:2,end:5,full:false,output:'stereo',stream:true},
   {name:'MPEG-2 full timeline',format:'mpeg',extension:'mpg',title:'Save MPEG-2 video',label:'MPEG-2',codec:'mpeg2video',start:0,end:6,full:true},
   {name:'MPEG-2 selected range',format:'mpeg',extension:'mpg',title:'Save MPEG-2 video',label:'MPEG-2',codec:'mpeg2video',start:2,end:5,full:false},
+  {name:'MPEG-2 Stream curves selected range',format:'mpeg',extension:'mpg',title:'Save MPEG-2 video',label:'MPEG-2',codec:'mpeg2video',start:2,end:5,full:false,output:'stereo',stream:true},
 ];
 
 for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='matroska'||profile.output?[profile]:[profile,{...profile,name:`mono animated balance ${profile.name}`,mono:true}]))test(`Windows desktop timeline exports authored audio into a decoded ${profile.name} file`, async ({playwright},testInfo)=>{
