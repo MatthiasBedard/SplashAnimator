@@ -9,6 +9,7 @@ test('empty future frame clicks keep the scrolled timeline in place', async ({ p
     JSON.stringify({ project, folder: null, manifest: null })), project);
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.getByLabel('Drawing stage', { exact: true })).toBeFocused();
   const rail = page.getByLabel('Timeline scroll', { exact: true });
   const frames = page.getByLabel('Timeline frames', { exact: true });
   await rail.press('End');

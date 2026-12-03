@@ -1,4 +1,4 @@
-import { audioChannelEnvelopeFields, hasAudioChannelEnvelopes, layerFrameCount, type Asset, type AudioClip, type Project } from '../../document/src';
+import { audioChannelEnvelopeFields, hasAudioChannelEnvelopes, layerFrameCount, type Asset, type AudioClip, type Layer, type Project } from '../../document/src';
 
 import { audioClipPlaybackBounds } from './pcm';
 
@@ -58,16 +58,30 @@ export function audioClipStopFrame(clip: AudioClip) {
   return clip.playbackFrames === undefined ? undefined : clip.startFrame + clip.playbackFrames;
 }
 
+export function audioLayerExposureEnd(layer: Layer, duration: number, startFrame: number) {
+  const end = layerFrameCount(layer, duration);
+  if (startFrame >= end) return end;
+  let first = 0, last = layer.keys.length;
+  while (first < last) {
+    const mid = Math.floor((first + last) / 2);
+    if (layer.keys[mid].frame <= startFrame) first = mid + 1;
+    else last = mid;
+  }
+  for (let i = first; i < layer.keys.length; i++) {
+    const key = layer.keys[i];
+    if (key.endOfLayer || !layer.motionSpans?.some(span => span.autoRefresh && span.start < key.frame && key.frame < span.end))
+      return key.frame;
+  }
+  return end;
+}
+
 /** Resolve a Stream clip against the authored exposure without changing its saved trim. */
 export function boundStreamAudioClip(clip: AudioClip, scope: Pick<Project, 'duration' | 'layers'>): AudioClip {
   if (clip.startMode !== 'stream') return clip;
   const layer = scope.layers.find(candidate => candidate.id === clip.layerId);
-  const layerEnd = layer ? layerFrameCount(layer, scope.duration) : scope.duration;
+  const end = layer ? audioLayerExposureEnd(layer, scope.duration, clip.startFrame) : scope.duration;
   // Zero marks a clip with no exposure in the prepared mix. It is never saved.
-  if (clip.startFrame >= layerEnd) return { ...clip, playbackFrames: 0 };
-  const next = layer?.keys.find(key => key.frame > clip.startFrame &&
-    (key.endOfLayer || !layer.motionSpans?.some(span => span.autoRefresh && span.start < key.frame && key.frame < span.end)));
-  const length = Math.min(layerEnd, next?.frame ?? layerEnd) - clip.startFrame;
+  const length = Math.max(0, end - clip.startFrame);
   return { ...clip, playbackFrames: Math.min(length, clip.playbackFrames ?? length) };
 }
 

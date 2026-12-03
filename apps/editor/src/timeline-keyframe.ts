@@ -176,7 +176,7 @@ export function prepareTimelineFrameInsertion(
             ...candidate,
             layers: candidate.layers.map((l) => (l === layer ? exposureLayer : l)),
           };
-          editRootExposure(exposure, layerId, at, 'insert-frame');
+          editRootExposure(exposure, layerId, at, 'insert-frame', duration);
           candidate.duration = exposure.duration;
           publishFrameAnnotations(candidate, exposure);
           if (exposure.audioClips) candidate.audioClips = exposure.audioClips;
@@ -190,7 +190,7 @@ export function prepareTimelineFrameInsertion(
             sampler.dispose();
             current();
           }
-        } else editRootExposure(candidate, layerId, at, 'insert-frame');
+        } else editRootExposure(candidate, layerId, at, 'insert-frame', duration);
       }
     } else if (remembered && !removing) {
       if (blank) throw Error('Remove the tween before inserting a blank key inside it.');
@@ -286,7 +286,7 @@ export function prepareTimelineFrameInsertion(
     }
     current();
     const preparedDuration = action === 'frame' && at < originalLength
-      ? source.duration + 1 : Math.max(source.duration, at + 1);
+      ? duration : Math.max(source.duration, at + 1);
     if (candidate.duration !== preparedDuration) throw Error('Keyframe preparation changed the timeline duration unexpectedly.');
     candidate.duration = duration;
     const originalLayer = source.layers.find((layer) => layer.id === layerId)!;
@@ -338,6 +338,7 @@ export function prepareTimelineFrameInsertion(
             selectionTrajectoryStamp(
               (extendingLayer ? originalLayer.keys.filter(key => !key.endOfLayer || key.frame !== originalLength) : originalLayer.keys)
                 .map((key) => at < originalLength && key.frame > at ? { ...key, frame: key.frame + 1 } : key)
+                .filter(key => !key.endOfLayer || key.frame !== duration)
                 .concat(extendingLayer && originalLength === 0 ? [{ frame: 0, shapes: [] }] : []),
             )
         : selectionTrajectoryStamp(outsideKeys(editedLayer.keys)) !==

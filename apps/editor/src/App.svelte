@@ -6721,7 +6721,7 @@
     futureTimelinePick.frame >= project.duration ? futureTimelinePick : null,
   );
   let futureTimelineRange = $state.raw<{
-    source: Project; revision: number; playhead: number; layerId: string; start: number; end: number;
+    source: Project; revision: number; playhead: number; layerId: string; start: number; end: number; at: number;
   } | null>(null);
   const futureTimelineBlock = $derived(
     timelineBlockSelected && futureTimelineRange?.source === project &&
@@ -6789,7 +6789,7 @@
       return;
     }
     contextReturn = keyboardOrigin ?? (surface === 'canvas' ? canvas : timelineCanvas);
-    let timelineAt=surface === 'timeline' ? futureTimelineCell?.frame ?? frame : frame;
+    let timelineAt=surface === 'timeline' ? timelineInsertionFrame() : frame;
     if (surface === 'layer') {
       if (layerId !== target) groupScope = [];
       layerId = target!;
@@ -6811,15 +6811,18 @@
       if (!row || row.folderRowId) return;
       timelineAt=cell;
       timelineContextCell={layerId:row.id,frame:cell};
-      if (cell >= project.duration) {
+      const range = futureTimelineBlock;
+      const preserveRange = (!futureTimelineCell || !!range) &&
+        (row.id === layerId || timelineRangeIncludesLayer(row.id)) &&
+        cell >= (range?.start ?? rangeStart) && cell <= (range?.end ?? rangeEnd);
+      if (cell >= project.duration && !preserveRange) {
         selectFutureTimelineCell(row.id, cell);
       } else {
-        const range = futureTimelineBlock;
-        const preserveRange = !futureTimelineCell && (row.id === layerId || timelineRangeIncludesLayer(row.id)) && cell >= rangeStart && cell <= rangeEnd;
-        futureTimelinePick = null;
+        futureTimelinePick = cell >= project.duration
+          ? { source: project, revision: historyTick, playhead: frame, layerId: row.id, frame: cell } : null;
         if (layerId !== row.id) groupScope = [];
         layerId = row.id;
-        if (preserveRange && range) futureTimelineRange = { ...range, layerId };
+        if (preserveRange && range) futureTimelineRange = { ...range, layerId, at: cell };
         if (!preserveRange) {
           timelineBlockSelected=false;
           if(frame!==cell)liveStageSerial++;
@@ -6985,6 +6988,10 @@
       const openMotion = openMotionAt(activeLayer, timelineAt);
       const tweenKind = openMotion ? 'motion' : tween && tweenCellKind(tween.span);
       const tweenBlocked = locked || sampledStageMode || !!liveCurveConfig || multiFrame;
+      const insertionLayers = timelineInsertionLayers(timelineAt);
+      const insertionBlocked = project.layers.some(layer => layer.locked && insertionLayers.includes(layer.id));
+      const insertFrameAtLimit = project.duration === 100000 && project.layers.some(layer =>
+        insertionLayers.includes(layer.id) && layerFrameCount(layer, project.duration) === project.duration);
       const conversionBlocked = timelineAt >= project.duration || !!futureTimelineBlock || sampledStageMode ||
         !!liveCurveConfig || multiFrame ||
         (automaticTweenLayers().length === 1 && (locked || !keyAt(activeLayer, frame).shapes.length));
@@ -7023,17 +7030,17 @@
           disabled: tweenBlocked,
           run: () => insertTimelineCell(`remove-${tweenKind}`, timelineAt),
         }] : []),
-        { label: 'Insert frame', disabled: locked || project.duration>=100000, run: () => insertFrame(timelineAt) },
+        { label: 'Insert frame', disabled: insertionBlocked || insertFrameAtLimit, run: () => insertFrame(timelineAt) },
         { label: 'Delete frames', disabled: removalBlocked,
           run: () => removeTimelineSelection('frames') },
-        { label: 'Insert keyframe', disabled: locked, run: () => keyframe(false,timelineAt) },
-        { label: 'Convert to keyframe', disabled: locked, run: () => keyframe(false,timelineAt) },
+        { label: 'Insert keyframe', disabled: insertionBlocked, run: () => keyframe(false,timelineAt) },
+        { label: 'Convert to keyframe', disabled: insertionBlocked, run: () => keyframe(false,timelineAt) },
         ...(openMotion || (tween && timelineAt > tween.span.end) ? [{
           label: 'Insert plain keyframe',
-          disabled: tweenBlocked,
+          disabled: tweenBlocked || insertionBlocked,
           run: () => insertTimelineCell('plain', timelineAt),
         }] : []),
-        { label: 'Insert blank keyframe', disabled: locked, run: () => keyframe(true,timelineAt) },
+        { label: 'Insert blank keyframe', disabled: insertionBlocked, run: () => keyframe(true,timelineAt) },
         { label: 'Remove keyframes', disabled: removalBlocked || rangeEnd === 0,
           run: () => removeTimelineSelection('keys') },
         { label: 'Edit frame label…', disabled: timelineAt >= project.duration, run: () => openFrameAnnotation('label', timelineAt) },
@@ -11206,7 +11213,7 @@
       selectBatchLayers(selection.layers);
       const {start,end,at,anchor}=selection,lastFrame=project.duration-1;
       frameAnchor=anchor;frameAnchorLayer=layerId;timelineBlockSelected=true;selected=[];playing=false;
-      futureTimelineRange=end>lastFrame?{source:project,revision:historyTick,playhead:frame,layerId,start,end}:null;
+      futureTimelineRange=end>lastFrame?{source:project,revision:historyTick,playhead:frame,layerId,start,end,at}:null;
       futureTimelinePick=start>lastFrame?{source:project,revision:historyTick,playhead:frame,layerId,frame:at}:null;
     },
     restore:prior=>{
@@ -12438,36 +12445,55 @@
     frameStart = Math.max(0, frame - 4);
   }
   let timelineKeyPreparing=false,timelineKeyReentered=false;
-  function keyframe(blank = false,at=futureTimelineCell?.frame ?? frame) {insertTimelineCell(blank?'blank':'key',at);}
+  function timelineInsertionFrame() {
+    return futureTimelineBlock?.at ?? futureTimelineCell?.frame ?? frame;
+  }
+  function timelineInsertionLayers(at: number) {
+    const start = futureTimelineBlock?.start ?? rangeStart;
+    const end = futureTimelineBlock?.end ?? rangeEnd;
+    return at >= start && at <= end ? automaticTweenLayers() : [layerId];
+  }
+  function keyframe(blank = false,at=timelineInsertionFrame()) {insertTimelineCell(blank?'blank':'key',at);}
   function insertTimelineCell(action:TimelineCellCommand,at:number,keepFrameSelected=false) {
     if(timelineKeyPreparing){timelineKeyReentered=true;error='Keyframe command is already preparing.';return;}
     if(busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||modal||sampledStageMode||liveCurveConfig||activeLayer.locked)return;
       timelineKeyPreparing=true;timelineKeyReentered=false;
       try{
-        const original=project,sourceHistory=history,revision=historyTick,sourceFrame=frame,track=layerId,scope=JSON.stringify(groupScope),selection=selectionTrajectoryStamp(selected),folder=projectFolder,savedManifest=manifest,futurePick=futureTimelineCell;
+        const original=project,sourceHistory=history,revision=historyTick,sourceFrame=frame,track=layerId,scope=JSON.stringify(groupScope),selection=selectionTrajectoryStamp(selected),folder=projectFolder,savedManifest=manifest,futurePick=futureTimelineCell,futureBlock=futureTimelineBlock;
+        const removing=action==='remove-motion'||action==='remove-shape';
+        if(removing&&multiFrame)return;
+        const tracks=removing?[track]:timelineInsertionLayers(at), trackSelection=JSON.stringify(tracks);
+        if (tracks.some(id => original.layers.find(layer => layer.id === id)?.locked))
+          throw Error('Unlock the selected layers before inserting frames.');
         validateLiveGraphicData(original);validateProject(original);
         const stamp=selectionTrajectoryStamp(original),manifestStamp=selectionTrajectoryStamp(manifest);
         const current=()=>{if(timelineKeyReentered||project!==original||history!==sourceHistory||historyTick!==revision||frame!==sourceFrame||layerId!==track||JSON.stringify(groupScope)!==scope||selectionTrajectoryStamp(selected)!==selection||projectFolder!==folder||manifest!==savedManifest||selectionTrajectoryStamp(manifest)!==manifestStamp||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||modal||sampledStageMode||liveCurveConfig||selectionTrajectoryStamp(original)!==stamp)throw Error('The original keyframe source or timeline context changed. Try again.');};
         const admit = () => {
           current();
-          if (futureTimelineCell !== futurePick) throw Error('The selected empty timeline cell changed. Try again.');
+          if (futureTimelineCell !== futurePick || futureTimelineBlock !== futureBlock ||
+              (!removing && JSON.stringify(timelineInsertionLayers(at)) !== trackSelection))
+            throw Error('The selected timeline cells changed. Try again.');
         };
         admit();const before=structuredClone($state.snapshot(original)) as Project;admit();
         if(selectionTrajectoryStamp(before)!==stamp)throw Error('Original keyframe snapshot changed.');
-        const removing=action==='remove-motion'||action==='remove-shape';
-        if(removing&&multiFrame)return;
-        const candidate=prepareTimelineFrameInsertion(before,track,at,action,admit,scopedSymbol?.session.id),output=selectionTrajectoryStamp(candidate),chosen=action==='frame'||removing?[...selected]:candidate.layers.find(l=>l.id===track)!.keys.find(k=>k.frame===at)!.shapes.map(s=>s.id);
+        let candidate=before;
+        for (const id of tracks) candidate=prepareTimelineFrameInsertion(candidate,id,at,action,admit,scopedSymbol?.session.id);
+        const output=selectionTrajectoryStamp(candidate);
+        const chosen=action==='frame'||removing?[...selected]:candidate.layers.find(l=>l.id===track)!.keys.find(k=>k.frame===at)!.shapes.map(s=>s.id);
         const label=action==='frame'?'Insert frame':action==='blank'?'Insert blank keyframe':action==='plain'?'Insert plain keyframe':action==='remove-motion'?'Remove motion tween':action==='remove-shape'?'Remove shape tween':'Insert keyframe';
         if(output===stamp){admit();selected=chosen;playing=false;error='';return;}
         const recovery=JSON.stringify({project:candidate,folder,manifest:savedManifest}),commit=sourceHistory.prepareRecord(before,label);
         validateProject(candidate);validateLiveGraphicData(candidate);admit();
         if(selectionTrajectoryStamp(candidate)!==output||selectionTrajectoryStamp(before)!==stamp)throw Error('Prepared keyframe changed before publication.');
-        if (futureTimelineCell !== futurePick) throw Error('The selected empty timeline cell changed. Try again.');
-        commit();futureTimelinePick=null;project=candidate;frame=at;selected=chosen;paintRegion=[];groupScope=[];nodeSelection=null;nodeIndices=[];frameAnchor=keepFrameSelected?at:null;playing=false;historyTick++;dirty=true;status=label;error='';
+        commit();futureTimelinePick=null;futureTimelineRange=null;project=candidate;frame=at;selected=chosen;paintRegion=[];groupScope=[];nodeSelection=null;nodeIndices=[];
+        if (tracks.length > 1) timelineBlockSelected = true;
+        frameAnchor=keepFrameSelected||tracks.length>1?at:null;
+        frameAnchorLayer=track;
+        playing=false;historyTick++;dirty=true;status=label;error='';
         try{writeProjectRecovery(recovery);}catch{status='Recovery cache is full; save the project folder.';}
       }catch(cause){error=String(cause);}finally{timelineKeyPreparing=false;}
   }
-  function insertFrame(at=futureTimelineCell?.frame ?? frame) {insertTimelineCell('frame',at);}
+  function insertFrame(at=timelineInsertionFrame()) {insertTimelineCell('frame',at);}
   function organizeLayer(
     action: 'duplicate' | 'distribute' | 'top' | 'bottom' | 'solo' | 'show' | 'lockOthers' | 'unlock',
   ) {
@@ -14532,7 +14558,6 @@
       e.preventDefault();timelineCanvas.focus();playing=false;
       if(!futureCell&&!futureTimelineCell&&timelineBlockSelected&&!e.shiftKey&&selectedBatchLayers.includes(hit.id)&&cell>=rangeStart&&cell<=rangeEnd){
         const layers=[...selectedBatchLayers];
-        if(layers.some(id=>project.layers.find(l=>l.id===id)?.locked)){error='Unlock the selected layers before moving frames.';return;}
         timelineEdit.start({kind:'move',move:{pointer:e.pointerId,layers,cross:true,target:hit.id,block:true,copy:e.altKey||e.ctrlKey||e.metaKey,originRow:layers.indexOf(hit.id),projectId:project.id,layer:layerId,revision:historyTick,start:rangeStart,end:rangeEnd,origin:cell,at:rangeStart}},e,performance.now());return;
       }
       const prior={frame,layer:layerId,anchor:frameAnchor,anchorLayer:frameAnchorLayer,batch:[...selectedBatchLayers],block:timelineBlockSelected,pick:futureTimelinePick,range:futureTimelineRange};

@@ -1,6 +1,6 @@
 import {describe,it,expect} from 'vitest';
-import {audioWaveformPath,audioWaveformPaths,skippedTimelineAudioStarts,timelineWaveformSampleRate,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformStopMarkers} from '../apps/editor/src/audio-waveform';
-import {newProject,clone} from '../packages/document/src';
+import {audioWaveformPath,audioWaveformPaths,boundLayerWaveformClip,skippedTimelineAudioStarts,timelineWaveformSampleRate,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformStopMarkers} from '../apps/editor/src/audio-waveform';
+import {newProject,clone,setLayerFrameCount,validateProject} from '../packages/document/src';
 import {mixTimelinePcm} from '../packages/audio/src/pcm';
 import {automaticProjectAudioSampleRate} from '../packages/audio/src/clip-timing';
 const signal=()=>new AbortController().signal;
@@ -56,6 +56,29 @@ it('places one stop marker per visible frame and retains the viewport left edge'
   expect(waveformStopMarkers(clips, 8, 18, 60, 12)).toEqual([{ frame: 9, x: 0 }, { frame: 11, x: 36 }]);
 });
 describe('waveform viewport selection',()=>{
+  it('clips the layer plot to the owning key and layer end while retaining the full scene sound', () => {
+    const project = newProject();
+    project.schemaVersion = 72;
+    project.duration = 12;
+    project.fps = 10;
+    const layer = project.layers[0];
+    layer.keys.push({ frame: 3, shapes: [] });
+    setLayerFrameCount(layer, 6, project.duration);
+    project.assets = [{ id: 'tone', path: 'assets/audio/tone.wav', audio: {
+      name: 'Tone', format: 'pcm16-wav', sampleRate: 8000, channels: 1, frames: 6400,
+    } }];
+    const clip = { id: 'cue', assetId: 'tone', layerId: layer.id, startFrame: 0, offsetSamples: 0, gain: 1 };
+    project.audioClips = [clip];
+    const before = clone(project);
+    const visible = waveformProjectRange(project, 0, 5, 48000, boundLayerWaveformClip);
+    expect(validateProject(visible).audioClips).toEqual([{ ...clip, playbackFrames: 3 }]);
+    expect(waveformProjectRange(project, 3, 5, 48000, boundLayerWaveformClip).audioClips).toEqual([]);
+    expect(waveformProjectRange(project, 3, 5, 48000).audioClips).toEqual([clip]);
+    expect(project).toEqual(before);
+    project.audioClips = [{ ...clip, startFrame: 3 }];
+    expect(waveformProjectRange(project, 3, 7, 48000, boundLayerWaveformClip).audioClips)
+      .toEqual([{ ...clip, startFrame: 3, playbackFrames: 3 }]);
+  });
   it('retains a loop near the scene end after finite repeats would have finished',()=>{
     const p=newProject();p.schemaVersion=70;p.fps=29.97;p.duration=200;
     p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:160}}];

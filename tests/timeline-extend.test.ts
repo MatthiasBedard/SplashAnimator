@@ -74,6 +74,16 @@ it('extends an empty document with either a held frame or an explicit blank key'
     { frame: 40, shapes: [] },
   ]);
 });
+it('extends both selected rows to the timeline limit without adding time for the second row', () => {
+  const source = newProject();
+  source.duration = 99999;
+  const second = newLayer('Second');
+  source.layers.push(second);
+  const first = prepareTimelineFrameInsertion(source, source.layers[0].id, 99998, 'frame');
+  const both = prepareTimelineFrameInsertion(first, second.id, 99998, 'frame');
+  expect(both.duration).toBe(100000);
+  expect(both.layers).toEqual(source.layers);
+});
 it('retains saved symbol/library/playback data when adding a future key', () => {
   const p = fixture(),
     leaf = structuredClone(p.layers[0].keys[0].shapes[0]);

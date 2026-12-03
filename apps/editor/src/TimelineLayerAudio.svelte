@@ -5,7 +5,7 @@
  import type {LayerSymbolAudioCue} from '../../../packages/audio/src/graphic-symbol-audio';
  import {audioDirectory} from './storage';
  import {movieSoundtrackCuesInRange} from '../../../packages/audio/src/movie-soundtrack';
- import {audioWaveformPaths,boundStreamAudioClip,graphicWaveformSpan,skippedTimelineAudioStarts,timelineWaveformSampleRate,waveformClipSamples,waveformGraphicCues,waveformProjectRange,waveformRepeatMarks,waveformSilenceReason,waveformStopMarkers,type MovieWaveformPlan} from './audio-waveform';
+ import {audioWaveformPaths,boundLayerWaveformClip,graphicWaveformSpan,skippedTimelineAudioStarts,timelineWaveformSampleRate,waveformClipSamples,waveformGraphicCues,waveformProjectRange,waveformRepeatMarks,waveformSilenceReason,waveformStopMarkers,type MovieWaveformPlan} from './audio-waveform';
  let {project,folder=null,loadAudio,width,height,frame,frameStart,cellWidth,layerIds,refresh=0,rowOrigin=25,rowStep=28,label='Timeline layer audio waveforms',includeGraphicAudio=false,showStereo=false,moviePlan={cues:[],error:''}}:{
    project:Project;folder?:string|null;loadAudio?:(path:string,signal:AbortSignal)=>Promise<Uint8Array>;width:number;height:number;frame:number;frameStart:number;cellWidth:number;layerIds:(string|null)[];refresh?:number;rowOrigin?:number;rowStep?:number;label?:string;includeGraphicAudio?:boolean;showStereo?:boolean;moviePlan?:MovieWaveformPlan;
  }=$props();
@@ -30,7 +30,7 @@
      if(selectedLayers.has(cue.layerId))add({...cue,symbolName:`${cue.symbolName} · Movie Clip`},true);
    return layers;
  });
- const source=$derived(JSON.stringify({id:project.id,folder,fps:project.fps,duration:project.duration,clips:project.audioClips?.map(clip=>boundStreamAudioClip(clip,project)),
+ const source=$derived(JSON.stringify({id:project.id,folder,fps:project.fps,duration:project.duration,clips:project.audioClips?.map(clip=>boundLayerWaveformClip(clip,project)),
    symbols:[...symbolByLayer],graphicError:graphicAudio.error,movieError:moviePlan.error,masterGain:project.audioMasterGain,assets:project.assets.filter(asset=>asset.audio),layerIds,frameStart,last,pixels,cellWidth}));
  const rows=$derived.by(()=>{
    const assets=new Map(project.assets.map(asset=>[asset.id,asset.audio]));
@@ -42,7 +42,7 @@
      const stopMarkers = waveformStopMarkers(owned, frameStart, cellWidth, width, project.duration);
      const clips=owned.flatMap(clip=>{
        const audio=assets.get(clip.assetId);if(!audio)return [];
-       const timing=waveformClipSamples(clip,audio,project,sampleRate);
+       const timing=waveformClipSamples(boundLayerWaveformClip(clip,project),audio,project,sampleRate);
        const left=Math.max(0,(clip.startFrame-frameStart)*cellWidth),right=Math.min(width,(Math.min(project.duration,timing.end/sampleRate*project.fps)-frameStart)*cellWidth);
        if(timing.end<=timing.start||right<=left)return [];
        const silence=waveformSilenceReason(clip,project.audioMasterGain,soloing,skipped.has(clip.id));
@@ -93,7 +93,7 @@
      try{
        if(graphicError)throw Error(graphicError);
        if(end<=first){waveState='ready';message='No layer audio in this range.';return;}
-       const visible=waveformProjectRange(snapshot,first,end,rate);
+       const visible=waveformProjectRange(snapshot,first,end,rate,boundLayerWaveformClip);
        const clipsByLayer = new SvelteMap<string, AudioClip[]>();
        for (const clip of visible.audioClips ?? []) {
          const id = clip.layerId;

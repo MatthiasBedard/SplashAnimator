@@ -1,0 +1,160 @@
+import { expect, test, type Page } from './editor-test';
+import { layerFrameCount, newLayer, newProject, setLayerFrameCount, symbolLayers, type Project } from '../../packages/document/src';
+import { pcm16WavFixture } from '../wav-fixture';
+
+async function openTimeline(page: Page, project: Project, bytes?: Uint8Array) {
+  await page.addInitScript(({ project, audio }) => {
+    if (window !== window.top) return;
+    const folder = audio && 'C:/SplashTests/TimelineInsertion.spl';
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: folder ?? null, manifest: null }));
+    if (audio) Reflect.set(window, '__TAURI_INTERNALS__', {
+      metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: { request: { op: string } }) => {
+        if (command === 'project_audio_read') return Uint8Array.from(audio).buffer;
+        if (command === 'project_operation') return args?.request.op === 'select' ? folder : false;
+        return null;
+      },
+    });
+  }, { project, audio: bytes && [...bytes] });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+  async function point(frame: number, row: number) {
+    const bounds = (await timeline.boundingBox())!;
+    return { x: bounds.x + frame * 18 + 9, y: bounds.y + 39 + row * 28 };
+  }
+  async function select(frame: number, row: number, endFrame = frame, endRow = row) {
+    const start = await point(frame, row), end = await point(endFrame, endRow);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y, { steps: 3 });
+    await page.mouse.up();
+  }
+  return { timeline, read, point, select };
+}
+
+function insertionFixture() {
+  const project = newProject();
+  project.duration = 12;
+  project.schemaVersion = 72;
+  const other = project.layers[0], long = newLayer('Long'), short = newLayer('Short');
+  other.keys.push({ frame: 8, shapes: [] });
+  long.keys.push({ frame: 7, shapes: [] });
+  short.keys.push({ frame: 2, shapes: [] });
+  setLayerFrameCount(short, 4, project.duration);
+  project.layers.push(long, short);
+  return project;
+}
+
+test('adding frames at a layer end preserves the other layers and their empty cells', async ({ page }) => {
+  const project = insertionFixture();
+  const { timeline, read, point, select } = await openTimeline(page, project);
+  const lengths = async () => {
+    const saved = await read();
+    return saved.layers.map(layer => layerFrameCount(layer, saved.duration));
+  };
+  await select(3, 0, 3, 1);
+  const tail = await point(3, 0);
+  await page.mouse.click(tail.x, tail.y);
+  await timeline.press('F5');
+  await expect.poll(lengths).toEqual([12, 12, 5]);
+  await select(11, 1);
+  await timeline.press('F5');
+  await expect.poll(lengths).toEqual([12, 13, 5]);
+  await select(14, 0);
+  await timeline.press('F5');
+  await expect.poll(lengths).toEqual([12, 13, 15]);
+  const colors = await timeline.evaluate((canvas: HTMLCanvasElement) => {
+    const context = canvas.getContext('2d')!;
+    const pixel = (column: number, row: number) => [...context.getImageData(
+      (column * 18 + 2) * devicePixelRatio, (27 + row * 28) * devicePixelRatio, 1, 1,
+    ).data];
+    return [pixel(14, 2), pixel(18, 2), pixel(14, 1), pixel(18, 1)];
+  });
+  expect(colors[0]).toEqual(colors[1]);
+  expect(colors[2]).toEqual(colors[3]);
+});
+
+for (const command of ['F5', 'F6', 'F7', 'context menu'] as const) {
+  test(`timeline insertion with ${command} edits every selected row at the same frame`, async ({ page }) => {
+    const project = insertionFixture();
+    const { timeline, read, point, select } = await openTimeline(page, project);
+    const outside = command === 'context menu';
+    const at = outside ? 14 : 5;
+    await select(at, 0, at, 1);
+    if (outside) {
+      const target = await point(at, 1);
+      await page.mouse.click(target.x, target.y, { button: 'right' });
+      await page.getByRole('menuitem', { name: 'Insert keyframe', exact: true }).click();
+    } else {
+      await timeline.press(command);
+    }
+    await expect.poll(async () => (await read()).layers.map(layer => layer.keys.filter(key => !key.endOfLayer).map(key => key.frame)))
+      .toEqual(command === 'F5' ? [[0, 8], [0, 8], [0, 2]] : [[0, 8], [0, 7, at].sort((a, b) => a - b), [0, 2, at]]);
+    const edited = await read();
+    expect(edited.layers.map(layer => layerFrameCount(layer, edited.duration)))
+      .toEqual(outside ? [12, 15, 15] : [12, command === 'F5' ? 13 : 12, 6]);
+    await timeline.press('Control+z');
+    await expect.poll(read).toEqual(project);
+    await timeline.press('Control+Shift+z');
+    await expect.poll(read).toEqual(edited);
+  });
+}
+
+test('timeline insertion on selected symbol rows preserves the other row after saving', async ({ page }) => {
+  const project = insertionFixture();
+  project.symbols = [{
+    id: 'symbol', name: 'Timeline sample', width: 30, height: 20,
+    shapes: [{ id: 'art', kind: 'rectangle', x: 0, y: 0, width: 30, height: 20, rotation: 0,
+      fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [] }],
+    timeline: { duration: 12, keys: [], layers: project.layers.slice(1) },
+  }];
+  project.layers = project.layers.slice(0, 1);
+  const { timeline, read, select } = await openTimeline(page, project);
+  await page.getByRole('option', { name: 'Library item Timeline sample', exact: true }).dblclick();
+  await expect(page.getByRole('main', { name: 'Symbol editing workspace', exact: true })).toBeVisible();
+  await select(12, 0, 12, 1);
+  await timeline.press('F5');
+  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+  const saved = await read();
+  expect(saved.layers).toEqual(project.layers);
+  const definition = saved.symbols![0];
+  expect(definition.timeline!.duration).toBe(13);
+  expect(symbolLayers(definition).map(layer => layerFrameCount(layer, 13))).toEqual([12, 13, 13]);
+  await page.getByRole('option', { name: 'Library item Timeline sample', exact: true }).dblclick();
+  await expect(page.getByRole('spinbutton', { name: 'Frames', exact: true })).toHaveValue('13');
+});
+
+test('the waveform on a layer ends at the next key and extends when that key is removed', async ({ page }) => {
+  const project = newProject();
+  project.duration = 12;
+  project.fps = 10;
+  project.schemaVersion = 75;
+  const layer = project.layers[0];
+  layer.keys.push({ frame: 3, shapes: [] });
+  project.assets = [{ id: 'tone', path: 'assets/audio/tone.wav', audio: {
+    name: 'Tone', format: 'pcm16-wav', sampleRate: 8000, channels: 1, frames: 1600,
+  } }];
+  project.audioClips = [{ id: 'cue', assetId: 'tone', layerId: layer.id, startFrame: 0, offsetSamples: 0,
+    gain: 1, repeatCount: 4, startMode: 'event' }];
+  const bytes = pcm16WavFixture([Array<number>(1600).fill(8192)]);
+  const { timeline, read, select } = await openTimeline(page, project, bytes);
+  const waves = page.locator('[data-layer-audio-state]');
+  const row = waves.locator('[data-layer-audio]');
+  const samples = row.locator('[data-layer-audio-samples]');
+  const lastPixel = async () => {
+    const path = await samples.getAttribute('d') ?? '';
+    return Array.from(path.matchAll(/M([\d.]+),/g), match => Number(match[1])).at(-1);
+  };
+  await expect(waves).toHaveAttribute('data-layer-audio-state', 'ready');
+  await expect.poll(lastPixel).toBe(53.5);
+  await expect(row.locator('.bounds')).toHaveAttribute('d', 'M0,2H54V26H0Z');
+  await expect(row.locator('[data-layer-audio-repeat-marks]')).toHaveAttribute('d', 'M36,0v1');
+  await select(3, 0);
+  await timeline.press('Shift+F6');
+  await expect.poll(lastPixel).toBe(143.5);
+  expect((await read()).audioClips).toEqual(project.audioClips);
+  await timeline.press('Control+z');
+  await expect.poll(lastPixel).toBe(53.5);
+});

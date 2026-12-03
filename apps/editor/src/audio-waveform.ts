@@ -1,9 +1,18 @@
 import {validateProject,type AudioAsset,type AudioClip,type Project} from '../../../packages/document/src';
+import {isAudioKeyframe} from '../../../packages/animation/src/audio-frame-anchors';
 import {audioSampleRange} from '../../../packages/audio/src/pcm';
-import {audioClipStopFrame,automaticProjectAudioSampleRate,boundStreamAudioClip,skippedTimelineAudioStarts,timelineClipSamples} from '../../../packages/audio/src/clip-timing';
+import {audioClipStopFrame,audioLayerExposureEnd,automaticProjectAudioSampleRate,boundStreamAudioClip,skippedTimelineAudioStarts,timelineClipSamples} from '../../../packages/audio/src/clip-timing';
 import {graphicClipSamples,planSceneGraphicAudio,sceneSoundtrackClips,type SymbolAudioCue} from '../../../packages/audio/src/graphic-symbol-audio';
 import {planMovieSoundtrack,type MovieAudioCue} from '../../../packages/audio/src/movie-soundtrack';
 export {audioClipStopFrame,boundStreamAudioClip,skippedTimelineAudioStarts,timelineClipSamples as waveformClipSamples};
+
+/** The waveform on the artwork row describes the key's exposure. The scene mix uses real playback timing. */
+export function boundLayerWaveformClip(clip: AudioClip, project: Pick<Project, 'layers' | 'duration'>): AudioClip {
+  const layer = project.layers.find(layer => layer.id === clip.layerId);
+  if (!layer || !isAudioKeyframe(layer, clip.startFrame)) return boundStreamAudioClip(clip, project);
+  const frames = audioLayerExposureEnd(layer, project.duration, clip.startFrame) - clip.startFrame;
+  return { ...clip, playbackFrames: Math.min(frames, clip.playbackFrames ?? frames) };
+}
 
 export function timelineWaveformSampleRate(project: Project, includeGraphicAudio = false, movieCues: SymbolAudioCue[] = []) {
   const clips = includeGraphicAudio ? sceneSoundtrackClips(project) : project.audioClips ?? [];
@@ -86,7 +95,7 @@ export function waveformRepeatMarks(spans: readonly { start: number; end: number
  * use the same rounded resampling/offset boundaries as project audio preparation.
  * Exports and playback must still prepare their complete requested project range.
  */
-export function waveformProjectRange(project:Project,first:number,last:number,sampleRate:number):Project{
+export function waveformProjectRange(project:Project,first:number,last:number,sampleRate:number,boundClip=boundStreamAudioClip):Project{
   const snapshot=validateProject(project),range=audioSampleRange(first,last,snapshot.fps,sampleRate);
   if(last>snapshot.duration)throw Error('Waveform range exceeds project duration.');
   const assets=new Map(snapshot.assets.map(asset=>[asset.id,asset.audio]));
@@ -94,7 +103,7 @@ export function waveformProjectRange(project:Project,first:number,last:number,sa
   // Resolve scene-wide solo before viewport/layer filtering. An offscreen or
   // other-layer solo must still silence nonsolo clips in this detached view.
   const soloing = snapshot.audioClips?.some(clip => clip.solo === true);
-  snapshot.audioClips = (snapshot.audioClips ?? []).map(clip => boundStreamAudioClip(clip, snapshot));
+  snapshot.audioClips = (snapshot.audioClips ?? []).map(clip => boundClip(clip, snapshot));
   for (const clip of snapshot.audioClips) {
     if (skipped.has(clip.id) || soloing && !clip.solo) clip.muted = true;
     delete clip.startMode;
@@ -104,6 +113,9 @@ export function waveformProjectRange(project:Project,first:number,last:number,sa
     const {start,end}=timelineClipSamples(clip,audio,snapshot,sampleRate);
     return end>start&&start<range.end&&end>range.start;
   });
+  // The detached mix may add an exposure limit to a clip saved before limits were introduced.
+  if (snapshot.schemaVersion < 73 && snapshot.audioClips.some(clip => clip.playbackFrames !== undefined))
+    snapshot.schemaVersion = 73;
   return snapshot;
 }
 

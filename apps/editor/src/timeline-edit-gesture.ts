@@ -42,6 +42,9 @@ type Session<Prior> = {
   project: Project;
   revision: number;
   pointer: number;
+  originX: number;
+  originY: number;
+  moved: boolean;
   x: number;
   y: number;
   time: number;
@@ -133,7 +136,8 @@ export function createTimelineEditGesture<Prior>(host: Host<Prior>) {
       intent = { kind: 'move', move: { ...drag, layers: [...drag.layers] } };
     }
     const session = { intent, surface: host.surface(), project: view.project, revision: view.revision,
-      pointer: sample.pointerId, x: sample.clientX, y: sample.clientY, time };
+      pointer: sample.pointerId, originX: sample.clientX, originY: sample.clientY, moved: false,
+      x: sample.clientX, y: sample.clientY, time };
     active = session;
     try { session.surface.setPointerCapture(session.pointer); }
     catch { cancel(session.pointer, false); return; }
@@ -151,6 +155,7 @@ export function createTimelineEditGesture<Prior>(host: Host<Prior>) {
         Number.isFinite(sample.clientX) && Number.isFinite(sample.clientY) && current(session)) {
       session.x = sample.clientX;
       session.y = sample.clientY;
+      session.moved ||= Math.hypot(session.x - session.originX, session.y - session.originY) >= 4;
       update(session);
     }
     return true;
@@ -170,6 +175,12 @@ export function createTimelineEditGesture<Prior>(host: Host<Prior>) {
     const view = host.read();
     if (active || !owns(session, view) || session.intent.kind === 'select') return true;
     const drag = session.intent.move;
+    if (drag.block && !session.moved && !drag.copy && drag.target) {
+      host.beginSelection(drag.target);
+      host.select({ kind: 'range', layers: [drag.target], at: drag.origin, frame: drag.origin,
+        anchor: drag.origin, start: drag.origin, end: drag.origin });
+      return true;
+    }
     const mappings = drag.block ? timelineBlockMappings(drag, view.rows)
       : drag.cross && drag.target !== drag.layer
         ? drag.target ? [{ sourceId: drag.layer, targetId: drag.target }] : []
