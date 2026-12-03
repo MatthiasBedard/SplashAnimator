@@ -22,10 +22,23 @@ it.each(([24, 32] as const).flatMap(bits => surroundMasks.map(([count, mask]) =>
       Float32Array.from([...channel, 32767 / 32768, mask === 0xb && side === 0 ? 1 / 32768 : 0, 1 / 32768, 0])));
     expect(source).toEqual(original);
     expect(() => decodePcmWav(source, { maxPcmBytes: (count + 6) * count * 4 - 1 })).toThrow(/budget/);
-    expect(() => decodePcmWav(extensibleWavFixture(pcm, 48000, bits, false, bits - 4, mask))).toThrow(/speaker mask/);
+    expect(() => decodePcmWav(extensibleWavFixture(pcm, 48000, bits, false, bits - 4, mask))).toThrow(/padding bits/);
     expect(() => decodePcmWav(extensibleWavFixture(pcm, 48000, bits, false, bits, 0))).toThrow(/speaker mask/);
   },
 );
+
+it.each([16, 24, 32] as const)('downmixes left-aligned 5.1 PCM in %i-bit containers', bits => {
+  const channels = Array.from({ length: 6 }, (_, speaker) =>
+    Array.from({ length: 6 }, (_, frame) => frame === speaker ? 16384 : -128));
+  const scaled = channels.map(channel => channel.map(sample => sample * 2 ** (bits - 16)));
+  const source = extensibleWavFixture(scaled, 48000, bits, false, bits - 4, 0x60f);
+  const reference = decodePcmWav(surroundPcm16WavFixture(channels));
+  expect(decodePcmWav(source).channels).toEqual(reference.channels);
+
+  const invalidLfe = source.slice();
+  invalidLfe[68 + 3 * (bits / 8)] |= 1;
+  expect(() => decodePcmWav(invalidLfe)).toThrow(/padding bits/);
+});
 
 it.each([0x33, 0x603])('downmixes quadraphonic PCM16 WAV mask %i into its stereo sides', mask => {
   const pulses = Array.from({ length: 4 }, (_, channel) =>
@@ -193,7 +206,7 @@ it.each([0x63f, 0xff, 0x6cf, 0x503f, 0x560f])('downmixes eight-channel PCM16 WAV
   }
   const reducedPrecision = source.slice();
   new DataView(reducedPrecision.buffer).setUint16(38, 12, true);
-  expect(() => decodePcmWav(reducedPrecision)).toThrow(/speaker mask/);
+  expect(() => decodePcmWav(reducedPrecision)).toThrow(/padding bits/);
 });
 
 it('imports BW64 PCM with ADM chunks and ignores its reserved ds64 word', () => {

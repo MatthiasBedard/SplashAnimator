@@ -97,7 +97,7 @@
   <li><strong>RF64 WAV</strong> supports the same mono and stereo encodings as standard WAV within the 64 MiB import limit.</li>
   <li><strong>BW64 WAV</strong> (.wav or .bw64) imports mono and stereo integer PCM within the same limit. Audio Definition Model metadata is skipped.</li>
   <li><strong>Big-endian WAV (RIFX)</strong> supports unsigned 8-bit PCM and signed 16-, 24- and 32-bit PCM at the source rate.</li>
-  <li><strong>Extensible WAV</strong> supports 16-, 24- and 32-bit PCM and 32- and 64-bit float, with mono center, stereo left/right or unspecified layout. Integer PCM can use fewer valid bits when the samples are left-aligned with zero padding.</li>
+  <li><strong>Extensible WAV</strong> supports 16-, 24- and 32-bit PCM and 32- and 64-bit float, with mono center, stereo left/right or unspecified layout. Integer PCM in these and the supported speaker layouts below can use fewer valid bits when samples are left-aligned with zero padding.</li>
   <li><strong>3.0 WAV</strong> with front left/right and a front or back center speaker mask and signed PCM16, PCM24, or PCM32 imports as stereo. The center feeds both channels.</li>
   <li><strong>4.0 WAV</strong> with front left/right and both front and back center speakers imports as stereo with signed PCM16, PCM24, or PCM32. The centers feed both channels.</li>
   <li><strong>3.1 and 4.1 WAV</strong> import as stereo with signed PCM16, PCM24, or PCM32. The center speakers feed both channels, and the low-frequency effects channel is omitted.</li>
