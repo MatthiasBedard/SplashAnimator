@@ -1,6 +1,6 @@
 import { liveNumericChannels, liveColorChannels } from '../../document/src/live-motion';
 import { copyLayerArtwork } from './layers';
-import { isAudioKeyframe, planAudioFrameAnchors } from './audio-frame-anchors';
+import { isAudioKeyframe, planAudioFrameAnchors, retimeAudioKeyframes } from './audio-frame-anchors';
 import { mapFrameAnnotations, moveFrameAnnotations, publishFrameAnnotations, retimeFrameAnnotations } from './frame-annotations';
 import { graphicFrameAtAge } from './motion-symbols';
 import { createBasicMotionSpan, reverseBasicMotionSpan } from './motion-spans';
@@ -164,11 +164,8 @@ function reverseLayerFrameRanges(project: Project, ids: string[], start: number,
   });
   const candidate = { ...project, layers };
   retimeFrameAnnotations(project, candidate, keyTimes);
-  if (ownedAudio) publishAudioClips(candidate, captured.audioClips!.map(clip => ({
-    ...clip,
-    startFrame: clip.layerId !== undefined && selected.has(clip.layerId) &&
-      clip.startFrame >= start && clip.startFrame <= end ? mirror(clip.startFrame) : clip.startFrame,
-  })));
+  if (ownedAudio) publishAudioClips(candidate, retimeAudioKeyframes(captured, candidate, keyTimes,
+    frame => frame < start || frame > end ? frame : mirror(frame)));
   if (guarded) validateProject(candidate);
   for (const [index, layer] of project.layers.entries()) {
     if (!selected.has(layer.id)) continue;
@@ -893,6 +890,11 @@ export function retimeLayerFrameRanges(
     project.layers.some(layer => selected.has(layer.id) && layer.motionSpans?.length);
   const captured = guarded ? validateProject(project) : project;
   const duration = project.duration + Math.max(0, delta);
+  const scaleFrame = (frame: number) => {
+    if (frame < start) return frame;
+    if (frame > end) return frame + delta;
+    return start + Math.floor((frame - start) * length / oldLength);
+  };
   const keyTimes = new Map<string, (frame: number) => number>();
   const layers = project.layers.map((source, index) => {
     if (!selected.has(source.id)) return source;
@@ -909,12 +911,7 @@ export function retimeLayerFrameRanges(
     // Preserve the authored final endpoint at the last new frame. Ordinary
     // exposure starts retain the timeline's existing floor-based scaling.
     const movesEndpoint = spans.some(span => span.start === end || span.end === end);
-    const mapped = (frame: number) => {
-      if (frame < start) return frame;
-      if (frame > end) return frame + delta;
-      if (frame === end && movesEndpoint) return start + length - 1;
-      return start + Math.floor((frame - start) * length / oldLength);
-    };
+    const mapped = (frame: number) => frame === end && movesEndpoint ? start + length - 1 : scaleFrame(frame);
     keyTimes.set(layer.id, mapped);
     if (start === end && movesEndpoint)
       throw new Error('Select the complete remembered motion span to retime its endpoint.');
@@ -978,14 +975,7 @@ export function retimeLayerFrameRanges(
   });
   const candidate = { ...project, duration, layers };
   retimeFrameAnnotations(project, candidate, keyTimes);
-  // Scale cue starts like exposure starts. Sound samples retain their playback
-  // rate and source trim; compressed cues may intentionally overlap.
-  if (ownedAudio) publishAudioClips(candidate, captured.audioClips!.map(clip => {
-    const frame = clip.startFrame;
-    if (clip.layerId === undefined || !selected.has(clip.layerId) || frame < start) return { ...clip };
-    return { ...clip, startFrame: frame > end ? frame + delta :
-      start + Math.floor((frame - start) * length / oldLength) };
-  }));
+  if (ownedAudio) publishAudioClips(candidate, retimeAudioKeyframes(captured, candidate, keyTimes, scaleFrame));
   if (guarded) validateProject(candidate);
   for (const [i, next] of layers.entries()) {
     const layer = project.layers[i];

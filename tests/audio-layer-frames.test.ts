@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { editRootExposure, insertRootKey, removeLayerKeyframes, routeLayerFrameClipboard } from '../packages/animation/src/timeline';
 import { captureAnimatedFrameClipboard, prepareAnimatedFramePaste } from '../packages/animation/src/animated-frame-clipboard';
+import { createBasicMotionSpan } from '../packages/animation/src/motion-spans';
 import { clone, layerFrameCount, newLayer, newProject, setAudioClips, setAudioMix, setLayerFrameCount, validateProject } from '../packages/document/src';
 import { copyLayerFrames, cutLayerFrames, editLayerFrameRanges, moveLayerFrames, pasteFrames, pasteLayerFrames, retimeLayerFrameRanges, relocateFrameKeys, transferFrameTracks, transferFrameBlock } from '../packages/animation/src/timeline';
 
@@ -138,13 +139,39 @@ it('replaces destination audio on a key-range move and rejects copy overflow ato
   expect(full).toEqual(before);
 });
 
-it('reverses cue starts within selected frames without reversing or trimming source samples',()=>{
+it('reverses existing unkeyed cue starts without reversing or trimming source samples',()=>{
   const p=fixture(),before=clone(p),owner=p.layers[0].id;
-  editLayerFrameRanges(p,[owner],2,8,'reverse');
+  editLayerFrameRanges(p,[owner],1,9,'reverse');
   expect(anchors(p)).toEqual({'cue-2':8,'cue-5':5,'cue-8':2,'cue-12':12,other:5,scene:5});
   expect(p.audioClips).toEqual(before.audioClips!.map(c=>({...c,startFrame:anchors(p)[c.id]})));
   expect(p.assets).toEqual(before.assets);expect(validateProject(p)).toEqual(p);
-  editLayerFrameRanges(p,[owner],2,8,'reverse');expect(p.audioClips).toEqual(before.audioClips);
+  editLayerFrameRanges(p,[owner],1,9,'reverse');expect(p.audioClips).toEqual(before.audioClips);
+});
+
+it('reverses audio with the start of its owning keyframe exposure', () => {
+  const p = fixture(), layer = p.layers[0];
+  layer.keys = [0, 2, 5, 8, 12].map(frame => ({ frame, shapes: [] }));
+  const before = clone(p);
+  editLayerFrameRanges(p, [layer.id], 2, 9, 'reverse');
+  expect(layer.keys.map(key => key.frame)).toEqual([0, 2, 4, 7, 10, 12]);
+  const starts = new Map([['cue-2', 7], ['cue-5', 4], ['cue-8', 2]]);
+  expect(p.audioClips).toEqual(before.audioClips!.map(clip => ({
+    ...clip, startFrame: starts.get(clip.id) ?? clip.startFrame,
+  })));
+  editLayerFrameRanges(p, [layer.id], 2, 9, 'reverse');
+  expect(p.audioClips).toEqual(before.audioClips);
+});
+
+it('retimes audio with its owning remembered motion endpoint', () => {
+  const p = fixture(), layer = p.layers[0];
+  const art = { id: 'art', kind: 'rectangle' as const, x: 0, y: 0,
+    width: 20, height: 20, rotation: 0, fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [] };
+  layer.keys = [0, 2, 8, 12].map(frame => ({ frame, shapes: [{ ...art, x: frame * 4 }] }));
+  createBasicMotionSpan(p, [layer.id], 2, 8, 'linear');
+  const before = clone(p);
+  retimeLayerFrameRanges(p, [layer.id], 2, 8, 14);
+  expect(layer.motionSpans?.[0].end).toBe(15);
+  expect(p.audioClips!.find(clip => clip.id === 'cue-8')).toEqual({ ...before.audioClips![2], startFrame: 15 });
 });
 
 it('retimes selected cue starts and following anchors without stretching the audio',()=>{

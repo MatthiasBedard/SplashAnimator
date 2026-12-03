@@ -1,7 +1,8 @@
 import type { AudioClip, Layer, Project } from '../../document/src';
+import { hasAnnotationKey } from '../../document/src/frame-annotation-owner';
 
 export function isAudioKeyframe(layer: Layer | undefined, frame: number): boolean {
-  return !!layer && layer.keys.some(key => key.frame === frame && !key.endOfLayer) &&
+  return !!layer && hasAnnotationKey(layer, frame) &&
     !layer.motionSpans?.some(span => span.autoRefresh && span.start < frame && frame < span.end);
 }
 
@@ -20,6 +21,24 @@ export function assertAudioKeyframePlacements(project: Project, clips: readonly 
     if (!layer || layer.locked || !isAudioKeyframe(layer, clip.startFrame))
       throw Error('Choose a keyframe on an unlocked layer to place audio.');
   }
+}
+
+export function retimeAudioKeyframes(source: Project, destination: Project,
+    keyTimes: ReadonlyMap<string, (frame: number) => number | undefined>,
+    legacyTime: (frame: number) => number): AudioClip[] {
+  const before = new Map(source.layers.map(layer => [layer.id, layer]));
+  const after = new Map(destination.layers.map(layer => [layer.id, layer]));
+  return (source.audioClips ?? []).map(clip => {
+    if (clip.layerId === undefined) return clip;
+    const mapped = keyTimes.get(clip.layerId);
+    if (!mapped) return clip;
+    if (!isAudioKeyframe(before.get(clip.layerId), clip.startFrame))
+      return { ...clip, startFrame: legacyTime(clip.startFrame) };
+    const startFrame = mapped(clip.startFrame);
+    if (startFrame === undefined || !isAudioKeyframe(after.get(clip.layerId), startFrame))
+      throw Error('This time edit would discard a keyframe with audio.');
+    return { ...clip, startFrame };
+  });
 }
 
 /** Layer ownership is versioned in the document; plans do not mutate it. */

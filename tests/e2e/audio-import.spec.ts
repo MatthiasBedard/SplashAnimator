@@ -858,6 +858,42 @@ test('replaces a Library sound while preserving its timeline edits', async ({ pa
   );
 });
 
+test('reversing held frames keeps audio on its owning keyframe', async ({ page }) => {
+  const project = newProject();
+  const layer = project.layers[0];
+  project.duration = 16;
+  layer.keys = [0, 2, 5, 8].map(frame => ({ frame, shapes: [] }));
+  project.assets = [{ id: 'tone', path: 'assets/audio/tone.wav', audio: {
+    name: 'Tone', format: 'pcm16-wav', sampleRate: 8000, channels: 1, frames: 800,
+  } }];
+  const clip = { id: 'cue', assetId: 'tone', layerId: layer.id, startFrame: 2, offsetSamples: 0, gain: 1 };
+  setAudioClips(project, [clip]);
+  await page.addInitScript(project => {
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+  }, project);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect.poll(() => audioMarkerPixel(page, 2, 0)).toEqual(speakerPixel);
+
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  await timeline.click({ position: { x: 2 * 18 + 9, y: 40 } });
+  await timeline.click({ position: { x: 9 * 18 + 9, y: 40 }, modifiers: ['Shift'] });
+  await page.getByRole('button', { name: 'Reverse frame range', exact: true }).click();
+  const reversed = await recovery(page) as Project;
+  expect(reversed.layers[0].keys.map(key => key.frame)).toEqual([0, 2, 4, 7, 10]);
+  expect(reversed.audioClips).toEqual([{ ...clip, startFrame: 7 }]);
+  await expect.poll(() => audioMarkerPixel(page, 7, 0)).toEqual(speakerPixel);
+  expect(await audioMarkerPixel(page, 9, 0)).not.toEqual(speakerPixel);
+
+  await page.getByLabel('Drawing stage').focus();
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => recovery(page)).toEqual(project);
+  await expect.poll(() => audioMarkerPixel(page, 2, 0)).toEqual(speakerPixel);
+  await page.keyboard.press('Control+Shift+z');
+  await expect.poll(() => recovery(page)).toEqual(reversed);
+  await expect.poll(() => audioMarkerPixel(page, 7, 0)).toEqual(speakerPixel);
+});
+
 test('places a Library sound on a blank keyframe', async ({ page }) => {
   const { project, files } = libraryAudioPlacementFixture();
   const folder = 'C:/SplashTests/LibrarySoundAtCell.spl';
