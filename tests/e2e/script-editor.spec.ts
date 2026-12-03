@@ -1762,7 +1762,11 @@ test('isolates distinct scripted sound sources in preview, replay and offline in
 test('published looping voices stay in time with fractional script ticks', async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
-  test.setTimeout(60000);
+  const longRun = process.env.SPLASH_QA_LONG_AUDIO_CLOCK === '1';
+  const firstCheckpointTick = longRun ? 1801 : 601;
+  const resumedIntervals = longRun ? 1800 : 30;
+  const checkpointTimeout = longRun ? 75000 : 35000;
+  test.setTimeout(longRun ? 170000 : 60000);
   const project = newProject();
   project.name = 'Script sound clock';
   project.width = 32;
@@ -1856,26 +1860,39 @@ test('published looping voices stay in time with fractional script ticks', async
       samples: { tick: number; time: number; starts: number }[];
       live: number; context?: AudioContextState; delayed: number;
     });
+    const waitForTick = (tick: number) => expect.poll(() => player.evaluate(() =>
+      Reflect.get(window, 'scriptClockProbe')().samples.at(-1)?.tick ?? 0), { timeout: checkpointTimeout })
+      .toBeGreaterThanOrEqual(tick);
     await expect(player.getByRole('status')).toContainText('Ready. Press Play scripts');
     expect(await probe()).toMatchObject({ starts: [], live: 0, context: undefined });
     await player.getByRole('button', { name: 'Play scripts', exact: true }).click();
-    await expect.poll(async () => (await probe()).samples.at(-1)?.tick ?? 0, { timeout: 35000 }).toBeGreaterThanOrEqual(601);
+    await waitForTick(firstCheckpointTick);
     const running = await probe();
-    const checkpoint = running.samples.find(sample => sample.tick === 601)!;
+    const checkpoint = running.samples.find(sample => sample.tick === firstCheckpointTick)!;
     const drift = checkpoint.time - running.starts[0].when - (checkpoint.tick - 1) / project.fps;
-    await writeFile(testInfo.outputPath('script-clock-evidence.json'), JSON.stringify({ checkpoint, starts: running.starts, drift, delayed: running.delayed }, null, 2));
-    expect(running.delayed).toBeGreaterThan(500);
+    expect(running.delayed).toBeGreaterThan(firstCheckpointTick - 101);
     expect(running.starts.map(start => start.rate)).toEqual([8000, 16000]);
+    expect(running.live).toBe(2);
     expect(Math.abs(drift)).toBeLessThan(.1);
     await player.getByRole('button', { name: 'Pause scripts', exact: true }).click();
     await expect.poll(probe).toMatchObject({ live: 0, context: 'suspended' });
     await player.getByRole('button', { name: 'Play scripts', exact: true }).click();
-    await expect.poll(async () => (await probe()).starts.length).toBe(4);
+    await expect.poll(async () => (await probe()).samples.some(sample => sample.starts === 4)).toBe(true);
     const resumed = await probe(), resumeTick = resumed.samples.find(sample => sample.starts === 4)!.tick;
     for (const [index, { rate, frames }] of sources.entries()) {
       const phase = (Math.floor((resumeTick - 1) * rate / project.fps) % frames) / rate;
       expect(resumed.starts[index + 2].offset).toBeCloseTo(phase, 8);
     }
+    await waitForTick(resumeTick + resumedIntervals);
+    const continued = await probe();
+    const resumedCheckpoint = continued.samples.find(sample => sample.tick === resumeTick + resumedIntervals)!;
+    const resumedDrift = resumedCheckpoint.time - resumed.starts[2].when - resumedIntervals / project.fps;
+    await writeFile(testInfo.outputPath('script-clock-evidence.json'), JSON.stringify({
+      checkpoint, starts: continued.starts, drift, resumedCheckpoint, resumedDrift, resumeTick, delayed: continued.delayed,
+    }, null, 2));
+    expect(continued.starts).toEqual(resumed.starts);
+    expect(continued.live).toBe(2);
+    expect(Math.abs(resumedDrift)).toBeLessThan(.1);
     await player.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide')));
     await expect.poll(probe).toMatchObject({ live: 0, context: 'closed' });
   } finally {
