@@ -152,6 +152,33 @@ it('prepares admitted metadata and immutable bytes without implicit clips or sou
  expect(result.nextProject.assets[0]).toEqual({id:result.assetId,path:result.path,audio:{name:'Sound',format:'pcm16-wav',sampleRate:8000,channels:1,frames:3}});
  expect(new Uint8Array(await result.payload.arrayBuffer())).toEqual(bytes());result.nextProject.name='changed';expect(project).toEqual(before);
 });
+
+it.each([false, true])('repairs a file-inclusive RIFF size on import with an odd metadata chunk %s', async oddChunk => {
+ const correct = pcm16WavFixture([[0, 16384, -32768], [15, -7, 32767]], 22050, oddChunk);
+ const source = correct.slice();
+ const header = new DataView(source.buffer);
+ header.setUint32(4, source.length, true);
+ const original = source.slice();
+ const file = { size: source.length, arrayBuffer: async () => source.buffer } as Blob;
+ expect(() => decodePcm16Wav(source)).toThrow(/file length/);
+
+ const prepared = await prepareAudioImport(newProject(), file, 'Stereo.wav');
+ expect(prepared.nextProject.assets[0].audio).toMatchObject({ sampleRate: 22050, channels: 2, frames: 3 });
+ expect(new Uint8Array(await prepared.payload.arrayBuffer())).toEqual(correct);
+ expect(source).toEqual(original);
+});
+
+it('rejects other RIFF size mismatches and truncated chunks after the supported size repair', async () => {
+ const source = bytes();
+ const header = new DataView(source.buffer);
+ header.setUint32(4, source.length + 1, true);
+ await expect(prepareAudioImport(newProject(), new Blob([source]), 'Incorrect.wav')).rejects.toThrow(/file length/);
+
+ header.setUint32(4, source.length, true);
+ header.setUint32(40, header.getUint32(40, true) + 2, true);
+ await expect(prepareAudioImport(newProject(), new Blob([source]), 'Truncated.wav')).rejects.toThrow(/Truncated WAV chunk/);
+});
+
 it('detaches clip options and rejects invalid offsets before returning any candidate',async()=>{
  const project=newProject(),clip={startFrame:2,offsetSamples:1,gain:-0.5};const pending=prepareAudioImport(project,file(),'Sound',{clip});clip.gain=9;
  const result=await pending;expect(result.nextProject.audioClips![0].gain).toBe(-0.5);expect(result.nextProject.audioClips![0].assetId).toBe(result.assetId);

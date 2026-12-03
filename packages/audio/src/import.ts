@@ -135,17 +135,21 @@ async function prepareAudioPayload(file:Blob,name:string,remainingPcm:number,sig
    const wav=await wait(encodePcm16WavAsync(decoded.channels,decoded.sampleRate,{signal:controller.signal,timeoutMs:encodeLeft}));
    preparedAudio={payload:new Blob([wav as Uint8Array<ArrayBuffer>],{type:'audio/wav'}),sampleRate:decoded.sampleRate,channels:decoded.channels.length as 1|2,frames:decoded.frames};
   }else{
-   // Blob snapshots bytes independently of a loader's retained ArrayBuffer.
-   let payload=new Blob([buffer],{type:'audio/wav'});
-   const bytes=new Uint8Array(await wait(payload.arrayBuffer()));
+   // Some WAV writers include the eight-byte RIFF header in the RIFF size.
+   // Fix only that size on an owned copy. The decoder still validates all chunks.
+   const bytes=new Uint8Array(buffer.slice(0));
+   const header=new DataView(bytes.buffer);
+   if(header.getUint32(4,true)===bytes.length&&String.fromCharCode(...bytes.subarray(0,4))==='RIFF'&&
+     String.fromCharCode(...bytes.subarray(8,12))==='WAVE')
+    header.setUint32(4,bytes.length-8,true);
    const left=deadline-Date.now();if(left<1)throw new Error('Audio import timed out.');
    const decoded=await wait(decodePcmWavImportAsync(bytes,{signal:controller.signal,timeoutMs:left,maxPcmBytes:remainingPcm}));
+   let wav:Uint8Array=bytes;
    if(decoded.bitsPerSample!==16||decoded.extensible||decoded.container){
     const encodeLeft=deadline-Date.now();if(encodeLeft<1)throw new Error('Audio import timed out.');
-    const wav=await wait(encodePcm16WavAsync(decoded.channels,decoded.sampleRate,{signal:controller.signal,timeoutMs:encodeLeft}));
-    payload=new Blob([wav as Uint8Array<ArrayBuffer>],{type:'audio/wav'});
+    wav=await wait(encodePcm16WavAsync(decoded.channels,decoded.sampleRate,{signal:controller.signal,timeoutMs:encodeLeft}));
    }
-   preparedAudio={payload,sampleRate:decoded.sampleRate,channels:decoded.channels.length as 1|2,frames:decoded.frames};
+   preparedAudio={payload:new Blob([wav as Uint8Array<ArrayBuffer>],{type:'audio/wav'}),sampleRate:decoded.sampleRate,channels:decoded.channels.length as 1|2,frames:decoded.frames};
   }
   if(replacement&&(preparedAudio.channels!==replacement.channels||preparedAudio.sampleRate!==replacement.sampleRate)){
    const remaining=()=>{

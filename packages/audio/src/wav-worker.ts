@@ -9,5 +9,5 @@ scope.onmessage=event=>{
     if(format!==undefined&&format!=='wav'&&format!=='aiff'&&format!=='au'&&format!=='sd2'&&format!=='wav-import')throw new Error('Unsupported PCM format.');
     const decode = format==='aiff'?decodePcmAiff:format==='au'?decodePcmAu:format==='sd2'?decodeSoundDesignerII:format==='wav-import'?decodePcmWav:decodePcm16Wav;
     const result=decode(bytes,options);scope.postMessage({ok:true,result},result.channels.map(c=>c.buffer as ArrayBuffer));
-  }catch(error){scope.postMessage({ok:false,error:String(error).slice(0,2000)});}
+  }catch(error){scope.postMessage({ok:false,error:(error instanceof Error?error.message:String(error)).slice(0,2000)});}
 };
