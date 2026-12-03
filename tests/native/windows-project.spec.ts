@@ -149,6 +149,38 @@ test(scope === 'symbol'
     await writeFile(testInfo.outputPath('native-reopened-range.wav'), exported);
     await preview.getByRole('button', { name: 'Close dialog', exact: true }).click();
     const seek = page.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
+    const audition = page.getByRole('button', { name: 'Audition timeline seeking', exact: true });
+    await page.evaluate(() => {
+      const Base = window.AudioContext;
+      const contexts: AudioContext[] = [];
+      const sources: AudioBufferSourceNode[] = [];
+      Reflect.set(window, 'largeTimelineAuditions', () => ({
+        count: sources.length,
+        closed: contexts.every(context => context.state === 'closed'),
+        buffers: sources.map(source => {
+          const buffer = source.buffer!;
+          const center = Math.floor(buffer.length / 2);
+          return {
+            frames: buffer.length,
+            rate: buffer.sampleRate,
+            levels: Array.from({ length: buffer.numberOfChannels }, (_, channel) => buffer.getChannelData(channel)[center]),
+          };
+        }),
+      }));
+      window.AudioContext = class extends Base {
+        constructor(options?: AudioContextOptions) { super(options); contexts.push(this); }
+        override createBufferSource() {
+          const source = super.createBufferSource();
+          sources.push(source);
+          return source;
+        }
+      };
+    });
+    await audition.click();
+    await expect(audition).toHaveAttribute('data-audition-ready', 'true');
+    const auditions = () => page.evaluate(() => Reflect.get(window, 'largeTimelineAuditions')() as {
+      count: number; closed: boolean; buffers: { frames: number; rate: number; levels: number[] }[];
+    });
     const box = (await seek.boundingBox())!;
     const point = (column: number, y = box.y + box.height / 2) => ({ x: box.x + column * 18 + 9, y });
     const selectFrame = (column: number) => expect(seek).toHaveAttribute('aria-valuenow', String(lateFrame + column + 1));
@@ -162,15 +194,23 @@ test(scope === 'symbol'
       await session.send('Emulation.setTouchEmulationEnabled', { enabled: true });
       await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point(1)] });
       await selectFrame(1);
+      await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...point(1, box.y + 8), x: point(1).x + 3 }] });
+      expect((await auditions()).count).toBe(1);
       await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point(3, box.y - 10)] });
       await selectFrame(3);
+      expect((await auditions()).count).toBe(2);
       await session.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+      await expect.poll(auditions).toMatchObject({ count: 2, closed: true });
       await session.send('Emulation.setTouchEmulationEnabled', { enabled: false });
 
       await session.send('Input.dispatchMouseEvent', {
         type: 'mousePressed', ...point(2), button: 'left', buttons: 1, clickCount: 1, pointerType: 'pen', force: .4,
       });
       await selectFrame(2);
+      await session.send('Input.dispatchMouseEvent', {
+        type: 'mouseMoved', ...point(2, box.y + 8), buttons: 1, pointerType: 'pen', force: .4,
+      });
+      expect((await auditions()).count).toBe(3);
       await session.send('Input.dispatchMouseEvent', {
         type: 'mouseMoved', ...point(0, box.y - 10), buttons: 1, pointerType: 'pen', force: .4,
       });
@@ -185,6 +225,12 @@ test(scope === 'symbol'
       await session.detach();
     }
     expect(await page.evaluate(() => Reflect.get(window, 'nativeSeekPointerTypes'))).toEqual(['touch', 'pen']);
+    await expect.poll(auditions).toMatchObject({ count: 4, closed: true });
+    const { buffers } = await auditions();
+    expect(buffers.slice(0, 3)).toEqual(Array.from({ length: 3 }, () => ({ frames: 2400, rate: 48000, levels: [0, 0] })));
+    expect(buffers[3]).toMatchObject({ frames: 2400, rate: 48000 });
+    expect(buffers[3].levels).toHaveLength(2);
+    for (const level of buffers[3].levels) expect(level).toBeCloseTo(expected / 32768, 4);
     await expect(overlay).toHaveAttribute('data-start-frame', String(lateFrame));
     await expect(wave).toHaveAttribute('d', editedWave);
     expect((await loadProject(store)).project).toEqual(savedProject);
