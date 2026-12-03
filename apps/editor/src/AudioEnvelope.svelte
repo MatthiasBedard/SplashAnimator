@@ -5,7 +5,7 @@
  const balanced=$derived(mode==='balance');
  const percent=(gain:number)=>Math.round((balanced?gain*2-1:gain)*100);
  let plot=$state<HTMLDivElement>();
- let drag:{pointer:number;index:number}|undefined;
+ let drag:{pointer:number;index:number;x:number;y:number;sample:number;gain:number}|undefined;
  const valid=$derived(Number.isSafeInteger(span)&&span>0&&points.length<=8&&points.every((p,i)=>Number.isSafeInteger(p.sample)&&p.sample>=0&&p.sample<span&&(!i||p.sample>points[i-1].sample)&&Number.isFinite(p.gain)&&p.gain>=0&&p.gain<=1));
  const extent=$derived(Math.max(1,span-1));
  const line=$derived(valid?(points.length?`M0,${100-points[0].gain*100} `+points.map(p=>`L${p.sample/extent*1000},${100-p.gain*100}`).join(' ')+` L1000,${100-points[points.length-1].gain*100}`:'M0,0 L1000,0'):'');
@@ -29,12 +29,18 @@
   if(!drag||event.pointerId!==drag.pointer||disabled||!plot)return;
   const bounds=plot.getBoundingClientRect();if(!bounds.width||!bounds.height)return;
   const scale=balanced?200:100;
-  update(drag.index,(event.clientX-bounds.left)/bounds.width*extent,Math.round((1-(event.clientY-bounds.top)/bounds.height)*scale)/scale);
+  const dx=event.clientX-bounds.left-drag.x,dy=event.clientY-bounds.top-drag.y;
+  const sample=drag.sample+dx/bounds.width*extent;
+  const gain=dy===0?drag.gain:Math.round((drag.gain-dy/bounds.height)*scale)/scale;
+  update(drag.index,sample,gain);
  }
  function start(event:PointerEvent,index:number){
-  if(disabled||!valid||event.button!==0||!event.isPrimary||drag)return;
+  if(disabled||!valid||!plot||event.button!==0||!event.isPrimary||drag)return;
   const target=event.currentTarget as HTMLButtonElement;
-  target.focus();target.setPointerCapture(event.pointerId);drag={pointer:event.pointerId,index};event.preventDefault();
+  const bounds=plot.getBoundingClientRect(),point=points[index];
+  target.focus({preventScroll:true});target.setPointerCapture(event.pointerId);
+  drag={pointer:event.pointerId,index,x:event.clientX-bounds.left,y:event.clientY-bounds.top,sample:point.sample,gain:point.gain};
+  event.preventDefault();
  }
  function end(event:PointerEvent){if(drag?.pointer===event.pointerId)drag=undefined;}
  function key(event:KeyboardEvent,index:number){

@@ -503,6 +503,22 @@ test('edits independent left and right volume curves and exports the authored st
   await expect(editor.getByLabel('Clip 1 left volume point 2 sample', { exact: true })).toHaveValue('39');
   await expect(editor.getByLabel('Clip 1 left volume point 3 sample', { exact: true })).toHaveValue('79');
   await expect(editor.getByLabel('Clip 1 right volume point 3 sample', { exact: true })).toHaveCount(0);
+  const leftGraph = editor.getByRole('group', { name: 'Clip 1 left volume envelope graph', exact: true });
+  const middle = leftGraph.getByRole('button', { name: /point 2 graph handle/ });
+  await middle.scrollIntoViewIfNeeded();
+  const handle = (await middle.boundingBox())!, leftPlot = (await leftGraph.locator('.plot').boundingBox())!;
+  // Grab off-center. Moving vertically keeps the sample, and returning to the original
+  // height while retiming restores the exact interpolated gain.
+  const grabX = handle.x + handle.width / 2 + 5, grabY = handle.y + handle.height / 2 + 5;
+  await page.mouse.move(grabX, grabY);
+  await page.mouse.down();
+  await page.mouse.move(grabX, grabY - leftPlot.height / 8);
+  await expect(editor.getByLabel('Clip 1 left volume point 2 sample', { exact: true })).toHaveValue('39');
+  await expect(editor.getByLabel('Clip 1 left volume point 2 (%)', { exact: true })).toHaveValue('62');
+  await page.mouse.move(grabX + 6 * leftPlot.width / 79, grabY, { steps: 4 });
+  await page.mouse.up();
+  await expect(editor.getByLabel('Clip 1 left volume point 2 sample', { exact: true })).toHaveValue('45');
+  expect(Number(await editor.getByLabel('Clip 1 left volume point 2 (%)', { exact: true }).inputValue())).toBe(39 / 79 * 100);
   const rightGraph = editor.getByRole('group', { name: 'Clip 1 right volume envelope graph', exact: true });
   const plot = rightGraph.locator('.plot');
   const plotBox = (await plot.boundingBox())!;
@@ -514,7 +530,7 @@ test('edits independent left and right volume curves and exports the authored st
   await expect.poll(async () => (await recovery(page) as Project).schemaVersion).toBe(80);
   const saved = await recovery(page) as Project;
   expect(saved.audioClips?.[0]).toEqual({ ...project.audioClips![0],
-    leftVolumeEnvelope: [{ sample: 0, gain: 0 }, { sample: 39, gain: 39 / 79 }, { sample: 79, gain: 1 }],
+    leftVolumeEnvelope: [{ sample: 0, gain: 0 }, { sample: 45, gain: 39 / 79 }, { sample: 79, gain: 1 }],
     rightVolumeEnvelope: [{ sample: 0, gain: 1 }, { sample: 40, gain: .65 }, { sample: 79, gain: .5 }],
   });
   await editor.getByRole('button', { name: 'Close dialog', exact: true }).click();
@@ -539,9 +555,10 @@ test('edits independent left and right volume curves and exports the authored st
   expect(decoded.channels).toHaveLength(2);
   expect(decoded.frames).toBe(160);
   for (let index = 0; index < 160; index++) {
-    const fraction = (index % 80) / 79;
-    expect(Math.abs(decoded.channels[0][index] * 32768 - fraction * 16384)).toBeLessThanOrEqual(1);
     const sourceSample = index % 80;
+    const middleGain = 39 / 79;
+    const leftLevel = sourceSample <= 45 ? middleGain * sourceSample / 45 : middleGain + (1 - middleGain) * (sourceSample - 45) / 34;
+    expect(Math.abs(decoded.channels[0][index] * 32768 - leftLevel * 16384)).toBeLessThanOrEqual(1);
     const rightLevel = sourceSample <= 40 ? 1 - .35 * sourceSample / 40 : .65 - .15 * (sourceSample - 40) / 39;
     expect(Math.abs(decoded.channels[1][index] * 32768 - rightLevel * 16384)).toBeLessThanOrEqual(1);
   }
