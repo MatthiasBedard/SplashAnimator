@@ -504,13 +504,14 @@
               tabindex={(focusedTab ?? activePath) === tab.path ? 0 : -1}
               onfocus={() => focusedTab = tab.path}
               onkeydown={tabKeys}
-              title={displayPath(tab.path)}
+              title={displayPath(tab.path) + ' (Delete to close)'}
               onclick={() => openTab(tab.path)}
               >{symbolLabels.has(parentFolder(tab.path)) ? displayPath(tab.path) : leaf(tab.path)}{tab.text !== tab.original ? ' •' : ''}</button
             >
             <button
               class="close"
               aria-label={'Close ' + tab.path}
+              title={'Close ' + displayPath(tab.path) + ' (Delete)'}
               disabled={saving}
               tabindex={-1}
               onclick={() => closeTab(tab)}>×</button

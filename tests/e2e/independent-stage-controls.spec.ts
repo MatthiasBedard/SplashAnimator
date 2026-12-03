@@ -306,7 +306,7 @@ for (const action of [
       q.layers[0].liveMotionSpans![0].groupPaths![0].path.startY = -20;
       expect(await f.read()).toEqual(q);
     }
-    await page.getByTitle('First frame', { exact: true }).click();
+    await page.getByRole('button', { name: 'First frame', exact: true }).click();
     await page.getByLabel('Drawing stage', { exact: true }).focus();
     await page.keyboard.press('Control+z');
     await expect.poll(f.read).toEqual(f.p);
@@ -353,7 +353,7 @@ test('independent unchanged control rejects without history and fresh direct com
   await f.numeric(45, 0);
   await f.commit();
   await expect(f.panel).toBeHidden();
-  await page.getByTitle('First frame', { exact: true }).click();
+  await page.getByRole('button', { name: 'First frame', exact: true }).click();
   await page.getByLabel('Drawing stage', { exact: true }).focus();
   await page.keyboard.press('Control+z');
   await expect.poll(f.read).toEqual(f.p);
@@ -591,7 +591,7 @@ for (const basis of ['plain', 'affine', 'reflected'])
         await expect(page.getByLabel('Updated independent route', { exact: true })).toContainText(
           `${group} / ${role}`,
         );
-        await page.getByTitle('First frame', { exact: true }).click();
+        await page.getByRole('button', { name: 'First frame', exact: true }).click();
         await c.focus();
         await page.keyboard.press('Control+z');
         await expect.poll(f.read).toEqual(f.p);
@@ -859,7 +859,7 @@ for (const phase of ['movement', 'release'])
         ).toContainText('Unapplied');
         expect(await f.read()).toEqual(f.p);
       } else {
-        await page.getByTitle('First frame', { exact: true }).click();
+        await page.getByRole('button', { name: 'First frame', exact: true }).click();
         await c.focus();
         await page.keyboard.press('Control+z');
         await expect.poll(f.read).toEqual(f.p);
@@ -1040,7 +1040,7 @@ for (const basis of ['plain', 'affine', 'reflected'])
         await expect(page.getByLabel('Live stage status', { exact: true })).toContainText(
           'read-only',
         );
-        await page.getByTitle('First frame', { exact: true }).click();
+        await page.getByRole('button', { name: 'First frame', exact: true }).click();
         await c.focus();
         await page.keyboard.press('Control+z');
         await expect.poll(f.read).toEqual(f.p);
@@ -1288,7 +1288,7 @@ for (const phase of ['movement', 'release'])
       if (action === 'source') q.layers[0].name = 'Separate independent author source';
       expect(await f.read()).toEqual(q);
       if (action === 'source') {
-        await page.getByTitle('First frame', { exact: true }).click();
+        await page.getByRole('button', { name: 'First frame', exact: true }).click();
         await c.focus();
         await page.keyboard.press('Control+z');
         await expect.poll(f.read).toEqual(f.p);
@@ -1399,7 +1399,7 @@ for (const action of ['candidate', 'target-restored', 'reentry'] as const)
     q.layers[0].liveMotionSpans![0].groupPaths![0].path.startX = 45;
     q.layers[0].liveMotionSpans![0].groupPaths![0].path.startY = -20;
     expect(await f.read()).toEqual(q);
-    await page.getByTitle('First frame', { exact: true }).click();
+    await page.getByRole('button', { name: 'First frame', exact: true }).click();
     await c.focus();
     await page.keyboard.press('Control+z');
     await expect.poll(f.read).toEqual(f.p);

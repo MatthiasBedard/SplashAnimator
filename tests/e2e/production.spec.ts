@@ -8183,7 +8183,7 @@ test('audio preview transport pauses resumes seeks and closes one owned context'
 });
 
 test('audio root following is opt-in and restores the original frame without editing recovery',async({page})=>{
- await page.goto('/');await page.getByTitle('Last frame',{exact:true}).click();await expect(page.locator('.frame-readout')).toContainText('Frame 48');
+ await page.goto('/');await page.getByRole('button', { name: 'Last frame', exact: true }).click();await expect(page.locator('.frame-readout')).toContainText('Frame 48');
  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview audio...',exact:true}).click();await page.getByLabel('PCM16 WAV file').setInputFiles({name:'silent.wav',mimeType:'audio/wav',buffer:Buffer.from(pcm16WavFixture([Array(8000).fill(0)]))});await page.getByRole('button',{name:'Prepare audio',exact:true}).click();await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
  await page.getByLabel('Audio seek frame',{exact:true}).fill('13');await page.getByRole('button',{name:'Seek audio and pause',exact:true}).click();await expect(page.locator('.frame-readout')).toContainText('Frame 48');
  await page.getByLabel('Follow audio on root timeline').check();await expect(page.locator('.frame-readout')).toContainText('Frame 13');await page.getByRole('button',{name:'Play audio',exact:true}).click();await expect(page.getByRole('dialog',{name:'Preview audio',exact:true}).getByRole('status')).toHaveText('Playing audio.');await page.getByRole('button',{name:'Pause audio',exact:true}).click();

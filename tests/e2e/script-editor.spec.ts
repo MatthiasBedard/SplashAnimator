@@ -3062,7 +3062,7 @@ test('Switching frame targets autosaves each source to its own frame', async ({
   await page.keyboard.press('Control+a');
   await page.keyboard.insertText('state.updated=true;');
   await page
-    .getByTitle('Last frame', { exact: true })
+    .getByRole('button', { name: 'Last frame', exact: true })
     .evaluate((button) => (button as HTMLButtonElement).click());
   await open();
   await expect(d.getByRole('heading', { name: 'TypeScript for main frame 2', exact: true })).toBeVisible();
@@ -3093,7 +3093,7 @@ test('direct frame source commands preserve composition until the original frame
   const panel = page.getByRole('dialog', { name: 'Edit frame source', exact: true });
   const first = panel.getByRole('heading', { name: 'TypeScript for main frame 1', exact: true });
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project.frameScripts);
-  await page.getByTitle('Last frame', { exact: true }).evaluate(button => (button as HTMLButtonElement).click());
+  await page.getByRole('button', { name: 'Last frame', exact: true }).evaluate(button => (button as HTMLButtonElement).click());
   await sourceEditor(panel).press('Control+End');
   const cdp = await page.context().newCDPSession(page);
   try {
@@ -3674,7 +3674,7 @@ test('browser Script Editor pops out and returns live drafts to the workspace', 
 
   ({ popup, panel } = await popOut());
   await fillSource(sourceEditor(panel), 'const retargetedDraft =');
-  await page.getByTitle('Last frame', { exact: true }).click();
+  await page.getByRole('button', { name: 'Last frame', exact: true }).click();
   await Promise.all([popup.waitForEvent('close'), openFrame()]);
   await expectSource(sourceEditor(main), 'state.second = true;');
   await main.getByRole('tab', { name: /^Frame 1(?: •)?$/ }).click();
@@ -3700,7 +3700,7 @@ test('a requested Script Editor return waits for detached frame composition', as
   const main = page.getByRole('dialog', edit);
   const [popup] = await Promise.all([page.waitForEvent('popup'), main.getByRole('button', { name: 'Pop Out', exact: true }).click()]);
   const panel = popup.getByRole('dialog', edit);
-  await page.getByTitle('Last frame', { exact: true }).dispatchEvent('click');
+  await page.getByRole('button', { name: 'Last frame', exact: true }).dispatchEvent('click');
   await popup.bringToFront();
   await sourceEditor(panel).press('Control+End');
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project.frameScripts);

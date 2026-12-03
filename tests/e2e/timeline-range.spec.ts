@@ -2569,7 +2569,7 @@ test('Insert frame and Remove keyframe protect bound holds and publish valid cha
   expect(await read()).toEqual(project);
   await page.getByRole('alert').getByRole('button',{name:'Dismiss'}).click();
   await cell(2);
-  await page.getByTitle('Remove keyframe',{exact:true}).click();
+  await page.getByRole('button', { name: 'Remove keyframe', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('uniquely');
   expect(await read()).toEqual(project);
   await page.getByRole('alert').getByRole('button',{name:'Dismiss'}).click();
@@ -2581,7 +2581,7 @@ test('Insert frame and Remove keyframe protect bound holds and publish valid cha
   inserted.layers[0].keys[2].frame++;
   expect(await read()).toEqual(inserted);
   await cell(7);
-  await page.getByTitle('Remove keyframe',{exact:true}).click();
+  await page.getByRole('button', { name: 'Remove keyframe', exact: true }).click();
   const removed = structuredClone(inserted);
   removed.layers[0].keys.pop();
   expect(await read()).toEqual(removed);

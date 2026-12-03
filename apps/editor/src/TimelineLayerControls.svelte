@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { ShortcutAction } from './editor-shortcuts';
   import type { Layer } from '../../../packages/document/src';
   import InlineLayerName from './InlineLayerName.svelte';
   import LayerOptionIcon from './LayerOptionIcon.svelte';
@@ -6,6 +7,9 @@
   let {
     layer,
     current,
+    shortcutTitle,
+    renameShortcut,
+    isRenameKey,
     label = layer.name,
     icon = '▱',
     tween = '',
@@ -19,6 +23,9 @@
   }: {
     layer: Layer;
     current: boolean;
+    renameShortcut?: string;
+    isRenameKey: (event:KeyboardEvent) => boolean;
+    shortcutTitle: (label:string, action:ShortcutAction) => string;
     label?: string;
     icon?: string;
     tween?: string;
@@ -32,8 +39,7 @@
   } = $props();
 
   function renameKey(event: KeyboardEvent) {
-    if (event.key !== 'F2' || event.defaultPrevented || event.isComposing ||
-        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.defaultPrevented || !isRenameKey(event)) return;
     event.preventDefault();
     event.stopPropagation();
     if (!event.repeat) rename();
@@ -43,7 +49,8 @@
 {#if renaming}<InlineLayerName {name} {commit} {cancel} />{:else}<button
     class="layer-name"
     aria-current={current || undefined}
-    aria-keyshortcuts="F2"
+    aria-keyshortcuts={renameShortcut}
+    title={shortcutTitle('Rename '+label,'renameLayer')}
     onkeydown={renameKey}
     ondblclick={rename}
     onclick={select}>{icon} <span>{label}</span></button
@@ -54,7 +61,7 @@
 <button
   class="layer-option"
   aria-label={`Toggle outline ${layer.name}`}
-  title={layer.outline ? 'Show layer artwork' : 'Show layer outlines'}
+  title={shortcutTitle(layer.outline ? 'Show layer artwork' : 'Show layer outlines','outlineLayer')}
   aria-pressed={layer.outline ?? false}
   style:color={layer.outlineColor ?? DEFAULT_LAYER_OUTLINE}
   onclick={() => toggle('outline')}
@@ -64,13 +71,13 @@
   class="layer-option"
   aria-label={`Toggle visibility ${layer.name}`}
   aria-pressed={!layer.visible}
-  title="Toggle visibility"
+  title={shortcutTitle('Toggle visibility','showLayer')}
   onclick={() => toggle('visible')}><LayerOptionIcon kind="hide" active={layer.visible} /></button
 >
 <button
   class="layer-option"
   aria-label={`Toggle lock ${layer.name}`}
   aria-pressed={layer.locked}
-  title={layer.locked ? 'Unlock layer' : 'Lock layer'}
+  title={shortcutTitle(layer.locked ? 'Unlock layer' : 'Lock layer','lockLayer')}
   onclick={() => toggle('locked')}><LayerOptionIcon kind="lock" active={layer.locked} /></button
 >

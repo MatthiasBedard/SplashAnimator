@@ -160,7 +160,7 @@ async function setup(page: Page, mode = 'plain') {
   };
 }
 async function go(page: Page, n: number) {
-  await page.getByTitle('First frame', { exact: true }).click();
+  await page.getByRole('button', { name: 'First frame', exact: true }).click();
   const timeline = page.getByLabel('Timeline frames', { exact: true });
   await timeline.focus();
   for (let i = 0; i < n; i++) await page.keyboard.press('ArrowRight');
@@ -555,7 +555,7 @@ for (const kind of ['font', 'bitmap'])
           for (const title of ['Last frame', 'First frame'])
             (document.querySelector('button[title="' + title + '"]') as HTMLButtonElement).click();
         });
-      else await page.getByTitle('First frame', { exact: true }).click();
+      else await page.getByRole('button', { name: 'First frame', exact: true }).click();
       await page.evaluate(() =>
         (window as unknown as { mainRelease?: () => void }).mainRelease?.(),
       );

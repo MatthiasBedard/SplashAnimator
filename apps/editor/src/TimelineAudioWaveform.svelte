@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type {ShortcutAction} from './editor-shortcuts';
   import {untrack} from 'svelte';
   import {clone,type Project} from '../../../packages/document/src';
   import {audioDirectory} from './storage';
@@ -7,11 +8,13 @@
   import {DEFAULT_FRAME_WIDTH} from './timeline-zoom';
   import {movieSoundtrackCuesInRange} from '../../../packages/audio/src/movie-soundtrack';
   import {audioSampleRange} from '../../../packages/audio/src/pcm';
-  let {project,documentOwner,folder,width,frame,frameStart,cellWidth,edit,seek,refresh,openMenu,auditionAllowed=true,includeGraphicAudio=false,includeMovieAudio=false,showStereo=$bindable(false),moviePlan,symbolTimeline=false}:{project:Project;documentOwner:object;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void;seek:(frame:number)=>boolean;refresh?:()=>void;openMenu:(event:MouseEvent)=>void;auditionAllowed?:boolean;includeGraphicAudio?:boolean;includeMovieAudio?:boolean;showStereo?:boolean;moviePlan:MovieWaveformPlan;symbolTimeline?:boolean}=$props();
+  let {shortcutTitle,project,documentOwner,folder,width,frame,frameStart,cellWidth,edit,seek,refresh,openMenu,auditionAllowed=true,includeGraphicAudio=false,includeMovieAudio=false,showStereo=$bindable(false),moviePlan,symbolTimeline=false}:{shortcutTitle:(label:string,action:ShortcutAction)=>string;project:Project;documentOwner:object;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void;seek:(frame:number)=>boolean;refresh?:()=>void;openMenu:(event:MouseEvent)=>void;auditionAllowed?:boolean;includeGraphicAudio?:boolean;includeMovieAudio?:boolean;showStereo?:boolean;moviePlan:MovieWaveformPlan;symbolTimeline?:boolean}=$props();
   const mixName=$derived(symbolTimeline ? 'Symbol audio' : 'Scene audio');
   let audibleSeek=$state(false);
   let auditionCache=$state.raw<{channels:Float32Array[];sampleRate:number;first:number;end:number;fps:number}|undefined>();
   let auditionContext:AudioContext|undefined,auditionSource:AudioBufferSourceNode|undefined,auditionFrame=-1;
+  export function toggleAudition(){stopAudition();audibleSeek=!audibleSeek;}
+  export function refreshWaveform(){retry++;refresh?.();}
   export function stopAudition(){
     const context=auditionContext,node=auditionSource;auditionContext=undefined;auditionSource=undefined;auditionFrame=-1;
     if(node){node.onended=null;try{node.stop();}catch{/* Already ended. */}node.disconnect();}
@@ -182,14 +185,14 @@
 <div class="audio-lane" data-waveform-state={waveState} data-start-frame={frameStart} title={message}>
   <div class="audio-label">
     <div class="audio-edit">
-      <button aria-label="Edit timeline audio clips" title="Edit audio placement, volume, source in points and fades" onclick={edit}>{mixName}{includeMovieAudio?' · first pass':''}</button>
+      <button aria-label="Edit timeline audio clips" title={shortcutTitle('Edit audio placement, volume, source in points and fades','editAudio')} onclick={edit}>{mixName}{includeMovieAudio?' · first pass':''}</button>
       {#if waveState==='ready'&&clippingWarning}<button class="clipping-warning" aria-label="Edit clipped timeline audio" title={clippingWarning} onclick={edit}>Clipping</button>{/if}
     </div>
     <div class="waveform-tools">
       <span aria-label="Visible audio clips at current frame" aria-describedby={descriptionId} title={currentDescription}>{currentSpans.length} clips</span>
-      <button aria-label="Separate left and right waveforms" aria-pressed={showStereo} title="Show the left channel above the right channel in timeline waveforms" onclick={()=>showStereo=!showStereo}>L/R</button>
-      <button aria-label="Audition timeline seeking" aria-pressed={audibleSeek} data-audition-ready={!!auditionCache} title="Audition each frame when dragging the ruler or seeking this waveform. Uses the prepared mix; moving again replaces the sound. Does not change exports." onclick={()=>{stopAudition();audibleSeek=!audibleSeek;}}>♪</button>
-      <button aria-label="Refresh audio waveform" onclick={()=>{retry++;refresh?.();}}>↻</button>
+      <button aria-label="Separate left and right waveforms" aria-pressed={showStereo} title={shortcutTitle('Show the left channel above the right channel in timeline waveforms','stereoWaveforms')} onclick={()=>showStereo=!showStereo}>L/R</button>
+      <button aria-label="Audition timeline seeking" aria-pressed={audibleSeek} data-audition-ready={!!auditionCache} title={shortcutTitle('Audition each frame when dragging the ruler or seeking this waveform. Uses the prepared mix; moving again replaces the sound. Does not change exports.','auditionSeeking')} onclick={toggleAudition}>♪</button>
+      <button aria-label="Refresh audio waveform" title={shortcutTitle('Refresh audio waveform','refreshWaveform')} onclick={refreshWaveform}>↻</button>
     </div>
   </div>
   <span id={descriptionId} class="audio-description">{currentDescription}</span>

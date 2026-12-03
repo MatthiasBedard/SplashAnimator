@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { shortcutTooltip } from './editor-shortcuts';
   import { onMount, tick } from 'svelte';
-  export type ContextAction = { label: string; disabled?: boolean; run: () => void };
+  export type ContextAction = { label: string; shortcut?: string; disabled?: boolean; run: () => void };
   type Branch = { label: string; children: ContextAction[] };
   export type ContextEntry = ContextAction | Branch;
   let { x, y, items, close }: { x: number; y: number; items: ContextEntry[]; close: () => void } =
@@ -104,16 +105,16 @@
         {item.label}<span aria-hidden="true">▸</span>
       </button>
     {:else}
-      <button role="menuitem" tabindex="-1" disabled={item.disabled}
+      <button role="menuitem" tabindex="-1" disabled={item.disabled} title={item.shortcut ? shortcutTooltip(item.label,item.shortcut) : undefined}
         onpointerenter={() => { branch = undefined; }}
-        onclick={() => choose(item)}>{item.label}</button>
+        onclick={() => choose(item)}>{item.label}{#if item.shortcut}<kbd aria-hidden="true">{item.shortcut}</kbd>{/if}</button>
     {/if}
   {/each}
   {#if branch}
     <div bind:this={submenu} class="context-menu" role="menu" aria-label={branch.label} tabindex="-1"
       style:left={childLeft + 'px'} style:top={childTop + 'px'}>
       {#each branch.children as item}
-        <button role="menuitem" tabindex="-1" disabled={item.disabled} onclick={() => choose(item)}>{item.label}</button>
+        <button role="menuitem" tabindex="-1" disabled={item.disabled} title={item.shortcut ? shortcutTooltip(item.label,item.shortcut) : undefined} onclick={() => choose(item)}>{item.label}{#if item.shortcut}<kbd aria-hidden="true">{item.shortcut}</kbd>{/if}</button>
       {/each}
     </div>
   {/if}
@@ -137,7 +138,10 @@
     box-shadow: 0 8px 28px #0008;
   }
   button {
-    display: block;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1em;
     width: 100%;
     text-align: left;
     color: #eee;
@@ -147,7 +151,7 @@
     border-radius: 3px;
     font: inherit;
   }
-  button span { float: right; margin-left: 1em; }
+  kbd { margin-inline-start: auto; white-space: nowrap; }
   button[aria-expanded="true"],
   button:hover:not(:disabled),
   button:focus-visible {

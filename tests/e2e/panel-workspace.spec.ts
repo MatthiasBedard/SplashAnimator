@@ -722,7 +722,7 @@ test('tabbed controls retain live sampled read-only admission', async ({ page })
   const menu = await windowMenu(page);
   await menu.getByRole('button', { name: 'Reset panel layout', exact: true }).click();
   await expect(body(page, 'layer')).toHaveAttribute('inert', '');
-  await page.getByTitle('First frame', { exact: true }).click();
+  await page.getByRole('button', { name: 'First frame', exact: true }).click();
   await expect(page.getByLabel('Live stage status', { exact: true })).toHaveCount(0);
   expect(await read()).toEqual(original);
 });

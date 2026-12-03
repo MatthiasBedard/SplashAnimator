@@ -8,6 +8,9 @@ const commands = [
   ['redo', 'Redo', 'Primary+Shift+z'],
   ['all', 'Select all artwork', 'Primary+a'],
   ['duplicate', 'Duplicate artwork', 'Primary+d'],
+  ['copy', 'Copy', 'Primary+c'],
+  ['cut', 'Cut', 'Primary+x'],
+  ['paste', 'Paste', 'Primary+v'],
   ['pasteInPlace', 'Paste in place', 'Primary+Shift+v'],
   ['group', 'Group artwork', 'Primary+g'],
   ['ungroup', 'Ungroup artwork', 'Primary+Shift+g'],
@@ -21,6 +24,31 @@ const commands = [
   ['script', 'Open Script Editor', 'f9'],
   ['play', 'Play or stop timeline', 'enter'],
   ['testMovie', 'Test Movie', 'Primary+enter'],
+  ['firstFrame', 'First frame', 'home'],
+  ['lastFrame', 'Last frame', 'end'],
+  ['previousFrame', 'Previous frame', 'arrowleft'],
+  ['nextFrame', 'Next frame', 'arrowright'],
+  ['previousKey', 'Previous keyframe', 'Primary+arrowleft'],
+  ['nextKey', 'Next keyframe', 'Primary+arrowright'],
+  ['previousLayer', 'Select layer above', 'arrowup'],
+  ['nextLayer', 'Select layer below', 'arrowdown'],
+  ['onion', 'Toggle onion skin', null],
+  ['addLayer', 'Add layer', null],
+  ['deleteLayer', 'Delete layer', null],
+  ['layerUp', 'Move layer up', null],
+  ['layerDown', 'Move layer down', null],
+  ['outlineLayer', 'Toggle layer outline', null],
+  ['showLayer', 'Toggle layer visibility', null],
+  ['lockLayer', 'Toggle layer lock', null],
+  ['renameLayer', 'Rename layer', 'f2'],
+  ['stereoWaveforms', 'Separate left and right waveforms', null],
+  ['auditionSeeking', 'Audition timeline seeking', null],
+  ['refreshWaveform', 'Refresh audio waveform', null],
+  ['editAudio', 'Edit timeline audio clips', null],
+  ['breakApart', 'Break apart symbol', null],
+  ['pauseAudio', 'Pause or resume timeline audio', null],
+  ['loopAudio', 'Loop selected frames with audio', null],
+  ['reverseAudio', 'Play timeline audio in reverse', null],
 ] as const;
 
 export type ShortcutAction = (typeof commands)[number][0] | `tool:${Tool}`;
@@ -53,26 +81,36 @@ const platformKeys = new Set([
   'Primary+Shift+t', 'Primary+Shift+n', 'Primary+Shift+r', 'Primary+Shift+i',
   'Primary+Shift+j', 'Primary+Shift+c', 'f10', 'Shift+f10',
 ]);
-const syntax = /^(?:Primary\+)?(?:Shift\+)?(?:[\p{L}\p{N}]|f[5-9]|f10|enter)$/u;
+const navigationLabels: Record<string, string> = {
+  home: 'Home', end: 'End', arrowleft: 'Left', arrowright: 'Right', arrowup: 'Up', arrowdown: 'Down',
+};
+export function isTimelineNavigationKey(key: string) {
+  return Object.hasOwn(navigationLabels, key.toLowerCase());
+}
+const syntax = /^(?:Primary\+)?(?:Shift\+)?(?:[\p{L}\p{N}]|[.,]|f2|f[5-9]|f10|enter|home|end|arrow(?:left|right|up|down))$/u;
 
 function allowed(binding: string, id: ShortcutAction) {
   if (!syntax.test(binding) || binding !== binding.toLowerCase().replace(/^primary\+/, 'Primary+').replace(/^(Primary\+)?shift\+/, '$1Shift+')) return false;
-  if (platformKeys.has(binding)) return false;
+  if (platformKeys.has(binding)) return binding === definitions.get(id)?.binding;
+  if (isTimelineNavigationKey(binding.split('+').at(-1)!)) {
+    // Standard navigation keys belong to the timeline grid. Keep Shift available for extending its range.
+    return !binding.includes('Shift+') && isTimelineNavigationKey(definitions.get(id)?.binding?.split('+').at(-1) ?? '');
+  }
   if (binding.endsWith('enter')) return binding === definitions.get(id)?.binding;
   return true;
 }
 
 type KeyInput = Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'isComposing' | 'getModifierState'>;
-export function bindingFromKey(event: KeyInput): string | undefined {
+export function bindingFromKey(event: KeyInput, shift = event.shiftKey): string | undefined {
   if (event.isComposing || event.altKey || event.getModifierState('AltGraph') ||
       (event.ctrlKey && event.metaKey)) return;
-  const value = [event.ctrlKey || event.metaKey ? 'Primary+' : '', event.shiftKey ? 'Shift+' : '',
+  const value = [event.ctrlKey || event.metaKey ? 'Primary+' : '', shift ? 'Shift+' : '',
     event.key.normalize('NFC').toLowerCase()].join('');
   if (syntax.test(value)) return value;
 }
 
-export function shortcutForKey(event: KeyInput, overrides: ShortcutOverrides) {
-  const binding = bindingFromKey(event);
+export function shortcutForKey(event: KeyInput, overrides: ShortcutOverrides, shift = event.shiftKey) {
+  const binding = bindingFromKey(event, shift);
   if (binding === alternateRedoBinding && overrides.redo === undefined) return 'redo';
   return binding && EDITOR_SHORTCUTS.find(({ id }) => bindingFor(overrides, id) === binding)?.id || undefined;
 }
@@ -82,8 +120,21 @@ export function shortcutText(binding: string | null, mac: boolean): string {
   return binding.split('+').map(part => {
     if (part === 'Primary') return mac ? '⌘' : 'Ctrl';
     if (part === 'Shift') return mac ? '⇧' : 'Shift';
+    if (isTimelineNavigationKey(part)) return navigationLabels[part];
     return part === 'enter' ? 'Enter' : part.toUpperCase();
   }).join(mac ? '' : ' ');
+}
+
+export function shortcutAria(overrides: ShortcutOverrides, id: ShortcutAction, mac: boolean) {
+  return bindingFor(overrides,id)?.split('+').map(key => {
+    if (key==='Primary') return mac ? 'Meta' : 'Control';
+    if (key.startsWith('arrow')) return 'Arrow'+navigationLabels[key];
+    return key.charAt(0).toUpperCase()+key.slice(1);
+  }).join('+');
+}
+
+export function shortcutTooltip(label: string, shortcut: string | undefined) {
+  return shortcut ? `${label} (${shortcut})` : label;
 }
 
 export function shortcutDisplay(overrides: ShortcutOverrides, id: ShortcutAction, mac: boolean) {

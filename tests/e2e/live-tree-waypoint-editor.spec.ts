@@ -1197,7 +1197,7 @@ test('pending Brush blocks nested numeric waypoint authoring and retains separat
   await page
     .getByRole('button', { name: 'Close live nested movie waypoint positions', exact: true })
     .click();
-  await page.getByTitle('First frame', { exact: true }).click();
+  await page.getByRole('button', { name: 'First frame', exact: true }).click();
   await page.getByRole('button', { name: 'Brush', exact: true }).click();
   const box = (await f.canvas.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);

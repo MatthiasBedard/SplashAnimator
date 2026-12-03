@@ -7,6 +7,7 @@
     close,
     closeDisabled = false,
     closeLabel = 'Close dialog',
+    closeShortcut,
     actions,
   }: {
     title: string;
@@ -14,6 +15,7 @@
     close?: () => void;
     closeDisabled?: boolean;
     closeLabel?: string;
+    closeShortcut?: string;
     actions?: Snippet;
   } = $props();
 </script>
@@ -21,7 +23,7 @@
 <header class="popup-header">
   <h2 id={titleId} {title}>{title}</h2>
   {#if actions}{@render actions()}{/if}
-  {#if close}<button type="button" class="dialog-close" aria-label={closeLabel} title={closeLabel}
+  {#if close}<button type="button" class="dialog-close" aria-label={closeLabel} title={closeShortcut ? `${closeLabel} (${closeShortcut})` : closeLabel}
     disabled={closeDisabled} onclick={close}>×</button>{/if}
 </header>
 

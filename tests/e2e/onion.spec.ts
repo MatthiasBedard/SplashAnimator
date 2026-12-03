@@ -266,6 +266,7 @@ test('timeline keyboard and direct navigation clamp frames, extend ranges and re
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes' }).click();
+  await expect(page.getByLabel('Drawing stage', { exact: true })).toBeFocused();
   const t = page.getByLabel('Timeline frames');
   await t.focus();
   await t.press('ArrowRight');

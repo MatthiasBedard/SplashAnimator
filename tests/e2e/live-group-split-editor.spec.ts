@@ -1002,7 +1002,7 @@ test.describe('independent restricted banks', () => {
         expect(pixels.red).toBeGreaterThan(20);
         expect(pixels.blue).toBeGreaterThan(20);
         expect(pixels.green).toBeGreaterThan(20);
-        await page.getByTitle('First frame', { exact: true }).click();
+        await page.getByRole('button', { name: 'First frame', exact: true }).click();
         await undo(page);
         expect(await f.read()).toEqual(p);
         await undo(page, true);
@@ -1059,7 +1059,7 @@ test.describe('independent restricted banks', () => {
     const out = await f.read();
     expect(out).toEqual(expected(p, out, ['later']));
     expect(out.layers[0]).toEqual(p.layers[0]);
-    await page.getByTitle('First frame', { exact: true }).click();
+    await page.getByRole('button', { name: 'First frame', exact: true }).click();
     await undo(page);
     expect(await f.read()).toEqual(p);
     await undo(page, true);

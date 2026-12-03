@@ -392,7 +392,7 @@ for (const action of [
         .getByRole('button', { name: 'Close live group curve controls', exact: true })
         .click();
     if (action === 'source') {
-      await page.getByTitle('First frame', { exact: true }).click();
+      await page.getByRole('button', { name: 'First frame', exact: true }).click();
       await f.canvas.focus();
       await page.keyboard.press('Control+z');
       await expect.poll(f.read).toEqual(f.p);
@@ -432,7 +432,7 @@ for (const mode of ['loss', 'cancel', 'target', 'policy', 'frame', 'close'] as c
         el.click();
       }
       if (mode === 'frame')
-        (document.querySelector('button[title="First frame"]') as HTMLButtonElement).click();
+        (document.querySelector('button[aria-label="First frame"]') as HTMLButtonElement).click();
       if (mode === 'close')
         [...document.querySelectorAll('button')]
           .find((e) => e.textContent === 'Close live group curve controls')!
@@ -680,7 +680,7 @@ for (const action of ['candidate', 'source', 'target-restored', 'reentry'] as co
         .getByRole('button', { name: 'Close live group curve controls', exact: true })
         .click();
     if (action === 'source' || action === 'reentry') {
-      await page.getByTitle('First frame', { exact: true }).click();
+      await page.getByRole('button', { name: 'First frame', exact: true }).click();
       await f.canvas.focus();
       await page.keyboard.press('Control+z');
       await expect.poll(f.read).toEqual(f.p);
@@ -1126,7 +1126,7 @@ for (const mode of [
         el.dispatchEvent(new Event('change', { bubbles: true }));
       }
       if (mode === 'frame')
-        (document.querySelector('button[title="First frame"]') as HTMLButtonElement).click();
+        (document.querySelector('button[aria-label="First frame"]') as HTMLButtonElement).click();
       if (mode === 'close')
         [...document.querySelectorAll('button')]
           .find((b) => b.textContent === 'Close live group curve controls')!

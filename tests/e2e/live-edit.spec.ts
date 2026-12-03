@@ -100,7 +100,7 @@ async function undo(page: Page, redo = false) {
   await page.keyboard.press(redo ? 'Control+Shift+z' : 'Control+z');
 }
 async function go(page: Page, n: number) {
-  await page.getByTitle('First frame', { exact: true }).click();
+  await page.getByRole('button', { name: 'First frame', exact: true }).click();
   await page.getByLabel('Timeline frames', { exact: true }).focus();
   for (let i = 0; i < n; i++) await page.keyboard.press('ArrowRight');
 }

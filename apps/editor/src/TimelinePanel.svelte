@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { ShortcutAction } from './editor-shortcuts';
   import type { Snippet } from 'svelte';
   import TimelineScrollbar from './TimelineScrollbar.svelte';
   import LayerOptionIcon from './LayerOptionIcon.svelte';
@@ -8,6 +9,8 @@
     id = 'timeline-panel',
     inert = false,
     showTitle = true,
+    shortcutTitle,
+    shortcutLabel,
     width = $bindable(0),
     canvas = $bindable(),
     layerList = $bindable(),
@@ -68,6 +71,8 @@
     id?: string;
     inert?: boolean;
     showTitle?: boolean;
+    shortcutTitle: (label:string, action:ShortcutAction) => string;
+    shortcutLabel: (action:ShortcutAction) => string;
     width?: number;
     canvas?: HTMLCanvasElement;
     layerList?: HTMLDivElement;
@@ -125,6 +130,7 @@
     blankLabel?: string;
     addLabel?: string;
   } = $props();
+  const navigationHints = [['previousFrame','Previous frame'],['nextFrame','Next frame'],['firstFrame','First frame'],['lastFrame','Last frame'],['previousLayer','Layer above'],['nextLayer','Layer below']] as const;
   const frameMax = $derived(timelineFrameMax(duration, width, cellWidth, frameLimit));
   let canvasFocused = $state(false);
   let pan = $state<{ pointer: number; x: number; start: number; surface: HTMLCanvasElement } | null>(null);
@@ -190,28 +196,31 @@
     {#if frameLabel}<span title={frameLabel} aria-label="Current frame label" style="color:#ffd277;max-width:10rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{frameLabel}</span>{/if}
     {#if frameComment}<span class="frame-comment" title={frameComment} aria-label="Current frame comment">{frameComment}</span>{/if}
     <div class="top-spacer"></div>
-    <button aria-label="First frame" title="First frame" onclick={first}>⏮</button><button
+    <button aria-label="First frame" title={shortcutTitle('First frame','firstFrame')} onclick={first}>⏮</button><button
       aria-label={playing ? 'Stop playback' : 'Play animation'}
+      title={shortcutTitle(playing ? 'Stop playback' : 'Play animation','play')}
       class:active={playing}
       onclick={play}>{playing ? 'Ⅱ' : '▶'}</button
-    ><button aria-label="Last frame" title="Last frame" onclick={last}>⏭</button>
+    ><button aria-label="Last frame" title={shortcutTitle('Last frame','lastFrame')} onclick={last}>⏭</button>
     <span class="separator"></span>{#if toggleOnion}<button
         class:active={onion}
         aria-label="Onion skin"
         aria-pressed={onion}
-        title="Toggle onion skin"
+        title={shortcutTitle('Toggle onion skin','onion')}
         onclick={toggleOnion}>▧</button
       >{/if}<span>{(frame / fps).toFixed(2)} s</span>
-    <button aria-label={keyLabel} onclick={() => keyframe()}>Keyframe</button><button
-      aria-label={blankLabel}
+    <button aria-label={keyLabel} title={shortcutTitle('Insert keyframe','keyframe')} onclick={() => keyframe()}>Keyframe</button><button
+      aria-label={blankLabel} title={shortcutTitle('Insert blank keyframe','blank')}
       disabled={blankDisabled}
       onclick={() => keyframe(true)}>Blank</button
-    ><button disabled={!frame} onclick={removeKey} aria-label="Remove keyframe" title="Remove keyframe">− Key</button>
+    ><button disabled={!frame} onclick={removeKey} aria-label="Remove keyframe" title={shortcutTitle('Remove keyframe','removeKeys')}>− Key</button>
     {#if extras}{@render extras()}{/if}
   </div>
   <span class="timeline-accessible-text" id={`${id}-keyboard`}>
-    Use Left and Right to move between frames, Home and End to go to the first or last frame,
-    and Up and Down to change layers. Drag with the middle mouse button to pan the timeline.
+    {#each navigationHints as [action,label]}
+      {#if shortcutLabel(action)}{label}: {shortcutLabel(action)}. {/if}
+    {/each}
+    Drag with the middle mouse button to pan the timeline.
   </span>
   <span class="timeline-accessible-text" id={`${id}-position`} role="status"
     aria-live={canvasFocused && !playing && !inert ? 'polite' : 'off'} aria-atomic="true">{position}</span>
@@ -279,13 +288,13 @@
   {#if audioLane}{@render audioLane(width)}{/if}
   <div class="timeline-bottom">
     <div class="layer-actions">
-      <button title="Add layer" aria-label={addLabel} onclick={addLayer}>＋</button><button
-        title="Delete layer"
+      <button title={shortcutTitle('Add layer','addLayer')} aria-label={addLabel} onclick={addLayer}>＋</button><button
+        title={shortcutTitle('Delete layer','deleteLayer')}
         aria-label="Delete layer"
         disabled={deleteDisabled}
         onclick={deleteLayer}>−</button
-      ><button aria-label="Move layer up" title="Move layer up" onclick={() => shiftLayer(1)}>↑</button><button
-        aria-label="Move layer down" title="Move layer down"
+      ><button aria-label="Move layer up" title={shortcutTitle('Move layer up','layerUp')} onclick={() => shiftLayer(1)}>↑</button><button
+        aria-label="Move layer down" title={shortcutTitle('Move layer down','layerDown')}
         onclick={() => shiftLayer(-1)}>↓</button
       >
     </div>

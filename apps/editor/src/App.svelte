@@ -63,7 +63,7 @@
   import CodeEditorPreferences from './CodeEditorPreferences.svelte';
   import { CANVAS_ZOOM_CEILING, CANVAS_ZOOM_FLOOR, EDITOR_PREFERENCES_CONTEXT, EDITOR_PREFERENCES_KEY,
     SNAP_DISTANCE_MAX, SNAP_DISTANCE_MIN, loadEditorPreferences, normalizeEditorPreferences, type TouchMode } from './editor-preferences';
-  import { exportShortcuts, loadShortcuts, shortcutDisplay, shortcutForKey, shortcutText, SHORTCUTS_KEY, toolShortcut, type ShortcutAction, type ShortcutOverrides } from './editor-shortcuts';
+  import { exportShortcuts, loadShortcuts, shortcutDisplay, shortcutAria, shortcutForKey, shortcutTooltip, isTimelineNavigationKey, shortcutText, SHORTCUTS_KEY, toolShortcut, type ShortcutAction, type ShortcutOverrides } from './editor-shortcuts';
   import { BOTTOM_DOCK_HEADER_HEIGHT, workspaceSizing, DEFAULT_WORKSPACE_SIZES, type WorkspaceSizeKey } from './workspace-sizes';
   import {PANEL_CATALOG,PANEL_LAYOUT_KEY,loadPanelLayout,defaultPanelLayout,togglePanel,activatePanel} from './panel-layout';
   let panelLayout=$state.raw(loadPanelLayout());
@@ -97,6 +97,7 @@
   let shortcutOverrides=$state.raw(loadShortcuts());
   const macShortcuts=/Mac|iPhone|iPad/.test(navigator.platform);
   const shortcutLabel=(id:ShortcutAction)=>shortcutDisplay(shortcutOverrides,id,macShortcuts);
+  const shortcutTitle=(label:string,id:ShortcutAction)=>shortcutTooltip(label,shortcutLabel(id));
   function updateShortcuts(next:ShortcutOverrides){
     try{localStorage.setItem(SHORTCUTS_KEY,exportShortcuts(next));}
     catch{throw Error('Shortcut preferences could not be saved.');}
@@ -695,7 +696,7 @@
     const editActions = shown.map(({ id, label }) => ({
       label: `Edit audio clip: ${label}`, run: () => openAudioClipsAt(at, id),
     }));
-    const editAll = { label: 'Edit audio clips…', run: () => openAudioClipsAt(at) };
+    const editAll = { label: 'Edit audio clips…', shortcut:shortcutLabel('editAudio'), run: () => openAudioClipsAt(at) };
     const previewActions = shown.map(({ id, owner, label }) => ({
       label: `Preview audio clip: ${label}…`, run: () => auditionTimelineClip(id, owner, label),
     }));
@@ -1394,12 +1395,12 @@
       else if (!audioIds.length) return;
     } else {
     if(item){
-      if(item.kind==='symbol')actions.push({label:'Edit',run:run(()=>editLibraryItem(libraryKey(item)))},{label:'Edit timeline',run:run(()=>void editSymbolContents(item.id))},{label:'Place symbol',disabled:activeLayer.locked||!activeLayer.visible||!!groupScope.length,run:run(()=>placeSymbol(item.id))});
+      if(item.kind==='symbol')actions.push({label:'Edit',shortcut:'Enter',run:run(()=>editLibraryItem(libraryKey(item)))},{label:'Edit timeline',run:run(()=>void editSymbolContents(item.id))},{label:'Place symbol',disabled:activeLayer.locked||!activeLayer.visible||!!groupScope.length,run:run(()=>placeSymbol(item.id))});
       if(item.kind==='bitmap')actions.push({label:'Place bitmap on stage',disabled:!item.asset.bitmap?.dataUrl||activeLayer.locked||!activeLayer.visible,run:run(()=>useBitmap(item.id,true))},{label:'Apply bitmap fill',disabled:!item.asset.bitmap?.dataUrl||!selected.length||activeLayer.locked,run:run(()=>useBitmap(item.id,false))},{label:'Download bitmap PNG',disabled:!license.savingAllowed||!item.asset.bitmap?.dataUrl,run:run(()=>downloadBitmap(item.asset.bitmap!.dataUrl!,item.name))});
-      actions.push({label:'Rename',run:run(()=>libraryRenaming=libraryKey(item))},{label:'Properties…',run:run(()=>libraryProperties=libraryKey(item))});
+      actions.push({label:'Rename',shortcut:'F2',run:run(()=>libraryRenaming=libraryKey(item))},{label:'Properties…',run:run(()=>libraryProperties=libraryKey(item))});
     }
-    if(picked.length)actions.push({label:'Duplicate',disabled:picked.some(i=>i.kind!=='symbol'),run:run(()=>duplicateLibrary(keys))},{label:'Move to folder…',run:run(()=>{libraryMoveTarget=libraryFolder;libraryMoving={keys,source,revision};})},{label:'Delete',disabled:picked.some(libraryUsed),run:run(()=>deleteLibrary(keys))});
-    actions.push({label:'Select all',disabled:!libraryItems.length,run:()=>librarySelection={selected:libraryItems.map(libraryKey),anchor:libraryItems[0]?libraryKey(libraryItems[0]):undefined}},{label:'Select unused items',run:()=>librarySelection={selected:libraryItems.filter(i=>!libraryUsed(i)).map(libraryKey)}});
+    if(picked.length)actions.push({label:'Duplicate',disabled:picked.some(i=>i.kind!=='symbol'),run:run(()=>duplicateLibrary(keys))},{label:'Move to folder…',run:run(()=>{libraryMoveTarget=libraryFolder;libraryMoving={keys,source,revision};})},{label:'Delete',shortcut:'Delete / Backspace',disabled:picked.some(libraryUsed),run:run(()=>deleteLibrary(keys))});
+    actions.push({label:'Select all',shortcut:shortcutText('Primary+a',macShortcuts),disabled:!libraryItems.length,run:()=>librarySelection={selected:libraryItems.map(libraryKey),anchor:libraryItems[0]?libraryKey(libraryItems[0]):undefined}},{label:'Select unused items',run:()=>librarySelection={selected:libraryItems.filter(i=>!libraryUsed(i)).map(libraryKey)}});
     }
     if (audioIds.length) {
       const disabled = activeLayer.locked || (project.audioClips?.length ?? 0) + audioIds.length > 10000;
@@ -1440,7 +1441,8 @@
     if((e.target as HTMLElement).closest('input,select,dialog'))return;
     e.stopPropagation();const view=libraryItems.map(libraryKey),key=(e.target as HTMLElement).closest<HTMLElement>('[data-library-key]')?.dataset.libraryKey??librarySelection.focus??view[0];
     if(!key)return;
-    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undo(e.shiftKey);}
+    const action=shortcutForKey(e,shortcutOverrides);
+    if(action==='undo'||action==='redo'){e.preventDefault();undo(action==='redo');}
     else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){e.preventDefault();librarySelection={selected:view,anchor:view[0],focus:key};}
     else if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){
       e.preventDefault();const next=view[e.key==='Home'?0:e.key==='End'?view.length-1:Math.max(0,Math.min(view.length-1,(e.target===e.currentTarget&&!librarySelection.focus?(e.key==='ArrowDown'?-1:view.length):view.indexOf(key))+(e.key==='ArrowDown'?1:-1)))];
@@ -6769,7 +6771,7 @@
       closeContext();
   });
   function frameScriptAction(at:number):ContextAction {
-    return { label: 'Script…', disabled: at >= project.duration, run: () => openFrameSource(at,undefined,true) };
+    return { label: 'Script…', shortcut:shortcutLabel('script'), disabled: at >= project.duration, run: () => openFrameSource(at,undefined,true) };
   }
   function openContext(
     e: MouseEvent,
@@ -6790,7 +6792,7 @@
         : frameStart + Math.floor((e.clientX - origin.getBoundingClientRect().left) / cellWidth);
       contextReturn = origin;
       const items = [...timelineAudioClipActions(at), ...timelineAudioCutActions(undefined, at)];
-      items.push({ label: 'Edit audio clips…', run: () => openAudioClipsAt(at) });
+      items.push({ label: 'Edit audio clips…', shortcut:shortcutLabel('editAudio'), run: () => openAudioClipsAt(at) });
       contextMenu = { x: e.clientX, y: e.clientY, items: [{ label: 'Audio', children: items }], project: project.id, revision: historyTick };
       return;
     }
@@ -6875,17 +6877,17 @@
       const breakApart = breakApartTarget();
       items = [
         {
-          label: 'Copy',
+          label: 'Copy', shortcut:shortcutLabel('copy'),
           disabled: !canTransform,
           run: () => copySelection(),
         },
         {
-          label: 'Cut',
+          label: 'Cut', shortcut:shortcutLabel('cut'),
           disabled: !canTransform,
           run: () => copySelection(true),
         },
         {
-          label: 'Paste',
+          label: 'Paste', shortcut:shortcutLabel('paste'),
           disabled: crossLayerMode?!crossClipboard:locked || !clipboard.length,
           run: () => {
             paintRegion = [];
@@ -6898,7 +6900,7 @@
           run: () => void pasteSystemArtwork('external'),
         },
         {
-          label: 'Paste in place',
+          label: 'Paste in place', shortcut:shortcutLabel('pasteInPlace'),
           disabled: crossLayerMode?!crossClipboard:locked || !clipboard.length,
           run: () => {
             paintRegion = [];
@@ -6906,17 +6908,17 @@
           },
         },
         {
-          label: 'Duplicate',
+          label: 'Duplicate', shortcut:shortcutLabel('duplicate'),
           disabled: crossLayerMode ? !hasCrossSelection : locked || !selected.length,
           run: () => duplicateSelection(),
         },
         {
-          label: 'Delete',
+          label: 'Delete', shortcut:'Delete / Backspace',
           disabled: !canTransform,
           run: crossLayerMode?deleteMultipleFrames:removeSelection,
         },
         {
-          label: 'Select all',
+          label: 'Select all', shortcut:shortcutLabel('all'),
           disabled: crossLayerMode?false:locked,
           run: () => {
             if(crossLayerMode){setCrossLayerSelection(crossLayerIds());return;}
@@ -6924,13 +6926,13 @@
             paintRegion = [];
           },
         },
-        {label:'Group selection…',disabled:crossLayerMode?crossUnits.size<2:locked||activeLayer.drawingMode==='merge'||selectedUnitCount<2,run:()=>groupSelection()},
-        {label:'Ungroup selection',disabled:crossLayerMode?!crossGrouped:locked||!groupedSelection,run:()=>groupSelection(true)},
-        {label:'Free transform selection',disabled:!canTransform,run:()=>chooseSelectionTransformMode('free')},
+        {label:'Group selection…', shortcut:shortcutLabel('group'),disabled:crossLayerMode?crossUnits.size<2:locked||activeLayer.drawingMode==='merge'||selectedUnitCount<2,run:()=>groupSelection()},
+        {label:'Ungroup selection', shortcut:shortcutLabel('ungroup'),disabled:crossLayerMode?!crossGrouped:locked||!groupedSelection,run:()=>groupSelection(true)},
+        {label:'Free transform selection', shortcut:shortcutLabel('free'),disabled:!canTransform,run:()=>chooseSelectionTransformMode('free')},
         {label:'Rotate and skew selection',disabled:!canTransform,run:()=>chooseSelectionTransformMode('rotate-skew')},
-        { label: 'Convert to symbol…', disabled:symbolConversionBlocked, run:()=>openSymbolConversion('graphic') },
+        { label: 'Convert to symbol…', shortcut:shortcutLabel('symbol'), disabled:symbolConversionBlocked, run:()=>openSymbolConversion('graphic') },
         { label: 'Convert to movie clip…', disabled:symbolConversionBlocked, run:()=>openSymbolConversion('movie') },
-        ...(breakApart ? [{ label: 'Break apart', run: breakSelectedSymbol }] : []),
+        ...(breakApart ? [{ label: 'Break apart', shortcut:shortcutLabel('breakApart'), run: breakSelectedSymbol }] : []),
         { label: 'Fit stage', run: fit },
       ];
     }
@@ -7040,29 +7042,29 @@
           disabled: tweenBlocked,
           run: () => insertTimelineCell(`remove-${tweenKind}`, timelineAt),
         }] : []),
-        { label: 'Insert frame', disabled: insertionBlocked || insertFrameAtLimit, run: () => insertFrame(timelineAt) },
-        { label: 'Delete frames', disabled: removalBlocked,
+        { label: 'Insert frame', shortcut:shortcutLabel('frame'), disabled: insertionBlocked || insertFrameAtLimit, run: () => insertFrame(timelineAt) },
+        { label: 'Delete frames', shortcut:shortcutLabel('removeFrames'), disabled: removalBlocked,
           run: () => removeTimelineSelection('frames') },
-        { label: 'Insert keyframe', disabled: insertionBlocked, run: () => keyframe(false,timelineAt) },
-        { label: 'Convert to keyframe', disabled: insertionBlocked, run: () => keyframe(false,timelineAt) },
+        { label: 'Insert keyframe', shortcut:shortcutLabel('keyframe'), disabled: insertionBlocked, run: () => keyframe(false,timelineAt) },
+        { label: 'Convert to keyframe', shortcut:shortcutLabel('keyframe'), disabled: insertionBlocked, run: () => keyframe(false,timelineAt) },
         ...(openMotion || (tween && timelineAt > tween.span.end) ? [{
           label: 'Insert plain keyframe',
           disabled: tweenBlocked || insertionBlocked,
           run: () => insertTimelineCell('plain', timelineAt),
         }] : []),
-        { label: 'Insert blank keyframe', disabled: insertionBlocked, run: () => keyframe(true,timelineAt) },
-        { label: 'Remove keyframes', disabled: removalBlocked || timelineRangeEnd === 0,
+        { label: 'Insert blank keyframe', shortcut:shortcutLabel('blank'), disabled: insertionBlocked, run: () => keyframe(true,timelineAt) },
+        { label: 'Remove keyframes', shortcut:shortcutLabel('removeKeys'), disabled: removalBlocked || timelineRangeEnd === 0,
           run: () => removeTimelineSelection('keys') },
         ...(audio.length ? [{ label: 'Audio', children: audio }] : []),
         frameScriptAction(timelineAt),
-        { label: 'Copy frames', disabled: locked || timelineAt>=project.duration, run: () => copyTimeline() },
-        { label: 'Cut frames', disabled: locked || timelineAt>=project.duration, run: () => copyTimeline(true) },
+        { label: 'Copy frames', shortcut:shortcutLabel('copy'), disabled: locked || timelineAt>=project.duration, run: () => copyTimeline() },
+        { label: 'Cut frames', shortcut:shortcutLabel('cut'), disabled: locked || timelineAt>=project.duration, run: () => copyTimeline(true) },
         { label: 'Copy Splash Frame JSON', disabled: systemFramesBlocked,
           run: () => void copySystemFrames() },
         { label: 'Insert Splash Frame JSON', disabled: systemFramesBlocked,
           run: () => void pasteSystemFrames(timelineAt) },
         {
-          label: 'Paste frames',
+          label: 'Paste frames', shortcut:shortcutLabel('paste'),
           disabled: locked || !hasFrameClipboard,
           run: () => pasteTimeline(timelineAt),
         },
@@ -7088,18 +7090,18 @@
           },true),
         }] : []),
         {label:project.layerMasks?.some(m=>m.maskLayerId===layerId)?'Convert to normal layer':'Convert to mask layer',run:toggleLayerMask},
-        { label: 'Add layer', run: addLayer },
+        { label: 'Add layer', shortcut:shortcutLabel('addLayer'), run: addLayer },
         { label: 'Duplicate layer', disabled: locked, run: () => organizeLayer('duplicate') },
         { label: 'Distribute artwork to layers', disabled: locked, run: () => organizeLayer('distribute') },
         {
-          label: activeLayer.visible ? 'Hide layer' : 'Show layer',
+          label: activeLayer.visible ? 'Hide layer' : 'Show layer', shortcut:shortcutLabel('showLayer'),
           run: () =>
             edit('Toggle layer visibility', () => {
               activeLayer.visible = !activeLayer.visible;
             }),
         },
         {
-          label: activeLayer.locked ? 'Unlock layer' : 'Lock layer',
+          label: activeLayer.locked ? 'Unlock layer' : 'Lock layer', shortcut:shortcutLabel('lockLayer'),
           run: () =>
             edit('Toggle layer lock', () => {
               activeLayer.locked = !activeLayer.locked;
@@ -7108,7 +7110,7 @@
         { label: 'Bring layer to front', disabled: locked, run: () => organizeLayer('top') },
         { label: 'Send layer to back', disabled: locked, run: () => organizeLayer('bottom') },
         {
-          label: 'Delete layer',
+          label: 'Delete layer', shortcut:shortcutLabel('deleteLayer'),
           disabled: activeLayer.locked || project.layers.length < 2,
           run: deleteLayer,
         },
@@ -12424,19 +12426,27 @@
       return;
     }
     if (futureTimelineCell && (e.key === 'Delete' || e.key === 'Backspace' ||
-      ((e.ctrlKey || e.metaKey) && ['c','x'].includes(e.key.toLowerCase())))) {
+      ['copy','cut'].includes(shortcutForKey(e,shortcutOverrides) ?? ''))) {
       e.preventDefault();
       e.stopPropagation();
       return;
     }
-    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    if (e.altKey || e.isComposing) return;
+    // A remapped frame key can still extend a selection unless Shift has its own assignment.
+    if (!isTimelineNavigationKey(e.key) && (!e.shiftKey || shortcutForKey(e,shortcutOverrides))) return;
+    const action = shortcutForKey(e, shortcutOverrides, false);
+    if (action && navigateTimelineShortcut(action, e.shiftKey, true)) {
       e.preventDefault();
       e.stopPropagation();
-      if (busy || gesture || timelineDrag || penDraft) return;
+    }
+  }
+  function navigateTimelineShortcut(action:ShortcutAction, extend=false, grid=false) {
+    if (action==='previousLayer' || action==='nextLayer') {
+      if (busy || gesture || timelineDrag || penDraft) return true;
       const rows = expandedLayers.filter((l) => !l.folderRowId);
       const index = rows.findIndex((l) => l.id === layerId);
       const next =
-        rows[Math.max(0, Math.min(rows.length - 1, index + (e.key === 'ArrowUp' ? -1 : 1)))];
+        rows[Math.max(0, Math.min(rows.length - 1, index + (action === 'previousLayer' ? -1 : 1)))];
       if (next) {
         layerId = next.id;
         futureTimelinePick = null;
@@ -12450,23 +12460,51 @@
         playing = false;
         revealActiveLayer(true);
       }
-      return;
+      return true;
     }
-
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const direction = e.key === 'ArrowLeft' ? -1 : 1;
-    navigateFrame(
-      e.key === 'Home'
-        ? 0
-        : e.key === 'End'
-          ? project.duration - 1
-          : e.ctrlKey || e.metaKey
-            ? adjacentKey(activeLayer, frame, direction, !!scopedSymbol)
-            : frame + direction,
-      e.shiftKey,
-    );
+    let target: number;
+    switch (action) {
+      case 'firstFrame': target=0; break;
+      case 'lastFrame': target=project.duration-1; break;
+      case 'previousFrame': target=frame-1; break;
+      case 'nextFrame': target=frame+1; break;
+      case 'previousKey': target=adjacentKey(activeLayer,frame,-1,!!scopedSymbol); break;
+      case 'nextKey': target=adjacentKey(activeLayer,frame,1,!!scopedSymbol); break;
+      default: return false;
+    }
+    if(!grid && (action==='firstFrame'||action==='lastFrame'))transportTimeline(target);
+    else if(!grid && (action==='previousKey'||action==='nextKey'))goToKey(action==='previousKey'?-1:1);
+    else navigateFrame(target,extend);
+    return true;
+  }
+  function runTimelineControl(action:ShortcutAction) {
+    if (gesture || penDraft || timelineDrag || timelineEdit.active) return false;
+    switch (action) {
+      case 'onion': onion=!onion; break;
+      case 'addLayer': addLayer(); break;
+      case 'deleteLayer': deleteLayer(); break;
+      case 'layerUp': shiftLayer(1); break;
+      case 'layerDown': shiftLayer(-1); break;
+      case 'outlineLayer': toggleLayerOption(activeLayer,'outline'); break;
+      case 'showLayer': toggleLayerOption(activeLayer,'visible'); break;
+      case 'lockLayer': toggleLayerOption(activeLayer,'locked'); break;
+      case 'renameLayer': beginLayerRename(layerId); break;
+      case 'stereoWaveforms': if(layerWaveformsAvailable||timelineAudioLaneHeight)showStereoWaveforms=!showStereoWaveforms; break;
+      case 'auditionSeeking': timelineWaveform?.toggleAudition(); break;
+      case 'refreshWaveform': timelineWaveform?.refreshWaveform(); break;
+      case 'editAudio': openAudioClips(); break;
+      case 'pauseAudio': if (playing && timelineAudio?.playback) void toggleTimelineAudioPause(); break;
+      case 'loopAudio': if (canLoopSelectedTimelineAudio()) loopSelectedTimelineAudio(); break;
+      case 'reverseAudio': if (canStartTimelineAudio() && frame<project.duration) playTimelineAudioInReverse(); break;
+      default: return false;
+    }
+    return true;
+  }
+  function toggleLayerOption(layer:Project['layers'][number],kind:'visible'|'locked'|'outline') {
+    edit(kind==='outline'?'Toggle layer outline':kind==='visible'?'Toggle layer visibility':'Toggle layer lock',()=>{
+      layer[kind]=!layer[kind];
+      if(kind!=='outline')selected=[];
+    },kind==='outline');
   }
   function goToKey(direction: -1 | 1) {
     if (busy || gesture || penDraft) return;
@@ -14411,7 +14449,15 @@
       e.preventDefault();
       await finishPen();
     }
-    if((e.target as HTMLElement)?.closest('[aria-label="Timeline frames"]')&&(shortcut==='pasteInPlace'||(e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&['c','x','v'].includes(e.key.toLowerCase()))){e.preventDefault();if(shortcut==='pasteInPlace'||e.key.toLowerCase()==='v')pasteTimeline();else copyTimeline(e.key.toLowerCase()==='x');return;}
+    const nativeClipboard = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && ['c','x','v'].includes(e.key.toLowerCase());
+    const clipboardAction = shortcut==='copy'||shortcut==='cut'||shortcut==='paste';
+    if(nativeClipboard && !clipboardAction){e.preventDefault();return;}
+    if((e.target as HTMLElement)?.closest('[data-timeline-implementation], [data-frame-clipboard]') && (clipboardAction||shortcut==='pasteInPlace')){
+      e.preventDefault();
+      if(shortcut==='copy'||shortcut==='cut')copyTimeline(shortcut==='cut');
+      else pasteTimeline();
+      return;
+    }
     const cmd = e.ctrlKey || e.metaKey,
       key = e.key.toLowerCase();
     if(crossLayerMode&&e.target===canvas&&tool==='select'){
@@ -14419,8 +14465,8 @@
       if(!cmd&&['delete','backspace'].includes(key)){e.preventDefault();deleteMultipleFrames();return;}
       if(!cmd&&key.startsWith('arrow')){e.preventDefault();const step=e.shiftKey?10:1;moveMultipleFrames(key==='arrowleft'?-step:key==='arrowright'?step:0,key==='arrowup'?-step:key==='arrowdown'?step:0);return;}
       if(key==='escape'){e.preventDefault();if(gesture)cancelGesture();else setCrossLayerSelection([]);return;}
-      if(cmd&&['c','x','v'].includes(key)&&!e.shiftKey&&!e.altKey){
-        e.preventDefault();if(key==='v')duplicateSelection(true);else copySelection(key==='x');return;
+      if(clipboardAction){
+        e.preventDefault();if(shortcut==='paste')duplicateSelection(true);else copySelection(shortcut==='cut');return;
       }
       if(shortcut==='duplicate'||shortcut==='pasteInPlace'||shortcut==='group'||shortcut==='ungroup'){
         e.preventDefault();
@@ -14429,8 +14475,7 @@
         return;
       }
     }
-    if (cmd && !e.shiftKey && !e.altKey &&
-        (key === 'v' || e.target === canvas && (key === 'c' || key === 'x'))) return;
+    if (nativeClipboard && (shortcut==='paste' || e.target===canvas)) return;
     if (shortcut === 'save' || shortcut === 'saveAs') {
       e.preventDefault();
       if (shortcut === 'saveAs') saveAs();
@@ -14449,9 +14494,10 @@
       paintRegion = [];
       if (!activeLayer.locked)
         selected = shapes.filter((s) => inScope(s, groupScope)).map((s) => s.id);
-    } else if (cmd && !e.shiftKey && !e.altKey && (key === 'c' || key === 'x')) {
+    } else if (clipboardAction) {
       e.preventDefault();
-      copySelection(key === 'x');
+      if(shortcut==='paste')duplicateSelection(true);
+      else copySelection(shortcut==='cut');
     } else if (shortcut === 'pasteInPlace') {
       e.preventDefault();
       paintRegion = [];
@@ -14490,6 +14536,13 @@
     } else if (key === 'delete' || key === 'backspace') {
       e.preventDefault();
       removeSelection();
+    } else if (shortcut==='breakApart') {
+      e.preventDefault();
+      if(breakApartTarget())breakSelectedSymbol();
+    } else if (shortcut && (!isTimelineNavigationKey(e.key) || (e.target===canvas && (key==='home'||key==='end'))) && navigateTimelineShortcut(shortcut,false,e.target===timelineCanvas)) {
+      e.preventDefault();
+    } else if (shortcut && runTimelineControl(shortcut)) {
+      e.preventDefault();
     } else if (shortcut === 'play') {
       e.preventDefault();
       toggleTimelinePlayback();
@@ -18197,11 +18250,11 @@
           >{name}</button
         >
         {#if menu === name}<div class="dropdown" class:window-menu={name==='Window'} id={`application-menu-${name}`}>
-            {#if name === 'File'}<button disabled={documentActionBlocked()} onclick={newDocument}>New project</button><button
+            {#if name === 'File'}<button disabled={documentActionBlocked()} onclick={newDocument}>New project</button><button title={shortcutTitle('Open project','open')}
                 disabled={!!scopedSymbol} onclick={openDialog}>Open .spl folder…{#if shortcutLabel('open')} <kbd>{shortcutLabel('open')}</kbd>{/if}</button
-              ><button disabled={busy || (!scopedSymbol && !license.savingAllowed)} onclick={() => save()}>{scopedSymbol ? 'Save symbol' : 'Save'}{#if shortcutLabel('save')} <kbd>{shortcutLabel('save')}</kbd>{/if}</button><button
+              ><button title={shortcutTitle('Save','save')} disabled={busy || (!scopedSymbol && !license.savingAllowed)} onclick={() => save()}>{scopedSymbol ? 'Save symbol' : 'Save'}{#if shortcutLabel('save')} <kbd>{shortcutLabel('save')}</kbd>{/if}</button><button title={shortcutTitle('Save As / duplicate','saveAs')}
                 disabled={busy || !!scopedSymbol || !license.savingAllowed}
-                onclick={() => saveAs()}>Save As / duplicate…</button
+                onclick={() => saveAs()}>Save As / duplicate…{#if shortcutLabel('saveAs')} <kbd aria-hidden="true">{shortcutLabel('saveAs')}</kbd>{/if}</button
               >
               <hr />
               <button disabled={!canImportAudioFromFile('library')} onclick={()=>openFileAudioImport('library')}>Import audio to Library…</button>
@@ -18215,13 +18268,13 @@
               <button disabled={exportSettingsBlocked} onclick={()=>openExport('still')}>Export single frame…</button>
               <hr />
               <button disabled={busy || !!modal || preview || playing || !!canvasResize || !!stageText || !!penDraft} onclick={openPreferences}>Preferences…</button>
-            {:else if name === 'Edit'}<button disabled={activeLayer.locked||(!selected.length&&!paintRegion.length)} onclick={()=>chooseSelectionTransformMode('free')}>Free transform selection{#if shortcutLabel('free')} <kbd>{shortcutLabel('free')}</kbd>{/if}</button><button disabled={activeLayer.locked||(!selected.length&&!paintRegion.length)} onclick={()=>chooseSelectionTransformMode('rotate-skew')}>Rotate and skew selection</button><hr /><button disabled={symbolConversionBlocked} onclick={()=>openSymbolConversion('graphic')}>Convert to symbol…{#if shortcutLabel('symbol')} <kbd aria-hidden="true">{shortcutLabel('symbol')}</kbd>{/if}</button><button disabled={symbolConversionBlocked} onclick={()=>openSymbolConversion('movie')}>Convert to movie clip…</button><hr /><button
+            {:else if name === 'Edit'}<button title={shortcutTitle('Free transform selection','free')} disabled={activeLayer.locked||(!selected.length&&!paintRegion.length)} onclick={()=>chooseSelectionTransformMode('free')}>Free transform selection{#if shortcutLabel('free')} <kbd>{shortcutLabel('free')}</kbd>{/if}</button><button disabled={activeLayer.locked||(!selected.length&&!paintRegion.length)} onclick={()=>chooseSelectionTransformMode('rotate-skew')}>Rotate and skew selection</button><hr /><button title={shortcutTitle('Convert to symbol','symbol')} disabled={symbolConversionBlocked} onclick={()=>openSymbolConversion('graphic')}>Convert to symbol…{#if shortcutLabel('symbol')} <kbd aria-hidden="true">{shortcutLabel('symbol')}</kbd>{/if}</button><button disabled={symbolConversionBlocked} onclick={()=>openSymbolConversion('movie')}>Convert to movie clip…</button><hr /><button title={shortcutTitle('Undo','undo')}
                 disabled={!undoLabel}
                 onclick={() => {
                   undo();
                   menu = '';
                 }}>Undo {undoLabel ?? ''}{#if shortcutLabel('undo')} <kbd>{shortcutLabel('undo')}</kbd>{/if}</button
-              ><button
+              ><button title={shortcutTitle('Redo','redo')}
                 disabled={!redoLabel}
                 onclick={() => {
                   undo(true);
@@ -18229,7 +18282,7 @@
                 }}>Redo {redoLabel ?? ''}{#if shortcutLabel('redo')} <kbd>{shortcutLabel('redo')}</kbd>{/if}</button
               >
               <hr />
-              <button
+              <button title={shortcutTitle('Group selection','group')}
                 disabled={crossLayerMode?(multiSelection!==null&&!multiSelection.length):activeLayer.locked ||
                   activeLayer.drawingMode === 'merge' ||
                   new Set(
@@ -18239,7 +18292,7 @@
                   ).size < 2}
                 onclick={() => groupSelection()}>Group selection{#if shortcutLabel('group')} <kbd>{shortcutLabel('group')}</kbd>{/if}</button
               >
-              <button
+              <button title={shortcutTitle('Ungroup selection','ungroup')}
                 disabled={crossLayerMode?(multiSelection!==null&&!multiSelection.length):activeLayer.locked || !groupedSelection}
                 onclick={() => groupSelection(true)}
                 >Ungroup selection{#if shortcutLabel('ungroup')} <kbd>{shortcutLabel('ungroup')}</kbd>{/if}</button
@@ -18251,29 +18304,29 @@
                   menu = '';
                 }}>Edit group</button
               >
-              <button
+              <button title={shortcutTitle('Copy','copy')}
                 disabled={crossLayerMode?!multiSelection?.length:activeLayer.locked || !activeLayer.visible}
                 onclick={() => {
                   copySelection();
                   menu = '';
-                }}>Copy <kbd>{shortcutText('Primary+c',macShortcuts)}</kbd></button
+                }}>Copy{#if shortcutLabel('copy')} <kbd>{shortcutLabel('copy')}</kbd>{/if}</button
               >
-              <button
+              <button title={shortcutTitle('Cut','cut')}
                 disabled={crossLayerMode?!multiSelection?.length:activeLayer.locked || !activeLayer.visible}
                 onclick={() => {
                   copySelection(true);
                   menu = '';
-                }}>Cut <kbd>{shortcutText('Primary+x',macShortcuts)}</kbd></button
+                }}>Cut{#if shortcutLabel('cut')} <kbd>{shortcutLabel('cut')}</kbd>{/if}</button
               >
-              <button
+              <button title={shortcutTitle('Paste','paste')}
                 disabled={crossLayerMode?!crossClipboard:activeLayer.locked || !activeLayer.visible}
                 onclick={() => {
                   paintRegion = [];
                   duplicateSelection(true);
                   menu = '';
-                }}>Paste <kbd>{shortcutText('Primary+v',macShortcuts)}</kbd></button
+                }}>Paste{#if shortcutLabel('paste')} <kbd>{shortcutLabel('paste')}</kbd>{/if}</button
               >
-              <button
+              <button title={shortcutTitle('Paste in place','pasteInPlace')}
                 disabled={crossLayerMode?!crossClipboard:activeLayer.locked || !activeLayer.visible}
                 onclick={() => {
                   paintRegion = [];
@@ -18289,18 +18342,18 @@
               <button disabled={systemPastePending || systemCopyPending || !canUseSystemArtwork('external')} onclick={() => pasteSystemArtwork('external')}>Paste image or text from clipboard</button>
               <button disabled={!license.savingAllowed || systemCopyPending || systemPastePending || !selected.length || !!scopedSymbol && !canUseSystemArtwork('artwork')} onclick={() => copySystemArtwork('artwork')}>Copy editable Splash Artwork JSON</button>
               <button disabled={systemPastePending || systemCopyPending || !!scopedSymbol && !canUseSystemArtwork('artwork')} onclick={() => pasteSystemArtwork('artwork')}>Paste editable Splash Artwork JSON</button>
-              <button
+              <button title={shortcutTitle('Duplicate selection','duplicate')}
                 disabled={crossLayerMode?!multiSelection?.length:!selected.length}
                 onclick={() => {
                   duplicateSelection();
                   menu = '';
                 }}>Duplicate selection{#if shortcutLabel('duplicate')} <kbd>{shortcutLabel('duplicate')}</kbd>{/if}</button
-              ><button
+              ><button title="Delete selection (Delete / Backspace)"
                 disabled={crossLayerMode?!multiSelection?.length:!selected.length&&!paintRegion.length}
                 onclick={() => {
                   removeSelection();
                   menu = '';
-                }}>Delete selection</button
+                }}>Delete selection <kbd aria-hidden="true">Delete / Backspace</kbd></button
               >
               <hr />
               {#each ['fill', 'stroke'] as part}
@@ -18323,7 +18376,7 @@
             {:else if name === 'Window'}
               {#if desktop}<button onclick={() => { menu = ''; helpDialog = 'plugins'; }}>Plugins…</button>{/if}
               <button disabled={documentActionBlocked()} onclick={event => openSceneManager(event.currentTarget)}>Scenes…</button>
-              <button disabled={busy} onclick={showScriptEditor}>Script Editor{#if shortcutLabel('script')} <kbd aria-hidden="true">{shortcutLabel('script')}</kbd>{/if}</button>
+              <button title={shortcutTitle('Script Editor','script')} disabled={busy} onclick={showScriptEditor}>Script Editor{#if shortcutLabel('script')} <kbd aria-hidden="true">{shortcutLabel('script')}</kbd>{/if}</button>
               {#if !desktop}
                 <button disabled={busy} onclick={()=>openBrowserScriptPanel('popup')}>Pop Out Script Editor</button>
                 {#if supportsScriptPictureInPicture()}
@@ -18440,34 +18493,34 @@
                   grid = !grid;
                   menu = '';
                 }}>{grid ? 'Hide' : 'Show'} grid</button
-              ><button
+              ><button title={shortcutTitle('Toggle onion skin','onion')}
                 onclick={() => {
                   onion = !onion;
                   menu = '';
-                }}>{onion ? 'Disable' : 'Enable'} onion skin</button
+                }}>{onion ? 'Disable' : 'Enable'} onion skin{#if shortcutLabel('onion')} <kbd aria-hidden="true">{shortcutLabel('onion')}</kbd>{/if}</button
               >
-            {:else if name === 'Insert'}<button
+            {:else if name === 'Insert'}<button title={shortcutTitle('Insert frame','frame')}
                 onclick={() => {
                   insertFrame();
                   menu = '';
                 }}>Frame{#if shortcutLabel('frame')} <kbd>{shortcutLabel('frame')}</kbd>{/if}</button
-              ><button
+              ><button title={shortcutTitle('Insert keyframe','keyframe')}
                 onclick={() => {
                   keyframe();
                   menu = '';
                 }}>Keyframe{#if shortcutLabel('keyframe')} <kbd>{shortcutLabel('keyframe')}</kbd>{/if}</button
-              ><button
+              ><button title={shortcutTitle('Insert blank keyframe','blank')}
                 onclick={() => {
                   keyframe(true);
                   menu = '';
                 }}>Blank keyframe{#if shortcutLabel('blank')} <kbd>{shortcutLabel('blank')}</kbd>{/if}</button
-              ><button
+              ><button title={shortcutTitle('Add layer','addLayer')}
                 onclick={() => {
                   addLayer();
                   menu = '';
-                }}>Layer</button
+                }}>Layer{#if shortcutLabel('addLayer')} <kbd aria-hidden="true">{shortcutLabel('addLayer')}</kbd>{/if}</button
               >
-            {:else if name === 'Control'}<button
+            {:else if name === 'Control'}<button title={shortcutTitle('Play or stop timeline','play')}
                 disabled={pendingDrawingJobs}
                 onclick={() => {
                   toggleTimelinePlayback();
@@ -18475,16 +18528,16 @@
                 }}>{playing || timelineAudio ? 'Stop' : 'Play'}{#if shortcutLabel('play')} <kbd>{shortcutLabel('play')}</kbd>{/if}</button
               >
               {#if playing && timelineAudio?.playback}
-                <button disabled={timelineAudioPause === 'pausing' || timelineAudioPause === 'resuming'} onclick={toggleTimelineAudioPause}>
-                  {timelineAudioPause === 'paused' || timelineAudioPause === 'resuming' ? 'Resume timeline playback' : 'Pause timeline playback'}
+                <button title={shortcutTitle('Pause or resume timeline playback','pauseAudio')} disabled={timelineAudioPause === 'pausing' || timelineAudioPause === 'resuming'} onclick={toggleTimelineAudioPause}>
+                  {timelineAudioPause === 'paused' || timelineAudioPause === 'resuming' ? 'Resume timeline playback' : 'Pause timeline playback'}{#if shortcutLabel('pauseAudio')} <kbd aria-hidden="true">{shortcutLabel('pauseAudio')}</kbd>{/if}
                 </button>
               {/if}
-              <button disabled={!canLoopSelectedTimelineAudio()} onclick={loopSelectedTimelineAudio}>Loop selected frames with audio</button>
-              <button disabled={!canStartTimelineAudio() || frame >= project.duration} onclick={playTimelineAudioInReverse}>Play timeline audio in reverse</button>
-              <button disabled={pendingDrawingJobs} onclick={()=>testMovie(false,applicationMenuTrigger('Control')??undefined)}>Test movie{#if shortcutLabel('testMovie')} <kbd>{shortcutLabel('testMovie')}</kbd>{/if}</button>
+              <button title={shortcutTitle('Loop selected frames with audio','loopAudio')} disabled={!canLoopSelectedTimelineAudio()} onclick={loopSelectedTimelineAudio}>Loop selected frames with audio{#if shortcutLabel('loopAudio')} <kbd aria-hidden="true">{shortcutLabel('loopAudio')}</kbd>{/if}</button>
+              <button title={shortcutTitle('Play timeline audio in reverse','reverseAudio')} disabled={!canStartTimelineAudio() || frame >= project.duration} onclick={playTimelineAudioInReverse}>Play timeline audio in reverse{#if shortcutLabel('reverseAudio')} <kbd aria-hidden="true">{shortcutLabel('reverseAudio')}</kbd>{/if}</button>
+              <button title={shortcutTitle('Test movie','testMovie')} disabled={pendingDrawingJobs} onclick={()=>testMovie(false,applicationMenuTrigger('Control')??undefined)}>Test movie{#if shortcutLabel('testMovie')} <kbd>{shortcutLabel('testMovie')}</kbd>{/if}</button>
               <button disabled={busy||!!timelineDrag||!!penDraft||!!pendingDrawingJobs} onclick={()=>testMovie(true,applicationMenuTrigger('Control')??undefined)}>Test remembered movie…</button>
               <button onclick={openScriptScratch}>Check frame TypeScript…</button>
-              <button disabled={busy} onclick={()=>openFrameSource()}>Edit current frame source…</button>
+              <button title={shortcutTitle('Script Editor','script')} disabled={busy} onclick={()=>openFrameSource()}>Edit current frame source…{#if shortcutLabel('script')} <kbd aria-hidden="true">{shortcutLabel('script')}</kbd>{/if}</button>
               <button disabled={busy} onclick={openProgramCheck}>Check saved frame sources…</button>
               {#if desktop}
                 <button disabled={busy || !!scopedSymbol || !project.frameScripts?.length} onclick={openNativeScriptPlayback}>Preview saved scripts…</button>
@@ -18518,7 +18571,7 @@
               <button disabled={busy} title="Evaluate visible root and reachable symbol recipes, then remove their recipe ownership in one undoable edit. Locked recipe tracks must be unlocked." onclick={bakeRemembered}>Bake remembered timeline to editable keys</button>
               <button disabled={busy} onclick={()=>openAudioPreview(false)}>Preview audio...</button>
               <button disabled={!canImportAudioFromFile('library')} onclick={()=>openAudioImport(undefined,applicationMenuTrigger('Control')??undefined)}>Import audio...</button>
-              <button disabled={busy} onclick={openAudioClips}>Edit audio clips...</button>
+              <button title={shortcutTitle('Edit audio clips','editAudio')} disabled={busy} onclick={openAudioClips}>Edit audio clips...{#if shortcutLabel('editAudio')} <kbd aria-hidden="true">{shortcutLabel('editAudio')}</kbd>{/if}</button>
               <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openAudioPreview(true)}>Preview saved audio...</button>
             {:else}
               <button onclick={() => { menu = ''; helpDialog = 'about'; }}>About</button>
@@ -18602,7 +18655,7 @@
       <span class="grip">•••</span>{#each tools as t}<button
           data-drawing-tool={t.id}
           class:chosen={tool === t.id}
-          title={shortcutLabel(toolShortcut(t.id)) ? t.label+' ('+shortcutLabel(toolShortcut(t.id))+')' : t.label}
+          title={shortcutTitle(t.label,toolShortcut(t.id))}
           aria-label={t.label}
           aria-pressed={tool === t.id}
           aria-disabled={(pendingDrawingJobs && !queuedDrawingTool(t.id)) || undefined}
@@ -18722,13 +18775,13 @@
           <label>Selection layers<select aria-label="Selection layers" title="Select current exposures on the active layer or visible unlocked layers. Masks and tween artwork retain their existing editors." value={crossLayerMode?'visible':'active'} disabled={busy||playing||!!preview||sampledStageMode||!!liveCurveConfig} onchange={e=>{chooseSelectionLayers(e.currentTarget.value==='visible');e.currentTarget.value=crossLayerMode?'visible':'active';}}><option value="active">Active layer</option><option value="visible">Visible unlocked layers</option></select></label>
           <label>Gesture<select aria-label="Selection gesture" title="Drag from empty space to select, or for Polygon click corners from empty space and finish on the first corner, with a double-click or with Enter. Press on artwork to select and move it." value={selectionGesture} onchange={e=>chooseSelectionGesture(e.currentTarget.value)}><option value="box">Marquee</option><option value="lasso">Lasso</option><option value="polygon">Polygon</option></select></label>
           {#if selectionPolygon && polygonLasso.length}
-            <button disabled={polygonLasso.length < 3} onclick={finishPolygonLasso}>Finish polygon</button><button onclick={()=>{polygonLasso=[];}}>Cancel polygon</button>
+            <button disabled={polygonLasso.length < 3} title="Finish polygon (Enter)" onclick={finishPolygonLasso}>Finish polygon</button><button title="Cancel polygon (Escape)" onclick={()=>{polygonLasso=[];}}>Cancel polygon</button>
           {/if}
           {#if crossLayerMode}
-            <button onclick={()=>setCrossLayerSelection(crossLayerIds())}>Select all visible artwork</button><button onclick={()=>setCrossLayerSelection([])}>Clear cross-layer selection</button>
+            <button title={shortcutTitle('Select all visible artwork','all')} onclick={()=>setCrossLayerSelection(crossLayerIds())}>Select all visible artwork</button><button title="Clear cross-layer selection (Escape)" onclick={()=>setCrossLayerSelection([])}>Clear cross-layer selection</button>
             <span role="status">{multiSelection?.length??crossLayerIds().length} cross-layer members selected</span>
           {:else}
-            <button disabled={activeLayer.locked||!activeLayer.visible} onclick={selectAllOnActiveLayer}>Select all on layer</button><button onclick={clearActiveSelection}>Clear selection</button>
+            <button disabled={activeLayer.locked||!activeLayer.visible} title={shortcutTitle('Select all on layer','all')} onclick={selectAllOnActiveLayer}>Select all on layer</button><button title="Clear selection (Escape)" onclick={clearActiveSelection}>Clear selection</button>
             <span>{paintRegion.length?'Paint region selected':`${selectedUnitCount} selected on layer`}</span>
           {/if}
         {:else if tool === 'subselect'}
@@ -19115,7 +19168,7 @@
         blocked={navigationBlocked} change={value=>{pan=value;hover=null;}}/>
       </div>
       {#snippet bottomTimeline()}
-      <TimelinePanel showTitle={false} inert={pendingDrawingJobs || bottomCollapsed || activeBottomTab !== 'workspace'} bind:canvas={timelineCanvas} bind:layerList {frame} activeLayerName={activeLayer.name} frameLabel={project.frameLabels?.find(label => label.frame === frame)?.name} frameComment={project.frameComments?.find(comment => comment.frame === frame && comment.layerId === layerId)?.text} frameScript={project.frameScripts?.some(script => script.frame === frame)} duration={project.duration} fps={project.fps} playing={playing||!!timelineAudio} {onion} height={timelineArtworkHeight} {frameStart} {layerStart}
+      <TimelinePanel {shortcutTitle} {shortcutLabel} showTitle={false} inert={pendingDrawingJobs || bottomCollapsed || activeBottomTab !== 'workspace'} bind:canvas={timelineCanvas} bind:layerList {frame} activeLayerName={activeLayer.name} frameLabel={project.frameLabels?.find(label => label.frame === frame)?.name} frameComment={project.frameComments?.find(comment => comment.frame === frame && comment.layerId === layerId)?.text} frameScript={project.frameScripts?.some(script => script.frame === frame)} duration={project.duration} fps={project.fps} playing={playing||!!timelineAudio} {onion} height={timelineArtworkHeight} {frameStart} {layerStart}
         frameSelection={{start:futureTimelineBlock?.start??timelineRangeStart,end:futureTimelineBlock?.end??timelineRangeEnd,layers:timelineBlockSelected||(dragBatchFrames&&timelineRangeEnd>timelineRangeStart)?selectedBatchLayers.length:1}}
         {cellWidth} frameLimit={scopedSymbol?10000:100000}
         canZoom={()=>!timelineScrub.active&&!timelineDrag&&!timelineEdit.active&&!gesture&&!hierarchyDrag&&!modal&&!contextMenu&&!busy}
@@ -19131,12 +19184,12 @@
         {#snippet extras()}
           {#if layerWaveformsAvailable && !timelineAudioLaneHeight}
             <button aria-label="Separate left and right waveforms" aria-pressed={showStereoWaveforms}
-              class:active={showStereoWaveforms} title="Show the left channel above the right channel in layer waveforms"
+              class:active={showStereoWaveforms} title={shortcutTitle('Show the left channel above the right channel in layer waveforms','stereoWaveforms')}
               onclick={()=>showStereoWaveforms=!showStereoWaveforms}>L/R</button>
           {/if}
         {/snippet}
         {#snippet audioLane(width)}
-          {#if timelineAudioLaneHeight}<TimelineAudioWaveform documentOwner={history} bind:this={timelineWaveform} bind:showStereo={showStereoWaveforms} symbolTimeline={!!scopedSymbol} {project} folder={timelineAudioOwner.projectFolder ?? timelineAudioFolder} {width} {frame} {frameStart} {cellWidth} includeGraphicAudio={sceneHasGraphicAudio} includeMovieAudio={sceneHasMovieAudio} moviePlan={sceneMovieWaveform} edit={openAudioClips} openMenu={event=>openContext(event,'timelineAudio')} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>{/if}
+          {#if timelineAudioLaneHeight}<TimelineAudioWaveform {shortcutTitle} documentOwner={history} bind:this={timelineWaveform} bind:showStereo={showStereoWaveforms} symbolTimeline={!!scopedSymbol} {project} folder={timelineAudioOwner.projectFolder ?? timelineAudioFolder} {width} {frame} {frameStart} {cellWidth} includeGraphicAudio={sceneHasGraphicAudio} includeMovieAudio={sceneHasMovieAudio} moviePlan={sceneMovieWaveform} edit={openAudioClips} openMenu={event=>openContext(event,'timelineAudio')} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>{/if}
         {/snippet}
         {#snippet frameOverlay(width)}
           {#if layerWaveformsAvailable}
@@ -19201,9 +19254,9 @@
                     }}>{collapsedFolders.includes(layer.folderRowId) ? '▸' : '▾'}</button
                   >
                 {:else}
-                  <TimelineLayerControls {layer} current={layer.id===layerId} label={layer.folderId ? folderLabel(project,layer.folderId)+' / '+layer.name : layer.name} icon={project.layerMasks?.some(m=>m.maskLayerId===layer.id)?'◩':maskOwner(layer.id)?'↳':layer.guideLayer?'⌁':'▱'} tween={tweenLayerLabel(layer)} renaming={layerRename?.id===layer.id} name={layerRename?.id===layer.id?layerRename.name:layer.name}
+                  <TimelineLayerControls {shortcutTitle} renameShortcut={shortcutAria(shortcutOverrides,'renameLayer',macShortcuts)} isRenameKey={event=>shortcutForKey(event,shortcutOverrides)==='renameLayer'} {layer} current={layer.id===layerId} label={layer.folderId ? folderLabel(project,layer.folderId)+' / '+layer.name : layer.name} icon={project.layerMasks?.some(m=>m.maskLayerId===layer.id)?'◩':maskOwner(layer.id)?'↳':layer.guideLayer?'⌁':'▱'} tween={tweenLayerLabel(layer)} renaming={layerRename?.id===layer.id} name={layerRename?.id===layer.id?layerRename.name:layer.name}
                   select={()=>{layerId=layer.id;selected=[];}} rename={()=>beginLayerRename(layer.id)} commit={(name,restore)=>{if(layerRename)closeLayerRename(layerRename,restore,name);}} cancel={restore=>{if(layerRename)closeLayerRename(layerRename,restore);}}
-                  toggle={kind=>edit(kind==='outline'?'Toggle layer outline':kind==='visible'?'Toggle layer visibility':'Toggle layer lock',()=>{layer[kind]=!layer[kind];if(kind!=='outline')selected=[];},kind==='outline')}/>
+                  toggle={kind=>toggleLayerOption(layer,kind)}/>
 
                 {/if}
               </div>{/each}
@@ -19326,7 +19379,7 @@
               <p class="keyframe-annotation-error" role="alert">{keyframeAnnotationIssue.message}</p>
             {/if}
             <div class="keyframe-actions">
-              <button type="button" disabled={commandsBlocked} onclick={() => openFrameSource(at, undefined, true)}>Open frame script</button>
+              <button type="button" disabled={commandsBlocked} title={shortcutTitle('Open frame script','script')} onclick={() => openFrameSource(at, undefined, true)}>Open frame script</button>
               {#if !settings.kind && settings.key.shapes.length}
                 <button type="button" disabled={tweenBlocked} onclick={() => convertTimelineTween('motion')}>Create motion tween</button>
                 <button type="button" disabled={tweenBlocked} onclick={() => convertTimelineTween('shape')}>Create shape tween</button>
@@ -19469,12 +19522,12 @@
               onchange={(e) => navigateFrame(Number(e.currentTarget.value) - 1)}
             /></label
           >
-          <button onclick={() => navigateFrame(frame - 1)}>Previous frame</button><button
-            onclick={() => navigateFrame(frame + 1)}>Next frame</button
+          <button title={shortcutTitle('Previous frame','previousFrame')} onclick={() => navigateFrame(frame - 1)}>Previous frame</button><button
+            title={shortcutTitle('Next frame','nextFrame')} onclick={() => navigateFrame(frame + 1)}>Next frame</button
           >
           <details>
             <summary>Onion skin settings</summary>
-            <label><input type="checkbox" bind:checked={onion} />Enable onion skin</label>
+            <label><input type="checkbox" title={shortcutTitle('Enable onion skin','onion')} bind:checked={onion} />Enable onion skin</label>
             <label
               >Before<input
                 aria-label="Onion frames before"
@@ -19533,15 +19586,15 @@
             </p>
           </details>
 
-          <button disabled={foregroundBusy || activeLayer.locked} onclick={() => copyTimeline()}
+          <button disabled={foregroundBusy || activeLayer.locked} data-frame-clipboard title={shortcutTitle('Copy frames','copy')} onclick={() => copyTimeline()}
             >Copy frames</button
           >
-          <button disabled={foregroundBusy || activeLayer.locked} onclick={() => copyTimeline(true)}
+          <button disabled={foregroundBusy || activeLayer.locked} data-frame-clipboard title={shortcutTitle('Cut frames','cut')} onclick={() => copyTimeline(true)}
             >Cut frames</button
           >
           <button
             disabled={foregroundBusy || activeLayer.locked || !hasFrameClipboard}
-            onclick={() => pasteTimeline()}>Paste frames</button
+            data-frame-clipboard title={shortcutTitle('Paste frames','paste')} onclick={() => pasteTimeline()}>Paste frames</button
           >
           <label><input type="checkbox" bind:checked={dragFrames} />Drag selected frames</label>
           <label
@@ -20163,8 +20216,8 @@
               onclick={() => transferTracks('swap')}>Swap mapped frame tracks</button
             >
           </details>
-          <button onclick={() => goToKey(-1)}>Previous keyframe</button>
-          <button onclick={() => goToKey(1)}>Next keyframe</button>
+          <button title={shortcutTitle('Previous keyframe','previousKey')} onclick={() => goToKey(-1)}>Previous keyframe</button>
+          <button title={shortcutTitle('Next keyframe','nextKey')} onclick={() => goToKey(1)}>Next keyframe</button>
         </DockPanel>
       {/if}
 
@@ -20271,7 +20324,7 @@
       {#if groupedSelection}<DockPanel id="group" heading="GROUP SELECTION" blocked={liveInputBlocked()||!!liveCurveConfig}>
           <p>{selected.length} vectors selected. Drag or use arrow keys to move together.</p>
           <button onclick={enterGroup} disabled={activeLayer.locked}>Edit group</button>
-          <button onclick={() => groupSelection(true)} disabled={activeLayer.locked}>Ungroup</button
+          <button title={shortcutTitle('Ungroup','ungroup')} onclick={() => groupSelection(true)} disabled={activeLayer.locked}>Ungroup</button
           >
           <p class="hint">
             Double-click to edit members. Escape exits one level. Selection handles transform the
@@ -20657,7 +20710,7 @@
             </select></label
           >
           {#if lassoMode === 'polygon'}
-            <button disabled={polygonLasso.length < 3} onclick={finishPolygonLasso}
+            <button disabled={polygonLasso.length < 3} title="Finish polygon (Enter)" onclick={finishPolygonLasso}
               >Finish lasso</button
             >
             <button
@@ -20680,7 +20733,7 @@
             existing open object path, select its endpoint with Subselection and choose Continue
             from endpoint.
           </p>
-          <button disabled={!penDraft} onclick={() => finishPen()}>Finish path</button><button
+          <button disabled={!penDraft} title="Finish path (Enter)" onclick={() => finishPen()}>Finish path</button><button
             disabled={!penDraft || (penDraft.nodes?.length ?? 0) < 3}
             onclick={() => finishPen(true)}>Close path</button
           >
@@ -20889,7 +20942,7 @@
               editSymbolInstance(instance, 'Make symbol instance unique', () =>
                 makeSymbolUnique(project, inspectorLayer.id, frame, instance.id)
               )}>Make instance unique</button>
-            <button disabled={disabled || !breakApartTarget()} onclick={breakSelectedSymbol}>Break apart symbol</button>
+            <button disabled={disabled || !breakApartTarget()} title={shortcutTitle('Break apart symbol','breakApart')} onclick={breakSelectedSymbol}>Break apart symbol</button>
           {/key}
         </DockPanel>
       {:else if crossSymbol}
@@ -22092,7 +22145,7 @@
                 <label>Folder<select aria-label="Audio library folder" value={item.folder} onchange={e=>moveLibrary('audio',item.id,e.currentTarget.value)}><option value="">Library root</option>{#each libraryFolders as folder}<option value={folder.id}>{folder.path}</option>{/each}</select></label>
                 <p class="hint">{asset.audio!.sampleRate} Hz · {asset.audio!.channels} channels · {(asset.audio!.frames/asset.audio!.sampleRate).toFixed(2)} s</p>
                 <button disabled={libraryActionBlocked(false)||!canPlaceAudioAt(activeLayer,frame)||hasKeyframeSound(layerId,frame)||!!scopedSymbol} title={'Place on '+activeLayer.name+' at frame '+(frame+1)} onclick={()=>placeLibraryAudio([asset.id])}>Place audio on timeline</button>
-                <button onclick={openAudioClips}>Edit audio clips</button>
+                <button title={shortcutTitle('Edit audio clips','editAudio')} onclick={openAudioClips}>Edit audio clips</button>
               </LibraryRow>
             </div>
           {/if}
@@ -22100,7 +22153,7 @@
         </div>
         <div class="library-selection-footer">
           <span>{librarySelection.selected.length} selected</span>
-          <button aria-label="Delete selected library items" disabled={!librarySelection.selected.length||libraryImportBlocked(false)||libraryPicked().some(libraryUsed)} onclick={()=>deleteLibrary()}>Delete</button>
+          <button aria-label="Delete selected library items" title="Delete selected library items (Delete / Backspace)" disabled={!librarySelection.selected.length||libraryImportBlocked(false)||libraryPicked().some(libraryUsed)} onclick={()=>deleteLibrary()}>Delete</button>
         </div>
         </div>
       </DockPanel>

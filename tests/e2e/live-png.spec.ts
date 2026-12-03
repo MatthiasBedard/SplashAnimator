@@ -257,7 +257,7 @@ for (const change of ['cancel', 'restored-frame'])
     page,
   }) => {
     const f = await editor(page);
-    await page.getByTitle('First frame', { exact: true }).click();
+    await page.getByRole('button', { name: 'First frame', exact: true }).click();
     let downloads = 0;
     page.on('download', () => downloads++);
     await page.evaluate((change) => {

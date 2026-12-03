@@ -150,7 +150,7 @@
 {#if mode==='code'}<p>Tab accepts a suggestion or indents. Ctrl+M switches Tab to move focus. Use Ctrl+Shift+M on macOS.</p>{/if}
 <div class="actions">
   <button disabled={busy||composing||mode!=='code'} onclick={check}>Check TypeScript</button>
-  {#if apply}<button title={persist?(saveFeedback||'Edits save when you leave the code editor. Use this to save now or retry.'):undefined}
+  {#if apply}<button title={persist ? (saveFeedback || 'Edits save when you leave the code editor. Use this to save now or retry.') + ' (Ctrl+S or Cmd+S)' : undefined}
     disabled={busy||composing||mode!=='code'} onclick={()=>commit()}>Apply frame source</button>{/if}
   {#if remove}<button disabled={busy||composing||mode!=='code'} onclick={()=>commit(true)}>Remove frame source</button>{/if}
   {#if busy}<button onclick={()=>{invalidate();status='Compilation cancelled.';}}>Cancel compilation</button>{/if}

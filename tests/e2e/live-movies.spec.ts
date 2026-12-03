@@ -178,7 +178,7 @@ for (const basis of ['plain', 'reflected'])
     await page.goto('/');
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
     await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
-    await page.getByTitle('First frame', { exact: true }).click();
+    await page.getByRole('button', { name: 'First frame', exact: true }).click();
     await page.getByLabel('Timeline frames', { exact: true }).focus();
     for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');
     await expect(page.getByLabel('Live stage status', { exact: true })).toContainText('read-only');
@@ -238,7 +238,7 @@ test('unsupported saved movie graph stays noninteractive and metadata-only remov
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-  await page.getByTitle('First frame', { exact: true }).click();
+  await page.getByRole('button', { name: 'First frame', exact: true }).click();
   await page.getByLabel('Timeline frames', { exact: true }).focus();
   for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');
   await expect(page.getByLabel('Live stage status', { exact: true })).toContainText('button');
@@ -258,7 +258,7 @@ test('unsupported saved movie graph stays noninteractive and metadata-only remov
   expect(recovered.layers[0].liveMotionSpans).toBeUndefined();
   expect(recovered.layers[0].keys).toEqual(out.layers[0].keys);
   expect(recovered.symbols).toEqual(out.symbols);
-  await page.getByTitle('First frame', { exact: true }).click();
+  await page.getByRole('button', { name: 'First frame', exact: true }).click();
   await stage.focus();
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual(out);

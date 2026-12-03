@@ -222,7 +222,7 @@ for (const action of [
         .getByRole('button', { name: 'Close nested movie curve controls', exact: true })
         .click();
     if (action === 'source') {
-      await page.getByTitle('First frame', { exact: true }).click();
+      await page.getByRole('button', { name: 'First frame', exact: true }).click();
       await f.canvas.focus();
       await page.keyboard.press('Control+z');
       await expect.poll(f.read).toEqual(f.p);
@@ -287,7 +287,7 @@ for (const action of ['candidate', 'prototype', 'source', 'target-restored', 're
         .getByRole('button', { name: 'Close nested movie curve controls', exact: true })
         .click();
     if (action === 'source' || action === 'reentry') {
-      await page.getByTitle('First frame', { exact: true }).click();
+      await page.getByRole('button', { name: 'First frame', exact: true }).click();
       await f.canvas.focus();
       await page.keyboard.press('Control+z');
       await expect.poll(f.read).toEqual(f.p);
@@ -469,7 +469,7 @@ test('pending Brush blocks nested numeric authoring and retains separate paint h
   await page
     .getByRole('button', { name: 'Close nested movie curve controls', exact: true })
     .click();
-  await page.getByTitle('First frame', { exact: true }).click();
+  await page.getByRole('button', { name: 'First frame', exact: true }).click();
   await page.getByRole('button', { name: 'Brush', exact: true }).click();
   const box = (await f.canvas.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -764,7 +764,7 @@ for (const mode of ['loss', 'cancel', 'target', 'policy', 'frame', 'close'] as c
         el.click();
       }
       if (mode === 'frame')
-        (document.querySelector('button[title="First frame"]') as HTMLButtonElement).click();
+        (document.querySelector('button[aria-label="First frame"]') as HTMLButtonElement).click();
       if (mode === 'close')
         [...document.querySelectorAll('button')]
           .find((e) => e.textContent === 'Close nested movie curve controls')!
@@ -1097,7 +1097,7 @@ for (const phase of ['initial', 'release'] as const)
           .getByRole('button', { name: 'Close nested movie curve controls', exact: true })
           .click();
       if (action === 'source') {
-        await page.getByTitle('First frame', { exact: true }).click();
+        await page.getByRole('button', { name: 'First frame', exact: true }).click();
         await f.canvas.focus();
         await page.keyboard.press('Control+z');
         expect(await f.read()).toEqual(f.p);
@@ -1337,7 +1337,7 @@ for (const mode of [
         el.dispatchEvent(new Event('change', { bubbles: true }));
       }
       if (mode === 'frame')
-        (document.querySelector('button[title="First frame"]') as HTMLButtonElement).click();
+        (document.querySelector('button[aria-label="First frame"]') as HTMLButtonElement).click();
       if (mode === 'close')
         [...document.querySelectorAll('button')]
           .find((b) => b.textContent === 'Close nested movie curve controls')!

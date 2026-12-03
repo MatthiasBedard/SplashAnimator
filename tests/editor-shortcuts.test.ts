@@ -1,6 +1,6 @@
 import { test, expect } from 'vitest';
 import { bindingFor, bindingFromKey, changeShortcut, exportShortcuts, importShortcuts,
-  shortcutDisplay, shortcutForKey, shortcutText } from '../apps/editor/src/editor-shortcuts';
+  shortcutAria, shortcutDisplay, shortcutForKey, shortcutText } from '../apps/editor/src/editor-shortcuts';
 
 const key = (key: string, extras: Partial<KeyboardEvent> = {}): KeyboardEvent =>
   ({ key, getModifierState: () => false, ...extras } as KeyboardEvent);
@@ -46,4 +46,17 @@ test('validates complete mappings before accepting imports, including defaults a
     expect(() => changeShortcut({}, 'tool:hand', reserved)).toThrow('reserved');
   expect(() => importShortcuts('{"version":1,"bindings":{"invalid":null}}')).toThrow('Unknown shortcut');
   expect(() => importShortcuts('{"version":2,"bindings":{}}')).toThrow('Invalid shortcut');
+});
+
+test('timeline and clipboard bindings can be changed, cleared and restored portably', () => {
+  const custom = changeShortcut({}, 'nextKey', 'Shift+j');
+  expect(shortcutForKey(key('ArrowRight', {ctrlKey:true}), custom)).toBeUndefined();
+  expect(shortcutForKey(key('J', {shiftKey:true}), custom)).toBe('nextKey');
+  expect(shortcutAria({}, 'nextKey', true)).toBe('Meta+ArrowRight');
+  expect(shortcutAria(custom,'nextKey',false)).toBe('Shift+J');
+  const copy = changeShortcut(custom, 'copy', ',');
+  expect(shortcutForKey(key(','), copy)).toBe('copy');
+  expect(shortcutForKey(key('c', {ctrlKey:true}), copy)).toBeUndefined();
+  expect(importShortcuts(exportShortcuts(copy))).toEqual(copy);
+  expect(shortcutDisplay(changeShortcut(copy,'firstFrame',null),'firstFrame',false)).toBe('');
 });

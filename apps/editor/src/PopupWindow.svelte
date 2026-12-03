@@ -59,7 +59,7 @@
       requestClose();
     }
   }}>
-  <PopupHeader {title} {titleId} {closeDisabled} {closeLabel} {actions} close={requestClose} />
+  <PopupHeader closeShortcut="Escape" {title} {titleId} {closeDisabled} {closeLabel} {actions} close={requestClose} />
   <div class="popup-body">{@render children?.()}</div>
 </dialog>
 

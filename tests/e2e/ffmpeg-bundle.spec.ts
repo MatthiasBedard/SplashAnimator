@@ -313,7 +313,7 @@ test('desktop FFmpeg stages exact selected PNG pixels for silent WebM and discar
   ]);
   await start.click();
   await expect.poll(async () => (await calls()).slice(-2)).toEqual(['ffmpeg_choose_capture', 'ffmpeg_push_frame']);
-  await page.getByTitle('Last frame', { exact: true }).dispatchEvent('click');
+  await page.getByRole('button', { name: 'Last frame', exact: true }).dispatchEvent('click');
   await page.evaluate(() => window.dispatchEvent(new Event('releaseCapture')));
   await expect(dialog.getByRole('alert')).toContainText('Desktop export source changed');
   expect((await calls()).slice(-3)).toEqual(['ffmpeg_choose_capture', 'ffmpeg_push_frame', 'ffmpeg_cancel']);

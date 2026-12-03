@@ -19,6 +19,7 @@ async function setup(page: Page) {
     await expect(launch.or(recover).first()).toBeVisible({ timeout: 15_000 });
     if (await launch.isVisible()) await launch.click();
     await recover.click();
+    await expect(page.getByLabel('Drawing stage', { exact: true })).toBeFocused();
   }
   await page.goto('/');
   await enter();
@@ -215,4 +216,70 @@ test('default F8 and F9 open the existing symbol conversion and Script Editor', 
   await convert.getByRole('button', { name: 'Cancel', exact: true }).click();
   await stage.press('F9');
   await expect(page.getByRole('dialog', { name: 'Edit frame source', exact: true })).toBeVisible();
+});
+
+test('timeline assignments update navigation, tooltips and right-aligned menu hints', async ({ page }) => {
+  const { stage } = await setup(page);
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  const first = page.getByRole('button', { name: 'First frame', exact: true });
+  const onion = page.getByRole('button', { name: 'Onion skin', exact: true });
+  const readout = page.locator('.frame-readout');
+  await expect(first).toHaveAttribute('title', 'First frame (Home)');
+  const { dialog } = await openShortcutPreferences(page);
+  for (const [label, key] of [['First frame','Shift+j'],['Toggle onion skin','Shift+k'],['Insert frame','Shift+u']]) {
+    const set = dialog.getByRole('button', { name: 'Set shortcut for ' + label, exact: true });
+    await set.click();
+    await set.press(key);
+    await expect(dialog.getByRole('status')).toHaveText('Shortcut saved.');
+  }
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(first).toHaveAttribute('title', 'First frame (Shift J)');
+  await timeline.press('ArrowRight');
+  await timeline.press('Home');
+  await expect(readout).toContainText('Frame 2');
+  await timeline.press('Shift+j');
+  await expect(readout).toContainText('Frame 1');
+  const prior = await onion.getAttribute('aria-pressed');
+  await stage.press('Shift+k');
+  await expect(onion).toHaveAttribute('aria-pressed', String(prior !== 'true'));
+  await expect(onion).toHaveAttribute('title', 'Toggle onion skin (Shift K)');
+  const insert = page.getByRole('button', { name: 'Insert', exact: true });
+  await insert.click();
+  const menu = page.locator('.dropdown');
+  const frameKey = menu.getByRole('button', { name: /^Frame / }).locator('kbd');
+  const otherKey = menu.getByRole('button', { name: /^Keyframe / }).locator('kbd');
+  await expect(frameKey).toHaveText('Shift U');
+  const right = (key: typeof frameKey) => key.evaluate(el => el.getBoundingClientRect().right);
+  expect(await right(frameKey)).toBeCloseTo(await right(otherKey), 0);
+  await insert.click();
+  await timeline.click({ button: 'right', position: { x: 9, y: 40 } });
+  const item = page.getByRole('menuitem', { name: 'Insert frame', exact: true });
+  await expect(item.locator('kbd')).toHaveText('Shift U');
+  await expect(item).toHaveAttribute('title', 'Insert frame (Shift U)');
+  await page.keyboard.press('Escape');
+  const next = await openShortcutPreferences(page);
+  await next.dialog.getByRole('button', { name: 'Clear shortcut for First frame', exact: true }).click();
+  await next.dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(first).toHaveAttribute('title', 'First frame');
+  await timeline.press('ArrowRight');
+  await timeline.press('Shift+j');
+  await expect(readout).toContainText('Frame 2');
+});
+
+test('custom copy and paste operate on artwork and leave typing in fields alone', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('splash-shortcuts-v1', JSON.stringify({
+    version: 1, bindings: { copy: 'Shift+j', paste: 'Shift+k' },
+  })));
+  const { stage } = await setup(page);
+  const shapes = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project.layers[0].keys[0].shapes.length);
+  await stage.press('Control+a');
+  await stage.press('Shift+j');
+  await stage.press('Delete');
+  await expect.poll(shapes).toBe(0);
+  await stage.press('Shift+k');
+  await expect.poll(shapes).toBe(1);
+  const search = page.getByLabel('Search library', { exact: true });
+  await search.press('Shift+K');
+  await expect(search).toHaveValue('K');
+  await expect.poll(shapes).toBe(1);
 });
