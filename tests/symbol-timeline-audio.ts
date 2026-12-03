@@ -338,6 +338,31 @@ export function publishedMovieTimelineEventFixture(name?: string) {
   return { ...fixture, samples: Array<number>(28800).fill(0) };
 }
 
+export function movieLocalOnePassFixture(name?: string) {
+  const fixture = publishedMovieTimelineEventFixture(name);
+  const { project } = fixture;
+  delete project.symbols![0].timeline!.audioClips![0].playbackFrames;
+  project.layers[0].keys[0].shapes[0].symbolPlayback = { mode: 'movie', firstFrame: 0 };
+  return fixture;
+}
+
+export async function verifyPublishedMovieLocalOnePass(page: Page) {
+  const clock = await installMovieAudioClock(page, 48000);
+  const canvas = page.locator('canvas');
+  const at = (seconds: number) => page.evaluate(value => { Reflect.get(window, 'movieAudioClock').time = value; }, seconds);
+  await page.getByRole('button', { name: 'Play animation', exact: true }).click();
+  await expect(canvas).toHaveAttribute('data-audio', 'playing');
+  await at(.153);
+  await expect(canvas).toHaveAttribute('data-frame', '2');
+  await expect(canvas).toHaveAttribute('data-audio', 'tail');
+  const { records } = await clock();
+  expect(records.map(record => record.samples.length)).toEqual([7200, 9600]);
+  expect(records[0].samples.every(sample => sample === 0)).toBe(true);
+  await at(.21);
+  await expect(page.getByRole('button', { name: 'Replay animation', exact: true })).toBeEnabled();
+  expect(await clock()).toMatchObject({ closed: 1 });
+}
+
 export async function verifyPublishedMovieTimelineEvents(page: Page) {
   const clock = await installMovieAudioClock(page, 48000);
   const canvas = page.locator('canvas');

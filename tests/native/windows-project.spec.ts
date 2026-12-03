@@ -45,7 +45,7 @@ import { installMovieAudioClock, addRememberedEventArtwork, testMovieAudioFixtur
 import { webExportData } from '../e2e/web-export-files';
 import { gradientTransformFixture, verifyGradientRamp, verifyGradientTransform } from '../gradient-transform-workflow';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { symbolAudioPlacementFixture, moveAndDuplicateSymbolAudio, expectSymbolAudioPlacement, previewSymbolAudioClip, overlappingSymbolAudioFixture, removeSymbolAudioClip, expectSymbolAudioRemoval, editOverlappingSymbolAudioClip, expectEditedSymbolAudioClip, symbolAudioMixFixture, soloSymbolAudioClip, expectSymbolAudioSolo, symbolAudioCutBounds, symbolAudioCutFixture, expectSymbolAudioCut, cutSymbolAudio, symbolLibraryDropFixture, librarySymbolPlaybackFixture, playSymbolAudioFromLibraryTimeline, playSharedSymbolAudio, verifySymbolLibraryDrop, symbolLibraryLayersFixture, placeLibrarySoundsOnSeparateSymbolLayers, expectLibrarySoundsOnSeparateSymbolLayers, librarySoundTestFixture, openSymbolLibrarySoundTest, placeLibrarySoundFromSymbolStageAndFrameMenu, importAudioIntoSymbol, symbolKeyframeSoundFixture, editSoundInSymbolKeyframe, authorSymbolClipEffects, expectedSymbolClipEffectsSample, symbolClipEffectsFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, verifyPublishedMovieOnePass, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { symbolAudioPlacementFixture, moveAndDuplicateSymbolAudio, expectSymbolAudioPlacement, previewSymbolAudioClip, overlappingSymbolAudioFixture, removeSymbolAudioClip, expectSymbolAudioRemoval, editOverlappingSymbolAudioClip, expectEditedSymbolAudioClip, symbolAudioMixFixture, soloSymbolAudioClip, expectSymbolAudioSolo, symbolAudioCutBounds, symbolAudioCutFixture, expectSymbolAudioCut, cutSymbolAudio, symbolLibraryDropFixture, librarySymbolPlaybackFixture, playSymbolAudioFromLibraryTimeline, playSharedSymbolAudio, verifySymbolLibraryDrop, symbolLibraryLayersFixture, placeLibrarySoundsOnSeparateSymbolLayers, expectLibrarySoundsOnSeparateSymbolLayers, librarySoundTestFixture, openSymbolLibrarySoundTest, placeLibrarySoundFromSymbolStageAndFrameMenu, importAudioIntoSymbol, symbolKeyframeSoundFixture, editSoundInSymbolKeyframe, authorSymbolClipEffects, expectedSymbolClipEffectsSample, symbolClipEffectsFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, verifyPublishedMovieOnePass, movieLocalOnePassFixture, verifyPublishedMovieLocalOnePass, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolWaveforms } from '../symbol-timeline-audio';
 
 const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
@@ -520,8 +520,9 @@ test(`Windows saves audio-only WAV and Opus with ${movie ? 'Movie Clip' : 'place
   }
 });
 
-for (const mode of ['graphic', 'movie', 'loop', 'local-loop', 'event-once'] as const)
+for (const mode of ['graphic', 'movie', 'loop', 'local-loop', 'event-once', 'local-once'] as const)
 test(mode === 'event-once' ? 'Windows saves and locally plays remembered HTML with single-pass Movie Clip and Event audio'
+  : mode === 'local-once' ? 'Windows saves and locally plays remembered HTML with one-pass Movie Clip-local audio'
   : mode === 'local-loop' ? 'Windows saves and locally plays remembered HTML with Movie Clip-local cues'
   : mode === 'loop' ? 'Windows saves and locally plays remembered HTML with looping Movie Clip audio'
   : `Windows saves and locally plays remembered HTML with a ${mode === 'movie' ? 'Movie Clip' : 'graphic symbol'} soundtrack`, async ({ playwright }, testInfo) => {
@@ -529,11 +530,14 @@ test(mode === 'event-once' ? 'Windows saves and locally plays remembered HTML wi
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-web-graphic-audio-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
-    const loopFixture = mode === 'local-loop' ? publishedMovieTimelineEventFixture(fixtureName)
+    const onePass = mode === 'local-once' || mode === 'event-once';
+    const loopFixture = mode === 'local-once' ? movieLocalOnePassFixture(fixtureName)
+      : mode === 'local-loop' ? publishedMovieTimelineEventFixture(fixtureName)
       : mode === 'loop' || mode === 'event-once' ? loopMovieClipFixture(fixtureName, mode === 'event-once') : undefined;
     const fixture = loopFixture ?? (mode === 'movie'
       ? graphicVideoAudioFixture(fixtureName, 'movie') : sceneGraphicAudioFixture(fixtureName, 48000));
     const { project, path: assetPath, bytes, mix } = fixture;
+    if (mode === 'local-once') expect(project.audioClips ?? []).toHaveLength(0);
     const folder = path.join(root, `${project.name}.spl`), name = `${project.name.replace(/ /g, '-')}-remembered-web`;
     await mkdir(folder);
     const store = new NodeDirectoryStore(folder);
@@ -558,7 +562,7 @@ test(mode === 'event-once' ? 'Windows saves and locally plays remembered HTML wi
     await page.getByRole('button', { name: 'Export…', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
     await dialog.getByLabel('Export format', { exact: true }).selectOption('html');
-    await dialog.getByLabel('HTML audio format', { exact: true }).selectOption(mode === 'event-once' ? 'wav-events' : loopFixture ? 'wav-loop' : 'wav');
+    await dialog.getByLabel('HTML audio format', { exact: true }).selectOption(onePass ? 'wav-events' : loopFixture ? 'wav-loop' : 'wav');
     if (mode === 'event-once') await expect(dialog.getByRole('checkbox', { name: 'Include Movie Clip audio' })).toBeChecked();
     await expect(dialog.getByLabel(`WAV for ${assetPath}`, { exact: true })).toHaveCount(0);
     await Promise.all([selectFolder(owner, `Choose where to create ${name}`, root),
@@ -567,11 +571,11 @@ test(mode === 'event-once' ? 'Windows saves and locally plays remembered HTML wi
     const output = path.join(root, name);
     const wav = await readFile(path.join(output, 'assets', 'audio', 'soundtrack.wav'));
     const expected = loopFixture?.samples ?? mix;
-    if (mode === 'event-once') expect(wav).toHaveLength(44 + 7200 * 2);
+    if (onePass) expect(wav).toHaveLength(44 + 7200 * 2);
     else verifyGraphicSoundtrackWav(wav, expected);
     await writeFile(testInfo.outputPath(`native-${mode}.wav`), wav);
-    if (mode === 'local-loop' || mode === 'event-once') {
-      for (let index = 1; index <= (mode === 'event-once' ? 2 : 6); index++) {
+    if (mode === 'local-loop' || onePass) {
+      for (let index = 1; index <= (onePass ? 2 : 6); index++) {
         const name = `event-${index}.wav`;
         await writeFile(testInfo.outputPath(name), await readFile(path.join(output, 'assets', 'audio', name)));
       }
@@ -581,6 +585,7 @@ test(mode === 'event-once' ? 'Windows saves and locally plays remembered HTML wi
       const player = await browser.newPage();
       await player.goto(pathToFileURL(path.join(output, 'index.html')).href);
       if (mode === 'event-once') await verifyPublishedMovieOnePass(player, expected);
+      else if (mode === 'local-once') await verifyPublishedMovieLocalOnePass(player);
       else if (mode === 'local-loop') await verifyPublishedMovieTimelineEvents(player);
       else if (mode === 'loop') await verifyPublishedMovieLoop(player, expected, false);
       else if (mode === 'movie') await verifyPublishedMovieSoundtrack(player);

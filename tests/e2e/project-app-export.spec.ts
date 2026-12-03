@@ -1,6 +1,6 @@
 import { pcm16WavFixture } from '../wav-fixture';
 import { selectedHighRateOpusFixture } from '../timeline-audio-repeats';
-import { installMovieAudioClock, testMovieAuthoredStopFixture, testMovieEventFixture, testMovieStartFixture, verifyMovieAuthoredStop, verifyPublishedDynamicStart } from '../test-movie-audio';
+import { testMovieAuthoredStopFixture, testMovieEventFixture, testMovieStartFixture, verifyMovieAuthoredStop, verifyPublishedDynamicStart } from '../test-movie-audio';
 import { readFile, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { expect, test } from '@playwright/test';
@@ -10,7 +10,7 @@ import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { openExportSettings } from './export-settings';
 import { openWebExport, readWebDownload } from './web-export-files';
 import { movieButtonSoundFixture, verifyPublishedButtonSounds } from '../button-sound';
-import { graphicVideoAudioFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, loopMovieClipFixture, sceneGraphicAudioFixture, verifyPublishedMovieLoop, verifyPublishedMovieOnePass, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifyPublishedMovieSoundtrack } from '../symbol-timeline-audio';
+import { graphicVideoAudioFixture, movieLocalOnePassFixture, verifyPublishedMovieLocalOnePass, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, loopMovieClipFixture, sceneGraphicAudioFixture, verifyPublishedMovieLoop, verifyPublishedMovieOnePass, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifyPublishedMovieSoundtrack } from '../symbol-timeline-audio';
 
 function entries(bytes: Buffer) {
   const files = new Map<string, Buffer>();
@@ -111,10 +111,7 @@ for (const target of ['html', 'windows-app'] as const)
   test(`${target} export finds independent Event sounds authored only inside Movie Clips`, async ({ page, browser }, testInfo) => {
     const license = process.env.SPLASH_TEST_LICENSE;
     test.skip(!license, 'Requires a signed export fixture.');
-    const { project, path, bytes } = publishedMovieTimelineEventFixture('Local Event single pass');
-    const timeline = project.symbols![0].timeline!;
-    delete timeline.audioClips![0].playbackFrames;
-    project.layers[0].keys[0].shapes[0].symbolPlayback = { mode: 'movie', firstFrame: 0 };
+    const { project, path, bytes } = movieLocalOnePassFixture('Local Event single pass');
     expect(project.audioClips ?? []).toHaveLength(0);
     await page.addInitScript(({ project, license }) => {
       localStorage.setItem('splash-license-v1', license!);
@@ -144,20 +141,7 @@ for (const target of ['html', 'windows-app'] as const)
     const player = await browser.newPage();
     try {
       await openWebExport(player, files);
-      const clock = await installMovieAudioClock(player, 48000);
-      const canvas = player.locator('canvas');
-      const at = (seconds: number) => player.evaluate(value => { Reflect.get(window, 'movieAudioClock').time = value; }, seconds);
-      await player.getByRole('button', { name: 'Play animation', exact: true }).click();
-      await expect(canvas).toHaveAttribute('data-audio', 'playing');
-      await at(.153);
-      await expect(canvas).toHaveAttribute('data-frame', '2');
-      await expect(canvas).toHaveAttribute('data-audio', 'tail');
-      const { records } = await clock();
-      expect(records.map(record => record.samples.length)).toEqual([7200, 9600]);
-      expect(records[0].samples.every(sample => sample === 0)).toBe(true);
-      await at(.21);
-      await expect(player.getByRole('button', { name: 'Replay animation', exact: true })).toBeEnabled();
-      expect(await clock()).toMatchObject({ closed: 1 });
+      await verifyPublishedMovieLocalOnePass(player);
     } finally { await player.close(); }
   });
 
