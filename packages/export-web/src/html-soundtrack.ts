@@ -267,6 +267,7 @@ soundtrack.addEventListener('error',fail);
 soundtrack.addEventListener('play',()=>{transport.textContent='Pause animation';c.dataset.audio='playing';});
 soundtrack.addEventListener('pause',()=>{if(!failed&&!(onePass&&soundtrack.ended)){transport.textContent='Play animation';c.dataset.audio='paused';}});
 soundtrack.addEventListener('ended',()=>{if(onePass&&!failed){transport.textContent='Replay animation';c.dataset.audio='ended';}});
+window.addEventListener('pagehide',()=>soundtrack.pause());
 transport.onclick=async()=>{
   if(!soundtrack.paused){soundtrack.pause();return;}
   transport.disabled=true;

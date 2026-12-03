@@ -795,7 +795,7 @@ test(`HTML export embeds the selected ${mix} soundtrack format and follows the a
     await expect(canvas).toHaveAttribute('data-frame', '0');
     await play.click();
     await expect(canvas).toHaveAttribute('data-frame', /^[4-9]$/);
-    await viewer.getByRole('button', { name: 'Pause animation' }).click();
+    await viewer.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
     await expect(canvas).toHaveAttribute('data-audio', 'paused');
     const pose = await viewer.locator('canvas').evaluate((stage: HTMLCanvasElement) => ({
       frame: Number(stage.dataset.frame),
@@ -804,6 +804,15 @@ test(`HTML export embeds the selected ${mix} soundtrack format and follows the a
     }));
     expect(Math.abs(pose.frame - Math.floor(pose.time * 10))).toBeLessThanOrEqual(1);
     expect(pose.pixel).toEqual([0, 255, 0, 255]);
+    await viewer.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await expect(play).toBeEnabled();
+    const media = viewer.locator('audio');
+    expect(await media.evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBe(pose.time);
+    await play.click();
+    await expect(canvas).toHaveAttribute('data-audio', 'playing');
+    await expect.poll(() => media.evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(pose.time);
+    await viewer.getByRole('button', { name: 'Pause animation', exact: true }).click();
+    await expect(canvas).toHaveAttribute('data-audio', 'paused');
     await viewer.close();
   }
   expect(lengths.get('opus')!).toBeLessThan(lengths.get('wav')! / 2);
