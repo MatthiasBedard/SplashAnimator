@@ -917,6 +917,7 @@ test('places a Library sound on a blank keyframe', async ({ page }) => {
   }, { project, files: files.map(file => [...file]), folder });
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
   await expect.poll(() => audioMarkerPixel(page, 6, 1)).not.toEqual(speakerPixel);
   await placeLibraryAudioAtCell(page, project);
   await expect.poll(() => audioMarkerPixel(page, 6, 1)).toEqual(speakerPixel);

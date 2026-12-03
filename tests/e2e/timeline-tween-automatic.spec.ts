@@ -476,6 +476,37 @@ for (const kind of ['motion', 'shape'] as const)
     await page.keyboard.press('Control+z');
     await expect.poll(f.read).toEqual(f.p);
   });
+test('visible unlocked selection keeps timeline tween and audio commands available', async ({ page }) => {
+  const f = await setup(page);
+  const selectionLayers = page.getByLabel('Selection layers', { exact: true });
+  await selectionLayers.selectOption('visible');
+  await f.convert('motion');
+  const converted = await f.read();
+  expect(converted.layers[0].liveMotionSpans).toEqual([expect.objectContaining({ start: 0, end: 8 })]);
+
+  const menu = async (at: number, row: number, name: string) => {
+    const cell = await f.point(at, row);
+    await page.mouse.click(cell.x, cell.y, { button: 'right' });
+    await page.getByRole('menuitem', { name, exact: true }).click();
+  };
+  await menu(4, 0, 'Insert blank keyframe');
+  const keyed = await f.read();
+  expect(keyed.layers[1].keys.map(key => key.frame)).toEqual([0, 4]);
+  await menu(4, 0, 'Import audio here…');
+  const audio = page.getByRole('dialog', { name: 'Import audio', exact: true });
+  await expect(audio.getByLabel('Audio file')).toBeFocused();
+  await audio.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await expect(audio).toHaveCount(0);
+
+  await menu(4, 1, 'Remove motion tween');
+  const removed = await f.read();
+  expect(removed.layers[0].liveMotionSpans).toBeUndefined();
+  expect(removed.layers[1]).toEqual(keyed.layers[1]);
+  await f.timeline.press('Control+z');
+  await expect.poll(f.read).toEqual(keyed);
+  await expect(selectionLayers).toHaveValue('visible');
+});
+
 test('repeating conversion does not create another symbol or history entry', async ({ page }) => {
   const f = await setup(page);
   await f.convert('motion');
@@ -507,7 +538,9 @@ test('deleting frames removes a complete live tween and rejects a partial select
   const after = await f.read();
   expect(after.layers[0].liveMotionSpans).toBeUndefined();
   expect(after.layers[0].keys).toEqual([
-    { ...before.layers[0].keys[1], frame: 0 }, { frame: 1, shapes: [] }, { frame: 3, shapes: [] },
+    { ...before.layers[0].keys[1], frame: 0 },
+    { frame: 1, shapes: [] },
+    { frame: 3, shapes: [], endOfLayer: true },
   ]);
   expect(after.layers[1]).toEqual(before.layers[1]);
   await f.timeline.press('Control+z');

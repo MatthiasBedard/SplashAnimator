@@ -1119,7 +1119,14 @@
   }
   function librarySymbolType(symbol:SymbolDefinition) { return symbol.buttonStates?'button':symbol.defaultPlayback==='movie'?'movie':'graphic'; }
   function libraryActionBlocked(includePendingDrawing = true){return !!((includePendingDrawing ? busy : foregroundBusy)||gesture||penDraft||liveInputBlocked()||sampledStageMode);}
-  function libraryImportBlocked(includePendingDrawing = true, allowScopedSymbol = false){return !!((includePendingDrawing ? busy || pendingDrawingJobs : foregroundBusy)||gesture||penDraft||modal||symbolEditing||(!allowScopedSymbol && scopedSymbol)||libraryProperties||libraryMoving||liveInputBlocked()||sampledStageMode);}
+  function libraryImportBlocked(includePendingDrawing = true, allowScopedSymbol = false, liveArtworkBlocked = liveInputBlocked()) {
+    return !!((includePendingDrawing ? busy || pendingDrawingJobs : foregroundBusy) || gesture || penDraft ||
+      modal || symbolEditing || (!allowScopedSymbol && scopedSymbol) || libraryProperties || libraryMoving ||
+      liveArtworkBlocked || sampledStageMode);
+  }
+  function timelineSoundPlacementBlocked() {
+    return scopedSymbol ? scopedLibraryPlacementBlocked() : libraryImportBlocked(true, false, false);
+  }
   $effect(()=>{
     const view=libraryItems.map(libraryKey),same=librarySelectionProject===project.id;
     const picked=same?librarySelection.selected.filter(k=>view.includes(k)):[];
@@ -4924,6 +4931,7 @@
     'Rename layer',
     'Toggle layer outline',
     'Edit layer properties',
+    'Place library audio on timeline',
   ]);
 
   // Retain the before-image until the edit can be published. Merge artwork
@@ -6528,20 +6536,20 @@
   let liveShapeHints:ReturnType<typeof LiveShapeHints>|undefined=$state.raw();
   let automaticTweenPreparing=false,automaticTweenPoisoned=false;
   function timelineRangeIncludesLayer(id: string) {
-    return (timelineBlockSelected || (dragBatchFrames && rangeEnd > rangeStart)) && selectedBatchLayers.includes(id);
+    return (timelineBlockSelected || (dragBatchFrames && timelineRangeEnd > timelineRangeStart)) && selectedBatchLayers.includes(id);
   }
   function automaticTweenLayers() {
     return timelineRangeIncludesLayer(layerId) ? [...selectedBatchLayers] : [layerId];
   }
   function convertTimelineTween(kind:TweenKind){
     if(automaticTweenPreparing){automaticTweenPoisoned=true;throw Error('Tween conversion cannot reenter.');}
-    if(modal||busy||gesture||timelineDrag||playing||preview||penDraft||pendingDrawingJobs||sampledStageMode||liveCurveConfig||multiFrame||futureTimelineBlock||futureTimelineCell)return;
+    if(modal||busy||gesture||timelineDrag||playing||preview||penDraft||pendingDrawingJobs||sampledStageMode||liveCurveConfig||multiFrameArtworkMode||futureTimelineBlock||futureTimelineCell)return;
     automaticTweenPreparing=true;automaticTweenPoisoned=false;menu='';
     try{
       const source=project,sourceHistory=history,revision=historyTick,at=frame,track=layerId,folder=projectFolder,savedManifest=manifest;
       const symbolScope=scopedSymbol,session=symbolScope?.session,symbolId=session?.id;
       const enclosingStamp=session?.sourceStamp;
-      const currentTool=tool,scope=JSON.stringify(groupScope),selection=selectionTrajectoryStamp(selected),anchor=frameAnchor,anchorLayer=frameAnchorLayer,start=rangeStart,end=rangeEnd;
+      const currentTool=tool,scope=JSON.stringify(groupScope),selection=selectionTrajectoryStamp(selected),anchor=frameAnchor,anchorLayer=frameAnchorLayer,start=timelineRangeStart,end=timelineRangeEnd;
       const layers = automaticTweenLayers(), batch = layers.length > 1;
       const layerSelection = selectionTrajectoryStamp(layers);
       validateLiveGraphicData(source);validateProject(source);const stamp=selectionTrajectoryStamp(source);
@@ -6551,9 +6559,9 @@
             historyTick !== revision || frame !== at || layerId !== track || projectFolder !== folder ||
             manifest !== savedManifest || tool !== currentTool || JSON.stringify(groupScope) !== scope ||
             selectionTrajectoryStamp(selected) !== selection || frameAnchor !== anchor ||
-            frameAnchorLayer !== anchorLayer || rangeStart !== start || rangeEnd !== end ||
+            frameAnchorLayer !== anchorLayer || timelineRangeStart !== start || timelineRangeEnd !== end ||
             selectionTrajectoryStamp(automaticTweenLayers()) !== layerSelection || futureTimelineBlock ||
-            futureTimelineCell || modal || sampledStageMode || liveCurveConfig || multiFrame || busy ||
+            futureTimelineCell || modal || sampledStageMode || liveCurveConfig || multiFrameArtworkMode || busy ||
             gesture || timelineDrag || playing || preview || penDraft || pendingDrawingJobs ||
             selectionTrajectoryStamp(source) !== stamp)
           throw Error('The original frame or timeline changed. Try tween conversion again.');
@@ -6607,7 +6615,7 @@
   }
   function openTimelineTween(kind:TweenKind, timingOnly=false, hintId?:string, origin?:HTMLElement){
     if (scopedSymbol && !timingOnly) return;
-    if(modal||busy||gesture||timelineDrag||playing||preview||penDraft||pendingDrawingJobs||sampledStageMode||liveCurveConfig||multiFrame)return;
+    if(modal||busy||gesture||timelineDrag||playing||preview||penDraft||pendingDrawingJobs||sampledStageMode||liveCurveConfig||multiFrameArtworkMode)return;
     menu='';
     try{
       const currentTool=tool,scope=JSON.stringify(groupScope),selection=selectionTrajectoryStamp(selected),anchor=frameAnchor,anchorLayer=frameAnchorLayer;
@@ -6618,10 +6626,10 @@
       if(timingOnly && (!held.openMotionTween || !held.shapes.length || layer.locked || !layer.visible)) return;
       const hintSpan=hintId ? layer.liveMotionSpans?.find(s=>s.id===hintId) : undefined;
       if(hintId && !hintSpan) return;
-      const range=hintSpan ? {start:hintSpan.start,end:hintSpan.end} :timingOnly ? {start:held.frame,end:held.frame} : timelineTweenRange(snapshot,track,at,{start:rangeStart,end:rangeEnd});
+      const range=hintSpan ? {start:hintSpan.start,end:hintSpan.end} :timingOnly ? {start:held.frame,end:held.frame} : timelineTweenRange(snapshot,track,at,{start:timelineRangeStart,end:timelineRangeEnd});
       const existing=[...(layer.liveMotionSpans??[]),...(layer.motionSpans??[])].find(s=>s.start===range.start&&s.end===range.end);
       const open=kind==='motion'?openMotionAt(layer,range.start):undefined;
-      const current=()=>{if(project!==source||history!==sourceHistory||historyTick!==revision||frame!==at||layerId!==track||projectFolder!==folder||manifest!==savedManifest||tool!==currentTool||JSON.stringify(groupScope)!==scope||selectionTrajectoryStamp(selected)!==selection||frameAnchor!==anchor||frameAnchorLayer!==anchorLayer||sampledStageMode||liveCurveConfig||multiFrame||busy||gesture||timelineDrag||playing||preview||selectionTrajectoryStamp(source)!==stamp||selectionTrajectoryStamp(snapshot)!==stamp)throw Error('The original layer or timeline changed. Reopen tween conversion.');};current();
+      const current=()=>{if(project!==source||history!==sourceHistory||historyTick!==revision||frame!==at||layerId!==track||projectFolder!==folder||manifest!==savedManifest||tool!==currentTool||JSON.stringify(groupScope)!==scope||selectionTrajectoryStamp(selected)!==selection||frameAnchor!==anchor||frameAnchorLayer!==anchorLayer||sampledStageMode||liveCurveConfig||multiFrameArtworkMode||busy||gesture||timelineDrag||playing||preview||selectionTrajectoryStamp(source)!==stamp||selectionTrajectoryStamp(snapshot)!==stamp)throw Error('The original layer or timeline changed. Reopen tween conversion.');};current();
       let publishing=false,poisoned=false;
       timelineTween={...(hintSpan?{hintSource:{project:snapshot,track,spanId:hintSpan.id,validate:current}}:{}),timingOnly,origin,kind,name:layer.name,...range,duration:snapshot.duration,initialEase:clone(existing?.ease??open?.ease??'linear'),initialAffine:existing?.options?.affine??open?.affine??false,apply(input,validateInput){
         if(publishing){poisoned=true;throw Error('Tween conversion cannot reenter.');}publishing=true;poisoned=false;
@@ -6814,7 +6822,7 @@
       const range = futureTimelineBlock;
       const preserveRange = (!futureTimelineCell || !!range) &&
         (row.id === layerId || timelineRangeIncludesLayer(row.id)) &&
-        cell >= (range?.start ?? rangeStart) && cell <= (range?.end ?? rangeEnd);
+        cell >= (range?.start ?? timelineRangeStart) && cell <= (range?.end ?? timelineRangeEnd);
       if (cell >= project.duration && !preserveRange) {
         selectFutureTimelineCell(row.id, cell);
       } else {
@@ -6987,29 +6995,31 @@
       const tween = timelineTweenCell(activeLayer, timelineAt);
       const openMotion = openMotionAt(activeLayer, timelineAt);
       const tweenKind = openMotion ? 'motion' : tween && tweenCellKind(tween.span);
-      const tweenBlocked = locked || sampledStageMode || !!liveCurveConfig || multiFrame;
+      const tweenBlocked = locked || sampledStageMode || !!liveCurveConfig || multiFrameArtworkMode;
       const insertionLayers = timelineInsertionLayers(timelineAt);
       const insertionBlocked = project.layers.some(layer => layer.locked && insertionLayers.includes(layer.id));
       const insertFrameAtLimit = project.duration === 100000 && project.layers.some(layer =>
         insertionLayers.includes(layer.id) && layerFrameCount(layer, project.duration) === project.duration);
       const conversionBlocked = timelineAt >= project.duration || !!futureTimelineBlock || sampledStageMode ||
-        !!liveCurveConfig || multiFrame ||
+        !!liveCurveConfig || multiFrameArtworkMode ||
         (automaticTweenLayers().length === 1 && (locked || !keyAt(activeLayer, frame).shapes.length));
-      const removalBlocked = activeLayer.locked || timelineAt >= project.duration || multiFrame ||
-        crossLayerMode || (timelineBlockSelected && project.layers.some(layer =>
+      const removalBlocked = activeLayer.locked || timelineAt >= project.duration || multiFrameArtworkMode ||
+        (timelineBlockSelected && project.layers.some(layer =>
           selectedBatchLayers.includes(layer.id) && layer.locked));
+      const systemFramesBlocked = locked || timelineAt >= project.duration || systemCopyPending ||
+        systemPastePending || !canUseSystemFrames();
       const importTarget = { frame: timelineAt, layerId };
       const importOrigin = contextReturn ?? timelineCanvas;
       items = [
         ...(timelineAt < project.duration ? [{
           label: 'Import audio here…',
-          disabled: !canPlaceAudioAt(activeLayer, timelineAt) || (scopedSymbol ? scopedLibraryPlacementBlocked() : libraryImportBlocked()) ||
+          disabled: !canPlaceAudioAt(activeLayer, timelineAt) || timelineSoundPlacementBlocked() ||
             !timelineAudioImportLocation || !license.savingAllowed,
           run: () => openAudioImport(undefined, importOrigin, importTarget),
         }] : []),
         ...(timelineAt < project.duration ? [{
           label: 'Place Library sound here…',
-          disabled: !canPlaceAudioAt(activeLayer, timelineAt) || (scopedSymbol ? scopedLibraryPlacementBlocked() : libraryImportBlocked()) || !librarySoundOptions.length ||
+          disabled: !canPlaceAudioAt(activeLayer, timelineAt) || timelineSoundPlacementBlocked() || !librarySoundOptions.length ||
             (project.audioClips?.length ?? 0) >= 10000,
           run: () => openLibrarySoundPlacement(importTarget.frame, importTarget.layerId, importOrigin),
         }] : []),
@@ -7041,16 +7051,16 @@
           run: () => insertTimelineCell('plain', timelineAt),
         }] : []),
         { label: 'Insert blank keyframe', disabled: insertionBlocked, run: () => keyframe(true,timelineAt) },
-        { label: 'Remove keyframes', disabled: removalBlocked || rangeEnd === 0,
+        { label: 'Remove keyframes', disabled: removalBlocked || timelineRangeEnd === 0,
           run: () => removeTimelineSelection('keys') },
         { label: 'Edit frame label…', disabled: timelineAt >= project.duration, run: () => openFrameAnnotation('label', timelineAt) },
         { label: 'Edit frame comment…', disabled: timelineAt >= project.duration, run: () => openFrameAnnotation('comment', timelineAt) },
         frameScriptAction(timelineAt),
         { label: 'Copy frames', disabled: locked || timelineAt>=project.duration, run: () => copyTimeline() },
         { label: 'Cut frames', disabled: locked || timelineAt>=project.duration, run: () => copyTimeline(true) },
-        { label: 'Copy Splash Frame JSON', disabled: locked || timelineAt>=project.duration || systemCopyPending || systemPastePending,
+        { label: 'Copy Splash Frame JSON', disabled: systemFramesBlocked,
           run: () => void copySystemFrames() },
-        { label: 'Insert Splash Frame JSON', disabled: locked || timelineAt>=project.duration || systemCopyPending || systemPastePending,
+        { label: 'Insert Splash Frame JSON', disabled: systemFramesBlocked,
           run: () => void pasteSystemFrames(timelineAt) },
         {
           label: 'Paste frames',
@@ -11016,8 +11026,8 @@
 
   function assertLiveTimelineUntouched(ids:readonly string[]){if(project.layers.some(layer=>ids.includes(layer.id)&&layer.liveMotionSpans?.length))throw Error('Live timeline range edits require separate sparse ownership. Use Insert live tween key.');}
   function captureTimelineClipboard(ids: string[], cut: boolean, label: string) {
+    const start = timelineRangeStart, end = timelineRangeEnd;
     if (project.layers.some(layer => ids.includes(layer.id) && (layer.liveMotionSpans?.length || layer.motionSpans?.length))) {
-      const start = rangeStart, end = rangeEnd;
       const previous = timelineBlockClipboard, previousBatch = batchClipboard;
       let captured: AnimatedFrameClipboard | undefined;
       if (cut) {
@@ -11035,15 +11045,15 @@
       const selection = selectionTrajectoryStamp([selectedBatchLayers, timelineBlockSelected]);
       const { clipboard } = captureAnimatedFrameClipboard(original, ids, start, end, false);
       if (project !== original || historyTick !== revision || scopedSymbol !== scope || layerId !== layer ||
-          selectionTrajectoryStamp([selectedBatchLayers, timelineBlockSelected]) !== selection || rangeStart !== start || rangeEnd !== end ||
+          selectionTrajectoryStamp([selectedBatchLayers, timelineBlockSelected]) !== selection || timelineRangeStart !== start || timelineRangeEnd !== end ||
           timelineBlockClipboard !== previous || batchClipboard !== previousBatch)
         throw Error('The timeline selection changed. Copy the frames again.');
       return clipboard;
     }
     assertLiveTimelineUntouched(ids);
-    if (!cut) return copyLayerFrames(project, ids, rangeStart, rangeEnd);
+    if (!cut) return copyLayerFrames(project, ids, start, end);
     const before = clone(project);
-    const captured = cutLayerFrames(project, ids, rangeStart, rangeEnd);
+    const captured = cutLayerFrames(project, ids, start, end);
     recordChange(before, label);
     return captured;
   }
@@ -11061,8 +11071,8 @@
     }
   }
   function canUseSystemFrames() {
-    return !libraryImportBlocked() && !preview && !playing && !timelineDrag &&
-      !timelineEdit.active && !timelineScrub.active && !stageText && !multiFrame && !crossLayerMode &&
+    return !libraryImportBlocked(true, false, false) && !preview && !playing && !timelineDrag &&
+      !timelineEdit.active && !timelineScrub.active && !stageText && !multiFrameArtworkMode &&
       !groupScope.length && !liveCurveConfig;
   }
   function systemFrameRows() {
@@ -11074,7 +11084,7 @@
     systemCopyPending = true;
     error = '';
     try {
-      const source = project, revision = historyTick, track = layerId, start = rangeStart, end = rangeEnd;
+      const source = project, revision = historyTick, track = layerId, start = timelineRangeStart, end = timelineRangeEnd;
       const rows = systemFrameRows(), rowsStamp = JSON.stringify(rows);
       const chosen = timelineBlockSelected && selectedBatchLayers.length ? [...selectedBatchLayers] : [track];
       const chosenStamp = JSON.stringify(chosen), stamp = selectionTrajectoryStamp(source);
@@ -11082,7 +11092,7 @@
       if (ids.length !== chosen.length) throw Error('Select visible timeline rows before copying frames.');
       const text = encodeClipboardFrames(source, ids, start, end);
       if (!canUseSystemFrames() || project !== source || historyTick !== revision || layerId !== track ||
-          rangeStart !== start || rangeEnd !== end || JSON.stringify(systemFrameRows()) !== rowsStamp ||
+          timelineRangeStart !== start || timelineRangeEnd !== end || JSON.stringify(systemFrameRows()) !== rowsStamp ||
           JSON.stringify(timelineBlockSelected && selectedBatchLayers.length ? selectedBatchLayers : [layerId]) !== chosenStamp ||
           selectionTrajectoryStamp(source) !== stamp)
         throw Error('The original frame selection changed. Copy the frames again.');
@@ -11098,13 +11108,13 @@
     error = '';
     try {
       const source = project, sourceHistory = history, revision = historyTick, playhead = frame, track = layerId;
-      const start = rangeStart, end = rangeEnd, picks = JSON.stringify(selectedBatchLayers);
+      const start = timelineRangeStart, end = timelineRangeEnd, picks = JSON.stringify(selectedBatchLayers);
       const rows = systemFrameRows(), row = rows.indexOf(track), rowsStamp = JSON.stringify(rows);
       const folder = projectFolder, savedManifest = manifest, stamp = selectionTrajectoryStamp(source);
       const current = () => {
         if (!canUseSystemFrames() || project !== source || history !== sourceHistory ||
-            historyTick !== revision || frame !== playhead || layerId !== track || rangeStart !== start ||
-            rangeEnd !== end || JSON.stringify(selectedBatchLayers) !== picks ||
+            historyTick !== revision || frame !== playhead || layerId !== track || timelineRangeStart !== start ||
+            timelineRangeEnd !== end || JSON.stringify(selectedBatchLayers) !== picks ||
             JSON.stringify(systemFrameRows()) !== rowsStamp || projectFolder !== folder ||
             manifest !== savedManifest || selectionTrajectoryStamp(source) !== stamp)
           throw Error('The frame paste destination changed. Paste again in the current timeline.');
@@ -11593,6 +11603,7 @@
     crossLayerMaskScope=scope;
   });
   let multiFrame = $state(false);
+  const multiFrameArtworkMode = $derived(multiFrame && !crossLayerMode);
   let multiHandles = $state(false);
   let multiOperation = $state<Matrix | null>(null);
   const multiTransformGeometry = $derived.by(() => {
@@ -11790,14 +11801,16 @@
   }
   let frameAnchor = $state<number | null>(null);
   let frameAnchorLayer = $state('');
-  const rangeStart = $derived(
-    timelineAudio?.range?.startFrame ?? (crossLayerMode?frame:futureTimelineBlock ? Math.min(futureTimelineBlock.start, project.duration - 1) :
+  const timelineRangeStart = $derived(
+    timelineAudio?.range?.startFrame ?? (futureTimelineBlock ? Math.min(futureTimelineBlock.start, project.duration - 1) :
     frameAnchor !== null && frameAnchorLayer === layerId ? Math.min(frameAnchor, frame) : frame),
   );
-  const rangeEnd = $derived(
-    timelineAudio?.range ? timelineAudio.range.endFrame - 1 : crossLayerMode?frame:futureTimelineBlock ? Math.min(futureTimelineBlock.end, project.duration - 1) :
+  const timelineRangeEnd = $derived(
+    timelineAudio?.range ? timelineAudio.range.endFrame - 1 : futureTimelineBlock ? Math.min(futureTimelineBlock.end, project.duration - 1) :
     frameAnchor !== null && frameAnchorLayer === layerId ? Math.max(frameAnchor, frame) : frame,
   );
+  const rangeStart = $derived(crossLayerMode && !timelineAudio?.range ? frame : timelineRangeStart);
+  const rangeEnd = $derived(crossLayerMode && !timelineAudio?.range ? frame : timelineRangeEnd);
   let batchLayers = $state<string[]>([]);
   let batchProject = $state('');
   const selectedBatchLayers = $derived(batchProject === project.id ? batchLayers : []);
@@ -11829,8 +11842,7 @@
   function openLibrarySoundPlacement(at: number, owner: string, origin: HTMLElement) {
     const layer = project.layers.find(layer => layer.id === owner);
     if (!layer || !canPlaceAudioAt(layer, at) || at < 0 || at >= project.duration ||
-      (scopedSymbol ? !layer.visible || scopedLibraryPlacementBlocked() : libraryImportBlocked()) ||
-      !librarySoundOptions.length || (project.audioClips?.length ?? 0) >= 10000) return;
+      timelineSoundPlacementBlocked() || !librarySoundOptions.length || (project.audioClips?.length ?? 0) >= 10000) return;
     librarySoundPlacement = { source: project, revision: historyTick, frame: at, layerId: owner, layerName: layer.name, origin };
     librarySoundChoice = '';
     stopTimelineAudio();
@@ -12021,8 +12033,8 @@
     }
   }
   function removeTimelineSelection(kind: 'frames' | 'keys') {
-    if (futureTimelineCell || timelineEdit.active || timelineScrub.active || multiFrame || crossLayerMode) return;
-    const start = rangeStart, end = rangeEnd, block = timelineBlockSelected;
+    if (futureTimelineCell || timelineEdit.active || timelineScrub.active || multiFrameArtworkMode) return;
+    const start = timelineRangeStart, end = timelineRangeEnd, block = timelineBlockSelected;
     const tracks = block && selectedBatchLayers.length ? [...selectedBatchLayers] : [layerId];
     const changed = publishFrameTransaction(kind === 'keys' ? 'Remove keyframes' : 'Delete frames', (candidate, current) => {
       const edited = structuredClone(candidate);
@@ -12033,8 +12045,8 @@
       else removeTimelineFrames(edited, tracks, start, end);
       return edited;
     }, () => {
-      if (futureTimelineCell || timelineEdit.active || timelineScrub.active || multiFrame || crossLayerMode ||
-          block !== timelineBlockSelected || start !== rangeStart || end !== rangeEnd)
+      if (futureTimelineCell || timelineEdit.active || timelineScrub.active || multiFrameArtworkMode ||
+          block !== timelineBlockSelected || start !== timelineRangeStart || end !== timelineRangeEnd)
         throw Error('The selected frames changed. Try deleting them again.');
     });
     if (changed && kind === 'frames') {
@@ -12384,7 +12396,7 @@
       frameAnchor = extend ? frame : next;
     frameAnchorLayer = layerId;
     frame = next;
-    if (extend && frameAnchor !== frame && !multiFrame && !crossLayerMode &&
+    if (extend && frameAnchor !== frame && !multiFrameArtworkMode &&
         !dragFrames && !dragBatchFrames && !dragAcrossLayers) {
       selectBatchLayers([layerId]);
       timelineBlockSelected = true;
@@ -12398,7 +12410,7 @@
   function timelineKeys(e: KeyboardEvent) {
     if(e.key==='Escape'&&timelineEdit.active){e.preventDefault();timelineEdit.cancel();return;}
     if(e.key==='Escape'&&timelineScrub.active){e.preventDefault();endTimelineScrub();return;}
-    if (e.key === 'Escape' && (futureTimelineBlock || futureTimelineCell || timelineBlockSelected || rangeEnd > rangeStart)) {
+    if (e.key === 'Escape' && (futureTimelineBlock || futureTimelineCell || timelineBlockSelected || timelineRangeEnd > timelineRangeStart)) {
       e.preventDefault();
       e.stopPropagation();
       futureTimelinePick = null;
@@ -12467,8 +12479,8 @@
     return futureTimelineBlock?.at ?? futureTimelineCell?.frame ?? frame;
   }
   function timelineInsertionLayers(at: number) {
-    const start = futureTimelineBlock?.start ?? rangeStart;
-    const end = futureTimelineBlock?.end ?? rangeEnd;
+    const start = futureTimelineBlock?.start ?? timelineRangeStart;
+    const end = futureTimelineBlock?.end ?? timelineRangeEnd;
     return at >= start && at <= end ? automaticTweenLayers() : [layerId];
   }
   function keyframe(blank = false,at=timelineInsertionFrame()) {insertTimelineCell(blank?'blank':'key',at);}
@@ -12479,7 +12491,7 @@
       try{
         const original=project,sourceHistory=history,revision=historyTick,sourceFrame=frame,track=layerId,scope=JSON.stringify(groupScope),selection=selectionTrajectoryStamp(selected),folder=projectFolder,savedManifest=manifest,futurePick=futureTimelineCell,futureBlock=futureTimelineBlock;
         const removing=action==='remove-motion'||action==='remove-shape';
-        if(removing&&multiFrame)return;
+        if(removing&&multiFrameArtworkMode)return;
         const tracks=removing?[track]:timelineInsertionLayers(at), trackSelection=JSON.stringify(tracks);
         if (tracks.some(id => original.layers.find(layer => layer.id === id)?.locked))
           throw Error('Unlock the selected layers before inserting frames.');
@@ -12489,7 +12501,7 @@
         const admit = () => {
           current();
           if (futureTimelineCell !== futurePick || futureTimelineBlock !== futureBlock ||
-              (!removing && JSON.stringify(timelineInsertionLayers(at)) !== trackSelection))
+              (removing && multiFrameArtworkMode) || (!removing && JSON.stringify(timelineInsertionLayers(at)) !== trackSelection))
             throw Error('The selected timeline cells changed. Try again.');
         };
         admit();const before=structuredClone($state.snapshot(original)) as Project;admit();
@@ -14582,7 +14594,7 @@
 
     const anchored = frameAnchor !== null && frameAnchorLayer === layerId;
     const withinSelection = anchored && !futureTimelineCell && cell < project.duration &&
-      !e.shiftKey && cell >= rangeStart && cell <= rangeEnd;
+      !e.shiftKey && cell >= timelineRangeStart && cell <= timelineRangeEnd;
     const batchMove = dragBatchFrames && !dragAcrossLayers;
     const moveMode = dragFrames || dragBatchFrames || dragAcrossLayers;
     const selectedRow = selectedBatchLayers.includes(hit.id);
@@ -14593,7 +14605,7 @@
       if (moveRange) {
         try {
           if (!layers.some(id => project.layers.find(layer => layer.id === id)?.liveMotionSpans?.length))
-            copyLayerFrames(project, layers, rangeStart, rangeEnd, false);
+            copyLayerFrames(project, layers, timelineRangeStart, timelineRangeEnd, false);
         } catch (cause) {
           error = String(cause);
           return;
@@ -14604,7 +14616,7 @@
         target: moveBlock ? hit.id : layerId,
         ...(moveBlock ? { block: true, copy: e.altKey || e.ctrlKey || e.metaKey, originRow: layers.indexOf(hit.id) } : {}),
         projectId: project.id, layer: layerId, revision: historyTick,
-        start: rangeStart, end: rangeEnd, origin: cell, at: rangeStart,
+        start: timelineRangeStart, end: timelineRangeEnd, origin: cell, at: timelineRangeStart,
       } }, e, performance.now());
       return;
     }
@@ -17614,7 +17626,7 @@
   // visible timeline window. Editing commands own document changes.
   function renderTimeline() {
     if(!timelineCanvas || bottomCollapsed || activeBottomTab !== 'workspace')return;
-    paintTimeline(timelineCanvas,{width:timelineWidth,height:timelineArtworkHeight,layers:visibleLayers,duration:project.duration,frame,frameLabels:project.frameLabels,frameComments:project.frameComments,frameScripts:project.frameScripts,frameStart,cellWidth,layerId,start:futureTimelineBlock?.start??rangeStart,end:futureTimelineBlock?.end??rangeEnd,selectedTracks:selectedBatchLayers,blockSelected:timelineBlockSelected,multiTrack:dragBatchFrames||timelineBlockSelected,hideGeneratedKeyMarkers:!!scopedSymbol,
+    paintTimeline(timelineCanvas,{width:timelineWidth,height:timelineArtworkHeight,layers:visibleLayers,duration:project.duration,frame,frameLabels:project.frameLabels,frameComments:project.frameComments,frameScripts:project.frameScripts,frameStart,cellWidth,layerId,start:futureTimelineBlock?.start??timelineRangeStart,end:futureTimelineBlock?.end??timelineRangeEnd,selectedTracks:selectedBatchLayers,blockSelected:timelineBlockSelected,multiTrack:dragBatchFrames||timelineBlockSelected,hideGeneratedKeyMarkers:!!scopedSymbol,
       audioClips:project.audioClips,timelineDrag:timelineDrag?{...timelineDrag,targets:timelineDrag.block?timelineBlockMappings(timelineDrag,expandedLayers).map(m=>m.targetId):undefined}:null,timelineContextCell:(contextMenu?timelineContextCell:null)??futureTimelineCell});
   }
 
@@ -17672,8 +17684,8 @@
     void projectRenderSignature;
     void frame;
     void frameStart;
-    void rangeStart;
-    void rangeEnd;
+    void timelineRangeStart;
+    void timelineRangeEnd;
     void layerId;
     void layerStart;
     void timelineWidth;
@@ -19100,7 +19112,7 @@
       </div>
       {#snippet bottomTimeline()}
       <TimelinePanel showTitle={false} inert={pendingDrawingJobs || bottomCollapsed || activeBottomTab !== 'workspace'} bind:canvas={timelineCanvas} bind:layerList {frame} activeLayerName={activeLayer.name} frameLabel={project.frameLabels?.find(label => label.frame === frame)?.name} frameComment={project.frameComments?.find(comment => comment.frame === frame && comment.layerId === layerId)?.text} frameScript={project.frameScripts?.some(script => script.frame === frame)} duration={project.duration} fps={project.fps} playing={playing||!!timelineAudio} {onion} height={timelineArtworkHeight} {frameStart} {layerStart}
-        frameSelection={{start:futureTimelineBlock?.start??rangeStart,end:futureTimelineBlock?.end??rangeEnd,layers:timelineBlockSelected||(dragBatchFrames&&rangeEnd>rangeStart)?selectedBatchLayers.length:1}}
+        frameSelection={{start:futureTimelineBlock?.start??timelineRangeStart,end:futureTimelineBlock?.end??timelineRangeEnd,layers:timelineBlockSelected||(dragBatchFrames&&timelineRangeEnd>timelineRangeStart)?selectedBatchLayers.length:1}}
         {cellWidth} frameLimit={scopedSymbol?10000:100000}
         canZoom={()=>!timelineScrub.active&&!timelineDrag&&!timelineEdit.active&&!gesture&&!hierarchyDrag&&!modal&&!contextMenu&&!busy}
         changeZoom={view=>{cellWidth=view.cellWidth;frameStart=view.frameStart;}}
@@ -19285,7 +19297,7 @@
         {@const at = settings.key.frame}
         {@const owner = activeLayer.id}
         {@const commandsBlocked = busy || !!modal || !!penDraft || !!preview || !!stageText}
-        {@const tweenBlocked = commandsBlocked || activeLayer.locked || sampledStageMode || !!liveCurveConfig || multiFrame}
+        {@const tweenBlocked = commandsBlocked || activeLayer.locked || sampledStageMode || !!liveCurveConfig || multiFrameArtworkMode}
         <DockPanel id="keyframe" heading="Keyframe">
           <div class="keyframe-properties" data-keyframe-properties>
             <dl>

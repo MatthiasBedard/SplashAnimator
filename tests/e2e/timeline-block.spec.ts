@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { newProject, newLayer, type Project, type Vector } from '../../packages/document/src';
 
-test('external frame JSON inserts a complete timed layer block with fresh IDs and atomic history', async ({ page, context }) => {
+for (const mode of ['active', 'visible'] as const) test(`external frame JSON inserts a complete timed layer block with fresh IDs and atomic history in ${mode} mode`, async ({ page, context }) => {
   const p = newProject();
   p.duration = 16;
   p.layers = ['Untouched', 'Merge destination', 'Object destination', 'Merge source', 'Object source'].map(newLayer);
@@ -20,8 +20,8 @@ test('external frame JSON inserts a complete timed layer block with fresh IDs an
     if (!localStorage.getItem('splash-recovery-v1'))
       localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
   }, p);
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await recoverProject(page);
+  await page.getByLabel('Selection layers', { exact: true }).selectOption(mode);
   const timeline = page.getByLabel('Timeline frames', { exact: true });
   const b = (await timeline.boundingBox())!;
   const x = (frame: number) => b.x + 18 * frame + 9;
@@ -719,8 +719,26 @@ for (const command of ['Shift+F5', 'context menu'] as const) {
     if (command === 'Shift+F5') await f.timeline.press(command);
     else {
       const point = await f.point(3, 1);
+      const items = page.getByRole('menu', { name: 'Editing actions' }).getByRole('menuitem');
+      const menuState = () => items.evaluateAll(buttons => buttons.map(button => ({
+        label: button.textContent,
+        disabled: (button as HTMLButtonElement).disabled,
+      })));
       await page.mouse.click(point.x, point.y, { button: 'right' });
-      await page.getByRole('menuitem', { name: 'Delete frames', exact: true }).click();
+      const activeMenu = await menuState();
+      expect(activeMenu).toContainEqual({ label: 'Delete frames', disabled: false });
+      const selectionLayers = page.getByLabel('Selection layers', { exact: true });
+      await page.keyboard.press('Escape');
+      await selectionLayers.selectOption('visible');
+      const outside = await f.point(0, 3);
+      await page.mouse.click(outside.x, outside.y);
+      await f.drag(2, 0, 5, 1);
+      await expect(f.timeline).toHaveAccessibleDescription(/Frames 3 to 6 selected across 2 layers/);
+      await page.mouse.click(point.x, point.y, { button: 'right' });
+      await expect(f.timeline).toHaveAccessibleDescription(/Frames 3 to 6 selected across 2 layers/);
+      expect(await menuState()).toEqual(activeMenu);
+      await items.filter({ hasText: /^Delete frames$/ }).click();
+      await expect(selectionLayers).toHaveValue('visible');
     }
     const expected = structuredClone(f.p);
     for (const track of expected.layers.slice(2)) {
@@ -773,6 +791,7 @@ test('multi-layer context Cut preserves the selected rectangle and can paste all
   page,
 }) => {
   const f = await setup(page);
+  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
   await f.drag(2, 0, 5, 1);
   const point = await f.point(3, 1);
   await page.mouse.click(point.x, point.y, { button: 'right' });
@@ -781,15 +800,16 @@ test('multi-layer context Cut preserves the selected rectangle and can paste all
   expect(cut.layers[3].keys.find((k) => k.frame === 2)!.shapes).toEqual([]);
   expect(cut.layers[2].keys.find((k) => k.frame === 2)!.shapes).toEqual([]);
   const dest = await f.point(14, 2);
-  await page.mouse.click(dest.x, dest.y);
-  await f.timeline.focus();
-  await page.keyboard.press('Control+v');
+  await page.mouse.click(dest.x, dest.y, { button: 'right' });
+  await page.getByRole('menuitem', { name: 'Paste frames', exact: true }).click();
   const out = await f.read();
   expect(out.layers[1].keys.find((k) => k.frame === 14)!.shapes[0].x).toBe(122);
+  expect(out.layers[0].keys.find((k) => k.frame === 14)!.shapes[0].x).toBe(82);
 });
 for (const command of ['Shift+F6', 'context menu'] as const) {
   test(`${command} removes keyframes across selected layers without moving later keys`, async ({ page }) => {
     const f = await setup(page);
+    if (command === 'context menu') await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
     await f.drag(0, 0, 5, 1);
     if (command === 'Shift+F6') await f.timeline.press(command);
     else {
