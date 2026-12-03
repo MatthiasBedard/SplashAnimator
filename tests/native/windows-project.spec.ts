@@ -2739,12 +2739,18 @@ test('Windows exports a browser script preview with two linked sounds', async ({
         const Context = window.AudioContext;
         const contexts: AudioContext[] = [];
         let deny = true;
+        const delayedResume = { hold: false, settled: false, release: undefined as (() => void) | undefined };
         window.AudioContext = class extends Context {
           constructor() { super(); contexts.push(this); }
           override async resume() {
-            if (!deny) return super.resume();
-            deny = false;
-            throw new DOMException('Audio activation was denied.', 'NotAllowedError');
+            if (deny) {
+              deny = false;
+              throw new DOMException('Audio activation was denied.', 'NotAllowedError');
+            }
+            if (!delayedResume.hold) return super.resume();
+            await new Promise<void>(resolve => { delayedResume.release = resolve; });
+            try { await super.resume(); }
+            finally { delayedResume.settled = true; }
           }
         };
         const start = AudioBufferSourceNode.prototype.start;
@@ -2769,6 +2775,7 @@ test('Windows exports a browser script preview with two linked sounds', async ({
           }).observe(status, { childList: true });
         });
         Reflect.set(window, 'scriptPreviewProbe', () => ({ starts, samples, active: active.size, state: contexts[0]?.state }));
+        Reflect.set(window, 'scriptPreviewDelayedResume', delayedResume);
       });
       await player.goto(pathToFileURL(target).href);
       const probe = () => player.evaluate(() => Reflect.get(window, 'scriptPreviewProbe')() as {
@@ -2791,23 +2798,44 @@ test('Windows exports a browser script preview with two linked sounds', async ({
       const drift = checkpoint.time - running.starts[0].when - (checkpoint.tick - 1) / project.fps;
       expect(Math.abs(drift)).toBeLessThan(.12);
       expect(running.active).toBe(2);
+      expect(running.starts[0].when).toBe(running.starts[1].when);
       expect(running.starts.map(({ rate, frames, levels, offset }) => ({ rate, frames, levels, offset })))
         .toEqual(sounds.map(({ rate, frames, levels }) => ({ rate, frames, levels: levels.map(level => level / 32768), offset: 0 })));
       await pause.click();
       await expect.poll(probe).toMatchObject({ active: 0, state: 'suspended' });
+      await player.evaluate(() => { Reflect.get(window, 'scriptPreviewDelayedResume').hold = true; });
+      await play.click();
+      await expect.poll(() => player.evaluate(() => !!Reflect.get(window, 'scriptPreviewDelayedResume').release)).toBe(true);
+      await pause.click();
+      await expect(player.getByRole('status')).toHaveText('Script playback paused.');
+      await player.evaluate(() => {
+        const activation = Reflect.get(window, 'scriptPreviewDelayedResume');
+        activation.hold = false;
+        activation.release();
+      });
+      await expect.poll(() => player.evaluate(() => Reflect.get(window, 'scriptPreviewDelayedResume').settled)).toBe(true);
+      await expect.poll(probe).toMatchObject({ starts: running.starts, active: 0, state: 'suspended' });
       await play.click();
       await expect.poll(async () => (await probe()).samples.some(sample => sample.starts === 4)).toBe(true);
       const resumed = await probe();
       const resumeTick = resumed.samples.find(sample => sample.starts === 4)!.tick;
+      expect(resumed.starts[2].when).toBe(resumed.starts[3].when);
       for (const [index, { rate, frames }] of sounds.entries()) {
         const offset = (Math.floor((resumeTick - 1) * rate / project.fps) % frames) / rate;
         expect(resumed.starts[index + 2].offset).toBeCloseTo(offset, 8);
       }
+      await expect.poll(async () => (await probe()).samples.at(-1)?.tick ?? 0, { timeout: 20000 })
+        .toBeGreaterThanOrEqual(resumeTick + 300);
+      const continued = await probe();
+      const resumedCheckpoint = continued.samples.find(sample => sample.tick === resumeTick + 300)!;
+      const resumedDrift = resumedCheckpoint.time - resumed.starts[2].when - 300 / project.fps;
+      expect(continued.starts).toEqual(resumed.starts);
+      expect(Math.abs(resumedDrift)).toBeLessThan(.12);
       await player.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide')));
       await expect.poll(probe).toMatchObject({ active: 0, state: 'closed' });
       expect(requests).toEqual([]);
       await writeFile(testInfo.outputPath('windows-script-clock.json'), JSON.stringify({
-        checkpoint, drift, resumeTick, starts: resumed.starts,
+        checkpoint, drift, resumeTick, resumedCheckpoint, resumedDrift, starts: resumed.starts,
       }, null, 2));
     } finally {
       await browser.close();
