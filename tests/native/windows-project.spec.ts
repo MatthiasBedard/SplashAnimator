@@ -26,6 +26,7 @@ import {
   setAudioClips,
   type Project,
   type SymbolDefinition,
+  type SymbolAudioClip,
   type Vector,
 } from '../../packages/document/src';
 import { NodeDirectoryStore } from '../../packages/document/src/node-store';
@@ -52,19 +53,34 @@ const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
 const license = process.env.SPLASH_NATIVE_PROJECT_TEST_LICENSE_FILE;
 const fixtureName = 'Native project acceptance';
 
-test('Windows saves and reopens a large audio timeline and exports the edited range', async ({ playwright }, testInfo) => {
+for (const scope of ['scene', 'symbol'] as const)
+test(scope === 'symbol'
+  ? 'Windows saves and reopens a large symbol audio timeline and exports the edited range'
+  : 'Windows saves and reopens a large audio timeline and exports the edited range', async ({ playwright }, testInfo) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   await mkdir(testInfo.outputDir, { recursive: true });
   const root = await mkdtemp(path.join(testInfo.outputDir, 'native-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
     const { project, lateFrame, level } = largeDistinctAudioFixture(fixtureName);
+    const editingSymbol = scope === 'symbol';
+    const savedProject = editingSymbol ? buttonSoundFixture(fixtureName).project : project;
+    if (editingSymbol) {
+      const symbol = savedProject.symbols![0];
+      delete symbol.buttonStates;
+      const audioClips = project.audioClips!.filter((clip): clip is SymbolAudioClip => clip.layerId !== undefined);
+      expect(audioClips).toHaveLength(768);
+      symbol.timeline = { duration: project.duration, keys: [], layers: project.layers, audioClips };
+      savedProject.fps = project.fps;
+      savedProject.schemaVersion = 77;
+      savedProject.assets = project.assets;
+    }
     const folder = path.join(root, fixtureName + '.spl');
     await mkdir(folder);
     const store = new NodeDirectoryStore(folder);
     const files = project.assets.map((_, row) => pcm16WavFixture([Array<number>(400).fill(level(row))]));
     for (const [row, asset] of project.assets.entries()) await store.writeNewAudio(asset.path, files[row]);
-    await saveProject(store, project, null);
+    await saveProject(store, savedProject, null);
     app = await launchNative(playwright.chromium, root, 'audio-timeline-profile');
     const { page, owner } = app;
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -82,12 +98,13 @@ test('Windows saves and reopens a large audio timeline and exports the edited ra
     await page.keyboard.press('Escape');
     const timeline = page.getByLabel('Timeline frames', { exact: true });
     const mix = page.locator('[data-waveform-state]');
-    const overlay = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
+    const overlay = page.getByRole('img', { name: editingSymbol ? 'Symbol timeline layer audio waveforms' : 'Timeline layer audio waveforms', exact: true });
     const wave = overlay.locator(`[data-layer-audio="${project.layers[95].id}"] [data-layer-audio-samples]`);
     const volume = page.getByLabel('Volume (%) for Tone 96', { exact: true });
     const openLateRange = async () => {
       await openNativeProject(app!, folder);
-      await expect(mix).toHaveAttribute('data-waveform-state', 'ready');
+      if (editingSymbol) await openButtonSoundTools(page);
+      else await expect(mix).toHaveAttribute('data-waveform-state', 'ready');
       await page.getByLabel('Timeline scroll', { exact: true }).evaluate((element, frame) => { element.scrollLeft = frame * 18; }, lateFrame);
       await expect(overlay).toHaveAttribute('data-start-frame', String(lateFrame));
       await expect(overlay).toHaveAttribute('data-layer-audio-state', 'ready');
@@ -103,8 +120,11 @@ test('Windows saves and reopens a large audio timeline and exports the edited ra
     await expect(wave).toHaveAttribute('d', /^M0\.5,/);
     const editedWave = (await wave.getAttribute('d'))!;
     project.audioClips!.find(clip => clip.id === 'clip-95-0')!.gain = .25;
-    await timeline.press('Control+s');
-    await expect.poll(async () => (await loadProject(store)).project).toEqual(project);
+    if (editingSymbol) {
+      await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+      await page.keyboard.press('Control+s');
+    } else await timeline.press('Control+s');
+    await expect.poll(async () => (await loadProject(store)).project).toEqual(savedProject);
     await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
     await openLateRange();
     await expect(volume).toHaveValue('25');
@@ -128,10 +148,15 @@ test('Windows saves and reopens a large audio timeline and exports the edited ra
       channels: [new Float32Array(400).fill(expected / 32768)] });
     await writeFile(testInfo.outputPath('native-reopened-range.wav'), exported);
     await preview.getByRole('button', { name: 'Close dialog', exact: true }).click();
-    const seek = page.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
+    const seek = editingSymbol ? timeline : page.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
     const box = (await seek.boundingBox())!;
-    const point = (column: number, y = box.y + box.height / 2) => ({ x: box.x + column * 18 + 9, y });
-    const selectFrame = (column: number) => expect(seek).toHaveAttribute('aria-valuenow', String(lateFrame + column + 1));
+    const point = (column: number, y = box.y + (editingSymbol ? 12 : box.height / 2)) => ({ x: box.x + column * 18 + 9, y });
+    const symbolPosition = page.locator('.timeline-accessible-text[role=status]');
+    const selectFrame = (column: number) => {
+      const selected = lateFrame + column + 1;
+      return editingSymbol ? expect(symbolPosition).toContainText(`Frame ${selected} of 1920.`)
+        : expect(seek).toHaveAttribute('aria-valuenow', String(selected));
+    };
     await seek.evaluate(element => {
       const pointerTypes: string[] = [];
       Reflect.set(window, 'nativeSeekPointerTypes', pointerTypes);
@@ -167,7 +192,7 @@ test('Windows saves and reopens a large audio timeline and exports the edited ra
     expect(await page.evaluate(() => Reflect.get(window, 'nativeSeekPointerTypes'))).toEqual(['touch', 'pen']);
     await expect(overlay).toHaveAttribute('data-start-frame', String(lateFrame));
     await expect(wave).toHaveAttribute('d', editedWave);
-    expect((await loadProject(store)).project).toEqual(project);
+    expect((await loadProject(store)).project).toEqual(savedProject);
     for (const [row, asset] of project.assets.entries()) expect(await store.readAudio(asset.path)).toEqual(files[row]);
   } finally {
     await app?.close();
