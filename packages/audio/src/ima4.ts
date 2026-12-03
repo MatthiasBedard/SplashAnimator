@@ -47,3 +47,22 @@ export function decodeIma4Packets(input: DataView, audioOffset: number, channels
     }
   }
 }
+
+/** Decode headerless ADP4. Each channel contributes a byte containing two successive samples. */
+export function decodeAdp4(input: DataView, audioOffset: number, channels: Float32Array[]) {
+  for (const [channel, samples] of channels.entries()) {
+    let stepIndex = 0;
+    let prediction = 0;
+    for (let sample = 0; sample < samples.length; sample++) {
+      const at = audioOffset + (sample >> 1) * channels.length + channel;
+      const code = (input.getUint8(at) >> ((sample & 1) * 4)) & 15;
+      const magnitude = code & 7;
+      // ADP4 rounds the combined delta once, unlike the Apple packet decoder.
+      const delta = ((2 * magnitude + 1) * quantizerSteps[stepIndex]) >> 3;
+      prediction += code & 8 ? -delta : delta;
+      prediction = Math.min(32767, Math.max(-32768, prediction));
+      stepIndex = Math.min(88, Math.max(0, stepIndex + stepChanges[magnitude]));
+      samples[sample] = prediction / 32768;
+    }
+  }
+}

@@ -4,7 +4,7 @@ import {decodePcmAiff} from '../packages/audio/src/aiff';
 import {encodePcm16Wav} from '../packages/audio/src/wav-encode';
 import {decodePcm16Wav} from '../packages/audio/src/wav';
 import {audioImportFormat} from '../packages/audio/src/import-formats';
-import {g711AifcFixture,float32AifcFixture,float64AifcFixture,leftAlignedAiffFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,dpcmAifcFixture,taggedPcmAifcFixture,twosPcmAifcFixture,unsignedPcmAifcFixture,withAiffChannelTag,blockAlignedAiffFixture} from './aiff-fixture';
+import {g711AifcFixture,float32AifcFixture,float64AifcFixture,leftAlignedAiffFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,dpcmAifcFixture,taggedPcmAifcFixture,twosPcmAifcFixture,unsignedPcmAifcFixture,withAiffChannelTag,blockAlignedAiffFixture,adp4AifcFixture} from './aiff-fixture';
 
 it('imports block-aligned AIFF and AIFF-C without treating alignment bytes as samples', () => {
   const samples = [[-32768, 1, 32767], [1234, -1234, 0]];
@@ -120,6 +120,26 @@ it.each([7, 12, 20, 28])('imports left-aligned %i-bit PCM with zero padding in A
     const malformed = source.slice();
     malformed[(aifc ? 86 : 54) + 3 + (little ? 0 : Math.ceil(bits / 8) - 1)] |= 1;
     expect(() => decodePcmAiff(malformed)).toThrow(/padding bits/);
+  }
+});
+
+it('decodes headerless ADP4 in low-nibble-first order with independent channel history', () => {
+  const left = [0x17, 0x42, 0xf9, 0x76, 0x77, 0x77, 0xe5, 0x31];
+  const right = [0x9f, 0xca, 0x71, 0xfe, 0xff, 0xff, 0x6d, 0xb9];
+  const reference = [13, 19, 27, 41, 35, 9, 59, 162, 383, 857, 1877, 4063, 7499, 1552, 3983, 9140];
+  for (const [input, pcm] of [
+    [adp4AifcFixture([left], 1, 4), [reference]],
+    [adp4AifcFixture([left, right], 3), [reference, reference.map(sample => -sample)]],
+  ] as const) {
+    const before = input.slice();
+    const decoded = decodePcmAiff(input);
+    expect(decoded).toEqual({ frames: 16, sampleRate: 44100,
+      channels: pcm.map(channel => Float32Array.from(channel, sample => sample / 32768)) });
+    expect(input).toEqual(before);
+    expect(() => decodePcmAiff(input, { maxPcmBytes: 16 * pcm.length * 4 - 1 })).toThrow(/budget/);
+    const wrongFrames = input.slice();
+    new DataView(wrongFrames.buffer).setUint32(34, 7);
+    expect(() => decodePcmAiff(wrongFrames)).toThrow(/inconsistent AIFF audio data/);
   }
 });
 

@@ -98,6 +98,15 @@ export function dpcmAifcFixture(encoding: 'SDX2' | 'CBD2', channels: readonly nu
   return moveAifcVersionBeforeCommonChunk(bytes);
 }
 
+export function adp4AifcFixture(channels: readonly number[][], offset = 0, bits: 4 | 16 = 16) {
+  const bytes = pcmAifcFixture(channels, 8, offset);
+  new DataView(bytes.buffer).setUint16(26, bits);
+  const text = new TextEncoder();
+  bytes.set(text.encode('ADP4'), 38);
+  bytes.set(text.encode('IMA ADPCM     '), 43);
+  return moveAifcVersionBeforeCommonChunk(bytes);
+}
+
 function aifcFixture(channels:readonly number[][],bits:8|16|24|32|64,offset:number){
  const original=pcmAiffFixture(channels,offset,bits),bytes=new Uint8Array(original.length+32),view=new DataView(bytes.buffer);
  bytes.set(original.subarray(0,38));bytes.set(new TextEncoder().encode('AIFC'),8);view.setUint32(16,38);

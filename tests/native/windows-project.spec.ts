@@ -38,7 +38,7 @@ import { expectSource, fillSource, sourceEditor } from '../e2e/monaco-source';
 import { auFixture } from '../au-fixture';
 import { appleDoubleSoundDesignerFixture, macBinarySoundDesignerFixture, soundDesignerFixture, splitSoundDesignerFixture } from '../sound-designer-fixture';
 import { pcm32WavFixture, float32WavFixture, pcm8WavFixture, pcm16WavFixture, pcm24WavFixture, extensibleWavFixture, g711WavFixture, rifxWavFixture, rf64WavFixture, bw64WavFixture } from '../wav-fixture';
-import { g711AifcFixture, float32AifcFixture, float64AifcFixture, pcm32AiffFixture, pcmAifcFixture, leftAlignedAiffFixture, pcm8AiffFixture, pcm24AiffFixture, taggedPcmAifcFixture, unsignedPcmAifcFixture, withAiffChannelTag, blockAlignedAiffFixture } from '../aiff-fixture';
+import { g711AifcFixture, float32AifcFixture, float64AifcFixture, pcm32AiffFixture, pcmAifcFixture, leftAlignedAiffFixture, pcm8AiffFixture, pcm24AiffFixture, taggedPcmAifcFixture, unsignedPcmAifcFixture, withAiffChannelTag, blockAlignedAiffFixture, adp4AifcFixture } from '../aiff-fixture';
 import { applyChannelPreset, stereoChannelPresetFixture, timelinePanFixture, verifyTimelinePanPlayback } from '../timeline-pan-playback';
 import { highRateClipAuditionFixture, playHighRateClipAudition, prepareHighRateClipAudition, timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
 import { findLibrarySoundUses, librarySoundUsesFixture, libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
@@ -4097,7 +4097,7 @@ for (const wrapper of ['a raw resource fork', 'original MacBinary', 'a selected 
   }
 });
 
-for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','sowt.aifc','sowt24.aifc','sowt32.aifc','sowt20.aifc','pcm20.aifc','5.1-sowt.aifc','5.0-24.aifc','quad24.aifc','block24.aifc','aifc','in24.aifc','in32.aifc','42n1.aifc','23ni.aifc','raw.aifc','ima4.aifc','ogg','wav','extensible.wav','partial-pcm.wav','wide24.wav','wide-side-float.wav','7.0.wav','7.0-front.wav','5.1.4-back24.wav','5.1.4-side-float.wav','7.1.2-float.wav','7.1.4-pcm20.wav','7.1.4-pcm24.wav','pcm8.wav','pcm8.aiff','float.wav','extensible-float.wav','pcm32.wav','pcm32.aiff','float.aifc','float64.aifc','extensible-float64.wav','mulaw.aifc','alaw.aifc','mulaw.wav','alaw.wav','rifx.wav','rf64.wav','bw64','au','little-endian.snd'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
+for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','sowt.aifc','sowt24.aifc','sowt32.aifc','sowt20.aifc','pcm20.aifc','5.1-sowt.aifc','5.0-24.aifc','quad24.aifc','block24.aifc','aifc','in24.aifc','in32.aifc','42n1.aifc','23ni.aifc','raw.aifc','ima4.aifc','adp4.aifc','ogg','wav','extensible.wav','partial-pcm.wav','wide24.wav','wide-side-float.wav','7.0.wav','7.0-front.wav','5.1.4-back24.wav','5.1.4-side-float.wav','7.1.2-float.wav','7.1.4-pcm20.wav','7.1.4-pcm24.wav','pcm8.wav','pcm8.aiff','float.wav','extensible-float.wav','pcm32.wav','pcm32.aiff','float.aifc','float64.aifc','extensible-float64.wav','mulaw.aifc','alaw.aifc','mulaw.wav','alaw.wav','rifx.wav','rf64.wav','bw64','au','little-endian.snd'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-wav-keys-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -4215,6 +4215,11 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
       const g711 = extension === 'alaw.aifc' || extension === 'alaw.wav' ? 'alaw' : extension === 'mulaw.aifc' || extension === 'mulaw.wav' ? 'ulaw' : undefined;
       const g711Codes = g711 ? [Array.from({length:11520},(_,i)=>i%256),Array.from({length:11520},(_,i)=>255-i%256)] : undefined;
       const ima4 = extension === 'ima4.aifc';
+      const adp4 = extension === 'adp4.aifc' ? adp4AifcFixture([
+        [0x17, 0x42, 0xf9, 0x76, 0x77, 0x77, 0xe5, 0x31],
+        [0x9f, 0xca, 0x71, 0xfe, 0xff, 0xff, 0x6d, 0xb9],
+      ].map(channel => Array.from({ length: 5760 }, (_, i) => channel[i % channel.length])), 3, 4) : undefined;
+      adp4?.set([0x40, 0x0e, 0xbb, 0x80, 0, 0, 0, 0, 0, 0], 40);
       const unsignedAifc = extension === 'raw.aifc';
       const unsignedCodes = unsignedAifc ? [Array.from({length:11520},(_,i)=>i%256),Array.from({length:11520},(_,i)=>255-i%256)] : undefined;
       const littleTaggedPcm = extension === '42n1.aifc' || extension === '23ni.aifc';
@@ -4256,7 +4261,7 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
       untaggedAiff?.set([0x40, 0x0e, 0xbb, 0x80, 0, 0, 0, 0, 0, 0], 40); // Exact 48000 Hz extended rate.
       const blockAiff = extension === 'block24.aifc' ? leftAlignedAiffFixture(pcm24, 24, true) : undefined;
       blockAiff?.set([0x40, 0x0e, 0xbb, 0x80, 0, 0, 0, 0, 0, 0], 40);
-      const source = blockAiff ? Buffer.from(blockAlignedAiffFixture(blockAiff, 2048))
+      const source = adp4 ? Buffer.from(adp4) : blockAiff ? Buffer.from(blockAlignedAiffFixture(blockAiff, 2048))
         : aiffLayout && untaggedAiff ? Buffer.from(withAiffChannelTag(untaggedAiff, aiffLayout.tag))
         : littleAu ? Buffer.from(auFixture(pcm24, 4, 48000, false, true))
         : wideSamples && layout
@@ -4300,7 +4305,7 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
         expect(await readdir(path.join(folder, 'assets', 'audio'))).toEqual(assetsBefore);
       }
       const original=Buffer.from(source);
-      const diskSource = layout || littleAu || aifc20 || aiffLayout || blockAiff ? test.info().outputPath(`keyboard.${extension}`) : undefined;
+      const diskSource = layout || littleAu || aifc20 || aiffLayout || blockAiff || adp4 ? test.info().outputPath(`keyboard.${extension}`) : undefined;
       if (diskSource) {
         await writeFile(diskSource, source);
         await input.setInputFiles(diskSource);
@@ -4351,6 +4356,10 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
         const reference = await readFile(new URL('../fixtures/import-tone-ima4.pcm', import.meta.url));
         expect(wave.subarray(44)).toEqual(reference);
         await writeFile(test.info().outputPath('imported-ima4.wav'), wave);
+      }
+      if (adp4) {
+        expect([wave.readInt16LE(44), wave.readInt16LE(46)]).toEqual([13, -13]);
+        await writeFile(test.info().outputPath('imported-adp4.wav'), wave);
       }
       if (taggedPcm) {
         const tag = littleTaggedPcm ? extension.slice(0, 4) : `in${taggedPcm}`;
