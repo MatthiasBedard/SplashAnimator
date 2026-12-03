@@ -3,6 +3,8 @@
  import {SvelteSet} from 'svelte/reactivity';
  import {audioChannelEnvelopeFields,clone,hasAudioPlaybackWindow,setAudioMix,type Project,type AudioClip} from '../../../packages/document/src';
  import {audioClipCutRates,splitAudioClip} from '../../../packages/audio/src/split-clip';
+ import {isAudioKeyframe} from '../../../packages/animation/src/audio-frame-anchors';
+ import {prepareAudioCutKeys,type AudioCutAnchor} from './timeline-keyframe';
  import {sceneSoundtrackClips} from '../../../packages/audio/src/graphic-symbol-audio';
  import AudioPreview from './AudioPreview.svelte';
  import AudioEnvelope from './AudioEnvelope.svelte';
@@ -12,9 +14,16 @@
    { field: 'leftVolumeEnvelope', name: 'Left', mode: 'left volume' },
    { field: 'rightVolumeEnvelope', name: 'Right', mode: 'right volume' },
  ] as const;
- let {snapshot,currentFrame,symbolLayerId,apply,loadSaved}:{snapshot:Project;currentFrame?:number;symbolLayerId?:string;apply:(clips:AudioClip[],masterGain:number)=>void;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>}=$props();
- const timelineKind=$derived(symbolLayerId ? 'symbol' : 'scene');
+ let {snapshot,currentFrame,activeLayerId,symbolId,apply,loadSaved}:{snapshot:Project;currentFrame?:number;activeLayerId?:string;symbolId?:string;apply:(clips:AudioClip[],masterGain:number,cuts:AudioCutAnchor[])=>void;loadSaved?:(path:string,signal:AbortSignal)=>Promise<Blob>}=$props();
+ const inSymbol=$derived(symbolId!==undefined);
+ const timelineKind=$derived(inSymbol ? 'symbol' : 'scene');
  const placementFrame=$derived(typeof currentFrame==='number'&&Number.isSafeInteger(currentFrame)&&currentFrame>=0&&currentFrame<snapshot.duration?currentFrame:undefined);
+ function canPlaceAt(layerId:string|undefined,at:number|undefined){
+   const layer=snapshot.layers.find(layer=>layer.id===layerId);
+   return at!==undefined&&!!layer&&!layer.locked&&(!inSymbol||layer.visible)&&isAudioKeyframe(layer,at);
+ }
+ const canAddAtPlayhead=$derived(canPlaceAt(activeLayerId,placementFrame));
+ let cutAnchors:AudioCutAnchor[]=[];
  let preview=$state.raw<Project|undefined>();
  let soloId=$state<string|undefined>(),soloNumber=$state(0);
  const soloSelection=new SvelteSet<string>();
@@ -24,7 +33,9 @@
  let previewButton=$state<HTMLButtonElement>(),previewPanel=$state<HTMLDivElement>();
  async function previewDraft(clipId?:string,group=false){try{
    if(clips.some(clip=>invalidVolumes[clip.id]))throw Error('Choose a finite volume from 0% to 1600% before previewing audio clips.');
-   const candidate=clone(snapshot);setAudioMix(candidate,$state.snapshot(clips),masterVolume/100);
+   const draft=$state.snapshot(clips);
+   const candidate=prepareAudioCutKeys(clone(snapshot),draft,cutAnchors,symbolId);
+   setAudioMix(candidate,draft,masterVolume/100);
    if(clipId){
      const index=candidate.audioClips!.findIndex(clip=>clip.id===clipId);
      if(index<0)throw Error('The selected audio clip is unavailable.');
@@ -62,10 +73,9 @@
  let waveformClip=$state<string>();
  let waveformTimeUnit=$state<'seconds'|'frames'>('seconds');
  async function add(){
-   if(!assets.length||clips.length>=10000)return;
+   if(!assets.length||clips.length>=10000||!canAddAtPlayhead||placementFrame===undefined)return;
    const id=crypto.randomUUID();
-   clips.push({id,assetId:assets[0].id,startFrame:placementFrame??0,offsetSamples:0,gain:1,
-     ...(symbolLayerId ? {layerId:symbolLayerId} : {})});
+   clips.push({id,assetId:assets[0].id,startFrame:placementFrame,offsetSamples:0,gain:1,layerId:activeLayerId});
    status='Unapplied changes.';
    await tick();
    clipList?.querySelector<HTMLSelectElement>(`[data-audio-clip="${CSS.escape(id)}"] select`)?.focus();
@@ -79,11 +89,11 @@
    const next=clips[index]??clips[index-1];
    status='Unapplied changes.';
    await tick();
-   const nextButton=next&&clipList?.querySelector<HTMLButtonElement>(`[data-audio-clip="${CSS.escape(next.id)}"] button`);
+   const nextButton=next&&clipList?.querySelector<HTMLButtonElement>(`[data-audio-clip="${CSS.escape(next.id)}"] [data-remove-audio-clip]:not(:disabled)`);
    (nextButton??addButton)?.focus();
  }
  async function duplicate(clip:AudioClip){
-   if(clips.length>=10000)return;
+   if(clips.length>=10000||!canPlaceAt(clip.layerId,clip.startFrame))return;
    const copy={...$state.snapshot(clip),id:crypto.randomUUID()};
    clips.splice(clips.indexOf(clip)+1,0,copy);
    if(invalidVolumes[clip.id]){invalidVolumes[copy.id]=true;volumeDrafts[copy.id]=volumeDrafts[clip.id];}
@@ -96,17 +106,21 @@
      const at = placementFrame;
      if (at === undefined || (action === 'split' && clips.length >= 10000)) return;
      if (invalidVolumes[clip.id]) throw Error('Enter a valid clip volume before editing at the playhead.');
-     const candidate = clone(snapshot);
      const index = clips.indexOf(clip);
      const draft = $state.snapshot(clips);
+     const candidate = prepareAudioCutKeys(clone(snapshot),draft,cutAnchors,symbolId);
      setAudioMix(candidate, draft, masterVolume / 100);
      const audio = assets.find(asset => asset.id === clip.assetId)?.audio;
      if (!audio) throw Error('The clip source is unavailable.');
      const rightId = action === 'split' ? crypto.randomUUID() : clip.id;
      const [before, after] = splitAudioClip(draft[index], audio, snapshot.fps, at, rightId, audioClipCutRates(snapshot.assets), candidate);
      const replacement = action === 'split' ? [before, after] : [action === 'start' ? after : before];
-     setAudioMix(candidate, [...draft.slice(0, index), ...replacement, ...draft.slice(index + 1)], masterVolume / 100);
+     const next = [...draft.slice(0, index), ...replacement, ...draft.slice(index + 1)];
+     const cuts = action === 'end' ? cutAnchors : [...cutAnchors.filter(cut=>cut.id!==rightId),
+       { id: rightId, layerId: after.layerId, startFrame: after.startFrame }];
+     setAudioMix(prepareAudioCutKeys(clone(snapshot),next,cuts,symbolId),next,masterVolume / 100);
      clips.splice(index, 1, ...replacement);
+     cutAnchors=cuts;
      if (action === 'split' && soloSelection.has(clip.id)) soloSelection.add(rightId);
      error = '';
      status = action === 'split' ? `Clip split at frame ${at + 1}. Apply to save the two clips.`
@@ -117,7 +131,8 @@
  }
  function commit(){try{
    if(clips.some(clip=>invalidVolumes[clip.id]))throw Error('Choose a finite volume from 0% to 1600% before applying audio clips.');
-   apply($state.snapshot(clips),masterVolume/100);error='';status='Audio clips applied.';
+   apply($state.snapshot(clips),masterVolume/100,cutAnchors);
+   cutAnchors=[];error='';status='Audio clips applied.';
  }catch(e){error=String(e);}}
  function volume(clip:AudioClip,value:number){
    volumeDrafts[clip.id]=value;
@@ -241,13 +256,13 @@
  {#if soloId}<p role="status">Solo preview of clip {soloNumber}. Other clips are excluded. Timing, volume, mute, trims, fades and repeats stay as drafted. Any prepared WAV contains only this clip; your document is unchanged.</p>{/if}
  {#if groupPreview}<p role="status">Group preview of clips {groupNumbers}. Other clips are excluded. Draft timing, volume, mute, trims, fades and repeats are preserved. Any prepared WAV contains only the selected clips; your document is unchanged.</p>{/if}
  <AudioPreview fps={preview.fps} duration={preview.duration} savedProject={preview} {loadSaved} draft={true}
-   sceneSoundtrack={!soloId&&!groupPreview} reduceClipping={!symbolLayerId&&!soloId&&!groupPreview?reduceClipping:undefined}/>
+   sceneSoundtrack={!soloId&&!groupPreview} reduceClipping={!inSymbol&&!soloId&&!groupPreview?reduceClipping:undefined}/>
 </div>
 {:else}
-<p>{symbolLayerId ? 'Symbol' : 'Scene'} timeline clips use existing Library sounds. Start frames are one-based and offsets use source samples. Closing discards unapplied changes.</p>
+<p>{inSymbol ? 'Symbol' : 'Scene'} timeline clips use existing Library sounds. Start frames are one-based and offsets use source samples. Closing discards unapplied changes.</p>
 {#if placementFrame!==undefined}<p>New clips start at frame {placementFrame+1}. Move to frame {placementFrame+1} uses the playhead position when this dialog opened.</p>{/if}
 <p>Volume is linear: 100% is the original level and 0% is silent. Boosting above 100% may clip. Volume changes preserve the polarity of a negative gain.</p>
-{#if !symbolLayerId}
+{#if !inSymbol}
 <label>Scene master volume (%) <input type="number" min="0" max="100" step="any" bind:value={masterVolume} oninput={()=>status='Unapplied changes.'}/></label>
 <label>Scene master volume slider <input type="range" min="0" max="100" step="1" bind:value={masterVolume} aria-valuetext={`${masterVolume}%`} oninput={()=>status='Unapplied changes.'}/></label>
 <p>The scene master scales the timeline mix before clipping: 100% keeps its level and 0% silences it. It affects draft auditions, timeline waveforms and project-audio exports without changing clip volumes. Library audition and scripted sound controls have their own levels.</p>
@@ -258,8 +273,7 @@
 <p>Stereo balance: -100 keeps the left channel, 0 keeps both unchanged, and 100 keeps the right. Intermediate values lower the opposite channel linearly. Mono sources are duplicated first. Automatic output uses stereo for nonzero balance; choosing mono averages the balanced channels and may lower the level.</p>
 <p>Animated balance uses up to eight trim-relative sample points with values from -100% (left) to 100% (right). It replaces static balance, moves linearly between points and holds the outer values. Loops restart the movement; selected exports keep its phase. Remove every balance point to restore static balance. Automatic output uses stereo; a mono export folds the channels down.</p>
 <p>Volume envelopes use up to eight points, measured in source samples after the in point. Volume moves linearly between points and holds the first/last level outside them. Points must be in increasing order inside the trimmed source. Their 0–100% levels multiply clip volume and fades and restart each repeat. Remove all points to restore a constant level. Trimming keeps your points and may require adjusting them before Apply.</p>
-{#if symbolLayerId}<p>Every symbol sound belongs to a timeline layer. Clips on locked layers are read-only.</p>
-{:else}<p>Choose a timeline layer to keep a clip with that layer during frame edits, copying, and layer deletion. Scene audio stays at its own frame. Layer visibility does not mute audio. Reversing or retiming frames moves clip starts without reversing or stretching the sound. Locked layers keep their clips read-only.</p>{/if}
+<p>Choose a keyframe on an unlocked layer for each new clip or changed start frame.</p>
 <p>Set linear fades in seconds or source samples after the in point. Seconds round to the nearest source sample. Zero disables a fade; one sample silences the endpoint. Overlapping fades multiply. Each fade must fit the remaining source. Changing assets or offsets keeps your draft fade values and may require adjusting them before Apply.</p>
 <p>Clear effects removes fades, volume envelope, stereo balance and balance envelope from that clip. Placement, trim, volume, mute, Solo and loops stay unchanged. Apply saves the change; closing discards it.</p>
 {#if !assets.length}<p>No audio assets are available. Import a WAV asset in a supported local project first.</p>{/if}
@@ -272,7 +286,7 @@
  {@const playbackWindow=hasAudioPlaybackWindow(clip)}
  <fieldset data-audio-clip={clip.id} disabled={locked}><legend>Clip {i+1}{locked?' — locked layer':''}</legend>
  <label>Clip {i+1} asset <select bind:value={clip.assetId}>{#each assets as asset}<option value={asset.id}>{asset.audio!.name} — {asset.path}</option>{/each}</select></label>
- <label>Clip {i+1} timeline layer <select value={clip.layerId??''} onchange={event=>owner(clip,event.currentTarget.value)}>{#if !symbolLayerId}<option value="">Scene audio (fixed frame)</option>{/if}{#each snapshot.layers as layer}<option value={layer.id} disabled={layer.locked}>{layer.name}{layer.locked?' (locked)':''}</option>{/each}</select></label>
+ <label>Clip {i+1} timeline layer <select value={clip.layerId??''} onchange={event=>owner(clip,event.currentTarget.value)}>{#if clip.layerId===undefined}<option value="" disabled>Scene audio (fixed frame)</option>{/if}{#each snapshot.layers as layer}<option value={layer.id} disabled={layer.locked || (inSymbol && !layer.visible)}>{layer.name}{layer.locked?' (locked)':''}</option>{/each}</select></label>
  <label>Clip {i+1} start frame <input type="number" min="1" max={snapshot.duration} value={clip.startFrame+1} oninput={e=>clip.startFrame=e.currentTarget.valueAsNumber-1}/></label>
  <label><input type="checkbox" disabled={playbackWindow} checked={clip.startMode === 'if-idle'} onchange={event=>{
    if (event.currentTarget.checked) clip.startMode = 'if-idle';
@@ -304,7 +318,7 @@
    <p>Playback stops before frame {clip.startFrame + clip.playbackFrames + 1}.</p>
    <button onclick={()=>{delete clip.playbackFrames;status='Playback limit cleared in this draft.';}}>Clear clip {i+1} playback limit</button>
  {/if}
- {#if placementFrame!==undefined}<button onclick={()=>{clip.startFrame=placementFrame!;status='Clip moved to the captured playhead frame in this draft.';}}>Move clip {i+1} to frame {placementFrame+1}</button>{/if}
+ {#if placementFrame!==undefined}<button disabled={!canPlaceAt(clip.layerId,placementFrame)} onclick={()=>{clip.startFrame=placementFrame!;status='Clip moved to the captured playhead frame in this draft.';}}>Move clip {i+1} to frame {placementFrame+1}</button>{/if}
  {#if placementFrame!==undefined && placementFrame>clip.startFrame}
    <button title="Start at the playhead and keep the remaining sound in place" onclick={()=>editAtPlayhead(clip,'start')}>Trim start of clip {i+1} to frame {placementFrame+1}</button>
    <button title="End just before the playhead" onclick={()=>editAtPlayhead(clip,'end')}>Trim end of clip {i+1} to frame {placementFrame+1}</button>
@@ -432,15 +446,15 @@
  <label>Clip {i+1} fade in (seconds) <input type="number" min="0" max={Math.max(0,(clip.endSamples??audio.frames)-clip.offsetSamples)/audio.sampleRate} step="any" value={(clip.fadeInSamples??0)/audio.sampleRate} oninput={e=>fadeSeconds(clip,'fadeInSamples',e.currentTarget.valueAsNumber)}/></label>
  <label>Clip {i+1} fade out (seconds) <input type="number" min="0" max={Math.max(0,(clip.endSamples??audio.frames)-clip.offsetSamples)/audio.sampleRate} step="any" value={(clip.fadeOutSamples??0)/audio.sampleRate} oninput={e=>fadeSeconds(clip,'fadeOutSamples',e.currentTarget.valueAsNumber)}/></label>
  {/if}
- <button onclick={()=>remove(clip.id)}>Remove clip {i+1}</button>
+ <button data-remove-audio-clip onclick={()=>remove(clip.id)}>Remove clip {i+1}</button>
  <button onclick={()=>clearEffects(clip)}>Clear clip {i+1} effects</button>
- <button disabled={clips.length>=10000} onclick={()=>duplicate(clip)}>Duplicate clip {i+1}</button>
+ <button disabled={clips.length>=10000||!canPlaceAt(clip.layerId,clip.startFrame)} onclick={()=>duplicate(clip)}>Duplicate clip {i+1}</button>
  </fieldset>
  <button data-audio-solo={clip.id} onclick={()=>previewDraft(clip.id)}>Preview clip {i+1} solo</button>
  <label><input type="checkbox" checked={soloSelection.has(clip.id)} onchange={event=>selectForPreview(clip.id,event.currentTarget.checked)}/>Select clip {i+1} for group preview</label>
 {/each}
 </div>
-<div class="actions"><button data-audio-clip-add bind:this={addButton} disabled={!assets.length||clips.length>=10000} onclick={add}>Add audio clip</button><button bind:this={previewButton} disabled={!draftCanPreview} onclick={()=>previewDraft()}>Preview draft audio</button><button bind:this={groupButton} disabled={!soloSelection.size} onclick={()=>previewDraft(undefined,true)}>Preview selected clips</button><button disabled={!soloSelection.size} onclick={()=>soloSelection.clear()}>Clear group selection</button><button onclick={commit}>Apply audio clips</button></div>
+<div class="actions"><button data-audio-clip-add bind:this={addButton} disabled={!assets.length||clips.length>=10000||!canAddAtPlayhead} onclick={add}>Add audio clip</button><button bind:this={previewButton} disabled={!draftCanPreview} onclick={()=>previewDraft()}>Preview draft audio</button><button bind:this={groupButton} disabled={!soloSelection.size} onclick={()=>previewDraft(undefined,true)}>Preview selected clips</button><button disabled={!soloSelection.size} onclick={()=>soloSelection.clear()}>Clear group selection</button><button onclick={commit}>Apply audio clips</button></div>
 <p role="status">{status}</p>{#if error}<p role="alert">{error}</p>{/if}
 {/if}
 <style>label{display:block;margin:8px 0}input,select{margin-left:8px}fieldset{margin:12px 0}.actions{display:flex;flex-wrap:wrap;gap:8px}p{max-width:580px}</style>

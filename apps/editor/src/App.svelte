@@ -32,7 +32,7 @@
   import NumberSlider from './NumberSlider.svelte';
   import GradientRamp from './GradientRamp.svelte';
   import LibraryHeader from './LibraryHeader.svelte';
-  import {prepareTimelineFrameInsertion,type TimelineCellCommand} from './timeline-keyframe';
+  import {prepareAudioCutKeys,prepareTimelineFrameInsertion,type AudioCutAnchor,type TimelineCellCommand} from './timeline-keyframe';
   import {openMotionAt,timelineHeldKey,timelineTweenCell,tweenCellKind} from './timeline-tween-cell';
   import {prepareTimelineFrameMove} from './timeline-frame-move';
   import {captureAnimatedFrameClipboard,prepareAnimatedFramePaste,type AnimatedFrameClipboard} from '../../../packages/animation/src/animated-frame-clipboard';
@@ -168,6 +168,7 @@
   import {hasAudioPlaybackWindow,setAudioClips,setAudioMix,type Asset,type AudioClip,type ButtonSoundState,setFrameScript} from '../../../packages/document/src';
   import { movieButtonSoundDefinitions, prepareButtonSoundPreview } from './button-sound-preview';
   import { audioClipCutRates, canSplitAudioClip, splitAudioClip } from '../../../packages/audio/src/split-clip';
+  import { assertAudioKeyframePlacements, isAudioKeyframe } from '../../../packages/animation/src/audio-frame-anchors';
   import { needsStereoClipMix } from '../../../packages/audio/src/clip-timing';
   import { audioSampleRange, averageStereoChannels } from '../../../packages/audio/src/pcm';
   import { hasSceneGraphicAudio, sceneSoundtrackAssets } from '../../../packages/audio/src/graphic-symbol-audio';
@@ -345,6 +346,9 @@
   let audioImportPlacement = $state<{ frame: number; layerId: string }>();
   let audioImportFolderOverride = $state<string>();
   let audioImportReplacement = $state<string>();
+  function canPlaceAudioAt(layer: Project['layers'][number] | undefined, at: number) {
+    return !!layer && !layer.locked && (!scopedSymbol || layer.visible) && isAudioKeyframe(layer, at);
+  }
   function openAudioImport(input?: File | File[], origin?: HTMLElement,
       target?: { frame: number; layerId: string } | 'library', destination?: string) {
     error='';
@@ -360,7 +364,7 @@
         libraryImportBlocked(true, !!scopedSymbol) || playing || preview || timelineAudio ||
         timelineDrag || timelineScrub.active || timelineEdit.active) return false;
     return destination === 'library' ||
-      (!activeLayer.locked && (!scopedSymbol || !scopedLibraryPlacementBlocked()));
+      (canPlaceAudioAt(activeLayer, frame) && (!scopedSymbol || !scopedLibraryPlacementBlocked()));
   }
   function openFileAudioImport(destination: 'library' | 'timeline') {
     if (!canImportAudioFromFile(destination)) return;
@@ -419,9 +423,9 @@
     const destination = folderOverride ?? libraryOrigin;
     if (!folder || busy || gesture || audioImportReplacement || modal !== 'audioImport')
       throw Error('Open audio import and finish pending edits before importing several files.');
-    if (placeOnTimeline && (!placement || !project.layers.some(layer =>
-      layer.id === placement.layerId && !layer.locked && (!scope || layer.visible))))
-      throw Error('Choose an unlocked timeline layer before importing audio onto it.');
+    if (placeOnTimeline && (!placement || !canPlaceAudioAt(project.layers.find(layer =>
+      layer.id === placement.layerId), placement.frame)))
+      throw Error('Choose a keyframe on an unlocked layer before importing audio onto the timeline.');
     if (separateLayers && project.layers.length + files.length > audioPlacementLayerLimit(!!scope))
       throw Error('Choose an existing layer or import fewer sounds. There is not enough room for separate audio layers here.');
     if (placement && (project.audioClips?.length ?? 0) + files.length > 10000)
@@ -473,9 +477,9 @@
     const scope = scopedSymbol, target = audioImportPlacement, placement = placeOnTimeline ? target : undefined;
     const replacement = audioImportReplacement;
     if (replacement && (scope || placeOnTimeline)) throw Error('Replace Library sounds from the main project.');
-    if (placeOnTimeline && (!placement || !project.layers.some(layer =>
-      layer.id === placement.layerId && !layer.locked && (!scope || layer.visible))))
-      throw Error('Choose an unlocked timeline layer before importing audio onto it.');
+    if (placeOnTimeline && (!placement || !canPlaceAudioAt(project.layers.find(layer =>
+      layer.id === placement.layerId), placement.frame)))
+      throw Error('Choose a keyframe on an unlocked layer before importing audio onto the timeline.');
     const clip = placement ? { startFrame: placement.frame, offsetSamples: 0, gain: 1, layerId: placement.layerId } : undefined;
     const original = project, owner = history, before = clone(project), revision = historyTick;
     const libraryOrigin = libraryFolder, folderOverride = audioImportFolderOverride;
@@ -539,7 +543,7 @@
     audioClipOrigin=active?.closest('.menubar .dropdown')?applicationMenuTrigger('Control')??undefined:
       active instanceof HTMLElement?active:undefined;
     audioClipLoader=timelineAudioPreviewLoader();
-    audioClipLayer=scopedSymbol ? layerId : undefined;
+    audioClipLayer=layerId;
     playing=false;audioClipProject=project;audioClipSnapshot=clone(project);audioClipFrame=at;audioClipFocus=clipId;modal='audioClips';menu='';
   }
   function dismissAudioClips(){
@@ -547,7 +551,7 @@
     void restoreFileCommandFocus(audioClipOrigin);
     audioClipOrigin=undefined;
   }
-  function applyAudioClips(clips:AudioClip[],masterGain:number){
+  function applyAudioClips(clips:AudioClip[],masterGain:number,cuts:AudioCutAnchor[]){
     if(gesture||busy)throw new Error('Wait for the current edit to finish.');
     if(project!==audioClipProject||JSON.stringify(project)!==JSON.stringify(audioClipSnapshot))throw new Error('Project changed. Close and reopen the audio clip editor.');
     const locked=new Set(project.layers.filter(layer=>layer.locked).map(layer=>layer.id));
@@ -555,11 +559,17 @@
     if(JSON.stringify(lockedClips(clips))!==JSON.stringify(lockedClips(project.audioClips??[])))throw new Error('Unlock the layer before changing its audio clips.');
     if (scopedSymbol) {
       if (JSON.stringify(clips) !== JSON.stringify(project.audioClips ?? []) &&
-          !editScopedAudioClips(scopedSymbol, clips, 'Edit symbol audio clips', 'audioClips'))
+          !editScopedAudioClips(scopedSymbol, clips, 'Edit symbol audio clips', 'audioClips', undefined, cuts))
         throw Error(error || 'The symbol timeline changed. Reopen the audio clip editor.');
       audioClipProject = project;
     } else {
-      const before=clone(project);setAudioMix(project,clips,masterGain);changed(before,'Edit audio clips');
+      const before=clone(project), keyed=prepareAudioCutKeys(before,clips,cuts);
+      const candidate=keyed===before?project:keyed;
+      assertAudioKeyframePlacements(candidate,clips,cuts);
+      setAudioMix(candidate,clips,masterGain);
+      if(candidate!==project)project=candidate;
+      audioClipProject=project;
+      changed(before,'Edit audio clips');
     }
     audioClipSnapshot=clone(project);
   }
@@ -607,15 +617,12 @@
       if (request.owner !== undefined && !project.layers.some(layer => layer.id === request.owner && !layer.locked))
         throw Error('Unlock the layer before editing its audio clip.');
       const targetLayer = audioDestinationLayer || undefined;
-      if ((request.scope && targetLayer === undefined) ||
-          (targetLayer !== undefined && !project.layers.some(layer => layer.id === targetLayer && !layer.locked)))
-        throw Error('Choose an unlocked destination layer.');
       const startFrame = destination - 1;
+      if (!targetLayer || !canPlaceAudioAt(project.layers.find(layer => layer.id === targetLayer), startFrame))
+        throw Error('Choose a keyframe on an unlocked destination layer.');
       const duplicate = request.action === 'Duplicate';
       if (duplicate || clip.startFrame !== startFrame || clip.layerId !== targetLayer) {
-        const placed: AudioClip = { ...clone(clip), startFrame };
-        if (targetLayer === undefined) delete placed.layerId;
-        else placed.layerId = targetLayer;
+        const placed: AudioClip = { ...clone(clip), startFrame, layerId: targetLayer };
         const next = duplicate
           ? [...clips, { ...placed, id: crypto.randomUUID() }]
           : clips.map(item => item.id === request.id ? placed : item);
@@ -873,7 +880,8 @@
       const [left, right] = splitAudioClip(clip, audio, project.fps, at, rightId, audioClipCutRates(project.assets), project);
       const parts = action === 'split' ? [left, right] : [action === 'start' ? right : left];
       editTimelineAudioClips([...clips.slice(0, index), ...parts, ...clips.slice(index + 1)],
-        action === 'split' ? 'Split audio' : `Trim audio ${action}`, owner);
+        action === 'split' ? 'Split audio' : `Trim audio ${action}`, owner,
+        action === 'end' ? [] : [{ id: right.id, layerId: right.layerId, startFrame: right.startFrame }]);
     } catch (cause) {
       error = String(cause);
     }
@@ -1393,7 +1401,7 @@
       });
       actions.unshift({
         label: audioIds.length === 1 ? 'Place audio on timeline' : 'Place selected audio on timeline',
-        disabled,
+        disabled: disabled || !canPlaceAudioAt(activeLayer, target.frame),
         run: run(() => placeLibraryAudio(audioIds, target.frame, target.layerId)),
       });
     }
@@ -6988,13 +6996,13 @@
       items = [
         ...(timelineAt < project.duration ? [{
           label: 'Import audio here…',
-          disabled: activeLayer.locked || (scopedSymbol ? scopedLibraryPlacementBlocked() : libraryImportBlocked()) ||
+          disabled: !canPlaceAudioAt(activeLayer, timelineAt) || (scopedSymbol ? scopedLibraryPlacementBlocked() : libraryImportBlocked()) ||
             !timelineAudioImportLocation || !license.savingAllowed,
           run: () => openAudioImport(undefined, importOrigin, importTarget),
         }] : []),
         ...(timelineAt < project.duration ? [{
           label: 'Place Library sound here…',
-          disabled: activeLayer.locked || (scopedSymbol ? scopedLibraryPlacementBlocked() : libraryImportBlocked()) || !librarySoundOptions.length ||
+          disabled: !canPlaceAudioAt(activeLayer, timelineAt) || (scopedSymbol ? scopedLibraryPlacementBlocked() : libraryImportBlocked()) || !librarySoundOptions.length ||
             (project.audioClips?.length ?? 0) >= 10000,
           run: () => openLibrarySoundPlacement(importTarget.frame, importTarget.layerId, importOrigin),
         }] : []),
@@ -10201,11 +10209,10 @@
     const at=frameStart+Math.floor((e.clientX-box.left)/cellWidth);
     if(Number.isSafeInteger(at)&&at>=0&&at<project.duration)return at;
   }
-  function timelineAudioDropLayer(e:DragEvent){
+  function timelineAudioDropLayer(e:DragEvent, at: number){
     const y=e.clientY-timelineCanvas.getBoundingClientRect().top;
     const row=y<25?activeLayer:visibleLayers[Math.floor((y-25)/28)];
-    return row && !('folderRowId' in row && row.folderRowId) && !row.locked &&
-      (!scopedSymbol || row.visible) ? row.id : undefined;
+    return row && !('folderRowId' in row && row.folderRowId) && canPlaceAudioAt(row, at) ? row.id : undefined;
   }
   function placeLibraryAudio(assetIds:string[],at=frame,owner=layerId,startMode?:AudioClip['startMode'],
       expectedModal: 'librarySoundPlacement' | null = null){
@@ -10257,6 +10264,7 @@
     const layers = assets.map(({ audio }) => {
       if (!audio) throw Error('A selected Library sound is no longer available.');
       const layer = newLayer(audio.name.trim().slice(0, 80) || 'Audio');
+      if (at > 0) insertKey(layer, at, true);
       if (anchor.folderId) layer.folderId = anchor.folderId;
       return layer;
     });
@@ -10268,6 +10276,7 @@
   }
   function appendTimelineAudio(candidate: Project, clips: AudioClip[], scoped: boolean) {
     if (!clips.length) return;
+    assertAudioKeyframePlacements(candidate, clips);
     if (scoped && candidate.schemaVersion < 77) candidate.schemaVersion = 77;
     setAudioClips(candidate, [...(candidate.audioClips ?? []), ...clips]);
   }
@@ -10275,12 +10284,14 @@
     const data=e.dataTransfer,owner=libraryDragOwner;
     if(!data?.types.some(type=>type===libraryDragType||type==='Files'))return;
     e.preventDefault();e.stopPropagation();
+    const at = timelineAudioDropFrame(e);
+    const target = at === undefined ? undefined : timelineAudioDropLayer(e, at);
     if(!data.types.includes(libraryDragType)){
-      data.dropEffect=timelineAudioDropFrame(e)!==undefined&&timelineAudioDropLayer(e)!==undefined&&timelineAudioImportLocation&&license.savingAllowed?'copy':'none';
+      data.dropEffect=target!==undefined&&timelineAudioImportLocation&&license.savingAllowed?'copy':'none';
       return;
     }
     const items=owner?libraryPicked(owner.keys):[];
-    data.dropEffect=timelineAudioDropFrame(e)!==undefined&&timelineAudioDropLayer(e)!==undefined&&owner?.source===project&&owner.revision===historyTick&&
+    data.dropEffect=target!==undefined&&owner?.source===project&&owner.revision===historyTick&&
       items.length===owner.keys.length&&items.length>0&&items.every(item=>item.kind==='audio')?'copy':'none';
   }
   function openDroppedAudioImport(files: File[], origin: HTMLCanvasElement, at: number, target: string) {
@@ -10292,19 +10303,24 @@
       error = 'Drop only WAV, AIFF/AIFF-C, Sun AU, Sound Designer II, MP3, FLAC, or Ogg Opus/Vorbis audio files.';
       return;
     }
+    if (!canPlaceAudioAt(project.layers.find(layer => layer.id === target), at)) {
+      error = 'Choose a keyframe on an unlocked layer before dropping audio.';
+      return;
+    }
     openAudioImport(files, origin, { frame: at, layerId: target });
   }
   function dropAudioOnTimeline(e: DragEvent) {
     const data=e.dataTransfer;
     if(!data?.types.some(type=>type===libraryDragType||type==='Files'))return;
     e.preventDefault();e.stopPropagation();
+    const at = timelineAudioDropFrame(e);
+    const target = at === undefined ? undefined : timelineAudioDropLayer(e, at);
     if(!data.types.includes(libraryDragType)){
-      const at=timelineAudioDropFrame(e),target=timelineAudioDropLayer(e);
       if(at===undefined||target===undefined)return;
       openDroppedAudioImport([...data.files], timelineCanvas, at, target);
       return;
     }
-    const owner=takeLibraryDrag(data),at=timelineAudioDropFrame(e),target=timelineAudioDropLayer(e);
+    const owner=takeLibraryDrag(data);
     if(!owner||at===undefined||target===undefined)return;
     const items=libraryPicked(owner.keys);
     if(!items.length||items.length!==owner.keys.length||items.some(item=>item.kind!=='audio'))return;
@@ -10315,7 +10331,10 @@
     const data = e.dataTransfer;
     if (!data || !data.types.some(type => type === libraryDragType || type === 'Files')) return;
     e.preventDefault();
+    const audio = libraryDragOwner && data.types.includes(libraryDragType) &&
+      libraryPicked(libraryDragOwner.keys).some(item => item.kind === 'audio');
     data.dropEffect = stageDropBlocked() ||
+      (audio && !canPlaceAudioAt(activeLayer, frame)) ||
       (data.types.includes(libraryDragType) && !libraryDragOwner) ? 'none' : 'copy';
   }
   function preventFileDropNavigation(e: DragEvent) {
@@ -10418,6 +10437,8 @@
       if (owner) {
         const items = libraryPicked(owner.keys);
         if (items.length !== owner.keys.length || !items.length) throw Error('The dragged Library items changed.');
+        if (items.some(item => item.kind === 'audio') && !canPlaceAudioAt(activeLayer, at))
+          throw Error('Choose a keyframe on an unlocked layer before dropping audio.');
         for (const item of items) {
           if (item.kind === 'symbol') place(symbolInstance(item.symbol, 0, 0));
           else if (item.kind === 'bitmap') placeBitmap(item.id, item.asset.bitmap!);
@@ -10617,7 +10638,7 @@
     const files = Array.from(data.files);
     if (files.length && files.every(file => audioImportFormat(file.name))) {
       if (canImportAudioFromFile('timeline')) openDroppedAudioImport(files, canvas, frame, layerId);
-      else error = !license.savingAllowed ? licenseRequired : 'Choose an unlocked timeline layer before pasting audio.';
+      else error = !license.savingAllowed ? licenseRequired : 'Choose a keyframe on an unlocked layer before pasting audio.';
       return;
     }
     if (data.getData(nativeArtworkType) === nativeArtworkToken || !data.types.length) {
@@ -11782,7 +11803,7 @@
   let librarySoundChoice = $state('');
   function openLibrarySoundPlacement(at: number, owner: string, origin: HTMLElement) {
     const layer = project.layers.find(layer => layer.id === owner);
-    if (!layer || layer.locked || at < 0 || at >= project.duration ||
+    if (!layer || !canPlaceAudioAt(layer, at) || at < 0 || at >= project.duration ||
       (scopedSymbol ? !layer.visible || scopedLibraryPlacementBlocked() : libraryImportBlocked()) ||
       !librarySoundOptions.length || (project.audioClips?.length ?? 0) >= 10000) return;
     librarySoundPlacement = { source: project, revision: historyTick, frame: at, layerId: owner, layerName: layer.name, origin };
@@ -11861,20 +11882,27 @@
     return editTimelineAudioClips(clips.map(item => item === clip ? updated : item), 'Change keyframe audio sync');
   }
   function editScopedAudioClips(scope: SymbolEditScope, clips: AudioClip[], action: string, expectedModal: ScopedEditModal = null,
-      destinationId?: string) {
+      destinationId?: string, cuts: AudioCutAnchor[] = []) {
     const revision = historyTick;
     editScopedArtwork(scope, action, candidate => {
       if (clips.some(clip => !clip.layerId)) throw Error('Every symbol clip needs a timeline layer.');
+      const keyed = prepareAudioCutKeys(candidate, clips, cuts, scope.session.id);
+      if (keyed !== candidate) Object.assign(candidate, keyed);
+      assertAudioKeyframePlacements(candidate, clips);
       setAudioClips(candidate, clips);
       return { layer: layerId, selected: [...selected], placed: false };
     }, expectedModal, destinationId);
     return historyTick !== revision;
   }
-  function editTimelineAudioClips(clips: AudioClip[], action: string, destinationId?: string) {
-    if (scopedSymbol) return editScopedAudioClips(scopedSymbol, clips, action, null, destinationId);
+  function editTimelineAudioClips(clips: AudioClip[], action: string, destinationId?: string, cuts: AudioCutAnchor[] = []) {
+    if (scopedSymbol) return editScopedAudioClips(scopedSymbol, clips, action, null, destinationId, cuts);
     try {
       const before = clone(project);
-      setAudioClips(project, clips);
+      const keyed = prepareAudioCutKeys(before, clips, cuts);
+      const candidate = keyed === before ? project : keyed;
+      assertAudioKeyframePlacements(candidate, clips, cuts);
+      setAudioClips(candidate, clips);
+      if (candidate !== project) project = candidate;
       error = '';
       recordChange(before, action);
       return true;
@@ -22027,7 +22055,7 @@
                 <label>Link name<input aria-label={'Link name '+item.name} value={libraryLinkName(project,'audio',item.id)} maxlength="200" onchange={e=>{changeLibraryLink('audio',item.id,e.currentTarget.value);e.currentTarget.value=libraryLinkName(project,'audio',item.id);}}/></label>
                 <label>Folder<select aria-label="Audio library folder" value={item.folder} onchange={e=>moveLibrary('audio',item.id,e.currentTarget.value)}><option value="">Library root</option>{#each libraryFolders as folder}<option value={folder.id}>{folder.path}</option>{/each}</select></label>
                 <p class="hint">{asset.audio!.sampleRate} Hz · {asset.audio!.channels} channels · {(asset.audio!.frames/asset.audio!.sampleRate).toFixed(2)} s</p>
-                <button disabled={libraryActionBlocked(false)||activeLayer.locked||!!scopedSymbol} title={'Place on '+activeLayer.name+' at frame '+(frame+1)} onclick={()=>placeLibraryAudio([asset.id])}>Place audio on timeline</button>
+                <button disabled={libraryActionBlocked(false)||!canPlaceAudioAt(activeLayer,frame)||!!scopedSymbol} title={'Place on '+activeLayer.name+' at frame '+(frame+1)} onclick={()=>placeLibraryAudio([asset.id])}>Place audio on timeline</button>
                 <button onclick={openAudioClips}>Edit audio clips</button>
               </LibraryRow>
             </div>
@@ -22507,7 +22535,7 @@
       ? { selector: `[data-audio-clip="${CSS.escape(audioClipFocus)}"] select`, scroll: true }
       : '[data-audio-clip-add]:not(:disabled)'} onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissAudioClips();}}>
-    <AudioClips snapshot={audioClipSnapshot!} currentFrame={audioClipFrame} symbolLayerId={audioClipLayer}
+    <AudioClips snapshot={audioClipSnapshot!} currentFrame={audioClipFrame} activeLayerId={audioClipLayer} symbolId={scopedSymbol?.session.id}
       apply={applyAudioClips} loadSaved={audioClipLoader} />
   </PopupWindow>
 {:else if modal==='librarySoundPlacement' && librarySoundPlacement}
@@ -22532,7 +22560,7 @@
         aria-invalid={!!audioPlacementError || undefined} aria-describedby={audioPlacementError ? 'audio-placement-error' : undefined}
         oninput={()=>{audioPlacementError='';}} /></label>
       <label>Destination layer <select bind:value={audioDestinationLayer} onchange={()=>{audioPlacementError='';}}>
-        {#if !audioPlacement.scope}<option value="">Scene audio (fixed frame)</option>{/if}
+        {#if audioPlacement.owner === undefined}<option value="" disabled>Choose a layer</option>{/if}
         {#each project.layers as layer (layer.id)}
           <option value={layer.id} disabled={layer.locked}>{layer.name}{layer.locked ? ' (locked)' : !layer.visible ? ' (hidden)' : ''}</option>
         {/each}
@@ -22562,7 +22590,7 @@
       onImported={message=>{status=message;dismissAudioImport();}}
       replacement={project.assets.find(asset => asset.id === audioImportReplacement)?.audio}
       initialFiles={libraryAudioFiles} timelineFrame={audioImportPlacement?.frame}
-      timelineLayerName={targetLayer?.name} placementDisabled={!targetLayer || targetLayer.locked || (!!scopedSymbol && !targetLayer.visible)}
+      timelineLayerName={targetLayer?.name} placementDisabled={!canPlaceAudioAt(targetLayer,audioImportPlacement?.frame ?? -1)}
       initialPlaceOnTimeline={audioImportOnTimeline} />
   </PopupWindow>
 {:else if modal==='maskPreview' && maskPreviewConfig}

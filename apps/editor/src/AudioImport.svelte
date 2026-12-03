@@ -88,7 +88,7 @@
  <label><input type="checkbox" bind:checked={placeOnTimeline} disabled={running||placementDisabled}/> Place on timeline at frame {timelineFrame+1}</label>
  {#if showSeparateLayers}<label><input type="checkbox" bind:checked={separateLayers} disabled={running}/> Place each sound on a separate layer</label>{/if}
  {#if placementDisabled}
-  <p>Choose an unlocked layer to place imported audio. Library-only import is still available.</p>
+  <p>Choose a keyframe on an unlocked layer to place imported audio on the timeline.</p>
  {:else if showSeparateLayers&&separateLayers}
   <p>Timeline layer: {timelineLayerName}. New sound layers will start at this frame.</p>
  {:else}

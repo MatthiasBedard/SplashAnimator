@@ -1005,6 +1005,8 @@ export function symbolTimelineAudioFixture(name?: string) {
 
 export function symbolLibraryDropFixture(name?: string) {
   const fixture = symbolTimelineAudioFixture(name);
+  const symbol = fixture.project.symbols![0];
+  symbol.timeline!.keys = [1, 2].map(frame => ({ frame, shapes: structuredClone(symbol.shapes) }));
   fixture.project.symbols![0].timeline!.layers = [{
     id: 'locked-sound', name: 'Locked sound', visible: true, locked: true, keys: [{ frame: 0, shapes: [] }],
   }];
@@ -1425,7 +1427,7 @@ export async function editSoundInSymbolKeyframe(page: Page, verifyPreview: (dial
 
   await sound.getByRole('button', { name: 'Edit audio clip: Beep', exact: true }).click();
   const editor = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
-  await expect(editor.getByText(/Every symbol sound belongs to a timeline layer/)).toBeVisible();
+  await expect(editor.getByText('Choose a keyframe on an unlocked layer for each new clip or changed start frame.')).toBeVisible();
   await editor.getByLabel('Clip 1 out point samples', { exact: true }).fill('3000');
   await editor.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
   await expect(editor.getByText('Audio clips applied.', { exact: true })).toBeVisible();
@@ -1593,6 +1595,7 @@ export function symbolAudioCutFixture(name?: string, action: SymbolAudioCut = 's
 
 export function expectSymbolAudioCut(project: Project, original: Project, action: SymbolAudioCut) {
   const [cue, locked] = original.symbols![0].timeline!.audioClips!;
+  if (action !== 'end') expect(project.symbols![0].timeline!.keys.some(key => key.frame === 3 && !key.endOfLayer)).toBe(true);
   if (action === 'window' || action === 'stream') {
     expect(project.schemaVersion).toBe(action === 'stream' ? 79 : 78);
     expect(project.symbols![0].timeline!.audioClips).toEqual([
@@ -1869,10 +1872,11 @@ export function expectSymbolAudioSolo(project: Project, original: Project) {
 
 export function symbolAudioPlacementFixture(name?: string) {
   const fixture = symbolAudioCutFixture(name, 'start');
-  const timeline = fixture.project.symbols![0].timeline!;
+  const symbol = fixture.project.symbols![0], timeline = symbol.timeline!;
   timeline.duration = 12;
+  timeline.keys = [{ frame: 1, shapes: structuredClone(symbol.shapes) }];
   timeline.layers!.push({ id: 'destination-sound', name: 'Destination sound', visible: true, locked: false,
-    keys: [{ frame: 0, shapes: [] }] });
+    keys: [{ frame: 0, shapes: [] }, { frame: 6, shapes: [] }] });
   return fixture;
 }
 

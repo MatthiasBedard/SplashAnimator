@@ -1,4 +1,5 @@
-import { id, layerFrameCount, setLayerFrameCount, validateProject, type LiveMotionSpan, type Project } from '../../../packages/document/src';
+import { id, layerFrameCount, setLayerFrameCount, validateProject, type AudioClip, type LiveMotionSpan, type Project } from '../../../packages/document/src';
+import { isAudioKeyframe } from '../../../packages/animation/src/audio-frame-anchors';
 import { liveNumericChannels, liveColorChannels, validateLiveGraphicData } from '../../../packages/document/src/live-motion';
 import { insertRootKey, editRootExposure } from '../../../packages/animation/src/timeline';
 import { publishFrameAnnotations } from '../../../packages/animation/src/frame-annotations';
@@ -49,6 +50,22 @@ export function prepareTimelineKeyframe(
 ): Project {
   if (typeof blank !== 'boolean') throw Error('Choose an original keyframe type.');
   return prepareTimelineFrameInsertion(source, layerId, at, blank ? 'blank' : 'key', validate);
+}
+
+export type AudioCutAnchor = Pick<AudioClip, 'id' | 'layerId' | 'startFrame'>;
+
+/** A split or trim-start on a layer creates its boundary key in the same edit. */
+export function prepareAudioCutKeys(source: Project, clips: readonly AudioClip[], cuts: readonly AudioCutAnchor[],
+    symbolId?: string): Project {
+  const pending = new Map(cuts.map(cut => [cut.id, cut]));
+  let candidate = source;
+  for (const clip of clips) {
+    const cut = pending.get(clip.id);
+    if (!cut?.layerId || cut.layerId !== clip.layerId || cut.startFrame !== clip.startFrame) continue;
+    if (!isAudioKeyframe(candidate.layers.find(layer => layer.id === cut.layerId), cut.startFrame))
+      candidate = prepareTimelineFrameInsertion(candidate, cut.layerId, cut.startFrame, 'key', undefined, symbolId);
+  }
+  return candidate;
 }
 /** The clicked authoring column owns the target independently of the current
  * playable frame. Duration extension is part of the same detached edit. */

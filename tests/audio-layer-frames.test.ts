@@ -89,14 +89,13 @@ it('preserves audio-only animated clipboard rows and upgrades a paste after undo
   expect(p).toEqual(before);
 });
 
-it('inserts a held frame after the cursor but leaves sound cues unchanged for artwork-only keys',()=>{
+it('shifts audio with time and removes only the cue attached to the removed key',()=>{
   const p=fixture(),owner=p.layers[0].id;
   editRootExposure(p,owner,5,'insert-frame');
   expect(anchors(p)).toEqual({'cue-2':2,'cue-5':5,'cue-8':9,'cue-12':13,other:5,scene:5});
-  const audio=clone(p.audioClips);
   insertRootKey(p,owner,5,true);editRootExposure(p,owner,5,'remove-key');
   insertRootKey(p,owner,9);removeLayerKeyframes(p,[owner],9,9);
-  expect(p.audioClips).toEqual(audio);expect(p.duration).toBe(25);
+  expect(anchors(p)).toEqual({'cue-2':2,'cue-12':13,other:5,scene:5});expect(p.duration).toBe(25);
 });
 
 it('moves audio-only ranges across layers and captures overlapping source rows before replacement',()=>{

@@ -8020,7 +8020,7 @@ test('audio clip editor keeps keyboard focus during draft edits and returns it o
   await page.keyboard.press('Enter');
   await expect(dialog.getByRole('status')).toHaveText('Audio clips applied.');
   const applied = await read();
-  expect(applied.audioClips).toEqual([{ id: expect.any(String), assetId: 'a', startFrame: 0, offsetSamples: 0, gain: 1 }]);
+  expect(applied.audioClips).toEqual([{ id: expect.any(String), assetId: 'a', layerId: project.layers[0].id, startFrame: 0, offsetSamples: 0, gain: 1 }]);
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(control).toBeFocused();
@@ -8030,6 +8030,7 @@ test('audio clip editor keeps keyboard focus during draft edits and returns it o
 
 test('audio clip editor applies atomically with undo redo and discarded drafts',async({page})=>{
  const p=newProject();p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:8000}}];p.assets.push({id:'b',path:'assets/audio/b.wav',audio:{name:'B',format:'pcm16-wav',sampleRate:8000,channels:1,frames:5000}});p.audioClips=[{id:'original',assetId:'a',startFrame:0,offsetSamples:0,gain:1}];
+ p.schemaVersion=63;p.layers[0].keys.push({frame:12,shapes:[]});p.audioClips[0].layerId=p.layers[0].id;
  await page.addInitScript(p=>localStorage.setItem('splash-recovery-v1',JSON.stringify({project:p,folder:null,manifest:null})),p);
  await page.goto('/');
  const recover=page.getByRole('button',{name:'Recover changes',exact:true});
@@ -8042,7 +8043,7 @@ test('audio clip editor applies atomically with undo redo and discarded drafts',
  await dialog.getByRole('button',{name:'Add audio clip',exact:true}).click();await dialog.getByLabel('Clip 2 gain').fill('17');
  await dialog.getByRole('button',{name:'Apply audio clips',exact:true}).click();await expect(dialog.getByRole('alert')).toContainText('gain');expect((await read()).audioClips).toEqual(p.audioClips);
  await dialog.getByLabel('Clip 2 gain').fill('0.25');
- await dialog.getByLabel('Clip 1 start frame').fill('');await dialog.getByRole('button',{name:'Apply audio clips',exact:true}).click();await expect(dialog.getByRole('alert')).toContainText('timing');expect((await read()).audioClips).toEqual(p.audioClips);
+ await dialog.getByLabel('Clip 1 start frame').fill('12');await dialog.getByRole('button',{name:'Apply audio clips',exact:true}).click();await expect(dialog.getByRole('alert')).toContainText('keyframe');expect((await read()).audioClips).toEqual(p.audioClips);
  await dialog.getByLabel('Clip 1 start frame').fill('13');await dialog.getByLabel('Clip 1 offset samples').fill('8001');await dialog.getByRole('button',{name:'Apply audio clips',exact:true}).click();await expect(dialog.getByRole('alert')).toContainText('timing');expect((await read()).audioClips).toEqual(p.audioClips);
  await dialog.getByLabel('Clip 1 offset samples').fill('4000');
  for(const value of ['', '-1', '4001']){await dialog.getByLabel('Clip 1 fade in samples').fill(value);await dialog.getByRole('button',{name:'Apply audio clips',exact:true}).click();await expect(dialog.getByRole('alert')).toContainText('fade');expect((await read()).audioClips).toEqual(p.audioClips);}

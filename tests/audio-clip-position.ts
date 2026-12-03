@@ -26,6 +26,9 @@ export async function duplicateAudioClipFromTimeline(page: Page, project: Projec
  await destination.fill('25');
  await destination.press('Enter');
  await expect(dialog.getByRole('alert')).toContainText('whole frame');
+ await destination.fill('6');
+ await destination.press('Enter');
+ await expect(dialog.getByRole('alert')).toContainText('keyframe');
  await destination.press('Escape');
  await expect(origin).toBeFocused();
  expect(await read()).toEqual(before);
@@ -71,6 +74,10 @@ export async function moveAudioClipFromTimeline(page: Page, project: Project, la
  await destination.fill('0');
  await destination.press('Enter');
  await expect(dialog.getByRole('alert')).toContainText('whole frame');
+ expect(await read()).toEqual(before);
+ await destination.fill('6');
+ await destination.press('Enter');
+ await expect(dialog.getByRole('alert')).toContainText('keyframe');
  expect(await read()).toEqual(before);
  await destination.press('Escape');
  await expect(origin).toBeFocused();

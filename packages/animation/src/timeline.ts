@@ -1,6 +1,6 @@
 import { liveNumericChannels, liveColorChannels } from '../../document/src/live-motion';
 import { copyLayerArtwork } from './layers';
-import { planAudioFrameAnchors } from './audio-frame-anchors';
+import { isAudioKeyframe, planAudioFrameAnchors } from './audio-frame-anchors';
 import { mapFrameAnnotations, moveFrameAnnotations, publishFrameAnnotations, retimeFrameAnnotations } from './frame-annotations';
 import { graphicFrameAtAge } from './motion-symbols';
 import { createBasicMotionSpan, reverseBasicMotionSpan } from './motion-spans';
@@ -493,7 +493,9 @@ export function editRootExposure(
   const index = extend ? -1 : layer.keys.findIndex((key) => key.frame === frame);
   if (!extend && (frame === 0 || index < 0)) return;
   const ownedAudio = extend && project.audioClips?.some(clip => clip.layerId !== undefined);
-  const bound = project.opacityBindings !== undefined || ownedAudio;
+  const removedAudio = !extend && isAudioKeyframe(layer, frame) &&
+    project.audioClips?.some(clip => clip.layerId === layerId && clip.startFrame === frame);
+  const bound = project.opacityBindings !== undefined || ownedAudio || removedAudio;
   if (bound) validateProject(project);
   const duration = project.duration + (extend ? 1 : 0);
   const keys = extend
@@ -507,6 +509,8 @@ export function editRootExposure(
   });
   if (ownedAudio) publishAudioClips(candidate, planAudioFrameAnchors(project.audioClips!, [layerId], project.duration, duration,
     { kind: 'insert', at: frame + 1, count: 1 }));
+  if (removedAudio) publishAudioClips(candidate, project.audioClips!.filter(clip =>
+    clip.layerId !== layerId || clip.startFrame !== frame));
   if (bound) {
     const next = { ...layer, keys };
     if (extend) {
@@ -528,7 +532,7 @@ export function editRootExposure(
   layer.keys = keys;
   project.duration = duration;
   publishFrameAnnotations(project, candidate);
-  if (ownedAudio) publishAudioClips(project, candidate.audioClips!);
+  if (ownedAudio || removedAudio) publishAudioClips(project, candidate.audioClips ?? []);
 }
 
 const reconnectableLiveFields = new Set([
@@ -704,6 +708,14 @@ export function removeLayerKeyframes(project: Project, ids: readonly string[], s
     entry.layerId && selected.has(entry.layerId) &&
     !layers.find(layer => layer.id === entry.layerId)?.keys.some(key => key.frame === entry.frame && !key.endOfLayer)
       ? null : entry);
+  if (project.audioClips?.some(clip => clip.layerId && selected.has(clip.layerId))) {
+    const before = new Map(project.layers.map(layer => [layer.id, layer]));
+    const after = new Map(layers.map(layer => [layer.id, layer]));
+    publishAudioClips(candidate, project.audioClips.filter(clip =>
+      !clip.layerId || !selected.has(clip.layerId) ||
+      !isAudioKeyframe(before.get(clip.layerId), clip.startFrame) ||
+      isAudioKeyframe(after.get(clip.layerId), clip.startFrame)));
+  }
   validateProject(candidate);
   for (const { layer, spans } of liveJoins) {
     const view = { ...candidate, layers: layers.map(track =>
@@ -713,6 +725,7 @@ export function removeLayerKeyframes(project: Project, ids: readonly string[], s
   }
   project.layers = layers;
   publishFrameAnnotations(project, candidate);
+  if (candidate.audioClips !== project.audioClips) publishAudioClips(project, candidate.audioClips ?? []);
 }
 
 export type FramePasteOptions = { holdPastedArtwork?: boolean };

@@ -7,6 +7,7 @@ import { pcm16WavFixture } from './wav-fixture';
 export function libraryAudioPlacementFixture(name?: string, drumRate = 8000) {
   const project = newProject(name);
   project.layers[0].name = 'Sound placement';
+  project.layers[0].keys.push({ frame: 6, shapes: [] });
   project.layers.push({ ...newLayer('Locked sounds'), locked: true });
   project.assets = [
     { id: 'bell', path: 'assets/audio/bell.wav', audio: { name: 'Bell', format: 'pcm16-wav', sampleRate: 8000, channels: 1, frames: 800 } },
@@ -141,6 +142,9 @@ export async function placeLibraryAudioAtCell(page: Page, original: Project) {
   const rightClick = (y: number) => timeline.click({ button: 'right', position: { x: 6 * 18 + 8, y } });
   const before = await read();
 
+  await timeline.click({ button: 'right', position: { x: 5 * 18 + 8, y: 68 } });
+  await expect(menuItem).toBeDisabled();
+  await page.keyboard.press('Escape');
   await rightClick(40);
   await expect(menuItem).toBeDisabled();
   await page.keyboard.press('Escape');
@@ -204,7 +208,7 @@ export async function placeLibraryAudioSelection(page: Page, original: Project, 
   const layers = (await read())!.layers;
   const newLayers = separateLayers ? layers.slice(original.layers.length).reverse() : [];
   expect(newLayers).toEqual(separateLayers ? original.assets.map(asset => ({
-    id: expect.any(String), name: asset.audio!.name, visible: true, locked: false, keys: [{ frame: 0, shapes: [] }],
+    id: expect.any(String), name: asset.audio!.name, visible: true, locked: false, keys: [{ frame: 0, shapes: [] }, { frame: 6, shapes: [] }],
   })) : []);
   const audioClips = original.assets.map((asset, i) => ({
     id: expect.any(String), assetId: asset.id, startFrame: 6, layerId: newLayers[i]?.id ?? original.layers[0].id,

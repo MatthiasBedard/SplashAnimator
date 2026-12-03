@@ -1,4 +1,26 @@
-import type { AudioClip } from '../../document/src';
+import type { AudioClip, Layer, Project } from '../../document/src';
+
+export function isAudioKeyframe(layer: Layer | undefined, frame: number): boolean {
+  return !!layer && layer.keys.some(key => key.frame === frame && !key.endOfLayer) &&
+    !layer.motionSpans?.some(span => span.autoRefresh && span.start < frame && frame < span.end);
+}
+
+/** Existing clips can still be mixed or removed after opening older projects. */
+export function assertAudioKeyframePlacements(project: Project, clips: readonly AudioClip[],
+    sceneCuts: readonly Pick<AudioClip, 'id' | 'layerId' | 'startFrame'>[] = []): void {
+  const previous = project.audioClips ?? [];
+  const original = new Map(previous.map(clip => [clip.id, clip]));
+  const sceneStarts = new Map(sceneCuts.filter(clip => clip.layerId === undefined).map(clip => [clip.id, clip.startFrame]));
+  const layers = new Map(project.layers.map(layer => [layer.id, layer]));
+  for (const clip of clips) {
+    const prior = original.get(clip.id);
+    if (prior && prior.layerId === clip.layerId && prior.startFrame === clip.startFrame) continue;
+    if (clip.layerId === undefined && sceneStarts.get(clip.id) === clip.startFrame) continue;
+    const layer = clip.layerId === undefined ? undefined : layers.get(clip.layerId);
+    if (!layer || layer.locked || !isAudioKeyframe(layer, clip.startFrame))
+      throw Error('Choose a keyframe on an unlocked layer to place audio.');
+  }
+}
 
 /** Layer ownership is versioned in the document; plans do not mutate it. */
 export type LayerAudioAnchor = AudioClip;

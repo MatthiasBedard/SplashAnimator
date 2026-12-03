@@ -1698,6 +1698,7 @@ for (const [destination, separateLayers] of [['timeline', false], ['Stage', fals
     const project = newProject(fixtureName);
     const layer = project.layers[0];
     layer.name = 'Audio target';
+    layer.keys.push({ frame: 6, shapes: [] });
     const folder = path.join(root, fixtureName + '.spl');
     await mkdir(folder);
     const store = new NodeDirectoryStore(folder);
@@ -2176,6 +2177,7 @@ for (const duplicate of [false, true]) test(`Windows timeline audio ${duplicate 
  try{
   const {project,bytes}=audioFadeFixture();project.name=fixtureName;project.audioClips![0].layerId=project.layers[0].id;
   const destination = newLayer('Destination audio'), locked = newLayer('Locked audio');
+  destination.keys.push({ frame: 3, shapes: [] }, { frame: 6, shapes: [] });
   locked.locked = true;
   project.layers.unshift(destination, locked);
   const folder=path.join(root,project.name+'.spl');await mkdir(folder);const store=new NodeDirectoryStore(folder);
@@ -4273,6 +4275,10 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
     const project = newProject(fixtureName), folder = path.join(root, project.name + '.spl');
+    project.layers[0].keys.push({ frame: 6, shapes: [] });
+    const destination = newLayer('Second audio layer');
+    destination.keys.push({ frame: 6, shapes: [] });
+    project.layers.push(destination);
     if (stereoFormat === 'wav')
       project.libraryFolders = [{ id: 'sounds', name: 'Sounds' }, { id: 'percussion', name: 'Percussion', parentId: 'sounds' }];
     await mkdir(folder);
@@ -4645,7 +4651,7 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
     await outPoint.fill('0.15');
     await page.getByLabel('Clip 1 fade out (seconds)',{exact:true}).fill('0.05');
     await page.getByRole('combobox',{name:'Clip 1 timeline layer',exact:true}).selectOption(placed.layers[0].id);
-    await page.getByRole('combobox',{name:'Clip 2 timeline layer',exact:true}).selectOption('');
+    await page.getByRole('combobox',{name:'Clip 2 timeline layer',exact:true}).selectOption(destination.id);
     await page.getByLabel('Mute clip 1',{exact:true}).check();
     await page.getByLabel('Solo clip 1 in project mix',{exact:true}).check();
     await page.getByLabel('Scene master volume (%)',{exact:true}).fill('50');
@@ -4669,7 +4675,7 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
     expect(trimmed.audioClips![0].balance).toBe(-.5);
     expect(trimmed.audioClips![0].repeatCount).toBe(3);
     expect(trimmed.audioClips![0]).toMatchObject({layerId:placed.layers[0].id,offsetSamples:2400,endSamples:7200,fadeOutSamples:2400,muted:true,solo:true});
-    expect(trimmed.audioClips![1].layerId).toBeUndefined();
+    expect(trimmed.audioClips![1].layerId).toBe(destination.id);
     await page.keyboard.press('Escape');
     await timeline.press('Control+z');
     await expect.poll(()=>projectSnapshot(page)).toEqual(placed);
@@ -4698,9 +4704,9 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
     await expect(page.getByLabel('Clip 1 envelope point 1 volume (%)',{exact:true})).toHaveValue('25');
     await expect(page.getByLabel('Clip 1 envelope point 2 sample',{exact:true})).toHaveValue('2400');
     await expect(page.getByRole('combobox',{name:'Clip 1 timeline layer',exact:true})).toHaveValue(placed.layers[0].id);
-    await expect(page.getByRole('combobox',{name:'Clip 2 timeline layer',exact:true})).toHaveValue('');
-    // Closing a detached-owner draft must not change the reopened document.
-    await page.getByRole('combobox',{name:'Clip 1 timeline layer',exact:true}).selectOption('');
+    await expect(page.getByRole('combobox',{name:'Clip 2 timeline layer',exact:true})).toHaveValue(destination.id);
+    // Closing a draft with a changed owner must not change the reopened document.
+    await page.getByRole('combobox',{name:'Clip 1 timeline layer',exact:true}).selectOption(destination.id);
     expect((await loadProject(new NodeDirectoryStore(folder))).project).toEqual(trimmed);
     await page.keyboard.press('Escape');
     await control.click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();

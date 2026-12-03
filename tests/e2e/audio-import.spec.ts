@@ -858,7 +858,7 @@ test('replaces a Library sound while preserving its timeline edits', async ({ pa
   );
 });
 
-test('places a Library sound from an empty timeline cell', async ({ page }) => {
+test('places a Library sound on a blank keyframe', async ({ page }) => {
   const { project, files } = libraryAudioPlacementFixture();
   const folder = 'C:/SplashTests/LibrarySoundAtCell.spl';
   await page.addInitScript(({ project, files, folder }) => {
@@ -949,6 +949,7 @@ for (const [destination, separateLayers] of [['timeline', false], ['Stage', fals
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
   const project = newProject(), target = newLayer('Audio target');
+  target.keys.push({ frame: 6, shapes: [] });
   project.layers.push(target);
   const folder = 'C:/SplashTests/TimelineAudioBatch.spl';
   await page.addInitScript(({ project, folder, license }) => {
@@ -1014,6 +1015,7 @@ for (const [destination, separateLayers] of [['timeline', false], ['Stage', fals
   expect(after.layers.slice(0, project.layers.length)).toEqual(project.layers);
   const newLayers = after.layers.slice(project.layers.length).reverse();
   expect(newLayers.map(layer => layer.name)).toEqual(separateLayers ? names : []);
+  expect(newLayers.every(layer => layer.keys.some(key => key.frame === 6 && !key.endOfLayer))).toBe(true);
   expect(after.audioClips).toEqual(after.assets.map((asset, i) => ({
     id: expect.any(String), assetId: asset.id, startFrame: 6, layerId: newLayers[i]?.id ?? target.id, offsetSamples: 0, gain: 1,
   })));
@@ -1046,13 +1048,14 @@ for (const [destination, separateLayers] of [['timeline', false], ['Stage', fals
   ]);
 });
 
-test('imports audio from an empty timeline cell onto its unlocked layer', async ({ page }, testInfo) => {
+test('imports audio onto a keyframe and rejects a regular timeline cell', async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing test fixture.');
   const originalViewport = page.viewportSize()!;
   await page.setViewportSize({ width: 1024, height: 560 });
   const project = newProject();
   project.layers[0].name = 'Audio';
+  project.layers[0].keys.push({ frame: 6, shapes: [] });
   project.layers.push({ ...newLayer('Locked'), locked: true });
   project.libraryFolders = [{ id: 'sounds', name: 'Sounds' }, { id: 'percussion', name: 'Percussion', parentId: 'sounds' }];
   const folder = 'C:/SplashTests/TimelineImport.spl';
@@ -1084,6 +1087,11 @@ test('imports audio from an empty timeline cell onto its unlocked layer', async 
   const dialog = page.getByRole('dialog', { name: 'Import audio', exact: true });
   const file = dialog.getByLabel('Audio file');
   const clickCell = (y: number) => timeline.click({ button: 'right', position: { x: 6 * 18 + 8, y } });
+  await timeline.click({ button: 'right', position: { x: 5 * 18 + 8, y: 68 } });
+  await expect(item).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await dropAudioBatch(timeline, new Uint8Array(44), new Uint8Array(44), 5);
+  await expect(dialog).toHaveCount(0);
   await clickCell(40);
   await expect(item).toBeDisabled();
   await page.keyboard.press('Escape');
@@ -1191,6 +1199,12 @@ test('imports audio from an empty timeline cell onto its unlocked layer', async 
   await timeline.press('Control+Shift+z');
   await expect.poll(() => recovery(page)).toEqual(imported);
   await expect(wave).toHaveAttribute('d', /^M108\.5,/);
+  await clickCell(68);
+  await page.getByRole('menuitem', { name: 'Remove keyframes', exact: true }).click();
+  await expect.poll(async () => (await recovery(page) as Project).audioClips).toBeUndefined();
+  expect((await recovery(page) as Project).assets).toEqual(imported.assets);
+  await timeline.press('Control+z');
+  await expect.poll(() => recovery(page)).toEqual(imported);
   const libraryFolder = page.getByLabel('Library folder', { exact: true });
   await libraryFolder.selectOption('sounds');
   await importAudioIntoLibraryFolder(page, bytes);
@@ -1857,6 +1871,7 @@ test('duplicates audio to another layer with one shared asset and exact overlap'
   volumeEnvelope: [{ sample: 0, gain: .5 }, { sample: 1000, gain: 1 }],
  });
  const destination = newLayer('Destination audio'), locked = newLayer('Locked audio');
+ destination.keys.push({ frame: 6, shapes: [] });
  locked.locked = true;
  project.layers.unshift(destination, locked);
  await page.addInitScript(({ project, bytes, folder, license }) => {
@@ -1903,6 +1918,8 @@ test('duplicates audio to another layer with one shared asset and exact overlap'
 
 test('moves an audio clip to the playhead with retained trim and export timing',async({page})=>{
  const {project,bytes}=audioFadeFixture(),folder='C:/SplashTests/ClipPosition.spl',license=process.env.SPLASH_TEST_LICENSE;
+ project.layers[0].keys.push({frame:3,shapes:[]},{frame:6,shapes:[]});
+ project.audioClips![0].layerId=project.layers[0].id;
  await page.addInitScript(({project,bytes,folder,license})=>{
   if(window!==window.top)return;localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder,manifest:null}));
   Reflect.set(window,'__TAURI_INTERNALS__',{metadata:{currentWindow:{label:'main'}},invoke:async(command:string,args?:unknown)=>command==='project_operation'?((args as {request:{op:string}}).request.op==='select'?folder:false):command==='read_license'?license:command==='project_audio_read'?Uint8Array.from(bytes).buffer:null});
@@ -3482,6 +3499,7 @@ for (const owner of ['layer', 'scene'] as const) test(`splits a trimmed ${owner}
    offsetSamples: 400, endSamples: 4400, gain: .6, fadeInSamples: 80, fadeOutSamples: 160,
    volumeEnvelope: [{ sample: 0, gain: .25 }, { sample: 2600, gain: 1 }],
    balanceEnvelope: [{ sample: 0, balance: -1 }, { sample: 3200, balance: 1 }] }];
+ if (owner === 'layer') project.layers[0].keys.push({ frame: 1, shapes: [] });
  const bytes = pcm16WavFixture([Array.from({ length: 4800 }, (_, i) => (i * 731) % 20000 - 10000)]);
  await page.addInitScript(({ project, folder, license, bytes }) => {
    if (window !== window.top) return;
@@ -3613,6 +3631,7 @@ for (const owner of ['layer', 'scene'] as const) test(`splits a trimmed ${owner}
  expect(applied.audioClips).toHaveLength(2);
  expect(applied.audioClips[0]).toMatchObject({ endSamples: 2000, fadeInSamples: 80 });
  expect(applied.audioClips[1]).toMatchObject({ startFrame: 5, offsetSamples: 2000, fadeOutSamples: 160 });
+ if (owner === 'layer') expect(applied.layers[0].keys).toContainEqual({ frame: 5, shapes: [] });
  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
  const exported = await wav();
  expect(exported).toEqual(original);
@@ -3664,6 +3683,7 @@ for (const owner of ['layer', 'scene'] as const) test(`splits a trimmed ${owner}
  expect(fromMenu.audioClips).toHaveLength(2);
  expect(fromMenu.audioClips![0]).toEqual(applied.audioClips![0]);
  expect({ ...fromMenu.audioClips![1], id: applied.audioClips![1].id }).toEqual(applied.audioClips![1]);
+ expect(fromMenu.layers).toEqual(applied.layers);
  await timeline.press('Control+z');
  await expect.poll(() => recovery(page)).toEqual(project);
  await timeline.press('Control+Shift+z');
@@ -3738,6 +3758,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
  test.skip(!license,'Run with the isolated licensing fixture.');
  const project=newProject(),folder='C:/SplashTests/Compressed.spl';
  project.duration=200;
+ project.layers[0].keys.push({frame:6,shapes:[]},{frame:12,shapes:[]},{frame:32,shapes:[]});
  if(placeOnTimeline)for(let i=2;i<=9;i++)project.layers.push({...structuredClone(project.layers[0]),id:`audio-layer-${i}`,name:`Audio test layer ${i}`});
  else project.layers.push(
   {...structuredClone(project.layers[0]),id:'audio-target',name:'Audio drop target'},
@@ -3946,9 +3967,9 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
  }
  const stage=page.getByLabel('Drawing stage',{exact:true});
  if(placeOnTimeline){
-  // Also exercise legacy scene-level mixing and explicit reassignment below.
+  // Put both clips on another layer, then move one back to test independent frame edits.
   await control.click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
-  for(const i of [1,2])await page.getByRole('combobox',{name:`Clip ${i} timeline layer`,exact:true}).selectOption('');
+  for(const i of [1,2])await page.getByRole('combobox',{name:`Clip ${i} timeline layer`,exact:true}).selectOption(project.layers[1].id);
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
  }
@@ -3957,8 +3978,9 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   const lane=page.locator('[data-waveform-state]');
   await expect(lane).toHaveAttribute('data-waveform-state','ready');
   await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveText('2 clips');
-  await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveAttribute('title','At this frame: tone.mp3 (Scene audio), tone.opus (Scene audio). Silent clips are included.');
-  await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveAccessibleDescription('At this frame: tone.mp3 (Scene audio), tone.opus (Scene audio). Silent clips are included.');
+  const description=`At this frame: tone.mp3 (${project.layers[1].name}), tone.opus (${project.layers[1].name}). Silent clips are included.`;
+  await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveAttribute('title',description);
+  await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveAccessibleDescription(description);
   await expect(lane.locator('[data-current-enabled-audio-spans]')).not.toHaveAttribute('d','');
   const waveformPosition=lane.getByRole('slider',{name:'Audio waveform timeline position',exact:true});
   await waveformPosition.click({position:{x:5*18+9,y:23}});
@@ -4043,7 +4065,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   };
   await editClips();
   const layerOwner=page.getByRole('combobox',{name:'Clip 1 timeline layer',exact:true});
-  await expect(layerOwner).toHaveValue('');
+  await expect(layerOwner).toHaveValue(project.layers[1].id);
   await layerOwner.selectOption(imported.layers[0].id);
   expect(await recovery(page)).toEqual(imported);
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
