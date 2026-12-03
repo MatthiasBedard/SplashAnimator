@@ -3,7 +3,7 @@ import {expect,it} from 'vitest';
 import {decodePcmAiff} from '../packages/audio/src/aiff';
 import {encodePcm16Wav} from '../packages/audio/src/wav-encode';
 import {decodePcm16Wav,decodePcmWav} from '../packages/audio/src/wav';
-import {surroundPcm16WavFixture} from './wav-fixture';
+import {extensibleWavFixture,surroundPcm16WavFixture} from './wav-fixture';
 import {audioImportFormat} from '../packages/audio/src/import-formats';
 import {g711AifcFixture,float32AifcFixture,float64AifcFixture,leftAlignedAiffFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,dpcmAifcFixture,taggedPcmAifcFixture,twosPcmAifcFixture,unsignedPcmAifcFixture,withAiffChannelTag,blockAlignedAiffFixture,adp4AifcFixture} from './aiff-fixture';
 
@@ -99,6 +99,35 @@ it.each([
     expect(() => decodePcmAiff(tagged, { maxPcmBytes: 255 })).toThrow(/budget/);
     expect(() => decodePcmAiff(source)).toThrow(/MPEG 7\.1 channel layout/);
     expect(() => decodePcmAiff(withAiffChannelTag(tagged, layout))).toThrow(/channel layout/);
+  }
+});
+
+it.each([
+  [32, float32AifcFixture],
+  [64, float64AifcFixture],
+] as const)('downmixes tagged %i-bit float AIFF-C at source precision and validates every speaker', (bits, create) => {
+  const tag = (127 << 16) | 8; // MPEG 7.1 B uses center and wide speakers before the fronts.
+  const order = [2, 6, 7, 0, 1, 4, 5, 3];
+  const boundary = (2 + Math.SQRT1_2) / 65536;
+  const wavChannels = Array.from({ length: 8 }, (_, speaker) => [
+    ...Array.from({ length: 8 }, (_, frame) => frame === speaker ? .5 : 0),
+    1, -1, speaker === 0 ? boundary - 2 ** -55 : 0, speaker === 0 ? boundary + 2 ** -55 : 0,
+  ]);
+  const source = create(order.map(speaker => wavChannels[speaker]), 3);
+  const tagged = withAiffChannelTag(source, tag), original = tagged.slice();
+  const result = decodePcmAiff(tagged);
+  const reference = decodePcmWav(extensibleWavFixture(wavChannels, 44100, bits, true, bits, 0x6cf));
+  expect(result).toMatchObject({ frames: 12, sampleRate: 44100, channels: reference.channels });
+  if (bits === 64) expect(Array.from(result.channels[0].slice(-2))).toEqual([0, 1 / 32768]);
+  expect(tagged).toEqual(original);
+  expect(() => decodePcmAiff(source)).toThrow(/MPEG 7\.1 channel layout/);
+  expect(() => decodePcmAiff(tagged, { maxPcmBytes: 383 })).toThrow(/budget/);
+
+  for (const invalid of [NaN, Infinity, 1.125, -1.125]) {
+    const malformed = wavChannels.map(channel => [...channel]);
+    malformed[3][0] = invalid; // LFE is omitted from output, but still validated.
+    const badFile = withAiffChannelTag(create(order.map(speaker => malformed[speaker])), tag);
+    expect(() => decodePcmAiff(badFile)).toThrow(/finite|outside/);
   }
 });
 

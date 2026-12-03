@@ -49,16 +49,23 @@ function readAiffInteger(view: DataView, at: number, width: number, little: bool
 
 const quantizePcm16 = (value: number) => Math.min(32767, Math.max(-32768, Math.round(value * 32768))) / 32768 || 0;
 
-function downmixAiffSurround(view: DataView, start: number, frames: number, count: number, width: number, little: boolean,
-  paddingMask: number, order: SurroundOrder) {
+function readAiffFloat(view: DataView, at: number, width: number) {
+  const value = width === 8 ? view.getFloat64(at) : view.getFloat32(at);
+  if (!Number.isFinite(value)) throw new Error('Float AIFF-C samples must be finite.');
+  if (value < -1 || value > 1) throw new Error('Float AIFF-C sample is outside the -1 to 1 range. Lower the source level before importing.');
+  return value;
+}
+
+function downmixAiffSurround(start: number, frames: number, count: number, width: number,
+  readSample: (at: number) => number, validateLfe: boolean, order: SurroundOrder) {
   const [left, right, leftSurround, rightSurround, center, lfe, additionalPair] = order;
   const output = [new Float32Array(frames), new Float32Array(frames)];
   const centerGain = Math.SQRT1_2;
   const surroundGain = additionalPair ? 0.5 : Math.SQRT1_2;
   const headroom = 1 + Number(center !== undefined) * centerGain + (additionalPair ? 2 : 1) * surroundGain;
-  const read = (at: number, channel: number) => readAiffInteger(view, at + channel * width, width, little, paddingMask);
+  const read = (at: number, channel: number) => readSample(at + channel * width);
   for (let frame = 0, at = start; frame < frames; frame++, at += count * width) {
-    if (paddingMask && lfe !== undefined) read(at, lfe);
+    if (validateLfe && lfe !== undefined) read(at, lfe);
     const shared = center === undefined ? 0 : read(at, center) * centerGain;
     let leftPair = read(at, leftSurround);
     let rightPair = read(at, rightSurround);
@@ -130,7 +137,7 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
    const uncompressed = encoding === 'NONE' || encoding === 'sowt';
    const supportedSize = uncompressed ? bits >= 1 && bits <= 32 : ima4 || adp4 || floatBits || [8, 16, 24, 32].includes(bits);
    const surroundPcm = ((count >= 4 && count <= 6) || count === 8) &&
-     (uncompressed || encoding === 'twos' || taggedPcmBits !== undefined);
+     (uncompressed || encoding === 'twos' || taggedPcmBits !== undefined || floatBits !== undefined);
    if(!supportedSize||(count!==1&&count!==2&&!surroundPcm)||!frames||sampleRate<8000||sampleRate>192000)throw new Error('AIFF requires supported mono, stereo, or tagged surround samples at 8000–192000 Hz.');
    if(frames*count*4>maxPcmBytes)throw new Error('AIFF decoded PCM exceeds the byte budget.');
    const storedBytes = Math.ceil(bits / 8);
@@ -165,7 +172,9 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
    const layout = count === 4 ? 'quadraphonic' : count === 8 ? 'MPEG 7.1' : `MPEG 5.${count - 5}`;
    throw new Error(`AIFF with ${count} channels requires a supported ${layout} channel layout in its CHAN chunk.`);
   }
-  return {frames,sampleRate,channels:downmixAiffSurround(view,data.at,frames,count,width,little,paddingMask,order)};
+  const readSample = floating ? (at: number) => readAiffFloat(view, at, width) :
+    (at: number) => readAiffInteger(view, at, width, little, paddingMask);
+  return {frames,sampleRate,channels:downmixAiffSurround(data.at,frames,count,width,readSample,floating || paddingMask !== 0,order)};
  }
  const channels=Array.from({length:count},()=>new Float32Array(frames));
  if (format.ima4) {
@@ -191,9 +200,7 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
    continue;
   }
   if(floating){
-   const value=width===8?view.getFloat64(at):view.getFloat32(at);
-   if(!Number.isFinite(value))throw new Error('Float AIFF-C samples must be finite.');
-   if(value < -1 || value > 1)throw new Error('Float AIFF-C sample is outside the -1 to 1 range. Lower the source level before importing.');
+   const value=readAiffFloat(view,at,width);
    channels[channel][frame]=width===8?quantizePcm16(value):value;
    continue;
   }
