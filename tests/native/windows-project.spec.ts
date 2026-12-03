@@ -5,7 +5,7 @@ import { prepareSelectedAudioExport } from '../e2e/export-settings';
 import {flacWithoutSampleTotal} from '../flac-fixture';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
-import {dragCurveWithAnotherContact} from '../audio-envelope-pointer';
+import {dragCurveWithAnotherContact,dragCurveWithPen} from '../audio-envelope-pointer';
 import { changeKeyframeClipVolume, keyframeAudioFixture, keyframeVolumeFixture, placeSoundAtSelectedKeyframe, removeSoundAtSelectedKeyframe } from '../keyframe-audio';
 import { audioAssetStopFixture, audioClipStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
 import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
@@ -1249,24 +1249,74 @@ test('Windows saves and reopens independent curves on a symbol audio clip', asyn
     await expect.poll(async () => (await loadProject(store)).project).toEqual(expected);
     await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
     await openNativeProject(app, folder);
-    await openButtonSoundTools(page);
-    await page.getByRole('button', { name: 'Control', exact: true }).click();
-    await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
     const editor = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
-    await expect(editor.getByLabel('Clip 1 offset samples', { exact: true })).toHaveValue('4800');
-    await editor.getByText('Left and right volume curves', { exact: true }).first().click();
+    const openCurves = async () => {
+      await openButtonSoundTools(page);
+      await page.getByRole('button', { name: 'Control', exact: true }).click();
+      await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
+      await expect(editor.getByLabel('Clip 1 offset samples', { exact: true })).toHaveValue('4800');
+      await editor.getByText('Left and right volume curves', { exact: true }).first().click();
+    };
+    await openCurves();
     await expect(editor.getByLabel('Clip 1 left volume point 2 sample', { exact: true })).toHaveValue('2399');
     await expect(editor.getByLabel('Clip 1 left volume point 3 (%)', { exact: true })).toHaveValue('100');
     await expect(editor.getByLabel('Clip 1 right volume point 2 sample', { exact: true })).toHaveValue('2399');
     await expect(editor.getByLabel('Clip 1 right volume point 3 (%)', { exact: true })).toHaveValue('0');
-    const rightGraph = editor.getByRole('group', { name: 'Clip 1 right volume envelope graph', exact: true });
-    await dragCurveWithAnotherContact(page, rightGraph, 65);
-    await editor.getByLabel('Clip 1 right volume point 2 sample', { exact: true }).fill('2399');
-    await editor.getByLabel('Clip 1 right volume point 2 (%)', { exact: true }).fill(String((1 - 2399 / 4799) * 100));
     await editor.getByRole('button', { name: 'Preview draft audio', exact: true }).click();
     expect(await saveWav(editor, 'reopened')).toEqual(draft);
+    await editor.getByRole('button', { name: 'Return to audio edits', exact: true }).click();
+
+    const leftGraph = editor.getByRole('group', { name: 'Clip 1 left volume envelope graph', exact: true });
+    const rightGraph = editor.getByRole('group', { name: 'Clip 1 right volume envelope graph', exact: true });
+    if (!(await leftGraph.isVisible())) await editor.getByText('Left and right volume curves', { exact: true }).first().click();
+    const leftPoint = editor.getByLabel('Clip 1 left volume point 2 (%)', { exact: true });
+    const rightPoint = editor.getByLabel('Clip 1 right volume point 2 (%)', { exact: true });
+    const leftSample = editor.getByLabel('Clip 1 left volume point 2 sample', { exact: true });
+    const rightSample = editor.getByLabel('Clip 1 right volume point 2 sample', { exact: true });
+    const leftBeforeTouch = await leftPoint.inputValue();
+    await dragCurveWithAnotherContact(page, rightGraph, 65);
+    await expect(leftPoint).toHaveValue(leftBeforeTouch);
+    await expect(leftSample).toHaveValue('2399');
+    await dragCurveWithPen(page, leftGraph, 35);
+    await expect(leftPoint).toHaveValue('35');
+    await expect(rightPoint).toHaveValue('65');
+    const leftAt = Number(await leftSample.inputValue()), rightAt = Number(await rightSample.inputValue());
+    for (const sample of [leftAt, rightAt]) expect(Math.abs(sample - 2399)).toBeLessThan(25);
+
+    const edited = structuredClone(expected);
+    const clip = edited.symbols![0].timeline!.audioClips![0];
+    clip.leftVolumeEnvelope![1] = { sample: leftAt, gain: .35 };
+    clip.rightVolumeEnvelope![1] = { sample: rightAt, gain: .65 };
+    await editor.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
+    await expect(editor.getByText('Audio clips applied.', { exact: true })).toBeVisible();
+    await editor.getByRole('button', { name: 'Close dialog', exact: true }).click();
+    await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+    await page.keyboard.press('Control+s');
+    await expect.poll(async () => (await loadProject(store)).project).toEqual(edited);
+
+    await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
+    await openNativeProject(app, folder);
+    await openCurves();
+    await expect(leftPoint).toHaveValue('35');
+    await expect(rightPoint).toHaveValue('65');
+    await expect(leftSample).toHaveValue(String(leftAt));
+    await expect(rightSample).toHaveValue(String(rightAt));
+    await editor.getByRole('button', { name: 'Preview draft audio', exact: true }).click();
+    const editedWav = decodePcm16Wav(await saveWav(editor, 'pointer-reopened'));
+    expect(editedWav).toMatchObject({ sampleRate: 48000, frames: 9600 });
+    const gainAt = (sample: number, middle: number, gain: number, first: number, last: number) =>
+      sample < middle ? first + (gain - first) * sample / middle : gain + (last - gain) * (sample - middle) / (4799 - middle);
+    let editedError = 0;
+    for (let i = 0; i < 9600; i++) {
+      const [left, right] = expectedSymbolClipEffectsSample(i);
+      const sample = (i - 2400 + 4800) % 4800;
+      editedError = Math.max(editedError,
+        Math.abs(editedWav.channels[0][i] * 32768 - Math.round(left * gainAt(sample, leftAt, .35, 0, 1))),
+        Math.abs(editedWav.channels[1][i] * 32768 - Math.round(right * gainAt(sample, rightAt, .65, 1, 0))));
+    }
+    expect(editedError).toBeLessThanOrEqual(1);
     expect(await store.readAudio(assetPath)).toEqual(bytes);
-    expect((await loadProject(store)).project).toEqual(expected);
+    expect((await loadProject(store)).project).toEqual(edited);
   } finally {
     await app?.close();
   }
