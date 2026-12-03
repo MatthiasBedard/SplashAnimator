@@ -12949,22 +12949,17 @@
     return project.assets.filter(asset => ids.has(asset.id));
   });
   const htmlLoopMovieAudio = $derived(htmlAudioFormat === 'wav-loop');
+  const isIndependentAudioClip = (clip: AudioClip) =>
+    (clip.startMode === 'event' || clip.startMode === 'if-idle') && !clip.loopToEnd;
+  const hasSceneEventAudio = $derived(!!project.audioClips?.some(isIndependentAudioClip));
   const htmlUseMovieAudio = $derived(sceneHasMovieAudio && (htmlLoopMovieAudio ||
     ((htmlAudioFormat==='wav'||htmlAudioFormat==='opus'||htmlAudioFormat==='wav-events') &&
-      (htmlIncludeMovieAudio || !sceneAudioAssets.length))));
+      (htmlIncludeMovieAudio || !sceneAudioAssets.length || htmlAudioFormat === 'wav-events' && !hasSceneEventAudio))));
   const firstPassSoundtrackAssets = $derived.by(() => {
     const ids = new Set(sceneMovieWaveform.cues.map(cue => cue.clip.assetId));
     return [...new Set([...sceneAudioAssets, ...project.assets.filter(asset => ids.has(asset.id))])];
   });
   const appLoopsMovieAudio = $derived(appIncludeAudio && sceneHasMovieAudio && appLoopMovieAudio);
-  const independentAudioAvailable = $derived(!!project.audioClips?.some(clip =>
-    (clip.startMode === 'event' || clip.startMode === 'if-idle') && !clip.loopToEnd));
-  const appUsesIndependentAudio = $derived(appLoopsMovieAudio ||
-    (appIncludeAudio && independentAudioAvailable && appIndependentAudio));
-  const appUseMovieAudio = $derived(appIncludeAudio && sceneHasMovieAudio &&
-    (appLoopsMovieAudio || appIncludeMovieAudio || !sceneAudioAssets.length));
-  const htmlOnePassEvents = $derived(htmlUseMovieAudio && htmlAudioFormat === 'wav-events');
-  const appOnePassEvents = $derived(appUseMovieAudio && appUsesIndependentAudio && !appLoopsMovieAudio);
   const movieLoopSources = $derived.by(() => {
     if (!htmlLoopMovieAudio && !appLoopsMovieAudio) return { assets: [], error: '' };
     try {
@@ -12978,14 +12973,24 @@
     }
   });
   const movieEventSources = $derived.by(() => {
-    if (!htmlOnePassEvents && !appOnePassEvents) return { assets: [], error: '' };
+    if (modal !== 'export' || !sceneHasMovieAudio) return { assets: [], error: '', hasEvents: false };
+    if (!project.symbols?.some(symbol => symbol.timeline?.audioClips?.some(isIndependentAudioClip)))
+      return { assets: firstPassSoundtrackAssets, error: sceneMovieWaveform.error, hasEvents: false };
     try {
       const { cues, events } = planMovieSoundtrackWithEvents(project, undefined, true);
       const ids = new Set([...sceneAudioAssets.map(asset => asset.id), ...cues.map(cue => cue.clip.assetId),
         ...events.map(clip => clip.assetId)]);
-      return { assets: project.assets.filter(asset => ids.has(asset.id)), error: '' };
-    } catch (cause) { return { assets: [], error: String(cause) }; }
+      return { assets: project.assets.filter(asset => ids.has(asset.id)), error: '', hasEvents: events.length > 0 };
+    } catch (cause) { return { assets: [], error: String(cause), hasEvents: false }; }
   });
+  const independentAudioAvailable = $derived(hasSceneEventAudio || movieEventSources.hasEvents);
+  const appUsesIndependentAudio = $derived(appLoopsMovieAudio ||
+    (appIncludeAudio && independentAudioAvailable && appIndependentAudio));
+  const appUseMovieAudio = $derived(appIncludeAudio && sceneHasMovieAudio &&
+    (appLoopsMovieAudio || appIncludeMovieAudio || !sceneAudioAssets.length ||
+      appUsesIndependentAudio && !hasSceneEventAudio));
+  const htmlOnePassEvents = $derived(htmlUseMovieAudio && htmlAudioFormat === 'wav-events');
+  const appOnePassEvents = $derived(appUseMovieAudio && appUsesIndependentAudio && !appLoopsMovieAudio);
   const htmlTimelineAssets = $derived(htmlLoopMovieAudio ? movieLoopSources.assets :
     htmlOnePassEvents ? movieEventSources.assets :
     htmlUseMovieAudio ? firstPassSoundtrackAssets : sceneAudioAssets);
@@ -22147,7 +22152,9 @@
                 {#if sceneHasMovieAudio}<option value="wav-loop">WAV with looping Movie Clip audio</option>{/if}
               </select></label>
               {#if (htmlAudioFormat==='wav'||htmlAudioFormat==='opus'||htmlAudioFormat==='wav-events')&&sceneHasMovieAudio}
-                {#if sceneAudioAssets.length}<label><input type="checkbox" disabled={busy} bind:checked={htmlIncludeMovieAudio} /> Include Movie Clip audio</label>{/if}
+                {#if sceneAudioAssets.length && (htmlAudioFormat !== 'wav-events' || hasSceneEventAudio)}
+                  <label><input type="checkbox" disabled={busy} bind:checked={htmlIncludeMovieAudio} /> Include Movie Clip audio</label>
+                {/if}
                 {#if htmlUseMovieAudio}<p>The player plays one scene pass with Movie Clip audio and offers Replay at the end.</p>
                   {#if htmlOnePassEvents ? movieEventSources.error : sceneMovieWaveform.error}
                     <p role="alert">{htmlOnePassEvents ? movieEventSources.error : sceneMovieWaveform.error}</p>
@@ -22210,7 +22217,8 @@
               {#if appIncludeAudio && independentAudioAvailable && !appLoopsMovieAudio}
                 <label><input type="checkbox" bind:checked={appIndependentAudio} disabled={busy} />Play Event and Start sounds independently</label>
               {/if}
-              {#if appIncludeAudio && sceneHasMovieAudio && sceneAudioAssets.length && !appLoopsMovieAudio}
+              {#if appIncludeAudio && sceneHasMovieAudio && sceneAudioAssets.length && !appLoopsMovieAudio &&
+                (!appUsesIndependentAudio || hasSceneEventAudio)}
                 <label><input type="checkbox" bind:checked={appIncludeMovieAudio} disabled={busy} /> Include app Movie Clip audio</label>
               {/if}
               {#if appLoopsMovieAudio}

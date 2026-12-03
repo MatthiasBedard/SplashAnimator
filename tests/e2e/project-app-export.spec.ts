@@ -1,6 +1,6 @@
 import { pcm16WavFixture } from '../wav-fixture';
 import { selectedHighRateOpusFixture } from '../timeline-audio-repeats';
-import { testMovieAuthoredStopFixture, testMovieEventFixture, testMovieStartFixture, verifyMovieAuthoredStop, verifyPublishedDynamicStart } from '../test-movie-audio';
+import { installMovieAudioClock, testMovieAuthoredStopFixture, testMovieEventFixture, testMovieStartFixture, verifyMovieAuthoredStop, verifyPublishedDynamicStart } from '../test-movie-audio';
 import { readFile, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { expect, test } from '@playwright/test';
@@ -104,6 +104,60 @@ for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android']
       await expect(player.getByRole('button', { name: 'Play animation', exact: true })).toBeEnabled();
       await expect(player.getByRole('button', { name: onePass ? 'Stop Event sounds' : 'Stop animation', exact: true })).toBeDisabled();
       expect(await player.evaluate(() => Reflect.get(window, 'movieAudioClock').closed)).toBe(onePass ? 3 : 2);
+    } finally { await player.close(); }
+  });
+
+for (const target of ['html', 'windows-app'] as const)
+  test(`${target} export finds independent Event sounds authored only inside Movie Clips`, async ({ page, browser }, testInfo) => {
+    const license = process.env.SPLASH_TEST_LICENSE;
+    test.skip(!license, 'Requires a signed export fixture.');
+    const { project, path, bytes } = publishedMovieTimelineEventFixture('Local Event single pass');
+    const timeline = project.symbols![0].timeline!;
+    delete timeline.audioClips![0].playbackFrames;
+    project.layers[0].keys[0].shapes[0].symbolPlayback = { mode: 'movie', firstFrame: 0 };
+    expect(project.audioClips ?? []).toHaveLength(0);
+    await page.addInitScript(({ project, license }) => {
+      localStorage.setItem('splash-license-v1', license!);
+      localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+    }, { project, license });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+    const settings = await openExportSettings(page);
+    await settings.getByLabel('Export format').selectOption(target);
+    const html = target === 'html';
+    if (html) await settings.getByLabel('HTML audio format').selectOption('wav-events');
+    else {
+      await settings.getByLabel('Include app audio (WAV)', { exact: true }).check();
+      await settings.getByLabel('Play Event and Start sounds independently', { exact: true }).check();
+    }
+    await settings.getByLabel(`${html ? '' : 'App '}WAV for ${path}`, { exact: true }).setInputFiles({
+      name: 'beep.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),
+    });
+    const action = settings.getByRole('button', { name: html ? 'Export HTML animation…' : 'Export Windows app build kit…', exact: true });
+    const [download] = await Promise.all([page.waitForEvent('download'), action.click()]);
+    const files = html ? await readWebDownload(download) : entries(await readFile((await download.path())!));
+    const embedded = !html ? [...files.get('player.js')!.toString().matchAll(/data:audio\/wav;base64,([A-Za-z0-9+/=]+)/g)]
+      .map(match => Buffer.from(match[1], 'base64')) : [];
+    const waves = html ? [...files].filter(([name]) => name.startsWith('assets/audio/')).map(([, wav]) => wav) : embedded;
+    expect(waves.map(wav => (wav.length - 44) / 2).sort((a, b) => a - b)).toEqual([4800, 7200, 9600]);
+    await Promise.all(waves.map((wave, index) => writeFile(testInfo.outputPath(`movie-local-${index}.wav`), wave)));
+    const player = await browser.newPage();
+    try {
+      await openWebExport(player, files);
+      const clock = await installMovieAudioClock(player, 48000);
+      const canvas = player.locator('canvas');
+      const at = (seconds: number) => player.evaluate(value => { Reflect.get(window, 'movieAudioClock').time = value; }, seconds);
+      await player.getByRole('button', { name: 'Play animation', exact: true }).click();
+      await expect(canvas).toHaveAttribute('data-audio', 'playing');
+      await at(.153);
+      await expect(canvas).toHaveAttribute('data-frame', '2');
+      await expect(canvas).toHaveAttribute('data-audio', 'tail');
+      const { records } = await clock();
+      expect(records.map(record => record.samples.length)).toEqual([7200, 9600]);
+      expect(records[0].samples.every(sample => sample === 0)).toBe(true);
+      await at(.21);
+      await expect(player.getByRole('button', { name: 'Replay animation', exact: true })).toBeEnabled();
+      expect(await clock()).toMatchObject({ closed: 1 });
     } finally { await player.close(); }
   });
 
