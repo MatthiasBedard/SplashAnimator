@@ -2,7 +2,8 @@ import {readFileSync} from 'node:fs';
 import {expect,it} from 'vitest';
 import {decodePcmAiff} from '../packages/audio/src/aiff';
 import {encodePcm16Wav} from '../packages/audio/src/wav-encode';
-import {decodePcm16Wav} from '../packages/audio/src/wav';
+import {decodePcm16Wav,decodePcmWav} from '../packages/audio/src/wav';
+import {surroundPcm16WavFixture} from './wav-fixture';
 import {audioImportFormat} from '../packages/audio/src/import-formats';
 import {g711AifcFixture,float32AifcFixture,float64AifcFixture,leftAlignedAiffFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,dpcmAifcFixture,taggedPcmAifcFixture,twosPcmAifcFixture,unsignedPcmAifcFixture,withAiffChannelTag,blockAlignedAiffFixture,adp4AifcFixture} from './aiff-fixture';
 
@@ -71,6 +72,33 @@ it.each([
     expect(() => decodePcmAiff(tagged, { maxPcmBytes: 99 })).toThrow(/budget/);
     expect(() => decodePcmAiff(source)).toThrow(/MPEG 5\.0 channel layout/);
     expect(() => decodePcmAiff(withAiffChannelTag(source, (121 << 16) | 6))).toThrow(/MPEG 5\.0 channel layout/);
+  }
+});
+
+it.each([
+  [126, [0, 1, 2, 3, 4, 5, 6, 7]],
+  [127, [2, 6, 7, 0, 1, 4, 5, 3]],
+  [128, [0, 1, 2, 3, 4, 5, 6, 7]],
+] as const)('imports explicitly ordered MPEG 7.1 AIFF/AIFF-C layout %i', (tag, order) => {
+  const pulses = order.map(speaker => Array.from({ length: 8 }, (_, frame) => frame === speaker ? 32767 : 0));
+  const wavChannels: number[][] = [];
+  for (const [index, speaker] of order.entries()) wavChannels[speaker] = pulses[index];
+  const wave = surroundPcm16WavFixture(wavChannels, 44100);
+  for (const source of [pcm16AiffFixture(pulses), leftAlignedAiffFixture(pulses, 16, true, 3, true)]) {
+    const layout = (tag << 16) | 8;
+    const tagged = withAiffChannelTag(source, layout);
+    const original = tagged.slice();
+    const decoded = decodePcmAiff(tagged);
+    expect(decoded).toMatchObject({ frames: 8, sampleRate: 44100 });
+    expect(decoded.channels.map(channel => Array.from(channel, sample => sample * 32768))).toEqual([
+      [12104, 0, 8559, 0, 6052, 0, 6052, 0],
+      [0, 12104, 8559, 0, 0, 6052, 0, 6052],
+    ]);
+    expect(decoded.channels).toEqual(decodePcmWav(wave).channels);
+    expect(tagged).toEqual(original);
+    expect(() => decodePcmAiff(tagged, { maxPcmBytes: 255 })).toThrow(/budget/);
+    expect(() => decodePcmAiff(source)).toThrow(/MPEG 7\.1 channel layout/);
+    expect(() => decodePcmAiff(withAiffChannelTag(tagged, layout))).toThrow(/channel layout/);
   }
 });
 
