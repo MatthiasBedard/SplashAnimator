@@ -751,9 +751,9 @@ for (const [target, label] of [['html', 'HTML web folder'], ['remembered', 'Reme
   });
 
 for (const [target, platform, stream] of [
-  ['windows', 'Windows', false], ['android', 'Android', false], ['ios', 'iOS', false], ['windows', 'Windows', true],
+  ['windows', 'Windows', false], ['android', 'Android', false], ['ios', 'iOS', false], ['windows', 'Windows', true], ['android', 'Android', true],
 ] as const)
-  test(stream ? 'Windows build kit keeps Event playback independent of a stereo Stream' :
+  test(stream ? `${platform} build kit keeps Event playback independent of a stereo Stream` :
     `${platform} build kit plays independent Event sounds and releases them on background`, async ({ page, browser }, testInfo) => {
     const license = process.env.SPLASH_TEST_LICENSE;
     test.skip(!license, 'Run with the isolated licensing fixture.');
@@ -826,6 +826,7 @@ for (const [target, platform, stream] of [
     await writeFile(testInfo.outputPath('app-timeline.wav'), waves[0]);
     await writeFile(testInfo.outputPath('app-event.wav'), waves[1]);
     if (target === 'windows') await writeFile(testInfo.outputPath('event-windows.zip'), archive);
+    if (target === 'android' && stream) await writeFile(testInfo.outputPath('stream-event-android.zip'), archive);
     expect(await recovery()).toBe(before);
 
     const viewer = await browser.newPage(target === 'windows' ? {} : {
