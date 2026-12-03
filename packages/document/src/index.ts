@@ -1,3 +1,4 @@
+import { preserveGraphicTweenBoundaries } from './graphic-clock';
 import { MAX_AUDIO_FILE_BYTES, MAX_AUDIO_PCM_BYTES } from './audio-limits';
 import { appendHistory, HISTORY_BYTE_LIMIT, HistoryCapture, HistoryEntry, historyBytes, moveHistory } from './history-storage';
 import {validateSavedLayerMasks} from './layer-masks';
@@ -1282,6 +1283,9 @@ function clearLegacySpanRefresh(project: Project): void {
 }
 /** v0 was an internal flat prototype, never a published .spl format. */
 export function migrateProject(value: unknown): Project {
+  return preserveGraphicTweenBoundaries(migrateProjectSchema(value));
+}
+function migrateProjectSchema(value: unknown): Project {
   if(value&&typeof value==='object'&&'schemaVersion'in value&&typeof value.schemaVersion==='number'&&value.schemaVersion<=58){
     if('symbols'in value&&Array.isArray(value.symbols)&&value.symbols.some(s=>s&&typeof s==='object'&&'baseLayer'in s))throw Error('Symbol base layer metadata requires schema 59.');
     if(value.schemaVersion===58)return validateProject({...value,schemaVersion:59});

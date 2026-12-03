@@ -1,4 +1,4 @@
-import { symbolInstance } from '../packages/geometry/src/symbols';
+import { symbolInstance, updateSymbolTimeline } from '../packages/geometry/src/symbols';
 import { expect, it, vi } from 'vitest';
 import {
   validateProject,
@@ -568,4 +568,53 @@ it('admits only explicit grouped movie placements with stable authored offsets',
     if (key.shapes.length) delete key.shapes[1].groups;
   }
   expect(()=>create(p,span)).toThrow();
+});
+
+it.each(['loop', 'once'])('preserves %s playback keys in every scene when a shared graphic changes duration', mode => {
+  const { p, span, definition } = liveGraphicFixture(mode);
+  const project = create(p, span);
+  project.schemaVersion = 61;
+  project.scenes = { activeId: 'main', entries: [
+    { id: 'main', name: 'Main' },
+    { id: 'second', name: 'Second', data: { duration: project.duration, layers: structuredClone(project.layers) } },
+  ] };
+  const updated = structuredClone(definition);
+  updated.timeline!.duration = 6;
+  updateSymbolTimeline(project, definition.id, updated);
+  for (const layers of [project.layers, project.scenes.entries[1].data!.layers]) {
+    expect(layers[0].keys[2].shapes[0].symbolPlayback).toEqual({ mode, firstFrame: 4, keyframeCut: true });
+    const scene = { ...project, layers };
+    const owner = captureLiveMotionTimeline(() => ({ project: scene, revision: 1 }));
+    expect(owner.sample(6)[0].key.shapes).toHaveLength(1);
+    owner.dispose();
+  }
+});
+
+it('keeps distinct single-frame selections that previously clamped to the same last frame', () => {
+  const { p, span, definition } = liveGraphicFixture('single');
+  p.layers[0].keys[1].shapes[0].symbolPlayback!.firstFrame = 4;
+  p.layers[0].keys[2].shapes[0].symbolPlayback!.firstFrame = 5;
+  const project = create(p, span);
+  const updated = structuredClone(definition);
+  updated.timeline!.duration = 6;
+  updateSymbolTimeline(project, definition.id, updated);
+  const owner = captureLiveMotionTimeline(() => ({ project, revision: 1 }));
+  expect(owner.sample(6)[0].key.shapes[0].symbolPlayback?.firstFrame).toBe(4);
+  expect(owner.sample(10)[0].key.shapes[0].symbolPlayback?.firstFrame).toBe(5);
+  owner.dispose();
+});
+
+it('recovers old one-frame graphic endpoints without changing the stored artwork or explicit playback', () => {
+  const { p, span } = liveGraphicFixture();
+  const keys = p.layers[0].keys;
+  for (const key of keys) for (const shape of key.shapes) shape.symbolPlayback = { mode: 'loop', firstFrame: 0 };
+  p.layers[0].liveMotionSpans = [span];
+  const before = structuredClone(p);
+  const recovered = migrateProject(p);
+  expect(recovered.layers[0].keys[2].shapes[0].symbolPlayback).toEqual({ mode: 'loop', firstFrame: 0, keyframeCut: true });
+  expect(p).toEqual(before);
+  expect(migrateProject(recovered)).toEqual(recovered);
+  const owner = captureLiveMotionTimeline(() => ({ project: recovered, revision: 1 }));
+  expect(owner.sample(6)[0].key.shapes).toHaveLength(1);
+  owner.dispose();
 });

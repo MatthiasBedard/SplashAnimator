@@ -1,3 +1,4 @@
+import { preserveGraphicTweenBoundaries } from '../../document/src/graphic-clock';
 import {
   clone,
   symbolLayers,
@@ -470,6 +471,7 @@ export function updateSymbolTimeline(
 export function updateSymbolTimelines(project: Project, edits: readonly (readonly [string, SymbolDefinition])[]): void {
   if (!edits.length) return;
   const replacements = new Map<string, SymbolDefinition>();
+  const previousDurations = new Map<string, number>();
   for (const [id, definition] of edits) {
     const existing = project.symbols?.find(symbol => symbol.id === id);
     if (!existing) throw new Error('Missing symbol definition.');
@@ -486,11 +488,17 @@ export function updateSymbolTimelines(project: Project, edits: readonly (readonl
     else delete replacement.buttonSounds;
     if (definition.openMotionTween) replacement.openMotionTween = clone(definition.openMotionTween);
     else delete replacement.openMotionTween;
+    const previous = existing.timeline?.duration ?? 1;
+    if (previous !== (replacement.timeline?.duration ?? 1)) previousDurations.set(id, previous);
     replacements.set(id, replacement);
   }
   const symbols = (project.symbols ?? []).map(symbol => replacements.get(symbol.id) ?? symbol);
   const schemaVersion = schemaVersionForSymbols(symbols, project.schemaVersion);
-  validateProject({ ...project, symbols, schemaVersion });
+  const candidate = { ...project, symbols, schemaVersion };
+  validateProject(candidate);
+  const repaired = preserveGraphicTweenBoundaries(candidate, previousDurations);
+  if (repaired.layers !== project.layers) project.layers = repaired.layers;
+  if (repaired.scenes !== project.scenes) project.scenes = repaired.scenes;
   project.symbols = symbols;
   project.schemaVersion = schemaVersion;
 }

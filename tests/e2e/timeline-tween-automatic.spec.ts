@@ -805,6 +805,28 @@ for (const command of ['keyboard', 'context menu']) {
   });
 }
 
+test('lengthening the animation inside a tweened symbol keeps it visible on its parent timeline', async ({ page }) => {
+  const f = await setup(page, 'symbol', true, false, false, 'plain', true);
+  await f.convert('motion');
+  const before = await f.read();
+  const stage = (await f.canvas.boundingBox())!;
+  await page.mouse.dblclick(stage.x + stage.width / 2 - 110, stage.y + stage.height / 2 - 50);
+  const save = page.getByRole('button', { name: 'Save and return to scene', exact: true });
+  await expect(save).toBeVisible();
+  const last = await f.point(1, 0);
+  await page.mouse.click(last.x, last.y);
+  await f.timeline.press('F5');
+  await save.click();
+  await expect(save).toHaveCount(0);
+  expect((await f.read()).symbols![0].timeline!.duration).toBe(3);
+  for (const [frame, color] of [[3, [255, 0, 0, 255]], [4, [0, 0, 255, 255]], [8, [255, 0, 0, 255]]] as const) {
+    await f.seek(frame);
+    await expect.poll(() => f.pixel(25 + frame * 10, 35 + frame * 5)).toEqual([...color]);
+  }
+  await f.canvas.press('Control+z');
+  await expect.poll(f.read).toEqual(before);
+});
+
 test('a graphic playback change at a tween key takes effect at that key', async ({ page }) => {
   const f = await setup(page, 'symbol', true, false, false, 'plain', true);
   await f.convert('motion');

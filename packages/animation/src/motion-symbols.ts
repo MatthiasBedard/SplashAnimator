@@ -5,14 +5,8 @@ import {
   type Vector,
 } from '../../document/src';
 
-export function graphicFrameAtAge(
-  duration: number, mode: 'single' | 'once' | 'loop', firstFrame: number, age: number,
-): number {
-  const first = Math.min(firstFrame, duration - 1);
-  if (mode === 'single') return first;
-  if (mode === 'once') return Math.min(first + age, duration - 1);
-  return (first + age) % duration;
-}
+import { graphicFrameAtAge } from '../../document/src/graphic-clock';
+export { graphicFrameAtAge } from '../../document/src/graphic-clock';
 
 /** Graphic playback is driven by exposure age. Baked keys must carry that age forward. */
 export function motionSymbolPlayback(symbols: SymbolDefinition[]) {
