@@ -3678,6 +3678,7 @@ test('native script title bar commits before closing', async ({ playwright }) =>
     const { page, owner } = app;
     await page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+    await expect(page.getByText('Recovered changes · save to commit them', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Control', exact: true }).click();
     const [floating] = await Promise.all([
       page.context().waitForEvent('page'),
@@ -3694,8 +3695,8 @@ test('native script title bar commits before closing', async ({ playwright }) =>
       const { nodes } = await accessibility.send('Accessibility.getFullAXTree');
       expect(nodes.some(node => !node.ignored && node.name?.value === 'Frame changes pending.')).toBe(true);
     } finally { await accessibility.detach(); }
-    await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
-    await expect(dialog.getByRole('button', { name: 'Discard frame draft and close' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Close dialog', exact: true })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Apply frame source', exact: true }).click();
     await expect(feedback).toContainText('Frame changes remain unsaved.');
     expect(await projectSnapshot(page)).toEqual(project);
     const text = 'const pending: number = 42;';
@@ -3719,9 +3720,9 @@ test('native script title bar commits before closing', async ({ playwright }) =>
       'foreach ($attempt in 1..2) { [void][SplashTest.ScriptClose]::PostMessage($handle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }',
     ].join('; ')], { timeout: 10_000 });
     await close;
-    await expect.poll(() => projectSnapshot(page)).toEqual({ ...project, frameScripts: [{ frame: 0, source: text }] });
-    await page.getByRole('dialog', { name: 'Edit frame source', exact: true })
-      .getByRole('button', { name: 'Close dialog', exact: true }).click();
+    await expect.poll(() => projectSnapshot(page)).toEqual({ ...project, frameScripts: [{ frame: 0, layerId: project.layers[0].id, source: text }] });
+    await expect(page.getByRole('dialog', { name: 'Edit frame source', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: 'Script Editor', exact: true })).toHaveCount(0);
     await page.getByLabel('Drawing stage', { exact: true }).press('Control+z');
     await expect.poll(() => projectSnapshot(page)).toEqual(project);
   } finally {
@@ -3746,6 +3747,7 @@ test('native Windows Code Editor preferences reach the open floating editor and 
     const { page } = app;
     await page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+    await expect(page.getByText('Recovered changes · save to commit them', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Control', exact: true }).click();
     const [floating] = await Promise.all([
       page.context().waitForEvent('page'),

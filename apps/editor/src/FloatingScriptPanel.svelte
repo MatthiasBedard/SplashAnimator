@@ -135,7 +135,6 @@
     {alwaysOnTop}
     location="floating"
     move={dock}
-    close={sendFinalDraft}
     apply={frameNumber === undefined ? undefined : commit}
     remove={frameNumber === undefined ? undefined : () => commit(null)}
   />{/if}

@@ -1,7 +1,13 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
-  let { children }: { children: Snippet } = $props();
+  let { children, label, close }: { children: Snippet; label: string; close: () => Promise<void> | undefined } = $props();
+  let closing = $state(false);
+  async function requestClose() {
+    if (closing) return;
+    closing = true;
+    try { await close(); } finally { closing = false; }
+  }
   const topInset = 32;
   let surface: HTMLElement;
   let viewportWidth = $state(0), viewportHeight = $state(0);
@@ -50,10 +56,13 @@
 
 <svelte:window bind:innerWidth={viewportWidth} bind:innerHeight={viewportHeight} />
 
-<div class="floating-script-surface" data-script-panel bind:this={surface} style:--top-inset={topInset + 'px'} style:left={position ? position.x + 'px' : undefined} style:top={position ? position.y + 'px' : undefined}>
-  <button type="button" class="titlebar" aria-label="Move script editor window" title="Drag or use arrow keys to move" onpointerdown={start} onpointermove={follow} onpointerup={finish} onpointercancel={finish} onlostpointercapture={finish} onkeydown={nudge}>
-    Script Editor
-  </button>
+<div role="dialog" aria-label={label} class="floating-script-surface" data-script-panel bind:this={surface} style:--top-inset={topInset + 'px'} style:left={position ? position.x + 'px' : undefined} style:top={position ? position.y + 'px' : undefined}>
+  <div class="window-header">
+    <button type="button" class="titlebar" aria-label="Move script editor window" title="Drag or use arrow keys to move" onpointerdown={start} onpointermove={follow} onpointerup={finish} onpointercancel={finish} onlostpointercapture={finish} onkeydown={nudge}>
+      Script Editor
+    </button>
+    <button type="button" class="window-close" aria-label="Close dialog" title="Close Script Editor" disabled={closing} onclick={requestClose}>×</button>
+  </div>
   <div class="content">{@render children()}</div>
 </div>
 
@@ -80,10 +89,15 @@
     box-shadow: 0 12px 40px #0009;
   }
 
+  .window-header {
+    display: flex;
+    align-items: stretch;
+    background: var(--script-tabs-background, #343944);
+  }
+  .window-close { flex: none; min-width: 32px; font-size: 20px; line-height: 1; }
   .titlebar {
     display: block;
-    flex: none;
-    width: 100%;
+    flex: 1;
     padding: 4px 10px;
     border: 0;
     border-radius: 0;

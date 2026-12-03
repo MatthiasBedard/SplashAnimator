@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { removableDockTab, type TabMenu } from './removable-dock-tab';
   import { setContext, tick, type Snippet } from 'svelte';
   import { PANEL_CONTEXT, PanelRegistry } from './panel-registry.svelte';
   import {
@@ -16,7 +17,8 @@
     layout,
     change,
     children,
-  }: { layout: PanelLayout; change: (value: PanelLayout) => void; children: Snippet } = $props();
+    tabMenu,
+  }: { layout: PanelLayout; change: (value: PanelLayout) => void; children: Snippet; tabMenu: TabMenu } = $props();
   const registry = new PanelRegistry();
   let dock: HTMLDivElement;
   let openOptions: { trigger: HTMLElement; details: HTMLDetailsElement; menu: HTMLElement } | undefined;
@@ -117,6 +119,10 @@
         <div class="dock-tabs" role="tablist" aria-label="Property panels">
           {#each group.panels as id}
             <button
+              {@attach removableDockTab(tabMenu, () => {
+                const remaining = group.active === id ? group.panels.find(panel => panel !== id) : group.active;
+                if (remaining) void restructurePanel(remaining, togglePanel(layout, id, 'hidden'));
+              })}
               id={`dock-tab-${id}`}
               role="tab"
               aria-selected={group.active === id}

@@ -794,3 +794,19 @@ test('unavailable preference storage leaves workspace controls usable', async ({
   await expect(page.getByRole('tab', { name: 'Layer', exact: true })).toBeVisible();
   expect(await read()).toEqual(original);
 });
+
+test('right-clicking an inactive property tab removes that panel and Window can restore it', async ({ page }) => {
+  const read = await setup(page), original = await read();
+  await group(page, 'Layer', 'document');
+  const tab = page.getByRole('tab', { name: 'Document settings', exact: true });
+  await expect(tab).toHaveAttribute('aria-selected', 'false');
+  await tab.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Remove tab', exact: true }).click();
+  await expect(body(page, 'layer')).toBeVisible();
+  await expect(body(page, 'document')).toBeHidden();
+  const menu = await windowMenu(page);
+  await menu.getByRole('button', { name: 'Show all panels', exact: true }).click();
+  await tab.click();
+  await expect(body(page, 'document')).toBeVisible();
+  expect(await read()).toEqual(original);
+});

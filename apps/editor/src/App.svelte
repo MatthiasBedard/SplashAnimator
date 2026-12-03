@@ -50,6 +50,7 @@
   import { defaultGradient, fitGradient, lockedGradient } from './gradient-style';
   import PanelWorkspace from './PanelWorkspace.svelte';
   import WorkspaceDivider from './WorkspaceDivider.svelte';
+  import { removableDockTab, type TabMenu } from './removable-dock-tab';
   import BottomDock from './BottomDock.svelte';
   import { createCanvasPan } from './canvas-pan';
   import { createCanvasTouch } from './canvas-touch';
@@ -4627,10 +4628,34 @@
     bottomTab = id;
     setBottomCollapsed(false);
   }
+  const openDockTabMenu: TabMenu = (tab, x, y, remove) => {
+    contextReturn = tab;
+    contextMenu = { x, y, project: project.id, revision: historyTick, items: [
+      { label: 'Remove tab', run: () => { if (tab.isConnected) remove(); } },
+    ] };
+  };
+  async function removeScriptTab() {
+    const panel = scriptPanel;
+    if (!panel) return;
+    const bottom = scriptInBottomDock;
+    await panel.closeAfterSave();
+    if (!panelOpen) {
+      await tick();
+      (bottom ? document.getElementById('timeline-workspace-tab') : canvas)?.focus();
+    } else if (panel === scriptPanel) revealScriptPanel();
+  }
   function revealScriptPanel() {
     panelSelected = true;
     if (scriptInBottomDock) selectBottomTab('script');
     scriptWindow?.focus();
+  }
+  function showScriptEditor() {
+    menu = '';
+    if (panelOpen) { revealScriptPanel(); return; }
+    const workspace = scriptSessionView.workspace;
+    const active = workspace.active;
+    openFrameSource();
+    if (workspace.tabs.some(tab => tab.path === active)) workspace.active = active;
   }
   function moveScriptDockTab(event:KeyboardEvent){
     const focused=event.currentTarget;
@@ -4669,10 +4694,15 @@
     const owner=history;
     const folder=projectFolder;
     const previousLocation=browser&&panelFloating?'floating':scriptDock;
-    function returnToEditor(dock?:ScriptDock){
+    function returnToEditor(dock?:ScriptDock | 'floating'){
       if(browser&&history!==owner){closeScriptPanel();return;}
       const next=afterBrowserScriptReturn;
       afterBrowserScriptReturn=undefined;
+      if (!dock && !next) {
+        if (frameSourceDraft !== (frameSourceOriginal ?? '')) parkFrameTab();
+        closeScriptPanel();
+        return;
+      }
       placeScriptPanel(dock??previousLocation);
       next?.();
     }
@@ -4682,7 +4712,7 @@
       const initial=browser?view():undefined;
       scriptWindow=openScriptWindow(()=>initial??view(),
         (text,workspace)=>{if(!browser||history===owner)frameSourceDraft=text;if(workspace)session.workspace=workspace;},text=>{if(panelScratch)throw Error('Scratchpad has no frame target.');commitFrameSource(text);},
-        returnToEditor,error=>{returnToEditor();panelError=error;},fileOperations(),command=>{
+        returnToEditor,error=>{returnToEditor(previousLocation);panelError=error;},fileOperations(),command=>{
           if(history!==owner||projectFolder!==folder)return;
           const tab=session.workspace.tabs.find(tab=>tab.path===command.path);
           if(tab?.original===command.expected)tab.original=command.text;
@@ -18308,7 +18338,7 @@
             {:else if name === 'Window'}
               {#if desktop}<button onclick={() => { menu = ''; helpDialog = 'plugins'; }}>Plugins…</button>{/if}
               <button disabled={documentActionBlocked()} onclick={event => openSceneManager(event.currentTarget)}>Scenes…</button>
-              <button disabled={busy} onclick={()=>{if(panelOpen){menu='';revealScriptPanel();}else openFrameSource();}}>Script Editor{#if shortcutLabel('script')} <kbd aria-hidden="true">{shortcutLabel('script')}</kbd>{/if}</button>
+              <button disabled={busy} onclick={showScriptEditor}>Script Editor{#if shortcutLabel('script')} <kbd aria-hidden="true">{shortcutLabel('script')}</kbd>{/if}</button>
               {#if !desktop}
                 <button disabled={busy} onclick={()=>openBrowserScriptPanel('popup')}>Pop Out Script Editor</button>
                 {#if supportsScriptPictureInPicture()}
@@ -18623,7 +18653,7 @@
         <div class="script-tabs" data-script-panel role="tablist" aria-label="canvas workspace">
           <button role="tab" id="canvas-workspace-tab" aria-controls="canvas-workspace-panel" aria-selected={!panelSelected}
             tabindex={panelSelected?-1:0} onclick={()=>{void scriptPanel?.flush();panelSelected=false;}} onkeydown={moveScriptDockTab}>Canvas</button>
-          <button role="tab" id="canvas-script-tab" aria-controls="canvas-script-panel" aria-selected={panelSelected}
+          <button {@attach removableDockTab(openDockTabMenu, removeScriptTab)} role="tab" id="canvas-script-tab" aria-controls="canvas-script-panel" aria-selected={panelSelected}
             tabindex={panelSelected?0:-1} onclick={()=>panelSelected=true} onkeydown={moveScriptDockTab}>Script Editor</button>
         </div>
       {/if}
@@ -18637,7 +18667,9 @@
             apply={panelScratch?undefined:source=>commitFrameSource(source)} remove={panelScratch?undefined:()=>commitFrameSource(null)}/>{/key}{/key}
     {/snippet}
     {#if panelOpen&&panelFloating&&!desktop&&!panelDetached}
-      <ScriptFloatingSurface>{@render scriptEditor('floating')}</ScriptFloatingSurface>
+      <ScriptFloatingSurface label={panelScratch ? 'Check frame TypeScript' : 'Edit frame source'} close={() => scriptPanel?.closeAfterSave()}>
+        {@render scriptEditor('floating')}
+      </ScriptFloatingSurface>
     {/if}
     {#snippet canvasScriptSurface()}
       {#if panelOpen&&!panelFloating&&scriptDock==='canvas'}
@@ -19196,8 +19228,8 @@
       {#snippet bottomScript()}{@render scriptEditor('timeline')}{/snippet}
       <BottomDock
         tabs={[{ id: 'workspace', label: 'Timeline', content: bottomTimeline },
-          ...(scriptInBottomDock ? [{ id: 'script', label: 'Script Editor', content: bottomScript }] : [])]}
-        active={activeBottomTab}
+          ...(scriptInBottomDock ? [{ id: 'script', label: 'Script Editor', content: bottomScript, remove: removeScriptTab }] : [])]}
+        tabMenu={openDockTabMenu} active={activeBottomTab}
         collapsed={bottomCollapsed} select={selectBottomTab}
         toggle={() => setBottomCollapsed(!bottomCollapsed)} divider={timelineDivider}
       />
@@ -19278,7 +19310,7 @@
           {/each}
         </div>
       {/snippet}
-      <PanelWorkspace layout={panelLayout} change={value=>panelLayout=value}>
+      <PanelWorkspace tabMenu={openDockTabMenu} layout={panelLayout} change={value=>panelLayout=value}>
       {#if selectedKeyframe && !playing && !timelineDrag}
         {@const settings = selectedKeyframe}
         {@const at = settings.key.frame}

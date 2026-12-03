@@ -11,7 +11,7 @@
   }: {
     title: string;
     titleId?: string;
-    close: () => void;
+    close?: () => void;
     closeDisabled?: boolean;
     closeLabel?: string;
     actions?: Snippet;
@@ -21,8 +21,8 @@
 <header class="popup-header">
   <h2 id={titleId} {title}>{title}</h2>
   {#if actions}{@render actions()}{/if}
-  <button type="button" class="dialog-close" aria-label={closeLabel} title={closeLabel}
-    disabled={closeDisabled} onclick={close}>×</button>
+  {#if close}<button type="button" class="dialog-close" aria-label={closeLabel} title={closeLabel}
+    disabled={closeDisabled} onclick={close}>×</button>{/if}
 </header>
 
 <style>

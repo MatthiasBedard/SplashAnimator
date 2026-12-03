@@ -1,16 +1,18 @@
 <script lang="ts">
+  import { removableDockTab, type TabMenu } from './removable-dock-tab';
   import type { Snippet } from 'svelte';
   import { BOTTOM_DOCK_HEADER_HEIGHT } from './workspace-sizes';
 
   let {
-    tabs, active, collapsed, select, toggle, divider,
+    tabs, active, collapsed, select, toggle, divider, tabMenu,
   }: {
-    tabs: readonly { id: string; label: string; content: Snippet }[];
+    tabs: readonly { id: string; label: string; content: Snippet; remove?: () => void }[];
     active: string;
     collapsed: boolean;
     select: (id: string) => void;
     toggle: () => void;
     divider: Snippet;
+    tabMenu: TabMenu;
   } = $props();
 
   const tabId = (id: string) => `timeline-${id}-tab`;
@@ -47,6 +49,7 @@
     <div class="dock-tabs" data-script-panel role="tablist" aria-label="timeline workspace">
       {#each tabs as tab (tab.id)}
         <button
+          {@attach tab.remove && removableDockTab(tabMenu, tab.remove)}
           id={tabId(tab.id)}
           type="button"
           role="tab"

@@ -2282,6 +2282,17 @@ async function openEditorFromStartup(page: Page) {
   if (await open.isVisible()) await open.click();
 }
 
+async function reopenScriptEditor(page: Page) {
+  await expect(page.getByRole('tab', { name: 'Script Editor', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Window', exact: true }).click();
+  await page.getByRole('button', { name: 'Script Editor', exact: true }).click();
+}
+
+async function removeScriptDockTab(page: Page) {
+  await page.getByRole('tab', { name: 'Script Editor', exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Remove tab', exact: true }).click();
+}
+
 async function setup(page: Page, source: string | null = 'timeline.stop();') {
   const errors: string[] = [],
     workers: { url: string; closed: boolean }[] = [],
@@ -2606,7 +2617,7 @@ test('Monaco module failure shows a load error without another editor', async ({
   expect(f.errors).toEqual([]);
 });
 
-test('Monaco keeps an oversized frame draft open on close and accepts a corrected retry', async ({
+for (const docked of [false, true]) test(`Monaco keeps an oversized frame draft open on ${docked ? 'tab removal' : 'close'} and accepts a corrected retry`, async ({
   page,
 }) => {
   await page.goto('/');
@@ -2614,8 +2625,9 @@ test('Monaco keeps an oversized frame draft open on close and accepts a correcte
   await page.getByRole('button', { name: 'Edit current frame source…', exact: true }).click();
   const d = page.getByRole('dialog', { name: 'Edit frame source', exact: true }),
     before = await page.evaluate(() => localStorage.getItem('splash-recovery-v1')),
-    input = await code(page, d),
     source = 'é'.repeat(131073);
+  if (docked) await d.getByLabel('Script editor location').selectOption('timeline');
+  const input = await code(page, d);
   await input.focus();
   await input.evaluate((element, text) => {
     const data = new DataTransfer();
@@ -2627,14 +2639,14 @@ test('Monaco keeps an oversized frame draft open on close and accepts a correcte
   await expect(d.getByLabel('Code editor status', { exact: true })).toContainText(
     'Invalid source language request',
   );
-  const close = d.getByRole('button', { name: 'Close dialog', exact: true });
-  await close.click();
+  const close = () => docked ? removeScriptDockTab(page) : d.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await close();
   await expect(d.getByRole('button', { name: 'Discard frame draft and close' })).toBeVisible();
   await expect(d.getByLabel('Frame save status')).toContainText('frame script');
   expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(before);
   await expectSource(sourceEditor(d), source);
   await fillSource(sourceEditor(d), 'const unfinished =');
-  await close.click();
+  await close();
   await expect(d).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => {
     const project = JSON.parse(localStorage.getItem('splash-recovery-v1')!).project;
@@ -2931,7 +2943,7 @@ test('Monaco keeps completed composition in the frame draft until leaving the ed
   await expectSource(editor, expected);
   await expect.poll(() => page.evaluate(() =>
     JSON.parse(localStorage.getItem('splash-recovery-v1')!).project.frameScripts[0].source)).toBe(expected);
-  await panel.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await removeScriptDockTab(page);
   await expect.poll(() => workers().length).toBe(0);
   await page.getByLabel('Drawing stage', { exact: true }).focus();
   await page.keyboard.press('Control+z');
@@ -3011,7 +3023,7 @@ test('hidden frame editor suspends its worker and keeps Monaco undo', async ({ p
   await expectSource(editor, 'timeline.stop();\nconst draft =');
   await editor.press('Control+z');
   await expectSource(editor, 'timeline.stop();');
-  await d.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await removeScriptDockTab(page);
   await expect(frameModel).toHaveCount(0);
   await expect.poll(() => workers().length).toBe(0);
 });
@@ -3631,6 +3643,7 @@ test('browser Script Editor pops out and returns live drafts to the workspace', 
     await expect(main).toHaveCount(0);
     expect(await popup.evaluate(() => window.opener)).toBeNull();
     await expect(panel.getByLabel('Script editor location').locator('option:checked')).toHaveText('Pop-out window');
+    await expect(panel.getByRole('button', { name: 'Close dialog', exact: true })).toHaveCount(0);
     return { popup, panel };
   };
   await fillSource(sourceEditor(main), 'state.prepared = true;');
@@ -3658,6 +3671,7 @@ test('browser Script Editor pops out and returns live drafts to the workspace', 
     popup.waitForEvent('close'),
     popup.evaluate(() => { setTimeout(() => window.close(), 0); }),
   ]);
+  await reopenScriptEditor(page);
   await expectSource(sourceEditor(main), 'const closedDraft =');
   await expect.poll(() => page.evaluate(() =>
     JSON.parse(localStorage.getItem('splash-recovery-v1')!).project.frameScripts[0].source)).toBe('const closedDraft =');
@@ -3765,6 +3779,7 @@ test('an explicit script file save finishing after popup close keeps newer edits
       popup.waitForEvent('close'),
       popup.evaluate(() => { setTimeout(() => window.close(), 0); }),
     ]);
+    await reopenScriptEditor(page);
     await expect(main.getByRole('tabpanel')).toContainText('Still a draft');
     expect(saved).toBe(initial);
   } finally {
@@ -3829,6 +3844,7 @@ test('browser Script Editor floats always on top and returns its draft on close'
       .documentPictureInPicture;
     api?.window?.close();
   });
+  await reopenScriptEditor(page);
   await expectSource(sourceEditor(d), 'const unsaved =');
 
   const draft = 'state.appliedFromWindow = true;';
@@ -3896,6 +3912,7 @@ test('Window menu opens the browser Script Editor directly in a pop-out', async 
   await page.getByRole('button', command).click();
   expect(page.context().pages()).toEqual([page, popup]);
   await popup.close();
+  await reopenScriptEditor(page);
   await expectSource(sourceEditor(page.getByRole('dialog', edit)), 'const directPopOutDraft =');
 });
 
@@ -4059,4 +4076,33 @@ test('script editor opens in a movable floating panel by default and can dock', 
   await expect(location).toHaveValue('floating');
   await expectSource(sourceEditor(panel), 'state.first=true;\nstate.second=true;');
   expect(popups).toHaveLength(0);
+});
+
+test('removes the Script Editor tab from either dock and reopens its saved frame', async ({ page }) => {
+  await openEditorFromStartup(page);
+  await reopenScriptEditor(page);
+  const editor = page.getByRole('dialog', { name: 'Edit frame source', exact: true });
+  const script = page.getByRole('tab', { name: 'Script Editor', exact: true });
+  const close = editor.getByRole('button', { name: 'Close dialog', exact: true });
+  for (const dock of ['canvas', 'timeline']) {
+    await expect(close).toHaveCount(1);
+    await expect(editor.locator('.window-header').getByRole('button', { name: 'Close dialog' })).toBeVisible();
+    await editor.getByLabel('Script editor location').selectOption(dock);
+    await expect(close).toHaveCount(0);
+    await fillSource(sourceEditor(editor), '// ' + dock);
+    if (dock === 'canvas') {
+      await page.getByRole('tab', { name: 'Canvas', exact: true }).click();
+      await removeScriptDockTab(page);
+    } else {
+      await script.press('Shift+F10');
+      await page.getByRole('menuitem', { name: 'Remove tab' }).press('Escape');
+      await expect(script).toBeFocused();
+      await script.press('Shift+F10');
+      await page.getByRole('menuitem', { name: 'Remove tab' }).press('Enter');
+    }
+    await expect(script).toHaveCount(0);
+    await expect(editor).toHaveCount(0);
+    await reopenScriptEditor(page);
+    await expectSource(sourceEditor(editor), '// ' + dock);
+  }
 });

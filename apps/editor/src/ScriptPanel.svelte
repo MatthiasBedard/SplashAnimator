@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import PopupHeader from './PopupHeader.svelte';
   import Workspace from './ScriptWorkspace.svelte';
   import { frameScriptPath, type ScriptWorkspace, type FileOperation, type FrameScriptFile } from './script-workspace';
@@ -38,7 +39,7 @@
     alwaysOnTop?: boolean;
     error?: string;
     move: (location: 'canvas' | 'timeline' | 'floating') => void;
-    close: () => void;
+    close?: () => void;
     apply?: (text: string) => void | Promise<void>;
     remove?: () => void | Promise<void>;
   } = $props();
@@ -49,20 +50,22 @@
   export function compositionBlocksSwitch(notice?: string) { return editorWorkspace?.compositionBlocksSwitch(notice) ?? false; }
   let blockedTarget = $state<string>(), closing = $state(false);
   const target = $derived(workspace.active || String(frameNumber ?? ''));
-  async function closeAfterSave() {
+  let mounted = true;
+  onDestroy(() => { mounted = false; });
+  export async function closeAfterSave() {
     if (closing) return;
     closing = true;
     const ownedTarget = target;
     try {
       const saved = await flush();
-      if (target !== ownedTarget) return;
-      if (saved) close();
+      if (!mounted || target !== ownedTarget) return;
+      if (saved) close?.();
       else blockedTarget = ownedTarget;
     } finally { closing = false; }
   }
   function discardAndClose() {
     editorWorkspace?.discardFrameDraft();
-    close();
+    close?.();
   }
   const activeFrame = $derived(frameFiles.find(({ path }) => path === workspace.active));
   const activeTitle = $derived(activeFrame?.symbolName
@@ -72,15 +75,15 @@
 
 <div
   class="script-panel"
-  role="dialog"
-  aria-label={frameNumber === undefined ? 'Check frame TypeScript' : 'Edit frame source'}
+  role={location === 'floating' && close ? undefined : 'dialog'}
+  aria-label={location === 'floating' && close ? undefined : frameNumber === undefined ? 'Check frame TypeScript' : 'Edit frame source'}
   data-script-panel
   onkeydowncapture={(event) => editorWorkspace?.saveShortcut(event)}
 >
   <PopupHeader title={activeTitle ||
         (frameNumber === undefined
           ? 'TypeScript scratchpad'
-          : 'TypeScript for ' + timelineName + ' frame ' + frameNumber)} close={closeAfterSave} closeDisabled={closing}>
+          : 'TypeScript for ' + timelineName + ' frame ' + frameNumber)}>
     {#snippet actions()}
     <select
       aria-label="Script editor location"
