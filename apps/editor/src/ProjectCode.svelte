@@ -3,7 +3,7 @@
   import type { ScriptTab } from './script-workspace';
   import { applyCodeEditorPreferences } from './code-editor-preferences';
   import { followMonacoTheme, monacoTheme } from './monaco-theme';
-  let { tab, readOnly = false }: { tab: ScriptTab; readOnly?: boolean } = $props();
+  let { tab }: { tab: ScriptTab } = $props();
   let host: HTMLDivElement;
   let status = $state<'loading' | 'ready' | 'failed' | 'retrying'>('loading');
   let retry = $state<HTMLButtonElement>();
@@ -26,7 +26,7 @@
         if (!alive) return;
         const model = monaco.editor.createModel(
           tab.text,
-          readOnly ? 'json' : 'typescript',
+          'typescript',
           monaco.Uri.from({
             scheme: 'inmemory',
             authority: crypto.randomUUID(),
@@ -42,8 +42,6 @@
           minimap: { enabled: false },
           scrollBeyondLastLine: false,
           editContext: false,
-          readOnly,
-          domReadOnly: readOnly,
         });
         disposers.push(() => editor.dispose());
         disposers.push(followMonacoTheme(monaco.editor.setTheme));

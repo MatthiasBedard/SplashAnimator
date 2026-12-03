@@ -3438,20 +3438,16 @@ test('project explorer keeps nested drafts across floating and docking',async({p
   },p);
   await page.route('**/api/projects',async route=>{
     const q=route.request().postDataJSON();
-    const result=q.op==='listScripts'?files:q.op==='read'?(q.path==='project.json'?'{"format":"splash-directory"}':'export const value = 2;'):false;
+    const result=q.op==='listScripts'?files:q.op==='read'?'export const value = 2;':false;
     await route.fulfill({json:{result}});
   });
   await openEditorFromStartup(page);await page.getByRole('button',{name:'Recover changes',exact:true}).click();
   await page.getByRole('button',{name:'Window',exact:true}).click();
   await page.getByRole('button',{name:'Script Editor',exact:true}).click();
   const panel=page.getByRole('dialog',{name:'Edit frame source'});
-  await panel.locator('nav button[title="project.json"]').click();
-  await expect(panel.locator('.view-lines:visible')).toContainText('{"format":"splash-directory"}');
-  await expect(panel.getByRole('textbox',{name:'project.json',exact:true})).toHaveJSProperty('readOnly',true);
   const explorer=panel.getByRole('complementary',{name:'Project Explorer'});
-  const [scripts, frames, data] = await explorer.getByRole('navigation').getByRole('heading').allTextContents();
-  expect([scripts, frames, data]).toEqual(['TypeScript files', 'Frame scripts', 'Project data']);
-  await expect(explorer.getByRole('region', { name: 'Project data' })).toContainText('project.json');
+  await expect(explorer.getByRole('navigation').getByRole('heading')).toHaveText(['TypeScript files', 'Frame scripts']);
+  await expect(explorer.getByRole('button', { name: 'project.json', exact: true })).toHaveCount(0);
   const folder=explorer.getByRole('button',{name:'scripts',exact:true});
   const main=explorer.getByRole('button',{name:'main.ts',exact:true});
   const actors=explorer.getByRole('button',{name:'actors',exact:true});

@@ -4551,21 +4551,9 @@
     return async command=>{
       const current=()=>{if(history!==owner||project.id!==projectId||projectFolder!==folder)throw Error('Project changed. Reopen the script editor.');};
       current();
-      const savedFiles=()=>{
-        if(!folder)return [];
-        const files=['project.json','settings/export.json'];
-        if(manifest){
-          const index=JSON.parse(manifest);
-          for(const [key,dir] of [['scene','scenes'],['timeline','timelines'],['vectors','vectors']]){
-            const path=index[key];
-            if(typeof path==='string'&&path.startsWith(dir+'/')&&/^[a-zA-Z0-9_-]+\.json$/.test(path.slice(dir.length+1)))files.push(path);
-          }
-        }
-        return files;
-      };
       if(command.op==='list'){
         const disk=folder?await request<string[]>('listScripts',{project:folder}):[];current();
-        return [...savedFiles(),...disk];
+        return disk;
       }
       const path=command.path;
       const framePath=/^Frames\/(?:(?<symbol>[^/]+)\/)?Frame (?<frame>[1-9]\d*)$/.exec(path)?.groups;
@@ -4594,9 +4582,6 @@
         }else setFrameScript(project,at,source);
         changed(before,source===null?'Remove frame source':'Apply frame source');
         return null;
-      }
-      if(command.op==='read'&&folder&&path.endsWith('.json')&&savedFiles().includes(path)){
-        const value=await directory(folder).read(path);current();return value;
       }
       if(command.op==='remove'||!isScriptPath(path))throw Error('Invalid TypeScript file path.');
       if(!folder)throw Error('Save the project to a folder before saving script files.');

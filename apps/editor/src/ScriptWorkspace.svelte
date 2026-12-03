@@ -2,7 +2,6 @@
   import { onMount, tick, type Snippet } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import LibraryIcon from './LibraryIcon.svelte';
-  import ProjectFileView from './ProjectFileView.svelte';
   import ProjectCode from './ProjectCode.svelte';
   import ScriptCheck from './ScriptCheck.svelte';
   import WorkspaceDivider from './WorkspaceDivider.svelte';
@@ -90,7 +89,6 @@
   const sectionLabels = {
     scripts: 'TypeScript files',
     frames: 'Frame scripts',
-    data: 'Project data',
   };
   type Row = [path: string, folder: boolean];
   const symbolLabels = $derived(new Map(frameFiles.flatMap(({ path, symbolName }) =>
@@ -125,7 +123,7 @@
       roots.set('scripts', true);
       childrenByFolder.set('', roots);
     }
-    const rows: Record<keyof typeof sectionLabels, Row[]> = { scripts: [], frames: [], data: [] };
+    const rows: Record<keyof typeof sectionLabels, Row[]> = { scripts: [], frames: [] };
     function append(parent: string) {
       const siblings = [...(childrenByFolder.get(parent) ?? [])].sort(
         ([a, folderA], [b, folderB]) =>
@@ -136,7 +134,6 @@
         const root = path.split('/', 1)[0];
         if (root === 'scripts') rows.scripts.push(row);
         else if (root === 'Frames' || root === 'Scratchpad') rows.frames.push(row);
-        else rows.data.push(row);
         if (folder && isExpanded(path)) append(path);
       }
     }
@@ -144,7 +141,6 @@
     return [
       { label: sectionLabels.scripts, rows: rows.scripts },
       { label: sectionLabels.frames, rows: rows.frames },
-      { label: sectionLabels.data, rows: rows.data },
     ];
   });
   let tree = $derived(sections.flatMap(({ rows }) => rows));
@@ -284,11 +280,6 @@
     message = '';
     explorerMessage = '';
     if (path === primary || workspace.tabs.some((t) => t.path === path)) {
-      activate(path);
-      return;
-    }
-    if (path.endsWith('.json')) {
-      workspace.tabs.push({ path, text: '', original: '' });
       activate(path);
       return;
     }
@@ -469,7 +460,7 @@
       e.stopPropagation();
       if (!e.repeat && !e.isComposing) {
         if (!active || active.path.startsWith('Frames/')) void flush();
-        else if (!active.path.endsWith('.json')) void saveFile(active);
+        else void saveFile(active);
       }
     }
   }
@@ -543,8 +534,6 @@
                 apply={text => persistFrame(tab, text)}
                 remove={tab.original === null ? undefined : () => removeFrame(tab)}
               />{/if}
-          {:else if tab.path.endsWith('.json')}
-            {#if workspace.active === tab.path}<ProjectFileView path={tab.path} {operate} />{/if}
           {:else}
             <div class="file-bar">
               <span title={tab.path}>{tab.path}</span><button
@@ -741,7 +730,7 @@
                       >
                         {#if folder}<LibraryIcon
                             kind="folder"
-                          />{:else if path.endsWith('.ts')}TS{:else if path.endsWith('.json')}{'{}'}{:else}ƒ{/if}
+                          />{:else if path.endsWith('.ts')}TS{:else}ƒ{/if}
                       </span>
                       <span class="tree-name">{symbolLabels.get(path) ?? leaf(path)}</span>
                       <span class="draft-marker" aria-hidden="true"></span>
