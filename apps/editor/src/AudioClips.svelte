@@ -139,9 +139,34 @@
    const audio=assets.find(asset=>asset.id===clip.assetId)?.audio;
    const span=(clip.endSamples??audio?.frames??0)-clip.offsetSamples,points=clip[field]??[];
    if(!Number.isSafeInteger(span)||span<1||points.length>=8)return;
-   const sample=points.length?points[points.length-1].sample+1:0;
-   if(!Number.isSafeInteger(sample)||sample<0||sample>=span){error='Make room after the last envelope point within the trimmed source before adding a point.';return;}
-   clip[field]=[...points,{sample,gain:1}];error='';status='Unapplied changes.';
+   if (points.some(({ sample, gain }, index) => !Number.isSafeInteger(sample) ||
+       sample <= (points[index - 1]?.sample ?? -1) || sample >= span ||
+       !Number.isFinite(gain) || gain < 0 || gain > 1)) {
+     error = 'Enter ordered envelope points within the trim with volume from 0% to 100%.';
+     return;
+   }
+   let index = points.length, sample = (points.at(-1)?.sample ?? -1) + 1, gain = 1;
+   if (sample >= span) {
+     let largestGap = 0;
+     for (const [nextIndex, next] of points.entries()) {
+       const previous = points[nextIndex - 1], before = previous?.sample ?? -1;
+       const freeSamples = next.sample - before - 1;
+       if (freeSamples <= largestGap) continue;
+       largestGap = freeSamples;
+       index = nextIndex;
+       sample = before + Math.ceil(freeSamples / 2);
+       gain = previous
+         ? previous.gain + (next.gain - previous.gain) * (sample - before) / (next.sample - before)
+         : next.gain;
+     }
+     if (!largestGap) {
+       error = 'Every sample in the trimmed source already has an envelope point.';
+       return;
+     }
+   }
+   clip[field] = [...points.slice(0, index), { sample, gain }, ...points.slice(index)];
+   error = '';
+   status = 'Unapplied changes.';
  }
  function removeEnvelopePoint(clip:AudioClip,index:number,field:GainField='volumeEnvelope'){
    clip[field]?.splice(index,1);if(!clip[field]?.length)delete clip[field];

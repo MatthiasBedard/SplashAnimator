@@ -1993,6 +1993,9 @@ export async function authorSymbolClipEffects(page: Page, verifyPreview: (editor
       await editor.getByLabel(`Clip 1 ${side} volume point 2 (%)`, { exact: true }).fill(last);
       await expect(editor.getByRole('button', { name: `Add clip 2 ${side} volume point`, exact: true })).toBeDisabled();
     }
+    await editor.getByRole('button', { name: 'Add clip 1 left volume point', exact: true }).click();
+    await expect(editor.getByLabel('Clip 1 left volume point 2 sample', { exact: true })).toHaveValue('2399');
+    await expect(editor.getByLabel('Clip 1 left volume point 3 sample', { exact: true })).toHaveValue('4799');
   }
   await editor.getByRole('button', { name: 'Preview draft audio', exact: true }).click();
   await verifyPreview(editor);
@@ -2011,6 +2014,7 @@ export async function authorSymbolClipEffects(page: Page, verifyPreview: (editor
   if (channelCurves) {
     await editor.getByText('Left and right volume curves', { exact: true }).first().click();
     await expect(editor.getByLabel('Clip 1 left volume point 1 (%)', { exact: true })).toHaveValue('0');
+    await expect(editor.getByLabel('Clip 1 left volume point 2 sample', { exact: true })).toHaveValue('2399');
     await expect(editor.getByLabel('Clip 1 right volume point 2 (%)', { exact: true })).toHaveValue('0');
   }
   await close.click();

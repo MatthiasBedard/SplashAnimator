@@ -1241,7 +1241,7 @@ test('Windows saves and reopens independent curves on a symbol audio clip', asyn
     expected.schemaVersion = 80;
     expected.symbols![0].timeline!.audioClips = [{
       ...original[0], offsetSamples: 4800, endSamples: 9600, repeatCount: 2, fadeInSamples: 3, balance: .5,
-      leftVolumeEnvelope: [{ sample: 0, gain: 0 }, { sample: 4799, gain: 1 }],
+      leftVolumeEnvelope: [{ sample: 0, gain: 0 }, { sample: 2399, gain: 2399 / 4799 }, { sample: 4799, gain: 1 }],
       rightVolumeEnvelope: [{ sample: 0, gain: 1 }, { sample: 4799, gain: 0 }],
     }, original[1]];
     await expect.poll(async () => (await loadProject(store)).project).toEqual(expected);
@@ -1253,7 +1253,8 @@ test('Windows saves and reopens independent curves on a symbol audio clip', asyn
     const editor = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
     await expect(editor.getByLabel('Clip 1 offset samples', { exact: true })).toHaveValue('4800');
     await editor.getByText('Left and right volume curves', { exact: true }).first().click();
-    await expect(editor.getByLabel('Clip 1 left volume point 2 (%)', { exact: true })).toHaveValue('100');
+    await expect(editor.getByLabel('Clip 1 left volume point 2 sample', { exact: true })).toHaveValue('2399');
+    await expect(editor.getByLabel('Clip 1 left volume point 3 (%)', { exact: true })).toHaveValue('100');
     await expect(editor.getByLabel('Clip 1 right volume point 2 (%)', { exact: true })).toHaveValue('0');
     await editor.getByRole('button', { name: 'Preview draft audio', exact: true }).click();
     expect(await saveWav(editor, 'reopened')).toEqual(draft);
