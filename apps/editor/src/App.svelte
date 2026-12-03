@@ -819,14 +819,16 @@
     if (at >= project.duration || !project.audioClips?.length) return [];
     const roomForSplit = project.audioClips.length < 10000;
     if (!symbol && !roomForSplit) return [];
-    const owners = new Set(!symbol && owner === undefined ? [undefined] : project.layers
+    const includeSceneAudio = !symbol && owner === undefined;
+    const owners = new Set(project.layers
       .filter(layer => (owner === undefined || layer.id === owner) &&
         (symbol ? !scopedLibraryPlacementBlocked(null, layer) : !layer.locked && layer.visible))
       .map(layer => layer.id));
     const assets = new Map(project.assets.map(asset => [asset.id, asset.audio]));
     const outputRates = audioClipCutRates(project.assets);
     const candidates = project.audioClips.flatMap((clip, index) => {
-      if (!owners.has(clip.layerId) || (symbol && clip.startMode === 'event')) return [];
+      const eligibleOwner = clip.layerId === undefined ? includeSceneAudio : owners.has(clip.layerId);
+      if (!eligibleOwner || (symbol && clip.startMode === 'event')) return [];
       const audio = assets.get(clip.assetId);
       return audio && canSplitAudioClip(clip, audio, project.fps, at, outputRates, project)
         ? [{ id: clip.id, owner: clip.layerId, name: audio.name, number: index + 1 }] : [];

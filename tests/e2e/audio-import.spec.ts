@@ -218,8 +218,15 @@ test('Stream synchronization follows the next authored keyframe in the waveform 
   await expect(clips.getByText(/Choose a frame inside the clip/)).toBeVisible();
   await clips.getByRole('button', { name: 'Close dialog', exact: true }).click();
   const beforeCut = await recovery(page) as Project;
-  await timeline.click({ button: 'right', position: { x: 2 * 18 + 8, y: 40 } });
-  await page.getByRole('menuitem', { name: 'Split audio', exact: true }).click();
+  const waveformSeek = page.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
+  const split = page.getByRole('menuitem', { name: 'Split audio', exact: true });
+  await waveformSeek.click({ button: 'right', position: { x: 3 * 18 + 8, y: 16 } });
+  await expect(page.getByRole('menu', { name: 'Editing actions', exact: true })).toBeVisible();
+  await expect(split).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await waveformSeek.click({ button: 'right', position: { x: 2 * 18 + 8, y: 16 } });
+  await expect(split).toBeEnabled();
+  await split.click();
   const edited = await recovery(page) as Project;
   const [head, continuation] = edited.audioClips!;
   expect(head).toMatchObject({ startMode: 'stream', startFrame: 1, playbackWindowFrames: 1 });
