@@ -23,7 +23,8 @@
  function update(index:number,sample:number,gain:number){
   if(disabled||!valid||!points[index]||!Number.isFinite(sample)||!Number.isFinite(gain))return;
   const min=index?points[index-1].sample+1:0,max=index+1<points.length?points[index+1].sample-1:span-1;
-  change(index,Math.max(min,Math.min(max,Math.round(sample))),Math.max(0,Math.min(1,gain)));
+  const nextSample=Math.max(min,Math.min(max,Math.round(sample))),nextGain=Math.max(0,Math.min(1,gain));
+  if(nextSample!==points[index].sample||nextGain!==points[index].gain)change(index,nextSample,nextGain);
  }
  function move(event:PointerEvent){
   if(!drag||event.pointerId!==drag.pointer||disabled||!plot)return;
@@ -42,7 +43,11 @@
   drag={pointer:event.pointerId,index,x:event.clientX-bounds.left,y:event.clientY-bounds.top,sample:point.sample,gain:point.gain};
   event.preventDefault();
  }
- function end(event:PointerEvent){if(drag?.pointer===event.pointerId)drag=undefined;}
+ function end(event:PointerEvent){
+  if(drag?.pointer!==event.pointerId)return;
+  if(event.type==='pointerup')move(event);
+  drag=undefined;
+ }
  function key(event:KeyboardEvent,index:number){
   const point=points[index];if(!point||disabled||!valid)return;
   const step=event.shiftKey?10:1;

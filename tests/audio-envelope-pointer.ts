@@ -54,7 +54,7 @@ export async function dragCurveWithPen(page: Page, graph: Locator, gain: number)
     active = true;
     await expect(handle).toBeFocused();
     await session.send('Input.dispatchMouseEvent', {
-      type: 'mouseMoved', x, y: target, buttons: 1, pointerType: 'pen', force: .4,
+      type: 'mouseMoved', x, y: (y + target) / 2, buttons: 1, pointerType: 'pen', force: .4,
     });
     await release();
     active = false;

@@ -4,7 +4,7 @@ import {dropAudioOnStage,dropFlacOnTimeline,expectAudioImportComplete,importAudi
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline,moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
 import {showAudioClipSection} from '../audio-clip-section';
-import {dragCurveWithAnotherContact} from '../audio-envelope-pointer';
+import {dragCurveWithAnotherContact,dragCurveWithPen} from '../audio-envelope-pointer';
 import {largeDistinctAudioFixture,stereoTimelineWaveformFixture,verifyStereoTimelineWaveform,timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,prepareRangeBeforeMissingAudio,prepareRangeWithManualWav,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
 import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWaveformFixture,selectedHighRateOpusFixture,streamExportFixture,verifyStreamOpus,verifyStreamWav,verifyDenseEnvelopeWaveforms,verifyDenseEnvelopeWav,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyHighPrecisionWav,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
@@ -525,7 +525,8 @@ test('edits independent left and right volume curves and exports the authored st
   await plot.click({ position: { x: plotBox.width * 40 / 79, y: plotBox.height * 20 / 79 } });
   await expect(editor.getByLabel('Clip 1 right volume point 2 sample', { exact: true })).toHaveValue('40');
   await expect(rightGraph.getByRole('button', { name: /point 2 graph handle/ })).toBeFocused();
-  await dragCurveWithAnotherContact(page, rightGraph, 65);
+  await dragCurveWithAnotherContact(page, rightGraph, 85);
+  await dragCurveWithPen(page, rightGraph, 65);
   await editor.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
   await expect.poll(async () => (await recovery(page) as Project).schemaVersion).toBe(80);
   const saved = await recovery(page) as Project;
