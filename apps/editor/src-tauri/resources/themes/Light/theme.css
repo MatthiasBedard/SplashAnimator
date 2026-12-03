@@ -141,6 +141,6 @@ body .viewport {
 }
 
 /* Ordinary button hovers. Primary, publish, and register buttons keep their own hover colors. */
-body button:hover:not(:disabled, .primary-button, .publish, .register-prompt):where(:not(.popup-window button, .popup-header button)) {
+body button:hover:not(:disabled, .primary-button, .publish, .register-prompt):where(:not(.popup-window button, .popup-header button), [data-preference-page]) {
   background-color: var(--accent-subtle);
 }

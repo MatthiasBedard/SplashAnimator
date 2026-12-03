@@ -17,6 +17,15 @@ test('the browser uses bundled themes and restores the saved appearance', async 
   await expect(preferences.getByRole('button', { name: 'Choose folder…' })).toHaveCount(0);
   await expect(theme).toHaveValue('');
   await expect(root).toHaveCSS('color-scheme', 'dark');
+  const codeEditorTab = preferences.getByRole('tab', { name: 'Code Editor', exact: true });
+  const selectedTab = preferences.getByRole('tab', { selected: true });
+  async function expectCategoryStyles() {
+    await expect(codeEditorTab).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(codeEditorTab).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+    await expect(selectedTab).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(selectedTab).not.toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+  }
+  await expectCategoryStyles();
   await theme.selectOption('Light');
   await expect(root).toHaveCSS('color-scheme', 'light');
   await expect(page.locator('.drawing-options')).toHaveCSS('background-color', 'rgb(247, 249, 252)');
@@ -31,10 +40,10 @@ test('the browser uses bundled themes and restores the saved appearance', async 
   await expect.poll(() => rulerPixel('canvas[aria-label="Timeline frames"]', 100)).toEqual([225, 233, 244, 255]);
 
   await expect(preferences.getByText('Changes apply immediately.')).toHaveCSS('color', 'rgb(64, 91, 122)');
-  const codeEditorTab = preferences.getByRole('tab', { name: 'Code Editor', exact: true });
-  await expect(codeEditorTab).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-  await expect(codeEditorTab).not.toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+  await expectCategoryStyles();
   await preferences.screenshot({ path: testInfo.outputPath('light-preferences.png') });
+  await codeEditorTab.hover();
+  await expect(codeEditorTab).toHaveCSS('background-color', 'rgb(229, 237, 248)');
   await codeEditorTab.click();
   await expect(preferences.getByText(/^When detection is enabled/)).toHaveCSS('color', 'rgb(64, 91, 122)');
   await preferences.getByRole('button', { name: 'Done', exact: true }).click();
