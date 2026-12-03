@@ -568,6 +568,51 @@ test('keyboard layer navigation replaces the old block before a keyframe edit', 
   await expect.poll(f.read).toEqual(f.p);
 });
 
+test('dragging from a newly inserted keyframe starts a fresh range selection', async ({ page }) => {
+  const f = await setup(page);
+  await f.drag(3, 0, 3, 0);
+  await f.timeline.press('F6');
+  await expect.poll(async () => (await f.read()).layers[3].keys.map(key => key.frame)).toContain(3);
+  const inserted = await f.read();
+
+  await f.drag(3, 0, 9, 1);
+  expect(await f.read()).toEqual(inserted);
+  await expect(f.timeline).toHaveAccessibleDescription(/Frames 4 to 10 selected across 2 layers/);
+});
+
+for (const mode of ['Drag selected frames', 'Drag active range between layers', 'Drag selected layer ranges together']) {
+  test(`can select a new frame block after moving with ${mode} enabled`, async ({ page }) => {
+    const f = await setup(page);
+    await f.drag(2, 0, 5, 0);
+    if (mode === 'Drag selected layer ranges together')
+      await page.getByText('Multi-layer frame edits', { exact: true }).click();
+    await page.getByLabel(mode, { exact: true }).check();
+    await f.drag(3, 0, 15, 0);
+    await expect.poll(async () => (await f.read()).layers[3].keys.map(key => key.frame)).toContain(14);
+    const moved = await f.read();
+
+    await f.drag(6, 0, 10, 1);
+    await expect(f.timeline).toHaveAccessibleDescription(/Frames 7 to 11 selected across 2 layers/);
+    expect(await f.read()).toEqual(moved);
+  });
+}
+
+test('a new range drag works after the timeline misses a ruler release', async ({ page }) => {
+  const f = await setup(page);
+  await f.timeline.evaluate(canvas => {
+    // Simulate an interrupted gesture whose release never reached the editor.
+    for (const type of ['pointerup', 'lostpointercapture'])
+      canvas.addEventListener(type, event => event.stopImmediatePropagation(), { capture: true, once: true });
+  });
+  const point = await f.point(2, 0);
+  await page.mouse.move(point.x, point.y - 28);
+  await page.mouse.down();
+  await page.mouse.up();
+  await f.drag(4, 0, 8, 1);
+  await expect(f.timeline).toHaveAccessibleDescription(/Frames 5 to 9 selected across 2 layers/);
+  expect(await f.read()).toEqual(f.p);
+});
+
 test('Escape dismisses a completed timeline range without moving the playhead or editing keys', async ({ page }) => {
   const f = await setup(page);
   await f.drag(2, 0, 6, 1);

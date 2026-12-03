@@ -248,8 +248,9 @@ test('timeline Shift ranges duplicate and remove exposures with undo and key nav
   await page.keyboard.down('Shift');
   await page.mouse.click(b.x + 4 * 18 + 9, b.y + 40);
   await page.keyboard.up('Shift');
+  await expect(page.getByText('Frames 2–5 · 4 selected', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Remove layer frames', exact: true }).click();
-  expect((await read()).duration).toBe(16);
+  expect((await read()).duration).toBe(dup.duration - 4);
   await page.getByLabel('Drawing stage').focus();
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual(dup);

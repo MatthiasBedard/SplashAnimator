@@ -11205,6 +11205,7 @@
       rowCount:timelineArtworkRows,frameStart,layerStart,cellWidth,frameLimit:scopedSymbol?10000:100000}),
     beginSelection:row=>{layerId=row;groupScope=[];},
     select:selection=>{
+      if (frame !== selection.frame) liveStageSerial++;
       frame=selection.frame;
       if(selection.kind==='future'){
         selectFutureTimelineCell(selection.row,selection.at);
@@ -12486,7 +12487,7 @@
         validateProject(candidate);validateLiveGraphicData(candidate);admit();
         if(selectionTrajectoryStamp(candidate)!==output||selectionTrajectoryStamp(before)!==stamp)throw Error('Prepared keyframe changed before publication.');
         commit();futureTimelinePick=null;futureTimelineRange=null;project=candidate;frame=at;selected=chosen;paintRegion=[];groupScope=[];nodeSelection=null;nodeIndices=[];
-        if (tracks.length > 1) timelineBlockSelected = true;
+        timelineBlockSelected = tracks.length > 1;
         frameAnchor=keepFrameSelected||tracks.length>1?at:null;
         frameAnchorLayer=track;
         playing=false;historyTick++;dirty=true;status=label;error='';
@@ -14538,89 +14539,67 @@
     }
   }
   function timelineClick(e: PointerEvent) {
-    if(!e.isPrimary)return;
-    if (e.button !== 0 || timelineScrub.active || timelineEdit.active) return;
-    if (busy || gesture || penDraft) return;
+    if (!e.isPrimary || e.button !== 0 || busy || gesture || penDraft) return;
+    // A fresh primary press can follow a release that never reached this canvas.
+    timelineEdit.cancel();
+    endTimelineScrub();
     const r = timelineCanvas.getBoundingClientRect();
-    if(e.clientY>=r.top&&e.clientY<r.top+25){
-      if(!e.isPrimary)return;
-      e.preventDefault();timelineCanvas.focus();playing=false;
-      timelineScrub.start(e,performance.now(),r.left);
+    if (e.clientY >= r.top && e.clientY < r.top + 25) {
+      e.preventDefault();
+      timelineCanvas.focus();
+      playing = false;
+      timelineScrub.start(e, performance.now(), r.left);
       return;
     }
-    const clickedFrame = frameStart + Math.floor((e.clientX - r.left) / cellWidth);
-    const futureCell = clickedFrame >= project.duration;
-    if (clickedFrame >= (scopedSymbol ? 10000 : 100000)) return;
-    if(futureCell || !dragFrames&&!dragBatchFrames&&!dragAcrossLayers){
-      const row=Math.floor((e.clientY-r.top-25)/28),hit=visibleLayers[row],cell=Math.max(0,clickedFrame);
-      if(!hit)return;
-      if(hit.folderRowId){timelineBlockSelected=false;chooseFolder(hit.folderRowId);return;}
-      e.preventDefault();timelineCanvas.focus();playing=false;
-      if(!futureCell&&!futureTimelineCell&&timelineBlockSelected&&!e.shiftKey&&selectedBatchLayers.includes(hit.id)&&cell>=rangeStart&&cell<=rangeEnd){
-        const layers=[...selectedBatchLayers];
-        timelineEdit.start({kind:'move',move:{pointer:e.pointerId,layers,cross:true,target:hit.id,block:true,copy:e.altKey||e.ctrlKey||e.metaKey,originRow:layers.indexOf(hit.id),projectId:project.id,layer:layerId,revision:historyTick,start:rangeStart,end:rangeEnd,origin:cell,at:rangeStart}},e,performance.now());return;
-      }
-      const prior={frame,layer:layerId,anchor:frameAnchor,anchorLayer:frameAnchorLayer,batch:[...selectedBatchLayers],block:timelineBlockSelected,pick:futureTimelinePick,range:futureTimelineRange};
-      const anchor=e.shiftKey&&frameAnchor!==null?frameAnchor:cell,anchorRow=e.shiftKey?layerId:hit.id;
-      timelineEdit.start({kind:'select',block:{anchor,row:anchorRow,origin:cell,originRow:hit.id,prior,priorFrame:prior.frame}},e,performance.now());return;
+    const cell = Math.max(0, frameStart + Math.floor((e.clientX - r.left) / cellWidth));
+    const hit = visibleLayers[Math.floor((e.clientY - r.top - 25) / 28)];
+    if (!hit || cell >= (scopedSymbol ? 10000 : 100000)) return;
+    if (hit.folderRowId) {
+      timelineBlockSelected = false;
+      chooseFolder(hit.folderRowId);
+      return;
     }
-    futureTimelinePick = null;
-    futureTimelineRange = null;
-    if (
-      (dragFrames || dragBatchFrames || dragAcrossLayers) &&
-      !e.shiftKey &&
-      frameAnchorLayer === layerId
-    ) {
-      const cell = frameStart + Math.floor((e.clientX - r.left) / cellWidth),
-        row = Math.floor((e.clientY - r.top - 25) / 28);
-      if (
-        !visibleLayers[row]?.folderRowId &&
-        (!dragAcrossLayers && dragBatchFrames
-          ? selectedBatchLayers.includes(visibleLayers[row]?.id)
-          : visibleLayers[row]?.id === layerId) &&
-        cell >= rangeStart &&
-        cell <= rangeEnd &&
-        !activeLayer.locked
-      ) {
-        const layers = !dragAcrossLayers && dragBatchFrames ? [...selectedBatchLayers] : [layerId];
+    e.preventDefault();
+    timelineCanvas.focus();
+    playing = false;
+
+    const anchored = frameAnchor !== null && frameAnchorLayer === layerId;
+    const withinSelection = anchored && !futureTimelineCell && cell < project.duration &&
+      !e.shiftKey && cell >= rangeStart && cell <= rangeEnd;
+    const batchMove = dragBatchFrames && !dragAcrossLayers;
+    const moveMode = dragFrames || dragBatchFrames || dragAcrossLayers;
+    const selectedRow = selectedBatchLayers.includes(hit.id);
+    const moveBlock = !moveMode && timelineBlockSelected && selectedRow;
+    const moveRange = moveMode && !activeLayer.locked && (batchMove ? selectedRow : hit.id === layerId);
+    if (withinSelection && (moveBlock || moveRange)) {
+      const layers = moveBlock || batchMove ? [...selectedBatchLayers] : [layerId];
+      if (moveRange) {
         try {
-          if(!layers.some(id=>project.layers.find(l=>l.id===id)?.liveMotionSpans?.length))copyLayerFrames(project, layers, rangeStart, rangeEnd, false);
-        } catch (e) {
-          error = String(e);
+          if (!layers.some(id => project.layers.find(layer => layer.id === id)?.liveMotionSpans?.length))
+            copyLayerFrames(project, layers, rangeStart, rangeEnd, false);
+        } catch (cause) {
+          error = String(cause);
           return;
         }
-        playing = false;
-        timelineEdit.start({kind:'move',move:{
-          pointer:e.pointerId,layers,cross:dragAcrossLayers,target:layerId,projectId:project.id,
-          layer:layerId,revision:historyTick,start:rangeStart,end:rangeEnd,origin:cell,at:rangeStart,
-        }},e,performance.now());
-        return;
       }
-    }
-    const oldFrame = frame,
-      oldLayer = layerId;
-    frame = Math.min(
-      project.duration - 1,
-      Math.max(0, frameStart + Math.floor((e.clientX - r.left) / cellWidth)),
-    );
-    if(frame!==oldFrame)liveStageSerial++;
-    const row = Math.floor((e.clientY - r.top - 25) / 28);
-    const hitRow = visibleLayers[row];
-    if (hitRow?.folderRowId) {
-      chooseFolder(hitRow.folderRowId);
-      frameAnchor = frame;
-      frameAnchorLayer = layerId;
-      selected = [];
-      playing = false;
+      timelineEdit.start({ kind: 'move', move: {
+        pointer: e.pointerId, layers, cross: moveBlock || dragAcrossLayers,
+        target: moveBlock ? hit.id : layerId,
+        ...(moveBlock ? { block: true, copy: e.altKey || e.ctrlKey || e.metaKey, originRow: layers.indexOf(hit.id) } : {}),
+        projectId: project.id, layer: layerId, revision: historyTick,
+        start: rangeStart, end: rangeEnd, origin: cell, at: rangeStart,
+      } }, e, performance.now());
       return;
     }
-    if (hitRow) layerId = hitRow.id;
-    if (e.shiftKey && oldLayer === layerId) {
-      if (frameAnchor === null || frameAnchorLayer !== layerId) frameAnchor = oldFrame;
-    } else frameAnchor = frame;
-    frameAnchorLayer = layerId;
-    selected = [];
-    playing = false;
+    const prior = {
+      frame, layer: layerId, anchor: frameAnchor, anchorLayer: frameAnchorLayer,
+      batch: [...selectedBatchLayers], block: timelineBlockSelected, pick: futureTimelinePick, range: futureTimelineRange,
+    };
+    const anchor = e.shiftKey ? futureTimelineCell?.frame ?? (anchored ? frameAnchor ?? frame : frame) : cell;
+    const anchorRow = e.shiftKey ? layerId : hit.id;
+    timelineEdit.start({ kind: 'select', block: {
+      anchor, row: anchorRow, origin: cell, originRow: hit.id, prior, priorFrame: prior.frame,
+    } }, e, performance.now());
   }
   const stageOpacity = $derived.by(() => {
     try {
@@ -18057,7 +18036,7 @@
 </script>
 
 {#if crossGroupDraft}<CrossLayerGroup project={crossGroupDraft.project} frame={crossGroupDraft.frame} preferred={crossGroupDraft.preferred} selection={crossGroupDraft.selection} maskedLayer={crossGroupDraft.maskedLayer} apply={async(request,admit)=>{await publishCrossLayerChange(request,undefined,admit);}} cancel={dismissCrossLayerGroup}/>{/if}
-<svelte:window ondragover={preventFileDropNavigation} ondrop={preventFileDropNavigation} onscroll={()=>{if(sampledStageDrag?.groupCurve||sampledStageDrag?.rootCurve||sampledStageDrag?.rootWaypoint||sampledStageDrag?.group||sampledStageDrag?.node||sampledStageDrag?.tangent||sampledStageDrag?.compound||sampledStageDrag?.compoundNode||sampledStageDrag?.pivot)cancelSampledStageDrag();}} onblur={()=>{endRegrab();timelineEdit.cancel();spaceHand=false;temporarySelectionHeld=false;hoverShift=false;canvasTouch.end();endCanvasPan();stageDispatch.blurAuthored();cancelSampledStageDrag();cancelHierarchyDrag();}} onkeydown={keyboard} onpaste={pasteCanvasArtwork} onkeyup={(e) => {hoverAlt=e.altKey;hoverShift=e.shiftKey;if(e.key===' ')spaceHand=false;if(!e.ctrlKey&&!e.metaKey)temporarySelectionHeld=false;}} />
+<svelte:window ondragover={preventFileDropNavigation} ondrop={preventFileDropNavigation} onscroll={()=>{if(sampledStageDrag?.groupCurve||sampledStageDrag?.rootCurve||sampledStageDrag?.rootWaypoint||sampledStageDrag?.group||sampledStageDrag?.node||sampledStageDrag?.tangent||sampledStageDrag?.compound||sampledStageDrag?.compoundNode||sampledStageDrag?.pivot)cancelSampledStageDrag();}} onblur={()=>{endRegrab();timelineEdit.cancel();endTimelineScrub();spaceHand=false;temporarySelectionHeld=false;hoverShift=false;canvasTouch.end();endCanvasPan();stageDispatch.blurAuthored();cancelSampledStageDrag();cancelHierarchyDrag();}} onkeydown={keyboard} onpaste={pasteCanvasArtwork} onkeyup={(e) => {hoverAlt=e.altKey;hoverShift=e.shiftKey;if(e.key===' ')spaceHand=false;if(!e.ctrlKey&&!e.metaKey)temporarySelectionHeld=false;}} />
 <ColorPickerHost {projectColors} />
 {#if modal === 'symbolButtonPreview' && symbolButtonPreview}
   <SymbolButtonPreview definition={symbolButtonPreview.definition} assets={project.assets}
