@@ -24,6 +24,8 @@ const waveSpeakerLayouts: ReadonlyMap<number, WaveSpeakerLayout> = new Map([
   [0x607, { channels: 5, centers: [2], surroundPairs: 1, firstSurround: 3 }],
   [0x03f, { channels: 6, centers: [2], surroundPairs: 1, firstSurround: 4 }],
   [0x60f, { channels: 6, centers: [2], surroundPairs: 1, firstSurround: 4 }],
+  [0x13f, { channels: 7, centers: [2, 6], surroundPairs: 1, firstSurround: 4 }], // 6.1(back)
+  [0x70f, { channels: 7, centers: [2, 4], surroundPairs: 1, firstSurround: 5 }], // 6.1
   [0x63f, { channels: 8, centers: [2], surroundPairs: 2, firstSurround: 4 }],
 ]);
 const extendedSize = 0xffffffff;
@@ -146,7 +148,7 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
         }
         const monoOrStereo=channels===1?(mask===0||mask===4):channels===2&&(mask===0||mask===3);
         if(!monoOrStereo&&!downmix)
-          throw new Error('Extensible WAV requires mono center or stereo left/right channels, or a supported 3.0, 3.1, 4.0, 4.1, quadraphonic, 5.0, 5.1, or 7.1 speaker mask with full-width PCM16, PCM24 or PCM32.');
+          throw new Error('Extensible WAV requires mono center or stereo left/right channels, or a supported 3.0, 3.1, 4.0, 4.1, quadraphonic, 5.0, 5.1, 6.1, or 7.1 speaker mask with full-width PCM16, PCM24 or PCM32.');
       }
       if (bw64 && encoding !== 1) throw Error('BW64 WAV supports integer PCM only.');
       const validPcm=encoding===1&&(bits===16||(!pcm16Only&&(bits===24||bits===32||(bits===8&&!extensible))));
