@@ -12,6 +12,20 @@ export function pcmAifcFixture(channels:readonly number[][],bits:8|16|24|32=16,o
  if(little){bytes.set(new TextEncoder().encode('sowt'),38);for(let at=74+offset;at<74+offset+channels.length*channels[0].length*bits/8;at+=bits/8)bytes.subarray(at,at+bits/8).reverse();}
  return bytes;
 }
+export function withAiffChannelTag(source: Uint8Array, tag: number) {
+  const common = source[11] === 67 ? 24 : 12; // Fixtures put AIFC's FVER before COMM.
+  const sound = common + 8 + new DataView(source.buffer, source.byteOffset).getUint32(common + 4);
+  const bytes = new Uint8Array(source.length + 20);
+  bytes.set(source.subarray(0, sound));
+  bytes.set(new TextEncoder().encode('CHAN'), sound);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(4, bytes.length - 8);
+  view.setUint32(sound + 4, 12);
+  view.setUint32(sound + 8, tag);
+  bytes.set(source.subarray(sound), sound + 20);
+  return bytes;
+}
+
 export function taggedPcmAifcFixture(channels: readonly number[][], bits: 24 | 32, offset = 0, little = false) {
   const bytes = pcmAifcFixture(channels, bits, offset, little);
   const encoding = bits === 24 ? (little ? '42n1' : 'in24') : (little ? '23ni' : 'in32');

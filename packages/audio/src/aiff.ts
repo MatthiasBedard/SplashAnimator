@@ -19,6 +19,43 @@ function decodeAiffDpcm(view: DataView, start: number, channels: Float32Array[],
   }
 }
 
+// Indices for left, right, center, left surround, right surround and LFE in the MPEG 5.1 tags.
+const surroundOrders = new Map([
+  [(121 << 16) | 6, [0, 1, 2, 4, 5, 3]],
+  [(122 << 16) | 6, [0, 1, 4, 2, 3, 5]],
+  [(123 << 16) | 6, [0, 2, 1, 3, 4, 5]],
+  [(124 << 16) | 6, [1, 2, 0, 3, 4, 5]],
+]);
+
+function readAiffInteger(view: DataView, at: number, width: number, little: boolean, paddingMask: number) {
+  if (view.getUint8(little ? at : at + width - 1) & paddingMask)
+    throw new Error('AIFF PCM samples must have zero padding bits.');
+  if (width === 4) return view.getInt32(at, little) / 2147483648;
+  if (width === 2) return view.getInt16(at, little) / 32768;
+  if (width === 1) return view.getInt8(at) / 128;
+  const high = view.getInt8(little ? at + 2 : at);
+  const low = view.getUint16(little ? at : at + 1, little);
+  return (high * 65536 + low) / 8388608;
+}
+
+const quantizePcm16 = (value: number) => Math.min(32767, Math.max(-32768, Math.round(value * 32768))) / 32768 || 0;
+
+function downmixAiffSurround(view: DataView, start: number, frames: number, width: number, little: boolean,
+  paddingMask: number, order: readonly number[]) {
+  const [left, right, center, leftSurround, rightSurround, lfe] = order;
+  const output = [new Float32Array(frames), new Float32Array(frames)];
+  const gain = Math.SQRT1_2;
+  const headroom = 1 + 2 * gain;
+  const read = (at: number, channel: number) => readAiffInteger(view, at + channel * width, width, little, paddingMask);
+  for (let frame = 0, at = start; frame < frames; frame++, at += 6 * width) {
+    if (paddingMask) read(at, lfe);
+    const shared = read(at, center) * gain;
+    output[0][frame] = quantizePcm16((read(at, left) + shared + read(at, leftSurround) * gain) / headroom);
+    output[1][frame] = quantizePcm16((read(at, right) + shared + read(at, rightSurround) * gain) / headroom);
+  }
+  return output;
+}
+
 /** Left-aligned signed PCM in AIFF/AIFF-C NONE or sowt, PCM8/16/24/32 twos, unsigned PCM8 raw, fl32/fl64, G.711, Apple IMA4, SDX2 or CBD2.
  * AIFF-C in24/in32 and 42n1/23ni carry big- and little-endian PCM, respectively.
  * PCM32 and fl64 are rounded to project PCM16 before Float32 storage to avoid double rounding. */
@@ -32,7 +69,7 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
  const text=(at:number)=>String.fromCharCode(...bytes.subarray(at,at+4));
  const aifc=text(8)==='AIFC';
  if(text(0)!=='FORM'||(!aifc&&text(8)!=='AIFF')||view.getUint32(4)!==bytes.length-8)throw new Error('Expected a valid AIFF or AIFF-C FORM header.');
- let version=false;
+ let version=false,channelTag:number|undefined;
  let format:{count:number;frames:number;sampleRate:number;width:number;paddingMask:number;little:boolean;unsigned:boolean;floating:boolean;ima4:boolean;dpcm?:AiffDpcm;g711?:'alaw'|'ulaw'}|undefined,data:{at:number;size:number}|undefined,chunks=0;
  for(let at=12;at<bytes.length;){
   if(++chunks>maxChunks)throw new Error('AIFF exceeds the chunk budget.');
@@ -74,7 +111,8 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
    const sampleRate=Number(mantissa>>BigInt(shift));
    const uncompressed = encoding === 'NONE' || encoding === 'sowt';
    const supportedSize = uncompressed ? bits >= 1 && bits <= 32 : ima4 || floatBits || [8, 16, 24, 32].includes(bits);
-   if(!supportedSize||(count!==1&&count!==2)||!frames||sampleRate<8000||sampleRate>192000)throw new Error('AIFF requires supported mono or stereo samples at 8000–192000 Hz.');
+   const surroundPcm = count === 6 && (uncompressed || encoding === 'twos' || taggedPcmBits !== undefined);
+   if(!supportedSize||(count!==1&&count!==2&&!surroundPcm)||!frames||sampleRate<8000||sampleRate>192000)throw new Error('AIFF requires supported mono, stereo, or 5.1 PCM samples at 8000–192000 Hz.');
    if(frames*count*4>maxPcmBytes)throw new Error('AIFF decoded PCM exceeds the byte budget.');
    const storedBytes = Math.ceil(bits / 8);
    // Padding is in the least significant byte of the stored sample.
@@ -83,6 +121,9 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
   }else if(kind==='FVER'&&aifc){
    if(version||size!==4||view.getUint32(start)!==0xa2805140)throw new Error('Invalid or duplicate AIFF-C format version.');
    version=true;
+  }else if(kind==='CHAN'){
+   // A second or malformed CHAN cannot safely determine a multichannel order.
+   channelTag=channelTag===undefined&&size===12&&view.getUint32(start+8)===0?view.getUint32(start):0;
   }else if(kind==='SSND'){
    if(data||size<8)throw new Error('Invalid or duplicate AIFF sound chunk.');
    const offset=view.getUint32(start),blockSize=view.getUint32(start+4);
@@ -93,7 +134,13 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
  }
  if(aifc&&!version)throw new Error('Missing AIFF-C format version.');
  if(!format||!data||data.size!==(format.ima4?format.frames/ima4FramesPerPacket:format.frames)*format.count*format.width)throw new Error('Missing or inconsistent AIFF audio data.');
- const {frames,sampleRate,count,width,paddingMask,little,unsigned,floating,g711}=format,channels=Array.from({length:count},()=>new Float32Array(frames));
+ const {frames,sampleRate,count,width,paddingMask,little,unsigned,floating,g711}=format;
+ if(count===6){
+  const order=channelTag===undefined?undefined:surroundOrders.get(channelTag);
+  if(!order)throw new Error('Six-channel AIFF requires a supported MPEG 5.1 channel layout in its CHAN chunk.');
+  return {frames,sampleRate,channels:downmixAiffSurround(view,data.at,frames,width,little,paddingMask,order)};
+ }
+ const channels=Array.from({length:count},()=>new Float32Array(frames));
  if (format.ima4) {
   decodeIma4Packets(view, data.at, channels);
   return { frames, sampleRate, channels };
@@ -104,7 +151,6 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
  }
  for(let frame=0;frame<frames;frame++)for(let channel=0;channel<count;channel++){
   const at=data.at+(frame*count+channel)*width;
-  if (bytes[little ? at : at + width - 1] & paddingMask) throw new Error('AIFF PCM samples must have zero padding bits.');
   if(g711==='alaw'){
    channels[channel][frame]=decodeALaw(bytes[at])/32768;
    continue;
@@ -117,21 +163,11 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
    const value=width===8?view.getFloat64(at):view.getFloat32(at);
    if(!Number.isFinite(value))throw new Error('Float AIFF-C samples must be finite.');
    if(value < -1 || value > 1)throw new Error('Float AIFF-C sample is outside the -1 to 1 range. Lower the source level before importing.');
-   channels[channel][frame]=width===8?Math.min(32767,Math.max(-32768,Math.round(value*32768)))/32768:value;
+   channels[channel][frame]=width===8?quantizePcm16(value):value;
    continue;
   }
-  if(width===4){channels[channel][frame]=Math.min(32767,Math.max(-32768,Math.floor(view.getInt32(at,little)/65536+.5)))/32768;continue;}
-  if (width === 1) {
-   channels[channel][frame] = (unsigned ? bytes[at] - 128 : view.getInt8(at)) / 128;
-   continue;
-  }
-  if (width === 2) {
-   channels[channel][frame] = view.getInt16(at, little) / 32768;
-   continue;
-  }
-  const high = view.getInt8(little ? at + 2 : at);
-  const low = view.getUint16(little ? at : at + 1, little);
-  channels[channel][frame] = (high * 65536 + low) / 8388608;
+  const value=unsigned?(bytes[at]-128)/128:readAiffInteger(view,at,width,little,paddingMask);
+  channels[channel][frame]=width===4?quantizePcm16(value):value;
  }
  return {frames,sampleRate,channels,...(floating&&width===4?{aiffFloat32:true as const}:{})};
 }

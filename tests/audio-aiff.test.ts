@@ -4,7 +4,40 @@ import {decodePcmAiff} from '../packages/audio/src/aiff';
 import {encodePcm16Wav} from '../packages/audio/src/wav-encode';
 import {decodePcm16Wav} from '../packages/audio/src/wav';
 import {audioImportFormat} from '../packages/audio/src/import-formats';
-import {g711AifcFixture,float32AifcFixture,float64AifcFixture,leftAlignedAiffFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,dpcmAifcFixture,taggedPcmAifcFixture,twosPcmAifcFixture,unsignedPcmAifcFixture} from './aiff-fixture';
+import {g711AifcFixture,float32AifcFixture,float64AifcFixture,leftAlignedAiffFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,dpcmAifcFixture,taggedPcmAifcFixture,twosPcmAifcFixture,unsignedPcmAifcFixture,withAiffChannelTag} from './aiff-fixture';
+
+it.each([
+  [121, [0, 1, 2, 3, 4, 5]],
+  [122, [0, 1, 4, 5, 2, 3]],
+  [123, [0, 2, 1, 4, 5, 3]],
+  [124, [2, 0, 1, 4, 5, 3]],
+] as const)('imports explicitly ordered MPEG 5.1 AIFF/AIFF-C layout %i', (tag, order) => {
+  const pulses = order.map(speaker => Array.from({ length: 6 }, (_, frame) => frame === speaker ? 32767 : 0));
+  const untagged = pcm16AiffFixture(pulses);
+  const layouts = [untagged, leftAlignedAiffFixture(pulses, 16, true, 3, true)];
+  for (const source of layouts) {
+    const tagged = withAiffChannelTag(source, (tag << 16) | 6);
+    const original = tagged.slice();
+    const decoded = decodePcmAiff(tagged);
+    expect(decoded.channels.map(channel => Array.from(channel, sample => sample * 32768))).toEqual([
+      [13573, 0, 9597, 0, 9597, 0],
+      [0, 13573, 9597, 0, 0, 9597],
+    ]);
+    expect(tagged).toEqual(original);
+    expect(() => decodePcmAiff(tagged, { maxPcmBytes: 143 })).toThrow(/budget/);
+    expect(() => decodePcmAiff(source)).toThrow(/channel layout/);
+  }
+});
+
+it('validates padding in the omitted LFE channel and rejects ambiguous AIFF layout chunks', () => {
+  const source = leftAlignedAiffFixture(Array.from({ length: 6 }, () => [0]), 20, true, 0, true);
+  const tag = (121 << 16) | 6;
+  const tagged = withAiffChannelTag(source, tag);
+  expect(() => decodePcmAiff(withAiffChannelTag(tagged, tag))).toThrow(/channel layout/);
+  expect(() => decodePcmAiff(withAiffChannelTag(source, (121 << 16) | 5))).toThrow(/channel layout/);
+  tagged[106 + 3 * 3] = 1; // First byte of the little-endian LFE sample.
+  expect(() => decodePcmAiff(tagged)).toThrow(/zero padding bits/);
+});
 
 it.each([7, 12, 20, 28])('imports left-aligned %i-bit PCM with zero padding in AIFF and AIFF-C', bits => {
   const peak = 2 ** (bits - 1);
@@ -109,7 +142,7 @@ it.each([8, 16, 24, 32] as const)('imports signed %i-bit AIFF-C twos without swa
     expect(() => decodePcmAiff(source, { maxPcmBytes: channels.length * left.length * 4 - 1 })).toThrow(/budget/);
     const wrongWidth = source.slice();
     new DataView(wrongWidth.buffer).setUint16(38, 12);
-    expect(() => decodePcmAiff(wrongWidth)).toThrow(/supported mono or stereo samples/);
+    expect(() => decodePcmAiff(wrongWidth)).toThrow(/supported mono, stereo, or 5.1 PCM samples/);
   }
 });
 
