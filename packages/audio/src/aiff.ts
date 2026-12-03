@@ -45,7 +45,12 @@ const surroundOrders = new Map<number, SurroundOrder>([
   [(133 << 16) | 3, [0, 1, undefined, undefined, 2]], // DVD 2.1
   [(136 << 16) | 4, [0, 1, undefined, 2, 3]], // DVD 3.1
   [(137 << 16) | 5, [0, 1, undefined, 2, 3, { backCenter: 4 }]], // DVD 4.1
-  [(142 << 16) | 7, [1, 2, [3, 4], 0, 6, { backCenter: 5 }]], // AAC 6.1 speaker order
+  [(141 << 16) | 6, [1, 2, [3, 4], 0, undefined, { backCenter: 5 }]], // AAC 6.0/6.1 speaker order
+  [(142 << 16) | 7, [1, 2, [3, 4], 0, 6, { backCenter: 5 }]],
+  [(143 << 16) | 7, [1, 2, [3, 4], 0, undefined, { pair: [5, 6] }]], // AAC 7.0
+  [(144 << 16) | 8, [1, 2, [3, 4], 0, undefined, { backCenter: 7, pair: [5, 6] }]], // AAC octagonal
+  [(183 << 16) | 8, [1, 2, [3, 4], 0, 7, { pair: [5, 6] }]], // AAC 7.1 B
+  [(184 << 16) | 8, [1, 2, [3, 4], 0, 5, { pair: [6, 7] }]], // AAC 7.1 C, height pair
 ]);
 
 function readAiffInteger(view: DataView, at: number, width: number, little: boolean, paddingMask: number) {

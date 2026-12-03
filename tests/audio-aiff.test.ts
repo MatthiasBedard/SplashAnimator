@@ -77,6 +77,44 @@ it('validates floating-point samples on an omitted DVD LFE channel', () => {
 });
 
 it.each([
+  [141, [2, 0, 1, 5, 6, 4], 0x70f],       // AAC 6.0, compared against 6.1 with silent LFE
+  [143, [2, 0, 1, 5, 6, 3, 4], 0x637],    // AAC 7.0
+  [183, [2, 0, 1, 6, 7, 4, 5, 3], 0x63f], // AAC 7.1 B
+  [184, [2, 0, 1, 4, 5, 3, 6, 7], 0x560f],// AAC 7.1 C
+] as const)('imports PCM AIFF and float AIFF-C with AAC speaker tag %i', (tag, order, bitmap) => {
+  const pulses = Array.from({ length: tag === 141 ? 7 : order.length }, (_, speaker) =>
+    order.map(index => speaker === index ? 0.5 : 0));
+  const expected = decodePcmWav(extensibleWavFixture(pulses, 44100, 32, true, 32, bitmap)).channels;
+  const ordered = order.map(index => pulses[index]);
+  const layout = (tag << 16) | order.length;
+  for (const source of [
+    pcm16AiffFixture(ordered.map(channel => channel.map(sample => sample * 32768))), float64AifcFixture(ordered),
+  ]) {
+    const mapped = withAiffChannelTag(source, layout);
+    expect(decodePcmAiff(mapped)).toEqual({ frames: order.length, sampleRate: 44100, channels: expected });
+    expect(() => decodePcmAiff(withAiffChannelTag(source, layout + 1))).toThrow(/channel layout/);
+  }
+});
+
+it('downmixes both AAC octagonal center channels and both side pairs', () => {
+  const pulses = Array.from({ length: 8 }, (_, speaker) =>
+    Array.from({ length: 8 }, (_, frame) => frame === speaker ? 32767 : 0));
+  const source = withAiffChannelTag(pcm16AiffFixture(pulses), (144 << 16) | 8);
+  const front = Math.round(32767 / (2 + Math.SQRT2));
+  const center = Math.round(32767 * Math.SQRT1_2 / (2 + Math.SQRT2));
+  const surround = Math.round(32767 * 0.5 / (2 + Math.SQRT2));
+  expect(decodePcmAiff(source).channels.map(channel => Array.from(channel, sample => sample * 32768))).toEqual([
+    [center, front, 0, surround, 0, surround, 0, center],
+    [center, 0, front, 0, surround, 0, surround, center],
+  ]);
+});
+
+it('validates an omitted AAC 7.1 C LFE channel', () => {
+  const source = float64AifcFixture([[0], [0], [0], [0], [0], [Infinity], [0], [0]]);
+  expect(() => decodePcmAiff(withAiffChannelTag(source, (184 << 16) | 8))).toThrow(/samples must be finite/);
+});
+
+it.each([
   [121, [0, 1, 2, 3, 4, 5]],
   [122, [0, 1, 4, 5, 2, 3]],
   [123, [0, 2, 1, 4, 5, 3]],
