@@ -1,3 +1,4 @@
+import { useSceneAudioWorkspace } from '../scene-audio-workspace';
 import { openTimelineAudioMenu } from '../timeline-audio-menu';
 import {audioTailFixture,removeArtworkTail,removeFramesBeforeAudio,shiftedAudioTailFixture} from '../audio-tail-removal';
 import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from '../audio-reduce-clipping';
@@ -30,6 +31,8 @@ import { audioAssetStopFixture, audioClipStopFixture, savedAudioStopFixture, sto
 import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
 import { findLibrarySoundUses, librarySoundUsesFixture, libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
 import { installMovieAudioClock, holdInitialWaveformRead, testMovieAudioFixture, testMovieAuthoredStopFixture, testMovieEventFixture, testMovieStartFixture, verifyMovieAuthoredStop, verifyMovieDynamicStart, verifyMovieEventTail, verifyMovieLoopEvent, verifyTestMovieAudio, verifyTestMovieDuringWaveformRead } from '../test-movie-audio';
+
+test.beforeEach(async ({ context }) => { await useSceneAudioWorkspace(context); });
 
 test('layer visibility mutes keyframe audio in timeline playback and Test Movie', async ({ page }) => {
   const { project, bytes } = testMovieAudioFixture();

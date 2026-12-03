@@ -230,7 +230,7 @@
       role="group"
       aria-label="Timeline layers"
       bind:this={layerList}
-      oncontextmenu={(e) => { if (e.target === e.currentTarget) layerContext?.(e); }}
+      oncontextmenu={(e) => { if (!e.defaultPrevented) layerContext?.(e); }}
       ondragover={listOver}
       ondragleave={listLeave}
     >

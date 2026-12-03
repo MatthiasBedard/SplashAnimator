@@ -1,3 +1,4 @@
+import { useSceneAudioWorkspace } from '../scene-audio-workspace';
 import { openTimelineAudioMenu } from '../timeline-audio-menu';
 import { showAudioClipSection } from '../audio-clip-section';
 import {audioTailFixture,removeArtworkTail,removeFramesBeforeAudio,shiftedAudioTailFixture} from '../audio-tail-removal';
@@ -87,7 +88,7 @@ test(scope === 'symbol'
     const files = project.assets.map((_, row) => pcm16WavFixture([Array<number>(400).fill(level(row))]));
     for (const [row, asset] of project.assets.entries()) await store.writeNewAudio(asset.path, files[row]);
     await saveProject(store, savedProject, null);
-    app = await launchNative(playwright.chromium, root, 'audio-timeline-profile');
+    app = await launchNative(playwright.chromium, root, 'audio-timeline-profile', useSceneAudioWorkspace);
     const { page, owner } = app;
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.getByRole('button', { name: 'Open editor', exact: true }).click();
@@ -283,7 +284,7 @@ for (const startStop of [false, true]) test(
     const store = new NodeDirectoryStore(folder);
     await store.writeNewAudio(audioPath, bytes);
     await saveProject(store, project, null);
-    app = await launchNative(playwright.chromium, root, 'movie-local-events');
+    app = await launchNative(playwright.chromium, root, 'movie-local-events', useSceneAudioWorkspace);
     await app.page.setViewportSize({ width: 1440, height: 1000 });
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await app.page.getByRole('button', { name: 'Help', exact: true }).click();
@@ -330,7 +331,7 @@ test('Windows Test Movie loops Movie Clip-local Event cues', async ({ playwright
     const store = new NodeDirectoryStore(folder);
     await store.writeNewAudio(audioPath, bytes);
     await saveProject(store, project, null);
-    app = await launchNative(playwright.chromium, root, 'movie-local-event-loop');
+    app = await launchNative(playwright.chromium, root, 'movie-local-event-loop', useSceneAudioWorkspace);
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await openNativeProject(app, folder);
     await expect(app.page.locator('[data-waveform-samples]')).toHaveAttribute('d', /^M/);
@@ -355,7 +356,7 @@ test('Windows shows Movie Clip sounds on their owning scene layer rows', async (
     await store.writeNewAudio(assetPath, bytes);
     await store.writeNewAudio(distantPath, bytes);
     await saveProject(store, project, null);
-    app = await launchNative(playwright.chromium, root, 'movie-layer-waveform');
+    app = await launchNative(playwright.chromium, root, 'movie-layer-waveform', useSceneAudioWorkspace);
     await app.page.setViewportSize({ width: 1440, height: 1000 });
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await openNativeProject(app, folder);
@@ -381,7 +382,7 @@ test('Windows shows and auditions the first-pass Movie Clip scene waveform', asy
     await store.writeNewAudio(assetPath, bytes);
     await store.writeNewAudio(distantPath, bytes);
     await saveProject(store, project, null);
-    app = await launchNative(playwright.chromium, root, 'movie-waveform');
+    app = await launchNative(playwright.chromium, root, 'movie-waveform', useSceneAudioWorkspace);
     await app.page.setViewportSize({ width: 1440, height: 1000 });
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await openNativeProject(app, folder);
@@ -408,7 +409,7 @@ for (const independent of [false, true]) test(independent
     const store = new NodeDirectoryStore(folder);
     await store.writeNewAudio(assetPath, bytes);
     await saveProject(store, project, null);
-    app = await launchNative(playwright.chromium, root, 'movie-audio-loop');
+    app = await launchNative(playwright.chromium, root, 'movie-audio-loop', useSceneAudioWorkspace);
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await openNativeProject(app, folder);
     if (independent) await verifyLoopMovieClipEvents(app.page, samples);
@@ -435,7 +436,7 @@ for (const routing of ['Movie Clip', 'Graphic inside Movie Clip']) test(
     const store = new NodeDirectoryStore(folder);
     await store.writeNewAudio(assetPath, bytes);
     await saveProject(store, project, null);
-    app = await launchNative(playwright.chromium, root, 'movie-audio-preview');
+    app = await launchNative(playwright.chromium, root, 'movie-audio-preview', useSceneAudioWorkspace);
     await app.page.setViewportSize({ width: 1440, height: 1000 });
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await openNativeProject(app, folder);
@@ -459,7 +460,7 @@ test('Windows plays nested graphic audio and shows it on the containing scene la
   await saveProject(store, project, null);
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
-    app = await launchNative(playwright.chromium, root, 'nested-graphic');
+    app = await launchNative(playwright.chromium, root, 'nested-graphic', useSceneAudioWorkspace);
     await app.page.setViewportSize({ width: 1440, height: 1000 });
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await openNativeProject(app, folder);
@@ -485,7 +486,7 @@ test('Windows shows graphic sounds on their own scene layer rows', async ({ play
     await store.writeNewAudio(assetPath, bytes);
     await store.writeNewAudio(otherPath, bytes);
     await saveProject(store, project, null);
-    app = await launchNative(playwright.chromium, root, 'layer-graphic-wave');
+    app = await launchNative(playwright.chromium, root, 'layer-graphic-wave', useSceneAudioWorkspace);
     await app.page.setViewportSize({ width: 1440, height: 1000 });
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await openNativeProject(app, folder);
@@ -510,7 +511,7 @@ test('Windows shows the placed graphic audio waveform in its scene', async ({ pl
     const store = new NodeDirectoryStore(folder);
     await store.writeNewAudio(assetPath, bytes);
     await saveProject(store, project, null);
-    app = await launchNative(playwright.chromium, root, 'scene-graphic-wave');
+    app = await launchNative(playwright.chromium, root, 'scene-graphic-wave', useSceneAudioWorkspace);
     await app.page.setViewportSize({ width: 1440, height: 1000 });
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await openNativeProject(app, folder);
@@ -705,7 +706,7 @@ test('Windows draws and auditions nested graphic sound in its containing symbol'
     const store = new NodeDirectoryStore(folder);
     await store.writeNewAudio(assetPath, bytes);
     await saveProject(store, project, null);
-    app = await launchNative(playwright.chromium, root, 'nested-symbol-audio');
+    app = await launchNative(playwright.chromium, root, 'nested-symbol-audio', useSceneAudioWorkspace);
     await app.page.setViewportSize({ width: 1440, height: 1000 });
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await openNativeProject(app, folder);
@@ -729,7 +730,7 @@ test('Windows draws saved symbol waveforms in the shared timeline', async ({ pla
     const store = new NodeDirectoryStore(folder);
     await store.writeNewAudio(assetPath, bytes);
     await saveProject(store, project, null);
-    app = await launchNative(playwright.chromium, root, 'symbol-waveforms');
+    app = await launchNative(playwright.chromium, root, 'symbol-waveforms', useSceneAudioWorkspace);
     await app.page.setViewportSize({ width: 1440, height: 1000 });
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await openNativeProject(app, folder);
@@ -758,7 +759,7 @@ for (const placement of ['timeline', 'stage', 'separate'] as const) test(placeme
     await store.writeNewAudio(assetPath, bytes);
     if (separate) await store.writeNewAudio(separate.secondPath, separate.secondBytes);
     await saveProject(store, project, null);
-    app = await launchNative(playwright.chromium, root, 'symbol-library-audio-drop');
+    app = await launchNative(playwright.chromium, root, 'symbol-library-audio-drop', useSceneAudioWorkspace);
     const { page } = app;
     if (separate) await page.setViewportSize({ width: 1440, height: 1000 });
     await page.getByRole('button', { name: 'Open editor', exact: true }).click();
@@ -816,7 +817,7 @@ test('Windows routes Library Edit timeline to the shared symbol workspace and pl
     const store = new NodeDirectoryStore(folder);
     await store.writeNewAudio(assetPath, bytes);
     await saveProject(store, project, null);
-    app = await launchNative(playwright.chromium, root, 'symbol-timeline-playback');
+    app = await launchNative(playwright.chromium, root, 'symbol-timeline-playback', useSceneAudioWorkspace);
     await app.page.setViewportSize({ width: 1440, height: 1000 });
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await openNativeProject(app, folder);
@@ -840,7 +841,7 @@ test('Windows plays draft audio on the shared symbol timeline', async ({ playwri
     const store = new NodeDirectoryStore(folder);
     await store.writeNewAudio(assetPath, bytes);
     await saveProject(store, project, null);
-    app = await launchNative(playwright.chromium, root, 'symbol-draft-audio');
+    app = await launchNative(playwright.chromium, root, 'symbol-draft-audio', useSceneAudioWorkspace);
     await app.page.setViewportSize({ width: 1440, height: 1000 });
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await openNativeProject(app, folder);
@@ -1133,7 +1134,7 @@ for (const edit of ['split', 'start', 'end', 'mix', 'placement', 'preview', 'rem
     const store = new NodeDirectoryStore(folder);
     await store.writeNewAudio(assetPath, bytes);
     await saveProject(store, project, null);
-    app = await launchNative(playwright.chromium, root, 'symbol-audio-cut');
+    app = await launchNative(playwright.chromium, root, 'symbol-audio-cut', useSceneAudioWorkspace);
     const { page } = app;
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.getByRole('button', { name: 'Open editor', exact: true }).click();
@@ -1200,7 +1201,7 @@ test('Windows saves and reopens independent curves on a symbol audio clip', asyn
     const store = new NodeDirectoryStore(folder);
     await store.writeNewAudio(assetPath, bytes);
     await saveProject(store, project, null);
-    app = await launchNative(playwright.chromium, root, 'symbol-clip-effects');
+    app = await launchNative(playwright.chromium, root, 'symbol-clip-effects', useSceneAudioWorkspace);
     const { page, owner } = app;
     await page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await page.getByRole('button', { name: 'Help', exact: true }).click();
@@ -1472,7 +1473,7 @@ for (const mode of ['standard', 'high-rate', 'one-pass', 'event-tail', 'stream-e
     const store = new NodeDirectoryStore(folder);
     await store.writeNewAudio(project.assets[0].path, bytes);
     await saveProject(store, project, null);
-    app = await launchNative(playwright.chromium, root, 'test-movie-audio');
+    app = await launchNative(playwright.chromium, root, 'test-movie-audio', useSceneAudioWorkspace);
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     if (mode === 'stream-event') {
       const { page } = app;
@@ -1567,7 +1568,7 @@ for (const placement of ['same', 'separate', 'cell'] as const) test(placement ==
     const store = new NodeDirectoryStore(folder);
     for (const [index, asset] of project.assets.entries()) await store.writeNewAudio(asset.path, files[index]);
     await saveProject(store, project, null);
-    app = await launchNative(playwright.chromium, root, 'library-audio-placement');
+    app = await launchNative(playwright.chromium, root, 'library-audio-placement', useSceneAudioWorkspace);
     const { page } = app;
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.getByRole('button', { name: 'Open editor', exact: true }).click();
@@ -1646,7 +1647,7 @@ for (const mode of ['timeline', 'keyframe', 'high-rate'] as const) test(mode ===
     const store = new NodeDirectoryStore(folder);
     await store.writeNewAudio(project.assets[0].path, bytes);
     await saveProject(store, project, null);
-    app = await launchNative(playwright.chromium, root, 'clip-audition');
+    app = await launchNative(playwright.chromium, root, 'clip-audition', useSceneAudioWorkspace);
     await app.page.setViewportSize({ width: 1280, height: 900 });
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await openNativeProject(app, folder);
@@ -2095,7 +2096,7 @@ for (const operation of ['split', 'repeat split', 'trim', 'remove', 'waveform tr
   const store = new NodeDirectoryStore(folder);
   await store.writeNewAudio(project.assets[0].path, bytes);
   await saveProject(store, project, null);
-  app = await launchNative(playwright.chromium, root, 'audio-split');
+  app = await launchNative(playwright.chromium, root, 'audio-split', useSceneAudioWorkspace);
   const { page } = app;
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole('button', { name: 'Open editor', exact: true }).click();
@@ -2255,7 +2256,7 @@ for (const duplicate of [false, true]) test(`Windows timeline audio ${duplicate 
   project.layers.unshift(destination, locked);
   const folder=path.join(root,project.name+'.spl');await mkdir(folder);const store=new NodeDirectoryStore(folder);
   await store.writeNewAudio(project.assets[0].path,bytes);await saveProject(store,project,null);
-  app=await launchNative(playwright.chromium,root,'clip-position');const {page}=app;await page.getByRole('button',{name:'Open editor',exact:true}).click();
+  app=await launchNative(playwright.chromium,root,'clip-position', useSceneAudioWorkspace);const {page}=app;await page.getByRole('button',{name:'Open editor',exact:true}).click();
   await page.getByRole('button',{name:'Help',exact:true}).click();await page.getByRole('button',{name:'Register…',exact:true}).click();
   const registration=page.getByRole('dialog',{name:'Register Splash Animator',exact:true});
   const code=registration.getByLabel('Signed license code');
@@ -2404,7 +2405,7 @@ for (const mode of ['clip', 'sound', 'start', 'high-rate-start'] as const) test(
     const store = new NodeDirectoryStore(folder);
     for (const asset of project.assets) await store.writeNewAudio(asset.path, bytes);
     await saveProject(store, project, null);
-    app = await launchNative(playwright.chromium, root, 'clip-stop');
+    app = await launchNative(playwright.chromium, root, 'clip-stop', useSceneAudioWorkspace);
     const { page } = app;
     await page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await page.getByRole('button', { name: 'Help', exact: true }).click();
@@ -2460,7 +2461,7 @@ test('Windows draws separate left and right scene and layer waveforms', async ({
     const store = new NodeDirectoryStore(folder);
     await store.writeNewAudio(source, bytes);
     await saveProject(store, project, null);
-    app = await launchNative(playwright.chromium, root, 'stereo-waveform');
+    app = await launchNative(playwright.chromium, root, 'stereo-waveform', useSceneAudioWorkspace);
     const { page } = app;
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.getByRole('button', { name: 'Open editor', exact: true }).click();
@@ -2487,7 +2488,7 @@ test('Windows clipping reduction survives project save and reopen',async({playwr
  try{
   const {project,bytes}=audioClippingFixture();project.name=fixtureName;const folder=path.join(root,project.name+'.spl');await mkdir(folder);const store=new NodeDirectoryStore(folder);
   await store.writeNewAudio(project.assets[0].path,bytes);await saveProject(store,project,null);
-  app=await launchNative(playwright.chromium,root,'reduce-clipping');const {page}=app;await page.getByRole('button',{name:'Open editor',exact:true}).click();
+  app=await launchNative(playwright.chromium,root,'reduce-clipping', useSceneAudioWorkspace);const {page}=app;await page.getByRole('button',{name:'Open editor',exact:true}).click();
   await page.getByRole('button',{name:'Help',exact:true}).click();await page.getByRole('button',{name:'Register…',exact:true}).click();
   const registration=page.getByRole('dialog',{name:'Register Splash Animator',exact:true});
   const code = registration.getByLabel('Signed license code');
@@ -2514,7 +2515,7 @@ for (const shifted of [false, true]) test(shifted
   const {project,bytes}=shifted ? shiftedAudioTailFixture() : audioTailFixture();
   project.name=fixtureName;const folder=path.join(root,project.name+'.spl');await mkdir(folder);const store=new NodeDirectoryStore(folder);
   await store.writeNewAudio(project.assets[0].path,bytes);await saveProject(store,project,null);
-  app=await launchNative(playwright.chromium,root,'audio-tail');const {page}=app;await page.setViewportSize({width:1280,height:900});await page.getByRole('button',{name:'Open editor',exact:true}).click();
+  app=await launchNative(playwright.chromium,root,'audio-tail', useSceneAudioWorkspace);const {page}=app;await page.setViewportSize({width:1280,height:900});await page.getByRole('button',{name:'Open editor',exact:true}).click();
   await page.getByRole('button',{name:'Help',exact:true}).click();await page.getByRole('button',{name:'Register…',exact:true}).click();
   const registration=page.getByRole('dialog',{name:'Register Splash Animator',exact:true});
   const licenseCode = registration.getByLabel('Signed license code');
@@ -2541,7 +2542,7 @@ test('Windows full-clip fades survive project save and reopen',async({playwright
  try{
   const {project,bytes}=audioFadeFixture();project.name=fixtureName;const folder=path.join(root,project.name+'.spl');await mkdir(folder);const store=new NodeDirectoryStore(folder);
   await store.writeNewAudio(project.assets[0].path,bytes);await saveProject(store,project,null);
-  app=await launchNative(playwright.chromium,root,'fade-preset');const {page}=app;await page.getByRole('button',{name:'Open editor',exact:true}).click();
+  app=await launchNative(playwright.chromium,root,'fade-preset', useSceneAudioWorkspace);const {page}=app;await page.getByRole('button',{name:'Open editor',exact:true}).click();
   await page.getByRole('button',{name:'Help',exact:true}).click();await page.getByRole('button',{name:'Register…',exact:true}).click();
   const registration=page.getByRole('dialog',{name:'Register Splash Animator',exact:true});
   const code=registration.getByLabel('Signed license code');
@@ -2578,7 +2579,7 @@ for (const mode of ['repeats', 'common', 'mixed'] as const) test(mode === 'repea
   await store.writeNewAudio(project.assets[0].path, bytes);
   if (second) await store.writeNewAudio(project.assets[1].path, second);
   await saveProject(store, project, null);
-  app = await launchNative(playwright.chromium, root, 'repeat-marks');
+  app = await launchNative(playwright.chromium, root, 'repeat-marks', useSceneAudioWorkspace);
   await app.page.setViewportSize({ width: 1280, height: 900 });
   await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
   await openNativeProject(app, folder);
@@ -2638,7 +2639,7 @@ test('Windows timeline shows why overlapping audio clips are silenced',async({pl
   const {project,bytes}=timelineAudioStateFixture();project.name=fixtureName;
   const folder=path.join(root,project.name+'.spl');await mkdir(folder);const store=new NodeDirectoryStore(folder);
   await store.writeNewAudio(project.assets[0].path,bytes);await saveProject(store,project,null);
-  app=await launchNative(playwright.chromium,root,'audio-state');await app.page.setViewportSize({width:1280,height:900});await app.page.getByRole('button',{name:'Open editor',exact:true}).click();await openNativeProject(app,folder);
+  app=await launchNative(playwright.chromium,root,'audio-state', useSceneAudioWorkspace);await app.page.setViewportSize({width:1280,height:900});await app.page.getByRole('button',{name:'Open editor',exact:true}).click();await openNativeProject(app,folder);
   await verifyTimelineAudioState(app.page,project);expect((await loadProject(store)).project).toEqual(project);expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
  }finally{await app?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 });
@@ -2656,7 +2657,7 @@ test('Windows keeps healthy layer waveforms when an audio file is missing', asyn
   const store = new NodeDirectoryStore(folder);
   await store.writeNewAudio(healthy.path, healthy.bytes);
   await saveProject(store, project, null);
-  app = await launchNative(playwright.chromium, root, 'partial-waveforms');
+  app = await launchNative(playwright.chromium, root, 'partial-waveforms', useSceneAudioWorkspace);
   await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
   await openNativeProject(app, folder);
   const clock = await installMovieAudioClock(app.page, 8000);
@@ -2687,7 +2688,7 @@ test('Windows timeline mute and solo preserve the saved mix and source audio', a
   const store = new NodeDirectoryStore(folder);
   await store.writeNewAudio(project.assets[0].path, bytes);
   await saveProject(store, project, null);
-  app = await launchNative(playwright.chromium, root, 'context-mix');
+  app = await launchNative(playwright.chromium, root, 'context-mix', useSceneAudioWorkspace);
   const { page } = app;
   await page.getByRole('button', { name: 'Open editor', exact: true }).click();
   await page.getByRole('button', { name: 'Help', exact: true }).click();
@@ -2737,7 +2738,7 @@ for (const large of [false, true]) test(large
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-draft-audio-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
-    app = await launchNative(playwright.chromium, root, 'draft-audio');
+    app = await launchNative(playwright.chromium, root, 'draft-audio', useSceneAudioWorkspace);
     const { page, owner } = app;
     await page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await page.getByRole('button', { name: 'Help', exact: true }).click();
@@ -3246,7 +3247,7 @@ for (const preset of [false, true]) test(preset
   const folder=path.join(root,project.name+'.spl');await mkdir(path.join(folder,'assets','audio'),{recursive:true});
   const store = new NodeDirectoryStore(folder);
   await writeFile(path.join(folder,project.assets[0].path),bytes);await saveProject(store,project,null);
-  app=await launchNative(playwright.chromium,root,'timeline-pan');const {page}=app;
+  app=await launchNative(playwright.chromium,root,'timeline-pan', useSceneAudioWorkspace);const {page}=app;
   await page.getByRole('button',{name:'Open editor',exact:true}).click();
   await page.getByRole('button',{name:'Help',exact:true}).click();await page.getByRole('button',{name:'Register…',exact:true}).click();
   const registration=page.getByRole('dialog',{name:'Register Splash Animator',exact:true});
@@ -4377,7 +4378,7 @@ for (const wrapper of ['a raw resource fork', 'original MacBinary', 'a selected 
   await writeFile(source, bytes);
   if (!wrapped) await writeFile(fork, resourceBytes);
   await writeFile(invalid, wrapped ? bytes.subarray(0, resourceEnd - 1) : resourceBytes.subarray(0, -1));
-  const app = await launchNative(playwright.chromium, root, 'sound-designer-profile');
+  const app = await launchNative(playwright.chromium, root, 'sound-designer-profile', useSceneAudioWorkspace);
   try {
     const { page } = app;
     await page.getByRole('button', { name: 'Open editor', exact: true }).click();
@@ -4466,7 +4467,7 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
       project.libraryFolders = [{ id: 'sounds', name: 'Sounds' }, { id: 'percussion', name: 'Percussion', parentId: 'sounds' }];
     await mkdir(folder);
     await saveProject(new NodeDirectoryStore(folder), project, null);
-    app = await launchNative(playwright.chromium, root, 'wav-keys');
+    app = await launchNative(playwright.chromium, root, 'wav-keys', useSceneAudioWorkspace);
     const { page } = app;
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.getByRole('button', { name: 'Open editor', exact: true }).press('Enter');

@@ -105,6 +105,13 @@
   }
   const inspectorLeft=$derived(panelLayout.sidebarDock==='left');
   const inspectorCollapsed=$derived.by(() => panelLayout.sidebarCollapsed === true);
+  const timelineAudioLaneHeight = $derived(panelLayout.sceneAudioVisible ? 48 : 0);
+  function toggleSceneAudio() {
+    const visible = !panelLayout.sceneAudioVisible;
+    if (visible) selectBottomTab('workspace');
+    panelLayout = { ...panelLayout, sceneAudioVisible: visible };
+    menu = '';
+  }
   const bottomCollapsed = $derived(panelLayout.bottomCollapsed === true);
   function closeWorkspaceManager(){
     workspaceManagerOpen=false;
@@ -118,7 +125,7 @@
     { ...panelLayout.sizes, ...(workspacePreview ? { [workspacePreview.key]: workspacePreview.value } : {}) },
     workspaceBounds.width,
     workspaceBounds.height - BOTTOM_DOCK_HEADER_HEIGHT,
-    panelLayout.sidebarVisible && !inspectorCollapsed,
+    panelLayout.sidebarVisible && !inspectorCollapsed, timelineAudioLaneHeight,
   ));
   const workspaceContext = $derived(JSON.stringify([workspaceBounds, panelLayout.sidebarVisible, inspectorCollapsed, panelLayout.sidebarDock, bottomCollapsed, panelLayout.sizes]));
   function previewWorkspace(key: WorkspaceSizeKey, value: number | null) {
@@ -4352,7 +4359,6 @@
   const timelineAudioFolder = $derived(timelineAudioImportLocation &&
     (!isDraftAudioLocation(timelineAudioImportLocation) || draftAudioProjects.has(timelineAudioImportLocation))
       ? timelineAudioImportLocation : null);
-  const timelineAudioLaneHeight=$derived((sceneTimelineHasAudio||sceneHasMovieAudio)&&workspace.timelineContent>=105?48:0);
   const layerWaveformsAvailable=$derived(sceneHasGraphicAudio || (!scopedSymbol && sceneHasMovieAudio) || project.audioClips?.some(clip => clip.layerId !== undefined));
   const timelineArtworkHeight=$derived(workspace.timelineContent-timelineAudioLaneHeight);
   const timelineArtworkRows=$derived(Math.max(1,Math.floor((timelineArtworkHeight-25)/28)));
@@ -7120,6 +7126,8 @@
           run: deleteLayer,
         },
       ];
+    if (surface === 'layer' || surface === 'folder')
+      items.push({ label: panelLayout.sceneAudioVisible ? 'Hide Scene Audio' : 'Show Scene Audio', run: toggleSceneAudio });
     if (surface === 'canvas' && traceableBitmap()) {
       items.push({ label: 'Trace bitmap…', run: openBitmapTrace });
     }
@@ -18379,6 +18387,7 @@
                 onclick={joinSelectedBezier}>Join Bezier endpoints</button
               >
             {:else if name === 'Window'}
+              <button aria-pressed={!!panelLayout.sceneAudioVisible} onclick={toggleSceneAudio}><span aria-hidden="true">{panelLayout.sceneAudioVisible ? '✓' : '　'} </span>Scene Audio</button>
               {#if desktop}<button onclick={() => { menu = ''; helpDialog = 'plugins'; }}>Plugins…</button>{/if}
               <button disabled={documentActionBlocked()} onclick={event => openSceneManager(event.currentTarget)}>Scenes…</button>
               <button title={shortcutTitle('Script Editor','script')} disabled={busy} onclick={showScriptEditor}>Script Editor{#if shortcutLabel('script')} <kbd aria-hidden="true">{shortcutLabel('script')}</kbd>{/if}</button>
@@ -18392,7 +18401,7 @@
               <hr />
               {#each PANEL_CATALOG as [id,label]}<button aria-pressed={!panelLayout.hidden.includes(id)} onclick={()=>{panelLayout=togglePanel(panelLayout,id,'hidden');if(!panelLayout.hidden.includes(id))panelLayout={...panelLayout,sidebarVisible:true,sidebarCollapsed:false};}}><span aria-hidden="true">{panelLayout.hidden.includes(id)?'　':'✓'} </span>{label}</button>{/each}
               <hr />
-              <button onclick={()=>panelLayout={...panelLayout,sidebarVisible:true,sidebarCollapsed:false,hidden:[]}}>Show all panels</button>
+              <button onclick={()=>panelLayout={...panelLayout,sidebarVisible:true,sidebarCollapsed:false,hidden:[],sceneAudioVisible:true}}>Show all panels</button>
               <button onclick={()=>panelLayout={...panelLayout,collapsed:[]}}>Expand all panels</button>
               <button onclick={()=>panelLayout=defaultPanelLayout()}>Reset panel layout</button>
             {:else if name === 'View'}
@@ -18690,7 +18699,7 @@
       </button><span class="tool-mode">{(tool==='path' ? !pencilObjects : activeLayer.drawingMode==='merge') ? 'MERGE' : 'OBJ'}</span>
     </aside>
     <WorkspaceDivider label="Resize drawing tools" controls="drawing-tools-panel" value={workspace.tools} min={64} max={workspace.toolsMax} defaultValue={DEFAULT_WORKSPACE_SIZES.tools} context={workspaceContext} canStart={() => canResizeWorkspace('tools')} preview={value => previewWorkspace('tools', value)} commit={value => commitWorkspace('tools', value)} />
-    {#snippet timelineDivider()}<WorkspaceDivider label="Resize timeline" controls="timeline-dock-body" orientation="horizontal" reverse value={workspace.timeline} min={130} max={workspace.timelineMax} defaultValue={DEFAULT_WORKSPACE_SIZES.timeline} context={workspaceContext} canStart={() => canResizeWorkspace('timeline')} preview={value => previewWorkspace('timeline', value)} commit={value => commitWorkspace('timeline', value)} />{/snippet}
+    {#snippet timelineDivider()}<WorkspaceDivider label="Resize timeline" controls="timeline-dock-body" orientation="horizontal" reverse value={workspace.timeline} min={workspace.timelineMin} max={workspace.timelineMax} defaultValue={DEFAULT_WORKSPACE_SIZES.timeline} context={workspaceContext} canStart={() => canResizeWorkspace('timeline')} preview={value => previewWorkspace('timeline', value)} commit={value => commitWorkspace('timeline', value)} />{/snippet}
     {#snippet canvasScriptTabs()}
       {#if panelOpen&&!panelFloating&&scriptDock==='canvas'}
         <div class="script-tabs" data-script-panel role="tablist" aria-label="canvas workspace">
@@ -19194,7 +19203,10 @@
           {/if}
         {/snippet}
         {#snippet audioLane(width)}
-          {#if timelineAudioLaneHeight}<TimelineAudioWaveform {shortcutTitle} documentOwner={history} bind:this={timelineWaveform} bind:showStereo={showStereoWaveforms} symbolTimeline={!!scopedSymbol} project={playbackProject} folder={timelineAudioOwner.projectFolder ?? timelineAudioFolder} {width} {frame} {frameStart} {cellWidth} includeGraphicAudio={playbackHasGraphicAudio} includeMovieAudio={playbackHasMovieAudio} moviePlan={playbackMovieWaveform} edit={openAudioClips} openMenu={event=>openContext(event,'timelineAudio')} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>{/if}
+          {#if timelineAudioLaneHeight && (sceneTimelineHasAudio || sceneHasMovieAudio)}<TimelineAudioWaveform {shortcutTitle} documentOwner={history} bind:this={timelineWaveform} bind:showStereo={showStereoWaveforms} symbolTimeline={!!scopedSymbol} project={playbackProject} folder={timelineAudioOwner.projectFolder ?? timelineAudioFolder} {width} {frame} {frameStart} {cellWidth} includeGraphicAudio={playbackHasGraphicAudio} includeMovieAudio={playbackHasMovieAudio} moviePlan={playbackMovieWaveform} edit={openAudioClips} openMenu={event=>openContext(event,'timelineAudio')} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>
+          {:else if timelineAudioLaneHeight}
+            <div class="empty-timeline-audio" style:height={`${timelineAudioLaneHeight}px`}><strong>{scopedSymbol ? 'Symbol audio' : 'Scene audio'}</strong> No audio on this timeline.</div>
+          {/if}
         {/snippet}
         {#snippet frameOverlay(width)}
           {#if layerWaveformsAvailable}

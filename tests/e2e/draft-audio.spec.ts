@@ -1,3 +1,4 @@
+import { useSceneAudioWorkspace } from '../scene-audio-workspace';
 import { test, expect, type Page } from './editor-test';
 import { pcm16WavFixture } from '../wav-fixture';
 import { expectAudioImportComplete } from '../audio-file-drop';
@@ -16,6 +17,8 @@ function draftDirectories(page: Page) {
     }
   });
 }
+
+test.beforeEach(async ({ context }) => { await useSceneAudioWorkspace(context); });
 
 test('first save promotes imported and pasted audio after cancellation and a failed save', async ({ page }) => {
   const license = process.env.SPLASH_TEST_LICENSE;

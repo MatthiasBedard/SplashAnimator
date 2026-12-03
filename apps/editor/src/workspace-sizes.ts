@@ -9,6 +9,7 @@ export function workspaceSizing(
   width: number,
   height: number,
   sidebar = true,
+  audioLaneHeight = 0,
 ) {
   const wanted = { ...DEFAULT_WORKSPACE_SIZES, ...saved };
   if (![width, height, ...Object.values(wanted)].every(Number.isFinite))
@@ -20,8 +21,9 @@ export function workspaceSizing(
   const tools = clamp(wanted.tools, 64, toolsMax);
   const inspectorMax = Math.max(inspectorMin, Math.min(640, width - tools - stageMin));
   const inspector = clamp(wanted.inspector, inspectorMin, inspectorMax);
-  const timelineMax = Math.max(130, height - 240);
-  const timeline = clamp(wanted.timeline, 130, timelineMax);
+  const timelineMin = 130 + audioLaneHeight;
+  const timelineMax = Math.max(timelineMin, height - 240);
+  const timeline = clamp(wanted.timeline, timelineMin, timelineMax);
   return {
     tools,
     inspector,
@@ -29,8 +31,9 @@ export function workspaceSizing(
     toolsMax: Math.max(64, Math.min(toolsMax, width - (sidebar ? inspector : 0) - stageMin)),
     inspectorMin,
     inspectorMax,
+    timelineMin,
     timelineMax,
     timelineContent: timeline - 74,
-    timelineRows: Math.max(1, Math.floor((timeline - 99) / 28)),
+    timelineRows: Math.max(1, Math.floor((timeline - 99 - audioLaneHeight) / 28)),
   };
 }

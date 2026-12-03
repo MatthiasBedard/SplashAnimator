@@ -610,6 +610,15 @@ kbd {
   height: var(--timeline-content-height, 193px);
   overflow: hidden;
 }
+.empty-timeline-audio {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+}
 .layer-list {
   width: var(--timeline-layer-width, 210px);
   flex-shrink: 0;

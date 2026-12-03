@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
-import { newProject, type Project } from '../../packages/document/src';
+import { newProject, setAudioClips, type Project } from '../../packages/document/src';
+import { testMovieAudioFixture } from '../test-movie-audio';
 import { liveSplitFixture } from '../live-motion-split-fixture';
 import { readFile } from 'node:fs/promises';
 import { saveProject } from '../../packages/document/src/storage';
@@ -35,6 +36,34 @@ async function group(page: Page, title: string, target: string) {
   await page.getByLabel(`Panel options ${title}`, { exact: true }).click();
   await page.getByLabel(`Tab ${title} with`, { exact: true }).selectOption(target);
 }
+
+test('Scene Audio is off by default and both timeline and Window menus remember its visibility', async ({ page }) => {
+  const { project } = testMovieAudioFixture();
+  setAudioClips(project, [{ ...project.audioClips![0], startFrame: 0, layerId: project.layers[0].id }]);
+  const read = await setup(page, project);
+  const lane = page.getByRole('slider', { name: 'Audio waveform timeline position' });
+  const layers = page.getByRole('group', { name: 'Timeline layers', exact: true });
+  const windowToggle = page.getByRole('button', { name: 'Scene Audio', exact: true });
+  await expect(lane).toHaveCount(0);
+  await expect(page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true })).toBeVisible();
+  await layers.getByRole('group', { name: 'Root layer organization' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Show Scene Audio', exact: true }).click();
+  await expect(lane).toBeVisible();
+  await page.reload();
+  await recoverFromStartup(page);
+  await expect(lane).toBeVisible();
+  await windowMenu(page);
+  await expect(windowToggle).toHaveAttribute('aria-pressed', 'true');
+  await windowToggle.click();
+  await expect(lane).toHaveCount(0);
+  await windowMenu(page);
+  await expect(windowToggle).toHaveAttribute('aria-pressed', 'false');
+  await windowToggle.click();
+  await layers.getByRole('group', { name: 'Layer row ' + project.layers[0].name }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Hide Scene Audio', exact: true }).click();
+  await expect(lane).toHaveCount(0);
+  expect(await read()).toEqual(project);
+});
 
 test('Color panel applies and edits palette swatches and remembers the palette', async ({ page }) => {
   await setup(page);
@@ -634,7 +663,7 @@ test('preferences survive reload independently of recovery and reset restores al
   await menu.getByRole('button', { name: 'Reset panel layout', exact: true }).click();
   await expect(body(page, 'layer')).toBeVisible();
   await expect(body(page, 'defaults')).toBeVisible();
-  await expect(page.getByRole('tab')).toHaveCount(0);
+  await expect(page.getByRole('complementary', { name: 'Properties' }).getByRole('tab')).toHaveCount(0);
   expect(await read()).toEqual(original);
 });
 
