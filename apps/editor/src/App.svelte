@@ -2336,7 +2336,7 @@
   import BrushContactOpacity from './BrushContactOpacity.svelte';
   import { brushOpacityParts } from '../../../packages/geometry/src/drawing';
   import {authoringLayerMasks,drawLayerOutline,DEFAULT_LAYER_OUTLINE} from './layer-outline';
-  import ContextMenu, { type ContextAction } from './ContextMenu.svelte';
+  import ContextMenu, { type ContextAction, type ContextEntry } from './ContextMenu.svelte';
   import { decodeBitmap } from './bitmap';
   import { decodeSvg, isSvgFile } from './svg-import';
   import { canvasClipboardContent, decodeClipboardImage, prepareClipboardPng, readCanvasClipboard, readClipboardPng, writeClipboardPng, type CanvasClipboardContent } from './system-clipboard';
@@ -3048,7 +3048,7 @@
     frameStart = $state(0),
     layerStart = $state(0);
   let menu = $state(''),
-    modal = $state<'closeDocument' | 'save' | 'open' | 'help' | 'scenes' | 'preferences' | 'frameAnnotation' | 'programCheck' | 'rememberedPreview' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'scriptPreview' | 'audioPreview' | 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | 'symbolButtonPreview' | 'libraryOpus' | 'audioImport' | 'fontImport' | 'videoAudioExport' | 'ffmpegExport' | 'nativeFFmpeg' | 'layerProperties' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
+    modal = $state<'closeDocument' | 'save' | 'open' | 'help' | 'scenes' | 'preferences' | 'programCheck' | 'rememberedPreview' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'scriptPreview' | 'audioPreview' | 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | 'symbolButtonPreview' | 'libraryOpus' | 'audioImport' | 'fontImport' | 'videoAudioExport' | 'ffmpegExport' | 'nativeFFmpeg' | 'layerProperties' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
     saveName = $state('Untitled'),
     folders = $state<string[]>([]);
   type ApplicationMenu = (typeof applicationMenuNames)[number];
@@ -4798,12 +4798,10 @@
     project.schemaVersion = candidate.schemaVersion;
     project.frameScripts = candidate.frameScripts;
   }
-  let frameAnnotationDraft = $state(''), frameAnnotationError = $state('');
   type FrameAnnotationOwner = {
     project: Project; history: typeof history; revision: number; at: number; playhead: number;
     scope: typeof scopedSymbol; kind: 'label' | 'comment'; original?: string; stamp: string; layer: string;
   };
-  let frameAnnotationSession = $state.raw<FrameAnnotationOwner>();
   function captureFrameAnnotation(kind: FrameAnnotationOwner['kind'], at: number): FrameAnnotationOwner | undefined {
     if (busy || pendingDrawingJobs || playing || preview || gesture || stageText || modal ||
         !Number.isSafeInteger(at) || at < 0 || at >= project.duration) return;
@@ -4811,26 +4809,6 @@
       : project.frameComments?.find(comment => comment.frame === at && comment.layerId === layerId)?.text;
     return { project, history, revision: historyTick, at, playhead: frame, scope: scopedSymbol,
       kind, original, layer: layerId, stamp: selectionTrajectoryStamp(project) };
-  }
-  function openFrameAnnotation(kind: FrameAnnotationOwner['kind'], at: number) {
-    const owner = captureFrameAnnotation(kind, at);
-    if (!owner) return;
-    frameAnnotationSession = owner;
-    frameAnnotationDraft = owner.original ?? '';
-    frameAnnotationError = '';
-    modal = 'frameAnnotation';
-  }
-  function dismissFrameAnnotation() {
-    modal = null;
-    void restoreFileCommandFocus(timelineCanvas);
-  }
-  function commitFrameAnnotation(text: string | null) {
-    const owner = frameAnnotationSession;
-    if (!owner || modal !== 'frameAnnotation') return;
-    try {
-      publishFrameAnnotation(owner, text, () => frameAnnotationSession === owner && modal === 'frameAnnotation');
-      dismissFrameAnnotation();
-    } catch (cause) { frameAnnotationError = String(cause); }
   }
   function publishFrameAnnotation(owner: FrameAnnotationOwner, text: string | null, ownsTarget: () => boolean) {
     const current = () => {
@@ -6720,7 +6698,7 @@
     void restoreFileCommandFocus(name??timelineCanvas);
   }
   type ContextSurface = 'canvas' | 'timeline' | 'timelineAudio' | 'layer' | 'folder' | 'bitmap';
-  let contextMenu = $state<EditorContextMenu<ContextAction> | null>(null);
+  let contextMenu = $state<EditorContextMenu<ContextEntry> | null>(null);
   let timelineContextCell=$state<{layerId:string;frame:number}|null>(null);
   let timelineBlockSelected=$state(false);
   let futureTimelinePick = $state.raw<{
@@ -6796,7 +6774,7 @@
       contextReturn = origin;
       const items = [...timelineAudioClipActions(at), ...timelineAudioCutActions(undefined, at)];
       items.push({ label: 'Edit audio clips…', run: () => openAudioClipsAt(at) });
-      contextMenu = { x: e.clientX, y: e.clientY, items, project: project.id, revision: historyTick };
+      contextMenu = { x: e.clientX, y: e.clientY, items: [{ label: 'Audio', children: items }], project: project.id, revision: historyTick };
       return;
     }
     contextReturn = keyboardOrigin ?? (surface === 'canvas' ? canvas : timelineCanvas);
@@ -6875,7 +6853,7 @@
         }
     const hasCrossSelection = crossUnits.size > 0;
     const canTransform = crossLayerMode ? hasCrossSelection : !locked && (!!selected.length || !!paintRegion.length);
-    let items: ContextAction[];
+    let items: ContextEntry[];
     if (surface === 'canvas') {
       const breakApart = breakApartTarget();
       items = [
@@ -7013,7 +6991,7 @@
         systemPastePending || !canUseSystemFrames();
       const importTarget = { frame: timelineAt, layerId };
       const importOrigin = contextReturn ?? timelineCanvas;
-      items = [
+      const audio: ContextAction[] = [
         ...(timelineAt < project.duration ? [{
           label: 'Import audio here…',
           disabled: !canPlaceAudioAt(activeLayer, timelineAt) || timelineSoundPlacementBlocked() ||
@@ -7028,6 +7006,8 @@
         }] : []),
         ...timelineAudioClipActions(timelineAt, layerId),
         ...timelineAudioCutActions(layerId, timelineAt),
+      ];
+      items = [
         { label: 'Convert to motion tween', disabled: conversionBlocked, run:()=>convertTimelineTween('motion') },
         { label: 'Convert to shape tween', disabled: conversionBlocked, run:()=>convertTimelineTween('shape') },
         ...(tweenKind==='shape' && tween && !scopedSymbol && activeLayer.liveMotionSpans?.some(s=>s.id===tween.span.id && typeof s.correspondence?.nodes==='object' && s.correspondence.nodes.shapes) ? [{
@@ -7056,8 +7036,7 @@
         { label: 'Insert blank keyframe', disabled: insertionBlocked, run: () => keyframe(true,timelineAt) },
         { label: 'Remove keyframes', disabled: removalBlocked || timelineRangeEnd === 0,
           run: () => removeTimelineSelection('keys') },
-        { label: 'Edit frame label…', disabled: timelineAt >= project.duration, run: () => openFrameAnnotation('label', timelineAt) },
-        { label: 'Edit frame comment…', disabled: timelineAt >= project.duration, run: () => openFrameAnnotation('comment', timelineAt) },
+        ...(audio.length ? [{ label: 'Audio', children: audio }] : []),
         frameScriptAction(timelineAt),
         { label: 'Copy frames', disabled: locked || timelineAt>=project.duration, run: () => copyTimeline() },
         { label: 'Cut frames', disabled: locked || timelineAt>=project.duration, run: () => copyTimeline(true) },
@@ -22517,25 +22496,6 @@
   <PopupWindow class="dialog script-preview-dialog" aria-label="Preview saved scripts" title="Preview saved scripts" close={dismissScriptDialog} focus='.dialog-close'
     onkeydown={wrapDialogTab} oncancel={event=>{event.preventDefault();dismissScriptDialog();}}>
     <ScriptPreview artwork={scriptArtwork!} config={scriptProgramSnapshot.config} sources={scriptProgramSnapshot.sources} validate={validateSceneScriptPreview} openSource={openProgramDiagnostic} loadScriptSound={scriptAudioLoader} />
-  </PopupWindow>
-{:else if modal==='frameAnnotation' && frameAnnotationSession}
-  {@const kind = frameAnnotationSession.kind}
-  <PopupWindow class="dialog frame-annotation-dialog" aria-label={`Edit frame ${kind}`} title={`Frame ${frameAnnotationSession.at + 1} ${kind}`} close={dismissFrameAnnotation}
-    focus='input, textarea' onkeydown={wrapDialogTab}
-    oncancel={event=>{event.preventDefault();dismissFrameAnnotation();}}>
-    <form onsubmit={event => {event.preventDefault();commitFrameAnnotation(frameAnnotationDraft);}}>
-      {#if kind === 'label'}
-        <label>Label<input aria-label="Frame label name" maxlength="80" required bind:value={frameAnnotationDraft} /></label>
-      {:else}
-        <label>Comment<textarea aria-label="Frame comment text" rows="4" maxlength={MAX_FRAME_COMMENT_LENGTH} required bind:value={frameAnnotationDraft}></textarea></label>
-      {/if}
-      {#if frameAnnotationError}<p role="alert">{frameAnnotationError}</p>{/if}
-      <div class="button-row">
-        <button type="submit">Save frame {kind}</button>
-        {#if frameAnnotationSession.original}<button type="button" onclick={() => commitFrameAnnotation(null)}>Remove frame {kind}</button>{/if}
-        <button type="button" onclick={dismissFrameAnnotation}>Cancel</button>
-      </div>
-    </form>
   </PopupWindow>
 {:else if modal==='layerProperties' && layerProperties}
   <PopupWindow class="dialog layer-properties-dialog" aria-label="Layer properties" title="Layer properties" close={dismissLayerProperties}

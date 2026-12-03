@@ -1,3 +1,4 @@
+import { openTimelineAudioMenu } from './timeline-audio-menu';
 import { showAudioClipSection } from './audio-clip-section';
 import { expect, type Page } from '@playwright/test';
 import { expectAudioImportComplete } from './audio-file-drop';
@@ -1292,16 +1293,16 @@ export async function placeLibrarySoundFromSymbolStageAndFrameMenu(page: Page) {
   await expect(waveform).toHaveAttribute('d', /^M0\.5,/);
 
   const menuItem = page.getByRole('menuitem', { name: 'Place Library sound here…', exact: true });
-  await timeline.click({ position: { x: 45, y: 37 }, button: 'right' });
+  await openTimelineAudioMenu(timeline, { x: 45, y: 37 });
   await expect(menuItem).toBeDisabled();
   await page.keyboard.press('Escape');
-  await timeline.click({ position: { x: 45, y: 65 }, button: 'right' });
+  await openTimelineAudioMenu(timeline, { x: 45, y: 65 });
   await menuItem.click();
   const picker = page.getByRole('dialog', { name: 'Place Library sound', exact: true });
   await expect(picker.getByText('Artwork · Frame 3', { exact: true })).toBeVisible();
   await picker.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await expect(timeline).toBeFocused();
-  await timeline.click({ position: { x: 45, y: 65 }, button: 'right' });
+  await openTimelineAudioMenu(timeline, { x: 45, y: 65 });
   await menuItem.click();
   await picker.getByRole('combobox', { name: 'Library sound', exact: true }).selectOption('beep');
   await picker.getByRole('button', { name: 'Place sound', exact: true }).click();
@@ -1371,7 +1372,7 @@ export async function importAudioIntoSymbol(page: Page, bytes: Uint8Array, mode:
   await expect(stage).toBeFocused();
   if (mode === 'drop') await drop(65);
   else {
-    await timeline.click({ position: { x: 26, y: 65 }, button: 'right' });
+    await openTimelineAudioMenu(timeline, { x: 26, y: 65 });
     await page.getByRole('menuitem', { name: 'Import audio here…', exact: true }).click();
     await dialog.getByLabel('Audio file', { exact: true }).setInputFiles(files.map(file => ({
       name: file.name, mimeType: 'audio/wav', buffer: Buffer.from(file.bytes),
@@ -1531,7 +1532,7 @@ export async function verifySymbolWaveforms(page: Page) {
   expect((await clock()).records[0].samples).toEqual(Array<number>(2400).fill(.125));
   await audition.click();
   await expect.poll(async () => (await clock()).closed).toBe(1);
-  await seek.press('Shift+F10');
+  await openTimelineAudioMenu(seek);
   await expect(page.getByRole('menuitem', { name: 'Preview audio clip: Beep…', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   const bounds = (await track.boundingBox())!;
@@ -1640,7 +1641,7 @@ export async function cutSymbolAudio(page: Page, cut: SymbolAudioCut) {
   const expected = symbolAudioCutBounds[cut];
   await expect(bounds).toHaveAttribute('d', initial);
   const action = page.getByRole('menuitem', { name: cut === 'split' || cut === 'window' || cut === 'stream' ? 'Split audio' : `Trim audio ${cut} here`, exact: true });
-  await timeline.click({ button: 'right', position: { x: 62, y: 37 } });
+  await openTimelineAudioMenu(timeline, { x: 62, y: 37 });
   await expect(page.getByRole('menu', { name: 'Editing actions', exact: true })).toBeVisible();
   await expect(action).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -1648,12 +1649,12 @@ export async function cutSymbolAudio(page: Page, cut: SymbolAudioCut) {
   if (cut === 'stream') {
     await expect(position).toContainText('Layer Locked sound.');
     const waveformSeek = workspace.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
-    await waveformSeek.click({ button: 'right', position: { x: 135, y: 20 } });
+    await openTimelineAudioMenu(waveformSeek, { x: 135, y: 20 });
     await expect(page.getByRole('menu', { name: 'Editing actions', exact: true })).toBeVisible();
     await expect(action).toHaveCount(0);
     await page.keyboard.press('Escape');
-    await waveformSeek.click({ button: 'right', position: { x: 62, y: 20 } });
-  } else await timeline.click({ button: 'right', position: { x: 62, y: 65 } });
+    await openTimelineAudioMenu(waveformSeek, { x: 62, y: 20 });
+  } else await openTimelineAudioMenu(timeline, { x: 62, y: 65 });
   await expect(action).toBeEnabled();
   await action.press('Enter');
   if (cut === 'stream') await expect(position).toContainText('Layer Locked sound.');
@@ -1699,7 +1700,7 @@ export async function editOverlappingSymbolAudioClip(page: Page) {
   await page.getByRole('option', { name: 'Library item Sound button', exact: true }).dblclick();
   const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
   const timeline = workspace.getByLabel('Timeline frames', { exact: true });
-  const menu = (y: number) => timeline.click({ button: 'right', position: { x: 62, y } });
+  const menu = (y: number) => openTimelineAudioMenu(timeline, { x: 62, y });
   const editor = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
   const volume = editor.getByLabel('Clip 3 volume (%)', { exact: true });
   const close = editor.getByRole('button', { name: 'Close dialog', exact: true });
@@ -1759,7 +1760,7 @@ export async function removeSymbolAudioClip(page: Page) {
   const initial = 'M18,2H90V26H18ZM36,2H108V26H36Z';
   const remaining = 'M36,2H108V26H36Z';
   await expect(bounds).toHaveAttribute('d', initial);
-  const menu = (y: number) => timeline.click({ button: 'right', position: { x: 62, y } });
+  const menu = (y: number) => openTimelineAudioMenu(timeline, { x: 62, y });
   await menu(37);
   await expect(page.getByRole('menu', { name: 'Editing actions', exact: true })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: /^Remove audio clip/ })).toHaveCount(0);
@@ -1788,7 +1789,7 @@ export async function previewSymbolAudioClip(page: Page, bytes: Uint8Array) {
   const timeline = workspace.getByLabel('Timeline frames', { exact: true });
   await expect(workspace.locator('[data-layer-audio="locked-sound"] [data-layer-audio-samples]')).toHaveAttribute('d', /^M/);
   const clock = await installMovieAudioClock(page, 48000);
-  await timeline.click({ button: 'right', position: { x: 62, y: 65 } });
+  await openTimelineAudioMenu(timeline, { x: 62, y: 65 });
   const action = page.getByRole('menuitem', { name: 'Preview audio clip: Beep…', exact: true });
   await expect(action).toBeEnabled();
   await action.press('Enter');
@@ -1822,7 +1823,7 @@ export async function soloSymbolAudioClip(page: Page) {
   const samples = (row: ReturnType<Page['locator']>) => row.locator('[data-layer-audio-samples]');
   await expect(samples(editable)).toHaveAttribute('d', /^M/);
   await expect(samples(locked)).toHaveAttribute('d', /^M/);
-  const menu = (y: number) => timeline.click({ button: 'right', position: { x: 62, y } });
+  const menu = (y: number) => openTimelineAudioMenu(timeline, { x: 62, y });
   const action = (name: string) => page.getByRole('menuitem', { name: name + ' audio clip: Beep', exact: true });
   const choose = async (name: string) => {
     await menu(65);
@@ -1897,7 +1898,7 @@ export async function moveAndDuplicateSymbolAudio(page: Page) {
   const menu = async (layer: ReturnType<Page['locator']>, x: number) => {
     const transform = (await layer.getAttribute('transform'))!;
     const y = Number(transform.match(/translate\(0,(\d+)\)/)![1]) + 10;
-    await timeline.click({ button: 'right', position: { x, y } });
+    await openTimelineAudioMenu(timeline, { x, y });
   };
   const initial = 'M18,2H90V26H18Z', moved = 'M108,2H180V26H108Z';
   await expect(bounds(original)).toHaveAttribute('d', initial);

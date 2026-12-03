@@ -1,3 +1,4 @@
+import { openTimelineAudioMenu } from './timeline-audio-menu';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { newProject, type Project } from '../packages/document/src';
 import { pcm16WavFixture } from './wav-fixture';
@@ -43,7 +44,7 @@ export async function prepareHighRateClipAudition(page: Page, project: Project) 
   const wave = page.locator(`[data-layer-audio="${project.layers[0].id}"] [data-layer-audio-samples]`);
   await expect(wave).toHaveAttribute('d', 'M54.5,18.00V23.00');
   const timeline = page.getByLabel('Timeline frames', { exact: true });
-  await timeline.click({ button: 'right', position: { x: 3 * 18 + 8, y: 40 } });
+  await openTimelineAudioMenu(timeline, { x: 3 * 18 + 8, y: 40 });
   const action = page.getByRole('menuitem', { name: 'Preview audio clip: Impulse…', exact: true });
   await expect(action).toBeVisible();
   await action.click();
@@ -117,7 +118,7 @@ export async function verifyTimelineClipAudition(page: Page, project: Project, s
       origin = panel.getByRole('button', { name: 'Preview audio clip: Tone', exact: true });
       await origin.press('Enter', { timeout: 4000 });
     } else {
-      await surface.click({ button: 'right', position: { x: 3 * 18 + 8, y: index === 0 ? 40 : 16 } });
+      await openTimelineAudioMenu(surface, { x: 3 * 18 + 8, y: index === 0 ? 40 : 16 });
       await page.getByRole('menuitem', { exact: true,
         name: index === 0 ? 'Preview audio clip: Tone…' : 'Preview audio clip: Tone (clip 2)…',
       }).click({ timeout: 4000 });

@@ -1,3 +1,4 @@
+import { openTimelineAudioMenu } from '../timeline-audio-menu';
 import { showAudioClipSection } from '../audio-clip-section';
 import {audioTailFixture,removeArtworkTail,removeFramesBeforeAudio,shiftedAudioTailFixture} from '../audio-tail-removal';
 import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from '../audio-reduce-clipping';
@@ -1175,7 +1176,7 @@ for (const edit of ['split', 'start', 'end', 'mix', 'placement', 'preview', 'rem
       await expect(row.locator('.bounds')).toHaveAttribute('d', 'M18,2H90V26H18Z');
       await expect(workspace.locator('[data-layer-audio="destination-sound"] .bounds')).toHaveAttribute('d', 'M108,2H180V26H108Z');
     } else if (edit === 'effects') {
-      await workspace.getByLabel('Timeline frames', { exact: true }).click({ button: 'right', position: { x: 62, y: 65 } });
+      await openTimelineAudioMenu(workspace.getByLabel('Timeline frames', { exact: true }), { x: 62, y: 65 });
       await page.getByRole('menuitem', { name: 'Edit audio clip: Beep (clip 3)', exact: true }).press('Enter');
       const editor = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
       await expect(editor.getByLabel('Clip 3 volume (%)', { exact: true })).toHaveValue('25');
@@ -2129,11 +2130,11 @@ for (const operation of ['split', 'repeat split', 'trim', 'remove', 'waveform tr
     const waveform = page.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
     const split = page.getByRole('menuitem', { name: 'Split audio', exact: true });
     await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state', 'ready');
-    await waveform.click({ button: 'right', position: { x: 8 * 18 + 8, y: 16 } });
+    await openTimelineAudioMenu(waveform, { x: 8 * 18 + 8, y: 16 });
     await expect(page.getByRole('menu', { name: 'Editing actions', exact: true })).toBeVisible();
     await expect(split).toHaveCount(0);
     await page.keyboard.press('Escape');
-    await waveform.click({ button: 'right', position: { x: 4 * 18 + 8, y: 16 } });
+    await openTimelineAudioMenu(waveform, { x: 4 * 18 + 8, y: 16 });
     await split.press('Enter');
     const expected = await projectSnapshot(page);
     const [left, right] = expected.audioClips!;
@@ -2173,7 +2174,7 @@ for (const operation of ['split', 'repeat split', 'trim', 'remove', 'waveform tr
   }
   if (operation === 'remove') {
     const waveform = page.getByRole('slider', { name: 'Audio waveform timeline position' });
-    await waveform.click({ button: 'right', position: { x: 5 * 18 + 8, y: 16 } });
+    await openTimelineAudioMenu(waveform, { x: 5 * 18 + 8, y: 16 });
     await page.getByRole('menuitem', { name: 'Remove audio clip: Tone', exact: true }).click();
     await expect(waveform).toHaveCount(0);
     await expect(timeline).toBeFocused();
@@ -2194,7 +2195,7 @@ for (const operation of ['split', 'repeat split', 'trim', 'remove', 'waveform tr
   };
   const dialog = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
   if (operation === 'trim') {
-    await timeline.click({ button: 'right', position: { x: 5 * 18 + 8, y: 40 } });
+    await openTimelineAudioMenu(timeline, { x: 5 * 18 + 8, y: 40 });
     await page.getByRole('menuitem', { name: 'Trim audio start here', exact: true }).press('Enter');
     await expect(timeline).toBeFocused();
   } else {

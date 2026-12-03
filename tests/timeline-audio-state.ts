@@ -1,3 +1,4 @@
+import { openTimelineAudioMenu } from './timeline-audio-menu';
 import { showAudioClipSection } from './audio-clip-section';
 import {expect,test,type Page} from '@playwright/test';
 import {newLayer,newProject,setAudioClips,type Project} from '../packages/document/src';
@@ -95,7 +96,7 @@ export async function verifyPartialLayerWaveforms(page: Page, project: Project, 
  const scene = page.locator('[data-waveform-state]');
  await expect(scene).toHaveAttribute('data-waveform-state', 'error');
  const timeline = page.getByLabel('Timeline frames', { exact: true });
- await timeline.click({ button: 'right', position: { x: 6 * 18 + 8, y: 65 } });
+ await openTimelineAudioMenu(timeline, { x: 6 * 18 + 8, y: 65 });
  await page.getByRole('menuitem', { name: 'Mute audio clip: Second tone', exact: true }).press('Enter');
  await expect(waves).toHaveAttribute('data-layer-audio-state', 'ready');
  await expect(scene).toHaveAttribute('data-waveform-state', 'ready');
@@ -144,12 +145,12 @@ export async function toggleTimelineClipMix(page: Page, project: Project,
  const layerAudio = page.locator(`[data-layer-audio="${project.layers[0].id}"]`);
  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1') ?? 'null')?.project as Project | undefined);
  const rowMenu = async (name: string) => {
-  await timeline.click({ button: 'right', position: { x: 6 * 18 + 8, y: 40 } });
+  await openTimelineAudioMenu(timeline, { x: 6 * 18 + 8, y: 40 });
   await page.getByRole('menuitem', { name: `${name}: Tone`, exact: true }).press('Enter', { timeout: 5000 });
   await expect(timeline).toBeFocused();
  };
  const mixMenu = async (name: string) => {
-  await waveform.press('Shift+F10');
+  await openTimelineAudioMenu(waveform);
   await page.getByRole('menuitem', { name: `${name}: Tone (clip 1)`, exact: true }).press('Enter');
   await expect(waveform).toBeFocused();
  };
@@ -213,7 +214,7 @@ export async function verifyTimelineAudioState(page:Page,original:Project){
  await expect(silentLayerAudio).not.toHaveAttribute('d','');
  await expect(silentLayerAudio).toHaveCSS('stroke-dasharray', /4px.*3px/);
  const waveform = lane.getByRole('slider', { name: 'Audio waveform timeline position' });
- await waveform.press('Shift+F10');
+ await openTimelineAudioMenu(waveform);
  const menu = page.getByRole('menu', { name: 'Editing actions' });
  await expect(menu.getByRole('menuitem', { name: /^Edit audio clip: Tone/ })).toHaveCount(3);
  await expect(menu.getByRole('menuitem', { name: /^Move audio clip: Tone/ })).toHaveCount(3);
@@ -226,7 +227,7 @@ export async function verifyTimelineAudioState(page:Page,original:Project){
  await expect(waveform).toBeFocused();
  const readProject = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1') ?? 'null')?.project as Project | undefined);
  const withoutMuted = { ...original, audioClips: original.audioClips!.filter(clip => clip.id !== 'muted') };
- await waveform.press('Shift+F10');
+ await openTimelineAudioMenu(waveform);
  await menu.getByRole('menuitem', { name: 'Remove audio clip: Tone (clip 2)', exact: true }).click();
  await expect.poll(readProject).toEqual(withoutMuted);
  await expect(description).not.toHaveAttribute('title', /\bmuted\b/);

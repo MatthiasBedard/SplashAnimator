@@ -219,50 +219,30 @@ test('stage labels follow their recorded key and retain their names across copie
   await expect.poll(f.read).toEqual(f.p);
 });
 
-test('frame label and comment dialogs support keyboard editing and return to the timeline', async ({ page }) => {
+for (const mode of ['active', 'visible'] as const) test(`timeline context menu groups audio and omits annotation commands in ${mode} mode`, async ({ page }) => {
   const f = await setup(page);
-  const open = async (kind: 'label' | 'comment') => {
-    await f.timeline.press('Shift+F10');
-    const item = page.getByRole('menuitem', { name: `Edit frame ${kind}…`, exact: true });
-    for (let i = 0; i < 30 && !await item.evaluate(element => element === document.activeElement); i++) {
-      await page.keyboard.press('ArrowDown');
-    }
-    await expect(item).toBeFocused();
-    await page.keyboard.press('Enter');
-    return page.getByRole('dialog', { name: `Edit frame ${kind}`, exact: true });
-  };
-  const label = await open('label');
-  await expect(label.getByRole('textbox', { name: 'Frame label name', exact: true })).toBeFocused();
-  await page.keyboard.insertText('Cancelled label');
-  await page.keyboard.press('Shift+Tab');
-  await expect(label.getByRole('button', { name: 'Close dialog', exact: true })).toBeFocused();
-  await page.keyboard.press('Shift+Tab');
-  await expect(label.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+  await page.getByLabel('Selection layers', { exact: true }).selectOption(mode);
+  await f.timeline.press('Shift+F10');
+  const root = page.getByRole('menu', { name: 'Editing actions', exact: true });
+  const audio = root.getByRole('menuitem', { name: 'Audio', exact: true });
+  const children = root.getByRole('menu', { name: 'Audio', exact: true });
+  await expect(root.getByRole('menuitem', { name: /Edit frame (label|comment)/ })).toHaveCount(0);
+  await expect(root.getByRole('menuitem', { name: 'Insert frame', exact: true })).toBeVisible();
+  await expect(children).toHaveCount(0);
+  await audio.press('ArrowRight');
+  await expect(children).toBeInViewport({ ratio: 1 });
+  await expect(children.getByRole('menuitem', { name: 'Import audio here…', exact: true })).toBeVisible();
+  await expect(children.getByRole('menuitem', { name: 'Place Library sound here…', exact: true })).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(children).toHaveCount(0);
+  await expect(audio).toBeFocused();
+  await audio.press('Enter');
+  await expect(children).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(label).toHaveCount(0);
+  await expect(audio).toBeFocused();
+  await page.keyboard.press('Escape');
   await expect(f.timeline).toBeFocused();
   expect(await f.read()).toEqual(f.p);
-
-  await open('label');
-  await expect(label.getByRole('textbox')).toBeFocused();
-  await page.keyboard.insertText('Start');
-  await page.keyboard.press('Enter');
-  await expect(f.timeline).toBeFocused();
-  const labeled = { ...f.p, frameLabels: [{ frame: 0, name: 'Start', layerId: 'track0' }] };
-  expect(await f.read()).toEqual(labeled);
-
-  const comment = await open('comment');
-  await expect(comment.getByRole('textbox', { name: 'Frame comment text', exact: true })).toBeFocused();
-  await page.keyboard.insertText('Hold the pose');
-  await page.keyboard.press('Enter');
-  await page.keyboard.insertText('Then move left');
-  await page.keyboard.press('Tab');
-  await expect(comment.getByRole('button', { name: 'Save frame comment', exact: true })).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(f.timeline).toBeFocused();
-  expect(await f.read()).toEqual({ ...labeled, frameComments: [{ frame: 0, text: 'Hold the pose\nThen move left', layerId: 'track0' }] });
-  await page.keyboard.press('Control+z');
-  await expect.poll(f.read).toEqual(labeled);
 });
 
 test('scene frame comments follow their keyframes through edits, Undo and recovery', async ({ page }) => {
@@ -272,19 +252,15 @@ test('scene frame comments follow their keyframes through edits, Undo and recove
     await page.mouse.click(x, y, { button: 'right' });
     await page.getByRole('menuitem', { name: item, exact: true }).click();
   };
-  const open = async (frame: number) => {
-    await contextAt(frame, 'Edit frame comment…');
-    return page.getByRole('dialog', { name: 'Edit frame comment', exact: true });
+  const comment = page.getByLabel('Frame comment text', { exact: true });
+  const save = async (frame: number, value: string) => {
+    const { x, y } = await f.point(frame, 0);
+    await page.mouse.click(x, y);
+    await comment.fill(value);
+    await comment.press('Control+Enter');
   };
   const text = 'Hold the pose\nThen move left';
-  const dialog = await open(2);
-  const field = dialog.getByRole('textbox', { name: 'Frame comment text' });
-  await field.fill('  ');
-  await dialog.getByRole('button', { name: 'Save frame comment' }).click();
-  await expect(dialog.getByRole('alert')).toContainText('Enter a comment');
-  expect(await f.read()).toEqual(f.p);
-  await field.fill(text);
-  await dialog.getByRole('button', { name: 'Save frame comment' }).click();
+  await save(2, text);
   const comments = [{ frame: 2, text, layerId: 'track3' }], saved = { ...f.p, frameComments: comments };
   await expect.poll(f.read).toEqual(saved);
   const current = page.getByLabel('Current frame comment');
@@ -298,13 +274,11 @@ test('scene frame comments follow their keyframes through edits, Undo and recove
   await expect.poll(() => marker(2, 3)).not.toEqual(cyan);
   await expect.poll(() => marker(2, 56)).not.toEqual(cyan);
 
-  const reopened = await open(2);
-  await reopened.getByRole('textbox').fill('Revised');
-  await reopened.getByRole('button', { name: 'Save frame comment' }).click();
+  await save(2, 'Revised');
   await expect(current).toHaveText('Revised');
   await f.timeline.press('Control+z');
   await expect.poll(f.read).toEqual(saved);
-  await (await open(2)).getByRole('button', { name: 'Remove frame comment' }).click();
+  await save(2, '');
   await expect(current).toHaveCount(0);
   expect(await f.read()).toEqual(f.p);
   await f.timeline.press('Control+z');
@@ -340,9 +314,8 @@ test('scene frame comments follow their keyframes through edits, Undo and recove
   await f.timeline.press('Control+z');
   await expect.poll(f.read).toEqual(saved);
 
-  const tail = await open(18);
-  await tail.getByRole('textbox').fill('Final cue');
-  await tail.getByRole('button', { name: 'Save frame comment' }).click();
+  await contextAt(18, 'Insert keyframe');
+  await save(18, 'Final cue');
   const duration = page.getByRole('spinbutton', { name: 'Frames', exact: true });
   await duration.fill('18');
   await duration.press('Tab');
@@ -354,6 +327,7 @@ test('scene frame comments follow their keyframes through edits, Undo and recove
   await duration.press('Tab');
   expect((await f.read()).duration).toBe(19);
   expect((await f.read()).frameComments?.at(-1)).toEqual({ frame: 18, text: 'Final cue', layerId: 'track3' });
+  await f.timeline.press('Control+z');
   await f.timeline.press('Control+z');
   await f.timeline.press('Control+z');
   await expect.poll(f.read).toEqual(saved);
@@ -393,37 +367,29 @@ test('stage frame label text sits beside its flag and stops at the next artwork 
 
 test('stage frame labels display, reject duplicate names, recover, rename and undo removal', async ({ page }) => {
   const f = await setup(page);
-  const open = async (frame: number) => {
-    const p = await f.point(frame, 0);
-    await page.mouse.click(p.x, p.y, { button: 'right' });
-    await page.getByRole('menuitem', { name: 'Edit frame label…', exact: true }).click();
-    return page.getByRole('dialog', { name: 'Edit frame label', exact: true });
-  };
   const save = async (frame: number, name: string) => {
-    const dialog = await open(frame);
-    await dialog.getByLabel('Frame label name').fill(name);
-    await dialog.getByRole('button', { name: 'Save frame label' }).click();
-    return dialog;
+    const p = await f.point(frame, 0);
+    await page.mouse.click(p.x, p.y);
+    const field = page.getByLabel('Frame label name', { exact: true });
+    await field.fill(name);
+    await field.press('Enter');
   };
   const current = page.getByLabel('Current frame label', { exact: true });
-  const original = await save(2, 'Reveal');
-  await expect(original).toHaveCount(0);
+  await save(2, 'Reveal');
   await expect(current).toHaveText('Reveal');
   const added = { ...f.p, frameLabels: [{ frame: 2, name: 'Reveal', layerId: 'track3' }] };
   expect(await f.read()).toEqual(added);
   expect(await f.timeline.evaluate((node: HTMLCanvasElement) =>
     Array.from(node.getContext('2d')!.getImageData(37, 47, 1, 1).data)))
     .toEqual([255, 210, 119, 255]);
-  const duplicate = await save(4, 'Reveal');
-  await expect(duplicate.getByRole('alert')).toContainText('unique');
+  await save(4, 'Reveal');
+  await expect(page.locator('[data-keyframe-properties]').getByRole('alert')).toContainText('unique');
   expect(await f.read()).toEqual(added);
-  await duplicate.getByRole('button', { name: 'Cancel', exact: true }).click();
   await save(2, 'Reveal motion');
   const renamed = { ...f.p, frameLabels: [{ frame: 2, name: 'Reveal motion', layerId: 'track3' }] };
   await expect(current).toHaveText('Reveal motion');
   expect(await f.read()).toEqual(renamed);
-  const dialog = await open(2);
-  await dialog.getByRole('button', { name: 'Remove frame label' }).click();
+  await save(2, '');
   await expect(current).toHaveCount(0);
   expect(await f.read()).toEqual(f.p);
   await f.timeline.press('Control+z');

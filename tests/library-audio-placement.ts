@@ -1,3 +1,4 @@
+import { openTimelineAudioMenu } from './timeline-audio-menu';
 import { expect, type Page } from '@playwright/test';
 import { newLayer, newProject, setAudioClips, type Project } from '../packages/document/src';
 import { moveLibraryItem, setLibraryFolder } from '../packages/document/src/library';
@@ -85,7 +86,7 @@ export async function findLibrarySoundUses(page: Page, project: Project) {
   await expect(search).toBeHidden();
 
   // Locked layers still identify their sound without granting edit actions.
-  await timeline.press('Shift+F10');
+  await openTimelineAudioMenu(timeline);
   await expect(reveal).toBeVisible({ timeout: 3000 });
   await expect(page.getByRole('menuitem', { name: 'Remove audio clip: Bell', exact: true })).toHaveCount(0);
   await reveal.press('Enter');
@@ -104,7 +105,7 @@ export async function findLibrarySoundUses(page: Page, project: Project) {
   const sceneWave = page.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
   await expect(sceneWave).toHaveAttribute('aria-valuenow', '111');
   await folder.selectOption('');
-  await sceneWave.press('Shift+F10');
+  await openTimelineAudioMenu(sceneWave);
   await reveal.press('Enter');
   await expect(bell).toBeFocused();
   await expect(sceneWave).toHaveAttribute('aria-valuenow', '111');
@@ -139,10 +140,10 @@ export async function placeLibraryAudioAtCell(page: Page, original: Project) {
   const dialog = page.getByRole('dialog', { name: 'Place Library sound', exact: true });
   const sound = dialog.getByRole('combobox', { name: 'Library sound', exact: true });
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1') ?? 'null')?.project as Project | undefined);
-  const rightClick = (y: number) => timeline.click({ button: 'right', position: { x: 6 * 18 + 8, y } });
+  const rightClick = (y: number) => openTimelineAudioMenu(timeline, { x: 6 * 18 + 8, y });
   const before = await read();
 
-  await timeline.click({ button: 'right', position: { x: 5 * 18 + 8, y: 68 } });
+  await openTimelineAudioMenu(timeline, { x: 5 * 18 + 8, y: 68 });
   await expect(menuItem).toBeDisabled();
   await page.keyboard.press('Escape');
   await rightClick(40);
@@ -159,7 +160,7 @@ export async function placeLibraryAudioAtCell(page: Page, original: Project) {
   await expect(timeline).toBeFocused();
   await expect.poll(read).toEqual(before);
 
-  await timeline.press('Shift+F10');
+  await openTimelineAudioMenu(timeline);
   await menuItem.press('Enter');
   await sound.selectOption('bell');
   await submit.press('Enter');

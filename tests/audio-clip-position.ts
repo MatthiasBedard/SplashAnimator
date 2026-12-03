@@ -1,3 +1,4 @@
+import { openTimelineAudioMenu } from './timeline-audio-menu';
 import {expect,type Page} from '@playwright/test';
 import type {Project} from '../packages/document/src';
 
@@ -13,7 +14,7 @@ export async function duplicateAudioClipFromTimeline(page: Page, project: Projec
  const before = await read();
  const open = async () => {
   await expect(origin).toBeVisible();
-  await origin.click({ button: 'right', position: { x: clip.startFrame * 18 + 8, y: layer ? 40 : 16 } });
+  await openTimelineAudioMenu(origin, { x: clip.startFrame * 18 + 8, y: layer ? 40 : 16 });
   await page.getByRole('menuitem', { name: 'Duplicate audio clip: Tone…', exact: true }).press('Enter', { timeout: 5000 });
   await expect(destination).toBeFocused();
  };
@@ -63,7 +64,7 @@ export async function moveAudioClipFromTimeline(page: Page, project: Project, la
  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1') ?? 'null')?.project);
  const before = await read();
  const open = async () => {
-  await origin.click({ button: 'right', position: { x: clip.startFrame * 18 + 8, y: layer ? 40 : 16 } });
+  await openTimelineAudioMenu(origin, { x: clip.startFrame * 18 + 8, y: layer ? 40 : 16 });
   const command = page.getByRole('menuitem', { name: 'Move audio clip: Tone…', exact: true });
   await expect(command).toBeVisible();
   await command.press('Enter');

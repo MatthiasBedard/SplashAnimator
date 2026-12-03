@@ -222,6 +222,7 @@ test('an Event stop beyond its key exposure updates a later Start waveform on an
   await expect(samples).toHaveAttribute('d', '');
   const stop = await point(4, 1);
   await page.mouse.click(stop.x, stop.y, { button: 'right' });
+  await page.getByRole('menuitem', { name: 'Audio', exact: true }).press('ArrowRight');
   await page.getByRole('menuitem', { name: 'Stop audio clip here: Tone', exact: true }).click();
   await expect.poll(async () => (await read()).audioClips?.[0].playbackFrames).toBe(4);
   await expect(samples).toHaveAttribute('d', expectedWave(5, 12));

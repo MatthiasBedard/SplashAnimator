@@ -1,3 +1,4 @@
+import { openTimelineAudioMenu } from './timeline-audio-menu';
 import { expect, type Page } from '@playwright/test';
 import { newLayer } from '../packages/document/src';
 import type { Project } from '../packages/document/src';
@@ -59,7 +60,7 @@ export async function stopSoundAcrossLayers(page: Page, project: Project, locked
       await expect(sync).toHaveValue('overlap');
     }
   } else {
-    await timeline.click({ button: 'right', position: { x: 11 * 18 + 8, y: 68 } });
+    await openTimelineAudioMenu(timeline, { x: 11 * 18 + 8, y: 68 });
     await page.getByRole('menuitem', { name: 'Stop all clips for Tone here', exact: true }).click({ timeout: 5000 });
   }
   if (locked) {
@@ -80,7 +81,7 @@ export async function stopSoundAcrossLayers(page: Page, project: Project, locked
 export async function stopClipDuringRepeat(page: Page, project: Project) {
   const timeline = page.getByLabel('Timeline frames', { exact: true });
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
-  await timeline.click({ button: 'right', position: { x: 11 * 18 + 8, y: 40 } });
+  await openTimelineAudioMenu(timeline, { x: 11 * 18 + 8, y: 40 });
   await page.getByRole('menuitem', { name: 'Stop audio clip here: Tone', exact: true }).click({ timeout: 5000 });
   const expected = { ...project, schemaVersion: 73 as const, audioClips: [{ ...project.audioClips![0], playbackFrames: 8 }] };
   expect(await read()).toEqual(expected);

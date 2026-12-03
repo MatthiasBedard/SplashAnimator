@@ -1,3 +1,4 @@
+import { openTimelineAudioMenu } from '../timeline-audio-menu';
 import {audioTailFixture,removeArtworkTail,removeFramesBeforeAudio,shiftedAudioTailFixture} from '../audio-tail-removal';
 import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from '../audio-reduce-clipping';
 import {dropAudioOnStage,dropFlacOnTimeline,expectAudioImportComplete,importAudioIntoLibraryFolder,openLibraryAudioBatch,dropLibraryAudioBatch,dropAudioBatch} from '../audio-file-drop';
@@ -223,11 +224,11 @@ test('Stream synchronization follows the next authored keyframe in the waveform 
   const beforeCut = await recovery(page) as Project;
   const waveformSeek = page.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
   const split = page.getByRole('menuitem', { name: 'Split audio', exact: true });
-  await waveformSeek.click({ button: 'right', position: { x: 3 * 18 + 8, y: 16 } });
+  await openTimelineAudioMenu(waveformSeek, { x: 3 * 18 + 8, y: 16 });
   await expect(page.getByRole('menu', { name: 'Editing actions', exact: true })).toBeVisible();
   await expect(split).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await waveformSeek.click({ button: 'right', position: { x: 2 * 18 + 8, y: 16 } });
+  await openTimelineAudioMenu(waveformSeek, { x: 2 * 18 + 8, y: 16 });
   await expect(split).toBeEnabled();
   await split.click();
   const edited = await recovery(page) as Project;
@@ -1144,8 +1145,8 @@ test('imports audio onto a keyframe and rejects a regular timeline cell', async 
   const item = page.getByRole('menuitem', { name: 'Import audio here…', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Import audio', exact: true });
   const file = dialog.getByLabel('Audio file');
-  const clickCell = (y: number) => timeline.click({ button: 'right', position: { x: 6 * 18 + 8, y } });
-  await timeline.click({ button: 'right', position: { x: 5 * 18 + 8, y: 68 } });
+  const clickCell = (y: number) => openTimelineAudioMenu(timeline, { x: 6 * 18 + 8, y });
+  await openTimelineAudioMenu(timeline, { x: 5 * 18 + 8, y: 68 });
   await expect(item).toBeDisabled();
   await page.keyboard.press('Escape');
   await dropAudioBatch(timeline, new Uint8Array(44), new Uint8Array(44), 5);
@@ -1440,7 +1441,7 @@ test('shows editable waveform Stop markers on the exact frame through scroll and
   const expected = structuredClone(project);
   delete expected.audioClips![0].playbackFrames;
   const clear = page.getByRole('menuitem', { name: 'Clear audio stop: Tone', exact: true });
-  await timeline.click({ button: 'right', position: { x: 8, y: 40 } });
+  await openTimelineAudioMenu(timeline, { x: 8, y: 40 });
   await clear.click();
   await expect(page.locator('[data-waveform-stop-frame]')).toHaveCount(0);
   await expect(page.locator('[data-layer-audio-stop-frame]')).toHaveCount(0);
@@ -1448,7 +1449,7 @@ test('shows editable waveform Stop markers on the exact frame through scroll and
   await timeline.press('Control+z');
   await verifyStoppedWaveform(page, project, 0);
   const mix = page.getByRole('slider', { name: 'Audio waveform timeline position' });
-  await mix.click({ button: 'right', position: { x: 8, y: 16 } });
+  await openTimelineAudioMenu(mix, { x: 8, y: 16 });
   await clear.click();
   expect(await recovery(page)).toEqual(expected);
   await timeline.press('Control+z');
@@ -1825,7 +1826,7 @@ for (const loopToEnd of [false, true]) {
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   const timeline = page.getByLabel('Timeline frames', { exact: true });
   const surface = loopToEnd ? page.getByRole('slider', { name: 'Audio waveform timeline position' }) : timeline;
-  const menuAt = (frame: number) => surface.click({ button: 'right', position: { x: frame * 18 + 8, y: loopToEnd ? 16 : 40 } });
+  const menuAt = (frame: number) => openTimelineAudioMenu(surface, { x: frame * 18 + 8, y: loopToEnd ? 16 : 40 });
   const wave = async (rate: number) => {
    await page.getByRole('button', { name: 'Control', exact: true }).click();
    await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
@@ -3649,9 +3650,7 @@ for (const owner of ['layer', 'scene'] as const) test(`splits a trimmed ${owner}
  const original = await wav();
  const timeline = page.getByLabel('Timeline frames', { exact: true });
  const clipSurface = owner === 'layer' ? timeline : page.getByRole('slider', { name: 'Audio waveform timeline position' });
- const clipMenu = (index: number) => clipSurface.click({
-   button: 'right', position: { x: index * 18 + 8, y: owner === 'layer' ? 40 : 16 },
- });
+ const clipMenu = (index: number) => openTimelineAudioMenu(clipSurface, { x: index * 18 + 8, y: owner === 'layer' ? 40 : 16 });
  const editClip = page.getByRole('menuitem', { name: 'Edit audio clip: Tone', exact: true });
  const dialog = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
  await clipMenu(1);
@@ -3771,14 +3770,14 @@ for (const owner of ['layer', 'scene'] as const) test(`splits a trimmed ${owner}
  await timeline.press('Control+z');
  const command = page.getByRole('menuitem', { name: 'Split audio', exact: true });
  if (owner === 'layer') {
-   await timeline.click({ position: { x: 1 * 18 + 8, y: 40 }, button: 'right' });
+   await openTimelineAudioMenu(timeline, { x: 1 * 18 + 8, y: 40 });
    await expect(page.getByRole('menu', { name: 'Editing actions' })).toBeVisible();
    await expect(command).toHaveCount(0);
    await expect(page.getByRole('menuitem', { name: /^Trim audio/ })).toHaveCount(0);
    await page.keyboard.press('Escape');
    const lock = page.getByRole('button', { name: 'Toggle lock ' + project.layers[0].name, exact: true });
    await lock.click();
-   await timeline.click({ position: { x: 5 * 18 + 8, y: 40 }, button: 'right' });
+   await openTimelineAudioMenu(timeline, { x: 5 * 18 + 8, y: 40 });
    await expect(page.getByRole('menu', { name: 'Editing actions' })).toBeVisible();
    await expect(command).toHaveCount(0);
    await expect(page.getByRole('menuitem', { name: /^Trim audio/ })).toHaveCount(0);
@@ -3786,15 +3785,15 @@ for (const owner of ['layer', 'scene'] as const) test(`splits a trimmed ${owner}
    await lock.click();
    await timeline.click({ position: { x: 3 * 18 + 8, y: 40 } });
    await timeline.click({ position: { x: 8 * 18 + 8, y: 40 }, modifiers: ['Shift'] });
-   await timeline.click({ position: { x: 5 * 18 + 8, y: 40 }, button: 'right' });
+   await openTimelineAudioMenu(timeline, { x: 5 * 18 + 8, y: 40 });
  } else {
    await timeline.click({ position: { x: 5 * 18 + 8, y: 10 } });
    const waveform = page.getByRole('slider', { name: 'Audio waveform timeline position' });
-   await waveform.click({ position: { x: 1 * 18 + 8, y: 23 }, button: 'right' });
+   await openTimelineAudioMenu(waveform, { x: 1 * 18 + 8, y: 23 });
    await expect(page.getByRole('menuitem', { name: 'Edit audio clips…', exact: true })).toBeVisible();
    await expect(command).toHaveCount(0);
    await page.keyboard.press('Escape');
-   await waveform.press('Shift+F10');
+   await openTimelineAudioMenu(waveform);
  }
  await expect(command).toBeVisible();
  await command.click();
@@ -3815,7 +3814,7 @@ for (const owner of ['layer', 'scene'] as const) test(`splits a trimmed ${owner}
    await dialog.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
    const overlapping = (await recovery(page)).audioClips!;
    await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
-   await timeline.click({ position: { x: 5 * 18 + 8, y: 40 }, button: 'right' });
+   await openTimelineAudioMenu(timeline, { x: 5 * 18 + 8, y: 40 });
    await page.getByRole('menuitem', { name: 'Split audio: Tone (clip 2)', exact: true }).click();
    const result = (await recovery(page)).audioClips!;
    expect(result).toHaveLength(3);

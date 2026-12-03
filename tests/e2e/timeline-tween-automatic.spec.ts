@@ -487,6 +487,7 @@ test('visible unlocked selection keeps timeline tween and audio commands availab
   const menu = async (at: number, row: number, name: string) => {
     const cell = await f.point(at, row);
     await page.mouse.click(cell.x, cell.y, { button: 'right' });
+    if (name === 'Import audio here…') await page.getByRole('menuitem', { name: 'Audio', exact: true }).press('ArrowRight');
     await page.getByRole('menuitem', { name, exact: true }).click();
   };
   await menu(4, 0, 'Insert blank keyframe');
