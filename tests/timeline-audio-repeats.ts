@@ -105,7 +105,7 @@ export async function verifyRepeatWaveform(page: Page, project: Project) {
   await expectMarks([11203], 5, 24);
 }
 
-export function streamOpusFixture() {
+export function streamExportFixture() {
   const project = newProject();
   project.fps = 20;
   project.duration = 14;
@@ -122,6 +122,28 @@ export function streamOpusFixture() {
     rightVolumeEnvelope: [{ sample: 0, gain: .2 }, { sample: 4799, gain: .8 }],
   }]);
   return { project, path, source, bytes: pcm16WavFixture([source], 48000) };
+}
+
+export function verifyStreamWav(bytes: Uint8Array, source: number[], first: number, frames: number) {
+  const wav = decodePcm16Wav(bytes);
+  expect(wav).toMatchObject({ frames, sampleRate: 48000 });
+  expect(wav.channels).toHaveLength(2);
+  for (const [side, samples] of wav.channels.entries()) {
+    let maxSampleError = 0, silencePeak = 0;
+    for (const [index, sample] of samples.entries()) {
+      const age = first + index - 4800;
+      if (age < 0 || age >= 19200) {
+        silencePeak = Math.max(silencePeak, Math.abs(sample));
+        continue;
+      }
+      const phase = age % 4800;
+      const gain = side === 0 ? .8 - .6 * phase / 4799 : .2 + .6 * phase / 4799;
+      const expected = Math.round(Math.fround(source[240 + phase] * .75 * gain / 32768) * 32768);
+      maxSampleError = Math.max(maxSampleError, Math.abs(sample * 32768 - expected));
+    }
+    expect(silencePeak).toBe(0);
+    expect(maxSampleError).toBeLessThanOrEqual(1);
+  }
 }
 
 export async function verifyStreamOpus(page: Page, encoded: readonly number[], source: number[], first: number, frames: number) {

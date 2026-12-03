@@ -5,7 +5,7 @@ import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline,moveAudioClipTo
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
 import {dragCurveWithAnotherContact} from '../audio-envelope-pointer';
 import {largeDistinctAudioFixture,stereoTimelineWaveformFixture,verifyStereoTimelineWaveform,timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,prepareRangeBeforeMissingAudio,prepareRangeWithManualWav,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
-import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWaveformFixture,selectedHighRateOpusFixture,streamOpusFixture,verifyStreamOpus,verifyDenseEnvelopeWaveforms,verifyDenseEnvelopeWav,verifyRepeatWaveform} from '../timeline-audio-repeats';
+import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWaveformFixture,selectedHighRateOpusFixture,streamExportFixture,verifyStreamOpus,verifyStreamWav,verifyDenseEnvelopeWaveforms,verifyDenseEnvelopeWav,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyHighPrecisionWav,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import {test,expect,type Page} from '@playwright/test';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
@@ -2211,7 +2211,7 @@ test(`audio-only ${format === 'wav' ? 'WAV' : 'Opus'} ${range} Stream export mat
   const selected = range === 'selected';
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
-  const { project, path, source, bytes } = streamOpusFixture();
+  const { project, path, source, bytes } = streamExportFixture();
   await page.addInitScript(({ project, license }) => {
     if (window !== window.top || !license) return;
     localStorage.setItem('splash-license-v1', license);
@@ -2265,29 +2265,8 @@ test(`audio-only ${format === 'wav' ? 'WAV' : 'Opus'} ${range} Stream export mat
   expect(exported.equals(await readFile(downloadPath))).toBe(true);
   await writeFile(testInfo.outputPath(`stream-${range}-saved.${format}`), exported);
   const first = selected ? 7200 : 0, frames = selected ? 24000 : 33600;
-  if (format === 'opus') {
-    await verifyStreamOpus(page, saved.bytes, source, first, frames);
-  } else {
-    const wav = decodePcm16Wav(exported);
-    expect(wav).toMatchObject({ frames, sampleRate: 48000 });
-    expect(wav.channels).toHaveLength(2);
-    for (const [side, samples] of wav.channels.entries()) {
-      let maxSampleError = 0, silencePeak = 0;
-      for (const [index, sample] of samples.entries()) {
-        const age = first + index - 4800;
-        if (age < 0 || age >= 19200) {
-          silencePeak = Math.max(silencePeak, Math.abs(sample));
-          continue;
-        }
-        const phase = age % 4800;
-        const gain = side === 0 ? .8 - .6 * phase / 4799 : .2 + .6 * phase / 4799;
-        const expected = Math.round(Math.fround(source[240 + phase] * .75 * gain / 32768) * 32768);
-        maxSampleError = Math.max(maxSampleError, Math.abs(sample * 32768 - expected));
-      }
-      expect(silencePeak).toBe(0);
-      expect(maxSampleError).toBeLessThanOrEqual(1);
-    }
-  }
+  if (format === 'opus') await verifyStreamOpus(page, saved.bytes, source, first, frames);
+  else verifyStreamWav(exported, source, first, frames);
   expect(await recovery(page)).toEqual(project);
 });
 
