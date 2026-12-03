@@ -40,6 +40,16 @@ it.each([16, 24, 32] as const)('downmixes left-aligned 5.1 PCM in %i-bit contain
   expect(() => decodePcmWav(invalidLfe)).toThrow(/padding bits/);
 });
 
+it.each([0x637, 0x6c7])('imports 7.0 WAV with explicit speaker mask %i', mask => {
+  const pulses = Array.from({ length: 7 }, (_, channel) =>
+    Array.from({ length: 7 }, (_, frame) => frame === channel ? 32767 : 0));
+  const source = surroundPcm16WavFixture(pulses, 44100, mask);
+  expect(decodePcmWav(source).channels.map(channel => Array.from(channel, value => value * 32768))).toEqual([
+    [12104, 0, 8559, 6052, 0, 6052, 0],
+    [0, 12104, 8559, 0, 6052, 0, 6052],
+  ]);
+});
+
 it.each([0x33, 0x603])('downmixes quadraphonic PCM16 WAV mask %i into its stereo sides', mask => {
   const pulses = Array.from({ length: 4 }, (_, channel) =>
     [...Array.from({ length: 4 }, (_, frame) => frame === channel ? 32767 : 0), 32767, -32768]);
