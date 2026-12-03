@@ -167,9 +167,13 @@ function soundDesignerMetadata(view: DataView, maxEntries: number) {
       fields.set(id, Number(value));
     }
   }
-  const width = fields.get(1000), sampleRate = fields.get(1001), count = fields.get(1002);
+  let width = fields.get(1000), sampleRate = fields.get(1001);
+  const count = fields.get(1002);
   if (width === undefined || sampleRate === undefined || count === undefined)
     throw Error('Sound Designer II resource fork is missing audio metadata.');
+  // Some legacy recordings store the width and sample rate under each other's resource IDs.
+  if (width >= 8000 && width <= 192000 && sampleRate >= 1 && sampleRate <= 4)
+    [width, sampleRate] = [sampleRate, width];
   if (width < 1 || width > 4 || sampleRate < 8000 || sampleRate > 192000 || (count !== 1 && count !== 2))
     throw Error('Sound Designer II requires mono or stereo PCM8/16/24/32 at 8000–192000 Hz.');
   return { width, sampleRate, count };

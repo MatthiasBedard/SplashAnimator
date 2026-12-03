@@ -326,7 +326,7 @@ test('Stream outside its layer stays silent and returns when the layer is extend
   await expect(waveform).toHaveAttribute('d', '');
 });
 
-for (const wrapper of ['AppleSingle v1', 'AppleSingle v2', 'MacBinary I', 'MacBinary III', 'AppleDouble', 'AppleDouble drop', 'raw resource'] as const)
+for (const wrapper of ['AppleSingle v1', 'AppleSingle v2', 'MacBinary I', 'MacBinary III', 'AppleDouble', 'AppleDouble drop', 'swapped AppleDouble', 'raw resource'] as const)
 test(`imports Sound Designer II with both ${wrapper} forks onto the timeline`, async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
@@ -364,8 +364,10 @@ test(`imports Sound Designer II with both ${wrapper} forks onto the timeline`, a
   await expect(input).toHaveAttribute('accept', new RegExp(extension.toLowerCase().replaceAll('.', '\\.')));
   await dialog.getByLabel('Place on timeline at frame 1', { exact: true }).check();
   const levels = [[-16384, -2048, 8192, 30000], [16000, 4096, 0, -30000]];
+  const swapped = wrapper === 'swapped AppleDouble';
   const source = soundDesignerFixture(levels.map(channel =>
-    Array.from({ length: 2400 }, (_, frame) => channel[frame % channel.length] * 256)), 24, 48000, wrapper === 'AppleSingle v1' ? 1 : 2);
+    Array.from({ length: 2400 }, (_, frame) => channel[frame % channel.length] * 256)),
+  24, 48000, wrapper === 'AppleSingle v1' ? 1 : 2, swapped ? 'swapped' : 'standard');
   const dataStart = new DataView(source.buffer).getUint32(42);
   await input.setInputFiles({ name: 'MissingFork.SD2', mimeType: 'application/octet-stream', buffer: Buffer.from(source.subarray(dataStart)) });
   await submit.click();
@@ -397,7 +399,7 @@ test(`imports Sound Designer II with both ${wrapper} forks onto the timeline`, a
     expect(await page.evaluate(() => Reflect.get(window, 'legacySoundAssets').size)).toBe(0);
   }
   const dropPair = wrapper === 'AppleDouble drop';
-  const appleDouble = wrapper === 'AppleDouble' || dropPair;
+  const appleDouble = wrapper === 'AppleDouble' || dropPair || swapped;
   const split = appleDouble || wrapper === 'raw resource';
   if (split) {
     const { data, resource: fork } = splitSoundDesignerFixture(source);

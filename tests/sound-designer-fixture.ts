@@ -1,7 +1,12 @@
 /** Build a Sound Designer II recording with both Macintosh forks in AppleSingle. */
-export function soundDesignerFixture(channels: number[][], bits: 8 | 16 | 24 | 32, rate = 44100, version: 1 | 2 = 2) {
+export function soundDesignerFixture(
+  channels: number[][], bits: 8 | 16 | 24 | 32, rate = 44100, version: 1 | 2 = 2,
+  order: 'standard' | 'swapped' = 'standard',
+) {
   const width = bits / 8;
-  const strings = [String(width), rate.toFixed(6), String(channels.length)];
+  const sampleFields = [String(width), rate.toFixed(6)];
+  if (order === 'swapped') sampleFields.reverse();
+  const strings = [...sampleFields, String(channels.length)];
   const dataLength = strings.reduce((total, field) => total + 5 + field.length, 0);
   const resourceData = 256, resourceMap = resourceData + dataLength, mapLength = 74;
   const resource = new Uint8Array(resourceMap + mapLength), header = new DataView(resource.buffer);

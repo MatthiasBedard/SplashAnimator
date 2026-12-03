@@ -4166,7 +4166,7 @@ test('Windows exports 96 kHz edits in remembered Event WAV and converted HTML Op
   }
 });
 
-for (const wrapper of ['a raw resource fork', 'original MacBinary', 'a selected AppleDouble pair'] as const) test(
+for (const wrapper of ['a raw resource fork', 'original MacBinary', 'a selected AppleDouble pair', 'a swapped-metadata AppleDouble pair'] as const) test(
   `Windows imports and reopens Sound Designer II with ${wrapper}`,
   async ({ playwright }, testInfo) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
@@ -4177,9 +4177,11 @@ for (const wrapper of ['a raw resource fork', 'original MacBinary', 'a selected 
   await saveProject(store, project, null);
   const pcm = [[-16384, -2048, 8192, 30000], [16000, 4096, 0, -30000]].map(channel =>
     Array.from({ length: 2400 }, (_, frame) => channel[frame % channel.length]));
-  const fixture = soundDesignerFixture(pcm.map(channel => channel.map(sample => sample * 256)), 24, 48000);
+  const swapped = wrapper === 'a swapped-metadata AppleDouble pair';
+  const fixture = soundDesignerFixture(pcm.map(channel => channel.map(sample => sample * 256)), 24, 48000, 2,
+    swapped ? 'swapped' : 'standard');
   const wrapped = wrapper === 'original MacBinary';
-  const pair = wrapper === 'a selected AppleDouble pair';
+  const pair = wrapper === 'a selected AppleDouble pair' || swapped;
   const { data, resource } = splitSoundDesignerFixture(fixture);
   const resourceBytes = pair ? appleDoubleSoundDesignerFixture(fixture).companion : resource;
   const name = wrapped ? 'Legacy.sd2.bin' : 'Legacy.sd2';

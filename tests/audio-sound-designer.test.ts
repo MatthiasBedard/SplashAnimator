@@ -21,6 +21,16 @@ it.each([
   }
 });
 
+it('reads legacy Sound Designer II recordings with the sample width and rate reversed', () => {
+  const samples = [[-8388608, -128, 8388607], [4194304, 128, -256]];
+  const source = soundDesignerFixture(samples, 24, 48000, 2, 'swapped');
+  const original = source.slice();
+  expect(decodeSoundDesignerII(source)).toEqual(decodeSoundDesignerII(soundDesignerFixture(samples, 24, 48000)));
+  expect(source).toEqual(original);
+  expect(() => decodeSoundDesignerII(soundDesignerFixture([[0]], 24, 7999, 2, 'swapped'))).toThrow(/8000/);
+  expect(() => decodeSoundDesignerII(soundDesignerFixture([[0], [0], [0]], 24, 48000, 2, 'swapped'))).toThrow(/mono or stereo/);
+});
+
 it('admits only named Sound Designer inputs with intact, bounded forks', () => {
   expect(audioImportFormat('Transfer.SD2')).toBe('sd2');
   expect(audioImportAccept.split(',')).toContain('.sd2');
