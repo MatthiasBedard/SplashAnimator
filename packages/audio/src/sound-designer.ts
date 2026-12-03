@@ -1,4 +1,5 @@
 import type { WavDecodeOptions } from './wav';
+import { isSoundDesignerSidecar } from './import-formats';
 
 type Fork = { offset: number; end: number };
 const macBinarySignature = 0x6d42494e; // 'mBIN'
@@ -40,7 +41,7 @@ function appleSingleForks(view: DataView, maxEntries: number) {
 }
 
 /** Pair raw SD2 audio with a selected resource fork for the existing worker importer. */
-export async function pairSoundDesignerForks(data: File, companion: File, signal?: AbortSignal): Promise<File> {
+export async function pairSoundDesignerForks(data: File, companion: File, signal?: AbortSignal, requireAppleDouble = false): Promise<File> {
   signal?.throwIfAborted();
   const header = new DataView(new ArrayBuffer(50));
   const maxEntries = 10000;
@@ -57,6 +58,8 @@ export async function pairSoundDesignerForks(data: File, companion: File, signal
     if (entries.has(1) || !entry || entry.offset === entry.end)
       throw Error('The AppleDouble companion must contain a resource fork with the audio data in a separate file.');
     resource = companion.slice(entry.offset, entry.end);
+  } else if (requireAppleDouble) {
+    throw Error('The Sound Designer II sidecar is not a valid AppleDouble companion.');
   } else if (magic === appleSingleMagic) {
     throw Error('Select the AppleSingle recording as the audio file, or choose an AppleDouble or raw resource fork companion.');
   }
@@ -70,6 +73,30 @@ export async function pairSoundDesignerForks(data: File, companion: File, signal
   header.setUint32(42, header.byteLength + data.size);
   header.setUint32(46, resource.size);
   return new File([header.buffer, data, resource], data.name, { type: data.type });
+}
+
+/** Preserve source order and attach each selected AppleDouble file to its named recording. */
+export async function pairSelectedSoundDesignerForks(files: readonly File[], signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const sources = files.filter(file => !isSoundDesignerSidecar(file.name));
+  const byName = new Map<string, File | undefined>();
+  for (const source of sources)
+    byName.set(source.name, byName.has(source.name) ? undefined : source);
+  const companions = new Map<File, File>();
+  for (const companion of files) {
+    if (!isSoundDesignerSidecar(companion.name)) continue;
+    const name = companion.name.slice(2);
+    const source = byName.get(name);
+    if (!source || companions.has(source))
+      throw Error(`Select one ${name} recording with one ${companion.name} resource fork.`);
+    companions.set(source, companion);
+  }
+  const paired: File[] = [];
+  for (const source of sources) {
+    const companion = companions.get(source);
+    paired.push(companion ? await pairSoundDesignerForks(source, companion, signal, true) : source);
+  }
+  return paired;
 }
 
 function macBinaryForks(view: DataView) {

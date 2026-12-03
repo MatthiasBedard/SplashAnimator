@@ -12,3 +12,8 @@ export function audioImportFormat(name: string): 'wav' | 'aiff' | 'au' | 'sd2' |
   if (/\.(?:ogg|oga)$/i.test(name)) return 'ogg';
   return undefined;
 }
+
+/** AppleDouble companion name used when a split Sound Designer II recording is copied off a Mac. */
+export function isSoundDesignerSidecar(name: string) {
+  return /^\._.+\.sd2$/i.test(name);
+}

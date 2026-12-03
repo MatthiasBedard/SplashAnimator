@@ -4,7 +4,7 @@
 
 <script lang="ts">
  import {onDestroy,tick,untrack} from 'svelte';
- import {audioImportAccept,audioImportFormat} from '../../../packages/audio/src/import-formats';
+ import {audioImportAccept,audioImportFormat,isSoundDesignerSidecar} from '../../../packages/audio/src/import-formats';
  import type {AudioAsset} from '../../../packages/document/src';
  let {importFile,importBatch,initialFiles,timelineFrame,timelineLayerName,placementDisabled=false,initialPlaceOnTimeline=false,replacement}:{
   initialFiles?:readonly File[];timelineFrame?:number;timelineLayerName?:string;placementDisabled?:boolean;initialPlaceOnTimeline?:boolean;
@@ -16,13 +16,14 @@
  let separateLayers=$state(false);
  let files=$state.raw<File[]>(untrack(()=>[...(initialFiles??[])])),running=$state(false),message=$state(''),error=$state('');
  let resourceFork=$state.raw<File>();
- const showResourceFork=$derived(files.length===1&&audioImportFormat(files[0].name)==='sd2');
- const showSeparateLayers=$derived(!!importBatch&&files.length>1&&placeOnTimeline&&!placementDisabled);
+ const selectedSounds=$derived(files.filter(file=>!isSoundDesignerSidecar(file.name)));
+ const showResourceFork=$derived(files.length===1&&selectedSounds.length===1&&audioImportFormat(files[0].name)==='sd2');
+ const showSeparateLayers=$derived(!!importBatch&&selectedSounds.length>1&&placeOnTimeline&&!placementDisabled);
  let controller:AbortController|undefined,alive=true;
  let input:HTMLInputElement,importButton:HTMLButtonElement;
  let cancelButton=$state<HTMLButtonElement>();
  onDestroy(()=>{alive=false;controller?.abort();});
- async function run(){if(!files.length||running)return;const selected=files;const job=new AbortController();controller=job;running=true;error='';message='Preparing and saving audio…';
+ async function run(){if(!files.length||running)return;const submitted=files;const job=new AbortController();controller=job;running=true;error='';message='Preparing and saving audio…';
   const followsImport=document.activeElement===importButton;
   const dialog=importButton.closest('dialog');
   if(followsImport)void tick().then(()=>{
@@ -31,6 +32,9 @@
   });
   const placed=placeOnTimeline&&timelineFrame!==undefined,at=timelineFrame;
   try{
+   const selected=submitted.length!==selectedSounds.length
+     ? await (await import('../../../packages/audio/src/sound-designer')).pairSelectedSoundDesignerForks(submitted,job.signal)
+     : submitted;
    if(selected.length>1){
     if(!importBatch)throw Error('Choose one audio file for this import.');
     const placement:AudioBatchPlacement=placed?(showSeparateLayers&&separateLayers?'separate-layers':'layer'):'library';
@@ -68,8 +72,8 @@
 {/if}
 <label>Audio file <input bind:this={input} type="file" accept={audioImportAccept} multiple={!!importBatch} disabled={running}
  onchange={event=>{files=Array.from(event.currentTarget.files??[]);resourceFork=undefined;message='';error='';}} /></label>
-{#if files.length===1}<p>Selected: {files[0].name}</p>
-{:else if files.length>1}<p>{files.length} audio files selected</p>{/if}
+{#if selectedSounds.length===1}<p>Selected: {selectedSounds[0].name}</p>
+{:else if selectedSounds.length>1}<p>{selectedSounds.length} audio files selected</p>{/if}
 {#if showResourceFork}
  {#key files[0]}
   <label>Resource fork companion (optional) <input type="file" disabled={running}
@@ -84,10 +88,10 @@
  {:else if showSeparateLayers&&separateLayers}
   <p>Timeline layer: {timelineLayerName}. New sound layers will start at this frame.</p>
  {:else}
-  <p>Timeline layer: {timelineLayerName}. {files.length>1?'The clips will':'The clip will'} follow this layer during frame edits.</p>
+  <p>Timeline layer: {timelineLayerName}. {selectedSounds.length>1?'The clips will':'The clip will'} follow this layer during frame edits.</p>
  {/if}
 {/if}
-<button data-import-audio bind:this={importButton} disabled={!files.length||running} onclick={run}>{replacement?'Replace sound':files.length>1?'Import audio assets':'Import audio asset'}</button>
+<button data-import-audio bind:this={importButton} disabled={!files.length||running} onclick={run}>{replacement?'Replace sound':selectedSounds.length>1?'Import audio assets':'Import audio asset'}</button>
 {#if running}<button bind:this={cancelButton} onclick={()=>controller?.abort()}>{replacement?'Cancel replacement':'Cancel audio import'}</button>{/if}
 <p role="status">{message}</p>{#if error}<p role="alert">{error}</p>{/if}
 <details>
@@ -115,7 +119,7 @@
   <li><strong>AIFF and AIFF-C</strong> support signed 1–32-bit PCM in AIFF and AIFF-C <code>NONE</code>, including left-aligned samples, and signed PCM8/16/24/32 <code>twos</code>. AIFF-C also supports unsigned 8-bit <code>raw</code>, signed little-endian 1–32-bit PCM <code>sowt</code>, little-endian PCM24 <code>42n1</code> and PCM32 <code>23ni</code>, big-endian PCM24 <code>in24</code> and PCM32 <code>in32</code>, normalized floats <code>fl32</code>/<code>FL32</code> and <code>fl64</code>/<code>FL64</code>, Apple IMA4, <code>SDX2</code>, <code>CBD2</code>, and G.711 A-law or μ-law.</li>
   <li><strong>5.1 AIFF and AIFF-C</strong> with an MPEG 5.1 channel layout and signed PCM import as stereo at the source rate. The low-frequency effects channel is omitted.</li>
   <li><strong>Sun AU</strong> (.au or .snd) supports big- and little-endian files with signed 8-, 16-, 24- and 32-bit PCM, normalized 32- and 64-bit float, or G.711 A-law or μ-law.</li>
-  <li><strong>Sound Designer II</strong> (.sd2 or .sd2.bin) imports mono or stereo PCM at its original sample rate from AppleSingle v1/v2 or MacBinary I/II/III files. For a split recording, select the audio data file and its raw resource fork or AppleDouble companion, often named <code>._filename.sd2</code>.</li>
+  <li><strong>Sound Designer II</strong> (.sd2 or .sd2.bin) imports mono or stereo PCM at its original sample rate from AppleSingle v1/v2 or MacBinary I/II/III files. For a split recording, select the audio data file and its raw resource fork or AppleDouble companion. Select or drop <code>filename.sd2</code> and <code>._filename.sd2</code> together to pair them automatically.</li>
   <li><strong>MP3, Ogg Opus/Vorbis and FLAC</strong> convert to 48 kHz. Ogg Opus, Vorbis and FLAC support sequential mono and stereo links. If a link is stereo, the import copies any mono links to both channels. FLAC supports native files and Ogg FLAC (.ogg, .oga or .flac) with 8-, 16- or 24-bit samples, including recordings without a declared sample count.</li>
  </ul>
  <p>Floating-point samples must be finite and within −1 to 1. Higher-precision PCM and floating-point samples round to PCM16 without dither. AIFF and Sun AU retain their source rates.</p>

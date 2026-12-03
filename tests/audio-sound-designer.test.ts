@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { audioImportAccept, audioImportFormat } from '../packages/audio/src/import-formats';
-import { decodeSoundDesignerII, pairSoundDesignerForks } from '../packages/audio/src/sound-designer';
+import { decodeSoundDesignerII, pairSoundDesignerForks, pairSelectedSoundDesignerForks } from '../packages/audio/src/sound-designer';
 import { appleDoubleSoundDesignerFixture, macBinarySoundDesignerFixture, refreshMacBinaryFixtureChecksum, soundDesignerFixture, splitSoundDesignerFixture } from './sound-designer-fixture';
 
 it.each([
@@ -121,4 +121,22 @@ it('rejects invalid MacBinary headers, fork bounds, and missing forks', () => {
     refreshMacBinaryFixtureChecksum(broken);
     expect(() => decodeSoundDesignerII(broken)).toThrow(error);
   }
+});
+
+it('pairs selected Sound Designer II data and AppleDouble companions without changing source order', async () => {
+  const samples = [[1024, -512]];
+  const { data, companion } = appleDoubleSoundDesignerFixture(soundDesignerFixture(samples, 16, 48000));
+  const raw = new File([Uint8Array.from(data)], 'Lead.SD2');
+  const resource = new File([Uint8Array.from(companion)], '._Lead.SD2');
+  const wav = new File(['unchanged'], 'bed.wav');
+  const paired = await pairSelectedSoundDesignerForks([resource, wav, raw]);
+  expect(paired.map(file => file.name)).toEqual(['bed.wav', 'Lead.SD2']);
+  expect(paired[0]).toBe(wav);
+  expect(decodeSoundDesignerII(new Uint8Array(await paired[1].arrayBuffer())).channels[0])
+    .toEqual(Float32Array.from(samples[0], sample => sample / 32768));
+  await expect(pairSelectedSoundDesignerForks([resource, wav])).rejects.toThrow(/one Lead.SD2 recording/);
+  await expect(pairSelectedSoundDesignerForks([resource, raw, raw])).rejects.toThrow(/one Lead.SD2 recording/);
+  await expect(pairSelectedSoundDesignerForks([resource, raw, resource])).rejects.toThrow(/one Lead.SD2 recording/);
+  const fake = new File([new Uint8Array(32)], '._Lead.SD2');
+  await expect(pairSelectedSoundDesignerForks([raw, fake])).rejects.toThrow(/valid AppleDouble companion/);
 });

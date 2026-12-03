@@ -250,7 +250,7 @@ test('Stream synchronization follows the next authored keyframe in the waveform 
   expect(files.get('assets/audio/soundtrack.wav')).toEqual(saved);
 });
 
-for (const wrapper of ['AppleSingle v1', 'AppleSingle v2', 'MacBinary I', 'MacBinary III', 'AppleDouble', 'raw resource'] as const)
+for (const wrapper of ['AppleSingle v1', 'AppleSingle v2', 'MacBinary I', 'MacBinary III', 'AppleDouble', 'AppleDouble drop', 'raw resource'] as const)
 test(`imports Sound Designer II with both ${wrapper} forks onto the timeline`, async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
@@ -320,24 +320,43 @@ test(`imports Sound Designer II with both ${wrapper} forks onto the timeline`, a
     await expect(dialog.getByRole('alert')).toContainText('AppleSingle entry bounds');
     expect(await page.evaluate(() => Reflect.get(window, 'legacySoundAssets').size)).toBe(0);
   }
-  const split = wrapper === 'AppleDouble' || wrapper === 'raw resource';
+  const dropPair = wrapper === 'AppleDouble drop';
+  const appleDouble = wrapper === 'AppleDouble' || dropPair;
+  const split = appleDouble || wrapper === 'raw resource';
   if (split) {
     const { data, resource: fork } = splitSoundDesignerFixture(source);
-    const companion = wrapper === 'AppleDouble' ? appleDoubleSoundDesignerFixture(source).companion : fork;
-    const companionName = wrapper === 'AppleDouble' ? '._' + name : 'Legacy.rsrc';
-    await input.setInputFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(data) });
+    const companion = appleDouble ? appleDoubleSoundDesignerFixture(source).companion : fork;
+    const companionName = appleDouble ? '._' + name : 'Legacy.rsrc';
+    const file = (filename: string, bytes: Uint8Array) =>
+      ({ name: filename, mimeType: 'application/octet-stream', buffer: Buffer.from(bytes) });
     const resource = dialog.getByLabel('Resource fork companion (optional)', { exact: true });
-    const selectCompanion = (bytes: Uint8Array) => resource.setInputFiles({
-      name: companionName, mimeType: 'application/octet-stream', buffer: Buffer.from(bytes),
-    });
-    await selectCompanion(companion.subarray(0, -1));
+    const selectCompanion = (bytes: Uint8Array) => resource.setInputFiles(file(companionName, bytes));
+    if (dropPair) {
+      await input.setInputFiles([file(companionName, companion.subarray(0, -1)), file(name, data)]);
+      await expect(resource).toHaveCount(0);
+      await expect(dialog.getByRole('checkbox', { name: 'Place each sound on a separate layer' })).toHaveCount(0);
+    } else {
+      await input.setInputFiles(file(name, data));
+      await selectCompanion(companion.subarray(0, -1));
+    }
     await submit.click();
-    await expect(dialog.getByRole('alert')).toContainText(wrapper === 'AppleDouble' ? 'AppleDouble entry bounds' : 'resource map');
+    await expect(dialog.getByRole('alert')).toContainText(appleDouble ? 'AppleDouble entry bounds' : 'resource map');
     expect(await page.evaluate(() => Reflect.get(window, 'legacySoundAssets').size)).toBe(0);
     expect((await recovery(page) as Project).assets).toEqual([]);
-    await selectCompanion(companion);
+    if (dropPair) {
+      await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+      await page.getByLabel('Timeline frames', { exact: true }).evaluate((element, files) => {
+        const transfer = new DataTransfer();
+        for (const { name, bytes } of files) transfer.items.add(new File([Uint8Array.from(bytes)], name));
+        const box = element.getBoundingClientRect();
+        element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer,
+          clientX: box.x + 9, clientY: box.y + 37 }));
+      }, [{ name: companionName, bytes: [...companion] }, { name, bytes: [...data] }]);
+      await expect(dialog.getByText(`Selected: ${name}`, { exact: true })).toBeVisible();
+      await expect(dialog.getByLabel('Place on timeline at frame 1', { exact: true })).toBeChecked();
+    } else await selectCompanion(companion);
     await writeFile(testInfo.outputPath('sd2-data.bin'), data);
-    await writeFile(testInfo.outputPath(wrapper === 'AppleDouble' ? 'sd2-resource.ad' : 'sd2-resource.rsrc'), companion);
+    await writeFile(testInfo.outputPath(appleDouble ? 'sd2-resource.ad' : 'sd2-resource.rsrc'), companion);
   } else await input.setInputFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(wrapped) });
   await submit.click();
   await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
