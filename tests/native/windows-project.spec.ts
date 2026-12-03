@@ -5977,9 +5977,19 @@ const desktopAudioProfiles: DesktopAudioProfile[] = [
   {name:'AVI Stream curves selected range',format:'avi',extension:'avi',title:'Save lossless AVI video',label:'lossless AVI',codec:'ffv1',start:2,end:5,full:false,output:'stereo',stream:true},
   {name:'direct H.264 MP4 full timeline',format:'avc',extension:'mp4',title:'Save H.264 MP4 video',label:'H.264 MP4',codec:'h264',start:0,end:6,full:true,direct:'MP4',audioBitrate:192000,output:'stereo'},
   {name:'direct H.264 MP4 selected range',format:'avc',extension:'mp4',title:'Save H.264 MP4 video',label:'H.264 MP4',codec:'h264',start:2,end:5,full:false,direct:'MP4',audioBitrate:96000,output:'mono',clipping:true},
+  {
+    name: 'direct H.264 MP4 Stream curves full timeline', format: 'avc', extension: 'mp4',
+    title: 'Save H.264 MP4 video', label: 'H.264 MP4', codec: 'h264', direct: 'MP4',
+    start: 0, end: 6, full: true, audioBitrate: 192000, output: 'stereo', stream: true,
+  },
   {name:'direct H.264 MP4 Stream curves selected range',format:'avc',extension:'mp4',title:'Save H.264 MP4 video',label:'H.264 MP4',codec:'h264',start:2,end:5,full:false,direct:'MP4',audioBitrate:192000,output:'stereo',stream:true},
   {name:'direct WebM full timeline',format:'webm',extension:'webm',title:'Save WebM video',label:'WebM',codec:'vp8',start:0,end:6,full:true,direct:'WebM',audioBitrate:192000,output:'stereo'},
   {name:'direct WebM selected range',format:'webm',extension:'webm',title:'Save WebM video',label:'WebM',codec:'vp8',start:2,end:5,full:false,direct:'WebM',audioBitrate:192000,output:'mono',clipping:true},
+  {
+    name: 'direct WebM Stream curves full timeline', format: 'webm', extension: 'webm',
+    title: 'Save WebM video', label: 'WebM', codec: 'vp8', direct: 'WebM',
+    start: 0, end: 6, full: true, audioBitrate: 192000, output: 'stereo', stream: true,
+  },
   {name:'direct WebM Stream curves selected range',format:'webm',extension:'webm',title:'Save WebM video',label:'WebM',codec:'vp8',start:2,end:5,full:false,direct:'WebM',audioBitrate:192000,output:'stereo',stream:true},
   {name:'HEVC MP4 full timeline',format:'hevc',extension:'mp4',title:'Save HEVC MP4 video',label:'HEVC MP4',codec:'hevc',start:0,end:6,full:true},
   {name:'HEVC MP4 selected range',format:'hevc',extension:'mp4',title:'Save HEVC MP4 video',label:'HEVC MP4',codec:'hevc',start:2,end:5,full:false},
@@ -6124,6 +6134,7 @@ for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='ma
     expect(times).toHaveLength(frameCount);times.forEach((time:number,i:number)=>expect(Math.abs(time-base-i/fps)).toBeLessThanOrEqual(tolerance));
     const {stdout:pcm}=await exec(ffmpeg!,['-v','error','-i',output,'-map','0:a:0','-f','s16le','pipe:1'],{encoding:'buffer',maxBuffer:4*1024*1024});
     const first = Math.round(profile.start * 48000 / fps), last = Math.round(profile.end * 48000 / fps);
+    const streamStart = Math.round(48000 / fps);
     const streamCutoff = Math.round(3 * 48000 / fps);
     if (aac) {
       expect(audioStream.duration_ts).toBe(last - first);
@@ -6132,8 +6143,9 @@ for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='ma
     } else expect(pcm.length).toBe((last - first) * outputChannels * 2);
     let peak = 0, squaredError = 0, referenceEnergy = 0;
     const lossyStream = (aac || opus) && profile.stream;
+    const openingStart = Math.max(0, streamStart - first);
     const openingError = [0, 0], openingEnergy = [0, 0];
-    let silencePeak = 0;
+    let silencePeak = 0, leadSilencePeak = 0;
     for(let i=0;i<last-first;i++)for(let channel=0;channel<outputChannels;channel++){
       let sum=0;
       for(const clip of project.audioClips){
@@ -6162,25 +6174,28 @@ for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='ma
         squaredError += (actual - expected) ** 2;
         referenceEnergy += expected ** 2;
       } else expect(actual).toBe(expected);
-      if (lossyStream && i < 400) {
+      if (lossyStream && i >= openingStart && i < openingStart + 400) {
         openingError[channel] += (actual - expected) ** 2;
         openingEnergy[channel] += expected ** 2;
       }
+      if (lossyStream && first + i < streamStart - 1024)
+        leadSilencePeak = Math.max(leadSilencePeak, Math.abs(actual));
       if (lossyStream && first + i >= streamCutoff + 1024)
         silencePeak = Math.max(silencePeak, Math.abs(actual));
       peak = Math.max(peak, Math.abs(expected));
     }
     if (aac || opus) expect(Math.sqrt(squaredError / referenceEnergy)).toBeLessThan(.15);
     if (lossyStream) {
-      // Check each channel at the in-point and after the codec overlap has
-      // cleared the authored Stream cutoff.
+      // Check each channel where Stream becomes audible in the output and
+      // measure silence away from the codec's overlap on either side.
       const openingRelativeError = openingError.map((error, channel) => Math.sqrt(error / openingEnergy[channel]));
       await writeFile(path.join(root, 'stream-timing.json'), JSON.stringify({
-        first, last, streamCutoff, openingRelativeError, silencePeak,
+        first, last, streamStart, streamCutoff, openingRelativeError, silencePeak, leadSilencePeak,
       }, null, 2));
       expect(openingRelativeError[0]).toBeLessThan(.18);
       expect(openingRelativeError[1]).toBeLessThan(.18);
       expect(silencePeak).toBeLessThan(96);
+      expect(leadSilencePeak).toBeLessThan(96);
     }
     expect(peak).toBeGreaterThan(1000);
     const {stdout:rgba}=await exec(ffmpeg!,['-v','error','-i',output,'-map','0:v:0','-pix_fmt','rgba','-f','rawvideo','pipe:1'],{encoding:'buffer',maxBuffer:4*1024*1024});
@@ -6190,7 +6205,7 @@ for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='ma
       if(lossy)actual.forEach((value,channel)=>expect(Math.abs(value-expected[channel])).toBeLessThanOrEqual(3));
       else expect(actual).toEqual(expected);
     }
-    if (aac && profile.full) {
+    if (aac && profile.full && !profile.stream) {
       const smaller = path.join(root, 'authored-audio-96kbps.mp4');
       await bitrate.selectOption('96000');
       await encode(smaller);
@@ -6203,7 +6218,7 @@ for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='ma
         sample_rate: '48000', duration_ts: last - first, start_time: '0.000000' });
       expect(Number(smallerTrack.bit_rate)).toBeGreaterThan(0);
       expect(Number(smallerTrack.bit_rate)).toBeLessThan(Number(audioStream.bit_rate));
-    } else if (opus && profile.full) {
+    } else if (opus && profile.full && !profile.stream) {
       const smaller = path.join(root, 'authored-audio-64kbps.webm');
       await bitrate.selectOption('64000');
       await encode(smaller);
