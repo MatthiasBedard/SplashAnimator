@@ -702,13 +702,27 @@ for (const [target, label] of [['html', 'HTML web folder'], ['remembered', 'Reme
     } finally { await viewer.close(); }
   });
 
-for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android'], ['ios', 'iOS']] as const)
-  test(`${platform} build kit plays independent Event sounds and releases them on background`, async ({ page, browser }, testInfo) => {
+for (const [target, platform, stream] of [
+  ['windows', 'Windows', false], ['android', 'Android', false], ['ios', 'iOS', false], ['windows', 'Windows', true],
+] as const)
+  test(stream ? 'Windows build kit keeps Event playback independent of a stereo Stream' :
+    `${platform} build kit plays independent Event sounds and releases them on background`, async ({ page, browser }, testInfo) => {
     const license = process.env.SPLASH_TEST_LICENSE;
     test.skip(!license, 'Run with the isolated licensing fixture.');
     const { project, event } = testMovieEventFixture(undefined, true);
     Object.assign(project.assets[0].audio!, { sampleRate: 96000, frames: 92000 });
-    setAudioClips(project, [...project.audioClips!, { ...event, offsetSamples: 1,
+    const timeline = { ...project.audioClips![0] };
+    if (stream) {
+      const layer = newLayer('Stream');
+      layer.keys = [0, 6, 7].map(frame => ({ frame, shapes: [] }));
+      project.layers.push(layer);
+      Object.assign(timeline, {
+        layerId: layer.id, startMode: 'stream',
+        leftVolumeEnvelope: [{ sample: 0, gain: 1 }],
+        rightVolumeEnvelope: [{ sample: 0, gain: .5 }, { sample: 9599, gain: 0 }],
+      });
+    }
+    setAudioClips(project, [timeline, { ...event, offsetSamples: 1,
       volumeEnvelope: [{ sample: 0, gain: .25 }, { sample: 1, gain: 1 }] }]);
     await page.addInitScript(({ project, license }) => {
       if (window !== window.top) return;
@@ -744,8 +758,23 @@ for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android']
       expect(files.get(host)!.toString()).toContain("window.dispatchEvent(new Event('splash-app-pause'))");
     }
     const waves = [...script.matchAll(/data:audio\/wav;base64,([A-Za-z0-9+/=]+)/g)].map(match => Buffer.from(match[1], 'base64'));
-    expect(waves.map(wav => [wav.readUInt32LE(24), wav.length])).toEqual([[96000, 44 + 76800 * 2], [96000, 44 + 91999 * 2]]);
-    expect([waves[1].readInt16LE(44), waves[1].readInt16LE(46)]).toEqual([2048, 8192]);
+    const channels = stream ? 2 : 1;
+    expect(waves.map(wav => [wav.readUInt32LE(24), wav.readUInt16LE(22), wav.length])).toEqual(
+      [76800, 91999].map(frames => [96000, channels, 44 + frames * channels * 2]));
+    expect([waves[1].readInt16LE(44), waves[1].readInt16LE(44 + channels * 2)]).toEqual([2048, 8192]);
+    if (stream) {
+      const soundtrack = Buffer.alloc(76800 * 4);
+      for (let sample = 0; sample < 9600; sample++) {
+        const at = (57600 + sample) * 4;
+        soundtrack.writeInt16LE(8192, at);
+        soundtrack.writeInt16LE(Math.round(Math.fround(.125 * (1 - sample / 9599)) * 32768), at + 2);
+      }
+      expect(waves[0].subarray(44)).toEqual(soundtrack);
+      const cue = Buffer.alloc(91999 * 4, Buffer.from([0, 32]));
+      cue.writeInt16LE(2048, 0);
+      cue.writeInt16LE(2048, 2);
+      expect(waves[1].subarray(44)).toEqual(cue);
+    }
     await writeFile(testInfo.outputPath('app-timeline.wav'), waves[0]);
     await writeFile(testInfo.outputPath('app-event.wav'), waves[1]);
     if (target === 'windows') await writeFile(testInfo.outputPath('event-windows.zip'), archive);
@@ -761,7 +790,7 @@ for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android']
     expect(csp).toContain("connect-src 'none'");
     try {
       await viewer.addInitScript(() => {
-        const clock = { time: 0, starts: [] as { when: number; stopped: boolean }[], closed: 0 };
+        const clock = { time: 0, starts: [] as { when: number; offset: number; stopped: boolean }[], closed: 0 };
         Reflect.set(window, 'appEventClock', clock);
         window.AudioContext = class {
           state = 'running'; sampleRate = 96000; destination = {};
@@ -773,7 +802,7 @@ for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android']
           createBufferSource() {
             let record: (typeof clock.starts)[number];
             return { loop: false, connect() {}, disconnect() {},
-              start(when: number) { record = { when, stopped: false }; clock.starts.push(record); },
+              start(when: number, offset = 0) { record = { when, offset, stopped: false }; clock.starts.push(record); },
               stop() { if (record) record.stopped = true; } };
           }
         } as unknown as typeof AudioContext;
@@ -788,7 +817,7 @@ for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android']
       const canvas = viewer.locator('canvas'), play = viewer.getByRole('button', { name: 'Play animation', exact: true });
       const stopEvents = viewer.getByRole('button', { name: 'Stop Event sounds', exact: true });
       const clock = () => viewer.evaluate(() => Reflect.get(window, 'appEventClock') as {
-        time: number; starts: { when: number; stopped: boolean }[]; closed: number;
+        time: number; starts: { when: number; offset: number; stopped: boolean }[]; closed: number;
       });
       const time = (value: number) => viewer.evaluate(value => { Reflect.get(window, 'appEventClock').time = value; }, value);
       expect((await clock()).starts).toEqual([]);
@@ -821,6 +850,7 @@ for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android']
       await play.click();
       await time(1.36);
       await expect.poll(async () => (await clock()).starts.length).toBe(4);
+      if (stream) expect((await clock()).starts[2].offset).toBeCloseTo(.65, 8);
       expect((await clock()).starts[3].when).toBeCloseTo(1.5, 8);
       await viewer.evaluate(() => window.dispatchEvent(new Event('splash-app-pause')));
       await expect(canvas).toHaveAttribute('data-audio', 'paused');
