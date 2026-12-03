@@ -14,7 +14,35 @@ export function authoredProjectAudioChannels(project: Pick<Project, 'audioClips'
   return project.assets.some(asset => referenced.has(asset.id) && asset.audio?.channels === 2) ? 2 : 1;
 }
 
-export interface ProjectAudioJob {signal?:AbortSignal;timeoutMs?:number;startFrame?:number;endFrame?:number;channelCount?:1|2;sampleRate?:number;skipSilentSources?:boolean;separateEvents?:boolean;dynamicStarts?:boolean;sceneAudioBaseRate?:number;includeMovieAudio?:boolean;loopMovieAudio?:boolean;loopMovieEvents?:boolean;movieViewport?:{layerId?:string};graphicViewport?:{layerId?:string}}
+type DecodedProjectWav = Awaited<ReturnType<typeof decodePcm16WavAsync>>;
+
+/** Reuse validated source PCM when one waveform preparation has retained a shared WAV. */
+export class ProjectAudioDecodeCache {
+  #sources = new WeakMap<Blob, DecodedProjectWav | null>();
+  #retainedBytes = 0;
+
+  share(blob: Blob) {
+    if (!this.#sources.has(blob)) this.#sources.set(blob, null);
+  }
+
+  get(blob: Blob) {
+    return this.#sources.get(blob);
+  }
+
+  remember(blob: Blob, pcm: DecodedProjectWav) {
+    const bytes = pcm.frames * pcm.channels.length * Float32Array.BYTES_PER_ELEMENT;
+    if (this.#sources.get(blob) !== null || this.#retainedBytes + bytes > 32 * 1024 * 1024) return;
+    this.#sources.set(blob, pcm);
+    this.#retainedBytes += bytes;
+  }
+}
+
+export interface ProjectAudioJob {
+  signal?:AbortSignal; timeoutMs?:number; startFrame?:number; endFrame?:number; channelCount?:1|2; sampleRate?:number;
+  skipSilentSources?:boolean; separateEvents?:boolean; dynamicStarts?:boolean; sceneAudioBaseRate?:number;
+  includeMovieAudio?:boolean; loopMovieAudio?:boolean; loopMovieEvents?:boolean;
+  movieViewport?:{layerId?:string}; graphicViewport?:{layerId?:string}; decodeCache?:ProjectAudioDecodeCache;
+}
 export type PreparedMovieEvent = {startSample:number;channels:Float32Array[];assetId?:string;ifIdle?:boolean;stopSample?:number;startFrame?:number;stopFrame?:number;movieCue?:true};
 /** Loader must honor the signal where possible. Late results are ignored; no playback or writes.
  * Only referenced assets load, once each, serially. Blob admission precedes byte allocation.
@@ -175,17 +203,21 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   try{
     if(signal?.aborted)abort();
     const resampling={assets:0,peak:0,clippedSamples:0};
-    const decoded=new Map<string,Awaited<ReturnType<typeof decodePcm16WavAsync>>>();let encodedBytes=0;
+    const decoded=new Map<string,DecodedProjectWav>();let encodedBytes=0;
     for(const clip of requiredSources){
       if(decoded.has(clip.assetId))continue;
       remaining();const asset=assets.get(clip.assetId)!,metadata=asset.audio!;
       const blob=await wait(load(asset.path,controller.signal));
       if(!Number.isSafeInteger(blob.size)||blob.size<12||blob.size>64*1024*1024||encodedBytes+blob.size>128*1024*1024)throw new Error('Project audio encoded byte budget exceeded.');
       encodedBytes+=blob.size;
-      const bytes=new Uint8Array(await wait(blob.arrayBuffer()));
-      if(bytes.length!==blob.size)throw new Error('Project audio file size changed.');
-      const result=await wait(decodePcm16WavAsync(bytes,{signal:controller.signal,timeoutMs:remaining(),maxPcmBytes:metadata.frames*metadata.channels*4}));
+      let result = job.decodeCache?.get(blob);
+      if (!result) {
+        const bytes=new Uint8Array(await wait(blob.arrayBuffer()));
+        if(bytes.length!==blob.size)throw new Error('Project audio file size changed.');
+        result=await wait(decodePcm16WavAsync(bytes,{signal:controller.signal,timeoutMs:remaining(),maxPcmBytes:metadata.frames*metadata.channels*4}));
+      }
       if(result.sampleRate!==metadata.sampleRate||result.frames!==metadata.frames||result.channels.length!==metadata.channels)throw new Error(`Audio metadata mismatch: ${asset.path}`);
+      job.decodeCache?.remember(blob, result);
       if(result.sampleRate!==sampleRate){
         const {resamplePcm}=await import('./resample');remaining();
         const converted=await wait(resamplePcm(result.channels,result.sampleRate,sampleRate,{signal:controller.signal,timeoutMs:remaining(),waitForRenderer:true}));

@@ -2421,14 +2421,21 @@ test('keeps waveforms aligned when scrolling and seeking with touch and pen on a
   } }];
   project.audioClips = project.layers.flatMap((layer, row) => Array.from({ length: 8 }, (_, block) => ({
     id: `clip-${row}-${block}`, layerId: layer.id, assetId: 'shared', startFrame: block * 30 + (row % 4) * 6,
-    offsetSamples: 0, gain: .25,
+    offsetSamples: 0, gain: row % 2 ? .5 : .25,
   })));
   const bytes = [...pcm16WavFixture([Array<number>(2000).fill(8192)])];
   await page.addInitScript(({ project, folder, path, bytes }) => {
     if (window !== window.top) return;
     localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
-    const source = { reads: 0 };
+    const source = { reads: 0, decodes: 0 };
     Reflect.set(window, 'largeWaveSource', source);
+    const BaseWorker = window.Worker;
+    window.Worker = class extends BaseWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        if (options?.name === 'Splash WAV decoder') source.decodes++;
+      }
+    };
     Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
       invoke: async (command: string, args?: { request?: { op: string }; owner?: { path: string } }) => {
         if (command === 'project_operation') return args?.request?.op === 'select' ? folder : false;
@@ -2445,17 +2452,20 @@ test('keeps waveforms aligned when scrolling and seeking with touch and pen on a
   const overlay = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
   const waveform = (row: number) => overlay.locator(`[data-layer-audio="${project.layers[row].id}"] [data-layer-audio-samples]`);
   const reads = () => page.evaluate(() => Number(Reflect.get(window, 'largeWaveSource').reads));
+  const decodes = () => page.evaluate(() => Number(Reflect.get(window, 'largeWaveSource').decodes));
   await expect(overlay).toHaveAttribute('data-layer-audio-state', 'ready');
   await expect(mix).toHaveAttribute('data-waveform-state', 'ready');
-  await expect(waveform(95)).toHaveAttribute('d', /^M324\.5,/);
+  await expect(waveform(95)).toHaveAttribute('d', /^M324\.5,20\.50V23\.00/);
   await expect(waveform(0)).toHaveCount(0);
   expect(await reads()).toBe(2);
+  expect(await decodes()).toBe(2);
 
   await page.getByLabel('Timeline layer scroll', { exact: true }).press('End');
   await expect(waveform(95)).toHaveCount(0);
-  await expect(waveform(0)).toHaveAttribute('d', /^M0\.5,/);
+  await expect(waveform(0)).toHaveAttribute('d', /^M0\.5,21\.75V23\.00/);
   await expect(overlay).toHaveAttribute('data-layer-audio-state', 'ready');
   expect(await reads()).toBe(3);
+  expect(await decodes()).toBe(3);
 
   const rail = page.getByLabel('Timeline scroll', { exact: true });
   await rail.evaluate(element => { element.scrollLeft = 123 * 18; });
@@ -2464,8 +2474,9 @@ test('keeps waveforms aligned when scrolling and seeking with touch and pen on a
   await expect(overlay).toHaveAttribute('data-layer-audio-state', 'ready');
   await expect(mix).toHaveAttribute('data-waveform-state', 'ready');
   await expect(waveform(0)).toHaveAttribute('d', /^M0\.5,/);
-  await expect(waveform(1)).toHaveAttribute('d', /^M54\.5,/);
+  await expect(waveform(1)).toHaveAttribute('d', /^M54\.5,20\.50V23\.00/);
   expect(await reads()).toBe(5);
+  expect(await decodes()).toBe(5);
   const seek = page.getByRole('slider', { name: 'Audio waveform timeline position' });
   const audition = page.getByRole('button', { name: 'Audition timeline seeking', exact: true });
   await page.evaluate(() => {
@@ -2481,6 +2492,7 @@ test('keeps waveforms aligned when scrolling and seeking with touch and pen on a
   await audition.click();
   await expect(audition).toHaveAttribute('data-audition-ready', 'true');
   const preparedReads = await reads();
+  const preparedDecodes = await decodes();
   const auditions = () => page.evaluate(() => Number(Reflect.get(window, 'waveformAuditions')));
   const box = (await seek.boundingBox())!;
   const point = (column: number, y = box.y + box.height / 2) => ({ x: box.x + column * 18 + 9, y });
@@ -2524,6 +2536,7 @@ test('keeps waveforms aligned when scrolling and seeking with touch and pen on a
   }
   expect(inputs).toEqual(['touch', 'pen']);
   expect(await reads()).toBe(preparedReads);
+  expect(await decodes()).toBe(preparedDecodes);
   expect(await recovery(page)).toEqual(project);
 });
 

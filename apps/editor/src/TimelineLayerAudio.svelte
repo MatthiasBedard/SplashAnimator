@@ -114,7 +114,8 @@
            else seen.add(path);
          }
        }
-       const {prepareProjectAudio}=await import('../../../packages/audio/src/project-preview');
+       const {prepareProjectAudio,ProjectAudioDecodeCache}=await import('../../../packages/audio/src/project-preview');
+       const decodeCache = new ProjectAudioDecodeCache();
        const read=loader??(owner?audioDirectory(owner).readAudio:undefined);
        let retainedBytes = 0;
        const load = async (path: string, readSignal: AbortSignal) => {
@@ -127,6 +128,7 @@
          // Bound extra storage even when many layers reuse large sounds.
          if (shared.has(path) && retainedBytes + blob.size <= 32 * 1024 * 1024) {
            retainedSources.set(path, blob);
+           decodeCache.share(blob);
            retainedBytes += blob.size;
          }
          return blob;
@@ -136,7 +138,7 @@
          signal.throwIfAborted();
          try {
            const mixed=await prepareProjectAudio({...visible,audioClips:clips},load,
-             {signal,startFrame:first,endFrame:end,sampleRate:rate,channelCount:2,skipSilentSources:true,
+             {signal,startFrame:first,endFrame:end,sampleRate:rate,channelCount:2,skipSilentSources:true,decodeCache,
               ...(symbolCues.has(id)?{sceneAudioBaseRate:rate,graphicViewport:{layerId:id},
                 includeMovieAudio:!!symbolCues.get(id)?.movie,movieViewport:{layerId:id}}:{})});
            const path=await audioWaveformPaths(mixed.channels,mixed.sampleRate,snapshot.fps,first,cell,count,signal,true);
