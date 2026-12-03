@@ -978,6 +978,7 @@ test('Windows authors and exports a Stream cutoff from the shared symbol timelin
   const app = await launchNative(playwright.chromium, root, 'symbol-stream-preview');
   try {
     const { page, owner } = app;
+    await page.setViewportSize({ width: 1440, height: 1000 });
     await page.getByRole('button', { name: 'Open editor', exact: true }).click();
     const menu = (name: string) => page.getByRole('button', { name, exact: true }).click();
     await menu('Help');
