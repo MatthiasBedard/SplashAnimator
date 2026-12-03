@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { newProject, setAudioClips, type Project, type Vector } from '../packages/document/src';
+import { newLayer, newProject, setAudioClips, type Project, type Vector } from '../packages/document/src';
 import { createBasicMotionSpan } from '../packages/animation/src/motion-spans';
 import { pcm16WavFixture } from './wav-fixture';
 
@@ -22,7 +22,7 @@ export function testMovieAudioFixture(name?: string, highRate = false) {
   return { project, bytes };
 }
 
-export function testMovieEventFixture(name?: string, loop = false) {
+export function testMovieEventFixture(name?: string, loop = false, stream = false) {
   const { project } = testMovieAudioFixture(name);
   project.layers[0].keys.push({ frame: 6, shapes: [] });
   project.audioClips![0].startFrame = 6;
@@ -30,6 +30,12 @@ export function testMovieEventFixture(name?: string, loop = false) {
   project.assets[0].audio!.frames = frames;
   const event = { id: 'event', assetId: 'tone', layerId: project.layers[0].id, startFrame: 6,
     offsetSamples: 0, gain: loop ? .5 : 1, startMode: 'event' } as const satisfies NonNullable<Project['audioClips']>[number];
+  if (stream) {
+    const layer = newLayer('Stream');
+    layer.keys = [0, 6, 7].map(frame => ({ frame, shapes: [] }));
+    project.layers.push(layer);
+    setAudioClips(project, [{ ...project.audioClips![0], layerId: layer.id, startMode: 'stream' }]);
+  }
   return { project, event, bytes: pcm16WavFixture([Array<number>(frames).fill(16384)], 8000) };
 }
 

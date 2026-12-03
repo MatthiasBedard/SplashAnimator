@@ -428,13 +428,7 @@ test('edits independent left and right volume curves and exports the authored st
 for (const stream of [false, true]) test(stream
   ? 'one-pass Test Movie pauses and cuts off Stream while the Event sound continues'
   : 'keyframe Event sound finishes after one-pass Test Movie', async ({ page }, testInfo) => {
-  const { project, event, bytes } = testMovieEventFixture();
-  if (stream) {
-    const layer = newLayer('Stream');
-    layer.keys = [0, 6, 7].map(frame => ({ frame, shapes: [] }));
-    project.layers.push(layer);
-    setAudioClips(project, [{ ...project.audioClips![0], layerId: layer.id, startMode: 'stream' }]);
-  }
+  const { project, event, bytes } = testMovieEventFixture(undefined, false, stream);
   const folder = 'C:/SplashTests/EventTail.spl', license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
   await page.addInitScript(({ project, folder, bytes, license }) => {

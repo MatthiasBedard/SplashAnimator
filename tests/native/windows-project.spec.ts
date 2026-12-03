@@ -1181,7 +1181,7 @@ test('Windows saves a button state sound and reopens its Library association', a
   }
 });
 
-for (const mode of ['standard', 'high-rate', 'one-pass', 'event-tail', 'event-loop', 'dynamic-start', 'authored-stop'] as const) test(mode === 'authored-stop'
+for (const mode of ['standard', 'high-rate', 'one-pass', 'event-tail', 'stream-event', 'event-loop', 'dynamic-start', 'authored-stop'] as const) test(mode === 'authored-stop'
   ? 'Windows Test Movie applies authored Stop when the paused playhead reaches its frame'
   : mode === 'dynamic-start'
   ? 'Windows Test Movie starts a quiet asset after an Event finishes during Pause'
@@ -1189,18 +1189,21 @@ for (const mode of ['standard', 'high-rate', 'one-pass', 'event-tail', 'event-lo
   ? 'Windows looping Test Movie retriggers a still-playing Event sound'
   : mode === 'event-tail'
   ? 'Windows Test Movie holds the final frame while a saved Event sound finishes'
+  : mode === 'stream-event'
+  ? 'Windows Test Movie preserves Event playback while Stream pauses and cuts off'
   : mode === 'one-pass'
   ? 'Windows Test Movie plays once with audio and holds the final frame'
   : mode === 'high-rate'
   ? 'Windows Test Movie mixes adjacent 96 kHz edits on a 48 kHz device clock'
-  : 'Windows Test Movie plays a saved WAV and releases the preview audio', async ({ playwright }) => {
-  test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
+  : 'Windows Test Movie plays a saved WAV and releases the preview audio', async ({ playwright }, testInfo) => {
+  test.skip(process.platform !== 'win32' || !binary || (mode === 'stream-event' && !license),
+    'Requires the packaged Windows editor and, for WAV save, the fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-test-movie-audio-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
     const { project, bytes } = mode === 'authored-stop' ? testMovieAuthoredStopFixture(fixtureName)
-      : mode === 'dynamic-start' ? testMovieStartFixture(fixtureName) : mode === 'event-tail' || mode === 'event-loop' ? (() => {
-      const fixture = testMovieEventFixture(fixtureName, mode === 'event-loop');
+      : mode === 'dynamic-start' ? testMovieStartFixture(fixtureName) : mode === 'event-tail' || mode === 'stream-event' || mode === 'event-loop' ? (() => {
+      const fixture = testMovieEventFixture(fixtureName, mode === 'event-loop', mode === 'stream-event');
       setAudioClips(fixture.project, [...fixture.project.audioClips!, fixture.event]);
       return fixture;
     })() : testMovieAudioFixture(fixtureName, mode === 'high-rate');
@@ -1211,13 +1214,45 @@ for (const mode of ['standard', 'high-rate', 'one-pass', 'event-tail', 'event-lo
     await saveProject(store, project, null);
     app = await launchNative(playwright.chromium, root, 'test-movie-audio');
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    if (mode === 'stream-event') {
+      const { page } = app;
+      await page.getByRole('button', { name: 'Help', exact: true }).click();
+      await page.getByRole('button', { name: 'Register…', exact: true }).click();
+      const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+      const code = registration.getByLabel('Signed license code');
+      if (await code.isVisible()) {
+        await code.fill(await readFile(license!, 'utf8'));
+        await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+        await expect(registration.getByRole('status')).toContainText('License registered.');
+      }
+      await page.keyboard.press('Escape');
+    }
     await openNativeProject(app, folder);
     await expect(app.page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state', 'ready');
     if (mode === 'authored-stop') await verifyMovieAuthoredStop(app.page);
     else if (mode === 'dynamic-start') await verifyMovieDynamicStart(app.page);
     else if (mode === 'event-loop') await verifyMovieLoopEvent(app.page);
     else if (mode === 'event-tail') await verifyMovieEventTail(app.page);
-    else await verifyTestMovieAudio(app.page, mode);
+    else if (mode === 'stream-event') {
+      const { page, owner } = app;
+      const streamEnd = 5600;
+      await verifyMovieEventTail(page, streamEnd);
+      await page.evaluate(() => Reflect.set(window, 'showSaveFilePicker', undefined));
+      await page.getByRole('button', { name: 'Control', exact: true }).click();
+      await page.getByRole('button', { name: 'Preview saved audio...', exact: true }).click();
+      const preview = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+      await preview.getByLabel('Use project folder WAV files').check();
+      await preview.getByLabel('Audio output sample rate').selectOption('8000');
+      await preview.getByRole('button', { name: 'Prepare audio', exact: true }).click();
+      await expect(preview.getByText(/Audio prepared\. Playback starts/)).toBeVisible();
+      const save = preview.getByRole('button', { name: 'Save prepared WAV to file...', exact: true });
+      await Promise.all([selectFolder(owner, 'Save WAV audio', root), save.press('Enter')]);
+      await expect(preview.getByRole('status')).toContainText('WAV file saved.');
+      const wav = await readFile(path.join(root, 'splash-audio.wav'));
+      expect(decodePcm16Wav(wav)).toEqual({ sampleRate: 8000, frames: 6400,
+        channels: [new Float32Array(6400).fill(.75, 4800, streamEnd).fill(.5, streamEnd)] });
+      await writeFile(testInfo.outputPath('native-stream-event.wav'), wav);
+    } else await verifyTestMovieAudio(app.page, mode);
     expect((await loadProject(store)).project).toEqual(project);
     expect(await store.readAudio(project.assets[0].path)).toEqual(bytes);
   } finally {
