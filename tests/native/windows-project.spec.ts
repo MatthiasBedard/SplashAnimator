@@ -6083,6 +6083,11 @@ const desktopAudioProfiles: DesktopAudioProfile[] = [
   {name:'mono animated balance full timeline',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:0,end:6,full:true,mono:true},
   {name:'mono animated balance selected range',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:2,end:5,full:false,mono:true},
   {name:'Matroska full timeline',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:0,end:6,full:true},
+  {
+    name: 'Matroska Stream curves full timeline', format: 'matroska', extension: 'mkv',
+    title: 'Save lossless Matroska video', label: 'lossless Matroska', codec: 'ffv1',
+    start: 0, end: 6, full: true, stream: true,
+  },
   {name:'Matroska Stream curves selected range',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:2,end:5,full:false,stream:true},
   {name:'clipping-protected Matroska selection',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:2,end:5,full:false,clipping:true},
   {name:'mono output Matroska',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:2,end:5,full:false,output:'mono'},
@@ -6091,9 +6096,19 @@ const desktopAudioProfiles: DesktopAudioProfile[] = [
   {name:'Matroska',format:'matroska',extension:'mkv',title:'Save lossless Matroska video',label:'lossless Matroska',codec:'ffv1',start:2,end:5,full:false},
   {name:'QuickTime MOV full timeline',format:'quickTime',extension:'mov',title:'Save QuickTime MOV video',label:'lossless QuickTime MOV',codec:'qtrle',start:0,end:6,full:true},
   {name:'QuickTime MOV selected range',format:'quickTime',extension:'mov',title:'Save QuickTime MOV video',label:'lossless QuickTime MOV',codec:'qtrle',start:2,end:5,full:false},
+  {
+    name: 'QuickTime MOV Stream curves full timeline', format: 'quickTime', extension: 'mov',
+    title: 'Save QuickTime MOV video', label: 'lossless QuickTime MOV', codec: 'qtrle',
+    start: 0, end: 6, full: true, output: 'stereo', stream: true,
+  },
   {name:'QuickTime MOV Stream curves selected range',format:'quickTime',extension:'mov',title:'Save QuickTime MOV video',label:'lossless QuickTime MOV',codec:'qtrle',start:2,end:5,full:false,output:'stereo',stream:true},
   {name:'AVI full timeline',format:'avi',extension:'avi',title:'Save lossless AVI video',label:'lossless AVI',codec:'ffv1',start:0,end:6,full:true},
   {name:'AVI selected range',format:'avi',extension:'avi',title:'Save lossless AVI video',label:'lossless AVI',codec:'ffv1',start:2,end:5,full:false},
+  {
+    name: 'AVI Stream curves full timeline', format: 'avi', extension: 'avi',
+    title: 'Save lossless AVI video', label: 'lossless AVI', codec: 'ffv1',
+    start: 0, end: 6, full: true, output: 'stereo', stream: true,
+  },
   {name:'AVI Stream curves selected range',format:'avi',extension:'avi',title:'Save lossless AVI video',label:'lossless AVI',codec:'ffv1',start:2,end:5,full:false,output:'stereo',stream:true},
   {name:'direct H.264 MP4 full timeline',format:'avc',extension:'mp4',title:'Save H.264 MP4 video',label:'H.264 MP4',codec:'h264',start:0,end:6,full:true,direct:'MP4',audioBitrate:192000,output:'stereo'},
   {name:'direct H.264 MP4 selected range',format:'avc',extension:'mp4',title:'Save H.264 MP4 video',label:'H.264 MP4',codec:'h264',start:2,end:5,full:false,direct:'MP4',audioBitrate:96000,output:'mono',clipping:true},
@@ -6113,9 +6128,19 @@ const desktopAudioProfiles: DesktopAudioProfile[] = [
   {name:'direct WebM Stream curves selected range',format:'webm',extension:'webm',title:'Save WebM video',label:'WebM',codec:'vp8',start:2,end:5,full:false,direct:'WebM',audioBitrate:192000,output:'stereo',stream:true},
   {name:'HEVC MP4 full timeline',format:'hevc',extension:'mp4',title:'Save HEVC MP4 video',label:'HEVC MP4',codec:'hevc',start:0,end:6,full:true},
   {name:'HEVC MP4 selected range',format:'hevc',extension:'mp4',title:'Save HEVC MP4 video',label:'HEVC MP4',codec:'hevc',start:2,end:5,full:false},
+  {
+    name: 'HEVC MP4 Stream curves full timeline', format: 'hevc', extension: 'mp4',
+    title: 'Save HEVC MP4 video', label: 'HEVC MP4', codec: 'hevc',
+    start: 0, end: 6, full: true, output: 'stereo', stream: true,
+  },
   {name:'HEVC MP4 Stream curves selected range',format:'hevc',extension:'mp4',title:'Save HEVC MP4 video',label:'HEVC MP4',codec:'hevc',start:2,end:5,full:false,output:'stereo',stream:true},
   {name:'MPEG-2 full timeline',format:'mpeg',extension:'mpg',title:'Save MPEG-2 video',label:'MPEG-2',codec:'mpeg2video',start:0,end:6,full:true},
   {name:'MPEG-2 selected range',format:'mpeg',extension:'mpg',title:'Save MPEG-2 video',label:'MPEG-2',codec:'mpeg2video',start:2,end:5,full:false},
+  {
+    name: 'MPEG-2 Stream curves full timeline', format: 'mpeg', extension: 'mpg',
+    title: 'Save MPEG-2 video', label: 'MPEG-2', codec: 'mpeg2video',
+    start: 0, end: 6, full: true, output: 'stereo', stream: true,
+  },
   {name:'MPEG-2 Stream curves selected range',format:'mpeg',extension:'mpg',title:'Save MPEG-2 video',label:'MPEG-2',codec:'mpeg2video',start:2,end:5,full:false,output:'stereo',stream:true},
 ];
 
