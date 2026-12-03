@@ -2205,7 +2205,10 @@ test('exports a prepared 8 kHz selection as 48 kHz Opus', async ({ page }, testI
  expect(await recovery(page)).toEqual(project);
 });
 
-test('audio-only Opus keeps Stream phase and stereo curves in full downloads and selected saves', async ({ page }, testInfo) => {
+for (const [format, range] of [['wav', 'full'], ['wav', 'selected'], ['opus', 'full'], ['opus', 'selected']] as const)
+test(`audio-only ${format === 'wav' ? 'WAV' : 'Opus'} ${range} Stream export matches through Download and Save`, async ({ page }, testInfo) => {
+  const label = format === 'wav' ? 'WAV' : 'Opus';
+  const selected = range === 'selected';
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
   const { project, path, source, bytes } = streamOpusFixture();
@@ -2213,45 +2216,77 @@ test('audio-only Opus keeps Stream phase and stereo curves in full downloads and
     if (window !== window.top || !license) return;
     localStorage.setItem('splash-license-v1', license);
     localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
-    Reflect.set(window, 'showSaveFilePicker', async () => {
+    Reflect.set(window, 'showSaveFilePicker', async (options: { suggestedName: string; types: { accept: Record<string, string[]> }[] }) => {
       const active = navigator.userActivation.isActive;
-      const handle = await (await navigator.storage.getDirectory()).getFileHandle('stream.opus', { create: true });
-      Reflect.set(window, 'streamOpusFile', { active, handle });
+      const handle = await (await navigator.storage.getDirectory()).getFileHandle(options.suggestedName, { create: true });
+      Reflect.set(window, 'streamAudioFile', { active, handle, suggestedName: options.suggestedName, types: options.types });
       return handle;
     });
   }, { project, license });
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   const settings = await openExportSettings(page);
-  await settings.getByLabel('Export format').selectOption('opus');
-  await settings.getByRole('button', { name: 'Prepare Opus audio…', exact: true }).click();
+  if (selected) await prepareSelectedAudioExport(settings, format, 4, 13);
+  else {
+    await settings.getByLabel('Export format').selectOption(format);
+    await settings.getByRole('button', { name: `Prepare ${label} audio…`, exact: true }).click();
+  }
   const dialog = page.getByRole('dialog', { name: 'Preview audio', exact: true });
+  await expect(dialog.getByLabel('Audio range first frame')).toHaveValue(selected ? '4' : '1');
+  await expect(dialog.getByLabel('Audio range last frame')).toHaveValue(selected ? '13' : '14');
   await dialog.getByLabel(`WAV for ${path}`).setInputFiles({
     name: 'stream.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),
   });
-  const prepare = dialog.getByRole('button', { name: 'Prepare audio', exact: true });
-  await prepare.click();
+  await dialog.getByRole('button', { name: 'Prepare audio', exact: true }).click();
   await expect(dialog.getByRole('status')).toContainText('Audio prepared.');
-  await dialog.getByLabel('Opus target bitrate').selectOption('256000');
+  if (format === 'opus') await dialog.getByLabel('Opus target bitrate').selectOption('256000');
+  else await expect(dialog.getByLabel('WAV export precision', { exact: true })).toHaveValue('16');
+  const downloads: string[] = [];
+  page.on('download', download => downloads.push(download.suggestedFilename()));
   const [download] = await Promise.all([page.waitForEvent('download'),
-    dialog.getByRole('button', { name: 'Download prepared Opus', exact: true }).click()]);
-  const full = testInfo.outputPath('stream-full.opus');
-  await download.saveAs(full);
-  await dialog.getByLabel('Audio range first frame').fill('4');
-  await dialog.getByLabel('Audio range last frame').fill('13');
-  await prepare.click();
-  await expect(dialog.getByRole('status')).toContainText('Audio prepared.');
-  await dialog.getByRole('button', { name: 'Save prepared Opus to file...', exact: true }).click();
-  await expect(dialog.getByRole('status')).toContainText('Opus file saved.');
+    dialog.getByRole('button', { name: `Download prepared ${label}`, exact: true }).click()]);
+  const filename = `splash-audio.${format}`;
+  const downloadPath = testInfo.outputPath(`stream-${range}-download.${format}`);
+  await download.saveAs(downloadPath);
+  await dialog.getByRole('button', { name: `Save prepared ${label} to file...`, exact: true }).click();
+  await expect(dialog.getByRole('status')).toContainText(`${label} file saved.`);
   const saved = await page.evaluate(async () => {
-    const { active, handle } = Reflect.get(window, 'streamOpusFile') as { active: boolean; handle: FileSystemFileHandle };
+    const { active, handle, suggestedName, types } = Reflect.get(window, 'streamAudioFile') as {
+      active: boolean; handle: FileSystemFileHandle; suggestedName: string; types: { accept: Record<string, string[]> }[];
+    };
     const file = await handle.getFile();
-    return { active, bytes: [...new Uint8Array(await file.arrayBuffer())] };
+    return { active, suggestedName, types, bytes: [...new Uint8Array(await file.arrayBuffer())] };
   });
-  expect(saved.active).toBe(true);
-  await writeFile(testInfo.outputPath('stream-selected.opus'), Uint8Array.from(saved.bytes));
-  for (const [first, frames, encoded] of [[0, 33600, [...await readFile(full)]], [7200, 24000, saved.bytes]] as const) {
-    await verifyStreamOpus(page, encoded, source, first, frames);
+  expect(downloads).toEqual([filename]);
+  expect(saved).toMatchObject({
+    active: true, suggestedName: filename, types: [{ accept: { [format === 'wav' ? 'audio/wav' : 'audio/ogg']: [`.${format}`] } }],
+  });
+  const exported = Buffer.from(saved.bytes);
+  expect(exported.equals(await readFile(downloadPath))).toBe(true);
+  await writeFile(testInfo.outputPath(`stream-${range}-saved.${format}`), exported);
+  const first = selected ? 7200 : 0, frames = selected ? 24000 : 33600;
+  if (format === 'opus') {
+    await verifyStreamOpus(page, saved.bytes, source, first, frames);
+  } else {
+    const wav = decodePcm16Wav(exported);
+    expect(wav).toMatchObject({ frames, sampleRate: 48000 });
+    expect(wav.channels).toHaveLength(2);
+    for (const [side, samples] of wav.channels.entries()) {
+      let maxSampleError = 0, silencePeak = 0;
+      for (const [index, sample] of samples.entries()) {
+        const age = first + index - 4800;
+        if (age < 0 || age >= 19200) {
+          silencePeak = Math.max(silencePeak, Math.abs(sample));
+          continue;
+        }
+        const phase = age % 4800;
+        const gain = side === 0 ? .8 - .6 * phase / 4799 : .2 + .6 * phase / 4799;
+        const expected = Math.round(Math.fround(source[240 + phase] * .75 * gain / 32768) * 32768);
+        maxSampleError = Math.max(maxSampleError, Math.abs(sample * 32768 - expected));
+      }
+      expect(silencePeak).toBe(0);
+      expect(maxSampleError).toBeLessThanOrEqual(1);
+    }
   }
   expect(await recovery(page)).toEqual(project);
 });
