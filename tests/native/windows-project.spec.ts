@@ -2575,21 +2575,22 @@ test('Windows saves and reopens audio imported before the first project save', a
 
 test('Windows exports a browser script preview with two linked sounds', async ({ playwright }, testInfo) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
+  test.setTimeout(90000);
   const root = testInfo.outputPath('native-script-preview');
   const folder = path.join(root, fixtureName + '.spl');
   await mkdir(folder, { recursive: true });
   const store = new NodeDirectoryStore(folder);
   const project = newProject(fixtureName);
-  Object.assign(project, { width: 32, height: 24, duration: 12, fps: 12, schemaVersion: 71 });
+  Object.assign(project, { width: 32, height: 24, duration: 12, fps: 29.97, schemaVersion: 71 });
   const sounds = [
-    { id: 'bed', rate: 8000, pitch: 220, levels: [8192] },
-    { id: 'cue', rate: 16000, pitch: 440, levels: [16384, -8192] },
+    { id: 'bed', rate: 8000, frames: 3961, pitch: 220, levels: [8192] },
+    { id: 'cue', rate: 16000, frames: 6661, pitch: 440, levels: [16384, -8192] },
   ];
-  const sources = sounds.map(({ id, rate, pitch, levels }) => ({
+  const sources = sounds.map(({ id, rate, frames, pitch, levels }) => ({
     id, path: `assets/audio/${id}.wav`,
-    wav: pcm16WavFixture(levels.map(level => Array.from({ length: rate }, (_, sample) =>
+    wav: pcm16WavFixture(levels.map(level => Array.from({ length: frames }, (_, sample) =>
       Math.round(level * Math.cos(2 * Math.PI * pitch * sample / rate)))), rate),
-    audio: { name: id, format: 'pcm16-wav' as const, sampleRate: rate, channels: levels.length as 1 | 2, frames: rate },
+    audio: { name: id, format: 'pcm16-wav' as const, sampleRate: rate, channels: levels.length as 1 | 2, frames },
   }));
   project.assets = sources.map(({ id, path, audio }) => ({ id, path, audio }));
   project.libraryLinks = sounds.map(({ id }) => ({ id, kind: 'audio', name: `fx.${id}` }));
@@ -2630,6 +2631,17 @@ test('Windows exports a browser script preview with two linked sounds', async ({
     await Promise.all([usePicker('-Cancel'), send.press('Enter')]);
     await expect(settings.getByRole('status')).toHaveText('Script preview export cancelled.');
     await expect(readFile(target)).rejects.toMatchObject({ code: 'ENOENT' });
+
+    const [bed, cue] = sources;
+    const cuePath = path.join(folder, cue.path);
+    await writeFile(cuePath, bed.wav);
+    try {
+      await send.press('Enter');
+      await expect(settings.getByRole('alert')).toContainText('Published WAV does not match its captured metadata.');
+      await expect(readFile(target)).rejects.toMatchObject({ code: 'ENOENT' });
+      expect(await recovery()).toBe(before);
+    } finally { await writeFile(cuePath, cue.wav); }
+
     await Promise.all([usePicker('-FilePath', target), send.press('Enter')]);
     await expect(settings).toBeHidden();
     expect(await recovery()).toBe(before);
@@ -2639,14 +2651,29 @@ test('Windows exports a browser script preview with two linked sounds', async ({
     const browser = await playwright.chromium.launch();
     try {
       const player = await browser.newPage({ offline: true });
+      const requests: string[] = [];
+      player.on('request', request => { if (/^https?:/.test(request.url())) requests.push(request.url()); });
+
       await player.addInitScript(() => {
-        const starts: { rate: number; frames: number; levels: number[] }[] = [];
+        const starts: { rate: number; frames: number; levels: number[]; when: number; offset: number }[] = [];
+        const samples: { tick: number; time: number; starts: number }[] = [];
         const active = new Set<AudioBufferSourceNode>();
+        const Context = window.AudioContext;
+        const contexts: AudioContext[] = [];
+        let deny = true;
+        window.AudioContext = class extends Context {
+          constructor() { super(); contexts.push(this); }
+          override async resume() {
+            if (!deny) return super.resume();
+            deny = false;
+            throw new DOMException('Audio activation was denied.', 'NotAllowedError');
+          }
+        };
         const start = AudioBufferSourceNode.prototype.start;
         const stop = AudioBufferSourceNode.prototype.stop;
         AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
           const buffer = this.buffer!;
-          starts.push({ rate: buffer.sampleRate, frames: buffer.length,
+          starts.push({ rate: buffer.sampleRate, frames: buffer.length, when: args[0] ?? 0, offset: args[1] ?? 0,
             levels: Array.from({ length: buffer.numberOfChannels }, (_, channel) => buffer.getChannelData(channel)[0]) });
           active.add(this);
           return start.apply(this, args);
@@ -2655,17 +2682,55 @@ test('Windows exports a browser script preview with two linked sounds', async ({
           active.delete(this);
           return stop.apply(this, args);
         };
-        Reflect.set(window, 'scriptPreviewProbe', () => ({ starts, active: active.size }));
+        addEventListener('DOMContentLoaded', () => {
+          const status = document.getElementById('script-status')!;
+          new MutationObserver(() => {
+            const tick = Number(status.textContent?.match(/Tick (\d+)/)?.[1]);
+            const context = contexts[0];
+            if (tick && context) samples.push({ tick, time: context.currentTime, starts: starts.length });
+          }).observe(status, { childList: true });
+        });
+        Reflect.set(window, 'scriptPreviewProbe', () => ({ starts, samples, active: active.size, state: contexts[0]?.state }));
       });
       await player.goto(pathToFileURL(target).href);
-      const probe = () => player.evaluate(() => Reflect.get(window, 'scriptPreviewProbe')());
+      const probe = () => player.evaluate(() => Reflect.get(window, 'scriptPreviewProbe')() as {
+        starts: { rate: number; frames: number; levels: number[]; when: number; offset: number }[];
+        samples: { tick: number; time: number; starts: number }[];
+        active: number;
+        state?: AudioContextState;
+      });
+      const play = player.getByRole('button', { name: 'Play scripts', exact: true });
+      const pause = player.getByRole('button', { name: 'Pause scripts', exact: true });
       await expect(player.getByRole('status')).toContainText('Ready. Press Play scripts');
-      expect(await probe()).toEqual({ starts: [], active: 0 });
-      await player.getByRole('button', { name: 'Play scripts', exact: true }).click();
-      await expect.poll(probe).toEqual({ active: 2, starts: sounds.map(({ rate, levels }) =>
-        ({ rate, frames: rate, levels: levels.map(level => level / 32768) })) });
+      expect(await probe()).toMatchObject({ starts: [], active: 0 });
+      await play.click();
+      await expect(player.getByRole('status')).toContainText('NotAllowedError: Audio activation was denied.');
+      await expect.poll(probe).toMatchObject({ starts: [], active: 0, state: 'suspended' });
+      await play.click();
+      await expect.poll(async () => (await probe()).samples.at(-1)?.tick ?? 0, { timeout: 20000 }).toBeGreaterThanOrEqual(301);
+      const running = await probe();
+      const checkpoint = running.samples.find(sample => sample.tick === 301)!;
+      const drift = checkpoint.time - running.starts[0].when - (checkpoint.tick - 1) / project.fps;
+      expect(Math.abs(drift)).toBeLessThan(.12);
+      expect(running.active).toBe(2);
+      expect(running.starts.map(({ rate, frames, levels, offset }) => ({ rate, frames, levels, offset })))
+        .toEqual(sounds.map(({ rate, frames, levels }) => ({ rate, frames, levels: levels.map(level => level / 32768), offset: 0 })));
+      await pause.click();
+      await expect.poll(probe).toMatchObject({ active: 0, state: 'suspended' });
+      await play.click();
+      await expect.poll(async () => (await probe()).samples.some(sample => sample.starts === 4)).toBe(true);
+      const resumed = await probe();
+      const resumeTick = resumed.samples.find(sample => sample.starts === 4)!.tick;
+      for (const [index, { rate, frames }] of sounds.entries()) {
+        const offset = (Math.floor((resumeTick - 1) * rate / project.fps) % frames) / rate;
+        expect(resumed.starts[index + 2].offset).toBeCloseTo(offset, 8);
+      }
       await player.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide')));
-      await expect.poll(probe).toMatchObject({ active: 0 });
+      await expect.poll(probe).toMatchObject({ active: 0, state: 'closed' });
+      expect(requests).toEqual([]);
+      await writeFile(testInfo.outputPath('windows-script-clock.json'), JSON.stringify({
+        checkpoint, drift, resumeTick, starts: resumed.starts,
+      }, null, 2));
     } finally {
       await browser.close();
     }
