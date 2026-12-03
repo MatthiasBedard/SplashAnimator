@@ -51,6 +51,29 @@ it.each([
   }
 });
 
+it.each([
+  [117, [0, 1, 2, 3, 4]],
+  [118, [0, 1, 3, 4, 2]],
+  [119, [0, 2, 1, 3, 4]],
+  [120, [2, 0, 1, 3, 4]],
+] as const)('imports explicitly ordered MPEG 5.0 AIFF/AIFF-C layout %i', (tag, order) => {
+  const pulses = order.map(speaker => Array.from({ length: 5 }, (_, frame) => frame === speaker ? 32767 : 0));
+  for (const source of [pcm16AiffFixture(pulses), leftAlignedAiffFixture(pulses, 16, true, 3, true)]) {
+    const tagged = withAiffChannelTag(source, (tag << 16) | 5);
+    const original = tagged.slice();
+    const decoded = decodePcmAiff(tagged);
+    expect(decoded).toMatchObject({ frames: 5, sampleRate: 44100 });
+    expect(decoded.channels.map(channel => Array.from(channel, sample => sample * 32768))).toEqual([
+      [13573, 0, 9597, 9597, 0],
+      [0, 13573, 9597, 0, 9597],
+    ]);
+    expect(tagged).toEqual(original);
+    expect(() => decodePcmAiff(tagged, { maxPcmBytes: 99 })).toThrow(/budget/);
+    expect(() => decodePcmAiff(source)).toThrow(/MPEG 5\.0 channel layout/);
+    expect(() => decodePcmAiff(withAiffChannelTag(source, (121 << 16) | 6))).toThrow(/MPEG 5\.0 channel layout/);
+  }
+});
+
 it('imports a tagged quadraphonic layout with each surround feeding its front channel', () => {
   const channels = Array.from({ length: 4 }, (_, speaker) =>
     Array.from({ length: 6 }, (_, frame) => frame === speaker || frame === 4 ? 32767 : frame === 5 ? -32768 : 0));
@@ -185,7 +208,7 @@ it.each([8, 16, 24, 32] as const)('imports signed %i-bit AIFF-C twos without swa
     expect(() => decodePcmAiff(source, { maxPcmBytes: channels.length * left.length * 4 - 1 })).toThrow(/budget/);
     const wrongWidth = source.slice();
     new DataView(wrongWidth.buffer).setUint16(38, 12);
-    expect(() => decodePcmAiff(wrongWidth)).toThrow(/supported mono, stereo, quadraphonic, or 5\.1 PCM samples/);
+    expect(() => decodePcmAiff(wrongWidth)).toThrow(/supported mono, stereo, or tagged surround samples/);
   }
 });
 

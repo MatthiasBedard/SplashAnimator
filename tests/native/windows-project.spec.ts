@@ -4069,7 +4069,7 @@ for (const wrapper of ['a raw resource fork', 'original MacBinary', 'a selected 
   }
 });
 
-for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','sowt.aifc','sowt24.aifc','sowt32.aifc','sowt20.aifc','pcm20.aifc','5.1-sowt.aifc','quad24.aifc','block24.aifc','aifc','in24.aifc','in32.aifc','42n1.aifc','23ni.aifc','raw.aifc','ima4.aifc','ogg','wav','extensible.wav','partial-pcm.wav','wide24.wav','wide-side-float.wav','7.0.wav','7.0-front.wav','5.1.4-back24.wav','5.1.4-side-float.wav','7.1.2-float.wav','7.1.4-pcm20.wav','7.1.4-pcm24.wav','pcm8.wav','pcm8.aiff','float.wav','extensible-float.wav','pcm32.wav','pcm32.aiff','float.aifc','float64.aifc','extensible-float64.wav','mulaw.aifc','alaw.aifc','mulaw.wav','alaw.wav','rifx.wav','rf64.wav','bw64','au','little-endian.snd'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
+for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','sowt.aifc','sowt24.aifc','sowt32.aifc','sowt20.aifc','pcm20.aifc','5.1-sowt.aifc','5.0-24.aifc','quad24.aifc','block24.aifc','aifc','in24.aifc','in32.aifc','42n1.aifc','23ni.aifc','raw.aifc','ima4.aifc','ogg','wav','extensible.wav','partial-pcm.wav','wide24.wav','wide-side-float.wav','7.0.wav','7.0-front.wav','5.1.4-back24.wav','5.1.4-side-float.wav','7.1.2-float.wav','7.1.4-pcm20.wav','7.1.4-pcm24.wav','pcm8.wav','pcm8.aiff','float.wav','extensible-float.wav','pcm32.wav','pcm32.aiff','float.aifc','float64.aifc','extensible-float64.wav','mulaw.aifc','alaw.aifc','mulaw.wav','alaw.wav','rifx.wav','rf64.wav','bw64','au','little-endian.snd'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-wav-keys-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -4216,16 +4216,20 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
           const peak = surroundPcm20 ? .5 + 2 ** -19 : .5;
           return pulse === channel ? peak : pulse === channel + layout.channels ? -peak : 0;
         })) : undefined;
-      const quadAiff = extension === 'quad24.aifc';
-      const taggedSurroundAiff = quadAiff || extension === '5.1-sowt.aifc';
-      const speakerOrder = quadAiff ? [0, 1, 2, 3] : [0, 1, 4, 5, 2, 3];
-      const untaggedAiff = taggedSurroundAiff ? leftAlignedAiffFixture(speakerOrder.map(speaker =>
-        Array.from({ length: 11520 }, (_, frame) => frame % speakerOrder.length === speaker ? 4194304 : 0)), 24, true, 3, !quadAiff) : undefined;
+      const aiffLayout = extension === 'quad24.aifc' ? { name: 'quad', tag: (108 << 16) | 4, order: [0, 1, 2, 3], little: false,
+        label: 'quadraphonic', stereo: [[9598, 0, 6786, 0], [0, 9598, 0, 6786]] }
+        : extension === '5.0-24.aifc' ? { name: '50', tag: (120 << 16) | 5, order: [2, 0, 1, 3, 4], little: false,
+          label: 'MPEG 5.0', stereo: [[6786, 0, 4799, 4799, 0], [0, 6786, 4799, 0, 4799]] }
+        : extension === '5.1-sowt.aifc' ? { name: '51', tag: (122 << 16) | 6, order: [0, 1, 4, 5, 2, 3], little: true,
+          label: 'MPEG 5.1', stereo: [[6786, 0, 4799, 0, 4799, 0], [0, 6786, 4799, 0, 0, 4799]] } : undefined;
+      const untaggedAiff = aiffLayout && leftAlignedAiffFixture(aiffLayout.order.map(speaker =>
+        Array.from({ length: 11520 }, (_, frame) => frame % aiffLayout.order.length === speaker ? 4194304 : 0)),
+        24, true, 3, aiffLayout.little);
       untaggedAiff?.set([0x40, 0x0e, 0xbb, 0x80, 0, 0, 0, 0, 0, 0], 40); // Exact 48000 Hz extended rate.
       const blockAiff = extension === 'block24.aifc' ? leftAlignedAiffFixture(pcm24, 24, true) : undefined;
       blockAiff?.set([0x40, 0x0e, 0xbb, 0x80, 0, 0, 0, 0, 0, 0], 40);
       const source = blockAiff ? Buffer.from(blockAlignedAiffFixture(blockAiff, 2048))
-        : untaggedAiff ? Buffer.from(withAiffChannelTag(untaggedAiff, quadAiff ? (108 << 16) | 4 : (122 << 16) | 6))
+        : aiffLayout && untaggedAiff ? Buffer.from(withAiffChannelTag(untaggedAiff, aiffLayout.tag))
         : littleAu ? Buffer.from(auFixture(pcm24, 4, 48000, false, true))
         : wideSamples && layout
         ? Buffer.from(extensibleWavFixture(wideSamples.map(samples => samples.map(sample => layout.floating ? sample : sample * 8388608)),
@@ -4263,12 +4267,12 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
           mimeType: littleAu ? 'audio/basic' : layout ? 'audio/wav' : 'audio/aiff', buffer: malformed });
         await action.press('Enter');
         await expect(dialog.getByRole('alert')).toContainText(
-          blockAiff ? 'block alignment' : untaggedAiff ? (quadAiff ? 'quadraphonic channel layout' : 'MPEG 5.1 channel layout') : littleAu ? 'Invalid AU audio data offset' : surroundPcm20 || aifc20 ? 'zero padding bits' : layout ? 'speaker mask' : 'inconsistent AIFF audio data');
+          blockAiff ? 'block alignment' : aiffLayout ? aiffLayout.label + ' channel layout' : littleAu ? 'Invalid AU audio data offset' : surroundPcm20 || aifc20 ? 'zero padding bits' : layout ? 'speaker mask' : 'inconsistent AIFF audio data');
         expect(await recovery()).toBe(beforeRejected);
         expect(await readdir(path.join(folder, 'assets', 'audio'))).toEqual(assetsBefore);
       }
       const original=Buffer.from(source);
-      const diskSource = layout || littleAu || aifc20 || taggedSurroundAiff || blockAiff ? test.info().outputPath(`keyboard.${extension}`) : undefined;
+      const diskSource = layout || littleAu || aifc20 || aiffLayout || blockAiff ? test.info().outputPath(`keyboard.${extension}`) : undefined;
       if (diskSource) {
         await writeFile(diskSource, source);
         await input.setInputFiles(diskSource);
@@ -4357,11 +4361,10 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
         expect(wave).toEqual(Buffer.from(pcm16WavFixture(expected, 48000)));
         await writeFile(test.info().outputPath('imported-sowt.wav'), wave);
       }
-      if (taggedSurroundAiff) {
-        const pulses = quadAiff ? [[9598, 0, 6786, 0], [0, 9598, 0, 6786]] : [[6786, 0, 4799, 0, 4799, 0], [0, 6786, 4799, 0, 0, 4799]];
-        const expected = pulses.map(channel => Array.from({ length: 11520 }, (_, frame) => channel[frame % channel.length]));
+      if (aiffLayout) {
+        const expected = aiffLayout.stereo.map(channel => Array.from({ length: 11520 }, (_, frame) => channel[frame % channel.length]));
         expect(wave).toEqual(Buffer.from(pcm16WavFixture(expected, 48000)));
-        await writeFile(test.info().outputPath(quadAiff ? 'imported-quad.wav' : 'imported-51.wav'), wave);
+        await writeFile(test.info().outputPath(`imported-${aiffLayout.name}.wav`), wave);
       }
       if (wideSamples && layout) {
         const firstPair = layout.channels === 7 ? 3 : 4;
