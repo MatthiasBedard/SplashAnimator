@@ -74,7 +74,7 @@ for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android']
     expect(waves.map(wav => (wav.length - 44) / 2).sort((a, b) => a - b)).toEqual(
       localCues ? [4800, 4800, 4800, 9600, 9600, 9600, 28800] : onePass ? [4800, 7200, 9600] : [4800, 9600, 21600]);
     await Promise.all(waves.map((wave, index) => writeFile(testInfo.outputPath(`${onePass ? 'one-pass' : 'loop'}-${index}.wav`), wave)));
-    if (target === 'windows') await writeFile(testInfo.outputPath(onePass ? 'one-pass-windows.zip' : 'loop-windows.zip'), archive);
+    if (target !== 'ios') await writeFile(testInfo.outputPath(`${onePass ? 'one-pass' : 'loop'}-${target}.zip`), archive);
     const csp = target === 'windows' ? JSON.parse(files.get('tauri.conf.json')!.toString()).app.security.csp
       : html.match(/http-equiv="Content-Security-Policy" content="([^"]+)/)![1];
     expect(csp).toContain("connect-src 'none'");
