@@ -2776,8 +2776,20 @@ test('Windows exports a browser script preview with two linked sounds', async ({
       const active = new Set<AudioBufferSourceNode>();
       const starts: { rate: number; channels: number; when: number; offset: number }[] = [];
       const samples: { tick: number; time: number; starts: number }[] = [];
+      let denyFirstActivation = true;
+      const activation = { hold: false, release: undefined as (() => void) | undefined, settled: false };
       window.AudioContext = class extends NativeAudio {
         constructor() { super(); contexts.push(this); }
+        override async resume() {
+          if (denyFirstActivation) {
+            denyFirstActivation = false;
+            throw new DOMException('Audio activation was denied.', 'NotAllowedError');
+          }
+          if (!activation.hold) return super.resume();
+          await new Promise<void>(resolve => { activation.release = resolve; });
+          try { await super.resume(); }
+          finally { activation.settled = true; }
+        }
       };
       const start = AudioBufferSourceNode.prototype.start;
       AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
@@ -2799,6 +2811,7 @@ test('Windows exports a browser script preview with two linked sounds', async ({
       Reflect.set(window, 'nativeScriptSoundProbe', () => ({
         starts, samples, live: active.size, contexts: contexts.map(context => context.state),
       }));
+      Reflect.set(window, 'nativeScriptActivation', activation);
       return { parentReadable, origin: self.origin };
     });
     expect(guard).toEqual({ parentReadable: false, origin: 'null' });
@@ -2833,6 +2846,10 @@ test('Windows exports a browser script preview with two linked sounds', async ({
     const nativePlay = playerFrame.getByRole('button', { name: 'Play scripts', exact: true });
     const nativePause = playerFrame.getByRole('button', { name: 'Pause scripts', exact: true });
     await nativePlay.click();
+    await expect(playerFrame.getByRole('status')).toContainText('NotAllowedError: Audio activation was denied.');
+    await expect.poll(sound).toMatchObject({ starts: [], samples: [], live: 0, contexts: ['suspended'] });
+
+    await nativePlay.click();
     await expect.poll(sound).toMatchObject({
       starts: [{ rate: 8000, channels: 1 }, { rate: 16000, channels: 2 }], live: 2, contexts: ['running'],
     });
@@ -2845,6 +2862,21 @@ test('Windows exports a browser script preview with two linked sounds', async ({
     expect(Math.abs(firstDrift)).toBeLessThan(.12);
     await nativePause.click();
     await expect.poll(sound).toMatchObject({ live: 0, contexts: ['suspended'] });
+    const paused = await sound();
+    const frameBody = playerFrame.locator('body');
+    await frameBody.evaluate(() => { Reflect.get(window, 'nativeScriptActivation').hold = true; });
+    await nativePlay.click();
+    await expect.poll(() => frameBody.evaluate(() => !!Reflect.get(window, 'nativeScriptActivation').release)).toBe(true);
+    await nativePause.click();
+    await expect(playerFrame.getByRole('status')).toHaveText('Script playback paused.');
+    await frameBody.evaluate(() => {
+      const activation = Reflect.get(window, 'nativeScriptActivation');
+      activation.hold = false;
+      activation.release();
+    });
+    await expect.poll(() => frameBody.evaluate(() => Reflect.get(window, 'nativeScriptActivation').settled)).toBe(true);
+    await expect.poll(sound).toEqual(paused);
+
     await nativePlay.click();
     await expect.poll(async () => (await sound()).samples.some(sample => sample.starts === 4)).toBe(true);
     const resumedNative = await sound();
