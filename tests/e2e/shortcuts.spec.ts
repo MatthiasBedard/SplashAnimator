@@ -51,10 +51,24 @@ test('Edit displays the redo shortcuts and Ctrl+Y restores a real edit', async (
   await expect.poll(artwork).toEqual([]);
 });
 
+async function openShortcutPreferences(page: Page) {
+  const fileMenu = page.getByRole('button', { name: 'File', exact: true });
+  await fileMenu.press('Enter');
+  await page.getByRole('button', { name: 'Preferences…', exact: true }).press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Preferences', exact: true });
+  const shortcutTab = dialog.getByRole('tab', { name: 'Keyboard Shortcuts', exact: true });
+  await shortcutTab.click();
+  return { dialog, fileMenu, shortcutTab };
+}
+
 test('shortcut edits run real commands and round-trip through files without changing the document', async ({ page }) => {
   const { enter, stage } = await setup(page);
-  const menu = page.getByRole('button', { name: 'Window', exact: true });
-  const dialog = page.getByRole('dialog', { name: 'Keyboard Shortcuts' });
+  const windowMenu = page.getByRole('button', { name: 'Window', exact: true });
+  await windowMenu.press('Enter');
+  await expect(page.getByRole('button', { name: 'Keyboard Shortcuts…', exact: true })).toHaveCount(0);
+  await windowMenu.press('Enter');
+
+  const { dialog, fileMenu, shortcutTab } = await openShortcutPreferences(page);
   const list = dialog.getByRole('region', { name: 'Shortcut commands', exact: true });
   const first = dialog.getByRole('button', { name: 'Set shortcut for Open project', exact: true });
   const brush = list.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Brush tool', exact: true }) });
@@ -62,25 +76,22 @@ test('shortcut edits run real commands and round-trip through files without chan
   const binding = brush.getByRole('cell').first();
   const unsaved = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
   const prefs = () => page.evaluate(key => localStorage.getItem(key), storageKey);
-  async function open() {
-    await menu.press('Enter');
-    await page.getByRole('button', { name: 'Keyboard Shortcuts…', exact: true }).press('Enter');
-    await expect(first).toBeFocused();
-  }
   async function bind(key: string) {
     await set.click();
     await expect(binding).toHaveText('Press a shortcut…');
     await set.press(key);
   }
-  await open();
-  const close = dialog.getByRole('button', { name: 'Close Keyboard Shortcuts', exact: true });
+  const close = dialog.getByRole('button', { name: 'Close Preferences', exact: true });
+  const done = dialog.getByRole('button', { name: 'Done', exact: true });
   const reset = dialog.getByRole('button', { name: 'Reset defaults', exact: true });
   await page.keyboard.press('Shift+Tab');
   await expect(close).toBeFocused();
   await page.keyboard.press('Shift+Tab');
-  await expect(reset).toBeFocused();
+  await expect(done).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(close).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(shortcutTab).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(first).toBeFocused();
   await list.hover();
@@ -128,7 +139,7 @@ test('shortcut edits run real commands and round-trip through files without chan
   await expect(dialog.getByRole('status')).toHaveText('Shortcuts imported.');
   expect(await prefs()).toBe(saved);
   await set.press('Escape');
-  await expect(menu).toBeFocused();
+  await expect(fileMenu).toBeFocused();
   await expect(page.getByRole('button', { name: 'Brush', exact: true })).toHaveAttribute('title', 'Brush (U)');
 
   const librarySearch = page.getByLabel('Search library', { exact: true });
@@ -160,10 +171,7 @@ test('Keyboard Shortcuts keeps keyboard focus during a pending shortcut import',
   const { stage } = await setup(page);
   const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
   const original = await recovery();
-  const menu = page.getByRole('button', { name: 'Window', exact: true });
-  await menu.press('Enter');
-  await page.getByRole('button', { name: 'Keyboard Shortcuts…', exact: true }).press('Enter');
-  const dialog = page.getByRole('dialog', { name: 'Keyboard Shortcuts', exact: true });
+  const { dialog, fileMenu } = await openShortcutPreferences(page);
   const importButton = dialog.getByRole('button', { name: 'Import shortcuts…', exact: true });
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser'),
@@ -192,7 +200,7 @@ test('Keyboard Shortcuts keeps keyboard focus during a pending shortcut import',
   await expect(importButton).toBeEnabled();
   await expect(importButton).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(menu).toBeFocused();
+  await expect(fileMenu).toBeFocused();
   await stage.press('u');
   await expect(page.getByRole('button', { name: 'Brush', exact: true })).toHaveAttribute('aria-pressed', 'true');
   expect(await recovery()).toBe(original);

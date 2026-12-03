@@ -67,7 +67,6 @@
   import {PANEL_CATALOG,PANEL_LAYOUT_KEY,loadPanelLayout,defaultPanelLayout,togglePanel,activatePanel} from './panel-layout';
   let panelLayout=$state.raw(loadPanelLayout());
   let workspaceManagerOpen=$state(false);
-  let shortcutsOpen=$state(false);
   const initialPreferences = loadEditorPreferences();
   // User color names (resources/known-colors.json beside the desktop executable).
   void loadKnownColors();
@@ -101,10 +100,6 @@
     try{localStorage.setItem(SHORTCUTS_KEY,exportShortcuts(next));}
     catch{throw Error('Shortcut preferences could not be saved.');}
     shortcutOverrides=next;
-  }
-  function closeShortcuts(){
-    shortcutsOpen=false;
-    void tick().then(()=>document.querySelector<HTMLButtonElement>('[data-workspace-menu]')?.focus());
   }
   const inspectorLeft=$derived(panelLayout.sidebarDock==='left');
   const inspectorCollapsed=$derived.by(() => panelLayout.sidebarCollapsed === true);
@@ -3059,7 +3054,7 @@
     const name = trigger?.dataset.applicationMenu as ApplicationMenu | undefined;
     if (event.key === 'F10') {
       const first = applicationMenuTrigger(applicationMenuNames[0]);
-      if (!first || first.closest('[inert]') || modal || helpDialog || shortcutsOpen || workspaceManagerOpen ||
+      if (!first || first.closest('[inert]') || modal || helpDialog || workspaceManagerOpen ||
           symbolEditing || stageText || preview || gesture || contextMenu) return false;
       event.preventDefault();
       if (!trigger) applicationMenuOrigin = target;
@@ -3797,7 +3792,7 @@
   function documentActionBlocked(inScenes = false, inUpdate = false) {
     return !!(busy || gesture || pendingDrawingJobs || penDraft || timelineDrag || workspacePreview ||
       hierarchyDrag || stageText || playing || preview || timelineAudio || (modal && !(inScenes && modal === 'scenes')) ||
-      (helpDialog && !(inUpdate && helpDialog === 'update')) || workspaceManagerOpen || shortcutsOpen ||
+      (helpDialog && !(inUpdate && helpDialog === 'update')) || workspaceManagerOpen ||
       scopedSymbol || symbolEditing || panelOpen || sampledStageMode || liveCurveConfig ||
       libraryProperties || libraryMoving || systemCopyPending || systemPastePending);
   }
@@ -10557,7 +10552,7 @@
     const data = event.clipboardData;
     const target = event.target;
     if (target instanceof Element && target.closest('[data-script-panel]'))return;
-    if (!data || event.defaultPrevented || canvasResize || helpDialog || workspaceManagerOpen || shortcutsOpen || modal || stageText || preview ||
+    if (!data || event.defaultPrevented || canvasResize || helpDialog || workspaceManagerOpen || modal || stageText || preview ||
         symbolEditing || crossGroupDraft ||
         target instanceof HTMLElement && (target.isContentEditable ||
           target.closest('input, textarea, select, [role="textbox"], [aria-label="Timeline frames"]'))) return;
@@ -12556,7 +12551,7 @@
   }
   async function restoreFileCommandFocus(origin?: HTMLElement, openedFolder?: string | null) {
     await tick();
-    if (modal || helpDialog || preview || workspaceManagerOpen || shortcutsOpen) return;
+    if (modal || helpDialog || preview || workspaceManagerOpen) return;
     const offered = openedFolder && openedFolder === projectFolder && recovery?.folder === openedFolder;
     const preferred = offered ? recoveryAction : origin;
     const target = preferred?.isConnected && preferred !== document.body && !preferred.closest('[inert]') &&
@@ -13979,7 +13974,7 @@
     if(applicationMenuKeys(e))return;
     if(drawingControlKeys(e))return;
     if(e.key==='Escape'&&regrab){e.preventDefault();endRegrab();return;}
-    if (helpDialog || workspaceManagerOpen || shortcutsOpen || e.defaultPrevented || e.isComposing || e.getModifierState('AltGraph')) return;
+    if (helpDialog || workspaceManagerOpen || e.defaultPrevented || e.isComposing || e.getModifierState('AltGraph')) return;
     const shortcut=shortcutForKey(e,shortcutOverrides);
     if (e.key === 'Escape' && smoothArtworkJob) { e.preventDefault(); cancelArtworkSimplification(); return; }
     if(e.key==='Escape'&&stageDispatch.cancelText()){e.preventDefault();return;}
@@ -17825,7 +17820,6 @@
 {#if workspaceManagerOpen}
   <WorkspaceManager layout={panelLayout} change={next=>panelLayout=next} onclose={closeWorkspaceManager} />
 {/if}
-{#if shortcutsOpen}<ShortcutEditor bindings={shortcutOverrides} mac={macShortcuts} change={updateShortcuts} onclose={closeShortcuts} />{/if}
 {#if modal === 'preferences'}
   <PreferencesWindow close={closePreferences} {desktop}>
     {#snippet plugins()}<PluginPreferences />{/snippet}
@@ -17917,7 +17911,7 @@
       <CodeEditorPreferences />
     {/snippet}
     {#snippet shortcuts()}
-      <ShortcutEditor embedded bindings={shortcutOverrides} mac={macShortcuts} change={updateShortcuts} />
+      <ShortcutEditor bindings={shortcutOverrides} mac={macShortcuts} change={updateShortcuts} />
     {/snippet}
   </PreferencesWindow>
 {/if}
@@ -18070,7 +18064,6 @@
                 {/if}
               {/if}
               <button disabled={documentActionBlocked()} onclick={()=>{menu='';workspaceManagerOpen=true;}}>Workspaces…</button>
-              <button disabled={documentActionBlocked()} onclick={()=>{menu='';shortcutsOpen=true;}}>Keyboard Shortcuts…</button>
               <button aria-pressed={panelLayout.sidebarVisible} onclick={()=>panelLayout={...panelLayout,sidebarVisible:!panelLayout.sidebarVisible}}>Show properties sidebar</button>
               <hr />
               {#each PANEL_CATALOG as [id,label]}<button aria-pressed={!panelLayout.hidden.includes(id)} onclick={()=>{panelLayout=togglePanel(panelLayout,id,'hidden');if(!panelLayout.hidden.includes(id))panelLayout={...panelLayout,sidebarVisible:true,sidebarCollapsed:false};}}><span aria-hidden="true">{panelLayout.hidden.includes(id)?'　':'✓'} </span>{label}</button>{/each}
@@ -22458,7 +22451,7 @@
       <dt>Ctrl or Cmd + S / O / D</dt>
       <dd>Save / open / duplicate selection</dd>
     </dl>
-    <p class="hint">Change bindings in Window → Keyboard Shortcuts.</p>
+    <p class="hint">Change bindings in File → Preferences → Keyboard Shortcuts.</p>
     <p class="hint">
       In the browser editor, use Control → Preview saved scripts to run frame scripts.
       Timeline playback, Test Movie and ordinary exports run without frame scripts.
