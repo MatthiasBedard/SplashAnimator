@@ -30,12 +30,13 @@
      if(selectedLayers.has(cue.layerId))add({...cue,symbolName:`${cue.symbolName} · Movie Clip`},true);
    return layers;
  });
- const source=$derived(JSON.stringify({id:project.id,folder,fps:project.fps,duration:project.duration,clips:project.audioClips?.map(clip=>boundLayerWaveformClip(clip,project)),
+ // A Stop beyond the drawn exposure can still release a later Start on another row.
+ const skippedStarts=$derived(skippedTimelineAudioStarts(project));
+ const source=$derived(JSON.stringify({id:project.id,folder,fps:project.fps,duration:project.duration,clips:project.audioClips?.map(clip=>boundLayerWaveformClip(clip,project)),skippedStarts:[...skippedStarts],
    symbols:[...symbolByLayer],graphicError:graphicAudio.error,movieError:moviePlan.error,masterGain:project.audioMasterGain,assets:project.assets.filter(asset=>asset.audio),layerIds,frameStart,last,pixels,cellWidth}));
  const rows=$derived.by(()=>{
    const assets=new Map(project.assets.map(asset=>[asset.id,asset.audio]));
    const soloing=project.audioClips?.some(clip=>clip.solo===true)??false;
-   const skipped = skippedTimelineAudioStarts(project);
    return layerIds.flatMap((id,index)=>{
      if(!id)return [];
      const owned = (project.audioClips ?? []).filter(clip => clip.layerId === id);
@@ -45,7 +46,7 @@
        const timing=waveformClipSamples(boundLayerWaveformClip(clip,project),audio,project,sampleRate);
        const left=Math.max(0,(clip.startFrame-frameStart)*cellWidth),right=Math.min(width,(Math.min(project.duration,timing.end/sampleRate*project.fps)-frameStart)*cellWidth);
        if(timing.end<=timing.start||right<=left)return [];
-       const silence=waveformSilenceReason(clip,project.audioMasterGain,soloing,skipped.has(clip.id));
+       const silence=waveformSilenceReason(clip,project.audioMasterGain,soloing,skippedStarts.has(clip.id));
        return [{name:silence?`${audio.name} [${silence}]`:audio.name,path:`M${left},2H${right}V26H${left}Z`,timing,silence}];
      });
      for(const cue of symbolByLayer.get(id)?.cues??[]){

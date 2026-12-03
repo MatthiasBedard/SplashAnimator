@@ -192,3 +192,44 @@ test('the waveform on a layer ends at the next key and extends when that key is 
   await timeline.press('Control+z');
   await expect.poll(lastPixel).toBe(53.5);
 });
+
+test('an Event stop beyond its key exposure updates a later Start waveform on another row', async ({ page }) => {
+  const project = newProject();
+  project.schemaVersion = 75;
+  project.fps = 10;
+  project.duration = 12;
+  const eventLayer = project.layers[0], startLayer = newLayer('Start cue');
+  eventLayer.keys.push({ frame: 2, shapes: [] });
+  startLayer.keys.push({ frame: 5, shapes: [] });
+  project.layers.push(startLayer);
+  project.assets = [{ id: 'tone', path: 'assets/audio/tone.wav', audio: {
+    name: 'Tone', format: 'pcm16-wav', sampleRate: 8000, channels: 1, frames: 8000,
+  } }];
+  const tone = { assetId: 'tone', offsetSamples: 0, gain: 1 };
+  project.audioClips = [
+    { ...tone, id: 'event', layerId: eventLayer.id, startFrame: 0, startMode: 'event' },
+    { ...tone, id: 'start', layerId: startLayer.id, startFrame: 5, startMode: 'if-idle' },
+  ];
+  const bytes = pcm16WavFixture([Array<number>(8000).fill(8192)]);
+  const { timeline, read, point } = await openTimeline(page, project, bytes);
+  const waves = page.locator('[data-layer-audio-state]');
+  const samples = waves.locator(`[data-layer-audio="${startLayer.id}"] [data-layer-audio-samples]`);
+  const eventSamples = waves.locator(`[data-layer-audio="${eventLayer.id}"] [data-layer-audio-samples]`);
+  const expectedWave = (first: number, end: number) =>
+    Array.from({ length: (end - first) * 18 }, (_, x) => `M${first * 18 + x + .5},18.00V23.00`).join('');
+  await expect(waves).toHaveAttribute('data-layer-audio-state', 'ready');
+  await expect(eventSamples).toHaveAttribute('d', expectedWave(0, 2));
+  await expect(samples).toHaveAttribute('d', '');
+  const stop = await point(4, 1);
+  await page.mouse.click(stop.x, stop.y, { button: 'right' });
+  await page.getByRole('menuitem', { name: 'Stop audio clip here: Tone', exact: true }).click();
+  await expect.poll(async () => (await read()).audioClips?.[0].playbackFrames).toBe(4);
+  await expect(samples).toHaveAttribute('d', expectedWave(5, 12));
+  await expect(eventSamples).toHaveAttribute('d', expectedWave(0, 2));
+  await timeline.press('Control+z');
+  await expect.poll(read).toEqual(project);
+  await expect(waves).toHaveAttribute('data-layer-audio-state', 'ready');
+  await expect(samples).toHaveAttribute('d', '');
+  await timeline.press('Control+Shift+z');
+  await expect(samples).toHaveAttribute('d', expectedWave(5, 12));
+});
