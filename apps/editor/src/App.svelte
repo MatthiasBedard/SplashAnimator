@@ -19136,11 +19136,11 @@
           {/if}
         {/snippet}
         {#snippet audioLane(width)}
-          {#if timelineAudioLaneHeight}<TimelineAudioWaveform bind:this={timelineWaveform} bind:showStereo={showStereoWaveforms} symbolTimeline={!!scopedSymbol} {project} folder={timelineAudioOwner.projectFolder ?? timelineAudioFolder} {width} {frame} {frameStart} {cellWidth} includeGraphicAudio={sceneHasGraphicAudio} includeMovieAudio={sceneHasMovieAudio} moviePlan={sceneMovieWaveform} edit={openAudioClips} openMenu={event=>openContext(event,'timelineAudio')} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>{/if}
+          {#if timelineAudioLaneHeight}<TimelineAudioWaveform documentOwner={history} bind:this={timelineWaveform} bind:showStereo={showStereoWaveforms} symbolTimeline={!!scopedSymbol} {project} folder={timelineAudioOwner.projectFolder ?? timelineAudioFolder} {width} {frame} {frameStart} {cellWidth} includeGraphicAudio={sceneHasGraphicAudio} includeMovieAudio={sceneHasMovieAudio} moviePlan={sceneMovieWaveform} edit={openAudioClips} openMenu={event=>openContext(event,'timelineAudio')} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>{/if}
         {/snippet}
         {#snippet frameOverlay(width)}
           {#if layerWaveformsAvailable}
-            <TimelineLayerAudio refresh={layerAudioRefresh} showStereo={showStereoWaveforms} {project} folder={timelineAudioOwner.projectFolder ?? timelineAudioFolder} {width}
+            <TimelineLayerAudio documentOwner={history} refresh={layerAudioRefresh} showStereo={showStereoWaveforms} {project} folder={timelineAudioOwner.projectFolder ?? timelineAudioFolder} {width}
               height={timelineArtworkHeight} {frame} {frameStart} {cellWidth} includeGraphicAudio={sceneHasGraphicAudio}
               moviePlan={scopedSymbol ? undefined : sceneMovieWaveform} layerIds={visibleLayers.map(layer => layer.folderRowId ? null : layer.id)}
               label={scopedSymbol ? 'Symbol timeline layer audio waveforms' : 'Timeline layer audio waveforms'} />

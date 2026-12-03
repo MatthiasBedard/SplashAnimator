@@ -2,11 +2,12 @@
   import {untrack} from 'svelte';
   import {clone,type Project} from '../../../packages/document/src';
   import {audioDirectory} from './storage';
+  import {preferWaveformRange,waveformRenderStart} from './waveform-render-start.svelte';
   import {audioWaveformPaths,boundStreamAudioClip,graphicWaveformSpan,skippedTimelineAudioStarts,timelineWaveformSampleRate,waveformClipSamples,waveformGraphicCues,waveformProjectRange,waveformRepeatMarks,waveformSilenceReason,waveformStopMarkers,type MovieWaveformPlan} from './audio-waveform';
   import {DEFAULT_FRAME_WIDTH} from './timeline-zoom';
   import {movieSoundtrackCuesInRange} from '../../../packages/audio/src/movie-soundtrack';
   import {audioSampleRange} from '../../../packages/audio/src/pcm';
-  let {project,folder,width,frame,frameStart,cellWidth,edit,seek,refresh,openMenu,auditionAllowed=true,includeGraphicAudio=false,includeMovieAudio=false,showStereo=$bindable(false),moviePlan,symbolTimeline=false}:{project:Project;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void;seek:(frame:number)=>boolean;refresh?:()=>void;openMenu:(event:MouseEvent)=>void;auditionAllowed?:boolean;includeGraphicAudio?:boolean;includeMovieAudio?:boolean;showStereo?:boolean;moviePlan:MovieWaveformPlan;symbolTimeline?:boolean}=$props();
+  let {project,documentOwner,folder,width,frame,frameStart,cellWidth,edit,seek,refresh,openMenu,auditionAllowed=true,includeGraphicAudio=false,includeMovieAudio=false,showStereo=$bindable(false),moviePlan,symbolTimeline=false}:{project:Project;documentOwner:object;folder:string|null; width:number;frame:number;frameStart:number;cellWidth:number;edit:()=>void;seek:(frame:number)=>boolean;refresh?:()=>void;openMenu:(event:MouseEvent)=>void;auditionAllowed?:boolean;includeGraphicAudio?:boolean;includeMovieAudio?:boolean;showStereo?:boolean;moviePlan:MovieWaveformPlan;symbolTimeline?:boolean}=$props();
   const mixName=$derived(symbolTimeline ? 'Symbol audio' : 'Scene audio');
   let audibleSeek=$state(false);
   let auditionCache=$state.raw<{channels:Float32Array[];sampleRate:number;first:number;end:number;fps:number}|undefined>();
@@ -72,20 +73,32 @@
     if(next===undefined)return;
     event.preventDefault();event.stopPropagation();moveTo(timelineFrame(next));
   }
+  let waveState=$state('loading'),message=$state('Preparing waveform…'),retry=$state(0);
+  let paintedStart=$state(0);
+  const offset=$derived((paintedStart-frameStart)*cellWidth);
   const emptyWaveform = {combined:'',left:'',right:''};
   let waveformPaths=$state.raw(emptyWaveform);
-  let waveState=$state('loading'),message=$state('Preparing waveform…'),retry=$state(0);
   let clippingWarning=$state('');
   const descriptionId=`audio-clips-${crypto.randomUUID()}`;
   const pixels=$derived(Math.max(1,Math.min(8192,Math.ceil(width))));
-  const last=$derived(Math.min(project.duration,frameStart+Math.ceil(pixels/cellWidth)));
+  const columns=$derived(Math.ceil(pixels/cellWidth));
+  const renderStart=waveformRenderStart(()=>frameStart,()=>columns,()=>waveState==='loading');
+  const firstToDraw=$derived(renderStart());
+  const last=$derived(Math.min(project.duration,frameStart+columns));
+  const drawEnd=$derived(Math.min(project.duration,firstToDraw+columns));
   const sampleRate=$derived(timelineWaveformSampleRate(project,includeGraphicAudio,moviePlan.cues));
   const viewport=$derived({frameStart,width,cellWidth,fps:project.fps,duration:project.duration,sampleRate});
-  const graphicAudio=$derived(waveformGraphicCues(project,includeGraphicAudio,frameStart,last,sampleRate));
-  const movieAudio=$derived(movieSoundtrackCuesInRange(project,moviePlan.cues,frameStart,last,sampleRate));
+  const drawGraphic=$derived(waveformGraphicCues(project,includeGraphicAudio,firstToDraw,drawEnd,sampleRate));
+  const drawMovie=$derived(movieSoundtrackCuesInRange(project,moviePlan.cues,firstToDraw,drawEnd,sampleRate));
+  const graphicAudio=$derived(frameStart===firstToDraw ? drawGraphic : waveformGraphicCues(project,includeGraphicAudio,frameStart,last,sampleRate));
+  const movieAudio=$derived(frameStart===firstToDraw ? drawMovie : movieSoundtrackCuesInRange(project,moviePlan.cues,frameStart,last,sampleRate));
   // Seeking within a prepared view leaves the source reads alone.
-  const source=$derived(JSON.stringify({id:project.id,folder,fps:project.fps,duration:project.duration,
-    clips:project.audioClips?.map(clip=>boundStreamAudioClip(clip,project)),graphicAudio,movieAudio,movieError:moviePlan.error,masterGain:project.audioMasterGain,assets:project.assets.filter(a=>a.audio),frameStart,last,pixels,cellWidth}));
+  const audioSource=$derived(JSON.stringify({id:project.id,folder,fps:project.fps,duration:project.duration,cellWidth,
+    clips:project.audioClips?.map(clip=>boundStreamAudioClip(clip,project)),masterGain:project.audioMasterGain,
+    assets:project.assets.filter(asset=>asset.audio)}));
+  const paintOwner=$derived({audioSource,documentOwner,retry});
+  let previousOwner:typeof paintOwner;
+  const source=$derived(JSON.stringify({drawGraphic,drawMovie,movieError:moviePlan.error,firstToDraw,drawEnd,pixels}));
   const spans=$derived.by(()=>{
     const assets=new Map(project.assets.map(a=>[a.id,a.audio]));
     const soloing=project.audioClips?.some(clip=>clip.solo===true)??false;
@@ -118,18 +131,25 @@
     :'No visible audio clips overlap this frame.') + (includeMovieAudio ? ' Movie Clip audio follows the first scene pass.' : '') + (stopMarkers.some(marker => marker.frame === frame + 1) ? ' This frame has an audio stop.' : ''));
   $effect(()=>{
     void source;void retry;const retain=audibleSeek;
-    const snapshot=untrack(()=>clone(project)),owner=folder,first=frameStart,end=last,count=pixels,cell=cellWidth,rate=sampleRate;
-    const graphic=untrack(()=>graphicAudio),movie=untrack(()=>movieAudio),movieError=untrack(()=>moviePlan.error);
+    const snapshot=untrack(()=>clone(project)),owner=folder,first=firstToDraw,end=drawEnd,count=pixels,cell=cellWidth,rate=sampleRate;
+    const graphic=untrack(()=>drawGraphic),movie=untrack(()=>drawMovie),movieError=untrack(()=>moviePlan.error);
     const controller=new AbortController(),signal=controller.signal;
-    stopAudition();auditionCache=undefined;waveformPaths=emptyWaveform;clippingWarning='';waveState='loading';message='Preparing waveform…';
+    const ownerKey=paintOwner;
+    if(previousOwner!==ownerKey)waveformPaths=emptyWaveform;
+    previousOwner=ownerKey;
+    stopAudition();auditionCache=undefined;clippingWarning='';waveState='loading';message='Preparing waveform…';
     const timeout=setTimeout(()=>{waveformPaths=emptyWaveform;waveState='error';message='Waveform preparation timed out. Refresh to retry.';controller.abort();},15000);
     const timer=setTimeout(()=>{void (async()=>{
       try{
         if(graphic.error||movieError)throw Error(graphic.error||movieError);
         if(!owner)throw Error('Save the project to load its audio waveform.');
-        if(end<=first){waveState='ready';message='No audio in this range.';return;}
+        const clearSilentRange=()=>{
+          if(preferWaveformRange(frameStart,first,paintedStart))waveformPaths=emptyWaveform;
+          waveState='ready';message='No audio in this range.';
+        };
+        if(end<=first){clearSilentRange();return;}
         const visible=waveformProjectRange(snapshot,first,end,rate);
-        if(!visible.audioClips?.length&&!graphic.cues.length&&!movie.length){waveState='ready';message='No audio in this range.';return;}
+        if(!visible.audioClips?.length&&!graphic.cues.length&&!movie.length){clearSilentRange();return;}
         const {prepareProjectAudio}=await import('../../../packages/audio/src/project-preview');
         signal.throwIfAborted();
         const store=audioDirectory(owner);
@@ -138,7 +158,11 @@
             ...(graphic.cues.length||movie.length?{sceneAudioBaseRate:rate,graphicViewport:{},
               includeMovieAudio:movie.length>0,movieViewport:{}}:{})});
         const next=await audioWaveformPaths(mixed.channels,mixed.sampleRate,snapshot.fps,first,cell,count,signal,true);
-        signal.throwIfAborted();waveformPaths=next;waveState='ready';message=`Combined ${mixName.toLowerCase()}. Solid outlines show enabled clips. Dashed outlines show clips silenced by mix controls or skipped starts. Brighter outlines mark clips at the playhead. Bottom ticks mark repeats when zoom allows.`;
+        signal.throwIfAborted();
+        if(preferWaveformRange(frameStart,first,waveformPaths.combined ? paintedStart : undefined)){
+          paintedStart=first;waveformPaths=next;
+        }
+        waveState='ready';message=`Combined ${mixName.toLowerCase()}. Solid outlines show enabled clips. Dashed outlines show clips silenced by mix controls or skipped starts. Brighter outlines mark clips at the playhead. Bottom ticks mark repeats when zoom allows.`;
         if(includeMovieAudio)message+=` Movie Clip audio follows the first ${symbolTimeline ? 'symbol' : 'scene'} pass.`;
         if(mixed.clippedSamples){
           clippingWarning=`Visible frames ${first+1}–${end}: ${mixed.clippedSamples} clipped channel samples at ${mixed.sampleRate} Hz (peak ${mixed.peak.toFixed(3)}). Lower ${symbolTimeline ? 'clip volume' : 'clip or scene master volume'}. Other ranges and output rates may differ.`;
@@ -183,13 +207,13 @@
       </g>
       {#if showStereo}
         <path d={`M0,11.5H${width}M0,34.5H${width}`} class="baseline"/>
-        <path d={waveformPaths.left} class="channel-samples" transform="scale(1,.5)" data-waveform-channel="left"/>
-        <path d={waveformPaths.right} class="channel-samples" transform="translate(0,23) scale(1,.5)" data-waveform-channel="right"/>
+        <path d={waveformPaths.left} class="channel-samples" transform={`translate(${offset},0) scale(1,.5)`} data-waveform-channel="left"/>
+        <path d={waveformPaths.right} class="channel-samples" transform={`translate(${offset},23) scale(1,.5)`} data-waveform-channel="right"/>
         <text x={width-4} y="9" text-anchor="end">L</text>
         <text x={width-4} y="32" text-anchor="end">R</text>
       {:else}
         <path d={`M0,23H${width}`} class="baseline"/>
-        <path d={waveformPaths.combined} class="samples" data-waveform-samples/>
+        <path d={waveformPaths.combined} transform={`translate(${offset},0)`} class="samples" data-waveform-samples/>
       {/if}
       <path d={repeatMarks} transform="translate(0,38) scale(1,6)" class="repeat-marks" data-waveform-repeat-marks/>
       {#each stopMarkers as marker (marker.frame)}
@@ -198,7 +222,7 @@
         </rect>
       {/each}
       {#if frame>=frameStart&&(frame-frameStart)*cellWidth<width}<path d={`M${(frame-frameStart)*cellWidth+8*cellWidth/DEFAULT_FRAME_WIDTH+.5},0V46`} class="playhead" data-waveform-playhead/>{/if}
-      {#if waveState!=='ready'}<text x="5" y="16">{message}</text>{/if}
+      {#if waveState==='error'||(waveState==='loading'&&!waveformPaths.combined)}<text x="5" y="16">{message}</text>{/if}
     </svg>
   </div>
   <span class="corner"></span>

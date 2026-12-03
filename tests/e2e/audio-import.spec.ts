@@ -9,7 +9,7 @@ import {dragCurveWithAnotherContact,dragCurveWithPen} from '../audio-envelope-po
 import {largeDistinctAudioFixture,stereoTimelineWaveformFixture,verifyStereoTimelineWaveform,timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,prepareRangeBeforeMissingAudio,prepareRangeWithManualWav,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
 import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWaveformFixture,selectedHighRateOpusFixture,streamExportFixture,verifyStreamOpus,verifyStreamWav,verifyDenseEnvelopeWaveforms,verifyDenseEnvelopeWav,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyHighPrecisionWav,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
-import {test,expect,type Page} from '@playwright/test';
+import {test,expect,type Locator,type Page} from '@playwright/test';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {newLayer,newProject,setAudioClips,type Project} from '../../packages/document/src';
 import {createDirectory,NodeDirectoryStore} from '../../packages/document/src/node-store';
@@ -2559,6 +2559,7 @@ test('keeps waveforms aligned when scrolling and seeking with touch and pen on a
         if (command !== 'project_audio_read') return null;
         if (args?.owner?.path !== path) throw Error('Unexpected waveform source.');
         source.reads++;
+        await Reflect.get(window, 'pendingWaveRead');
         return Uint8Array.from(bytes).buffer;
       },
     });
@@ -2654,6 +2655,38 @@ test('keeps waveforms aligned when scrolling and seeking with touch and pen on a
   expect(inputs).toEqual(['touch', 'pen']);
   expect(await reads()).toBe(preparedReads);
   expect(await decodes()).toBe(preparedDecodes);
+  // Hold the replacement mix so we can inspect the actual painted coordinates mid-scroll.
+  await page.evaluate(() => {
+    Reflect.set(window, 'pendingWaveRead', new Promise<void>(resolve => Reflect.set(window, 'releaseWaveRead', resolve)));
+  });
+  const sceneSamples = mix.locator('[data-waveform-samples]');
+  const layerSamples = waveform(1);
+  const firstColumn = (samples: Locator) => samples.evaluate(node => {
+    const path = node as SVGPathElement;
+    if (!path.getAttribute('d')) return null;
+    return path.getPointAtLength(0).matrixTransform(path.getScreenCTM()!).x - path.ownerSVGElement!.getBoundingClientRect().left;
+  });
+  const sceneColumn = (await firstColumn(sceneSamples))!;
+  const layerColumn = (await firstColumn(layerSamples))!;
+  try {
+    for (const offset of [1, 2, -1]) {
+      await rail.evaluate((element, at) => { element.scrollLeft = at * 18; }, 123 + offset);
+      await expect(mix).toHaveAttribute('data-start-frame', String(123 + offset));
+      await expect(mix).toHaveAttribute('data-waveform-state', 'loading');
+      await expect(overlay).toHaveAttribute('data-layer-audio-state', 'loading');
+      if (offset === 1) await expect.poll(reads).toBeGreaterThan(preparedReads);
+      expect(await firstColumn(sceneSamples)).toBe(sceneColumn - offset * 18);
+      expect(await firstColumn(layerSamples)).toBe(layerColumn - offset * 18);
+    }
+    await page.getByRole('button', { name: 'Separate left and right waveforms' }).click();
+    expect(await firstColumn(mix.locator('[data-waveform-channel="left"]'))).toBe(sceneColumn + 18);
+    expect(await firstColumn(overlay.locator(`[data-layer-audio="${project.layers[1].id}"] [data-layer-audio-channel="right"]`))).toBe(layerColumn + 18);
+  } finally {
+    await page.evaluate(() => Reflect.get(window, 'releaseWaveRead')());
+  }
+  await expect(mix).toHaveAttribute('data-waveform-state', 'ready');
+  await expect(overlay).toHaveAttribute('data-layer-audio-state', 'ready');
+  await expect(overlay.locator(`[data-layer-audio="${project.layers[1].id}"] [data-layer-audio-channel="right"]`)).toHaveAttribute('d', /^M72\.5,/);
   expect(await recovery(page)).toEqual(project);
 });
 
