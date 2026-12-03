@@ -5,6 +5,7 @@ import { prepareSelectedAudioExport } from '../e2e/export-settings';
 import {flacWithoutSampleTotal} from '../flac-fixture';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
+import {dragCurveWithAnotherContact} from '../audio-envelope-pointer';
 import { changeKeyframeClipVolume, keyframeAudioFixture, keyframeVolumeFixture, placeSoundAtSelectedKeyframe, removeSoundAtSelectedKeyframe } from '../keyframe-audio';
 import { audioAssetStopFixture, audioClipStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
 import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
@@ -1257,6 +1258,10 @@ test('Windows saves and reopens independent curves on a symbol audio clip', asyn
     await expect(editor.getByLabel('Clip 1 left volume point 3 (%)', { exact: true })).toHaveValue('100');
     await expect(editor.getByLabel('Clip 1 right volume point 2 sample', { exact: true })).toHaveValue('2399');
     await expect(editor.getByLabel('Clip 1 right volume point 3 (%)', { exact: true })).toHaveValue('0');
+    const rightGraph = editor.getByRole('group', { name: 'Clip 1 right volume envelope graph', exact: true });
+    await dragCurveWithAnotherContact(page, rightGraph, 65);
+    await editor.getByLabel('Clip 1 right volume point 2 sample', { exact: true }).fill('2399');
+    await editor.getByLabel('Clip 1 right volume point 2 (%)', { exact: true }).fill(String((1 - 2399 / 4799) * 100));
     await editor.getByRole('button', { name: 'Preview draft audio', exact: true }).click();
     expect(await saveWav(editor, 'reopened')).toEqual(draft);
     expect(await store.readAudio(assetPath)).toEqual(bytes);

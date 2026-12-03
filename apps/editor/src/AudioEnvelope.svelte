@@ -32,7 +32,7 @@
   update(drag.index,(event.clientX-bounds.left)/bounds.width*extent,Math.round((1-(event.clientY-bounds.top)/bounds.height)*scale)/scale);
  }
  function start(event:PointerEvent,index:number){
-  if(disabled||!valid||event.button!==0)return;
+  if(disabled||!valid||event.button!==0||!event.isPrimary||drag)return;
   const target=event.currentTarget as HTMLButtonElement;
   target.focus();target.setPointerCapture(event.pointerId);drag={pointer:event.pointerId,index};event.preventDefault();
  }

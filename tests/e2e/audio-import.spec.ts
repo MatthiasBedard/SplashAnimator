@@ -3,6 +3,7 @@ import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from 
 import {dropAudioOnStage,dropFlacOnTimeline,importAudioIntoLibraryFolder,openLibraryAudioBatch,dropLibraryAudioBatch,dropAudioBatch} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline,moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
+import {dragCurveWithAnotherContact} from '../audio-envelope-pointer';
 import {largeDistinctAudioFixture,stereoTimelineWaveformFixture,verifyStereoTimelineWaveform,timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,prepareRangeBeforeMissingAudio,prepareRangeWithManualWav,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
 import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWaveformFixture,selectedHighRateOpusFixture,streamOpusFixture,verifyStreamOpus,verifyDenseEnvelopeWaveforms,verifyDenseEnvelopeWav,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyHighPrecisionWav,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
@@ -504,12 +505,13 @@ test('edits independent left and right volume curves and exports the authored st
   await plot.click({ position: { x: plotBox.width * 40 / 79, y: plotBox.height * 20 / 79 } });
   await expect(editor.getByLabel('Clip 1 right volume point 2 sample', { exact: true })).toHaveValue('40');
   await expect(rightGraph.getByRole('button', { name: /point 2 graph handle/ })).toBeFocused();
+  await dragCurveWithAnotherContact(page, rightGraph, 65);
   await editor.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
   await expect.poll(async () => (await recovery(page) as Project).schemaVersion).toBe(80);
   const saved = await recovery(page) as Project;
   expect(saved.audioClips?.[0]).toEqual({ ...project.audioClips![0],
     leftVolumeEnvelope: [{ sample: 0, gain: 0 }, { sample: 39, gain: 39 / 79 }, { sample: 79, gain: 1 }],
-    rightVolumeEnvelope: [{ sample: 0, gain: 1 }, { sample: 40, gain: 1 - 20 / 79 }, { sample: 79, gain: .5 }],
+    rightVolumeEnvelope: [{ sample: 0, gain: 1 }, { sample: 40, gain: .65 }, { sample: 79, gain: .5 }],
   });
   await editor.getByRole('button', { name: 'Close dialog', exact: true }).click();
   const timeline = page.getByLabel('Timeline frames', { exact: true });
@@ -535,7 +537,9 @@ test('edits independent left and right volume curves and exports the authored st
   for (let index = 0; index < 160; index++) {
     const fraction = (index % 80) / 79;
     expect(Math.abs(decoded.channels[0][index] * 32768 - fraction * 16384)).toBeLessThanOrEqual(1);
-    expect(Math.abs(decoded.channels[1][index] * 32768 - (1 - fraction / 2) * 16384)).toBeLessThanOrEqual(1);
+    const sourceSample = index % 80;
+    const rightLevel = sourceSample <= 40 ? 1 - .35 * sourceSample / 40 : .65 - .15 * (sourceSample - 40) / 39;
+    expect(Math.abs(decoded.channels[1][index] * 32768 - rightLevel * 16384)).toBeLessThanOrEqual(1);
   }
 });
 
