@@ -7,6 +7,22 @@ import {extensibleWavFixture,surroundPcm16WavFixture} from './wav-fixture';
 import {audioImportFormat} from '../packages/audio/src/import-formats';
 import {g711AifcFixture,float32AifcFixture,float64AifcFixture,leftAlignedAiffFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,pcm16AiffFixture,pcm24AiffFixture,dpcmAifcFixture,taggedPcmAifcFixture,twosPcmAifcFixture,unsignedPcmAifcFixture,withAiffChannelTag,blockAlignedAiffFixture,adp4AifcFixture} from './aiff-fixture';
 
+it.each([
+  ['ulaw', [0, 126, 255, 128], [-32124, -8, 0, 32124]],
+  ['alaw', [0, 85, 213, 128], [-5504, -8, 8, 5504]],
+] as const)('imports tagged surround G.711 %s using the decoded speaker samples', (codec, codes, pcm) => {
+  const planes = (values: readonly number[]) => Array.from({ length: 6 }, (_, channel) =>
+    Array.from({ length: 8 }, (_, frame) => values[(channel + frame) % values.length]));
+  const encoded = g711AifcFixture(planes(codes), 3, codec);
+  for (const [tag, mask] of [[(123 << 16) | 6, 0], [1 << 16, 0x3f]]) {
+    const tagged = withAiffChannelTag(encoded, tag, mask);
+    const reference = withAiffChannelTag(pcm16AiffFixture(planes(pcm)), tag, mask);
+    expect(decodePcmAiff(tagged)).toEqual(decodePcmAiff(reference));
+    expect(() => decodePcmAiff(tagged, { maxPcmBytes: 191 })).toThrow(/budget/);
+  }
+  expect(() => decodePcmAiff(encoded)).toThrow(/supported channel layout/);
+});
+
 it('imports block-aligned AIFF and AIFF-C without treating alignment bytes as samples', () => {
   const samples = [[-32768, 1, 32767], [1234, -1234, 0]];
   for (const [source, offsetAt, framesAt] of [

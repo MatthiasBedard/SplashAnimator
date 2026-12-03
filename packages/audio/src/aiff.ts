@@ -172,9 +172,9 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
    const sampleRate=Number(mantissa>>BigInt(shift));
    const uncompressed = encoding === 'NONE' || encoding === 'sowt';
    const supportedSize = uncompressed ? bits >= 1 && bits <= 32 : ima4 || adp4 || floatBits || [8, 16, 24, 32].includes(bits);
-   const surroundPcm = count >= 3 && count <= 12 &&
-     (uncompressed || encoding === 'twos' || taggedPcmBits !== undefined || floatBits !== undefined);
-   if(!supportedSize||(count!==1&&count!==2&&!surroundPcm)||!frames||sampleRate<8000||sampleRate>192000)throw new Error('AIFF requires supported mono, stereo, or tagged surround samples at 8000–192000 Hz.');
+   const surroundSupported = count >= 3 && count <= 12 &&
+     (uncompressed || encoding === 'twos' || taggedPcmBits !== undefined || floatBits !== undefined || g711 !== undefined);
+   if(!supportedSize||(count!==1&&count!==2&&!surroundSupported)||!frames||sampleRate<8000||sampleRate>192000)throw new Error('AIFF requires supported mono, stereo, or tagged surround samples at 8000–192000 Hz.');
    if(frames*count*4>maxPcmBytes)throw new Error('AIFF decoded PCM exceeds the byte budget.');
    const storedBytes = Math.ceil(bits / 8);
    // Padding is in the least significant byte of the stored sample.
@@ -205,10 +205,12 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
  const blockEnd=data.blockSize?Math.ceil(encodedSize/data.blockSize)*data.blockSize:encodedSize;
  if(data.size!==encodedSize&&data.size!==blockEnd)throw new Error('Missing or inconsistent AIFF audio data.');
  const {frames,sampleRate,count,width,paddingMask,little,unsigned,floating,g711}=format;
+ const decodeCompanded = g711 === 'alaw' ? decodeALaw : g711 === 'ulaw' ? decodeMuLaw : undefined;
  if(count>2){
   const mask = channelTag === (1 << 16) ? channelBitmap : namedDownmixMasks.get(channelTag ?? 0);
   const bitmapLayout = mask === undefined ? undefined : speakerBitmapLayout(mask, count);
-  const readSample = floating ? (at: number) => readAiffFloat(view, at, width) :
+  const readSample = decodeCompanded ? (at: number) => decodeCompanded(bytes[at]) / 32768 :
+    floating ? (at: number) => readAiffFloat(view, at, width) :
     (at: number) => readAiffInteger(view, at, width, little, paddingMask);
   const validateLfe = floating || paddingMask !== 0;
   if (bitmapLayout) {
@@ -235,12 +237,8 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
  }
  for(let frame=0;frame<frames;frame++)for(let channel=0;channel<count;channel++){
   const at=data.at+(frame*count+channel)*width;
-  if(g711==='alaw'){
-   channels[channel][frame]=decodeALaw(bytes[at])/32768;
-   continue;
-  }
-  if(g711==='ulaw'){
-   channels[channel][frame]=decodeMuLaw(bytes[at])/32768;
+  if(decodeCompanded){
+   channels[channel][frame]=decodeCompanded(bytes[at])/32768;
    continue;
   }
   if(floating){
