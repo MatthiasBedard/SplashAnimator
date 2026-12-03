@@ -273,6 +273,30 @@ kbd {
 }
 .editor.inspector-left > .tools { order: -2; }
 .editor.inspector-left > #properties-sidebar { order: -1; }
+.editor.inspector-collapsed {
+  --inspector-toggle-width: 36px;
+  --workspace-header-height: 38px;
+  --inspector-toggle-start: 0px;
+  --inspector-toggle-end: var(--inspector-toggle-width);
+}
+.editor.inspector-collapsed.inspector-left {
+  --inspector-toggle-start: var(--inspector-toggle-width);
+  --inspector-toggle-end: 0px;
+}
+.inspector-collapsed > .inspector {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  width: var(--inspector-toggle-width);
+}
+.inspector-collapsed.inspector-left > .inspector {
+  inset-inline-start: var(--tools-width);
+  inset-inline-end: auto;
+}
+.inspector-collapsed > .work-area > :is(.stage-toolbar, .script-tabs):first-child {
+  min-height: var(--workspace-header-height);
+  margin-inline: var(--inspector-toggle-start) var(--inspector-toggle-end);
+}
 .tools {
   width: 49px;
   flex-shrink: 0;
@@ -794,6 +818,7 @@ kbd {
   line-height: 1;
 }
 .inspector-rail {
+  height: var(--workspace-header-height);
   justify-content: center;
   padding: 0;
 }

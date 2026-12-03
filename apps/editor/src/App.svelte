@@ -104,7 +104,6 @@
   const inspectorLeft=$derived(panelLayout.sidebarDock==='left');
   const inspectorCollapsed=$derived.by(() => panelLayout.sidebarCollapsed === true);
   const bottomCollapsed = $derived(panelLayout.bottomCollapsed === true);
-  const inspectorRailWidth = 36;
   function closeWorkspaceManager(){
     workspaceManagerOpen=false;
     void tick().then(()=>document.querySelector<HTMLButtonElement>('[data-workspace-menu]')?.focus());
@@ -115,7 +114,7 @@
   let workspacePreview = $state<{ key: WorkspaceSizeKey; value: number } | null>(null);
   const workspace = $derived.by(() => workspaceSizing(
     { ...panelLayout.sizes, ...(workspacePreview ? { [workspacePreview.key]: workspacePreview.value } : {}) },
-    workspaceBounds.width - (panelLayout.sidebarVisible && inspectorCollapsed ? inspectorRailWidth : 0),
+    workspaceBounds.width,
     workspaceBounds.height - BOTTOM_DOCK_HEADER_HEIGHT,
     panelLayout.sidebarVisible && !inspectorCollapsed,
   ));
@@ -18418,7 +18417,7 @@
         }}>Dismiss</button
       >
     </div>{/if}
-  <main class="editor" class:inspector-left={inspectorLeft} aria-label={scopedSymbol ? 'Symbol editing workspace' : undefined} bind:this={workspaceEditor} style:--tools-width={`${workspace.tools}px`} style:--inspector-width={`${workspace.inspector}px`} style:--timeline-height={`${workspace.timeline}px`} style:--timeline-content-height={`${workspace.timelineContent}px`} inert={foregroundBusy}>
+  <main class="editor" class:inspector-left={inspectorLeft} class:inspector-collapsed={panelLayout.sidebarVisible && inspectorCollapsed} aria-label={scopedSymbol ? 'Symbol editing workspace' : undefined} bind:this={workspaceEditor} style:--tools-width={`${workspace.tools}px`} style:--inspector-width={`${workspace.inspector}px`} style:--timeline-height={`${workspace.timeline}px`} style:--timeline-content-height={`${workspace.timelineContent}px`} inert={foregroundBusy}>
     <aside id="drawing-tools-panel" class="tools" aria-label="Drawing tools">
       <span class="grip">•••</span>{#each tools as t}<button
           data-drawing-tool={t.id}
@@ -19039,8 +19038,7 @@
       />
     </section>
     {#if panelLayout.sidebarVisible && !inspectorCollapsed}<WorkspaceDivider label="Resize properties sidebar" controls="properties-sidebar" reverse={!inspectorLeft} offset={inspectorLeft?workspace.tools:0} value={workspace.inspector} min={workspace.inspectorMin} max={workspace.inspectorMax} defaultValue={DEFAULT_WORKSPACE_SIZES.inspector} context={workspaceContext} canStart={() => canResizeWorkspace('inspector')} preview={value => previewWorkspace('inspector', value)} commit={value => commitWorkspace('inspector', value)} />{/if}
-    <aside id="properties-sidebar" class="inspector" aria-label="Properties" class:workspace-hidden={!panelLayout.sidebarVisible} inert={!panelLayout.sidebarVisible || pendingDrawingJobs}
-      style:width={inspectorCollapsed ? `${inspectorRailWidth}px` : undefined}>
+    <aside id="properties-sidebar" class="inspector" aria-label="Properties" class:workspace-hidden={!panelLayout.sidebarVisible} inert={!panelLayout.sidebarVisible || pendingDrawingJobs}>
       <div class="inspector-tabs" class:inspector-rail={inspectorCollapsed}>
         {#if !inspectorCollapsed}<strong>Properties</strong>{/if}
         <button type="button" class="inspector-toggle"

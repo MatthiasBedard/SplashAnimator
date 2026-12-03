@@ -302,6 +302,7 @@ test('Properties collapses to a right-edge toggle and restores its width', async
   const read = await setup(page), original = await read();
   const props = page.getByRole('complementary', { name: 'Properties', exact: true });
   const stage = page.getByLabel('Drawing stage', { exact: true });
+  const timeline = page.getByRole('tabpanel', { name: 'Timeline', exact: true });
   const divider = page.getByRole('separator', { name: 'Resize properties sidebar', exact: true });
   const collapse = props.getByRole('button', { name: 'Collapse Properties sidebar' });
   const expand = props.getByRole('button', { name: 'Expand Properties sidebar' });
@@ -316,7 +317,12 @@ test('Properties collapses to a right-edge toggle and restores its width', async
   await expect.poll(width).toBe(36);
   await expect.poll(async () => (await stage.boundingBox())!.width).toBeGreaterThan(canvasWidth);
   const rail = (await props.boundingBox())!;
+  const stageBox = (await stage.boundingBox())!;
+  const timelineBox = (await timeline.boundingBox())!;
   expect(rail.x + rail.width).toBeCloseTo(512);
+  expect(rail.y + rail.height).toBeLessThanOrEqual(stageBox.y);
+  expect(stageBox.x + stageBox.width).toBeGreaterThan(rail.x);
+  expect(timelineBox.x + timelineBox.width).toBeCloseTo(512);
   await page.reload();
   await recoverFromStartup(page);
   await expect(expand).toBeVisible();
