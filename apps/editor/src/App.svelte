@@ -13748,6 +13748,48 @@
       busy = false;
     }
   }
+  async function prepareStandaloneScriptPreview(snapshot: Project, folder: string | null | undefined,
+    signal: AbortSignal, active: () => void) {
+    const store = folder ? audioDirectory(folder) : undefined;
+    const { buildInteractiveScriptHTML } = await import('./standalone-script-export');
+    const html = await buildInteractiveScriptHTML(snapshot, signal, active, store
+      ? async (path, signal) => new Blob([new Uint8Array(await store.readAudio(path, signal))], { type: 'audio/wav' })
+      : undefined);
+    return new TextEncoder().encode(html);
+  }
+  async function openNativeScriptPlayback() {
+    if (!desktop || busy || gesture || scopedSymbol || !project.frameScripts?.length) return;
+    const original = project, signature = projectRenderSignature, folder = timelineAudioFolder;
+    const snapshot = structuredClone($state.snapshot(project));
+    const job = new AbortController();
+    htmlAudioExport = job;
+    busy = true;
+    error = '';
+    menu = '';
+    status = 'Preparing script preview…';
+    const active = () => {
+      job.signal.throwIfAborted();
+      if (htmlAudioExport !== job || project !== original || scopedSymbol ||
+        projectRenderSignature !== signature || timelineAudioFolder !== folder)
+        throw Error('Script preview sources changed. Open the preview again.');
+    };
+    const timer = setTimeout(() => job.abort(Error('Script preview preparation timed out.')), 60000);
+    try {
+      const [{ invoke }, bytes] = await Promise.all([
+        import('@tauri-apps/api/core'), prepareStandaloneScriptPreview(snapshot, folder, job.signal, active),
+      ]);
+      active();
+      await invoke('open_script_playback', bytes.buffer);
+      status = 'Opened Script Preview.';
+    } catch (cause) {
+      if (job.signal.aborted && job.signal.reason?.name === 'AbortError') status = 'Script preview cancelled.';
+      else error = String(cause);
+    } finally {
+      clearTimeout(timer);
+      if (htmlAudioExport === job) htmlAudioExport = null;
+      busy = false;
+    }
+  }
   async function exportScriptPreview() {
     if (!desktop || !canPublishOutput() || busy || scopedSymbol || modal !== 'export' ||
       !project.frameScripts?.length) return false;
@@ -13755,7 +13797,6 @@
     const signature = projectRenderSignature;
     const folder = timelineAudioFolder;
     const snapshot = structuredClone($state.snapshot(project));
-    const store = folder ? audioDirectory(folder) : undefined;
     const job = new AbortController();
     htmlAudioExport = job;
     busy = true;
@@ -13770,13 +13811,9 @@
     const timer = setTimeout(() => job.abort(Error('Script preview export timed out.')), 60000);
     try {
       status = 'Preparing script preview…';
-      const [{ buildInteractiveScriptHTML }, { invoke }] = await Promise.all([
-        import('./standalone-script-export'), import('@tauri-apps/api/core'),
+      const [{ invoke }, bytes] = await Promise.all([
+        import('@tauri-apps/api/core'), prepareStandaloneScriptPreview(snapshot, folder, job.signal, active),
       ]);
-      const html = await buildInteractiveScriptHTML(snapshot, job.signal, active, store
-        ? async (path, signal) => new Blob([new Uint8Array(await store.readAudio(path, signal))], { type: 'audio/wav' })
-        : undefined);
-      const bytes = new TextEncoder().encode(html);
       active();
       clearTimeout(timer);
       htmlAudioExport = null;
@@ -18387,6 +18424,7 @@
               <button disabled={busy} onclick={()=>openFrameSource()}>Edit current frame source…</button>
               <button disabled={busy} onclick={openProgramCheck}>Check saved frame sources…</button>
               {#if desktop}
+                <button disabled={busy || !!scopedSymbol || !project.frameScripts?.length} onclick={openNativeScriptPlayback}>Preview saved scripts…</button>
                 <button disabled={busy || !project.frameScripts?.length || !license.savingAllowed} onclick={()=>openExport('html')}>Export script preview…</button>
               {:else}
                 <button disabled={busy} onclick={openScriptPreview}>Preview saved scripts…</button>

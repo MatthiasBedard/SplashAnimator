@@ -2759,6 +2759,69 @@ test('Windows exports a browser script preview with two linked sounds', async ({
     const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
     const before = await recovery();
     await page.getByRole('button', { name: 'Control', exact: true }).click();
+    const [preview] = await Promise.all([
+      page.context().waitForEvent('page'),
+      page.getByRole('button', { name: 'Preview saved scripts…', exact: true }).click(),
+    ]);
+    const playerFrame = preview.frameLocator('iframe[title="Script playback"]');
+    await expect(playerFrame.getByRole('status')).toContainText('Ready. Press Play scripts');
+    const guard = await playerFrame.locator('body').evaluate(() => {
+      let parentReadable = false;
+      try { void parent.document.body; parentReadable = true; } catch { /* The preview has an opaque origin. */ }
+      const NativeAudio = window.AudioContext, contexts: AudioContext[] = [];
+      const active = new Set<AudioBufferSourceNode>();
+      const starts: { rate: number; channels: number }[] = [];
+      window.AudioContext = class extends NativeAudio {
+        constructor() { super(); contexts.push(this); }
+      };
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
+        active.add(this);
+        starts.push({ rate: this.buffer!.sampleRate, channels: this.buffer!.numberOfChannels });
+        return start.apply(this, args);
+      };
+      const disconnect = AudioBufferSourceNode.prototype.disconnect;
+      AudioBufferSourceNode.prototype.disconnect = function (...args: unknown[]) {
+        active.delete(this);
+        Reflect.apply(disconnect, this, args);
+      };
+      Reflect.set(window, 'nativeScriptSoundProbe', () => ({
+        starts, live: active.size, contexts: contexts.map(context => context.state),
+      }));
+      return { parentReadable, origin: self.origin };
+    });
+    expect(guard).toEqual({ parentReadable: false, origin: 'null' });
+    const ipcDenied = await preview.evaluate(async () => {
+      try {
+        await Reflect.get(window, '__TAURI_INTERNALS__').invoke('read_license');
+        return false;
+      } catch { return true; }
+    });
+    expect(ipcDenied).toBe(true);
+    const permissions = await playerFrame.locator('body').evaluate(async () => {
+      const bridge = Reflect.get(window, '__TAURI_INTERNALS__');
+      const ipc = bridge?.invoke
+        ? Promise.race([bridge.invoke('read_license').then(() => false, () => true),
+          new Promise<boolean>(resolve => setTimeout(() => resolve(true), 500))])
+        : Promise.resolve(true);
+      const network = new Promise<string>(resolve => {
+        addEventListener('securitypolicyviolation', event => resolve(event.effectiveDirective), { once: true });
+        setTimeout(() => resolve('no policy event'), 3000);
+      });
+      void fetch('https://example.invalid/playback-probe').catch(() => {});
+      return { ipcDenied: await ipc, networkRule: await network };
+    });
+    expect(permissions).toEqual({ ipcDenied: true, networkRule: 'connect-src' });
+    const sound = () => playerFrame.locator('body').evaluate(() => Reflect.get(window, 'nativeScriptSoundProbe')());
+    await playerFrame.getByRole('button', { name: 'Play scripts', exact: true }).click();
+    await expect.poll(sound).toMatchObject({
+      starts: [{ rate: 8000, channels: 1 }, { rate: 16000, channels: 2 }], live: 2, contexts: ['running'],
+    });
+    await playerFrame.getByRole('button', { name: 'Pause scripts', exact: true }).click();
+    await expect.poll(sound).toMatchObject({ live: 0, contexts: ['suspended'] });
+    await preview.close();
+    expect(await recovery()).toBe(before);
+    await page.getByRole('button', { name: 'Control', exact: true }).click();
     await page.getByRole('button', { name: 'Export script preview…', exact: true }).click();
     const settings = page.getByRole('dialog', { name: 'Export', exact: true });
     await expect(settings.getByLabel('Export format')).toHaveValue('html');

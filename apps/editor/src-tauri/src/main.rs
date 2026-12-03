@@ -20,6 +20,7 @@ mod native_ffmpeg;
 mod save_copy;
 mod save_lock;
 mod save_publication;
+mod script_playback;
 #[cfg(any(unix, test, feature = "native-project-test"))]
 mod save_reuse;
 #[cfg(feature = "native-smoke")]
@@ -566,6 +567,8 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(desktop_themes::DesktopTheme::default())
         .register_asynchronous_uri_scheme_protocol("splash-theme", desktop_themes::serve)
+        .manage(script_playback::ScriptPlayback::default())
+        .register_uri_scheme_protocol(script_playback::SCHEME, script_playback::serve)
         .manage(desktop_update::DesktopUpdates::default());
     #[cfg(feature = "native-smoke")]
     let builder = native_smoke::attach(builder);
@@ -594,10 +597,22 @@ fn main() {
         if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
             window.state::<native_ffmpeg::FFmpeg>().close();
             for (label, panel) in window.app_handle().webview_windows() {
-                if label.starts_with("script-panel-") || label == "documentation" { let _ = panel.close(); }
+                if label.starts_with("script-panel-") || label == "documentation" || label == script_playback::LABEL { let _ = panel.close(); }
             }
         }
-    }).manage(Projects::default()).manage(native_ffmpeg::FFmpeg::default()).invoke_handler(tauri::generate_handler![script_panel_window, documentation_window, project_operation, export_file::save_script_preview, audio_export::export_audio_file, audio_storage::project_audio_read, audio_storage::project_audio_write, font_catalog::installed_font_families, read_license, write_license, desktop_plugins::desktop_plugins_discover, desktop_plugins::desktop_plugins_choose_folder, desktop_themes::desktop_theme_catalog, desktop_themes::desktop_theme_choose_folder, desktop_themes::desktop_theme_select, known_colors::desktop_known_colors, desktop_update::desktop_update_check, desktop_update::desktop_update_download, desktop_update::desktop_update_install, native_ffmpeg::ffmpeg_choose, native_ffmpeg::ffmpeg_choose_capture, native_ffmpeg::ffmpeg_push_frame, native_ffmpeg::ffmpeg_push_audio, native_ffmpeg::ffmpeg_encode, native_ffmpeg::ffmpeg_publish, native_ffmpeg::ffmpeg_cancel]).run(tauri::generate_context!()).expect("Unable to start Splash Animator");
+        if window.label() == script_playback::LABEL && matches!(event, tauri::WindowEvent::Destroyed) {
+            window.state::<script_playback::ScriptPlayback>().clear();
+        }
+    }).manage(Projects::default()).manage(native_ffmpeg::FFmpeg::default()).invoke_handler({
+        let route: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![script_panel_window, documentation_window, script_playback::open_script_playback, project_operation, export_file::save_script_preview, audio_export::export_audio_file, audio_storage::project_audio_read, audio_storage::project_audio_write, font_catalog::installed_font_families, read_license, write_license, desktop_plugins::desktop_plugins_discover, desktop_plugins::desktop_plugins_choose_folder, desktop_themes::desktop_theme_catalog, desktop_themes::desktop_theme_choose_folder, desktop_themes::desktop_theme_select, known_colors::desktop_known_colors, desktop_update::desktop_update_check, desktop_update::desktop_update_download, desktop_update::desktop_update_install, native_ffmpeg::ffmpeg_choose, native_ffmpeg::ffmpeg_choose_capture, native_ffmpeg::ffmpeg_push_frame, native_ffmpeg::ffmpeg_push_audio, native_ffmpeg::ffmpeg_encode, native_ffmpeg::ffmpeg_publish, native_ffmpeg::ffmpeg_cancel];
+        move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
+            if invoke.message.webview().label() == script_playback::LABEL {
+                invoke.resolver.reject("Script Preview has no access to editor commands.");
+                return true;
+            }
+            route(invoke)
+        }
+    }).run(tauri::generate_context!()).expect("Unable to start Splash Animator");
 }
 #[cfg(test)]
 mod tests {

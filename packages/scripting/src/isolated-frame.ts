@@ -32,7 +32,8 @@ export function executeIsolatedFrame(source: string, checkpoint: ScriptTimelineC
 
 export function executeIsolatedFrameWithState(source:string,checkpoint:ScriptTimelineCheckpoint,state:ScriptState,
   options:{signal?:AbortSignal;timeoutMs?:number;entryDispatch?:boolean;input?:ScriptState;stage?:ScriptStageInfo;placements?:StagePlacement[];spawnable?:readonly string[];scriptLibrary?:readonly ScriptLibraryItem[];allowSound?:boolean;debug?:FrameDebug;boundedEngine?:boolean;openBoundedEngine?:()=>Worker}={}):Promise<{timeline:ScriptTimelineCheckpoint;state:ScriptState;entryPending?:boolean}>{
-  assertBrowserScriptExecution();
+  const assertHost = () => assertBrowserScriptExecution(options.boundedEngine === true && !!options.openBoundedEngine);
+  assertHost();
   const stage=captureScriptStage(options.stage);
   const placements=options.placements?.map(({id,name,layerId,symbolId,visible,visibilityKey,parentId,authoredTransform,authoredBasis})=>({
     id,name,layerId,symbolId,visible,visibilityKey,parentId,
@@ -254,7 +255,7 @@ export function executeIsolatedFrameWithState(source:string,checkpoint:ScriptTim
     signal?.addEventListener('abort',abort,{once:true});
     channel.port1.onmessage=event=>{
       try{
-        assertBrowserScriptExecution();
+        assertHost();
         const message=event.data;
         if(message?.paused===true){
           const {scope,index,caller}=message;
@@ -276,7 +277,7 @@ export function executeIsolatedFrameWithState(source:string,checkpoint:ScriptTim
           let resumed=false;
           function advance(action:DebugAction){
             if(finished||resumed)return;
-            try{assertBrowserScriptExecution();}catch(error){finish(error);return;}
+            try{assertHost();}catch(error){finish(error);return;}
             resumed=true;waiting=false;
             expected=next=>{
               if(action==='resume')return false;
@@ -333,7 +334,7 @@ export function executeIsolatedFrameWithState(source:string,checkpoint:ScriptTim
       ...(debug?{debug:{count:debug.points.length,functions:debug.functions.map(fn=>({calls:fn.calls,count:fn.points.length}))}}:{})};
     if(boundedEngine){
       try{
-        assertBrowserScriptExecution();
+        assertHost();
         const wire=JSON.stringify(JSON.stringify({...payload,source:undefined}));
         const frameName=JSON.stringify(scriptPreparedFrameName);
         const program='(()=>{const preparedFrame=globalThis['+frameName+'];delete globalThis['+frameName+'];'+
@@ -347,7 +348,7 @@ export function executeIsolatedFrameWithState(source:string,checkpoint:ScriptTim
       frame.onload=()=>{
         if(finished)return;
         try{
-          assertBrowserScriptExecution();
+          assertHost();
           frame.contentWindow!.postMessage(payload,'*',[channel.port2]);
         }catch(error){finish(error);}
       };
