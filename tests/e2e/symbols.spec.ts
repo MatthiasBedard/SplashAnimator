@@ -443,7 +443,9 @@ test('edits and auditions sound in symbol Keyframe Properties', async ({ page },
   }]);
 });
 
-for (const edit of ['split', 'start', 'end', 'mix', 'placement', 'preview', 'remove', 'effects', 'window'] as const) test(edit === 'window'
+for (const edit of ['split', 'start', 'end', 'mix', 'placement', 'preview', 'remove', 'effects', 'window', 'stream'] as const) test(edit === 'stream'
+  ? 'splits Stream audio from the symbol waveform without changing the soundtrack'
+  : edit === 'window'
   ? 'splits inside a symbol audio repeat and overlapping fades with the exact soundtrack'
   : edit === 'effects'
   ? 'edits an overlapping audio clip directly from a symbol timeline'
@@ -546,6 +548,7 @@ for (const edit of ['split', 'start', 'end', 'mix', 'placement', 'preview', 'rem
     const boundary = 44 + 3 * 2400 * 2;
     if (edit === 'start') expected.fill(0, 44, boundary);
     if (edit === 'end') expected.fill(0, boundary);
+    if (edit === 'stream') expect(expected.subarray(44 + 7 * 2400 * 2).every(byte => byte === 0)).toBe(true);
   }
   expect(expected.subarray(44).some(byte => byte !== 0)).toBe(true);
   expect(await savePreparedWav('after-symbol-cut.wav')).toEqual(expected);

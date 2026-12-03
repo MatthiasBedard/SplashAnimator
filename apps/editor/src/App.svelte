@@ -816,32 +816,33 @@
   }
   function timelineAudioCutActions(owner: string | undefined, at: number): ContextAction[] {
     const symbol = scopedSymbol !== null;
-    if ((symbol && (owner === undefined || scopedLibraryPlacementBlocked())) ||
+    if ((symbol && scopedLibraryPlacementBlocked()) ||
         at >= project.duration || !project.audioClips?.length) return [];
     const roomForSplit = project.audioClips.length < 10000;
     if (!symbol && !roomForSplit) return [];
-    const layer = owner === undefined ? undefined : project.layers.find(layer => layer.id === owner);
-    if (owner !== undefined && (!layer || layer.locked || !layer.visible)) return [];
+    const owners = new Set(!symbol && owner === undefined ? [undefined] : project.layers
+      .filter(layer => !layer.locked && layer.visible && (owner === undefined || layer.id === owner))
+      .map(layer => layer.id));
     const assets = new Map(project.assets.map(asset => [asset.id, asset.audio]));
     const outputRates = audioClipCutRates(project.assets);
     const candidates = project.audioClips.flatMap((clip, index) => {
-      if (clip.layerId !== owner || (symbol && clip.startMode === 'event')) return [];
+      if (!owners.has(clip.layerId) || (symbol && clip.startMode === 'event')) return [];
       const audio = assets.get(clip.assetId);
       return audio && canSplitAudioClip(clip, audio, project.fps, at, outputRates, project)
-        ? [{ id: clip.id, name: audio.name, number: index + 1 }] : [];
+        ? [{ id: clip.id, owner: clip.layerId, name: audio.name, number: index + 1 }] : [];
     });
     const shown = candidates.slice(0, 8);
     const actions: ContextAction[] = [];
-    for (const { id, name, number } of shown) {
+    for (const { id, owner: clipOwner, name, number } of shown) {
       const suffix = candidates.length === 1 ? '' : `: ${name} (clip ${number})`;
       if (roomForSplit) actions.push({
         label: 'Split audio' + suffix,
-        run: () => cutTimelineAudio(id, owner, at, 'split'),
+        run: () => cutTimelineAudio(id, clipOwner, at, 'split'),
       });
       if (symbol) {
         for (const edge of ['start', 'end'] as const) actions.push({
           label: `Trim audio ${edge} here` + suffix,
-          run: () => cutTimelineAudio(id, owner, at, edge),
+          run: () => cutTimelineAudio(id, clipOwner, at, edge),
         });
       }
     }

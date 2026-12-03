@@ -1560,11 +1560,12 @@ export function symbolClipEffectsFixture(name?: string) {
   return fixture;
 }
 
-export type SymbolAudioCut = 'split' | 'start' | 'end' | 'window';
+export type SymbolAudioCut = 'split' | 'start' | 'end' | 'window' | 'stream';
 
 export const symbolAudioCutBounds = {
   split: 'M18,2H54V26H18ZM54,2H90V26H54Z',
   window: 'M18,2H54V26H18ZM54,2H180V26H54Z',
+  stream: 'M18,2H54V26H18ZM54,2H126V26H54Z',
   start: 'M54,2H90V26H54Z',
   end: 'M18,2H54V26H18Z',
 };
@@ -1572,9 +1573,15 @@ export const symbolAudioCutBounds = {
 export function symbolAudioCutFixture(name?: string, action: SymbolAudioCut = 'split') {
   const fixture = symbolClipEffectsFixture(name);
   const timeline = fixture.project.symbols![0].timeline!;
-  timeline.duration = action === 'window' ? 10 : 6;
-  Object.assign(timeline.audioClips![0], action === 'window' ?
+  const window = action === 'window' || action === 'stream';
+  timeline.duration = window ? 10 : 6;
+  Object.assign(timeline.audioClips![0], window ?
     { repeatCount: 3, fadeInSamples: 5600, fadeOutSamples: 5600 } : { fadeInSamples: 3, fadeOutSamples: 3 });
+  if (action === 'stream') {
+    fixture.project.schemaVersion = 79;
+    timeline.audioClips![0].startMode = 'stream';
+    timeline.keys = [{ frame: 7, shapes: [] }];
+  }
   if (action !== 'split') {
     const instance = symbolInstance(fixture.project.symbols![0], 100, 100);
     instance.symbolPlayback = { mode: 'once', firstFrame: 0 };
@@ -1586,8 +1593,8 @@ export function symbolAudioCutFixture(name?: string, action: SymbolAudioCut = 's
 
 export function expectSymbolAudioCut(project: Project, original: Project, action: SymbolAudioCut) {
   const [cue, locked] = original.symbols![0].timeline!.audioClips!;
-  if (action === 'window') {
-    expect(project.schemaVersion).toBe(78);
+  if (action === 'window' || action === 'stream') {
+    expect(project.schemaVersion).toBe(action === 'stream' ? 79 : 78);
     expect(project.symbols![0].timeline!.audioClips).toEqual([
       { ...cue, playbackWindowFrames: 2 },
       { ...cue, id: expect.any(String), startFrame: 3, playbackOffsetFrames: 2 },
@@ -1623,19 +1630,28 @@ export async function cutSymbolAudio(page: Page, cut: SymbolAudioCut) {
   await expect(waveform).toHaveAttribute('d', /^M/);
   const samples = await waveform.getAttribute('d');
   const bounds = row.locator('.bounds');
-  const initial = cut === 'window' ? 'M18,2H180V26H18Z' : 'M18,2H90V26H18Z';
+  const initial = cut === 'stream' ? 'M18,2H126V26H18Z' :
+    cut === 'window' ? 'M18,2H180V26H18Z' : 'M18,2H90V26H18Z';
   const expected = symbolAudioCutBounds[cut];
   await expect(bounds).toHaveAttribute('d', initial);
-  const action = page.getByRole('menuitem', { name: cut === 'split' || cut === 'window' ? 'Split audio' : `Trim audio ${cut} here`, exact: true });
+  const action = page.getByRole('menuitem', { name: cut === 'split' || cut === 'window' || cut === 'stream' ? 'Split audio' : `Trim audio ${cut} here`, exact: true });
   await timeline.click({ button: 'right', position: { x: 62, y: 37 } });
   await expect(page.getByRole('menu', { name: 'Editing actions', exact: true })).toBeVisible();
   await expect(action).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await timeline.click({ button: 'right', position: { x: 62, y: 65 } });
+  if (cut === 'stream') {
+    await timeline.click({ position: { x: 62, y: 65 } });
+    const waveformSeek = workspace.getByRole('slider', { name: 'Audio waveform timeline position', exact: true });
+    await waveformSeek.click({ button: 'right', position: { x: 135, y: 20 } });
+    await expect(page.getByRole('menu', { name: 'Editing actions', exact: true })).toBeVisible();
+    await expect(action).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await waveformSeek.click({ button: 'right', position: { x: 62, y: 20 } });
+  } else await timeline.click({ button: 'right', position: { x: 62, y: 65 } });
   await expect(action).toBeEnabled();
   await action.press('Enter');
   await expect(bounds).toHaveAttribute('d', expected);
-  await expect(waveform).toHaveAttribute('d', cut === 'split' || cut === 'window' ? samples! : /^M/);
+  await expect(waveform).toHaveAttribute('d', cut === 'split' || cut === 'window' || cut === 'stream' ? samples! : /^M/);
   await timeline.press('Control+z');
   await expect(bounds).toHaveAttribute('d', initial);
   await timeline.press('Control+Shift+z');
