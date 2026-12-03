@@ -69,12 +69,12 @@ const namedDownmixMasks = new Map([
   [(192 << 16) | 12, 0x2d63f], // 7.1.4
 ]);
 
-function readAiffInteger(view: DataView, at: number, width: number, little: boolean, paddingMask: number) {
+function readAiffInteger(view: DataView, at: number, width: number, little: boolean, paddingMask: number, unsigned: boolean) {
   if (view.getUint8(little ? at : at + width - 1) & paddingMask)
     throw new Error('AIFF PCM samples must have zero padding bits.');
   if (width === 4) return view.getInt32(at, little) / 2147483648;
   if (width === 2) return view.getInt16(at, little) / 32768;
-  if (width === 1) return view.getInt8(at) / 128;
+  if (width === 1) return (unsigned ? view.getUint8(at) - 128 : view.getInt8(at)) / 128;
   const high = view.getInt8(little ? at + 2 : at);
   const low = view.getUint16(little ? at : at + 1, little);
   return (high * 65536 + low) / 8388608;
@@ -170,7 +170,7 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
    const shift=63-(exponent-16383),mantissa=(BigInt(high)<<32n)|BigInt(low);
    if(exponent<16395||exponent>16400||(high&0x80000000)===0||mantissa%(1n<<BigInt(shift))!==0n)throw new Error('Unsupported AIFF sample rate.');
    const sampleRate=Number(mantissa>>BigInt(shift));
-   const uncompressed = encoding === 'NONE' || encoding === 'sowt';
+   const uncompressed = encoding === 'NONE' || encoding === 'sowt' || unsigned;
    const supportedSize = uncompressed ? bits >= 1 && bits <= 32 : ima4 || adp4 || floatBits || [8, 16, 24, 32].includes(bits);
    const surroundSupported = count >= 3 && count <= 12 &&
      (uncompressed || encoding === 'twos' || taggedPcmBits !== undefined || floatBits !== undefined || g711 !== undefined);
@@ -211,7 +211,7 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
   const bitmapLayout = mask === undefined ? undefined : speakerBitmapLayout(mask, count);
   const readSample = decodeCompanded ? (at: number) => decodeCompanded(bytes[at]) / 32768 :
     floating ? (at: number) => readAiffFloat(view, at, width) :
-    (at: number) => readAiffInteger(view, at, width, little, paddingMask);
+    (at: number) => readAiffInteger(view, at, width, little, paddingMask, unsigned);
   const validateLfe = floating || paddingMask !== 0;
   if (bitmapLayout) {
    const channels = downmixSpeakerBitmap(data.at, frames, width, bitmapLayout, readSample, 1 / 32768, validateLfe);
@@ -246,7 +246,7 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
    channels[channel][frame]=width===8?quantizePcm16(value):value;
    continue;
   }
-  const value=unsigned?(bytes[at]-128)/128:readAiffInteger(view,at,width,little,paddingMask);
+  const value=readAiffInteger(view, at, width, little, paddingMask, unsigned);
   channels[channel][frame]=width===4?quantizePcm16(value):value;
  }
  return {frames,sampleRate,channels,...(floating&&width===4?{aiffFloat32:true as const}:{})};

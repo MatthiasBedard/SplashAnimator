@@ -23,6 +23,20 @@ it.each([
   expect(() => decodePcmAiff(encoded)).toThrow(/supported channel layout/);
 });
 
+it('imports unsigned 8-bit AIFF-C surround with midpoint silence and signed extremes', () => {
+  const codes = [0, 127, 128, 129, 255];
+  const planes = Array.from({ length: 6 }, (_, speaker) =>
+    Array.from({ length: 7 }, (_, frame) => frame ? codes[(speaker + frame) % codes.length] : 128));
+  const source = unsignedPcmAifcFixture(planes, 3);
+  const pcm = pcm16AiffFixture(planes.map(plane => plane.map(value => (value - 128) * 256)));
+  for (const [tag, bitmap] of [[(123 << 16) | 6, 0], [1 << 16, 0x3f]]) {
+    const tagged = withAiffChannelTag(source, tag, bitmap);
+    expect(decodePcmAiff(tagged)).toEqual(decodePcmAiff(withAiffChannelTag(pcm, tag, bitmap)));
+    expect(() => decodePcmAiff(tagged, { maxPcmBytes: 167 })).toThrow(/budget/);
+  }
+  expect(() => decodePcmAiff(source)).toThrow(/supported channel layout/);
+});
+
 it('imports block-aligned AIFF and AIFF-C without treating alignment bytes as samples', () => {
   const samples = [[-32768, 1, 32767], [1234, -1234, 0]];
   for (const [source, offsetAt, framesAt] of [
