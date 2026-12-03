@@ -1,6 +1,6 @@
 import type { VectorEraseRequest, VectorEraseResult } from '../../../packages/geometry/src/erase';
 import type { BrushCommit, BrushPreparation, BrushRootReference } from '../../../packages/geometry/src/brush-commit';
-import type { BitmapTracePaint, BitmapTraceRaster } from '../../../packages/geometry/src/bitmap-trace';
+import type { BitmapTraceOptions, BitmapTracePaint, BitmapTraceRaster } from '../../../packages/geometry/src/bitmap-trace';
 import type { preparePencilDrawing, PencilWorkerReply } from '../../../packages/geometry/src/pencil-drawing';
 import { validateDetachedLiveGraphicData } from '../../../packages/document/src/live-motion';
 import type { prepareShapeDrawing, ShapeDrawing } from '../../../packages/geometry/src/shape-drawing';
@@ -25,8 +25,8 @@ export function smoothSelectionInWorker(shapes: Vector[], request: SmoothSelecti
   }, signal);
 }
 
-export function traceBitmapInWorker(raster: BitmapTraceRaster, signal: AbortSignal) {
-  return geometryRequest<BitmapTracePaint[]>({ id: 1, bitmapTrace: raster }, signal);
+export function traceBitmapInWorker(raster: BitmapTraceRaster, options: BitmapTraceOptions, signal: AbortSignal) {
+  return geometryRequest<BitmapTracePaint[]>({ id: 1, bitmapTrace: { ...raster, options } }, signal);
 }
 // Vite resolves the worker entry separately from the editor bundle. Callers
 // still own the source artwork and decide whether a reply is current enough to apply.

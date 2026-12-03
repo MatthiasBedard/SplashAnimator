@@ -2,7 +2,7 @@ import { MAX_VECTOR_POINTS, type BitmapAsset, type Vector } from '../../../packa
 import { MAX_BITMAP_DATA_URL_LENGTH } from '../../../packages/document/src/bitmap-limits';
 import { validateLiveGraphicData } from '../../../packages/document/src/live-motion';
 import { bitmapDimensions } from './bitmap';
-import { BITMAP_TRACE_DETAILS, type BitmapTraceDetail } from '../../../packages/geometry/src/bitmap-trace';
+import { BITMAP_TRACE_DETAILS, validateTraceOptions, type BitmapTraceDetail, type BitmapTraceOptions } from '../../../packages/geometry/src/bitmap-trace';
 import { traceBitmapInWorker } from './geometry-worker';
 
 export function isFullBitmapPlacement(shape: Vector) {
@@ -22,8 +22,13 @@ export function isFullBitmapPlacement(shape: Vector) {
     });
 }
 
-export async function prepareBitmapTrace(bitmap: BitmapAsset, detail: BitmapTraceDetail, signal: AbortSignal) {
+/** Everything the Trace Bitmap window sets: the sampled resolution and the tracer options. */
+export type BitmapTraceSettings = BitmapTraceOptions & { detail: BitmapTraceDetail };
+
+export async function prepareBitmapTrace(bitmap: BitmapAsset, settings: BitmapTraceSettings, signal: AbortSignal) {
   signal.throwIfAborted();
+  const { detail, ...requested } = settings;
+  const options = validateTraceOptions(requested);
   if (!BITMAP_TRACE_DETAILS.includes(detail) || !bitmap.dataUrl?.startsWith('data:image/png;base64,') ||
       bitmap.dataUrl.length > MAX_BITMAP_DATA_URL_LENGTH)
     throw Error('Invalid bitmap or trace detail.');
@@ -50,11 +55,17 @@ export async function prepareBitmapTrace(bitmap: BitmapAsset, detail: BitmapTrac
   } finally {
     image.close();
   }
-  const paint = await traceBitmapInWorker({ width, height, rgba }, signal);
+  const paint = await traceBitmapInWorker({ width, height, rgba }, options, signal);
   signal.throwIfAborted();
   validateLiveGraphicData(paint);
   if (!Array.isArray(paint) || !paint.length || paint.length > 2048)
     throw Error('Invalid bitmap trace output.');
+  // Fitted handles may reach a little past the raster; anything further is corrupt.
+  const margin = Math.max(width, height);
+  const valid = (point: unknown) => !!point && typeof point === 'object' &&
+    Number.isFinite((point as { x: number }).x) && Number.isFinite((point as { y: number }).y) &&
+    Math.abs((point as { x: number }).x - width / 2) <= width / 2 + margin &&
+    Math.abs((point as { y: number }).y - height / 2) <= height / 2 + margin;
   let points = 0;
   for (const entry of paint) {
     if (!entry || typeof entry.fill !== 'string' || !/^#[a-f0-9]{6}$/.test(entry.fill) ||
@@ -62,13 +73,12 @@ export async function prepareBitmapTrace(bitmap: BitmapAsset, detail: BitmapTrac
         !entry.contours.length || entry.contours.length > 10000)
       throw Error('Invalid bitmap trace paint.');
     for (const ring of entry.contours) {
-      if (!Array.isArray(ring) || ring.length < 4 || (points += ring.length) > MAX_VECTOR_POINTS ||
-          ring.some(point => !point || !Number.isSafeInteger(point.x) || !Number.isSafeInteger(point.y) ||
-            point.x < 0 || point.y < 0 || point.x > width || point.y > height))
+      if (!Array.isArray(ring) || ring.length < 2 || (points += ring.length) > MAX_VECTOR_POINTS ||
+          ring.some(node => !valid(node) || (node.in !== undefined && !valid(node.in)) || (node.out !== undefined && !valid(node.out))))
         throw Error('Invalid bitmap trace boundary.');
     }
   }
-  return { width, height, paint };
+  return { width, height, paint, settings: { ...options, detail } };
 }
 
 export type BitmapTrace = Awaited<ReturnType<typeof prepareBitmapTrace>>;
