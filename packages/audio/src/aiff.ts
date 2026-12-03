@@ -19,7 +19,7 @@ function decodeAiffDpcm(view: DataView, start: number, channels: Float32Array[],
   }
 }
 
-/** Strict PCM8/16/24/32 AIFF/AIFF-C NONE or twos, unsigned PCM8 raw, PCM8/16 sowt, fl32/fl64, G.711, Apple IMA4, SDX2 or CBD2.
+/** Strict PCM8/16/24/32 AIFF/AIFF-C NONE, twos or sowt, unsigned PCM8 raw, fl32/fl64, G.711, Apple IMA4, SDX2 or CBD2.
  * AIFF-C in24/in32 and 42n1/23ni carry big- and little-endian PCM, respectively.
  * PCM32 and fl64 are rounded to project PCM16 before Float32 storage to avoid double rounding. */
 export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
@@ -43,6 +43,8 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
    if(format||(!aifc&&size!==18)||(aifc&&size<24))throw new Error('Invalid or duplicate AIFF/AIFF-C common chunk.');
    const encoding=aifc?text(start+18):'NONE';
    const unsigned = encoding === 'raw ';
+   // Some writers, including the FLAC command-line decoder, also label little-endian PCM24/32 as sowt.
+   // The declared sample width must still match the entire SSND payload.
    const little=encoding==='sowt'||encoding==='42n1'||encoding==='23ni';
    const floatBits=encoding==='fl32'||encoding==='FL32'?32:encoding==='fl64'||encoding==='FL64'?64:undefined;
    const ima4 = encoding === 'ima4';
@@ -56,7 +58,6 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
    }
    const count=view.getUint16(start),declaredFrames=view.getUint32(start+2),bits=view.getUint16(start+6);
    if (unsigned && bits !== 8) throw new Error('AIFF-C raw requires 8-bit unsigned PCM.');
-   if(encoding==='sowt'&&bits!==8&&bits!==16)throw new Error('AIFF-C sowt requires 8- or 16-bit PCM.');
    if (taggedPcmBits !== undefined && bits !== taggedPcmBits)
     throw new Error(`AIFF-C ${encoding} requires ${taggedPcmBits}-bit PCM.`);
    if(floatBits&&bits!==floatBits)throw new Error(`AIFF-C ${encoding} requires ${floatBits}-bit floating-point samples.`);

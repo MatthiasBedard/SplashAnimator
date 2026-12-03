@@ -104,7 +104,19 @@ it('decodes AIFF-C sowt PCM with little-endian samples and unchanged big-endian 
   for(let n=0;n<bytes.length;n++)expect(()=>decodePcmAiff(bytes.slice(0,n))).toThrow();
  }
  const swapped=pcmAifcFixture([[0x1234]],16,0,true);swapped.set(new TextEncoder().encode('NONE'),38);expect(decodePcmAiff(swapped).channels[0][0]).toBe(0x3412/32768);
- expect(()=>decodePcmAiff(pcmAifcFixture([[0]],24,0,true))).toThrow(/16-bit/);
+});
+it.each([24, 32] as const)('imports %i-bit little-endian PCM labeled sowt', bits => {
+  const peak = 2 ** (bits - 1), half = 2 ** (bits - 17);
+  const left = [-peak, -half - 1, -half, half - 1, half, peak - 1];
+  for (const channels of [[left], [left, [...left].reverse()]]) {
+    const source = pcmAifcFixture(channels, bits, 3, true), original = source.slice();
+    expect(decodePcmAiff(source)).toEqual(decodePcmAiff(pcmAifcFixture(channels, bits, 3)));
+    expect(source).toEqual(original);
+    expect(() => decodePcmAiff(source, { maxPcmBytes: channels.length * left.length * 4 - 1 })).toThrow(/budget/);
+    const invalid = source.slice();
+    new DataView(invalid.buffer).setUint16(26, 16);
+    expect(() => decodePcmAiff(invalid)).toThrow(/inconsistent AIFF audio data/);
+  }
 });
 it('accepts uncompressed AIFF-C with bounded version and compression metadata',()=>{
  for(const bits of [8,16,24] as const)for(const count of [1,2]){
@@ -190,7 +202,6 @@ it('imports signed PCM32 AIFF and AIFF-C NONE without double rounding',()=>{
   expect(()=>decodePcmAiff(bytes,{maxPcmBytes:values.length*count*4-1})).toThrow(/budget/);
   for(let n=0;n<bytes.length;n++)expect(()=>decodePcmAiff(bytes.slice(0,n))).toThrow();
  }
- expect(()=>decodePcmAiff(pcmAifcFixture([[0]],32,0,true))).toThrow(/16-bit/);
 });
 
 it.each([[32, float32AifcFixture], [64, float64AifcFixture]] as const)(
