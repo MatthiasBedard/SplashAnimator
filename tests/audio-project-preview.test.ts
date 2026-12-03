@@ -12,6 +12,42 @@ import {hasPlacedMovieAudio,offlineSceneSoundtrack,planMovieSoundtrack} from '..
 import {authoredProjectAudioChannels,prepareProjectAudio} from '../packages/audio/src/project-preview';
 const fixture=()=>{const p=newProject();p.fps=100;p.duration=2;p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:160}}];p.audioClips=[{id:'c',assetId:'a',startFrame:0,offsetSamples:0,gain:1}];return p;};
 const blob=()=>new Blob([pcm16WavFixture([Array(160).fill(16384)])]);
+it('plays a silent scene without reading audio when every sound layer is hidden', async () => {
+ const p=fixture();
+ p.layers[0].visible=false;
+ setAudioClips(p,[{...p.audioClips![0],layerId:p.layers[0].id,startMode:'event'}]);
+ const load=vi.fn(async()=>blob());
+ const mix=await prepareProjectAudio(p,load,{sceneAudioBaseRate:8000,visibleLayersOnly:true,separateEvents:true});
+ expect(load).not.toHaveBeenCalled();
+ expect(mix.eventSounds).toEqual([]);
+ expect(mix.channels[0]).toEqual(new Float32Array(160));
+});
+
+it.each(['loop', 'movie'] as const)('uses local layer visibility for %s symbol audio during editor playback', async mode => {
+ const p=fixture(), clip=p.audioClips![0];
+ const hidden={...p.layers[0], id:'shared', name:'Hidden scene sound', visible:false};
+ p.layers.push(hidden);
+ p.schemaVersion=77;
+ const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:16,height:16,
+   rotation:0,fill:'#22cc22',stroke:'#000000',strokeWidth:0,points:[]};
+ const symbol={id:'sound',name:'Sound',width:16,height:16,shapes:[art],
+   baseLayer:{name:'Artwork',visible:false,locked:false},
+   timeline:{duration:2,keys:[],layers:[{...hidden,visible:true,locked:true}],audioClips:[
+     {...clip,id:'base',layerId:'@base',gain:.5}, {...clip,id:'inner',layerId:'shared',gain:.25},
+   ]}};
+ const placed=symbolInstance(symbol,0,0);
+ placed.symbolPlayback={mode,firstFrame:0};
+ p.symbols=[symbol];
+ p.layers[0].keys=[{frame:0,shapes:[placed]}];
+ setAudioClips(p,[{...clip,gain:.125},{...clip,id:'solo',layerId:hidden.id,solo:true}]);
+ const job={sceneAudioBaseRate:8000,includeMovieAudio:true};
+ const authored=clone(p);
+ const preview=await prepareProjectAudio(p,async()=>blob(),{...job,visibleLayersOnly:true});
+ expect(preview.channels[0][0]).toBe(.1875);
+ expect((await prepareProjectAudio(p,async()=>blob(),job)).channels[0][0]).toBe(.5);
+ expect(p).toEqual(authored);
+});
+
 it('applies independent channel curves after pan and before mono folding across repeated trims', async () => {
  const project = fixture();
  const clip = project.audioClips![0];

@@ -175,6 +175,7 @@
   import { audioSampleRange, averageStereoChannels } from '../../../packages/audio/src/pcm';
   import { hasSceneGraphicAudio, sceneSoundtrackAssets } from '../../../packages/audio/src/graphic-symbol-audio';
   import { hasPlacedMovieAudio, movieLoopSampleRate, offlineSceneSoundtrack, planLoopingMovieSoundtrack, planMovieSoundtrack, planMovieSoundtrackWithEvents } from '../../../packages/audio/src/movie-soundtrack';
+  import { visibleLayerAudio } from '../../../packages/audio/src/visible-layer-audio';
   import { audioClipStopFrame, skippedTimelineAudioStarts, timelineWaveformSampleRate, waveformClipSamples, waveformMovieCues } from './audio-waveform';
   import AudioPreview from './AudioPreview.svelte';
   import VideoAudioExport from './VideoAudioExport.svelte';
@@ -320,7 +321,7 @@
           const bytes=await store.readAudio(path,loadSignal);
           active();
           return new Blob([new Uint8Array(bytes)],{type:'audio/wav'});
-        },{signal,timeoutMs:60000,sceneAudioBaseRate:owner.context.sampleRate,
+        },{signal,timeoutMs:60000,visibleLayersOnly:true,sceneAudioBaseRate:owner.context.sampleRate,
           separateEvents:owner.movieSession!==undefined,dynamicStarts:owner.movieSession!==undefined,
           includeMovieAudio:owner.includeMovieAudio,loopMovieAudio:owner.includeMovieAudio&&owner.loop,
           loopMovieEvents:owner.movieSession!==undefined&&owner.includeMovieAudio&&owner.loop,...range});
@@ -4336,6 +4337,10 @@
   const sceneTimelineHasAudio = $derived(!!project.audioClips?.length || sceneHasGraphicAudio);
   const sceneHasMovieAudio=$derived(hasPlacedMovieAudio(project));
   const sceneMovieWaveform=$derived(waveformMovieCues(project,sceneHasMovieAudio));
+  const playbackProject = $derived(visibleLayerAudio(project));
+  const playbackHasGraphicAudio = $derived(playbackProject === project ? sceneHasGraphicAudio : hasSceneGraphicAudio(playbackProject));
+  const playbackHasMovieAudio = $derived(playbackProject === project ? sceneHasMovieAudio : hasPlacedMovieAudio(playbackProject));
+  const playbackMovieWaveform = $derived(playbackProject === project ? sceneMovieWaveform : waveformMovieCues(playbackProject, playbackHasMovieAudio));
   const timelineAudioOwner = $derived.by(() => {
     let scope = scopedSymbol;
     while (scope?.suspendedParent) scope = scope.suspendedParent.scope;
@@ -15231,7 +15236,7 @@
   const previewCanUseSavedAudio = $derived(!!(timelineAudioFolder &&
     !previewRemembered && !scopedSymbol && !sampledStageMode));
   const previewAudioAvailable = $derived(previewCanUseSavedAudio && sceneTimelineHasAudio);
-  const previewMovieClipAudio = $derived(previewCanUseSavedAudio && preview && sceneHasMovieAudio);
+  const previewMovieClipAudio = $derived(previewCanUseSavedAudio && preview && playbackHasMovieAudio);
   let sampledSelectionMode=$state(false),sampledSelectionRevision=$state(0);
   let sampledSelectionPreview=$state.raw<SampledSelectionPreview|null>(null);
   let sampledSelectionOwner=$state.raw<SampledSelectionPreview['owner']|null>(null);
@@ -19189,7 +19194,7 @@
           {/if}
         {/snippet}
         {#snippet audioLane(width)}
-          {#if timelineAudioLaneHeight}<TimelineAudioWaveform {shortcutTitle} documentOwner={history} bind:this={timelineWaveform} bind:showStereo={showStereoWaveforms} symbolTimeline={!!scopedSymbol} {project} folder={timelineAudioOwner.projectFolder ?? timelineAudioFolder} {width} {frame} {frameStart} {cellWidth} includeGraphicAudio={sceneHasGraphicAudio} includeMovieAudio={sceneHasMovieAudio} moviePlan={sceneMovieWaveform} edit={openAudioClips} openMenu={event=>openContext(event,'timelineAudio')} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>{/if}
+          {#if timelineAudioLaneHeight}<TimelineAudioWaveform {shortcutTitle} documentOwner={history} bind:this={timelineWaveform} bind:showStereo={showStereoWaveforms} symbolTimeline={!!scopedSymbol} project={playbackProject} folder={timelineAudioOwner.projectFolder ?? timelineAudioFolder} {width} {frame} {frameStart} {cellWidth} includeGraphicAudio={playbackHasGraphicAudio} includeMovieAudio={playbackHasMovieAudio} moviePlan={playbackMovieWaveform} edit={openAudioClips} openMenu={event=>openContext(event,'timelineAudio')} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>{/if}
         {/snippet}
         {#snippet frameOverlay(width)}
           {#if layerWaveformsAvailable}

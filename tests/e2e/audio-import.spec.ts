@@ -29,7 +29,50 @@ import { highRateClipAuditionFixture, playHighRateClipAudition, prepareHighRateC
 import { audioAssetStopFixture, audioClipStopFixture, savedAudioStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
 import { enableTimelineStarts, timelineStartFixture } from '../audio-timeline-start';
 import { findLibrarySoundUses, librarySoundUsesFixture, libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
-import { holdInitialWaveformRead, testMovieAudioFixture, testMovieAuthoredStopFixture, testMovieEventFixture, testMovieStartFixture, verifyMovieAuthoredStop, verifyMovieDynamicStart, verifyMovieEventTail, verifyMovieLoopEvent, verifyTestMovieAudio, verifyTestMovieDuringWaveformRead } from '../test-movie-audio';
+import { installMovieAudioClock, holdInitialWaveformRead, testMovieAudioFixture, testMovieAuthoredStopFixture, testMovieEventFixture, testMovieStartFixture, verifyMovieAuthoredStop, verifyMovieDynamicStart, verifyMovieEventTail, verifyMovieLoopEvent, verifyTestMovieAudio, verifyTestMovieDuringWaveformRead } from '../test-movie-audio';
+
+test('layer visibility mutes keyframe audio in timeline playback and Test Movie', async ({ page }) => {
+  const { project, bytes } = testMovieAudioFixture();
+  const hidden = newLayer('Effects');
+  hidden.visible = false;
+  project.layers.push(hidden);
+  const tone = { ...project.audioClips![0], startFrame: 0 };
+  setAudioClips(project, [
+    { ...tone, layerId: project.layers[0].id, gain: .25 },
+    { ...tone, id: 'effect', layerId: hidden.id, startMode: 'event', gain: 1 },
+  ]);
+  const folder = 'C:/SplashTests/LayerVisibility.spl';
+  await page.addInitScript(({ project, folder, bytes }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+    Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+      invoke: async (command: string, args?: unknown) => {
+        if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+        if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+        return null;
+      } });
+  }, { project, folder, bytes: [...bytes] });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const clock = await installMovieAudioClock(page, 8000);
+  const levels = async () => (await clock()).records.map(record => record.samples[0]);
+  const play = page.getByRole('button', { name: 'Play animation', exact: true });
+  const stop = page.getByRole('button', { name: 'Stop playback', exact: true });
+  await play.click();
+  await expect.poll(levels).toEqual([.125]);
+  await stop.click();
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: /^Test movie\b/i }).click();
+  const movie = page.getByRole('dialog', { name: 'Test movie', exact: true });
+  await movie.getByRole('button', { name: 'Play with audio', exact: true }).click();
+  await expect(movie.getByRole('button', { name: 'Pause movie', exact: true })).toBeEnabled();
+  expect(await levels()).toEqual([.125, .125]);
+  await movie.getByRole('button', { name: 'Close ×', exact: true }).click();
+  await page.getByRole('button', { name: 'Toggle visibility Effects', exact: true }).click();
+  await play.click();
+  await expect.poll(levels).toEqual([.125, .125, .625]);
+  await stop.click();
+});
 
 test('Test Movie starts while the initial waveform read is in progress', async ({ page }) => {
   const { project, bytes } = testMovieAudioFixture();

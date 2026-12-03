@@ -1,3 +1,4 @@
+import {visibleLayerAudio} from './visible-layer-audio';
 import {validateProject,type AudioClip,type AudioGainPoint,type Project} from '../../document/src';
 import {audioSampleRange,MAX_TIMELINE_MIX_SAMPLES,type TimelinePcmClip} from './pcm';
 import { MAX_AUDIO_FILE_BYTES, MAX_AUDIO_PCM_BYTES } from '../../document/src/audio-limits';
@@ -40,7 +41,7 @@ export class ProjectAudioDecodeCache {
 
 export interface ProjectAudioJob {
   signal?:AbortSignal; timeoutMs?:number; startFrame?:number; endFrame?:number; channelCount?:1|2; sampleRate?:number;
-  skipSilentSources?:boolean; separateEvents?:boolean; dynamicStarts?:boolean; sceneAudioBaseRate?:number;
+  visibleLayersOnly?:boolean; skipSilentSources?:boolean; separateEvents?:boolean; dynamicStarts?:boolean; sceneAudioBaseRate?:number;
   includeMovieAudio?:boolean; loopMovieAudio?:boolean; loopMovieEvents?:boolean;
   movieViewport?:{layerId?:string}; graphicViewport?:{layerId?:string}; decodeCache?:ProjectAudioDecodeCache;
 }
@@ -53,7 +54,9 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   const {signal,timeoutMs=10000}=job;
   signal?.throwIfAborted();
   if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000)throw new Error('Invalid project audio deadline.');
-  const snapshot=validateProject(project),authoredRoot=(snapshot.audioClips??[]).map(clip=>boundStreamAudioClip(clip,snapshot));
+  const validated=validateProject(project);
+  const snapshot=job.visibleLayersOnly ? visibleLayerAudio(validated) : validated;
+  const authoredRoot=(snapshot.audioClips??[]).map(clip=>boundStreamAudioClip(clip,snapshot));
   const scenePlayback=job.sceneAudioBaseRate!==undefined;
   const soloing=authoredRoot.some(clip=>clip.solo===true);
   if(job.loopMovieAudio&&(!scenePlayback||!job.includeMovieAudio||job.startFrame!==undefined||
