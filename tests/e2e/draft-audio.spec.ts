@@ -1,5 +1,6 @@
 import { test, expect, type Page } from './editor-test';
 import { pcm16WavFixture } from '../wav-fixture';
+import { expectAudioImportComplete } from '../audio-file-drop';
 
 function draftDirectories(page: Page) {
   return page.evaluate(async () => {
@@ -63,8 +64,7 @@ test('first save promotes imported and pasted audio after cancellation and a fai
   await page.getByRole('button', { name: 'Import audio to timeline…', exact: true }).click();
   await audio.getByLabel('Audio file').setInputFiles({ name: 'imported.wav', mimeType: 'audio/wav', buffer: original });
   await audio.getByRole('button', { name: 'Import audio asset', exact: true }).click();
-  await expect(audio.getByRole('status')).toContainText('Placed on the timeline');
-  await page.keyboard.press('Escape');
+  await expectAudioImportComplete(page, 'Placed on the timeline');
 
   await stage.evaluate((element, bytes) => {
     const clipboard = new DataTransfer();
@@ -72,8 +72,7 @@ test('first save promotes imported and pasted audio after cancellation and a fai
     element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }));
   }, [...pasted]);
   await audio.getByRole('button', { name: 'Import audio asset', exact: true }).click();
-  await expect(audio.getByRole('status')).toContainText('Placed on the timeline');
-  await page.keyboard.press('Escape');
+  await expectAudioImportComplete(page, 'Placed on the timeline');
   expect(files.size).toBe(0);
   await expect.poll(() => draftDirectories(page)).toBe(1);
 

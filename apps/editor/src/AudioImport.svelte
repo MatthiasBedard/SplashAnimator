@@ -6,10 +6,11 @@
  import {onDestroy,tick,untrack} from 'svelte';
  import {audioImportAccept,audioImportFormat,isSoundDesignerSidecar} from '../../../packages/audio/src/import-formats';
  import type {AudioAsset} from '../../../packages/document/src';
- let {importFile,importBatch,initialFiles,timelineFrame,timelineLayerName,placementDisabled=false,initialPlaceOnTimeline=false,replacement}:{
+ let {importFile,importBatch,onImported,initialFiles,timelineFrame,timelineLayerName,placementDisabled=false,initialPlaceOnTimeline=false,replacement}:{
   initialFiles?:readonly File[];timelineFrame?:number;timelineLayerName?:string;placementDisabled?:boolean;initialPlaceOnTimeline?:boolean;
   importFile:(file:File,signal:AbortSignal,placeOnTimeline:boolean)=>Promise<void>;
   importBatch?:(files:File[],signal:AbortSignal,placement:AudioBatchPlacement)=>Promise<void>;
+  onImported:(message:string)=>void;
   replacement?:AudioAsset;
  }=$props();
  let placeOnTimeline=$state(untrack(()=>initialPlaceOnTimeline));
@@ -31,6 +32,7 @@
    if(alive&&controller===job&&(active===importButton||active===document.body||active===dialog))cancelButton?.focus();
   });
   const placed=placeOnTimeline&&timelineFrame!==undefined,at=timelineFrame;
+  let imported=false;
   try{
    const selected=submitted.length!==selectedSounds.length
      ? await (await import('../../../packages/audio/src/sound-designer')).pairSelectedSoundDesignerForks(submitted,job.signal)
@@ -51,19 +53,21 @@
     await importFile(source,job.signal,placed);
     message=replacement?'Library sound replaced.':placed?`Audio asset imported. Placed on the timeline at frame ${at!+1}.`:'Audio asset imported. Use Edit audio clips to place it on the timeline.';
    }
-   files=[];resourceFork=undefined;if(alive)input.value='';
+   imported=!replacement;
+   if(!imported){files=[];resourceFork=undefined;if(alive)input.value='';}
   }
   catch(e){error=String(e);message=replacement?'Replacement did not update the project.':'Import did not update the project.';}
   finally{
    const active=document.activeElement;
    const restore=followsImport&&(active===cancelButton||active===importButton||active===document.body||active===dialog);
    running=false;controller=undefined;
-   if(restore){
+   if(restore&&!imported){
     await tick();
     if(alive&&(document.activeElement===active||document.activeElement===document.body||document.activeElement===dialog))
      (files.length?importButton:input).focus();
    }
   }
+  if(imported&&alive&&!job.signal.aborted)onImported(message);
  }
 </script>
 <p>{importBatch?'Choose mono or stereo audio files up to 64 MiB each. A batch can store up to 64 MiB of PCM16 WAV data.':'Choose a mono or stereo audio file up to 64 MiB. The project stores a PCM16 WAV copy.'}</p>

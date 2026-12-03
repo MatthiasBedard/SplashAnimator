@@ -1,6 +1,6 @@
 import {audioTailFixture,removeArtworkTail,removeFramesBeforeAudio,shiftedAudioTailFixture} from '../audio-tail-removal';
 import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from '../audio-reduce-clipping';
-import {dropAudioOnStage,dropFlacOnTimeline,importAudioIntoLibraryFolder,dropLibraryAudioBatch,dropAudioBatch} from '../audio-file-drop';
+import {dropAudioOnStage,dropFlacOnTimeline,expectAudioImportComplete,importAudioIntoLibraryFolder,dropLibraryAudioBatch,dropAudioBatch} from '../audio-file-drop';
 import { prepareSelectedAudioExport } from '../e2e/export-settings';
 import {flacWithoutSampleTotal} from '../flac-fixture';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline} from '../audio-clip-position';
@@ -1734,7 +1734,7 @@ for (const [destination, separateLayers] of [['timeline', false], ['Stage', fals
     if (separateLayers) await dialog.getByLabel('Place each sound on a separate layer', { exact: true }).check();
     await dialog.getByRole('button', { name: 'Import audio assets', exact: true }).press('Enter');
     const where = separateLayers ? 'on separate layers' : 'on the timeline';
-    await expect(dialog.getByRole('status')).toHaveText(`2 audio assets imported. Placed ${where} at frame 7.`);
+    await expectAudioImportComplete(page, `2 audio assets imported. Placed ${where} at frame 7.`);
     const imported = await projectSnapshot(page);
     const names = ['drop-first.wav', 'drop-second.wav'];
     expect(imported.assets.map(asset => asset.audio?.name)).toEqual(names);
@@ -1743,7 +1743,6 @@ for (const [destination, separateLayers] of [['timeline', false], ['Stage', fals
     expect(imported.audioClips).toEqual(imported.assets.map((asset, i) => ({
       id: expect.any(String), assetId: asset.id, layerId: newLayers[i]?.id ?? layer.id, startFrame: 6, offsetSamples: 0, gain: 1,
     })));
-    await page.keyboard.press('Escape');
     await expect(origin).toBeFocused();
     await origin.press('Control+s');
     await expect.poll(async () => (await loadProject(store)).project).toEqual(imported);
@@ -2668,8 +2667,7 @@ test('Windows saves and reopens audio imported before the first project save', a
     const wav = Buffer.from(pcm16WavFixture([Array(800).fill(12288)]));
     await audio.getByLabel('Audio file').setInputFiles({ name: 'draft.wav', mimeType: 'audio/wav', buffer: wav });
     await audio.getByRole('button', { name: 'Import audio asset', exact: true }).click();
-    await expect(audio.getByRole('status')).toContainText('Placed on the timeline');
-    await page.keyboard.press('Escape');
+    await expectAudioImportComplete(page, 'Placed on the timeline');
     const stage = page.getByLabel('Drawing stage', { exact: true });
     const before = await projectSnapshot(page);
     const pathToAsset = before.assets[0].path;
@@ -4240,13 +4238,12 @@ for (const wrapper of ['a raw resource fork', 'original MacBinary', 'a selected 
     else if (wrapped) await input.setInputFiles(source);
     else await companion.setInputFiles(fork);
     await submit.click();
-    await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
+    await expectAudioImportComplete(page);
     const authored = await projectSnapshot(page), [asset] = authored.assets;
     expect(asset.audio).toEqual({ name, format: 'pcm16-wav', sampleRate: 48000, channels: 2, frames: 2400 });
     expect(authored.audioClips).toMatchObject([{ assetId: asset.id, layerId: project.layers[0].id, startFrame: 0 }]);
     const expected = pcm16WavFixture(pcm, 48000);
     expect(await store.readAudio(asset.path)).toEqual(expected);
-    await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
     await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state', 'ready');
     const wave = page.locator(`[data-layer-audio="${project.layers[0].id}"] [data-layer-audio-samples]`);
     await expect(wave).toHaveAttribute('d', /^M/);
@@ -4349,14 +4346,12 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
     }
     await input.setInputFiles({ name: 'keyboard.wav', mimeType: 'audio/wav', buffer: bytes });
     await action.press('Enter');
-    await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
-    await expect(input).toBeFocused();
+    await expectAudioImportComplete(page);
     const after = await projectSnapshot(page);
     expect(after.audioClips).toBeUndefined();
     expect(after.assets).toHaveLength(1);
     expect(after.assets[0].audio?.frames).toBe(3);
     expect(await readFile(path.join(folder, after.assets[0].path))).toEqual(bytes);
-    await page.keyboard.press('Escape');
     await expect(stereoFormat === 'wav' ? fileMenu : control).toBeFocused();
     await page.getByLabel('Drawing stage', { exact: true }).press('Control+z');
     await expect.poll(() => projectSnapshot(page)).toEqual(project);
@@ -4373,6 +4368,10 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
       await placeOnTimeline.check();
     }
     for (const [extension, channels] of [['mp3', 1], [stereoFormat, 2]] as const) {
+      if (extension !== 'mp3') {
+        await open();
+        await placeOnTimeline.check();
+      }
       const oggFlac = extension === 'ogg-flac.oga';
       const flac = oggFlac || extension === 'flac' || extension === 'recorded.flac';
       const partialPcm = extension === 'partial-pcm.wav';
@@ -4511,7 +4510,7 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
         await dropAudioOnStage(page, source, 'keyboard.wav', 7, project.layers[0].name);
       }
       await action.press('Enter');
-      await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
+      await expectAudioImportComplete(page);
       await expectSamePlayhead?.();
       const imported = (await projectSnapshot(page)).assets.at(-1)!;
       expect(imported.audio).toMatchObject({
@@ -4615,7 +4614,6 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
     expect(placed.audioClips!.map(clip=>clip.startFrame)).toEqual([6,6]);
     expect(placed.schemaVersion).toBe(63);
     expect(placed.audioClips!.map(clip=>clip.layerId)).toEqual([placed.layers[0].id,placed.layers[0].id]);
-    await page.keyboard.press('Escape');
     const waveformSeek=page.getByRole('slider',{name:'Audio waveform timeline position',exact:true}),seekBox=(await waveformSeek.boundingBox())!;
     await page.mouse.move(seekBox.x+30,seekBox.y+23);await page.mouse.down();
     const initialSeek=await waveformSeek.getAttribute('aria-valuenow');
@@ -4763,8 +4761,7 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
       const batchAction = dialog.getByRole('button', { name: 'Import audio assets', exact: true });
       await expect(batchAction).toBeFocused();
       await batchAction.press('Enter');
-      await expect(dialog.getByRole('status')).toHaveText('2 audio assets imported.');
-      await page.keyboard.press('Escape');
+      await expectAudioImportComplete(page, '2 audio assets imported.');
       await expect(target).toBeFocused();
       const savedBatch = await projectSnapshot(page);
       const sounds = savedBatch.assets.slice(-2);

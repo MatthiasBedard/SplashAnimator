@@ -1,5 +1,10 @@
 import {expect,type Locator,type Page} from '@playwright/test';
 
+export async function expectAudioImportComplete(page: Page, message = 'Audio asset imported.') {
+ await expect(page.getByRole('dialog', { name: 'Import audio', exact: true })).toHaveCount(0);
+ await expect(page.locator('.statusbar .status-message').first()).toContainText(message);
+}
+
 /** Exercise Stage audio drops at the current scene frame, including discard and retry. */
 export async function dropAudioOnStage(page: Page, bytes: Uint8Array, name: string, frame: number, layer: string) {
  const stage = page.getByLabel('Drawing stage', { exact: true });
@@ -42,8 +47,7 @@ export async function importAudioIntoLibraryFolder(page: Page, bytes: Uint8Array
  const importButton = dialog.getByRole('button', { name: 'Import audio asset', exact: true });
  await expect(importButton).toBeFocused();
  await importButton.press('Enter');
- await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
- await page.keyboard.press('Escape');
+ await expectAudioImportComplete(page);
  await expect(folder).toBeFocused();
 }
 
@@ -86,12 +90,7 @@ export async function openLibraryAudioBatch(page: Page) {
   await setFiles(first, second);
   await submit.press('Enter');
  }
- async function close() {
-  await expect(input).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(fileMenu).toBeFocused();
- }
- return { dialog, importFiles, close };
+ return { dialog, importFiles };
 }
 
 /** Exercise file drops through the editor's DOM drop handlers, retaining the import confirmation. */

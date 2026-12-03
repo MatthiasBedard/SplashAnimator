@@ -1,6 +1,6 @@
 import {audioTailFixture,removeArtworkTail,removeFramesBeforeAudio,shiftedAudioTailFixture} from '../audio-tail-removal';
 import {audioClippingFixture,reduceDraftClipping,rejectClippedAudioExport} from '../audio-reduce-clipping';
-import {dropAudioOnStage,dropFlacOnTimeline,importAudioIntoLibraryFolder,openLibraryAudioBatch,dropLibraryAudioBatch,dropAudioBatch} from '../audio-file-drop';
+import {dropAudioOnStage,dropFlacOnTimeline,expectAudioImportComplete,importAudioIntoLibraryFolder,openLibraryAudioBatch,dropLibraryAudioBatch,dropAudioBatch} from '../audio-file-drop';
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline,moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
 import {dragCurveWithAnotherContact} from '../audio-envelope-pointer';
@@ -437,7 +437,7 @@ test(`imports Sound Designer II with both ${wrapper} forks onto the timeline`, a
     await writeFile(testInfo.outputPath(appleDouble ? 'sd2-resource.ad' : 'sd2-resource.rsrc'), companion);
   } else await input.setInputFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(wrapped) });
   await submit.click();
-  await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
+  await expectAudioImportComplete(page);
   const authored = await recovery(page) as Project, [asset] = authored.assets;
   expect(asset.audio).toEqual({ name, format: 'pcm16-wav', sampleRate: 48000, channels: 2, frames: 2400 });
   expect(authored.audioClips?.[0]).toMatchObject({ assetId: asset.id, layerId: project.layers[0].id, startFrame: 0 });
@@ -448,7 +448,6 @@ test(`imports Sound Designer II with both ${wrapper} forks onto the timeline`, a
   if (!split)
     await writeFile(testInfo.outputPath(macBinary ? 'sd2-source.bin' : 'sd2-source.as'), wrapped);
   await writeFile(testInfo.outputPath('sd2-import.wav'), wav);
-  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state', 'ready');
   await page.getByLabel('Timeline frames', { exact: true }).press('Control+z');
   await expect.poll(async () => (await recovery(page) as Project).assets.length).toBe(0);
@@ -1008,7 +1007,7 @@ for (const [destination, separateLayers] of [['timeline', false], ['Stage', fals
   await drop(second);
   await action.press('Enter');
   const where = separateLayers ? 'on separate layers' : 'on the timeline';
-  await expect(dialog.getByRole('status')).toHaveText(`2 audio assets imported. Placed ${where} at frame 7.`);
+  await expectAudioImportComplete(page, `2 audio assets imported. Placed ${where} at frame 7.`);
   const after = await recovery(page) as Project;
   const names = ['drop-first.wav', 'drop-second.wav'];
   expect(after.assets.map(asset => asset.audio?.name)).toEqual(names);
@@ -1018,7 +1017,6 @@ for (const [destination, separateLayers] of [['timeline', false], ['Stage', fals
   expect(after.audioClips).toEqual(after.assets.map((asset, i) => ({
     id: expect.any(String), assetId: asset.id, startFrame: 6, layerId: newLayers[i]?.id ?? target.id, offsetSamples: 0, gain: 1,
   })));
-  await page.keyboard.press('Escape');
   await expect(origin).toBeFocused();
   const verifyWaveforms = async () => {
     for (const layer of newLayers.length ? newLayers : [target])
@@ -1169,7 +1167,7 @@ test('imports audio from an empty timeline cell onto its unlocked layer', async 
   await expect(importAction).toHaveCSS('opacity', '1');
   await dialog.screenshot({ path: testInfo.outputPath('import-audio-ready.png') });
   await importAction.press('Enter');
-  await expect(dialog.getByRole('status')).toContainText('Placed on the timeline at frame 7.');
+  await expectAudioImportComplete(page, 'Placed on the timeline at frame 7.');
   const imported = await recovery(page) as Project;
   expect(imported.layers).toEqual(project.layers);
   expect(imported.assets).toHaveLength(1);
@@ -1183,7 +1181,6 @@ test('imports audio from an empty timeline cell onto its unlocked layer', async 
   }, imported.assets[0].path);
   expect(stored).toEqual([...bytes]);
   await writeFile(testInfo.outputPath('timeline-cell.wav'), Uint8Array.from(stored));
-  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await expect(fileMenu).toBeFocused();
   await page.setViewportSize(originalViewport);
   const waves = page.getByRole('img', { name: 'Timeline layer audio waveforms', exact: true });
@@ -1224,8 +1221,8 @@ test('imports audio from an empty timeline cell onto its unlocked layer', async 
   expect(await recovery(page)).toEqual(withFolderAudio);
   const second = pcm16WavFixture([[-10000, 12000, 0], [4096, -8192, 1024]], 48000);
   await batch.importFiles(bytes, second);
-  await expect(batch.dialog.getByRole('status')).toHaveText('2 audio assets imported.');
-  await batch.close();
+  await expectAudioImportComplete(page, '2 audio assets imported.');
+  await expect(page.getByRole('button', { name: 'File', exact: true })).toBeFocused();
   const afterBatch = await recovery(page) as Project;
   const assets = afterBatch.assets.slice(-2);
   expect(afterBatch.audioClips).toEqual(withFolderAudio.audioClips);
@@ -1257,8 +1254,7 @@ test('imports audio from an empty timeline cell onto its unlocked layer', async 
   expect(await countWrites()).toBe(storedCount);
   await dropLibraryAudioBatch(target, bytes, second);
   await batchAction.press('Enter');
-  await expect(dialog.getByRole('status')).toHaveText('2 audio assets imported.');
-  await page.keyboard.press('Escape');
+  await expectAudioImportComplete(page, '2 audio assets imported.');
   await expect(target).toBeFocused();
   const afterDrop = await recovery(page) as Project;
   expect(afterDrop.audioClips).toEqual(afterBatch.audioClips);
@@ -3175,7 +3171,7 @@ for(const bits of [8,16,24,32,'raw','in24','in32','42n1','23ni','twos','sowt8','
   await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
   await dropAudioOnStage(page,Uint8Array.from(source),name,1,project.layers[0].name);
  }
- await submit.click();await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
+ await submit.click();await expectAudioImportComplete(page);
  await expectSamePlayhead?.();
  const loaded=await recovery(page) as Project,asset=loaded.assets[0];
  expect(asset.audio).toEqual({name,format:'pcm16-wav',sampleRate:ima4||bits==='Vorbis'||flac?48000:44100,channels:2,frames:ima4||flac?11520:bits==='Vorbis'?11392:4410});
@@ -3262,7 +3258,6 @@ for(const bits of [8,16,24,32,'raw','in24','in32','42n1','23ni','twos','sowt8','
   for(let frame=0;frame<reference.length/4;frame++)for(let channel=0;channel<2;channel++)expect(Math.abs(decoded.channels[channel][frame]-reference.readInt16LE(frame*4+channel*2)/32768)).toBeLessThan(.0001);
  }else expect(decoded.channels.map(c=>Array.from(c))).toEqual(channels.map(c=>c.map(n=>{const q=g711?decodedG711[codes.indexOf(n)]:pcm32?Math.min(32767,Math.max(-32768,Math.floor(n/65536+.5))):floating?Math.min(32767,Math.max(-32768,Math.round(n*32768))):signedPcm8?n*256:bits==='WAV8'||unsignedAifc?(n-128)*256:Math.min(32767,Math.max(-32768,Math.floor(n/(au||bits===24||sowtDepth===24||taggedPcm===24||bits==='WAV24'||extensiblePcm24||aifc20?256:1)+.5)));return q===0?0:q/32768;})));
  expect(Uint8Array.from(source)).toEqual(before);
- await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
  await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
  await expect(page.locator('[data-waveform-samples]')).not.toHaveAttribute('d','');
  await page.getByLabel('Drawing stage',{exact:true}).focus();await page.keyboard.press('Control+z');
@@ -3330,7 +3325,7 @@ test(`imports ${mixed ? 'mixed-layout ' : ''}chained Ogg ${codec} onto the timel
   expect(await counts()).toEqual({ writes: 0, decodes: 0 });
   await input.setInputFiles({ name, mimeType: 'audio/ogg', buffer: chain });
   await submit.click();
-  await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
+  await expectAudioImportComplete(page);
   expect(await counts()).toEqual({ writes: 1, decodes: 2 });
   const loaded = await recovery(page) as Project;
   const asset = loaded.assets[0];
@@ -3815,7 +3810,6 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
  for(const [format,channels] of [['mp3',1],['opus',2]] as const){
   const file=await readFile(new URL(`../fixtures/import-tone.${format}`,import.meta.url));
   if(format==='opus'){
-   await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
    await page.getByRole('group',{name:'Library browser',exact:true}).evaluate((library,bytes)=>{
     const dataTransfer=new DataTransfer();
     dataTransfer.items.add(new File([Uint8Array.from(bytes)],'tone.opus',{type:'audio/ogg'}));
@@ -3845,8 +3839,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
    expect((await recovery(page) as Project).audioClips).toBeUndefined();
   }
   await submit.click();
-  await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
-  if(placeOnTimeline)await expect(dialog.getByRole('status')).toContainText('Placed on the timeline at frame 7.');
+  await expectAudioImportComplete(page, placeOnTimeline ? 'Placed on the timeline at frame 7.' : 'Audio asset imported.');
   const loaded=await recovery(page) as Project;
   const asset=loaded.assets.at(-1)!;
   expect(asset.path).toMatch(/^assets\/audio\/.+\.wav$/);
@@ -3862,7 +3855,6 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   expect(wav.channels).toHaveLength(channels);
   expect(wav.channels[0].subarray(1000,6000).some(n=>Math.abs(n)>0.07)).toBe(true);
  }
- await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
  if(!placeOnTimeline){
   const projectBeforeSave=await recovery(page) as Project;
   const source=projectBeforeSave.assets.at(-1)!;
@@ -4549,13 +4541,12 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   for (let i = 0; i < 12; i++) await timeline.press('ArrowRight');
   await dropAudioOnStage(page, new Uint8Array(wav().buffer), 'dropped.wav', 13, project.layers[0].name);
   await submit.click();
-  await expect(dialog.getByRole('status')).toContainText('Placed on the timeline at frame 13.');
+  await expectAudioImportComplete(page, 'Placed on the timeline at frame 13.');
   const afterDrop=await recovery(page) as Project;
   expect(afterDrop.assets).toHaveLength(3);
   expect(afterDrop.audioClips).toHaveLength(3);
   expect(afterDrop.audioClips!.at(-1)).toMatchObject({assetId:afterDrop.assets.at(-1)!.id,layerId:project.layers[0].id,startFrame:12,offsetSamples:0,gain:1});
   expect(afterDrop.assets.at(-1)!.audio).toMatchObject({name:'dropped.wav',sampleRate:8000,frames:3});
-  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
   await timeline.press('Control+z');
   await expect.poll(()=>recovery(page)).toEqual(beforeDrop);
   await timeline.press('Control+Shift+z');
@@ -4805,9 +4796,9 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
  }
 });
 test('imports a WAV through real workers and storage with undo redo and saved metadata',async({page})=>{
- const folder=await saved(page);const before={assets:[]};await page.getByLabel('Audio file').setInputFiles(wav());await page.getByRole('button',{name:'Import audio asset',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'Audio asset imported.'})).toBeVisible();
+ const folder=await saved(page);const before={assets:[]};await page.getByLabel('Audio file').setInputFiles(wav());await page.getByRole('button',{name:'Import audio asset',exact:true}).click();await expectAudioImportComplete(page);
  const after=await recovery(page);expect(after.assets.length).toBe(before.assets.length+1);expect(after.assets.at(-1).audio.frames).toBe(3);expect(after.audioClips).toBeUndefined();
- await page.getByRole('button',{name:'Close dialog',exact:true}).click();await page.getByLabel('Drawing stage').focus();await page.keyboard.press('Control+z');expect((await recovery(page)).assets).toEqual(before.assets);await page.keyboard.press('Control+Shift+z');expect((await recovery(page)).assets).toEqual(after.assets);
+ await page.getByLabel('Drawing stage').focus();await page.keyboard.press('Control+z');expect((await recovery(page)).assets).toEqual(before.assets);await page.keyboard.press('Control+Shift+z');expect((await recovery(page)).assets).toEqual(after.assets);
  await page.keyboard.press('Control+s');await expect(page.getByText('Saved to folder',{exact:true})).toBeVisible();
  const manifest=await page.evaluate(async(folder)=>{return await (await fetch('/api/projects',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'read',project:folder,path:'project.json'})})).json();},folder);expect(JSON.parse(manifest.result).document.assets).toEqual(after.assets);
 });
@@ -4815,7 +4806,7 @@ test('invalid WAV and cancelled upload leave history unchanged and permit retry'
  await saved(page);const before=await recovery(page);await page.getByLabel('Audio file').setInputFiles({name:'bad.wav',mimeType:'audio/wav',buffer:Buffer.alloc(44)});await page.getByRole('button',{name:'Import audio asset',exact:true}).click();await expect(page.getByRole('alert')).toContainText('RIFF');expect(await recovery(page)).toEqual(before);
  let seen=false;await page.route('**/api/audio-assets',async route=>{seen=true;await new Promise(resolve=>setTimeout(resolve,300));await route.abort();});
  await page.getByLabel('Audio file').setInputFiles(wav());await page.getByRole('button',{name:'Import audio asset',exact:true}).click();await expect.poll(()=>seen).toBe(true);await page.getByRole('button',{name:'Cancel audio import',exact:true}).click();await expect(page.getByRole('alert')).toContainText('unreferenced asset');expect(await recovery(page)).toEqual(before);
- await page.unroute('**/api/audio-assets');await page.getByRole('button',{name:'Import audio asset',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'Audio asset imported.'})).toBeVisible();
+ await page.unroute('**/api/audio-assets');await page.getByRole('button',{name:'Import audio asset',exact:true}).click();await expectAudioImportComplete(page);
 });
 
 test('closing an upload prevents late publication and reopening starts clean',async({page})=>{
@@ -4825,7 +4816,7 @@ test('closing an upload prevents late publication and reopening starts clean',as
 });
 
 test('saved preview explicitly resolves folder WAVs and source changes invalidate preparation',async({page})=>{
- await saved(page);await page.getByLabel('Audio file').setInputFiles(wav());await page.getByRole('button',{name:'Import audio asset',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'Audio asset imported.'})).toBeVisible();await page.getByRole('button',{name:'Close dialog',exact:true}).click();
+ await saved(page);await page.getByLabel('Audio file').setInputFiles(wav());await page.getByRole('button',{name:'Import audio asset',exact:true}).click();await expectAudioImportComplete(page);
  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();await page.getByRole('button',{name:'Add audio clip',exact:true}).click();await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();await page.getByRole('button',{name:'Close dialog',exact:true}).click();const before=await recovery(page);
  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved audio...',exact:true}).click();await expect(page.getByRole('button',{name:'Prepare audio',exact:true})).toBeDisabled();await page.getByLabel('Use project folder WAV files').check();await page.getByRole('button',{name:'Prepare audio',exact:true}).click();await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();await expect(page.getByText(/Peak 1.000/)).toBeVisible();await expect(page.getByRole('button',{name:'Stop audio',exact:true})).toBeDisabled();expect(await recovery(page)).toEqual(before);
  await page.getByLabel('Use project folder WAV files').uncheck();await expect(page.getByRole('button',{name:'Play audio',exact:true})).toBeDisabled();await expect(page.getByRole('button',{name:'Prepare audio',exact:true})).toBeDisabled();

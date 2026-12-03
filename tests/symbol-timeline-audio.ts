@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { expectAudioImportComplete } from './audio-file-drop';
 import { buttonSoundFixture, openButtonSoundTools } from './button-sound';
 import { installMovieAudioClock } from './test-movie-audio';
 import { pcm16WavFixture } from './wav-fixture';
@@ -1377,8 +1378,7 @@ export async function importAudioIntoSymbol(page: Page, bytes: Uint8Array, mode:
   await chooseSeparateLayers();
   await dialog.getByRole('button', { name: second ? 'Import audio assets' : 'Import audio asset', exact: true }).click();
   const where = separateLayers ? 'on separate layers' : 'on the timeline';
-  await expect(dialog.getByRole('status')).toHaveText(`${second ? '2 audio assets imported.' : 'Audio asset imported.'} Placed ${where} at frame 2.`);
-  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await expectAudioImportComplete(page, `${second ? '2 audio assets imported.' : 'Audio asset imported.'} Placed ${where} at frame 2.`);
   const libraryItems = workspace.getByRole('option', { name: /^Library item External (?:tone|harmony)/ });
   const overlay = workspace.getByRole('img', { name: 'Symbol timeline layer audio waveforms', exact: true });
   const waveforms = separateLayers ? files.map(({ name }) => overlay.locator(`[data-layer-audio][aria-label^="${name}:"] [data-layer-audio-samples]`))

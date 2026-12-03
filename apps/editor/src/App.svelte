@@ -22559,6 +22559,7 @@
       <p>Library folder: {libraryFolders.find(folder => folder.id === audioImportFolderOverride)?.path ?? 'Library root'}</p>
     {/if}
     <AudioImport importFile={importAudioFile} importBatch={audioImportReplacement?undefined:importAudioBatch}
+      onImported={message=>{status=message;dismissAudioImport();}}
       replacement={project.assets.find(asset => asset.id === audioImportReplacement)?.audio}
       initialFiles={libraryAudioFiles} timelineFrame={audioImportPlacement?.frame}
       timelineLayerName={targetLayer?.name} placementDisabled={!targetLayer || targetLayer.locked || (!!scopedSymbol && !targetLayer.visible)}
