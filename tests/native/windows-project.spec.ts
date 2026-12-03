@@ -2714,7 +2714,11 @@ test('Windows saves and reopens audio imported before the first project save', a
 
 test('Windows exports a browser script preview with two linked sounds', async ({ playwright }, testInfo) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
-  test.setTimeout(90000);
+  const longRun = process.env.SPLASH_QA_LONG_AUDIO_CLOCK === '1';
+  const nativeIntervals = longRun ? 1800 : 300;
+  const resumedIntervals = longRun ? 1800 : 30;
+  const nativeTimeout = longRun ? 75000 : 20000;
+  test.setTimeout(longRun ? 195000 : 90000);
   const root = testInfo.outputPath('native-script-preview');
   const folder = path.join(root, fixtureName + '.spl');
   await mkdir(folder, { recursive: true });
@@ -2770,14 +2774,16 @@ test('Windows exports a browser script preview with two linked sounds', async ({
       try { void parent.document.body; parentReadable = true; } catch { /* The preview has an opaque origin. */ }
       const NativeAudio = window.AudioContext, contexts: AudioContext[] = [];
       const active = new Set<AudioBufferSourceNode>();
-      const starts: { rate: number; channels: number }[] = [];
+      const starts: { rate: number; channels: number; when: number; offset: number }[] = [];
+      const samples: { tick: number; time: number; starts: number }[] = [];
       window.AudioContext = class extends NativeAudio {
         constructor() { super(); contexts.push(this); }
       };
       const start = AudioBufferSourceNode.prototype.start;
       AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
         active.add(this);
-        starts.push({ rate: this.buffer!.sampleRate, channels: this.buffer!.numberOfChannels });
+        starts.push({ rate: this.buffer!.sampleRate, channels: this.buffer!.numberOfChannels,
+          when: args[0] ?? 0, offset: args[1] ?? 0 });
         return start.apply(this, args);
       };
       const disconnect = AudioBufferSourceNode.prototype.disconnect;
@@ -2785,8 +2791,13 @@ test('Windows exports a browser script preview with two linked sounds', async ({
         active.delete(this);
         Reflect.apply(disconnect, this, args);
       };
+      const status = document.getElementById('script-status')!;
+      new MutationObserver(() => {
+        const tick = Number(status.textContent?.match(/Tick (\d+)/)?.[1]);
+        if (tick && contexts[0]) samples.push({ tick, time: contexts[0].currentTime, starts: starts.length });
+      }).observe(status, { childList: true });
       Reflect.set(window, 'nativeScriptSoundProbe', () => ({
-        starts, live: active.size, contexts: contexts.map(context => context.state),
+        starts, samples, live: active.size, contexts: contexts.map(context => context.state),
       }));
       return { parentReadable, origin: self.origin };
     });
@@ -2812,14 +2823,50 @@ test('Windows exports a browser script preview with two linked sounds', async ({
       return { ipcDenied: await ipc, networkRule: await network };
     });
     expect(permissions).toEqual({ ipcDenied: true, networkRule: 'connect-src' });
-    const sound = () => playerFrame.locator('body').evaluate(() => Reflect.get(window, 'nativeScriptSoundProbe')());
-    await playerFrame.getByRole('button', { name: 'Play scripts', exact: true }).click();
+    const sound = () => playerFrame.locator('body').evaluate(() => Reflect.get(window, 'nativeScriptSoundProbe')() as {
+      starts: { rate: number; channels: number; when: number; offset: number }[];
+      samples: { tick: number; time: number; starts: number }[];
+      live: number; contexts: AudioContextState[];
+    });
+    const waitForNativeTick = (tick: number) => expect.poll(async () => (await sound()).samples.at(-1)?.tick ?? 0,
+      { timeout: nativeTimeout }).toBeGreaterThanOrEqual(tick);
+    const nativePlay = playerFrame.getByRole('button', { name: 'Play scripts', exact: true });
+    const nativePause = playerFrame.getByRole('button', { name: 'Pause scripts', exact: true });
+    await nativePlay.click();
     await expect.poll(sound).toMatchObject({
       starts: [{ rate: 8000, channels: 1 }, { rate: 16000, channels: 2 }], live: 2, contexts: ['running'],
     });
-    await playerFrame.getByRole('button', { name: 'Pause scripts', exact: true }).click();
+    await waitForNativeTick(nativeIntervals + 1);
+    const firstRun = await sound();
+    const firstTick = firstRun.samples.find(sample => sample.tick === nativeIntervals + 1)!;
+    expect(firstRun.starts).toHaveLength(2);
+    expect(firstRun.starts[1].when).toBe(firstRun.starts[0].when);
+    const firstDrift = firstTick.time - firstRun.starts[0].when - nativeIntervals / project.fps;
+    expect(Math.abs(firstDrift)).toBeLessThan(.12);
+    await nativePause.click();
     await expect.poll(sound).toMatchObject({ live: 0, contexts: ['suspended'] });
+    await nativePlay.click();
+    await expect.poll(async () => (await sound()).samples.some(sample => sample.starts === 4)).toBe(true);
+    const resumedNative = await sound();
+    const nativeResumeTick = resumedNative.samples.find(sample => sample.starts === 4)!.tick;
+    expect(resumedNative.starts[3].when).toBe(resumedNative.starts[2].when);
+    for (const [index, { rate, frames }] of sounds.entries()) {
+      const offset = (Math.floor((nativeResumeTick - 1) * rate / project.fps) % frames) / rate;
+      expect(resumedNative.starts[index + 2].offset).toBeCloseTo(offset, 8);
+    }
+    await waitForNativeTick(nativeResumeTick + resumedIntervals);
+    const finalRun = await sound();
+    const finalTick = finalRun.samples.find(sample => sample.tick === nativeResumeTick + resumedIntervals)!;
+    const resumedDrift = finalTick.time - resumedNative.starts[2].when - resumedIntervals / project.fps;
+    expect(finalRun.starts).toEqual(resumedNative.starts);
+    expect(finalRun.live).toBe(2);
+    expect(Math.abs(resumedDrift)).toBeLessThan(.12);
+    await playerFrame.locator('body').evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide')));
+    await expect.poll(sound).toMatchObject({ live: 0, contexts: ['closed'] });
     await preview.close();
+    await writeFile(testInfo.outputPath('in-app-windows-script-clock.json'), JSON.stringify({
+      nativeIntervals, resumedIntervals, firstTick, firstDrift, nativeResumeTick, finalTick, resumedDrift, starts: finalRun.starts,
+    }, null, 2));
     expect(await recovery()).toBe(before);
     await page.getByRole('button', { name: 'Control', exact: true }).click();
     await page.getByRole('button', { name: 'Export script preview…', exact: true }).click();
