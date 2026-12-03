@@ -29,6 +29,28 @@ it('imports block-aligned AIFF and AIFF-C without treating alignment bytes as sa
   }
 });
 
+it.each([[3, 0x007], [10, 0x2d60f], [12, 0x2d63f]] as const)(
+  'imports %i-channel AIFF and AIFF-C from its CHAN bitmap', (count, bitmap) => {
+    const pulses = Array.from({ length: count }, (_, speaker) =>
+      Array.from({ length: count }, (_, frame) => frame === speaker ? 0.5 : 0));
+    const expected = decodePcmWav(extensibleWavFixture(pulses, 44100, 32, true, 32, bitmap));
+    const files = [pcm16AiffFixture(pulses.map(channel => channel.map(sample => sample * 32768))), float64AifcFixture(pulses)];
+    for (const source of files) {
+      const mapped = withAiffChannelTag(source, 1 << 16, bitmap);
+      const original = mapped.slice();
+      expect(decodePcmAiff(mapped)).toEqual({ frames: count, sampleRate: 44100, channels: expected.channels });
+      expect(mapped).toEqual(original);
+      expect(() => decodePcmAiff(withAiffChannelTag(source, 1 << 16, bitmap ^ 1))).toThrow(/channel layout/);
+      expect(() => decodePcmAiff(withAiffChannelTag(mapped, 1 << 16, bitmap))).toThrow(/channel layout/);
+    }
+  },
+);
+
+it('validates floating-point samples on an omitted bitmap LFE channel', () => {
+  const source = float64AifcFixture([[0], [0], [0], [Infinity], [0], [0]]);
+  expect(() => decodePcmAiff(withAiffChannelTag(source, 1 << 16, 0x60f))).toThrow(/samples must be finite/);
+});
+
 it.each([
   [121, [0, 1, 2, 3, 4, 5]],
   [122, [0, 1, 4, 5, 2, 3]],

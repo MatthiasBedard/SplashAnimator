@@ -1,6 +1,7 @@
 import type {WavDecodeOptions} from './wav';
 import {decodeALaw,decodeMuLaw} from './g711';
 import {decodeAdp4,decodeIma4Packets,ima4BytesPerPacket,ima4FramesPerPacket} from './ima4';
+import {downmixSpeakerBitmap,speakerBitmapLayout} from './speaker-bitmap';
 
 type AiffDpcm = 'SDX2' | 'CBD2';
 
@@ -97,7 +98,7 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
  const text=(at:number)=>String.fromCharCode(...bytes.subarray(at,at+4));
  const aifc=text(8)==='AIFC';
  if(text(0)!=='FORM'||(!aifc&&text(8)!=='AIFF')||view.getUint32(4)!==bytes.length-8)throw new Error('Expected a valid AIFF or AIFF-C FORM header.');
- let version=false,channelTag:number|undefined;
+ let version=false,channelTag:number|undefined,channelBitmap=0;
  let format:{count:number;frames:number;encodedFrames:number;sampleRate:number;width:number;paddingMask:number;little:boolean;unsigned:boolean;floating:boolean;ima4:boolean;adp4:boolean;dpcm?:AiffDpcm;g711?:'alaw'|'ulaw'}|undefined,data:{at:number;size:number;blockSize:number}|undefined,chunks=0;
  for(let at=12;at<bytes.length;){
   if(++chunks>maxChunks)throw new Error('AIFF exceeds the chunk budget.');
@@ -141,7 +142,7 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
    const sampleRate=Number(mantissa>>BigInt(shift));
    const uncompressed = encoding === 'NONE' || encoding === 'sowt';
    const supportedSize = uncompressed ? bits >= 1 && bits <= 32 : ima4 || adp4 || floatBits || [8, 16, 24, 32].includes(bits);
-   const surroundPcm = count >= 4 && count <= 8 &&
+   const surroundPcm = count >= 3 && count <= 12 &&
      (uncompressed || encoding === 'twos' || taggedPcmBits !== undefined || floatBits !== undefined);
    if(!supportedSize||(count!==1&&count!==2&&!surroundPcm)||!frames||sampleRate<8000||sampleRate>192000)throw new Error('AIFF requires supported mono, stereo, or tagged surround samples at 8000–192000 Hz.');
    if(frames*count*4>maxPcmBytes)throw new Error('AIFF decoded PCM exceeds the byte budget.');
@@ -154,7 +155,10 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
    version=true;
   }else if(kind==='CHAN'){
    // A second or malformed CHAN cannot safely determine a multichannel order.
-   channelTag=channelTag===undefined&&size===12&&view.getUint32(start+8)===0?view.getUint32(start):0;
+   if (channelTag === undefined && size === 12 && view.getUint32(start + 8) === 0) {
+    channelTag = view.getUint32(start);
+    channelBitmap = view.getUint32(start + 4);
+   } else channelTag = 0;
   }else if(kind==='SSND'){
    if(data||size<8)throw new Error('Invalid or duplicate AIFF sound chunk.');
    const offset=view.getUint32(start),blockSize=view.getUint32(start+4);
@@ -172,15 +176,22 @@ export function decodePcmAiff(bytes:Uint8Array,options:WavDecodeOptions={}){
  if(data.size!==encodedSize&&data.size!==blockEnd)throw new Error('Missing or inconsistent AIFF audio data.');
  const {frames,sampleRate,count,width,paddingMask,little,unsigned,floating,g711}=format;
  if(count>2){
+  const bitmapLayout = channelTag === (1 << 16) ? speakerBitmapLayout(channelBitmap, count) : undefined;
+  const readSample = floating ? (at: number) => readAiffFloat(view, at, width) :
+    (at: number) => readAiffInteger(view, at, width, little, paddingMask);
+  const validateLfe = floating || paddingMask !== 0;
+  if (bitmapLayout) {
+   const channels = downmixSpeakerBitmap(data.at, frames, width, bitmapLayout, readSample, 1 / 32768, validateLfe);
+   return {frames,sampleRate,channels};
+  }
   const order=channelTag!==undefined&&(channelTag&0xffff)===count?surroundOrders.get(channelTag):undefined;
   if(!order){
    const layout = count === 4 ? 'quadraphonic' : count === 7 ? '6.1' :
-     count === 8 ? 'MPEG 7.1' : `MPEG 5.${count - 5}`;
+     count === 8 ? 'MPEG 7.1' : count === 5 || count === 6 ? `MPEG 5.${count - 5}` : 'surround';
    throw new Error(`AIFF with ${count} channels requires a supported ${layout} channel layout in its CHAN chunk.`);
   }
-  const readSample = floating ? (at: number) => readAiffFloat(view, at, width) :
-    (at: number) => readAiffInteger(view, at, width, little, paddingMask);
-  return {frames,sampleRate,channels:downmixAiffSurround(data.at,frames,count,width,readSample,floating || paddingMask !== 0,order)};
+  const channels = downmixAiffSurround(data.at, frames, count, width, readSample, validateLfe, order);
+  return {frames,sampleRate,channels};
  }
  const channels=Array.from({length:count},()=>new Float32Array(frames));
  if (format.ima4) {

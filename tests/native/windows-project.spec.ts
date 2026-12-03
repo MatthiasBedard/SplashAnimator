@@ -4270,7 +4270,7 @@ for (const wrapper of ['a raw resource fork', 'original MacBinary', 'a selected 
   }
 });
 
-for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','sowt.aifc','sowt24.aifc','sowt32.aifc','sowt20.aifc','pcm20.aifc','5.1-sowt.aifc','5.0-24.aifc','7.1-24.aifc','7.1-float64.aifc','6.1-float64.aifc','quad24.aifc','block24.aifc','aifc','in24.aifc','in32.aifc','42n1.aifc','23ni.aifc','raw.aifc','ima4.aifc','adp4.aifc','ogg','wav','extensible.wav','partial-pcm.wav','wide24.wav','wide-side-float.wav','7.0.wav','7.0-front.wav','5.1.4-back24.wav','5.1.4-side-float.wav','7.1.2-float.wav','7.1.4-pcm20.wav','7.1.4-pcm24.wav','pcm8.wav','pcm8.aiff','float.wav','extensible-float.wav','pcm32.wav','pcm32.aiff','float.aifc','float64.aifc','extensible-float64.wav','mulaw.aifc','alaw.aifc','mulaw.wav','alaw.wav','rifx.wav','rf64.wav','bw64','au','little-endian.snd','dec.snd'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
+for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','sowt.aifc','sowt24.aifc','sowt32.aifc','sowt20.aifc','pcm20.aifc','5.1-sowt.aifc','5.0-24.aifc','7.1-24.aifc','7.1-float64.aifc','6.1-float64.aifc','5.1.4-bitmap-float64.aifc','quad24.aifc','block24.aifc','aifc','in24.aifc','in32.aifc','42n1.aifc','23ni.aifc','raw.aifc','ima4.aifc','adp4.aifc','ogg','wav','extensible.wav','partial-pcm.wav','wide24.wav','wide-side-float.wav','7.0.wav','7.0-front.wav','5.1.4-back24.wav','5.1.4-side-float.wav','7.1.2-float.wav','7.1.4-pcm20.wav','7.1.4-pcm24.wav','pcm8.wav','pcm8.aiff','float.wav','extensible-float.wav','pcm32.wav','pcm32.aiff','float.aifc','float64.aifc','extensible-float64.wav','mulaw.aifc','alaw.aifc','mulaw.wav','alaw.wav','rifx.wav','rf64.wav','bw64','au','little-endian.snd','dec.snd'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-wav-keys-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -4423,7 +4423,10 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
           const peak = surroundPcm20 ? .5 + 2 ** -19 : .5;
           return pulse === channel ? peak : pulse === channel + layout.channels ? -peak : 0;
         })) : undefined;
-      const aiffLayout = extension === 'quad24.aifc' ? { name: 'quad', tag: (108 << 16) | 4, order: [0, 1, 2, 3], little: false,
+      const aiffBitmap = extension === '5.1.4-bitmap-float64.aifc' ? 0x2d60f : 0;
+      const aiffLayout = aiffBitmap ? { name: 'bitmap514', tag: 1 << 16, order: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], little: false,
+        label: 'surround', stereo: [[5109, 0, 3612, 0, 2554, 0, 2554, 0, 2554, 0], [0, 5109, 3612, 0, 0, 2554, 0, 2554, 0, 2554]] }
+        : extension === 'quad24.aifc' ? { name: 'quad', tag: (108 << 16) | 4, order: [0, 1, 2, 3], little: false,
         label: 'quadraphonic', stereo: [[9598, 0, 6786, 0], [0, 9598, 0, 6786]] }
         : extension === '5.0-24.aifc' ? { name: '50', tag: (120 << 16) | 5, order: [2, 0, 1, 3, 4], little: false,
           label: 'MPEG 5.0', stereo: [[6786, 0, 4799, 4799, 0], [0, 6786, 4799, 0, 4799]] }
@@ -4436,14 +4439,14 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
           label: 'MPEG 5.1', stereo: [[6786, 0, 4799, 0, 4799, 0], [0, 6786, 4799, 0, 0, 4799]] } : undefined;
       const aiffPulses = aiffLayout && aiffLayout.order.map(speaker =>
         Array.from({ length: 11520 }, (_, frame) => frame % aiffLayout.order.length === speaker ? .5 : 0));
-      const aiffFloatSurround = extension === '7.1-float64.aifc' || extension === '6.1-float64.aifc';
+      const aiffFloatSurround = aiffBitmap !== 0 || extension === '7.1-float64.aifc' || extension === '6.1-float64.aifc';
       const untaggedAiff = aiffLayout && aiffPulses && (aiffFloatSurround ? float64AifcFixture(aiffPulses, 3)
         : leftAlignedAiffFixture(aiffPulses.map(channel => channel.map(sample => sample * 8388608)), 24, true, 3, aiffLayout.little));
       untaggedAiff?.set([0x40, 0x0e, 0xbb, 0x80, 0, 0, 0, 0, 0, 0], aiffFloatSurround ? 28 : 40); // Exact 48000 Hz extended rate.
       const blockAiff = extension === 'block24.aifc' ? leftAlignedAiffFixture(pcm24, 24, true) : undefined;
       blockAiff?.set([0x40, 0x0e, 0xbb, 0x80, 0, 0, 0, 0, 0, 0], 40);
       const source = adp4 ? Buffer.from(adp4) : blockAiff ? Buffer.from(blockAlignedAiffFixture(blockAiff, 2048))
-        : aiffLayout && untaggedAiff ? Buffer.from(withAiffChannelTag(untaggedAiff, aiffLayout.tag))
+        : aiffLayout && untaggedAiff ? Buffer.from(withAiffChannelTag(untaggedAiff, aiffLayout.tag, aiffBitmap))
         : littleAu ? Buffer.from(auFixture(pcm24, 4, 48000, false, true, decAu))
         : wideSamples && layout
         ? Buffer.from(extensibleWavFixture(wideSamples.map(samples => samples.map(sample => layout.floating ? sample : sample * 8388608)),
