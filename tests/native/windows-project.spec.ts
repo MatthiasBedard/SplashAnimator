@@ -3740,7 +3740,7 @@ test('Windows imports and reopens Sound Designer II with a raw resource fork', a
   }
 });
 
-for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','sowt.aifc','sowt24.aifc','sowt32.aifc','aifc','in24.aifc','in32.aifc','42n1.aifc','23ni.aifc','raw.aifc','ima4.aifc','ogg','wav','extensible.wav','partial-pcm.wav','pcm8.wav','pcm8.aiff','float.wav','extensible-float.wav','pcm32.wav','pcm32.aiff','float.aifc','float64.aifc','extensible-float64.wav','mulaw.aifc','alaw.aifc','mulaw.wav','alaw.wav','rifx.wav','rf64.wav','bw64','au'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
+for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','sowt.aifc','sowt24.aifc','sowt32.aifc','aifc','in24.aifc','in32.aifc','42n1.aifc','23ni.aifc','raw.aifc','ima4.aifc','ogg','wav','extensible.wav','partial-pcm.wav','wide24.wav','wide-side-float.wav','pcm8.wav','pcm8.aiff','float.wav','extensible-float.wav','pcm32.wav','pcm32.aiff','float.aifc','float64.aifc','extensible-float64.wav','mulaw.aifc','alaw.aifc','mulaw.wav','alaw.wav','rifx.wav','rf64.wav','bw64','au'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-wav-keys-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -3865,7 +3865,17 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
       const pcm16 = rifx || rf64 || bw64 ? pcm24.map(channel => channel.map(sample => sample >> 8)) : undefined;
       const sowtDepth = extension === 'sowt24.aifc' ? 24 : extension === 'sowt32.aifc' ? 32 : undefined;
       const sowtSamples = sowtDepth === 24 ? pcm24 : pcm32;
-      const source = sowtDepth ? Buffer.from(pcmAifcFixture(sowtSamples, sowtDepth, 3, true))
+      const wideFloat = extension === 'wide-side-float.wav';
+      const wideMask = wideFloat ? 0x6cf : extension === 'wide24.wav' ? 0xff : undefined;
+      const wideSamples = wideMask ? Array.from({ length: 8 }, (_, channel) =>
+        Array.from({ length: 11520 }, (_, frame) => {
+          const pulse = frame % 16;
+          return pulse === channel ? .5 : pulse === channel + 8 ? -.5 : 0;
+        })) : undefined;
+      const source = wideSamples
+        ? Buffer.from(extensibleWavFixture(wideSamples.map(samples => samples.map(sample => wideFloat ? sample : sample * 8388608)),
+          48000, wideFloat ? 32 : 24, wideFloat, wideFloat ? 32 : 24, wideMask))
+        : sowtDepth ? Buffer.from(pcmAifcFixture(sowtSamples, sowtDepth, 3, true))
         : pcm16 ? Buffer.from(rifx ? rifxWavFixture(pcm16, 48000, 16, true) :
         bw64 ? bw64WavFixture(pcm16WavFixture(pcm16, 48000), true) : rf64WavFixture(pcm16WavFixture(pcm16, 48000), pcm16[0].length)) : ima4 ? await readFile(new URL('../fixtures/import-tone-ima4.aifc', import.meta.url)) : unsignedCodes ? Buffer.from(unsignedPcmAifcFixture(unsignedCodes, 3)) : taggedPcm ? Buffer.from(taggedPcmAifcFixture(taggedPcm === 24 ? pcm24 : pcm32, taggedPcm, 3, littleTaggedPcm)) : extension === 'au' ? Buffer.from(auFixture(pcm24, 4, 48000, true)) : g711 && g711Codes ? Buffer.from(g711Wav ? g711WavFixture(g711Codes,g711,48000) : g711AifcFixture(g711Codes,3,g711)) : float64Aifc?Buffer.from(float64AifcFixture(floats,3)):extension==='float.aifc'?Buffer.from(float32AifcFixture(floats,3)):extension==='pcm32.aiff'?Buffer.from(pcm32AiffFixture(pcm32,3)):(extension==='aifc'||extension==='sowt.aifc')?Buffer.from(pcmAifcFixture(extension==='sowt.aifc'?pcm24.map(c=>c.map(n=>Math.min(32767,Math.max(-32768,Math.floor(n/256+.5))))):pcm24,extension==='sowt.aifc'?16:24,3,extension==='sowt.aifc')):extension==='pcm32.wav'?Buffer.from(pcm32WavFixture(pcm32,48000,true,true)):extension==='extensible-float.wav'?Buffer.from(extensibleWavFixture(floats,48000,32)):float64Wav?Buffer.from(extensibleWavFixture(floats,48000,64)):extension==='float.wav'?Buffer.from(float32WavFixture(floats,48000,true,true)):extension==='pcm8.aiff'?Buffer.from(pcm8AiffFixture(pcm8.map(c=>c.map(v=>v-128)),3)):extension==='pcm8.wav'?Buffer.from(pcm8WavFixture(pcm8,48000,true,true)):extension==='extensible.wav'||partialPcm?Buffer.from(extensibleWavFixture(pcm24,48000,24,false,partialPcm?20:24)):extension==='wav'?Buffer.from(pcm24WavFixture(pcm24,48000,true,true)):extension==='aiff'?Buffer.from(pcm24AiffFixture(pcm24,3)):await readFile(new URL(oggFlac?'../fixtures/import-tone-ogg-flac.oga':`../fixtures/import-tone.${flac?'flac':extension}`, import.meta.url));
       if(sowtDepth||extension==='aiff'||(extension==='aifc'||extension==='sowt.aifc')||(extension==='pcm8.aiff'||extension==='pcm32.aiff'||extension==='float.aifc'||float64Aifc||(g711!==undefined&&!g711Wav)))source.set([0x40,0x0e,0xbb,0x80,0,0,0,0,0,0],28); // Exact 48000 Hz extended rate.
@@ -3879,19 +3889,25 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
         await writeFile(test.info().outputPath('source-recorded.flac'), source);
       }
       if (oggFlac) await writeFile(test.info().outputPath('source-ogg-flac.oga'), source);
-      if (sowtDepth) {
+      if (sowtDepth || wideMask) {
         const malformed = Buffer.from(source);
-        malformed.writeUInt16BE(16, 26);
+        if (wideMask) malformed.writeUInt32LE(0, 40);
+        else malformed.writeUInt16BE(16, 26);
         const beforeRejected = await recovery();
         const assetsBefore = await readdir(path.join(folder, 'assets', 'audio'));
-        await input.setInputFiles({ name: 'invalid-sowt.aifc', mimeType: 'audio/aiff', buffer: malformed });
+        await input.setInputFiles({ name: wideMask ? 'unmapped.wav' : 'invalid-sowt.aifc',
+          mimeType: wideMask ? 'audio/wav' : 'audio/aiff', buffer: malformed });
         await action.press('Enter');
-        await expect(dialog.getByRole('alert')).toContainText('inconsistent AIFF audio data');
+        await expect(dialog.getByRole('alert')).toContainText(wideMask ? 'speaker mask' : 'inconsistent AIFF audio data');
         expect(await recovery()).toBe(beforeRejected);
         expect(await readdir(path.join(folder, 'assets', 'audio'))).toEqual(assetsBefore);
       }
       const original=Buffer.from(source);
-      await input.setInputFiles({
+      const wideSource = wideMask ? test.info().outputPath(`keyboard.${extension}`) : undefined;
+      if (wideSource) {
+        await writeFile(wideSource, source);
+        await input.setInputFiles(wideSource);
+      } else await input.setInputFiles({
         name: `keyboard.${extension}`,
         mimeType: extension === 'au' ? 'audio/basic' : oggFlac?'audio/ogg':flac?'audio/flac':extension === 'mp3' ? 'audio/mpeg' : ima4 || unsignedAifc || taggedPcm || sowtDepth || extension==='aiff'||(extension==='aifc'||extension==='sowt.aifc')||(extension==='pcm8.aiff'||extension==='pcm32.aiff'||extension==='float.aifc'||float64Aifc||(g711!==undefined&&!g711Wav))?'audio/aiff':bw64||rf64||rifx||g711Wav||extension==='wav'||extension==='extensible.wav'||partialPcm||extension==='pcm8.wav'||extension==='float.wav'||extension==='extensible-float.wav'||float64Wav||extension==='pcm32.wav'?'audio/wav':'audio/ogg',
         buffer: source,
@@ -3970,6 +3986,14 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
           Math.min(32767, Math.max(-32768, Math.round(sample / scale)))));
         expect(wave).toEqual(Buffer.from(pcm16WavFixture(expected, 48000)));
         await writeFile(test.info().outputPath('imported-sowt.wav'), wave);
+      }
+      if (wideSamples && wideSource) {
+        const expected = [0, 1].map(side => wideSamples[side].map((front, frame) => Math.round(
+          32768 * (front + Math.SQRT1_2 * wideSamples[2][frame] +
+            .5 * (wideSamples[4 + side][frame] + wideSamples[6 + side][frame])) / (2 + Math.SQRT1_2))));
+        expect(wave).toEqual(Buffer.from(pcm16WavFixture(expected, 48000)));
+        expect(await readFile(wideSource)).toEqual(original);
+        await writeFile(test.info().outputPath('imported-wide.wav'), wave);
       }
       expect(source).toEqual(original);
     }
