@@ -987,19 +987,19 @@ for (const edit of ['split', 'start', 'end', 'mix', 'placement', 'preview', 'rem
   } finally { await app?.close(); }
 });
 
-test('Windows edits and saves trims and effects on symbol audio clips', async ({ playwright }) => {
+test('Windows saves and reopens independent curves on a symbol audio clip', async ({ playwright }, testInfo) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
-  const root = await mkdtemp(path.join(tmpdir(), 'splash-native-symbol-clip-effects-'));
+  const root = testInfo.outputPath('symbol-channel-curves');
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
     const { project, path: assetPath, bytes } = symbolClipEffectsFixture(fixtureName);
     const folder = path.join(root, `${project.name}.spl`);
-    await mkdir(folder);
+    await mkdir(folder, { recursive: true });
     const store = new NodeDirectoryStore(folder);
     await store.writeNewAudio(assetPath, bytes);
     await saveProject(store, project, null);
     app = await launchNative(playwright.chromium, root, 'symbol-clip-effects');
-    const { page } = app;
+    const { page, owner } = app;
     await page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await page.getByRole('button', { name: 'Help', exact: true }).click();
     await page.getByRole('button', { name: 'Register…', exact: true }).click();
@@ -1015,20 +1015,41 @@ test('Windows edits and saves trims and effects on symbol audio clips', async ({
     await page.keyboard.press('Escape');
     await openNativeProject(app, folder);
     await expect(page.locator('[data-waveform-samples]')).toHaveAttribute('d', /^M/);
-    const clock = await installMovieAudioClock(page, 48000);
-    await authorSymbolClipEffects(page, async editor => {
+    await page.evaluate(() => Reflect.set(window, 'showSaveFilePicker', undefined));
+    const saveWav = async (editor: ReturnType<Page['getByRole']>, name: string) => {
       await editor.getByRole('button', { name: 'Prepare audio', exact: true }).click();
-      await editor.getByRole('button', { name: 'Play audio', exact: true }).click();
-      await expect.poll(async () => (await clock()).records.length).toBe(1);
-      const [played] = (await clock()).records;
-      expect(played.rate).toBe(48000);
-      expect(played.samples).toEqual(Array.from({ length: 9600 }, (_, i) => expectedSymbolClipEffectsSample(i)[0] / 32768));
-    });
+      await expect(editor.getByText(/Audio prepared\. Playback starts/)).toBeVisible();
+      const save = editor.getByRole('button', { name: 'Save prepared WAV to file...', exact: true });
+      await Promise.all([selectFolder(owner, 'Save WAV audio', root), save.press('Enter')]);
+      await expect(editor.getByRole('status')).toContainText('WAV file saved.');
+      const destination = path.join(root, name + '.wav');
+      await rename(path.join(root, 'splash-audio.wav'), destination);
+      return readFile(destination);
+    };
+    let draft: Buffer | undefined;
+    await authorSymbolClipEffects(page, async editor => { draft = await saveWav(editor, 'draft'); }, true);
+    const decoded = decodePcm16Wav(draft!);
+    expect(decoded).toMatchObject({ sampleRate: 48000, frames: 9600 });
+    expect(decoded.channels).toHaveLength(2);
+    let maxError = 0;
+    for (let i = 0; i < 9600; i++) {
+      const [left, right] = expectedSymbolClipEffectsSample(i);
+      const phase = ((i - 2400 + 4800) % 4800) / 4799;
+      maxError = Math.max(maxError,
+        Math.abs(decoded.channels[0][i] * 32768 - Math.round(left * phase)),
+        Math.abs(decoded.channels[1][i] * 32768 - Math.round(right * (1 - phase))));
+    }
+    expect(maxError).toBeLessThanOrEqual(1);
     await page.keyboard.press('Control+s');
     const original = project.symbols![0].timeline!.audioClips!;
-    await expect.poll(async () => (await loadProject(store)).project.symbols![0].timeline!.audioClips).toEqual([
-      { ...original[0], offsetSamples: 4800, endSamples: 9600, repeatCount: 2, fadeInSamples: 3, balance: .5 }, original[1],
-    ]);
+    const expected = structuredClone(project);
+    expected.schemaVersion = 80;
+    expected.symbols![0].timeline!.audioClips = [{
+      ...original[0], offsetSamples: 4800, endSamples: 9600, repeatCount: 2, fadeInSamples: 3, balance: .5,
+      leftVolumeEnvelope: [{ sample: 0, gain: 0 }, { sample: 4799, gain: 1 }],
+      rightVolumeEnvelope: [{ sample: 0, gain: 1 }, { sample: 4799, gain: 0 }],
+    }, original[1]];
+    await expect.poll(async () => (await loadProject(store)).project).toEqual(expected);
     await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
     await openNativeProject(app, folder);
     await openButtonSoundTools(page);
@@ -1036,10 +1057,15 @@ test('Windows edits and saves trims and effects on symbol audio clips', async ({
     await page.getByRole('button', { name: 'Edit audio clips...', exact: true }).click();
     const editor = page.getByRole('dialog', { name: 'Edit audio clips', exact: true });
     await expect(editor.getByLabel('Clip 1 offset samples', { exact: true })).toHaveValue('4800');
+    await editor.getByText('Left and right volume curves', { exact: true }).first().click();
+    await expect(editor.getByLabel('Clip 1 left volume point 2 (%)', { exact: true })).toHaveValue('100');
+    await expect(editor.getByLabel('Clip 1 right volume point 2 (%)', { exact: true })).toHaveValue('0');
+    await editor.getByRole('button', { name: 'Preview draft audio', exact: true }).click();
+    expect(await saveWav(editor, 'reopened')).toEqual(draft);
     expect(await store.readAudio(assetPath)).toEqual(bytes);
+    expect((await loadProject(store)).project).toEqual(expected);
   } finally {
     await app?.close();
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
 
