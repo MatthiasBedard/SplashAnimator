@@ -12,8 +12,8 @@ export function decodePcm16Wav(bytes:Uint8Array,options:WavDecodeOptions={}){
 }
 type WavBitDepth = 8|16|24|32|64;
 type WaveSpeakerLayout = { channels: number; centers: readonly number[]; surroundPairs: number; firstSurround?: number; lfe?: number };
-// Channel indices follow WAVEFORMATEXTENSIBLE mask order. In wide layouts the
-// pairs feeding the corresponding stereo sides include the front-of-center pair.
+// Channel indices follow WAVEFORMATEXTENSIBLE mask order. Wide and height
+// pairs feed the corresponding stereo sides along with the surrounds.
 // LFE never feeds stereo.
 const waveSpeakerLayouts: ReadonlyMap<number, WaveSpeakerLayout> = new Map([
   [0x00b, { channels: 3, centers: [], surroundPairs: 0, lfe: 2 }], // 2.1
@@ -33,6 +33,8 @@ const waveSpeakerLayouts: ReadonlyMap<number, WaveSpeakerLayout> = new Map([
   [0x63f, { channels: 8, centers: [2], surroundPairs: 2, firstSurround: 4, lfe: 3 }],
   [0x0ff, { channels: 8, centers: [2], surroundPairs: 2, firstSurround: 4, lfe: 3 }], // 7.1 wide with back surrounds
   [0x6cf, { channels: 8, centers: [2], surroundPairs: 2, firstSurround: 4, lfe: 3 }], // 7.1 wide with side surrounds
+  [0x503f, { channels: 8, centers: [2], surroundPairs: 2, firstSurround: 4, lfe: 3 }], // 5.1.2 with back surrounds
+  [0x560f, { channels: 8, centers: [2], surroundPairs: 2, firstSurround: 4, lfe: 3 }], // 5.1.2 with side surrounds
 ]);
 const extendedSize = 0xffffffff;
 function readPcm24(view: DataView, at: number, littleEndian: boolean) {
@@ -166,7 +168,7 @@ export function decodePcmWav(bytes:Uint8Array,options:WavDecodeOptions={},pcm16O
         }
         const monoOrStereo=channels===1?(mask===0||mask===4):channels===2&&(mask===0||mask===3);
         if(!monoOrStereo&&!downmix)
-          throw new Error('Extensible WAV requires mono center or stereo left/right channels, or a supported 2.1, 3.0, 3.1, 4.0, 4.1, quadraphonic, 5.0, 5.1, 6.1, or 7.1 speaker mask with full-width integer PCM or normalized float32/64.');
+          throw new Error('Extensible WAV requires mono center or stereo left/right channels, or a supported 2.1, 3.0, 3.1, 4.0, 4.1, quadraphonic, 5.0, 5.1, 5.1.2, 6.1, or 7.1 speaker mask with full-width integer PCM or normalized float32/64.');
       }
       if (bw64 && encoding !== 1) throw Error('BW64 WAV supports integer PCM only.');
       const validPcm=encoding===1&&(bits===16||(!pcm16Only&&(bits===24||bits===32||(bits===8&&!extensible))));
