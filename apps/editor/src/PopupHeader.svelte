@@ -40,6 +40,7 @@
     border-bottom: 1px solid var(--accent-divider, #60636d);
   }
   :global(.popup-window) > .popup-header {
+    position: static;
     padding-inline-start: 16px;
   }
   .popup-header h2 {

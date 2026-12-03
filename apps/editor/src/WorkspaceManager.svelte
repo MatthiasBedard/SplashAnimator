@@ -117,11 +117,10 @@
     box-sizing: border-box;
     width: min(480px, calc(100vw - 24px));
     max-height: calc(100dvh - 24px);
-    overflow: auto;
     color: inherit;
   }
   .workspaces label { display: grid; gap: 5px; margin-bottom: 10px; }
-  .workspaces.embedded { width: auto; max-height: none; }
+  .workspaces.embedded { width: auto; max-height: none; overflow: auto; }
   .workspaces select, .workspaces input { width: 100%; }
   :global(.popup-workspace-manager::backdrop) { background: #1012189c; backdrop-filter: blur(4px); }
   .workspaces form { margin-top: 12px; }

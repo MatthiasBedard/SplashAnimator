@@ -90,7 +90,6 @@
     box-sizing: border-box;
     width: min(560px, calc(100vw - 32px));
     max-height: calc(100dvh - 32px);
-    overflow: auto;
     overflow-wrap: anywhere;
     color: inherit;
   }

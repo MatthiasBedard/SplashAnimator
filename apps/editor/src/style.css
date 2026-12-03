@@ -982,7 +982,6 @@ kbd {
   margin: auto;
   width: min(480px, calc(100vw - 24px));
   max-height: calc(100dvh - 24px);
-  overflow: auto;
   color: inherit;
 }
 .editor-help-dialog::backdrop {
@@ -1010,7 +1009,6 @@ kbd {
 .remembered-preview-dialog {
   box-sizing: border-box;
   max-height: calc(100dvh - 32px);
-  overflow: auto;
 }
 dialog.script-preview-dialog,
 .close-document-dialog,
@@ -1274,7 +1272,6 @@ dd {
   box-sizing: border-box;
   width: min(720px, 92vw);
   max-height: 88vh;
-  overflow: auto;
   color: inherit;
 }
 .export-dialog::backdrop {

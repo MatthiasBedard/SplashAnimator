@@ -134,7 +134,6 @@
     border-radius: 8px;
     width: min(642px, calc(100vw - 32px));
     max-height: 85vh;
-    overflow: auto;
   }
   footer {
     display: flex;

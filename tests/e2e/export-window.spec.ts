@@ -403,8 +403,16 @@ test('busy Export keeps its disabled Close button visible during scrolling', asy
   await dialog.getByLabel('Export format').selectOption('still');
   await dialog.getByRole('button', { name: 'Export frame…', exact: true }).click();
   await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, 'finishStillExport'))).toBe('function');
-  await dialog.evaluate(element => { element.scrollTop = element.scrollHeight; });
-  expect(await dialog.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  const body = dialog.locator('.popup-body');
+  await expect.poll(() => body.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
+  await body.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  expect(await body.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  await expect(dialog).toHaveJSProperty('scrollTop', 0);
+  expect(await dialog.evaluate(element => {
+    const header = element.querySelector('header')!.getBoundingClientRect();
+    const body = element.querySelector('.popup-body')!.getBoundingClientRect();
+    return Math.abs(header.bottom - body.top);
+  })).toBeLessThan(1);
   const close = dialog.getByRole('button', { name: 'Close dialog', exact: true });
   await expect(close).toBeDisabled();
   await expect(close).toBeInViewport({ ratio: 1 });
@@ -910,15 +918,26 @@ async function setup(page: Page, live = false) {
 }
 
 test('Export keeps keyboard focus inside and returns it to the invoking command', async ({ page }) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Run with the isolated licensing test fixture.');
+  await page.addInitScript(token => {
+    if (window === window.top) localStorage.setItem('splash-license-v1', token!);
+  }, license);
   const f = await setup(page);
   const file = page.getByRole('button', { name: 'File', exact: true });
+  const exportCommand = page.getByRole('button', { name: 'Export…', exact: true });
   await page.getByLabel('Drawing stage', { exact: true }).focus();
   await page.keyboard.press('F10');
   const open = async () => {
     await expect(file).toBeFocused();
     await page.keyboard.press('ArrowDown');
-    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
-    await expect(page.getByRole('button', { name: 'Export…', exact: true })).toBeFocused();
+    await expect(exportCommand).toBeVisible();
+    const enabledCommands = await page.locator('#application-menu-File button:enabled').count();
+    for (let i = 0; i < enabledCommands; i++) {
+      if (await exportCommand.evaluate(element => element === document.activeElement)) break;
+      await page.keyboard.press('ArrowDown');
+    }
+    await expect(exportCommand).toBeFocused();
     await page.keyboard.press('Enter');
   };
   await open();

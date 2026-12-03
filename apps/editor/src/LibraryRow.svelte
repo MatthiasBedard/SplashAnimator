@@ -157,7 +157,6 @@
     border-radius: 6px;
     width: min(420px, 90vw);
     max-height: 85vh;
-    overflow: auto;
   }
   :global(.popup-library-row::backdrop) {
     background: #0006;

@@ -69,11 +69,15 @@
     padding: 0;
     max-width: calc(100vw - 24px);
     max-height: calc(100dvh - 24px);
-    overflow: auto;
-    scroll-padding-block-start: 48px;
+    overflow: clip;
+  }
+  :where(dialog.popup-window[open]) {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
   }
   :where(.popup-body) {
     min-width: 0;
+    overflow: auto;
     padding: 16px 20px;
   }
 </style>

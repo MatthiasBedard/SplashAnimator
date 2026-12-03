@@ -16,6 +16,7 @@ test('scrolling a popup keeps its title and close button visible', async ({ page
   const help = page.getByRole('dialog', { name: 'Editor help', exact: true });
   await page.setViewportSize({ width: 640, height: 300 });
   const close = help.getByRole('button', { name: 'Close dialog', exact: true });
+  const body = help.locator('.popup-body');
   const headerEdges = () => help.evaluate(dialog => {
     const box = dialog.getBoundingClientRect();
     const header = dialog.querySelector('header')!.getBoundingClientRect();
@@ -26,8 +27,11 @@ test('scrolling a popup keeps its title and close button visible', async ({ page
     };
   });
   await expect.poll(headerEdges).toEqual({ left: 0, top: 0, width: 0 });
-  await help.evaluate(dialog => { dialog.scrollTop = dialog.scrollHeight; });
-  expect(await help.evaluate(dialog => dialog.scrollTop)).toBeGreaterThan(0);
+  await expect.poll(() => body.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
+  await body.hover();
+  await page.mouse.wheel(0, 500);
+  await expect.poll(() => body.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  await expect(help).toHaveJSProperty('scrollTop', 0);
   await expect.poll(headerEdges).toEqual({ left: 0, top: 0, width: 0 });
   await expect(close).toBeInViewport({ ratio: 1 });
   await expect(help.getByRole('heading', { name: 'Editor help', exact: true })).toBeInViewport({ ratio: 1 });

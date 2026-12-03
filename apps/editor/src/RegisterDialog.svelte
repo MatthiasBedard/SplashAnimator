@@ -178,7 +178,6 @@
     box-sizing: border-box;
     width: min(670px, calc(100vw - 32px));
     max-height: calc(100dvh - 32px);
-    overflow: auto;
     background: #292c36;
     color: inherit;
   }

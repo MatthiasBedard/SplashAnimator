@@ -284,7 +284,6 @@
     border-radius: 8px;
     width: min(600px, 90vw);
     max-height: 85vh;
-    overflow: auto;
   }
   p { font-size: 13px; line-height: 1.5; }
   button { border-color: #777c8b; }

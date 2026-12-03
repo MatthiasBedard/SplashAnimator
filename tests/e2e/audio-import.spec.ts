@@ -1013,8 +1013,10 @@ test('imports audio from an empty timeline cell onto its unlocked layer', async 
   await expect(help).toHaveJSProperty('open', true);
   await expect(help.getByText('Sun AU', { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 1024, height: 400 });
-  await dialog.evaluate(node => { node.scrollTop = node.scrollHeight; });
-  expect(await dialog.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  const body = dialog.locator('.popup-body');
+  await body.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  expect(await body.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  await expect(dialog).toHaveJSProperty('scrollTop', 0);
   await expect(dialog.getByRole('button', { name: 'Close dialog', exact: true })).toBeInViewport({ ratio: 1 });
   await expect(header.getByRole('heading', { name: 'Import audio', exact: true })).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: testInfo.outputPath('import-audio-scrolled.png') });
