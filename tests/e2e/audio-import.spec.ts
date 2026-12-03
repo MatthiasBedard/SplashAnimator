@@ -4,7 +4,7 @@ import {dropAudioOnStage,dropFlacOnTimeline,importAudioIntoLibraryFolder,openLib
 import {duplicateAudioClipFromTimeline,moveAudioClipFromTimeline,moveAudioClipToPlayhead} from '../audio-clip-position';
 import {audioFadeFixture,applyAudioFadePreset,trimAudioWaveform} from '../audio-fade-preset';
 import {largeDistinctAudioFixture,stereoTimelineWaveformFixture,verifyStereoTimelineWaveform,timelineAudioStateFixture,timelineMixControlFixture,toggleTimelineClipMix,unavailableLayerAudioFixture,prepareRangeBeforeMissingAudio,prepareRangeWithManualWav,verifyPartialLayerWaveforms,verifyTimelineAudioState} from '../timeline-audio-state';
-import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWaveformFixture,selectedHighRateOpusFixture,verifyDenseEnvelopeWaveforms,verifyDenseEnvelopeWav,verifyRepeatWaveform} from '../timeline-audio-repeats';
+import {denseEnvelopeWaveformFixture,mixedRateEnvelopeWaveformFixture,repeatWaveformFixture,selectedHighRateOpusFixture,streamOpusFixture,verifyStreamOpus,verifyDenseEnvelopeWaveforms,verifyDenseEnvelopeWav,verifyRepeatWaveform} from '../timeline-audio-repeats';
 import {prepareHalfRateAudio,verifyHighPrecisionWav,verifyPcm24Export,verifyPcm24Selection,verifyPcm8Export,verifyQuarterRateAudio} from '../audio-preview-rate';
 import {test,expect,type Page} from '@playwright/test';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
@@ -2059,21 +2059,7 @@ test('exports a prepared 8 kHz selection as 48 kHz Opus', async ({ page }, testI
 test('audio-only Opus keeps Stream phase and stereo curves in full downloads and selected saves', async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
-  const project = newProject();
-  project.fps = 20;
-  project.duration = 14;
-  const layer = project.layers[0];
-  layer.keys = [0, 2, 10].map(frame => ({ frame, shapes: [] }));
-  const path = 'assets/audio/stream.wav';
-  const source = Array.from({ length: 5280 }, (_, i) => Math.round(16384 * Math.sin(i * 2 * Math.PI * 450 / 48000)));
-  project.assets = [{ id: 'tone', path, audio: {
-    name: 'Tone', format: 'pcm16-wav', sampleRate: 48000, channels: 1, frames: source.length,
-  } }];
-  setAudioClips(project, [{ id: 'stream', assetId: 'tone', layerId: layer.id, startFrame: 2, startMode: 'stream',
-    offsetSamples: 240, endSamples: 5040, gain: .75, loopToEnd: true,
-    leftVolumeEnvelope: [{ sample: 0, gain: .8 }, { sample: 4799, gain: .2 }],
-    rightVolumeEnvelope: [{ sample: 0, gain: .2 }, { sample: 4799, gain: .8 }],
-  }]);
+  const { project, path, source, bytes } = streamOpusFixture();
   await page.addInitScript(({ project, license }) => {
     if (window !== window.top || !license) return;
     localStorage.setItem('splash-license-v1', license);
@@ -2092,7 +2078,7 @@ test('audio-only Opus keeps Stream phase and stereo curves in full downloads and
   await settings.getByRole('button', { name: 'Prepare Opus audio…', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Preview audio', exact: true });
   await dialog.getByLabel(`WAV for ${path}`).setInputFiles({
-    name: 'stream.wav', mimeType: 'audio/wav', buffer: Buffer.from(pcm16WavFixture([source], 48000)),
+    name: 'stream.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),
   });
   const prepare = dialog.getByRole('button', { name: 'Prepare audio', exact: true });
   await prepare.click();
@@ -2116,38 +2102,7 @@ test('audio-only Opus keeps Stream phase and stereo curves in full downloads and
   expect(saved.active).toBe(true);
   await writeFile(testInfo.outputPath('stream-selected.opus'), Uint8Array.from(saved.bytes));
   for (const [first, frames, encoded] of [[0, 33600, [...await readFile(full)]], [7200, 24000, saved.bytes]] as const) {
-    const decoded = await page.evaluate(async ({ encoded, first, source }) => {
-      const audio = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(Uint8Array.from(encoded).buffer);
-      const errors = [], leadingErrors = [], silentPeaks = [];
-      for (let channel = 0; channel < audio.numberOfChannels; channel++) {
-        const data = audio.getChannelData(channel);
-        let error = 0, energy = 0, leadingError = 0, leadingEnergy = 0, silentPeak = 0;
-        for (let i = 0; i < data.length; i++) {
-          const age = first + i - 4800;
-          if (age < -960 || age >= 20160) silentPeak = Math.max(silentPeak, Math.abs(data[i]));
-          if (age < 0 || age >= 19200) continue;
-          const phase = age % 4800, fraction = phase / 4799;
-          const gain = channel === 0 ? .8 - .6 * fraction : .2 + .6 * fraction;
-          const expected = source[240 + phase] * .75 * gain / 32768;
-          if (first && i < 480) {
-            leadingError += (data[i] - expected) ** 2;
-            leadingEnergy += expected ** 2;
-          }
-          if (phase < 480 || phase >= 4320) continue;
-          error += (data[i] - expected) ** 2;
-          energy += expected ** 2;
-        }
-        errors.push(Math.sqrt(error / energy));
-        if (leadingEnergy) leadingErrors.push(Math.sqrt(leadingError / leadingEnergy));
-        silentPeaks.push(silentPeak);
-      }
-      return { frames: audio.length, rate: audio.sampleRate, channels: audio.numberOfChannels, errors, leadingErrors, silentPeaks };
-    }, { encoded, first, source });
-    expect(decoded).toMatchObject({ frames, rate: 48000, channels: 2 });
-    for (const error of decoded.errors) expect(error).toBeLessThan(.15);
-    if (first) expect(decoded.leadingErrors).toHaveLength(2);
-    for (const error of decoded.leadingErrors) expect(error).toBeLessThan(.25);
-    for (const peak of decoded.silentPeaks) expect(peak).toBeLessThan(.015);
+    await verifyStreamOpus(page, encoded, source, first, frames);
   }
   expect(await recovery(page)).toEqual(project);
 });
