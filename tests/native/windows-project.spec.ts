@@ -3818,7 +3818,7 @@ test('Windows imports and reopens Sound Designer II with a raw resource fork', a
   }
 });
 
-for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','sowt.aifc','sowt24.aifc','sowt32.aifc','aifc','in24.aifc','in32.aifc','42n1.aifc','23ni.aifc','raw.aifc','ima4.aifc','ogg','wav','extensible.wav','partial-pcm.wav','wide24.wav','wide-side-float.wav','pcm8.wav','pcm8.aiff','float.wav','extensible-float.wav','pcm32.wav','pcm32.aiff','float.aifc','float64.aifc','extensible-float64.wav','mulaw.aifc','alaw.aifc','mulaw.wav','alaw.wav','rifx.wav','rf64.wav','bw64','au'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
+for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','sowt.aifc','sowt24.aifc','sowt32.aifc','aifc','in24.aifc','in32.aifc','42n1.aifc','23ni.aifc','raw.aifc','ima4.aifc','ogg','wav','extensible.wav','partial-pcm.wav','wide24.wav','wide-side-float.wav','pcm8.wav','pcm8.aiff','float.wav','extensible-float.wav','pcm32.wav','pcm32.aiff','float.aifc','float64.aifc','extensible-float64.wav','mulaw.aifc','alaw.aifc','mulaw.wav','alaw.wav','rifx.wav','rf64.wav','bw64','au','little-endian.snd'] as const)test(`Windows audio import retains keyboard focus and reopens placed clips with saved assets (${stereoFormat})`, async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-wav-keys-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -3943,6 +3943,7 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
       const pcm16 = rifx || rf64 || bw64 ? pcm24.map(channel => channel.map(sample => sample >> 8)) : undefined;
       const sowtDepth = extension === 'sowt24.aifc' ? 24 : extension === 'sowt32.aifc' ? 32 : undefined;
       const sowtSamples = sowtDepth === 24 ? pcm24 : pcm32;
+      const littleAu = extension === 'little-endian.snd';
       const wideFloat = extension === 'wide-side-float.wav';
       const wideMask = wideFloat ? 0x6cf : extension === 'wide24.wav' ? 0xff : undefined;
       const wideSamples = wideMask ? Array.from({ length: 8 }, (_, channel) =>
@@ -3950,7 +3951,8 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
           const pulse = frame % 16;
           return pulse === channel ? .5 : pulse === channel + 8 ? -.5 : 0;
         })) : undefined;
-      const source = wideSamples
+      const source = littleAu ? Buffer.from(auFixture(pcm24, 4, 48000, false, true))
+        : wideSamples
         ? Buffer.from(extensibleWavFixture(wideSamples.map(samples => samples.map(sample => wideFloat ? sample : sample * 8388608)),
           48000, wideFloat ? 32 : 24, wideFloat, wideFloat ? 32 : 24, wideMask))
         : sowtDepth ? Buffer.from(pcmAifcFixture(sowtSamples, sowtDepth, 3, true))
@@ -3967,24 +3969,26 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
         await writeFile(test.info().outputPath('source-recorded.flac'), source);
       }
       if (oggFlac) await writeFile(test.info().outputPath('source-ogg-flac.oga'), source);
-      if (sowtDepth || wideMask) {
+      if (sowtDepth || wideMask || littleAu) {
         const malformed = Buffer.from(source);
         if (wideMask) malformed.writeUInt32LE(0, 40);
+        else if (littleAu) malformed.writeUInt32LE(malformed.length, 4);
         else malformed.writeUInt16BE(16, 26);
         const beforeRejected = await recovery();
         const assetsBefore = await readdir(path.join(folder, 'assets', 'audio'));
-        await input.setInputFiles({ name: wideMask ? 'unmapped.wav' : 'invalid-sowt.aifc',
-          mimeType: wideMask ? 'audio/wav' : 'audio/aiff', buffer: malformed });
+        await input.setInputFiles({ name: littleAu ? 'invalid.snd' : wideMask ? 'unmapped.wav' : 'invalid-sowt.aifc',
+          mimeType: littleAu ? 'audio/basic' : wideMask ? 'audio/wav' : 'audio/aiff', buffer: malformed });
         await action.press('Enter');
-        await expect(dialog.getByRole('alert')).toContainText(wideMask ? 'speaker mask' : 'inconsistent AIFF audio data');
+        await expect(dialog.getByRole('alert')).toContainText(
+          littleAu ? 'Invalid AU audio data offset' : wideMask ? 'speaker mask' : 'inconsistent AIFF audio data');
         expect(await recovery()).toBe(beforeRejected);
         expect(await readdir(path.join(folder, 'assets', 'audio'))).toEqual(assetsBefore);
       }
       const original=Buffer.from(source);
-      const wideSource = wideMask ? test.info().outputPath(`keyboard.${extension}`) : undefined;
-      if (wideSource) {
-        await writeFile(wideSource, source);
-        await input.setInputFiles(wideSource);
+      const diskSource = wideMask || littleAu ? test.info().outputPath(`keyboard.${extension}`) : undefined;
+      if (diskSource) {
+        await writeFile(diskSource, source);
+        await input.setInputFiles(diskSource);
       } else await input.setInputFiles({
         name: `keyboard.${extension}`,
         mimeType: extension === 'au' ? 'audio/basic' : oggFlac?'audio/ogg':flac?'audio/flac':extension === 'mp3' ? 'audio/mpeg' : ima4 || unsignedAifc || taggedPcm || sowtDepth || extension==='aiff'||(extension==='aifc'||extension==='sowt.aifc')||(extension==='pcm8.aiff'||extension==='pcm32.aiff'||extension==='float.aifc'||float64Aifc||(g711!==undefined&&!g711Wav))?'audio/aiff':bw64||rf64||rifx||g711Wav||extension==='wav'||extension==='extensible.wav'||partialPcm||extension==='pcm8.wav'||extension==='float.wav'||extension==='extensible-float.wav'||float64Wav||extension==='pcm32.wav'?'audio/wav':'audio/ogg',
@@ -4053,7 +4057,7 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
         await writeFile(test.info().outputPath('imported-pcm8.wav'),wave);
         for(let frame=0;frame<11520;frame++)for(let channel=0;channel<2;channel++)expect(wave.readInt16LE(44+(frame*2+channel)*2)).toBe((pcm8[channel][frame]-128)*256);
       }
-      if(extension==='au'||extension==='aiff'||(extension==='aifc'||extension==='sowt.aifc')||taggedPcm===24||extension==='wav'||extension==='extensible.wav'||partialPcm){
+      if(littleAu||extension==='au'||extension==='aiff'||(extension==='aifc'||extension==='sowt.aifc')||taggedPcm===24||extension==='wav'||extension==='extensible.wav'||partialPcm){
         if (partialPcm) await writeFile(test.info().outputPath('source-partial-pcm.wav'), source);
         await writeFile(test.info().outputPath('imported-pcm24.wav'),wave);
         for(let frame=0;frame<11520;frame++)for(let channel=0;channel<2;channel++)expect(wave.readInt16LE(44+(frame*2+channel)*2)).toBe(Math.min(32767,Math.max(-32768,Math.floor(pcm24[channel][frame]/256+.5))));
@@ -4065,14 +4069,14 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
         expect(wave).toEqual(Buffer.from(pcm16WavFixture(expected, 48000)));
         await writeFile(test.info().outputPath('imported-sowt.wav'), wave);
       }
-      if (wideSamples && wideSource) {
+      if (wideSamples) {
         const expected = [0, 1].map(side => wideSamples[side].map((front, frame) => Math.round(
           32768 * (front + Math.SQRT1_2 * wideSamples[2][frame] +
             .5 * (wideSamples[4 + side][frame] + wideSamples[6 + side][frame])) / (2 + Math.SQRT1_2))));
         expect(wave).toEqual(Buffer.from(pcm16WavFixture(expected, 48000)));
-        expect(await readFile(wideSource)).toEqual(original);
         await writeFile(test.info().outputPath('imported-wide.wav'), wave);
       }
+      if (diskSource) expect(await readFile(diskSource)).toEqual(original);
       expect(source).toEqual(original);
     }
     const placed=await projectSnapshot(page);
