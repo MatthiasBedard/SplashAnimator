@@ -35,6 +35,7 @@ import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { addDenseTimeline, denseDrawingProject } from '../e2e/dense-drawing-project';
 import { expectSource, fillSource, sourceEditor } from '../e2e/monaco-source';
 import { auFixture } from '../au-fixture';
+import { soundDesignerFixture, splitSoundDesignerFixture } from '../sound-designer-fixture';
 import { pcm32WavFixture, float32WavFixture, pcm8WavFixture, pcm16WavFixture, pcm24WavFixture, extensibleWavFixture, g711WavFixture, rifxWavFixture, rf64WavFixture, bw64WavFixture } from '../wav-fixture';
 import { g711AifcFixture, float32AifcFixture, float64AifcFixture, pcm32AiffFixture, pcmAifcFixture, pcm8AiffFixture, pcm24AiffFixture, taggedPcmAifcFixture, unsignedPcmAifcFixture } from '../aiff-fixture';
 import { applyChannelPreset, stereoChannelPresetFixture, timelinePanFixture, verifyTimelinePanPlayback } from '../timeline-pan-playback';
@@ -3476,6 +3477,88 @@ test('Windows exports 96 kHz edits in remembered Event WAV and converted HTML Op
   } finally {
     await app?.close();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test('Windows imports and reopens Sound Designer II with a raw resource fork', async ({ playwright }, testInfo) => {
+  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
+  const root = testInfo.outputPath('native-sound-designer');
+  const project = newProject(fixtureName), folder = path.join(root, project.name + '.spl');
+  await mkdir(folder, { recursive: true });
+  const store = new NodeDirectoryStore(folder);
+  await saveProject(store, project, null);
+  const pcm = [[-16384, -2048, 8192, 30000], [16000, 4096, 0, -30000]].map(channel =>
+    Array.from({ length: 2400 }, (_, frame) => channel[frame % channel.length]));
+  const { data, resource } = splitSoundDesignerFixture(soundDesignerFixture(
+    pcm.map(channel => channel.map(sample => sample * 256)), 24, 48000));
+  const source = path.join(root, 'Legacy.sd2'), fork = path.join(root, 'Legacy.rsrc');
+  const invalid = path.join(root, 'Truncated.rsrc');
+  await Promise.all([writeFile(source, data), writeFile(fork, resource), writeFile(invalid, resource.subarray(0, -1))]);
+  const app = await launchNative(playwright.chromium, root, 'sound-designer-profile');
+  try {
+    const { page } = app;
+    await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('button', { name: 'Register…', exact: true }).click();
+    const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+    const code = registration.getByLabel('Signed license code');
+    if (await code.isVisible()) {
+      await code.fill(await readFile(license!, 'utf8'));
+      await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+      await expect(registration.getByRole('status')).toContainText('License registered.');
+    }
+    await page.keyboard.press('Escape');
+    await openNativeProject(app, folder);
+    const timeline = page.getByLabel('Timeline frames', { exact: true });
+    await timeline.press('Home');
+    await page.getByRole('button', { name: 'Control', exact: true }).click();
+    await page.getByRole('button', { name: 'Import audio...', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Import audio', exact: true });
+    const input = dialog.getByLabel('Audio file', { exact: true });
+    const companion = dialog.getByLabel('Resource fork companion (optional)', { exact: true });
+    const submit = dialog.getByRole('button', { name: 'Import audio asset', exact: true });
+    const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+    const before = await recovery();
+    await dialog.getByLabel('Place on timeline at frame 1', { exact: true }).check();
+    await input.setInputFiles(source);
+    await companion.setInputFiles(invalid);
+    await submit.click();
+    await expect(dialog.getByRole('alert')).toContainText('resource map');
+    expect(await recovery()).toBe(before);
+    expect((await loadProject(store)).project).toEqual(project);
+    expect(await readdir(path.join(folder, 'assets', 'audio')).catch((cause: NodeJS.ErrnoException) => {
+      if (cause.code !== 'ENOENT') throw cause;
+      return [];
+    })).toEqual([]);
+    await companion.setInputFiles(fork);
+    await submit.click();
+    await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
+    const authored = await projectSnapshot(page), [asset] = authored.assets;
+    expect(asset.audio).toEqual({ name: 'Legacy.sd2', format: 'pcm16-wav', sampleRate: 48000, channels: 2, frames: 2400 });
+    expect(authored.audioClips).toMatchObject([{ assetId: asset.id, layerId: project.layers[0].id, startFrame: 0 }]);
+    const expected = pcm16WavFixture(pcm, 48000);
+    expect(await store.readAudio(asset.path)).toEqual(expected);
+    await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+    await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state', 'ready');
+    const wave = page.locator(`[data-layer-audio="${project.layers[0].id}"] [data-layer-audio-samples]`);
+    await expect(wave).toHaveAttribute('d', /^M/);
+    const waveform = (await wave.getAttribute('d'))!;
+    await timeline.press('Control+z');
+    await expect.poll(() => projectSnapshot(page)).toEqual(project);
+    await timeline.press('Control+Shift+z');
+    await expect.poll(() => projectSnapshot(page)).toEqual(authored);
+    await timeline.press('Control+s');
+    await expect.poll(async () => (await loadProject(store)).project).toEqual(authored);
+    await page.getByRole('button', { name: 'Close ' + fixtureName, exact: true }).click();
+    await openNativeProject(app, folder);
+    await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state', 'ready');
+    await expect(wave).toHaveAttribute('d', waveform);
+    expect(await store.readAudio(asset.path)).toEqual(expected);
+    expect(await readFile(source)).toEqual(Buffer.from(data));
+    expect(await readFile(fork)).toEqual(Buffer.from(resource));
+    await writeFile(path.join(root, 'imported.wav'), await store.readAudio(asset.path));
+  } finally {
+    await app.close();
   }
 });
 
