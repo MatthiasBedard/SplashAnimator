@@ -2847,8 +2847,9 @@ test('Windows exports a browser script preview with two linked sounds', async ({
   const longRun = process.env.SPLASH_QA_LONG_AUDIO_CLOCK === '1';
   const nativeIntervals = longRun ? 1800 : 300;
   const resumedIntervals = longRun ? 1800 : 30;
-  const nativeTimeout = longRun ? 75000 : 20000;
-  test.setTimeout(longRun ? 195000 : 90000);
+  const publishedIntervals = nativeIntervals;
+  const checkpointTimeout = longRun ? 75000 : 20000;
+  test.setTimeout(longRun ? 315000 : 90000);
   const root = testInfo.outputPath('native-script-preview');
   const folder = path.join(root, fixtureName + '.spl');
   await mkdir(folder, { recursive: true });
@@ -2972,7 +2973,7 @@ test('Windows exports a browser script preview with two linked sounds', async ({
       live: number; contexts: AudioContextState[];
     });
     const waitForNativeTick = (tick: number) => expect.poll(async () => (await sound()).samples.at(-1)?.tick ?? 0,
-      { timeout: nativeTimeout }).toBeGreaterThanOrEqual(tick);
+      { timeout: checkpointTimeout }).toBeGreaterThanOrEqual(tick);
     const nativePlay = playerFrame.getByRole('button', { name: 'Play scripts', exact: true });
     const nativePause = playerFrame.getByRole('button', { name: 'Pause scripts', exact: true });
     await nativePlay.click();
@@ -3129,9 +3130,12 @@ test('Windows exports a browser script preview with two linked sounds', async ({
       await expect.poll(playerStatus).toContain('NotAllowedError: Audio activation was denied.');
       await expect.poll(probe).toMatchObject({ starts: [], active: 0, state: 'suspended' });
       await play.click();
-      await expect.poll(async () => (await probe()).samples.at(-1)?.tick ?? 0, { timeout: 20000 }).toBeGreaterThanOrEqual(301);
+      const waitForTick = (tick: number) => expect.poll(() => player.evaluate(() =>
+        Reflect.get(window, 'scriptPreviewProbe')().samples.at(-1)?.tick ?? 0), { timeout: checkpointTimeout })
+        .toBeGreaterThanOrEqual(tick);
+      await waitForTick(1 + publishedIntervals);
       const running = await probe();
-      const checkpoint = running.samples.find(sample => sample.tick === 301)!;
+      const checkpoint = running.samples.find(sample => sample.tick === 1 + publishedIntervals)!;
       const drift = checkpoint.time - running.starts[0].when - (checkpoint.tick - 1) / project.fps;
       expect(Math.abs(drift)).toBeLessThan(.12);
       expect(running.active).toBe(2);
@@ -3161,18 +3165,27 @@ test('Windows exports a browser script preview with two linked sounds', async ({
         const offset = (Math.floor((resumeTick - 1) * rate / project.fps) % frames) / rate;
         expect(resumed.starts[index + 2].offset).toBeCloseTo(offset, 8);
       }
-      await expect.poll(async () => (await probe()).samples.at(-1)?.tick ?? 0, { timeout: 20000 })
-        .toBeGreaterThanOrEqual(resumeTick + 300);
+      await waitForTick(resumeTick + publishedIntervals);
       const continued = await probe();
-      const resumedCheckpoint = continued.samples.find(sample => sample.tick === resumeTick + 300)!;
-      const resumedDrift = resumedCheckpoint.time - resumed.starts[2].when - 300 / project.fps;
+      const resumedCheckpoint = continued.samples.find(sample => sample.tick === resumeTick + publishedIntervals)!;
+      const resumedDrift = resumedCheckpoint.time - resumed.starts[2].when - publishedIntervals / project.fps;
       expect(continued.starts).toEqual(resumed.starts);
+      expect(continued.active).toBe(2);
       expect(Math.abs(resumedDrift)).toBeLessThan(.12);
+      const checkpoints = [];
+      for (const [origin, when] of [[1, running.starts[0].when], [resumeTick, resumed.starts[2].when]]) {
+        for (let interval = 300; interval <= publishedIntervals; interval += 300) {
+          const sample = continued.samples.find(sample => sample.tick === origin + interval)!;
+          const difference = sample.time - when - interval / project.fps;
+          expect(Math.abs(difference)).toBeLessThan(.12);
+          checkpoints.push({ tick: sample.tick, interval, drift: difference });
+        }
+      }
       await player.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide')));
       await expect.poll(probe).toMatchObject({ active: 0, state: 'closed' });
       expect(requests).toEqual([]);
       await writeFile(testInfo.outputPath('windows-script-clock.json'), JSON.stringify({
-        engine: publishedPlayer.name(), version: browser.version(),
+        engine: publishedPlayer.name(), version: browser.version(), publishedIntervals, checkpoints,
         checkpoint, drift, resumeTick, resumedCheckpoint, resumedDrift, starts: resumed.starts,
       }, null, 2));
     } finally {
