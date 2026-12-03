@@ -71,6 +71,6 @@
   class="layer-option"
   aria-label={`Toggle lock ${layer.name}`}
   aria-pressed={layer.locked}
-  title="Toggle lock"
+  title={layer.locked ? 'Unlock layer' : 'Lock layer'}
   onclick={() => toggle('locked')}><LayerOptionIcon kind="lock" active={layer.locked} /></button
 >
