@@ -171,7 +171,7 @@
   import { needsStereoClipMix } from '../../../packages/audio/src/clip-timing';
   import { audioSampleRange, averageStereoChannels } from '../../../packages/audio/src/pcm';
   import { hasSceneGraphicAudio, sceneSoundtrackAssets } from '../../../packages/audio/src/graphic-symbol-audio';
-  import { hasPlacedMovieAudio, movieLoopSampleRate, offlineSceneSoundtrack, planLoopingMovieSoundtrack, planMovieSoundtrack } from '../../../packages/audio/src/movie-soundtrack';
+  import { hasPlacedMovieAudio, movieLoopSampleRate, offlineSceneSoundtrack, planLoopingMovieSoundtrack, planMovieSoundtrack, planMovieSoundtrackWithEvents } from '../../../packages/audio/src/movie-soundtrack';
   import { audioClipStopFrame, skippedTimelineAudioStarts, timelineWaveformSampleRate, waveformClipSamples, waveformMovieCues } from './audio-waveform';
   import AudioPreview from './AudioPreview.svelte';
   import VideoAudioExport from './VideoAudioExport.svelte';
@@ -12950,7 +12950,8 @@
   });
   const htmlLoopMovieAudio = $derived(htmlAudioFormat === 'wav-loop');
   const htmlUseMovieAudio = $derived(sceneHasMovieAudio && (htmlLoopMovieAudio ||
-    ((htmlAudioFormat==='wav'||htmlAudioFormat==='opus') && (htmlIncludeMovieAudio || !sceneAudioAssets.length))));
+    ((htmlAudioFormat==='wav'||htmlAudioFormat==='opus'||htmlAudioFormat==='wav-events') &&
+      (htmlIncludeMovieAudio || !sceneAudioAssets.length))));
   const firstPassSoundtrackAssets = $derived.by(() => {
     const ids = new Set(sceneMovieWaveform.cues.map(cue => cue.clip.assetId));
     return [...new Set([...sceneAudioAssets, ...project.assets.filter(asset => ids.has(asset.id))])];
@@ -12968,7 +12969,17 @@
       return { assets: [], error: cause instanceof Error ? cause.message : String(cause) };
     }
   });
+  const htmlMovieEventSources = $derived.by(() => {
+    if (!htmlUseMovieAudio || htmlAudioFormat !== 'wav-events') return { assets: [], error: '' };
+    try {
+      const { cues, events } = planMovieSoundtrackWithEvents(project, undefined, true);
+      const ids = new Set([...sceneAudioAssets.map(asset => asset.id), ...cues.map(cue => cue.clip.assetId),
+        ...events.map(clip => clip.assetId)]);
+      return { assets: project.assets.filter(asset => ids.has(asset.id)), error: '' };
+    } catch (cause) { return { assets: [], error: String(cause) }; }
+  });
   const htmlTimelineAssets = $derived(htmlLoopMovieAudio ? movieLoopSources.assets :
+    htmlUseMovieAudio && htmlAudioFormat === 'wav-events' ? htmlMovieEventSources.assets :
     htmlUseMovieAudio ? firstPassSoundtrackAssets : sceneAudioAssets);
   const htmlRequiredAssets = $derived([...new Set([
     ...(htmlAudioFormat === 'none' ? [] : htmlTimelineAssets), ...(htmlIncludeButtonSounds ? htmlButtonAssets : []),
@@ -12987,7 +12998,7 @@
     ...(appIncludeAudio ? appTimelineAssets : []), ...(appIncludeButtonSounds ? htmlButtonAssets : []),
   ])]);
   const htmlAudioReady = $derived((htmlAudioFormat === 'none' || htmlTimelineAssets.length > 0) &&
-    (htmlLoopMovieAudio ? !movieLoopSources.error : (!htmlUseMovieAudio || !sceneMovieWaveform.error)) &&
+    (htmlLoopMovieAudio ? !movieLoopSources.error : (!htmlUseMovieAudio || !sceneMovieWaveform.error && !htmlMovieEventSources.error)) &&
     (htmlAudioAutomatic || htmlRequiredAssets.every(asset => htmlAudioFiles[asset.path])));
   const appAudioReady = $derived((!appIncludeAudio || appTimelineAssets.length > 0) &&
     (appLoopsMovieAudio ? !movieLoopSources.error : (!appUseMovieAudio || !sceneMovieWaveform.error)) &&
@@ -22130,10 +22141,10 @@
                 {#if independentAudioAvailable}<option value="wav-events">WAV with independent Event and Start sounds</option>{/if}
                 {#if sceneHasMovieAudio}<option value="wav-loop">WAV with looping Movie Clip audio</option>{/if}
               </select></label>
-              {#if (htmlAudioFormat==='wav'||htmlAudioFormat==='opus')&&sceneHasMovieAudio}
+              {#if (htmlAudioFormat==='wav'||htmlAudioFormat==='opus'||htmlAudioFormat==='wav-events')&&sceneHasMovieAudio}
                 {#if sceneAudioAssets.length}<label><input type="checkbox" disabled={busy} bind:checked={htmlIncludeMovieAudio} /> Include Movie Clip audio</label>{/if}
                 {#if htmlUseMovieAudio}<p>The player plays one scene pass with Movie Clip audio and offers Replay at the end.</p>
-                  {#if sceneMovieWaveform.error}<p role="alert">{sceneMovieWaveform.error}</p>{/if}
+                  {#if htmlMovieEventSources.error || sceneMovieWaveform.error}<p role="alert">{htmlMovieEventSources.error || sceneMovieWaveform.error}</p>{/if}
                 {/if}
               {/if}
               {#if htmlAudioFormat === 'opus'}
@@ -22153,8 +22164,8 @@
                   <p>Movie Clips keep their own clock as the animation loops. Event and Start sounds play independently. For a clipping check, choose mixed WAV or Opus.</p>
                   {#if movieLoopSources.error}<p role="alert">{movieLoopSources.error} Choose WAV for a single pass.</p>{/if}
                 {:else if htmlAudioFormat === 'wav-events'}
-                  <p>Event sounds can continue during Pause and overlap on repeat. Start plays only if the same sound is idle. For a clipping check, choose mixed WAV or Opus.</p>
-                  {#if sceneHasMovieAudio}<p>Choose WAV with looping Movie Clip audio to include Movie Clips and independent scene sounds.</p>{/if}
+                  <p>Event sounds can continue during Pause. Start plays only if the same sound is idle. For a clipping check, choose mixed WAV or Opus.</p>
+                  {#if htmlUseMovieAudio}<p>Event sounds can finish after the picture stops.</p>{/if}
                 {:else}
                   <label><input type="checkbox" bind:checked={htmlRejectClipping} disabled={busy} /> Stop export if the mix clips</label>
                 {/if}

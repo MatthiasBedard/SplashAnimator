@@ -911,7 +911,7 @@ if(next<poses.length)requestAnimationFrame(play);}catch{c.dataset.capture='error
 }).catch(()=>{c.dataset.capture='error';${wave?"transport.textContent='Replay unavailable';":''}});`
     : undefined;
   const onePassSoundtrack = soundtrack?.onePass === true;
-  if (soundtrack?.onePass !== undefined && (!onePassSoundtrack || soundtrack.events || soundtrack.movieLoop))
+  if (soundtrack?.onePass !== undefined && (!onePassSoundtrack || soundtrack.movieLoop))
     throw Error('Invalid single-pass HTML soundtrack.');
   const eventAudio = soundtrack && (soundtrack.events || soundtrack.movieLoop)
     ? htmlEventAudio(soundtrack, p.duration, p.fps, webFiles ? folderMedia : (_path, data) => data)

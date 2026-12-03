@@ -63,7 +63,7 @@ export function htmlEventAudio(soundtrack: HTMLSoundtrack, frames: number, fps: 
       ...(stopSample === undefined ? {} : { stopSample }),
       path: addWav(`assets/audio/event-${index + 1}.wav`, cue.bytes, cue.frames) };
   });
-  return { main, cues, channels, sampleRate, gain: events?.gain ?? 1, movieLoop };
+  return { main, cues, channels, sampleRate, gain: events?.gain ?? 1, movieLoop, onePass: soundtrack.onePass === true };
 }
 
 function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, stopEvents: HTMLButtonElement | null,
@@ -105,9 +105,22 @@ function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, 
     if (!playback) return;
     try {
       const position = playback.position();
-      setStopAvailable(position.eventsPlaying);
       draw(0, position.absoluteFrame);
       canvas.dataset.frame = String(position.frame);
+      if (position.ended) {
+        paused = true;
+        transport.disabled = false;
+        transport.textContent = 'Replay animation';
+        canvas.dataset.audio = 'ended';
+        release();
+        return;
+      }
+      if (position.tailPlaying) {
+        transport.disabled = true;
+        transport.textContent = 'Finishing Event sounds…';
+        canvas.dataset.audio = 'tail';
+      }
+      setStopAvailable(position.eventsPlaying);
       raf = requestAnimationFrame(paint);
     } catch { fail(); }
   }
@@ -162,7 +175,7 @@ function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, 
       request.signal.throwIfAborted();
       const loop = manifest.movieLoop;
       playback = start(audio, main, events, { fps, endFrame: loop?.endFrame ?? frames, sampleRate: manifest.sampleRate,
-        playbackGain: manifest.gain, loop: true, movieLoop: loop ? { startFrame: loop.startFrame, sceneFrames: frames } : undefined });
+        playbackGain: manifest.gain, loop: !manifest.onePass, movieLoop: loop ? { startFrame: loop.startFrame, sceneFrames: frames } : undefined });
       loading = undefined;
       show(false);
       transport.disabled = false;
@@ -173,7 +186,9 @@ function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, 
   if (stopEvents) stopEvents.onclick = () => {
     try {
       playback?.stopEvents();
-      setStopAvailable(false);
+      // During a finishing tail, paint restores the Replay control before
+      // disabling the focused Stop Event sounds button.
+      if (!transport.disabled) setStopAvailable(false);
     } catch { fail(); }
   };
   const stop = () => {

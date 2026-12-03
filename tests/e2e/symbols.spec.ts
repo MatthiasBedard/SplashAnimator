@@ -2,6 +2,7 @@ import { openExportSettings } from './export-settings';
 import { readFile, writeFile } from 'node:fs/promises';
 import { pcm16WavFixture } from '../wav-fixture';
 import { openWebExport, readWebDownload } from './web-export-files';
+import { installMovieAudioClock } from '../test-movie-audio';
 import { generateMotionFrames } from '../../packages/animation/src/motion-frames';
 import { test, expect, type Page } from '@playwright/test';
 import { newProject, type Project } from '../../packages/document/src';
@@ -1031,6 +1032,67 @@ for (const localCues of [false, true]) test(
     await openWebExport(player, files);
     if (localCues) await verifyPublishedMovieTimelineEvents(player);
     else await verifyPublishedMovieLoop(player, samples);
+  } finally { await player.close(); }
+});
+
+test('published HTML plays one pass with Movie Clip audio and independent scene sounds', async ({ page, browser }, testInfo) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Requires the signed export fixture.');
+  const { project, path, bytes, samples } = loopMovieClipFixture('Single-pass Movie Clip', true);
+  await page.addInitScript(({ project, license }) => {
+    if (window !== window.top) return;
+    localStorage.setItem('splash-license-v1', license!);
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+  }, { project, license });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const settings = await openExportSettings(page);
+  await settings.getByLabel('Export format').selectOption('html');
+  await settings.getByLabel('HTML audio format').selectOption('wav-events');
+  await expect(settings.getByRole('checkbox', { name: 'Include Movie Clip audio', exact: true })).toBeChecked();
+  await settings.getByLabel(`WAV for ${path}`, { exact: true }).setInputFiles({
+    name: 'beep.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),
+  });
+  const [download] = await Promise.all([page.waitForEvent('download'),
+    settings.getByRole('button', { name: 'Export HTML animation…', exact: true }).click()]);
+  const files = await readWebDownload(download);
+  for (const [name, contents] of files) if (name.startsWith('assets/audio/'))
+    await writeFile(testInfo.outputPath(name.split('/').at(-1)!), contents);
+  expect(files.get('assets/audio/soundtrack.wav')).toHaveLength(44 + 7200 * 2);
+  expect([...files.keys()].filter(name => name.startsWith('assets/audio/event-'))).toHaveLength(2);
+  const player = await browser.newPage();
+  try {
+    await openWebExport(player, files);
+    const clock = await installMovieAudioClock(player, 48000);
+    const canvas = player.locator('canvas');
+    const play = player.getByRole('button', { name: 'Play animation', exact: true });
+    const replay = player.getByRole('button', { name: 'Replay animation', exact: true });
+    const at = (seconds: number) => player.evaluate(time => { Reflect.get(window, 'movieAudioClock').time = time; }, seconds);
+    await play.click();
+    await expect(canvas).toHaveAttribute('data-audio', 'playing');
+    const main = (await clock()).records[0];
+    expect(main).toMatchObject({ loop: false, rate: 48000, offset: 0 });
+    expect(main.samples).toHaveLength(7200);
+    expect(main.samples.reduce((peak, sample, index) =>
+      Math.max(peak, Math.abs(sample * main.gain - samples[index])), 0)).toBeLessThanOrEqual(main.gain / 32768);
+    await at(.053);
+    await expect.poll(async () => (await clock()).records.filter(record => record.samples.length === 4800).length).toBe(1);
+    await at(.153);
+    await expect(canvas).toHaveAttribute('data-frame', '2');
+    await expect(canvas).toHaveAttribute('data-audio', 'tail');
+    const stopEvent = player.getByRole('button', { name: 'Stop Event sounds', exact: true });
+    await expect(stopEvent).toBeEnabled();
+    expect((await clock()).records.filter(record => record.samples.length === 9600).map(record => record.when)).toEqual([.1]);
+    await at(.31);
+    await expect(replay).toBeEnabled();
+    await expect(canvas).toHaveAttribute('data-frame', '2');
+    expect(await clock()).toMatchObject({ closed: 1 });
+    await replay.click();
+    await expect(canvas).toHaveAttribute('data-frame', '0');
+    await at(.463);
+    await expect(canvas).toHaveAttribute('data-audio', 'tail');
+    await stopEvent.press('Enter');
+    await expect(replay).toBeFocused();
   } finally { await player.close(); }
 });
 

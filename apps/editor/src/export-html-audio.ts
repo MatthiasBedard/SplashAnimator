@@ -57,8 +57,6 @@ export async function prepareHTMLSoundtrack(
   if (independentEvents && (format !== 'wav' || rejectClipping)) throw Error('Independent Event playback requires the WAV Event export.');
   if (loopMovieAudio && (!includeMovieAudio || !independentEvents || format !== 'wav'))
     throw Error('Published Movie Clip looping requires the looping WAV export.');
-  if (includeMovieAudio && independentEvents && !loopMovieAudio)
-    throw Error('Choose mixed WAV or Opus to include Movie Clip audio.');
   const deadline = Date.now() + 60_000;
   const mixed = await prepareProjectAudio(project, load, {
     signal, timeoutMs: 60_000, sceneAudioBaseRate: 48_000,
