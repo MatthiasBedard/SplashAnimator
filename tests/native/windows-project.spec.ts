@@ -35,7 +35,7 @@ import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { addDenseTimeline, denseDrawingProject } from '../e2e/dense-drawing-project';
 import { expectSource, fillSource, sourceEditor } from '../e2e/monaco-source';
 import { auFixture } from '../au-fixture';
-import { soundDesignerFixture, splitSoundDesignerFixture } from '../sound-designer-fixture';
+import { macBinarySoundDesignerFixture, soundDesignerFixture, splitSoundDesignerFixture } from '../sound-designer-fixture';
 import { pcm32WavFixture, float32WavFixture, pcm8WavFixture, pcm16WavFixture, pcm24WavFixture, extensibleWavFixture, g711WavFixture, rifxWavFixture, rf64WavFixture, bw64WavFixture } from '../wav-fixture';
 import { g711AifcFixture, float32AifcFixture, float64AifcFixture, pcm32AiffFixture, pcmAifcFixture, pcm8AiffFixture, pcm24AiffFixture, taggedPcmAifcFixture, unsignedPcmAifcFixture } from '../aiff-fixture';
 import { applyChannelPreset, stereoChannelPresetFixture, timelinePanFixture, verifyTimelinePanPlayback } from '../timeline-pan-playback';
@@ -3815,7 +3815,9 @@ test('Windows exports 96 kHz edits in remembered Event WAV and converted HTML Op
   }
 });
 
-test('Windows imports and reopens Sound Designer II with a raw resource fork', async ({ playwright }, testInfo) => {
+for (const wrapped of [false, true]) test(
+  `Windows imports and reopens Sound Designer II with ${wrapped ? 'original MacBinary' : 'a raw resource fork'}`,
+  async ({ playwright }, testInfo) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = testInfo.outputPath('native-sound-designer');
   const project = newProject(fixtureName), folder = path.join(root, project.name + '.spl');
@@ -3824,11 +3826,16 @@ test('Windows imports and reopens Sound Designer II with a raw resource fork', a
   await saveProject(store, project, null);
   const pcm = [[-16384, -2048, 8192, 30000], [16000, 4096, 0, -30000]].map(channel =>
     Array.from({ length: 2400 }, (_, frame) => channel[frame % channel.length]));
-  const { data, resource } = splitSoundDesignerFixture(soundDesignerFixture(
-    pcm.map(channel => channel.map(sample => sample * 256)), 24, 48000));
-  const source = path.join(root, 'Legacy.sd2'), fork = path.join(root, 'Legacy.rsrc');
-  const invalid = path.join(root, 'Truncated.rsrc');
-  await Promise.all([writeFile(source, data), writeFile(fork, resource), writeFile(invalid, resource.subarray(0, -1))]);
+  const fixture = soundDesignerFixture(pcm.map(channel => channel.map(sample => sample * 256)), 24, 48000);
+  const { data, resource } = splitSoundDesignerFixture(fixture);
+  const name = wrapped ? 'Legacy.sd2.bin' : 'Legacy.sd2';
+  const source = path.join(root, name), fork = path.join(root, 'Legacy.rsrc');
+  const invalid = path.join(root, wrapped ? 'Truncated.sd2.bin' : 'Truncated.rsrc');
+  const bytes = wrapped ? macBinarySoundDesignerFixture(fixture, 0) : data;
+  const resourceEnd = 128 + Math.ceil(data.length / 128) * 128 + resource.length;
+  await writeFile(source, bytes);
+  if (!wrapped) await writeFile(fork, resource);
+  await writeFile(invalid, wrapped ? bytes.subarray(0, resourceEnd - 1) : resource.subarray(0, -1));
   const app = await launchNative(playwright.chromium, root, 'sound-designer-profile');
   try {
     const { page } = app;
@@ -3855,21 +3862,22 @@ test('Windows imports and reopens Sound Designer II with a raw resource fork', a
     const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
     const before = await recovery();
     await dialog.getByLabel('Place on timeline at frame 1', { exact: true }).check();
-    await input.setInputFiles(source);
-    await companion.setInputFiles(invalid);
+    await input.setInputFiles(wrapped ? invalid : source);
+    if (!wrapped) await companion.setInputFiles(invalid);
     await submit.click();
-    await expect(dialog.getByRole('alert')).toContainText('resource map');
+    await expect(dialog.getByRole('alert')).toContainText(wrapped ? 'MacBinary fork or comment bounds' : 'resource map');
     expect(await recovery()).toBe(before);
     expect((await loadProject(store)).project).toEqual(project);
     expect(await readdir(path.join(folder, 'assets', 'audio')).catch((cause: NodeJS.ErrnoException) => {
       if (cause.code !== 'ENOENT') throw cause;
       return [];
     })).toEqual([]);
-    await companion.setInputFiles(fork);
+    if (wrapped) await input.setInputFiles(source);
+    else await companion.setInputFiles(fork);
     await submit.click();
     await expect(dialog.getByRole('status')).toContainText('Audio asset imported.');
     const authored = await projectSnapshot(page), [asset] = authored.assets;
-    expect(asset.audio).toEqual({ name: 'Legacy.sd2', format: 'pcm16-wav', sampleRate: 48000, channels: 2, frames: 2400 });
+    expect(asset.audio).toEqual({ name, format: 'pcm16-wav', sampleRate: 48000, channels: 2, frames: 2400 });
     expect(authored.audioClips).toMatchObject([{ assetId: asset.id, layerId: project.layers[0].id, startFrame: 0 }]);
     const expected = pcm16WavFixture(pcm, 48000);
     expect(await store.readAudio(asset.path)).toEqual(expected);
@@ -3889,8 +3897,8 @@ test('Windows imports and reopens Sound Designer II with a raw resource fork', a
     await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state', 'ready');
     await expect(wave).toHaveAttribute('d', waveform);
     expect(await store.readAudio(asset.path)).toEqual(expected);
-    expect(await readFile(source)).toEqual(Buffer.from(data));
-    expect(await readFile(fork)).toEqual(Buffer.from(resource));
+    expect(await readFile(source)).toEqual(Buffer.from(bytes));
+    if (!wrapped) expect(await readFile(fork)).toEqual(Buffer.from(resource));
     await writeFile(path.join(root, 'imported.wav'), await store.readAudio(asset.path));
   } finally {
     await app.close();
