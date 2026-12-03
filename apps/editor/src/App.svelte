@@ -2326,8 +2326,7 @@
   import { hasAnnotationKey } from '../../../packages/document/src/frame-annotation-owner';
   import { MAX_FRAME_COMMENT_LENGTH, prepareFrameComment } from '../../../packages/document/src/frame-comments';
   import BitmapTraceDialog from './BitmapTraceDialog.svelte';
-  import { isFullBitmapPlacement, prepareBitmapTrace, type BitmapTrace } from './bitmap-trace';
-  import type { BitmapTraceDetail } from '../../../packages/geometry/src/bitmap-trace';
+  import { isFullBitmapPlacement, prepareBitmapTrace, type BitmapTrace, type BitmapTraceSettings } from './bitmap-trace';
   import {
     transformBitmap,
     bitmapHandle,
@@ -10858,7 +10857,8 @@
     if (asset?.dataUrl) return { shape, asset };
   }
   let bitmapTraceDialog = $state.raw<{
-    prepare: (detail: BitmapTraceDetail, signal: AbortSignal) => Promise<BitmapTrace>;
+    source: { dataUrl: string; width: number; height: number };
+    prepare: (settings: BitmapTraceSettings, signal: AbortSignal) => Promise<BitmapTrace>;
     apply: (trace: BitmapTrace) => void;
     cancel: () => void;
   } | null>(null);
@@ -10888,9 +10888,10 @@
           throw Error('The original bitmap selection changed. Reopen Trace bitmap.');
       };
       const owner: NonNullable<typeof bitmapTraceDialog> = {
-        async prepare(detail, signal) {
+        source: { dataUrl: asset.dataUrl!, width: asset.width, height: asset.height },
+        async prepare(settings, signal) {
           current();
-          const trace = await prepareBitmapTrace(asset, detail, signal);
+          const trace = await prepareBitmapTrace(asset, settings, signal);
           current();
           return trace;
         },
@@ -10903,9 +10904,11 @@
               ...structuredClone(bitmap), id: id(), kind: 'polygon', bitmap: undefined, gradient: undefined,
               closed: true, fillRule: 'evenodd', fill: paint.fill, points: [],
               opacity: paint.opacity * (bitmap.opacity ?? 1),
-              contours: paint.contours.map(ring => ring.map(p => ({
-                x: p.x * bitmap.width / trace.width, y: p.y * bitmap.height / trace.height,
-              }))),
+              // Fitted curves keep their handles, scaled from trace pixels to the placed bitmap.
+              contours: paint.contours.map(ring => ring.map(node => {
+                const place = (p: { x: number; y: number }) => ({ x: p.x * bitmap.width / trace.width, y: p.y * bitmap.height / trace.height });
+                return { ...place(node), ...(node.in ? { in: place(node.in) } : {}), ...(node.out ? { out: place(node.out) } : {}) };
+              })),
             }));
             const candidate = structuredClone(before), key = candidate.layers.find(layer => layer.id === track)!
               .keys.find(k => k.frame === exposure)!;

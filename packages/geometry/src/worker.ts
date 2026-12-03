@@ -16,7 +16,7 @@ import { planVacatedInkHealing } from './join-recolored-fills';
 import { prepareEraseDrawing, type VectorEraseRequest } from './erase';
 import { hit } from './index';
 import { prepareWorkerShapeDrawing, type ShapeDrawing } from './shape-drawing';
-import { traceBitmapRaster, type BitmapTraceRaster } from './bitmap-trace';
+import { traceBitmapRaster, type BitmapTraceOptions, type BitmapTraceRaster } from './bitmap-trace';
 import type { Vector, Point } from '@splash/document';
 import { strokeToFill } from './strokes';
 import { connectedPaint } from './connected';
@@ -28,7 +28,7 @@ self.onmessage = (
   event: MessageEvent<{
     id: number;
     shapes: Vector[];
-    bitmapTrace?: BitmapTraceRaster;
+    bitmapTrace?: BitmapTraceRaster & { options?: BitmapTraceOptions };
     region?: RegionOperation;
     regionPaint?: string[];
     regionPaintOmissions?: string[];
@@ -69,7 +69,8 @@ self.onmessage = (
   const { id, shapes, erase, convert, bucket, connected, paint, clip, region, fit } = event.data;
   try {
     if (event.data.bitmapTrace) {
-      self.postMessage({ id, result: traceBitmapRaster(event.data.bitmapTrace) });
+      const { options, ...raster } = event.data.bitmapTrace;
+      self.postMessage({ id, result: traceBitmapRaster(raster, options) });
       return;
     }
     if (event.data.strokeSelection) {

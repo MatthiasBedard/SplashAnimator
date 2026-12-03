@@ -1070,6 +1070,10 @@ dialog.script-preview-dialog::backdrop,
   background: #11151cbf;
   backdrop-filter: blur(4px);
 }
+/* Trace Bitmap needs room for its settings beside a before/after preview. */
+.bitmap-trace-dialog.bitmap-trace-dialog {
+  width: min(1060px, calc(100vw - 32px));
+}
 .dialog p {
   line-height: 1.7;
 }
