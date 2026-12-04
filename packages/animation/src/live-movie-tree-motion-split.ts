@@ -1,28 +1,11 @@
+import { applyLiveSplitParts, splitLiveCorrespondences, splitLiveGradientOptions, splitLiveRotations } from './live-split-recipe';
 import { validateLiveGraphicData } from '../../document/src/live-motion';
 import { selectionTrajectoryStamp } from './selection-trajectory';
-import {
-  validateProject,
-  symbolArtworks,
-  type Project,
-  type Layer,
-  type LiveMotionSpan,
-  type MotionSpanOptions,
-  type Vector,
-} from '../../document/src';
-import { validateMotionRotation, type MotionRotation } from '../../document/src/motion-rotation';
-import { type MotionContourCorrespondence } from '../../document/src/motion-contour';
-import {
-  createMotionFrameSampler,
-  motionProgress,
-  affinePose,
-  resolveAutomaticGradientPairs,
-} from './motion-frames';
+import { validateProject, symbolArtworks, type Project, type Layer, type LiveMotionSpan, type Vector } from '../../document/src';
+import { createMotionFrameSampler, motionProgress } from './motion-frames';
 import { keyframeSplitEases } from './motion-keyframe-ease';
 import { splitSymbolPlacementKeys } from './motion-spans';
 import { splitPreservedMotionPath } from './motion-path';
-import { motionRotationDelta } from './motion-rotation';
-import { matchStraightMotionNodes } from './motion-resample';
-import { shiftMotionContourStart } from './motion-nodes';
 import { sameMotionArtwork } from './motion-ownership';
 import { compileMovieClockPlan } from './movie-clock-plan';
 
@@ -111,8 +94,7 @@ function prepareMovieTreeSplit(
     // original topology, including unrelated tracks and pre-span exposures.
     const topology = selectionTrajectoryStamp(compileMovieClockPlan(project));
     current();
-    const middle = sourcePlan.sample(at),
-      nodeMatching = span.correspondence?.nodes;
+    const middle = sourcePlan.sample(at);
     // Root geometry depends on authored instance fields, not descendant artwork.
     // Fully qualify the real tree once above and preserve its whole clock plan
     // below. A private metadata-only movie context keeps the unchanged shared
@@ -179,138 +161,9 @@ function prepareMovieTreeSplit(
           : keyframeSplitEases(span.opacityEase, fraction,atKey),
       paintEases =
         span.paintEase === undefined ? undefined : keyframeSplitEases(span.paintEase, fraction,atKey);
-    let correspondences: [
-      MotionContourCorrespondence | undefined,
-      MotionContourCorrespondence | undefined,
-    ] = [nodeMatching ? { nodes: nodeMatching } : undefined, span.correspondence];
-    if (span.correspondence?.source) {
-      const { source, ...target } = span.correspondence;
-      correspondences = [
-        {
-          source: structuredClone(source),
-          ...(target.nodes !== undefined ? { nodes: structuredClone(target.nodes) } : {}),
-        },
-        Object.keys(target).length ? structuredClone(target) : undefined,
-      ];
-    }
-    if (typeof nodeMatching === 'object' && nodeMatching.hints) {
-      let shared: number[][] | undefined;
-      first.forEach((shape, i) => {
-        const indices: number[][] = [],
-          c = span.correspondence!;
-        const target = shiftMotionContourStart(last[i], c.start ?? 0, c.reverse ?? false, c.order),
-          source = c.source
-            ? shiftMotionContourStart(
-                shape,
-                c.source.start ?? 0,
-                c.source.reverse ?? false,
-                c.source.order,
-              )
-            : shape;
-        matchStraightMotionNodes(
-          source,
-          target,
-          nodeMatching.hints,
-          nodeMatching.curves === true,
-          nodeMatching.distance === true,
-          (ring) => indices.push(ring),
-        );
-        if (shared && JSON.stringify(shared) !== JSON.stringify(indices))
-          throw Error('Preserved hints require shared expanded indices across artwork.');
-        shared = indices;
-      });
-      const hints = nodeMatching.hints;
-      correspondences = [
-        {
-          ...correspondences[0],
-          nodes: {
-            ...nodeMatching,
-            hints: hints.map((ring, r) => ring.map(([a], i) => [a, shared![r][i]] as const)),
-          },
-        },
-        {
-          ...correspondences[1],
-          nodes: {
-            ...nodeMatching,
-            hints: hints.map((ring, r) => ring.map(([, b], i) => [shared![r][i], b] as const)),
-          },
-        },
-      ];
-    }
-    let options: [MotionSpanOptions | undefined, MotionSpanOptions | undefined] = [
-      span.options,
-      span.options,
-    ];
-    const matching = span.options?.gradientStops;
-    if (typeof matching === 'object') {
-      let pairs: readonly (readonly [number, number])[] | undefined =
-        matching.pairs === 'auto' ? undefined : matching.pairs;
-      if (matching.pairs === 'auto')
-        for (let i = 0; i < first.length; i++) {
-          const resolved = resolveAutomaticGradientPairs(first[i], last[i]);
-          if (!resolved) continue;
-          if (pairs && JSON.stringify(pairs) !== JSON.stringify(resolved))
-            throw Error(
-              'Preserved automatic gradient splits require shared correspondence across artwork.',
-            );
-          pairs = resolved;
-        }
-      if (pairs) {
-        for (const shape of middle)
-          if (shape.gradient) {
-            const groups = shape.gradient.stops.filter(
-              (stop, i, stops) => i === 0 || stop.offset !== stops[i - 1].offset,
-            );
-            if (groups.length !== pairs.length)
-              throw Error('Preserved gradient pairing requires distinct resolved split groups.');
-          }
-        options = [
-          {
-            ...span.options,
-            gradientStops: { pairs: pairs.map(([from], i) => [from, i] as const) },
-          },
-          { ...span.options, gradientStops: { pairs: pairs.map(([, to], i) => [i, to] as const) } },
-        ];
-      }
-    }
-    let rotations: [MotionRotation | undefined, MotionRotation | undefined] = [
-      span.rotation,
-      span.rotation,
-    ];
-    if (!span.rotationKeys && span.rotation && span.rotation.direction !== 'shortest') {
-      const progress = motionProgress(fraction, span.ease),
-        rotation = span.rotation;
-      const derive = (right: boolean): MotionRotation => {
-        const counts = first.map((shape, i) => {
-          const angle = (s: Vector) => (span.options?.affine ? affinePose(s).rotation : s.rotation);
-          const from = angle(shape),
-            to = angle(last[i]),
-            mid = angle(middle[i]),
-            total = motionRotationDelta(from, to, rotation),
-            wanted = total * (right ? 1 - progress : progress),
-            base = motionRotationDelta(right ? mid : from, right ? to : mid, {
-              ...rotation,
-              turns: 0,
-            });
-          const turns = Math.round(
-              (wanted - base) / (rotation.direction === 'clockwise' ? 360 : -360),
-            ),
-            result = { ...rotation, turns };
-          validateMotionRotation(result);
-          const actual = motionRotationDelta(right ? mid : from, right ? to : mid, result);
-          if (
-            Math.abs(actual - wanted) >
-            32 * Number.EPSILON * Math.max(1, Math.abs(actual), Math.abs(wanted))
-          )
-            throw Error('Preserved rotation split is numerically unresolved.');
-          return turns;
-        });
-        if (counts.some((turns) => turns !== counts[0]))
-          throw Error('Preserved rotation splits require shared extra-turn counts on each half.');
-        return { ...rotation, turns: counts[0] };
-      };
-      rotations = [derive(false), derive(true)];
-    }
+    const correspondences = splitLiveCorrespondences(span, first, last);
+    const options = splitLiveGradientOptions(span, first, last, middle);
+    const rotations = splitLiveRotations(span, first, last, middle, fraction);
     let paths = [span.path, span.path];
     if (span.path) {
       const dx = last[0].x - first[0].x,
@@ -327,21 +180,7 @@ function prepareMovieTreeSplit(
       );
     }
     const halves = [structuredClone(span), structuredClone(span)];
-    for (let i = 0; i < 2; i++) {
-      const half = halves[i];
-      half.ease = structuredClone(eases[i]);
-      if (opacityEases) half.opacityEase = structuredClone(opacityEases[i]);
-      if (paintEases) half.paintEase = structuredClone(paintEases[i]);
-      if (options[i] !== undefined) half.options = structuredClone(options[i]);
-      if (rotations[i] !== undefined) half.rotation = structuredClone(rotations[i]);
-      if (paths[i] !== undefined) half.path = structuredClone(paths[i]);
-      if (correspondences[i] !== undefined)
-        half.correspondence = structuredClone(correspondences[i]);
-      else if (span.correspondence !== undefined) delete half.correspondence;
-    }
-    halves[0].end = at;
-    halves[1].id = rightId;
-    halves[1].start = at;
+    applyLiveSplitParts(span, halves, { eases, opacityEases, paintEases, options, rotations, paths, correspondences }, at, rightId);
     splitSymbolPlacementKeys(span, at-span.start, halves);
     const draft: Layer = {
       ...layer,
