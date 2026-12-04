@@ -35,7 +35,7 @@ async function withProjectAvCapture<T extends object>(project:Project,load:(path
    sampleRate:48000,channelCount:audioChannels,rejectClipping}),stopped]);
   active();
   const frames=remembered?await Promise.race([prepareRememberedVideoProject(snapshot,'webm',{range:capturedRange as VideoCaptureOptions['range'],bitrate,keyFrameInterval,maxBytes},{signal:controller.signal,validate:active}),stopped]):snapshot;active();
-  const opening=createVideoFrameReplay(frames,{start:capture.start,end:capture.end},{signal:controller.signal,timeoutMs:remaining(),validate:active});
+  const opening=createVideoFrameReplay(frames,{start:capture.start,end:capture.end},{samples:options.samples, signal:controller.signal,timeoutMs:remaining(),validate:active});
   replay=opening instanceof Promise?await Promise.race([opening,stopped]):opening;active();
   const delivery=deliver({settings:{width:capture.width,height:capture.height,frameCount:capture.count,rate:capture.rate,scale:capture.scale,bitrate:capture.bitrate,keyFrameInterval:capture.keyFrameInterval},channels:mixed.channels,audioBitrate,readFrame:async(index)=>{
    active();const image=await replay!.seek(capture.start+index);active();progress?.(index+1,capture.count);active();return new Uint8Array(image.data);

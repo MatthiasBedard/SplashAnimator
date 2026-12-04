@@ -16,7 +16,7 @@ export function videoTimebase(fps:number):{rate:number;scale:number}{
  throw new Error('Video frame rate has no supported exact rational timebase.');
 }
 
-export interface VideoCaptureOptions{range?:{start:number;end:number};bitrate?:number;keyFrameInterval?:number;timeoutMs?:number;maxBytes?:number;progress?:(done:number,total:number)=>void}
+export interface VideoCaptureOptions{samples?:number;range?:{start:number;end:number};bitrate?:number;keyFrameInterval?:number;timeoutMs?:number;maxBytes?:number;progress?:(done:number,total:number)=>void}
 
 /** Original capture/container admission without allocating a native encoder. */
 export function videoCaptureSettings(project:Project,container:'ivf'|'webm'|'mp4',options:VideoCaptureOptions={}){

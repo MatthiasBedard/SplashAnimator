@@ -142,6 +142,7 @@
   }
   $effect(()=>{const value=JSON.stringify(panelLayout);try{localStorage.setItem(PANEL_LAYOUT_KEY,value);}catch{/* Workspace preferences are optional when storage is unavailable. */}});
   import FFmpegExport from './FFmpegExport.svelte';
+  import { deliveryPresets, type DeliveryPreset } from './video-presets';
   import NativeFFmpegExport, { type Capture, type VideoProfile } from './NativeFFmpegExport.svelte';
   import MaskPreview from './MaskPreview.svelte';
   import LiveTestMovie from './LiveTestMovie.svelte';
@@ -13717,7 +13718,17 @@
     finally{gifExport=null;busy=false;}
   }
   let videoExport = $state<AbortController | null>(null);
-  let videoBitrate = $state(4000000), videoKeyFrameInterval = $state(1), videoRemembered = $state(false);
+  let browserPreset = $state<DeliveryPreset | 'custom'>('balanced'), videoSamples = $state(1), customVideoBitrate = $state(false);
+  function applyBrowserPreset(key: DeliveryPreset) {
+    browserPreset = key;
+    const preset = deliveryPresets[key];
+    customVideoBitrate = false;
+    videoBitrate = preset.mbps * 1_000_000;
+    videoSamples = preset.samples;
+    videoKeyFrameInterval = preset.interval;
+    mp4OptionsRevision++;
+  }
+  let videoBitrate = $state(4000000), videoKeyFrameInterval = $state(60), videoRemembered = $state(false);
   const videoEncodingAvailable = typeof globalThis.VideoEncoder !== 'undefined' && typeof globalThis.VideoFrame !== 'undefined';
   const mp4EncodingAvailable=videoEncodingAvailable&&typeof globalThis.VideoEncoder.isConfigSupported==='function';
   let mp4OptionsRevision=0;
@@ -13767,10 +13778,14 @@
     ['mp4', 'webm'].includes(videoFormat) &&
     (!browserAudioApi || browserAudioCodec === 'unavailable'));
   let videoAudioJob=$state<AbortController|null>(null);
-  let videoAudioOwner:{save:boolean;format:VideoAudioFormat;picker:typeof gifSavePicker;snapshot:Project;range:{start:number;end:number}|undefined;bitrate:number;keyFrameInterval:number;audioBitrate:number;audioChannels:1|2|undefined;remembered:boolean;active:(controller?:AbortController)=>void;load?:((path:string,signal:AbortSignal)=>Promise<Blob>)}|undefined;
+  let videoAudioOwner:{save:boolean;format:VideoAudioFormat;picker:typeof gifSavePicker;snapshot:Project;range:{start:number;end:number}|undefined;bitrate:number;keyFrameInterval:number;samples:number;audioBitrate:number;audioChannels:1|2|undefined;remembered:boolean;active:(controller?:AbortController)=>void;load?:((path:string,signal:AbortSignal)=>Promise<Blob>)}|undefined;
   async function exportBrowserVideo(format: 'mp4' | 'webm' | 'ivf', save = false) {
     if (busy || !canPublishOutput()) return;
     error = '';
+    if (!Number.isSafeInteger(videoBitrate) || videoBitrate < 1 || videoBitrate > 100_000_000) {
+      error = 'Enter a whole video bitrate from 1 to 100,000,000 bits/s.';
+      return;
+    }
     try { videoRange(); } catch (cause) { error = String(cause); return false; }
     if (format === 'ivf' || !browserUsesAudio)
       return runConfiguredExport(() => format === 'mp4' ? downloadMp4(save) : downloadVideo(format, save));
@@ -13797,14 +13812,14 @@
       if(!Number.isSafeInteger(keyFrameInterval)||keyFrameInterval<1||keyFrameInterval>300)throw Error('Video keyframe interval must be a whole number from 1 to 300.');
       const allowedBitrates=format==='mp4'?mp4AudioBitrates:opusBitratePresets;
       if(!allowedBitrates.includes(audioBitrate)||audioChannels===0)throw Error('Invalid video audio bitrate or channel choice.');
-      const options = () => JSON.stringify([videoRemembered,videoBitrate,videoKeyFrameInterval,...audioSettings(),
+      const options = () => JSON.stringify([videoRemembered,videoBitrate,videoSamples,videoKeyFrameInterval,...audioSettings(),
         videoFormat,includeVideoAudio,videoRejectClipping,exportRangeStart,exportRangeEnd]);
       const expected = options();
       const snapshot=structuredClone($state.snapshot(project)),signature=JSON.stringify(snapshot);
       const assets=offlineWavReferences(snapshot);
       if(!assets.length)throw Error('Project has no audio clips.');
       const store=timelineAudioFolder?audioDirectory(timelineAudioFolder):undefined;
-      const owner:NonNullable<typeof videoAudioOwner>= {save,format,picker:save?gifSavePicker:undefined,snapshot,range,bitrate,keyFrameInterval,audioBitrate,audioChannels,remembered,
+      const owner:NonNullable<typeof videoAudioOwner>= {save,format,picker:save?gifSavePicker:undefined,snapshot,range,bitrate,keyFrameInterval,samples:videoSamples,audioBitrate,audioChannels,remembered,
         active:controller=>{license.assertOutputAllowed();controller?.signal.throwIfAborted();if(videoAudioOwner!==owner||modal!=='export'||project!==original||projectFolder!==folder||manifest!==savedManifest||historyTick!==revision||projectRenderSignature!==signature||options()!==expected||(controller&&videoAudioJob!==controller))throw Error('Audio-video source, folder or options changed. Export was not published.');},
         load:store?async(path,signal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}):undefined};
       if (!owner.load && assets.some(asset => !videoAudioFiles[asset.path]))
@@ -13832,7 +13847,7 @@
       if(owner.save&&(!handle||typeof openWritable!=='function'))throw Error(`Invalid ${label} audio save destination.`);
       active();begun=performance.now();timer=setTimeout(timeout,60000);status=`Preparing ${label} project audio…`;
       const load=async(path:string,signal:AbortSignal)=>{active();const file=capturedFiles.get(path);if(file)return file;if(!owner.load)throw Error(`Choose the WAV for ${path}.`);const blob=await owner.load(path,signal);active();return blob;};
-      const capture={range:owner.range,bitrate:owner.bitrate,keyFrameInterval:owner.keyFrameInterval,remembered:owner.remembered,timeoutMs:Math.max(1,Math.ceil(60000-(performance.now()-begun))),validate:()=>active(),progress:(done:number,total:number)=>{active();status=`Rendering ${label} audio-video: ${done} / ${total}`;}};
+      const capture={samples:owner.samples,range:owner.range,bitrate:owner.bitrate,keyFrameInterval:owner.keyFrameInterval,remembered:owner.remembered,timeoutMs:Math.max(1,Math.ceil(60000-(performance.now()-begun))),validate:()=>active(),progress:(done:number,total:number)=>{active();status=`Rendering ${label} audio-video: ${done} / ${total}`;}};
       const download=(bytes:Uint8Array)=>{
         active();
         const url=URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>],{type:mime})),link=document.createElement('a');link.href=url;link.download=filename;
@@ -13934,7 +13949,7 @@
       const remembered=videoRemembered,bitrate=videoBitrate,keyFrameInterval=videoKeyFrameInterval,
         range=videoRange();
       const context=()=>JSON.stringify([frame,layerId,groupScope,modal,!!preview,!!symbolEditing,sampledStageMode,mp4OptionsRevision,
-        videoRemembered,videoBitrate,videoKeyFrameInterval,exportRangeStart,exportRangeEnd]);
+        videoRemembered,videoBitrate,videoSamples,videoKeyFrameInterval,exportRangeStart,exportRangeEnd]);
       const expected=context(),signature=JSON.stringify($state.snapshot(project));
       const snapshot=validateProject($state.snapshot(project));
       const active=()=>{
@@ -13954,7 +13969,7 @@
       if(save&&(!handle||typeof openWritable!=='function'))throw Error('Invalid MP4 save destination.');
       if(save){started=performance.now();timer=setTimeout(()=>controller.abort(Error('MP4 export timed out.')),60000);}
       active();const api=await Promise.race([import('./export-mp4'),stopped]);active();
-      const result=await Promise.race([api.exportProjectMp4(snapshot,controller.signal,{range,remembered,bitrate,keyFrameInterval,validate:active,
+      const result=await Promise.race([api.exportProjectMp4(snapshot,controller.signal,{samples:videoSamples,range,remembered,bitrate,keyFrameInterval,validate:active,
         timeoutMs:Math.max(1,Math.ceil(60000-(performance.now()-started!))),progress:(done,total)=>{active();status=`Encoding silent MP4: ${done} / ${total}`;}}),stopped]);active();
       if(handle){
         const {createMediaWritableDestination}=await Promise.race([import('../../../packages/export-video/src/media-destination'),stopped]);active();
@@ -13993,7 +14008,7 @@
       if(videoRemembered||live)playing=false;
       const remembered=videoRemembered,original=project,revision=historyTick;
       const range=videoRange(),bitrate=videoBitrate,keyFrameInterval=videoKeyFrameInterval;
-      const options=()=>JSON.stringify([videoRemembered,videoBitrate,videoKeyFrameInterval,exportRangeStart,exportRangeEnd]);
+      const options=()=>JSON.stringify([videoRemembered,videoBitrate,videoSamples,videoKeyFrameInterval,exportRangeStart,exportRangeEnd]);
       const owned=remembered||live;
       const expected=options(),snapshot=owned?structuredClone($state.snapshot(project)):clone(project),signature=owned?JSON.stringify(snapshot):'';
       const active=()=>{
@@ -14010,7 +14025,7 @@
       const capture = container === 'webm' ? exports.exportWebM : exports.exportIVF;
       if(remembered)status='Preparing remembered video artwork'+String.fromCharCode(8230);
       const prepared=remembered?await prepareRememberedVideoProject(snapshot,container,{range,bitrate,keyFrameInterval},{signal:controller.signal,validate:active}):snapshot;active();
-      const result = await capture(prepared, controller.signal, { range, bitrate, keyFrameInterval, validate: owned?active:undefined, progress: (done, total) => { active();status = `Rendering ${label} video: ${done} / ${total}`; } });
+      const result = await capture(prepared, controller.signal, { samples:videoSamples, range, bitrate, keyFrameInterval, validate: owned?active:undefined, progress: (done, total) => { active();status = `Rendering ${label} video: ${done} / ${total}`; } });
       active();
       if (handle) {
         const {createMediaWritableDestination} = await import('../../../packages/export-video/src/media-destination');
@@ -22948,10 +22963,23 @@
     {/key}
   {:else if videoFormat==='webm'||videoFormat==='mp4'||videoFormat==='ivf'}
     <fieldset><legend>Video settings</legend>
+    <label>Video preset <select aria-label="Video preset" value={browserPreset} disabled={busy} onchange={e=>applyBrowserPreset(e.currentTarget.value as DeliveryPreset)}>
+      {#each Object.entries(deliveryPresets) as [key,preset]}<option value={key}>{preset.label}</option>{/each}
+      {#if browserPreset === 'custom'}<option value="custom" disabled>Custom</option>{/if}
+    </select></label>
+    <details class="video-advanced"><summary>Advanced video settings</summary>
+    <div onchange={()=>browserPreset='custom'}>
+    <label>Anti-aliasing <select aria-label="Anti-aliasing" bind:value={videoSamples} disabled={busy}><option value={1}>Standard</option><option value={2}>2× supersampling</option><option value={4}>4× supersampling</option></select></label>
 <label><input type="checkbox" aria-label="Use remembered video motion" oninput={()=>mp4OptionsRevision++} onchange={()=>mp4OptionsRevision++} disabled={busy || !videoEncodingAvailable} bind:checked={videoRemembered}/>Evaluate remembered motion for video output</label>
-              <label>Video target bitrate <select aria-label="Video target bitrate" oninput={()=>mp4OptionsRevision++} onchange={()=>mp4OptionsRevision++} disabled={busy || !videoEncodingAvailable} bind:value={videoBitrate}><option value={1000000}>1 Mbps</option><option value={4000000}>4 Mbps</option><option value={10000000}>10 Mbps</option><option value={20000000}>20 Mbps</option></select></label>
+              <label>Video target bitrate <select aria-label="Video target bitrate" oninput={()=>mp4OptionsRevision++} disabled={busy || !videoEncodingAvailable} value={customVideoBitrate ? 'custom' : videoBitrate} onchange={e=>{
+                mp4OptionsRevision++;
+                customVideoBitrate=e.currentTarget.value==='custom';
+                if (!customVideoBitrate) videoBitrate=Number(e.currentTarget.value);
+              }}><option value={1000000}>1 Mbps</option><option value={4000000}>4 Mbps</option><option value={10000000}>10 Mbps</option><option value={12000000}>12 Mbps</option><option value={20000000}>20 Mbps</option><option value="custom">Custom bitrate</option></select></label>
+              {#if customVideoBitrate}<label>Custom bitrate (bits/s) <input type="number" min="1" max="100000000" step="1" bind:value={videoBitrate} disabled={busy} oninput={()=>mp4OptionsRevision++}/></label>{/if}
               <label>Video keyframe interval <input aria-label="Video keyframe interval" oninput={()=>mp4OptionsRevision++} type="number" min="1" max="300" step="1" disabled={busy || !videoEncodingAvailable} bind:value={videoKeyFrameInterval} /></label>
               <small>1 makes every frame independent. Larger intervals can reduce file size. Target bitrate is not a file-size guarantee.</small>
+    </div></details>
 
 
     {#if exportFormat==='all' && offlineHasSoundtrack && browserAudioUnavailable}<p class="export-warning">Audio will not be included in this video because the audio encoder is unavailable.</p>{/if}

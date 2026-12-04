@@ -33,6 +33,8 @@ export async function openExportSettings(page: Page) {
 export async function openVideoSettings(page: Page, format: 'mp4' | 'webm' | 'ivf', range?: readonly [number, number] | false) {
   const settings = await openExportSettings(page);
   await settings.getByLabel('Export format', { exact: true }).selectOption(format);
+  const advanced = settings.locator('details.video-advanced');
+  if (await advanced.count() && await advanced.getAttribute('open') === null) await advanced.locator('summary').click();
   if (range) {
     await settings.getByLabel('Export start frame').fill(String(range[0]));
     await settings.getByLabel('Export end frame').fill(String(range[1]));

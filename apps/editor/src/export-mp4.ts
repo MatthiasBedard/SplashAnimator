@@ -170,7 +170,7 @@ export async function exportProjectMp4(
     replay = await createVideoFrameReplay(
       frames,
       { start: capture.start, end: capture.end },
-      { signal: controller.signal, timeoutMs: remaining(), validate: active },
+      { samples:options.samples, signal: controller.signal, timeoutMs: remaining(), validate: active },
     );
     active();
     const encoding = encodeAvcMp4(

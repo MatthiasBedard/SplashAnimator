@@ -204,6 +204,7 @@ struct FrameRate {
 }
 
 struct Job {
+    encoding: VideoEncoding,
     id: Uuid,
     input: PathBuf,
     program: PathBuf,
@@ -333,13 +334,65 @@ fn audio_bitrate_target(
     }
 }
 
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
+pub struct VideoEncoding {
+    bitrate: Option<u32>,
+    quality: Option<u8>,
+    speed: Option<u8>,
+    key_interval: Option<u16>,
+    range_coder: Option<bool>,
+}
+
+impl VideoEncoding {
+    fn validate(&self, format: OutputFormat) -> Result<()> {
+        use OutputFormat::*;
+        let valid_quality = |q| match format {
+            Avc | Hevc => q <= 51, Webm => (4..=63).contains(&q), Mpeg => (2..=31).contains(&q), _ => false,
+        };
+        if self.quality.is_some_and(|q| !valid_quality(q))
+            || self.bitrate.is_some_and(|b| !(100_000..=100_000_000).contains(&b) || !matches!(format, Avc|Hevc|Webm|Ivf|Mpeg))
+            || (self.quality.is_some() && self.bitrate.is_some() && !matches!(format, Webm))
+            || self.speed.is_some_and(|v| v > 2 || !matches!(format, Avc|Hevc|Webm|Ivf))
+            || self.key_interval.is_some_and(|v| !(1..=300).contains(&v) || matches!(format, Avi))
+            || (self.range_coder.is_some() && !matches!(format, Matroska|Avi)) {
+            return Err("Invalid compression settings for this video format.".into());
+        }
+        Ok(())
+    }
+
+    fn apply(&self, command: &mut Command, format: OutputFormat) {
+        use OutputFormat::*;
+        if let Some(interval) = self.key_interval { command.arg("-g").arg(interval.to_string()); }
+        if let Some(range) = self.range_coder { command.args(["-coder", if range { "1" } else { "0" }]); }
+        if let Some(bitrate) = self.bitrate { command.arg("-b:v").arg(bitrate.to_string()); }
+        else if matches!(format, Webm|Ivf) { command.args(["-b:v", "3M"]); }
+        match format {
+            Avc | Hevc => {
+                command.args(["-preset", ["veryfast","fast","slow"][self.speed.unwrap_or(1) as usize]]);
+                if self.bitrate.is_none() { command.arg("-crf").arg(self.quality.unwrap_or(18).to_string()); }
+            }
+            Webm | Ivf => {
+                if matches!(format, Webm) || self.speed.is_some() {
+                    command.args(["-deadline","good","-cpu-used", ["6","3","0"][self.speed.unwrap_or(1) as usize]]);
+                }
+                if matches!(format, Webm) { command.arg("-crf").arg(self.quality.unwrap_or(12).to_string()); }
+            }
+            Mpeg if self.bitrate.is_none() => { command.arg("-q:v").arg(self.quality.unwrap_or(2).to_string()); }
+            _ => {}
+        }
+    }
+}
+
 fn choose_job(
     window: &tauri::WebviewWindow,
     request: Option<(Video, Option<Audio>)>,
     format: OutputFormat,
     requested_audio_bitrate: Option<u32>,
+    encoding: VideoEncoding,
     cancel: Arc<AtomicBool>,
 ) -> Result<Option<Job>> {
+    encoding.validate(format)?;
     let (input, video, audio, capture) = if let Some((video, audio)) = request {
         validate_video(&video)?;
         format.validate_video(&video)?;
@@ -428,6 +481,7 @@ fn choose_job(
         return Err("Choose a new file name. Existing files are preserved.".into());
     }
     Ok(Some(Job {
+        encoding,
         id: Uuid::new_v4(),
         input,
         program,
@@ -764,6 +818,7 @@ fn encoder_command(job: &Job, directory: &Path) -> Command {
     } else {
         command.arg("-frames:v").arg(video.frame_count.to_string());
     }
+    job.encoding.apply(&mut command, job.format);
     match job.format {
         OutputFormat::Matroska => command.args([
             "-c:v", "ffv1", "-pix_fmt", "bgra", "-f", "matroska", "pipe:1",
@@ -784,19 +839,18 @@ fn encoder_command(job: &Job, directory: &Path) -> Command {
         ]),
         OutputFormat::Mpeg => command.args([
             "-vf", WHITE_MATTE_FILTER,
-            "-c:v", "mpeg2video", "-pix_fmt", "yuv420p", "-q:v", "2", "-bf", "0",
+            "-c:v", "mpeg2video", "-pix_fmt", "yuv420p", "-bf", "0",
             "-fps_mode", "passthrough", "-packetsize", "2048", "-f", "vob", "pipe:1",
         ]),
         OutputFormat::Ivf => command.stdout(Stdio::null())
             .args(["-vf", WHITE_MATTE_FILTER, "-c:v", "libvpx", "-pix_fmt", "yuv420p",
-                "-b:v", "3M", "-auto-alt-ref", "0", "-lag-in-frames", "0",
+                "-auto-alt-ref", "0", "-lag-in-frames", "0",
                 "-fps_mode", "passthrough", "-f", "ivf", "-fs"])
             .arg(LIMIT.to_string()).arg(OUTPUT),
         OutputFormat::Webm => command
             .stdout(Stdio::null())
             .args([
                 "-vf", WHITE_MATTE_FILTER, "-c:v", "libvpx", "-pix_fmt", "yuv420p",
-                "-deadline", "good", "-cpu-used", "3", "-crf", "12", "-b:v", "3M",
                 "-auto-alt-ref", "0", "-lag-in-frames", "0", "-fps_mode", "passthrough",
                 "-avoid_negative_ts", "disabled", "-f", "webm", "-fs",
             ])
@@ -806,7 +860,7 @@ fn encoder_command(job: &Job, directory: &Path) -> Command {
             .stdout(Stdio::null())
             .args([
                 "-vf", WHITE_MATTE_FILTER, "-c:v", "libx264", "-pix_fmt", "yuv420p",
-                "-preset", "fast", "-crf", "18", "-bf", "0", "-fps_mode", "passthrough",
+                "-bf", "0", "-fps_mode", "passthrough",
                 "-movflags", "+faststart", "-use_editlist", "1", "-movie_timescale", "48000",
                 "-brand", "isom", "-f", "mp4", "-fs",
             ])
@@ -814,7 +868,7 @@ fn encoder_command(job: &Job, directory: &Path) -> Command {
             .arg(OUTPUT),
         OutputFormat::Hevc => command.args([
             "-vf", WHITE_MATTE_FILTER, "-c:v", "libx265", "-pix_fmt", "yuv420p",
-            "-preset", "fast", "-crf", "18", "-bf", "0", "-x265-params", "log-level=error",
+            "-bf", "0", "-x265-params", "log-level=error",
             "-tag:v", "hvc1", "-fps_mode", "passthrough", "-movflags", "+frag_keyframe+delay_moov",
             "-use_editlist", "1", "-brand", "isom", "-f", "mp4", "pipe:1",
         ]),
@@ -1133,9 +1187,10 @@ pub async fn ffmpeg_choose(
     window: tauri::WebviewWindow,
     state: State<'_, FFmpeg>,
     format: Option<OutputFormat>,
+    encoding: Option<VideoEncoding>,
 ) -> Result<Option<Selection>> {
     main_only(&window)?;
-    choose(window, state, None, format.unwrap_or_default(), None).await
+    choose(window, state, None, format.unwrap_or_default(), None, encoding.unwrap_or_default()).await
 }
 
 #[tauri::command]
@@ -1145,6 +1200,7 @@ pub async fn ffmpeg_choose_capture(
     video: Video,
     audio: Option<Audio>,
     format: Option<OutputFormat>,
+    encoding: Option<VideoEncoding>,
     audio_bitrate: Option<u32>,
 ) -> Result<Option<Selection>> {
     main_only(&window)?;
@@ -1154,6 +1210,7 @@ pub async fn ffmpeg_choose_capture(
         Some((video, audio)),
         format.unwrap_or_default(),
         audio_bitrate,
+        encoding.unwrap_or_default(),
     )
     .await
 }
@@ -1220,6 +1277,7 @@ async fn choose(
     request: Option<(Video, Option<Audio>)>,
     format: OutputFormat,
     audio_bitrate: Option<u32>,
+    encoding: VideoEncoding,
 ) -> Result<Option<Selection>> {
     let cancel = Arc::new(AtomicBool::new(false));
     {
@@ -1231,7 +1289,7 @@ async fn choose(
     }
     let owner = Arc::clone(&cancel);
     let result =
-        tauri::async_runtime::spawn_blocking(move || choose_job(&window, request, format, audio_bitrate, owner))
+        tauri::async_runtime::spawn_blocking(move || choose_job(&window, request, format, audio_bitrate, encoding, owner))
             .await;
     let mut slot = state.0.lock().map_err(err)?;
     if !slot
@@ -1383,6 +1441,7 @@ mod tests {
             "audio":null,"suggestedArguments":["-i","https://example.invalid","other-output.mkv"]
         }"#).unwrap();
         let job = Job {
+            encoding: VideoEncoding::default(),
             id: Uuid::new_v4(),
             input,
             program: std::env::current_exe().unwrap(),
@@ -1866,6 +1925,15 @@ mod tests {
                 if with_audio && matches!(format, OutputFormat::Ivf) { continue; }
                 let (_root, mut job) = fixture();
                 job.format = format;
+                job.encoding = VideoEncoding {
+                    key_interval: (!matches!(format, OutputFormat::Avi)).then_some(30),
+                    range_coder: matches!(format, OutputFormat::Avi|OutputFormat::Matroska).then_some(true),
+                    speed: matches!(format, OutputFormat::Avc|OutputFormat::Hevc|OutputFormat::Webm|OutputFormat::Ivf).then_some(2),
+                    bitrate: (matches!(format, OutputFormat::Webm|OutputFormat::Ivf) ||
+                        (with_audio && matches!(format, OutputFormat::Avc|OutputFormat::Hevc|OutputFormat::Mpeg))).then_some(2_000_000),
+                    ..Default::default()
+                };
+                job.encoding.validate(format).unwrap();
                 job.program = program.clone();
                 job.fingerprint = fingerprint;
                 job.video.width = 64;
@@ -1999,6 +2067,23 @@ mod tests {
             .unwrap();
         file.set_len(LIMIT - bytes.len() as u64 + 1).unwrap();
         assert!(reject().contains("size budget"));
+    }
+
+    #[test]
+    fn custom_compression_reaches_only_supported_encoders() {
+        let (_root, mut job) = fixture();
+        job.format = OutputFormat::Avc;
+        job.encoding = VideoEncoding { bitrate:Some(1_500_000), speed:Some(2), key_interval:Some(30), ..Default::default() };
+        assert!(job.encoding.validate(job.format).is_ok());
+        let command = encoder_command(&job, &job.input);
+        let args: Vec<_> = command.get_args().map(|a| a.to_str().unwrap()).collect();
+        for pair in [["-b:v","1500000"], ["-g","30"], ["-preset","slow"]] {
+            assert!(args.windows(2).any(|a| a == pair));
+        }
+        assert!(!args.contains(&"-crf"));
+        assert!(job.encoding.validate(OutputFormat::QuickTime).is_err());
+        job.encoding.quality=Some(18);
+        assert!(job.encoding.validate(job.format).is_err());
     }
 
     #[test]

@@ -1458,3 +1458,7 @@ dd {
 .symbol-commands { display:flex; flex-wrap:wrap; gap:6px; }
 .symbol-commands p { flex-basis:100%; }
 .library-record-properties:has(> .symbol-settings) { border:0; background:transparent; padding:0; }
+
+.video-advanced { margin: 8px 0; }
+.video-advanced summary { cursor:pointer; font-weight:600; padding:6px 0; }
+.video-advanced > div { display:grid; gap:8px; padding:6px 0; }

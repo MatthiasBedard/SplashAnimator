@@ -7,6 +7,7 @@
 </script>
 
 <script lang="ts">
+  import { deliveryPresets, type DeliveryPreset } from './video-presets';
   import { onDestroy, tick, untrack } from 'svelte';
   import { defaultMp4AudioBitrate, mp4AudioBitrates } from '../../../packages/export-video/src/aac-presets';
   import { defaultOpusBitrate, opusBitratePresets } from '../../../packages/export-video/src/opus-presets';
@@ -16,6 +17,8 @@
     hasSoundtrack: boolean; audioAvailable: boolean; working: boolean;
     setBusy: (value: boolean) => void; report: (message: string) => void; validate: () => void;
   } = $props();
+  let panel: HTMLFieldSetElement;
+  let advanced: HTMLDetailsElement;
   let phase = $state<'idle' | 'choosing' | 'capturing' | 'encoding' | 'saving'>('idle');
 
   let error = $state('');
@@ -37,6 +40,29 @@
     hevc: { label: 'HEVC MP4', saving: 'HEVC MP4' },
   } as const;
   const format = $derived(profile === 'avc' ? mp4Codec : profile);
+  const lossless = $derived(['matroska','quickTime','avi'].includes(format));
+  const vp8 = $derived(format === 'webm' || format === 'ivf');
+  const h26x = $derived(format === 'avc' || format === 'hevc');
+  let preset = $state<DeliveryPreset | 'custom'>('balanced');
+  let mbps = $state(4), crf = $state(18), vp8Quality = $state(12), mpegQuality = $state(4);
+  let speed = $state(1), interval = $state(60), samples = $state(1);
+  let rateMode = $state('quality'), rangeCoder = $state(true);
+  function applyPreset(choice: DeliveryPreset) {
+    const values = deliveryPresets[choice];
+    preset = choice;
+    mbps = values.mbps; crf = values.crf; vp8Quality = values.vp8; mpegQuality = values.mpeg;
+    speed = values.speed; interval = values.interval; samples = values.samples; rateMode = 'quality';
+    scale = 1; transparent = false; rangeCoder = true;
+  }
+  const encoding = $derived({
+    ...(format !== 'avi' && {keyInterval:interval}),
+    ...((vp8 || (!lossless && rateMode === 'bitrate')) && {bitrate:Math.round(mbps*1_000_000)}),
+    ...(h26x && rateMode === 'quality' && {quality:crf}),
+    ...(format === 'mpeg' && rateMode === 'quality' && {quality:mpegQuality}),
+    ...(format === 'webm' && {quality:vp8Quality}),
+    ...((h26x || vp8) && {speed}),
+    ...((format === 'matroska' || format === 'avi') && {rangeCoder}),
+  });
   function audioCodec(profile: keyof typeof formats) { return profile === 'avc' ? 'AAC' : profile === 'webm' ? 'Opus' : 'PCM'; }
   let job: AbortController | undefined;
   let exportButton = $state<HTMLButtonElement>();
@@ -45,9 +71,12 @@
 
   async function run() {
     if (job || working) return;
+    const invalid = panel.querySelector<HTMLInputElement>('input:invalid');
+    if (invalid) { advanced.open = true; invalid.reportValidity(); return; }
     const request = new AbortController();
     let input: Capture | undefined;
     const selectedFormat = format;
+    const compression = JSON.stringify(encoding), sampling = samples;
     const selectedProfile = formats[selectedFormat];
     const withAudio = !!prepare && hasSoundtrack && includeAudio && format !== 'ivf';
 
@@ -59,7 +88,7 @@
       request.signal.throwIfAborted();
       validate();
       input?.validate();
-      if (format !== selectedFormat) throw Error('The desktop output format changed. Retry export.');
+      if (format !== selectedFormat || JSON.stringify(encoding) !== compression || samples !== sampling) throw Error('The desktop output format changed. Retry export.');
       if ((!!prepare && hasSoundtrack && includeAudio && format !== 'ivf') !== withAudio || (withAudio && (audioChannels !== requestedChannels || rejectClipping !== protectMix ||
         (requestedBitrate !== undefined && getBitrate() !== requestedBitrate))))
         throw Error('The desktop audio settings changed. Retry export.');
@@ -96,7 +125,7 @@
         id: string; frameCount: number; width: number; height: number; audioChannels: 1 | 2 | null;
         format: typeof selectedFormat; audioBitrate: number | null;
       } | null>(video ? 'ffmpeg_choose_capture' : 'ffmpeg_choose', {
-        format: selectedFormat, ...(video && { video, audio }),
+        format: selectedFormat, encoding, ...(video && { video, audio }),
         ...(requestedBitrate !== undefined && { audioBitrate: requestedBitrate }),
       });
       if (!selection) {
@@ -165,7 +194,7 @@
               'x-splash-job': selection.id, 'x-splash-frame': String(frame + 1),
             } });
             report(`Captured ${frame - video.sourceStartFrame + 1} of ${video.frameCount} frames…`);
-          });
+          }, sampling);
         clearTimeout(timer);
         active();
       }
@@ -202,20 +231,47 @@
   }
 </script>
 
-<fieldset><legend>{prepare ? 'Video settings' : 'Encode extracted FFmpeg bundle'}</legend>
+<fieldset bind:this={panel}><legend>{prepare ? 'Video settings' : 'Encode extracted FFmpeg bundle'}</legend>
     {#if profile === 'avc'}
       <label>MP4 codec <select bind:value={mp4Codec} disabled={working}>
         <option value="avc">H.264</option><option value="hevc">HEVC</option>
       </select></label>
     {/if}
+    <label>Video preset
+      <select aria-label="Video preset" value={preset === 'custom' ? 'custom' : lossless ? 'lossless' : preset}
+        disabled={working} onchange={e=>applyPreset(e.currentTarget.value === 'lossless' ? 'balanced' : e.currentTarget.value as DeliveryPreset)}>
+        {#if lossless}<option value="lossless">Lossless</option>{:else}
+          {#each Object.entries(deliveryPresets) as [key, settings]}<option value={key}>{settings.label}</option>{/each}
+        {/if}
+        {#if preset === 'custom'}<option value="custom" disabled>Custom</option>{/if}
+      </select>
+    </label>
+    <details bind:this={advanced} class="video-advanced"><summary>Advanced video settings</summary>
+      <div onchange={()=>preset='custom'}>
+      {#if !lossless}
+        {#if !vp8}<label>Rate control <select bind:value={rateMode} disabled={working}><option value="quality">Constant quality</option><option value="bitrate">Target bitrate</option></select></label>{/if}
+        {#if vp8 || rateMode === 'bitrate'}<label>Video bitrate (Mbps) <input type="number" required min="0.1" max="100" step="0.1" bind:value={mbps} disabled={working}/></label>{/if}
+        {#if h26x && rateMode === 'quality'}<label>Quality (CRF, lower is better) <input type="number" required min="0" max="51" step="1" bind:value={crf} disabled={working}/></label>{/if}
+        {#if format === 'webm'}<label>VP8 quality (lower is better) <input type="number" required min="4" max="63" step="1" bind:value={vp8Quality} disabled={working}/></label>{/if}
+        {#if format === 'mpeg' && rateMode === 'quality'}<label>MPEG quality (lower is better) <input type="number" required min="2" max="31" step="1" bind:value={mpegQuality} disabled={working}/></label>{/if}
+        {#if h26x || vp8}<label>Encoding speed <select bind:value={speed} disabled={working}><option value={0}>Fastest</option><option value={1}>Balanced</option><option value={2}>Slower</option></select></label>{/if}
+      {:else if format !== 'quickTime'}
+        <label><input type="checkbox" bind:checked={rangeCoder} disabled={working}/>Use FFV1 range compression</label>
+      {/if}
+      {#if format !== 'avi'}<label>Maximum keyframe interval (frames) <input type="number" required min="1" max="300" step="1" bind:value={interval} disabled={working}/></label>{/if}
+      {#if prepare}<label>Anti-aliasing <select bind:value={samples} disabled={working}><option value={1}>Standard</option><option value={2}>2× supersampling</option><option value={4}>4× supersampling</option></select></label>{/if}
     {#if prepare}
       <label>Resolution <select bind:value={scale} disabled={working}>
         <option value={0.5}>Half size</option><option value={1}>Document size</option>
         <option value={2}>2× size</option><option value={4}>4× size</option>
       </select></label>
       {#if format !== 'mpeg'}
-        <label><input type="checkbox" bind:checked={transparent} disabled={working}/>Transparent background</label>
+        <label><input type="checkbox" bind:checked={transparent} disabled={working}/>{lossless ? 'Transparent background' : 'White background'}</label>
       {/if}
+    {/if}
+      </div>
+    </details>
+    {#if prepare}
       {#if hasSoundtrack && format !== 'ivf'}
         <label><input type="checkbox" bind:checked={includeAudio} disabled={working}/>Include project audio</label>
         {#if includeAudio}

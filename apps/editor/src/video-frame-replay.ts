@@ -6,10 +6,10 @@ import { createFrameReplay } from './frame-replay';
 export function createVideoFrameReplay(
   project: Project,
   range: { start: number; end: number },
-  scope: { signal: AbortSignal; timeoutMs: number; validate: () => void },
+  scope: { signal: AbortSignal; timeoutMs: number; validate: () => void; samples?: number },
 ) {
   validateLiveMotionData(project);
-  if (!project.layers.some(layer => layer.liveMotionSpans?.length))
+  if ((scope.samples ?? 1) === 1 && !project.layers.some(layer => layer.liveMotionSpans?.length))
     return createFrameReplay(project, scope);
 
   const source = structuredClone(validateProject(project));
@@ -17,7 +17,7 @@ export function createVideoFrameReplay(
     const { signal, validate } = scope;
     signal.throwIfAborted();
     validate();
-    const frames = streamProjectCanvasFrames(source, range, 1, false, signal, validate);
+    const frames = streamProjectCanvasFrames(source, range, 1, false, signal, validate, scope.samples);
     return {
       async seek(frame: number): Promise<ImageData> {
         signal.throwIfAborted();

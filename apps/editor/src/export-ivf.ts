@@ -27,7 +27,7 @@ async function exportVideo(project:Project,signal:AbortSignal,container:'ivf'|'w
   encoder=openVp8Encoder({width,height,frameCount:count,rate,scale,bitrate,keyFrameInterval,container},{signal:controller.signal,timeoutMs,maxBytes});
   // Compilation snapshots project artwork before the first await. Skipped root
   // frames still advance nested movie clocks, with button Up and scripts inert.
-  replay=await createVideoFrameReplay(project,{start,end},{signal:controller.signal,timeoutMs,validate:check});check();
+  replay=await createVideoFrameReplay(project,{start,end},{samples:options.samples, signal:controller.signal,timeoutMs,validate:check});check();
   for(let frame=start;frame<=end;frame++){
    const image=await replay.seek(frame);check();
    await encoder.append(new Uint8Array(image.data));check();

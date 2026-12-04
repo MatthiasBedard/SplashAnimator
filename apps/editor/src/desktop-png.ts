@@ -36,13 +36,14 @@ export async function captureDesktopPNGSequence(
   signal: AbortSignal,
   validate: () => void,
   consume: (frame: number, png: Blob) => Promise<void>,
+  samples = 1,
 ) {
   await captureProjectCanvasFrames(snapshot, range, scale, transparent, signal, validate, async (frame, canvas, current) => {
     const png = await new Promise<Blob>((resolve, reject) =>
       canvas.toBlob((blob) => blob ? resolve(blob) : reject(Error('Desktop PNG encoding failed.')), 'image/png'));
     current();
     await consume(frame, png);
-  });
+  }, samples);
 }
 
 /** The owned canvas is available only during the awaited frame callback. */
@@ -54,9 +55,10 @@ export async function captureProjectCanvasFrames(
   signal: AbortSignal,
   validate: () => void,
   consume: (frame: number, canvas: HTMLCanvasElement, current: () => void) => Promise<void>,
+  samples = 1,
 ) {
   for await (const { frame, canvas, current, wait } of streamProjectCanvasFrames(
-    snapshot, range, scale, transparent, signal, validate,
+    snapshot, range, scale, transparent, signal, validate, samples,
   )) {
     await wait(consume(frame, canvas, current));
     current();
@@ -71,7 +73,9 @@ export async function* streamProjectCanvasFrames(
   transparent: boolean,
   signal: AbortSignal,
   validate: () => void,
+  samples = 1,
 ) {
+  if (![1,2,4].includes(samples)) throw Error('Choose a supported anti-aliasing level.');
   const active = () => {
     signal.throwIfAborted();
     validate();
@@ -87,6 +91,7 @@ export async function* streamProjectCanvasFrames(
   const wait = <T>(pending: Promise<T>) => Promise.race([pending, cancelled]);
   const faces: FontFace[] = [];
   const canvas = document.createElement('canvas');
+  const output = samples > 1 ? document.createElement('canvas') : canvas;
   try {
     active();
     const original = validateProject(snapshot);
@@ -97,6 +102,12 @@ export async function* streamProjectCanvasFrames(
         start < 0 || end < start || end >= source.duration)
       throw Error('Invalid desktop frame range.');
     const size = captureDimensions(source.width, source.height, scale);
+    const raster = captureDimensions(size.width, size.height, samples);
+    output.width = size.width;
+    output.height = size.height;
+    const downsample = samples > 1 ? output.getContext('2d') : null;
+    if (samples > 1 && !downsample) throw Error('Cannot allocate the supersampling output canvas.');
+    if (downsample) { downsample.imageSmoothingEnabled = true; downsample.imageSmoothingQuality = 'high'; }
     const paint = resolveExportPaintAssets(source.assets, captureArtwork(source));
     const bitmaps = await wait(Promise.all(paint.bitmapAssets.map((asset) => {
       const image = new Image();
@@ -112,11 +123,11 @@ export async function* streamProjectCanvasFrames(
     await wait(document.fonts.ready);
     active();
 
-    canvas.width = size.width;
-    canvas.height = size.height;
+    canvas.width = raster.width;
+    canvas.height = raster.height;
     const context = canvas.getContext('2d');
     if (!context) throw Error('Desktop frame canvas could not be allocated.');
-    context.scale(size.width / source.width, size.height / source.height);
+    context.scale(raster.width / source.width, raster.height / source.height);
     const renderer = new CanvasStage(canvas, { transparent, images: new Map(bitmaps) });
     const clock = createMovieTreeClock();
     const opacity = createStageOpacityView(source);
@@ -149,7 +160,11 @@ export async function* streamProjectCanvasFrames(
         renderer.render({ ...rendered, assets: paint.bitmapAssets }, frame, frames, tracks);
         const current = () => { active(); prepared?.check(); };
         current();
-        yield { frame, canvas, current, wait };
+        if (downsample) {
+          downsample.clearRect(0,0,size.width,size.height);
+          downsample.drawImage(canvas,0,0,size.width,size.height);
+        }
+        yield { frame, canvas:output, current, wait };
         current();
       }
       if (frame % 16 === 15) await wait(new Promise<void>((resolve) => setTimeout(resolve, 0)));
@@ -159,5 +174,6 @@ export async function* streamProjectCanvasFrames(
     signal.removeEventListener('abort', stop);
     for (const face of faces) document.fonts.delete(face);
     canvas.width = canvas.height = 0;
+    if (output !== canvas) output.width = output.height = 0;
   }
 }
