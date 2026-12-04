@@ -707,7 +707,7 @@ for (const command of ['Shift+F5', 'context menu'] as const) {
       await page.mouse.click(point.x, point.y, { button: 'right' });
       await expect(f.timeline).toHaveAccessibleDescription(/Frames 3 to 6 selected across 2 layers/);
       expect(await menuState()).toEqual(activeMenu);
-      await items.filter({ hasText: /^Delete frames$/ }).click();
+      await page.getByRole('menu', { name: 'Editing actions' }).getByRole('menuitem', { name: 'Delete frames', exact: true }).click();
       await expect(selectionLayers).toHaveValue('visible');
     }
     const expected = structuredClone(f.p);
