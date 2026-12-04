@@ -50,8 +50,10 @@ test('the browser uses bundled themes and restores the saved appearance', async 
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('button', { name: 'Export…', exact: true }).click();
   const exportDialog = page.getByRole('dialog', { name: 'Export', exact: true });
-  await exportDialog.getByLabel('Export format').selectOption('mp4');
+  // Video formats have their own range fields; the timeline frame hint shows for image formats.
+  await exportDialog.getByLabel('Export format').selectOption('png');
   await expect(exportDialog.getByText(/^Current frame:/)).toHaveCSS('color', 'rgb(64, 91, 122)');
+  await exportDialog.getByLabel('Export format').selectOption('mp4');
   await expect(exportDialog.getByText(/^1 makes every frame independent/)).toHaveCSS('color', 'rgb(64, 91, 122)');
   await expect(exportDialog.getByRole('button', { name: 'Close export', exact: true }))
     .not.toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');

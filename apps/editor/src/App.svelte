@@ -22843,8 +22843,8 @@
           </select></label>
           {#if !htmlOpusAvailable}<p>Opus encoding is unavailable here. Choose WAV to export your soundtrack.</p>{/if}
         {/if}
-        <button class="primary-button" disabled={busy || !audioExportReady || (format==='opus' && !htmlOpusAvailable)}
-          onclick={()=>runConfiguredExport(()=>exportTimelineAudio(format))}>Export {label} audio…</button>
+        {#if license.savingAllowed}<button class="primary-button" disabled={busy || !audioExportReady || (format==='opus' && !htmlOpusAvailable)}
+          onclick={()=>runConfiguredExport(()=>exportTimelineAudio(format))}>Export {label} audio…</button>{/if}
         <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openAudioPreview(true,format)}>Prepare {label} audio…</button>
         <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openAudioPreview(true,format,true)}>Prepare selected {label} audio…</button>
       </fieldset>

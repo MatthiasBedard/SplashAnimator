@@ -47,7 +47,7 @@ test('editor help describes current authoring and the explicit script preview', 
   const help = page.getByRole('dialog', { name: 'Editor help', exact: true });
   await expect(help.getByRole('heading', { name: 'Default shortcuts' })).toBeVisible();
   await expect(help).toContainText('animate symbols with keyframes and tweens');
-  await expect(help).toContainText('Timeline playback, Test Movie and ordinary exports run without frame scripts.');
+  await expect(help).toContainText('HTML export supports main-timeline stop and play statements. Use script preview for other frame code.');
   await help.getByRole('button', { name: 'Close dialog' }).click();
   await expect(page.getByLabel('Drawing stage', { exact: true })).toBeVisible();
   await expect(page.getByText('M2', { exact: true })).toHaveCount(0);
