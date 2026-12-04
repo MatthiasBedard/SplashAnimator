@@ -70,57 +70,29 @@ export function selectionTrajectoryStamp(value: unknown): string {
     const cached = immutableStamps.get(value);
     if (cached !== undefined) return cached;
   }
-  // Writes the JSON of a typed tree in one pass, the same text as
-  // JSON.stringify of [header, [[key, child], ...]] / [type, value] nodes,
-  // without building that tree first. Every field must be a data field.
-  let out = '';
-  const write = (item: unknown): void => {
-    if (item === null) {
-      out += '["null"]';
-      return;
-    }
-    switch (typeof item) {
-      case 'number':
-        if (!Number.isFinite(item)) throw Error('Selection trajectories contain nonfinite original values.');
-        out += '["number",' + JSON.stringify(item) + ']';
-        return;
-      case 'string':
-        out += '["string",' + JSON.stringify(item) + ']';
-        return;
-      case 'boolean':
-        out += item ? '["boolean",true]' : '["boolean",false]';
-        return;
-      case 'undefined':
-        out += '["undefined",null]';
-        return;
-      case 'object': {
-        const keys = Object.keys(item);
-        // Read every descriptor before visiting children, as the complete
-        // descriptor table did: a later accessor rejects the whole object.
-        const values = new Array<unknown>(keys.length);
-        for (let i = 0; i < keys.length; i++) {
-          const field = Object.getOwnPropertyDescriptor(item, keys[i]);
+  const data = (item: unknown): unknown => {
+    if (item === null) return ['null'];
+    if (typeof item === 'number' && !Number.isFinite(item))
+      throw Error('Selection trajectories contain nonfinite original values.');
+    if (item && typeof item === 'object') {
+      const fields = Object.getOwnPropertyDescriptors(item);
+      return [
+        Array.isArray(item) ? ['array', item.length] : ['object'],
+        Object.keys(item).map((key) => {
+          const field = fields[key];
           // A final callback must not install a getter whose execution changes
           // source ownership after the final source read has already passed.
           if (!field || !Object.hasOwn(field, 'value'))
             throw Error('Selection trajectory ownership requires data fields.');
-          values[i] = field.value;
-        }
-        out += Array.isArray(item) ? '[["array",' + item.length + '],[' : '[["object"],[';
-        for (let i = 0; i < keys.length; i++) {
-          out += (i ? ',[' : '[') + JSON.stringify(keys[i]) + ',';
-          write(values[i]);
-          out += ']';
-        }
-        out += ']]';
-        return;
-      }
-      default:
-        throw Error('Selection trajectories require serializable original data.');
+          return [key, data(field.value)];
+        }),
+      ];
     }
+    if (!['undefined', 'string', 'number', 'boolean'].includes(typeof item))
+      throw Error('Selection trajectories require serializable original data.');
+    return [typeof item, item];
   };
-  write(value);
-  const stamp = out;
+  const stamp = JSON.stringify(data(value));
   if (isImmutableSnapshot(value)) immutableStamps.set(value, stamp);
   return stamp;
 }

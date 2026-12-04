@@ -14,7 +14,7 @@ it('memoizes an exact lossless stamp only after recursively freezing all owned d
   expect(isImmutableSnapshot(data)).toBe(false);
   expect(isImmutableSnapshot(owned.a[0])).toBe(true);
   expect(Object.isFrozen(owned.a)).toBe(true);
-  const reads = vi.spyOn(Object, 'getOwnPropertyDescriptor');
+  const reads = vi.spyOn(Object, 'getOwnPropertyDescriptors');
   const first = selectionTrajectoryStamp(owned),
     firstReads = reads.mock.calls.length;
   reads.mockClear();
