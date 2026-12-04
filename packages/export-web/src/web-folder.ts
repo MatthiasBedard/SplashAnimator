@@ -1,13 +1,67 @@
 export type WebFolderFiles = Map<string, string | Uint8Array>;
-export type WebCanvasSizing = 'fit' | 'shrink' | 'actual';
+export type WebCanvasSizing = 'fit' | 'device' | 'shrink' | 'actual';
 
 export function webCanvasLayout(sizing: WebCanvasSizing, width: number, height: number, audio: boolean) {
   const fit = `100cqw, calc(100cqh * ${width / height})`;
-  const canvasWidth = sizing === 'fit' ? `min(${fit})`
+  const canvasWidth = sizing === 'fit' || sizing === 'device' ? `min(${fit})`
     : sizing === 'actual' ? `${width}px` : `min(${width}px, ${fit})`;
   return `body{height:100vh;height:100dvh;grid-template: ${audio ? 'minmax(0,1fr) auto' : 'minmax(0,1fr)'} / minmax(0,1fr)}
 main.web-stage{box-sizing:border-box;width:100%;height:100%;min-height:0;overflow:auto;container-type:size;display:grid;align-items:safe center;justify-items:safe center}
-main.web-stage canvas{display:block;width:${canvasWidth};height:auto;max-width:none;max-height:none}`;
+main.web-stage canvas{display:block;width:${canvasWidth};height:auto;${sizing === 'device' ? `aspect-ratio:${width}/${height};` : ''}max-width:none;max-height:none}`;
+}
+
+// Embedded in the exported page. The CSS stage owns layout, while the backing
+// store tracks its displayed size. A resize only repaints the current pose.
+export function createWindowResolutionPainter(ctx: CanvasRenderingContext2D, stageWidth: number, stageHeight: number, maxPixels: number) {
+  const canvas = ctx.canvas;
+  let lastPaint: (() => void) | undefined;
+  let requestedWidth = 0, requestedHeight = 0;
+
+  function setResolution(width: number, height: number) {
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    ctx.setTransform(width / stageWidth, 0, 0, height / stageHeight, 0, 0);
+  }
+
+  function repaint() {
+    if (!lastPaint) return;
+    try {
+      lastPaint();
+    } catch (error) {
+      // A mask or blur can need additional scratch rasters at the larger size.
+      if (canvas.width <= stageWidth || !(error instanceof Error) ||
+          (error.message !== 'Mask working rasters exceed the shared 64-megapixel budget.' &&
+           error.message !== 'Blur working rasters exceed the stage pixel budget.')) throw error;
+      setResolution(stageWidth, stageHeight);
+      lastPaint();
+    }
+  }
+
+  function resize() {
+    const bounds = canvas.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    const width = Math.max(1, Math.round(bounds.width * window.devicePixelRatio));
+    const height = Math.max(1, Math.round(bounds.height * window.devicePixelRatio));
+    if (width === requestedWidth && height === requestedHeight) return;
+    requestedWidth = width;
+    requestedHeight = height;
+    const scale = Math.min(1, 16384 / width, 16384 / height, Math.sqrt(maxPixels / (width * height)));
+    setResolution(Math.max(1, Math.floor(width * scale)), Math.max(1, Math.floor(height * scale)));
+    repaint();
+  }
+
+  function watchDisplayDensity() {
+    const query = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+    query.addEventListener('change', watchDisplayDensity, { once: true });
+    resize();
+  }
+
+  new ResizeObserver(resize).observe(canvas);
+  watchDisplayDensity();
+  return (paint: () => void) => {
+    lastPaint = paint;
+    repaint();
+  };
 }
 
 export function addWebMedia(files: WebFolderFiles, path: string, dataUrl: string): string {

@@ -37,7 +37,10 @@ for (const mode of ['silent', 'wav', 'events'] as const) test(`published HTML ho
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   const dialog = await openHtmlShortcut(page);
   if (mode !== 'silent') {
-    if (mode === 'events') await dialog.getByLabel('HTML audio format').selectOption('wav-events');
+    if (mode === 'events') {
+      await dialog.getByLabel('HTML canvas size').selectOption('device');
+      await dialog.getByLabel('HTML audio format').selectOption('wav-events');
+    }
     await dialog.getByLabel(`WAV for ${path}`, {exact:true}).setInputFiles({name:'tone.wav',mimeType:'audio/wav',
       buffer: Buffer.from(encodePcm16Wav([new Float32Array(48000).fill(.15)],48000))});
   }
@@ -47,11 +50,22 @@ for (const mode of ['silent', 'wav', 'events'] as const) test(`published HTML ho
     await openWebExport(viewer, await readWebDownload(download), true);
     const canvas = viewer.locator('canvas');
     const play = viewer.getByRole('button', {name:'Play animation',exact:true});
+    if (mode === 'events') {
+      await expect(canvas).toHaveAttribute('data-frame', '0');
+      await viewer.setViewportSize({ width: 320, height: 480 });
+      await expect.poll(() => canvas.evaluate(node => {
+        const stage = node as HTMLCanvasElement;
+        return [stage.width, stage.getContext('2d')!.getImageData(0, 0, 1, 1).data[3], stage.dataset.frame];
+      })).toEqual([320, 255, '0']);
+    }
     if (mode !== 'silent') await play.click();
     for (const frame of [3,7,3]) {
       await expect(canvas).toHaveAttribute('data-frame', String(frame));
       await expect(play).toBeEnabled();
-      const pixel = await canvas.evaluate(node => [...(node as HTMLCanvasElement).getContext('2d')!.getImageData(16,16,1,1).data]);
+      const pixel = await canvas.evaluate((node, { width, height }) => {
+        const stage = node as HTMLCanvasElement;
+        return [...stage.getContext('2d')!.getImageData(16 * stage.width / width, 16 * stage.height / height, 1, 1).data];
+      }, { width: project.width, height: project.height });
       expect(pixel).toEqual(frame === 3 ? [255,0,0,255] : [0,0,255,255]);
       await viewer.waitForTimeout(230);
       await expect(canvas).toHaveAttribute('data-frame', String(frame));
@@ -619,6 +633,41 @@ test('HTML shortcuts open settings and the exported canvas follows the selected 
     await viewer.close();
   }
   expect(downloads).toHaveLength(3);
+});
+
+for (const remembered of [false, true]) test(`HTML export renders at the browser window resolution on high-density screens (${remembered ? 'remembered' : 'standard'})`, async ({ page, browser }) => {
+  await setup(page);
+  const dialog = await openHtmlShortcut(page);
+  const sizing = dialog.getByLabel('HTML canvas size');
+  await expect(sizing.locator('option[value="device"]')).toHaveCount(1);
+  await sizing.selectOption('device');
+  const action = remembered ? 'Export remembered HTML animation…' : 'Export HTML animation…';
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    dialog.getByRole('button', { name: action, exact: true }).click(),
+  ]);
+  const viewer = await browser.newPage({ viewport: { width: 500, height: 300 }, deviceScaleFactor: 2 });
+  try {
+    await openWebExport(viewer, await readWebDownload(download));
+    const canvas = viewer.locator('canvas');
+    const raster = () => canvas.evaluate(node => {
+      const { width, height } = node.getBoundingClientRect();
+      const stage = node as HTMLCanvasElement;
+      const pixel = stage.getContext('2d')!.getImageData(stage.width / 4, stage.height / 4, 1, 1).data;
+      return [width, height, stage.width, stage.height, ...pixel];
+    });
+    await expect.poll(raster).toEqual([375, 300, 750, 600, 255, 0, 0, 255]);
+    // The rectangle starts exactly on output pixel 75. Sampling a stretched
+    // project-size bitmap would blend white and red across this edge.
+    const edge = await canvas.evaluate(node => Array.from(
+      (node as HTMLCanvasElement).getContext('2d')!.getImageData(74, 100, 2, 1).data,
+    ));
+    expect(edge).toEqual([255, 255, 255, 255, 255, 0, 0, 255]);
+    await viewer.setViewportSize({ width: 75, height: 160 });
+    await expect.poll(raster).toEqual([75, 60, 150, 120, 255, 0, 0, 255]);
+  } finally {
+    await viewer.close();
+  }
 });
 
 test('Web folder download plays locally and over HTTP with separate media', async ({ page }, testInfo) => {

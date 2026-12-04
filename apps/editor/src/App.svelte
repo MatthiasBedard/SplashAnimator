@@ -22651,10 +22651,11 @@
               {/if}
               <label>Canvas size<select aria-label="HTML canvas size" disabled={busy} bind:value={htmlCanvasSizing}>
                 <option value="fit">Fit window</option>
+                <option value="device">Fit window at display resolution</option>
                 <option value="shrink">Shrink to fit</option>
                 <option value="actual">Actual size</option>
               </select></label>
-              <p>{htmlCanvasSizing==='fit' ? 'Scale up or down to fit the window.' : htmlCanvasSizing==='shrink' ? 'Scale down on smaller windows only.' : 'Use the project dimensions and scroll if needed.'}</p>
+              <p>{htmlCanvasSizing==='device' ? 'Redraw at the browser’s display resolution as the window resizes. The stage keeps its aspect ratio.' : htmlCanvasSizing==='fit' ? 'Scale up or down to fit the window.' : htmlCanvasSizing==='shrink' ? 'Scale down on smaller windows only.' : 'Use the project dimensions and scroll if needed.'}</p>
               <label>{htmlButtonAssets.length ? 'Timeline audio' : 'Audio'}<select aria-label="HTML audio format" disabled={busy||!offlineHasSoundtrack} bind:value={htmlAudioFormat}>
                 <option value="none">{htmlButtonAssets.length ? 'No timeline audio' : 'No audio'}</option>
                 <option value="opus" disabled={!htmlOpusAvailable}>Opus (smaller file)</option>
