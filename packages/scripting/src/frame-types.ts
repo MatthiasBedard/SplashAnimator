@@ -1,3 +1,5 @@
+import {blendModes} from '../../document/src/blend-modes';
+import {movieClipEvents} from './movie-clip';
 /** Shared trusted declarations; source checking and editor intelligence use the same API. */
 export const frameTypes = `interface SplashTimeline {
   readonly currentFrame: number; readonly totalFrames: number;
@@ -29,6 +31,27 @@ interface SplashDynamicText {
   setForInstance(instanceName: string, binding: string, content: string): void;
 }
 interface SplashPlacement { readonly id: string; readonly name: string; readonly layerId: string; readonly symbolId: string; readonly visible: boolean; readonly parentId?: string }
+type SplashMovieEventName = ${movieClipEvents.map(name=>JSON.stringify(name)).join(' | ')};
+interface SplashMovieEvent {
+  readonly type: SplashMovieEventName; readonly target: SplashMovieClip; readonly currentTarget: SplashMovieClip;
+  stopPropagation():void; stopImmediatePropagation():void;
+  readonly ctrlKey:boolean; readonly altKey:boolean; readonly shiftKey:boolean; readonly pointerId:number; readonly pointerType:string;
+  readonly stageX:number; readonly stageY:number; readonly key:string; readonly button:number; readonly delta:number;
+}
+interface SplashMovieClip extends SplashPlacement {
+  name:string; buttonMode:boolean; useHandCursor:boolean; mouseChildren:boolean;
+  x:number; y:number; width:number; height:number; rotation:number; scaleX:number; scaleY:number;
+  blurX:number; blurY:number; tintColor:string; tintAmount:number;
+  blendMode:'normal' | ${blendModes.map(([name])=>JSON.stringify(name)).join(' | ')};
+  alpha:number; pivotX:number; pivotY:number; visible:boolean; mouseEnabled:boolean;
+  readonly currentFrame:number; readonly currentLabel:string|undefined; readonly totalFrames:number; readonly playing:boolean;
+  play():void; stop():void; gotoAndPlay(frame:number|string):void; gotoAndStop(frame:number|string):void; nextFrame():void; prevFrame():void;
+  addEventListener(type:SplashMovieEventName,handler:(event:SplashMovieEvent)=>void):void;
+  removeEventListener(type:SplashMovieEventName,handler:(event:SplashMovieEvent)=>void):void;
+  getChildMovieClip(name:string):SplashMovieClip | undefined;
+  dispatchEvent(type:SplashMovieEventName):void;
+  hasEventListener(type:SplashMovieEventName):boolean;
+}
 interface SplashPlacementTransform { readonly x: number; readonly y: number; readonly rotation: number }
 type SplashPlacementBasis = readonly [a: number, b: number, c: number, d: number];
 type SplashLibraryItem = { readonly link: string; readonly id: string; readonly name: string } & (
@@ -128,6 +151,8 @@ interface SplashStage {
   setBasis(name: string, basis: SplashPlacementBasis, layerId?: string): void;
   /** Change preview visibility of a named graphic or eligible direct button exposure without changing its playback. */
   setVisible(name: string, visible: boolean, layerId?: string): void;
+  /** Find a named Movie Clip in the current scene to handle input or change playback properties. */
+  getMovieClip(name:string, layerId?:string):SplashMovieClip | undefined;
   /** Find an authored symbol on the current frame of this timeline. Missing names return undefined. Supply a layer ID to disambiguate names across layers. */
   getInstance(name: string, layerId?: string): SplashPlacement | undefined;
   /** Find an exposed named graphic or button child inside an eligible graphic parent. */

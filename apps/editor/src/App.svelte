@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {usesMovieClipScripts} from './movie-clip-scripts';
   import splashMark from './logo_s.svg';
   import DesktopWindowControls from './DesktopWindowControls.svelte';
   import { applicationMenuNames } from './application-menu';
@@ -3116,7 +3117,7 @@
     frameStart = $state(0),
     layerStart = $state(0);
   let menu = $state(''),
-    modal = $state<'closeDocument' | 'save' | 'open' | 'help' | 'scenes' | 'preferences' | 'programCheck' | 'rememberedPreview' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'scriptPreview' | 'audioPreview' | 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | 'symbolButtonPreview' | 'libraryOpus' | 'audioImport' | 'fontImport' | 'ffmpegExport' | 'layerProperties' | 'timelineFolder' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
+    modal = $state<'closeDocument' | 'save' | 'open' | 'help' | 'scenes' | 'preferences' | 'programCheck' | 'movieClipPreview' | 'rememberedPreview' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'scriptPreview' | 'audioPreview' | 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | 'symbolButtonPreview' | 'libraryOpus' | 'audioImport' | 'fontImport' | 'ffmpegExport' | 'layerProperties' | 'timelineFolder' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
     saveName = $state('Untitled'),
     folders = $state<string[]>([]);
   type ApplicationMenu = (typeof applicationMenuNames)[number];
@@ -4579,7 +4580,22 @@
     void restoreFileCommandFocus(rememberedPreviewOrigin);
     rememberedPreviewOrigin=undefined;
   }
+  let movieClipPreviewHTML=$state('');
+  function closeMovieClipPreview(){movieClipPreviewHTML='';modal=null;}
+  async function previewMovieClipScripts(){
+    if(desktop){await openNativeScriptPlayback();return;}
+    if(busy||gesture)return;
+    const original=project,revision=historyTick,job=new AbortController();
+    const active=()=>{if(project!==original||historyTick!==revision)throw Error('Movie Clip preview source changed.');};
+    busy=true;menu='';error='';
+    try{
+      const {buildInteractiveScriptHTML}=await import('./standalone-script-export');
+      movieClipPreviewHTML=await buildInteractiveScriptHTML(structuredClone($state.snapshot(project)),job.signal,active);
+      modal='movieClipPreview';
+    }catch(cause){error=String(cause);}finally{busy=false;}
+  }
   function openScriptPreview(){
+    if(usesMovieClipScripts(project)){void previewMovieClipScripts();return;}
     if('__TAURI_INTERNALS__' in globalThis||'__TAURI__' in globalThis){error='Script preview is available only in the browser.';menu='';return;}
     if(gesture||busy)return;
     openProgramCheck();scriptArtwork=clone(project);modal='scriptPreview';
@@ -14240,9 +14256,11 @@
       active();
       const { publishWebFolder } = await import('./export-web-folder');
       active();
+      const moviePlayer=usesMovieClipScripts(snapshot) ? await (await import('./standalone-script-export')).buildMovieClipPlayer(snapshot,job.signal,active) : undefined;
+      active();
       const webFiles = remembered
-        ? await exportRememberedWebFolder(snapshot, { signal: job.signal, validate: active, soundtrack, sizing, buttonSounds })
-        : exportWebFolder(snapshot, soundtrack, sizing, buttonSounds);
+        ? await exportRememberedWebFolder(snapshot, { signal: job.signal, validate: active, soundtrack, sizing, buttonSounds, moviePlayer })
+        : exportWebFolder(snapshot, soundtrack, sizing, buttonSounds, moviePlayer);
       const name = snapshot.name.replace(/[^a-zA-Z0-9 _-]/g, '_') + (remembered ? '-remembered' : '');
       const published = await publishWebFolder(name, webFiles, () => {
         active();
@@ -14542,6 +14560,7 @@
   let moviePreviewOrigin:HTMLElement|undefined;
   async function testMovie(remembered=false,origin?:HTMLElement) {
     if (preview || pendingDrawingJobs) return;
+    if(!remembered&&usesMovieClipScripts(project)){await previewMovieClipScripts();return;}
     const live = !remembered && project.layers.some(layer => layer.liveMotionSpans?.length);
     const fontSignature = embeddedFontSignature, hasFonts = fontSignature !== '[]';
     if(live&&!hasFonts){playing=false;openLiveMovie(origin);return;}
@@ -22927,6 +22946,11 @@
       <button disabled={busy} onclick={discardAndCloseDocument}>Discard changes</button>
       <button class="cancel-close-document" disabled={busy} onclick={cancelDocumentClose}>Cancel</button>
     </footer>
+  </PopupWindow>
+{:else if modal==='movieClipPreview'}
+  <PopupWindow class="dialog script-preview-dialog" title="Test Movie" close={closeMovieClipPreview} focus=".dialog-close"
+    oncancel={event=>{event.preventDefault();closeMovieClipPreview();}}>
+    <iframe title="Interactive Movie Clip playback" sandbox="allow-scripts" srcdoc={movieClipPreviewHTML} style="width:100%;height:65vh;border:0"></iframe>
   </PopupWindow>
 {:else if modal==='scriptPreview'}
   <PopupWindow class="dialog script-preview-dialog" aria-label="Preview saved scripts" title="Preview saved scripts" close={dismissScriptDialog} focus='.dialog-close'

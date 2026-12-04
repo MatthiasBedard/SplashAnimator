@@ -9,7 +9,7 @@ self.onmessage=(event:MessageEvent<unknown>)=>{
     const source=typeof input==='string'?input:(input as {source?:unknown}|null)?.source;
     const line=typeof input==='string'?undefined:(input as {breakpointLine?:unknown}|null)?.breakpointLine;
     const mode=typeof input==='string'?false:(input as {standalone?:unknown}|null)?.standalone;
-    const standalone=mode==='sound'?'sound':mode===true;
+    const standalone=mode==='movie'||mode==='sound'?mode:mode===true;
     if(typeof source!=='string'||line!==undefined&&(typeof line!=='number'||!Number.isSafeInteger(line)||line<1))
       throw new Error('Invalid compiler request.');
     const response=JSON.stringify(compileFrameSource(source,frameStandardLibrary,line,standalone));

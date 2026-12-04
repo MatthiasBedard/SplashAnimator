@@ -19,7 +19,7 @@ export type ProgramCompilation = {
 
 /** Snapshot and compile serially. No executable table is returned unless every body succeeds. */
 export async function compileScriptProgram(config:ScriptTimelineConfig,frames:readonly ScriptFrameSource[],
-  options:{signal?:AbortSignal;timeoutMs?:number;standalone?:true|'sound'}={}):Promise<ProgramCompilation>{
+  options:{signal?:AbortSignal;timeoutMs?:number;standalone?:true|'sound'|'movie'}={}):Promise<ProgramCompilation>{
   const {signal,timeoutMs=30000,standalone}=options;
   if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000)throw new Error('Invalid program deadline.');
   signal?.throwIfAborted();

@@ -29,6 +29,6 @@ export function exportRememberedHTML(snapshot:Project, options:Options={}) {
    ? exportHTMLWithAudio(project, options.soundtrack) : exportHTML(project));
 }
 
-export function exportRememberedWebFolder(snapshot:Project, options:Options & {sizing?:WebCanvasSizing;buttonSounds?:HTMLButtonSounds}={}) {
- return exportRemembered(snapshot, options, project => exportWebFolder(project, options.soundtrack, options.sizing, options.buttonSounds));
+export function exportRememberedWebFolder(snapshot:Project, options:Options & {sizing?:WebCanvasSizing;buttonSounds?:HTMLButtonSounds;moviePlayer?:string}={}) {
+ return exportRemembered(snapshot, options, project => exportWebFolder(project, options.soundtrack, options.sizing, options.buttonSounds, options.moviePlayer));
 }

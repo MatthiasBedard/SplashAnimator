@@ -1,11 +1,31 @@
-import { defineConfig } from 'vite';
+import { build, defineConfig, type Plugin } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { projectServer } from './server';
+// Serve the same self-contained worker to opaque-origin development previews.
+function movieClipDevelopmentWorker():Plugin {
+  let bundled:Promise<string>|undefined;
+  return {name:'movie-clip-development-worker',apply:'serve',configureServer(server){
+    server.watcher.on('change',file=>{if(file.includes('packages'))bundled=undefined;});
+    server.middlewares.use('/__splash/movie-clip-worker.js',async(_req,res,next)=>{
+      try{
+        bundled??=build({configFile:false,logLevel:'error',build:{write:false,
+          lib:{entry:'packages/scripting/src/movie-clip-worker.ts',name:'SplashMovieClipWorker',formats:['iife']},
+          rollupOptions:{output:{inlineDynamicImports:true}}}}).then(output=>{
+          const result=Array.isArray(output)?output[0]:output;
+          if(!('output' in result)||result.output[0].type!=='chunk')throw Error('Could not bundle Movie Clip worker.');
+          return result.output[0].code;
+        });
+        const code=await bundled;
+        res.setHeader('Content-Type','application/javascript');res.end(code);
+      }catch(error){bundled=undefined;next(error);}
+    });
+  }};
+}
 export default defineConfig(({ command }) => ({
   root: 'apps/editor',
   // Keep development styles in the compiled component so a stale virtual CSS
   // request cannot fall back to serving raw, unscoped component source.
-  plugins: [svelte({ emitCss: command === 'build' }), projectServer()],
+  plugins: [svelte({ emitCss: command === 'build' }), projectServer(), movieClipDevelopmentWorker()],
   optimizeDeps: {
     include: [
       '@splash/geometry > polygon-clipping',

@@ -24,7 +24,7 @@ export interface CompiledFrame {
  * declaration string enables strict semantic checking; workers supply the bundled frame library.
  * Use compileFrameSourceAsync for worker isolation and a host deadline.
  */
-export function compileFrameSource(source:string,standardLibrary?:string,breakpointLine?:number,standalone:boolean|'sound'=false):CompiledFrame {
+export function compileFrameSource(source:string,standardLibrary?:string,breakpointLine?:number,standalone:boolean|'sound'|'movie'=false):CompiledFrame {
   const diagnostics:FrameDiagnostic[]=[];
   const fail=(message:string):CompiledFrame=>({sourceLineOffset:1,diagnostics:[{code:90001,message,line:1,column:1}]});
   if(typeof source!=='string'||new TextEncoder().encode(source).byteLength>256*1024)
@@ -66,7 +66,7 @@ export function compileFrameSource(source:string,standardLibrary?:string,breakpo
   if(standardLibrary!==undefined){
     // Closed virtual filesystem: never use createCompilerHost/ts.sys or resolve imports.
     const library=ts.createSourceFile('lib.d.ts',standardLibrary,ts.ScriptTarget.ES2022,true);
-    const declarations=standalone?frameTypes.replace(/^declare const (?:stage|splashText):.*$/gm,'')+(standalone==='sound'?'\ndeclare const stage: Pick<SplashStage,"sound">;':''):frameTypes;
+    const declarations=standalone?frameTypes.replace(/^declare const (?:stage|splashText):.*$/gm,'')+(standalone==='movie'?'\ndeclare const stage: Pick<SplashStage,"getMovieClip">;':standalone==='sound'?'\ndeclare const stage: Pick<SplashStage,"sound">;':''):frameTypes;
     const api=ts.createSourceFile('api.d.ts',declarations,ts.ScriptTarget.ES2022,true);
     const files=new Map([['frame.ts',file],['lib.d.ts',library],['api.d.ts',api]]);
     const host:ts.CompilerHost={

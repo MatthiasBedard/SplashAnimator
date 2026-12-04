@@ -1,3 +1,7 @@
+import {blendModes} from '../../../packages/document/src/blend-modes';
+import movieWorkerAsset from '../../../packages/scripting/src/movie-clip-worker.ts?worker&url';
+import {startMovieClipPlayer} from './movie-clip-player';
+import {usesMovieClipScripts} from './movie-clip-scripts';
 import runtimeAsset from './standalone-script-runtime.ts?worker&url';
 import workerAsset from '../../../packages/scripting/src/quickjs-frame-worker.ts?worker&url';
 import { compileScriptProgram } from '../../../packages/scripting/src/compile-program';
@@ -42,6 +46,16 @@ canvas{max-height:100%}.script-controls{padding:12px;display:grid;gap:8px;justif
 <form id="script-input"><label>Script input JSON <input maxlength="65536" value="{}"></label> <button disabled>Send JSON</button></form>
 <p id="script-status" role="status">Preparing script playback…</p></section>`;
 
+export async function buildMovieClipPlayer(project:Project, signal:AbortSignal, active:()=>void){
+    const {program,diagnostics}=await compileScriptProgram({duration:project.duration,fps:project.fps,seed:0,
+      frameLabels:project.frameLabels},project.frameScripts??[],{signal,standalone:'movie'});
+    active();
+    if(!program){const first=diagnostics[0];throw Error(first ? `Frame ${first.frame+1}, line ${first.line}: ${first.message}` : 'Movie Clip script compilation failed.');}
+    const worker=await readBundledRuntime(import.meta.env.DEV?'/__splash/movie-clip-worker.js':movieWorkerAsset,signal);active();
+    const data=JSON.stringify({blendModes:['normal',...blendModes.map(([name])=>name)],width:project.width,height:project.height,config:program.config,frames:program.frames,worker}).replace(/</g,'\\u003c');
+  return `<script id="script-program" type="application/json">${data}</script><script>(${startMovieClipPlayer})();</script>`;
+}
+
 export async function buildInteractiveScriptHTML(project: Project, signal: AbortSignal, validate: () => void,loadSound?:ScriptSoundLoader) {
   const active = () => { signal.throwIfAborted();validate();signal.throwIfAborted(); };
   async function interruptible<T>(operation:Promise<T>):Promise<T>{
@@ -51,9 +65,17 @@ export async function buildInteractiveScriptHTML(project: Project, signal: Abort
     try{return await Promise.race([operation,cancelled]);}finally{signal.removeEventListener('abort',abort);}
   }
   active();
-  if (import.meta.env.DEV) throw Error('Interactive HTML requires a built editor.');
   const sources = project.frameScripts ?? [];
   if (!sources.length) throw Error('Attach at least one main-timeline script before exporting.');
+  if(usesMovieClipScripts(project)){
+    const script=await buildMovieClipPlayer(project,signal,active);
+    const html=exportInteractiveArtworkHTML(project,true)
+      .replace('<meta charset="utf-8">',`<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">`)
+      .replace(/<\/html>$/,()=>script+'</html>');
+    if(new Blob([html]).size>64*1024*1024)throw Error('Interactive HTML exceeds 64 MiB.');
+    active();return html;
+  }
+  if (import.meta.env.DEV) throw Error('Interactive HTML requires a built editor.');
   const sounds:PackedScriptSound[]=[];
   let sourceBytes=0,pcmBytes=0;
   if(loadSound)for(const item of captureScriptLibrary(project,[]).filter(item=>item.kind==='audio')){

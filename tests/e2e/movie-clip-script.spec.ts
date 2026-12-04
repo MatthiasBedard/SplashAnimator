@@ -1,0 +1,100 @@
+import { readWebDownload, openWebExport } from './web-export-files';
+import { openExportSettings } from './export-settings';
+import { expect, test } from './editor-test';
+import { newProject, type Vector } from '../../packages/document/src';
+import { symbolInstance } from '../../packages/geometry/src/symbols';
+
+for (const mode of ['Test Movie', 'HTML export'] as const)
+  test(
+    mode + ' dispatches clicks on stopped Movie Clip artwork and displays property writes',
+    async ({ page }) => {
+      const project = newProject();
+      project.width = 200;
+      project.height = 100;
+      project.duration = 3;
+      const art: Vector = {
+        id: 'ink',
+        kind: 'ellipse',
+        x: 0,
+        y: 0,
+        width: 40,
+        height: 40,
+        rotation: 0,
+        fill: '#ff0000',
+        stroke: '#000000',
+        strokeWidth: 0,
+        points: [],
+      };
+      const clip = {
+        id: 'actor',
+        name: 'Actor',
+        width: 40,
+        height: 40,
+        shapes: [art],
+        defaultPlayback: 'movie' as const,
+      };
+      const graphic = { ...clip, id: 'graphic', name: 'Graphic', defaultPlayback: undefined };
+      project.symbols = [clip, graphic];
+      project.layers[0].keys[0].shapes = [
+        { ...symbolInstance(clip, 20, 20), instanceName: 'actor' },
+        { ...symbolInstance(graphic, 150, 20), instanceName: 'decal' },
+      ];
+      project.frameScripts = [
+        {
+          frame: 0,
+          source: `timeline.stop();
+if(stage?.getMovieClip("decal")) throw Error("Graphic received Movie Clip API");
+const actor=stage?.getMovieClip("actor");
+if(!actor) throw Error("Missing actor");
+let presses=0;
+actor.addEventListener("click",event=>{presses++; event.target.x=20+presses*40; if(presses===2){event.target.tintColor="#00ff00";event.target.tintAmount=1;}});`,
+        },
+      ];
+      await page.addInitScript((project) => {
+        if (window === window.top)
+          localStorage.setItem(
+            'splash-recovery-v1',
+            JSON.stringify({ project, folder: null, manifest: null }),
+          );
+      }, project);
+      await page.goto('/');
+      await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+      let canvas = page.locator('canvas');
+      if (mode === 'Test Movie') {
+        await page.getByRole('button', { name: 'Control', exact: true }).click();
+        await page.getByRole('button', { name: 'Test movie', exact: false }).first().click();
+        canvas = page
+          .frameLocator('iframe[title="Interactive Movie Clip playback"]')
+          .locator('canvas');
+      } else {
+        const settings = await openExportSettings(page);
+        await settings.getByLabel('Export format', { exact: true }).selectOption('html');
+        const [file] = await Promise.all([
+          page.waitForEvent('download'),
+          settings.getByRole('button', { name: 'Export HTML animation…', exact: true }).click(),
+        ]);
+        await openWebExport(page, await readWebDownload(file));
+      }
+      await expect(canvas).toHaveAttribute('data-script-artwork', 'ready');
+      await expect.poll(() => canvas.getAttribute('data-tick')).not.toBe('0');
+      const color = (x: number) =>
+        canvas.evaluate(
+          (node, x) =>
+            Array.from(
+              (node as HTMLCanvasElement).getContext('2d')!.getImageData(x, 40, 1, 1).data,
+            ).slice(0, 3),
+          x,
+        );
+      const click = async (x: number, y: number) => {
+        const r = (await canvas.boundingBox())!;
+        await page.mouse.click(r.x + (x * r.width) / 200, r.y + (y * r.height) / 100);
+      };
+      await click(21, 21);
+      await expect.poll(() => color(40)).toEqual([255, 0, 0]);
+      await click(40, 40);
+      await expect.poll(() => color(80)).toEqual([255, 0, 0]);
+      await click(80, 40);
+      await expect.poll(() => color(120)).toEqual([0, 255, 0]);
+      await expect(canvas).toHaveAttribute('data-frame', '0');
+    },
+  );

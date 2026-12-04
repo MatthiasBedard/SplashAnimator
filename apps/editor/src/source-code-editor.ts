@@ -228,6 +228,13 @@ export function createSourceCodeEditor(
     disposers.push(() => hover.dispose());
     schedule();
     return Object.freeze({
+      insertMovieClickHandler(){
+        const selection=editor.getSelection();
+        if(!selection||!available())return;
+        editor.pushUndoStop();
+        editor.executeEdits('movie-clip-handler',[{range:selection,text:'stage?.getMovieClip("playButton")?.addEventListener("click", (event) => {\n  timeline.play();\n});\n'}]);
+        editor.pushUndoStop();editor.focus();
+      },
       locate(location: { line: number; column: number }) {
         if (!available()) return;
         const range = rangeAt(text(), location);

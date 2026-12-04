@@ -55,7 +55,7 @@ export function decodeCompiledFrame(value:unknown):CompiledFrame {
 }
 
 /** One disposable compiler worker per request; no user source is evaluated. */
-export async function compileFrameSourceAsync(source:string,options:{signal?:AbortSignal;timeoutMs?:number;breakpointLine?:number;standalone?:true|'sound'}={}):Promise<CompiledFrame> {
+export async function compileFrameSourceAsync(source:string,options:{signal?:AbortSignal;timeoutMs?:number;breakpointLine?:number;standalone?:true|'sound'|'movie'}={}):Promise<CompiledFrame> {
   const {signal,timeoutMs=10000,breakpointLine,standalone}=options;
   if(breakpointLine!==undefined&&(!Number.isSafeInteger(breakpointLine)||breakpointLine<1))throw Error('Invalid source breakpoint line.');
   if(typeof source!=='string'||source.length>SOURCE_BYTES||new TextEncoder().encode(source).byteLength>SOURCE_BYTES)
