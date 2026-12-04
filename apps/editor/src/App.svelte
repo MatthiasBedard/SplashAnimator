@@ -13305,6 +13305,66 @@
     const metadata=offlineSceneSoundtrack(snapshot),ids=new Set(metadata.audioClips.map(clip=>clip.assetId));
     return metadata.assets.filter(asset=>ids.has(asset.id)).map(asset=>({path:asset.path,name:asset.audio?.name??asset.path}));
   }
+  const soundtrackFormats = ['wav', 'opus'] as const;
+  let audioExportFiles = $state.raw<Record<string, File>>({});
+  let audioExportPrecision = $state<import('../../../packages/audio/src/wav-encode').WavPcmBits | 'float32'>(16);
+  let audioExportBitrate = $state(defaultOpusBitrate);
+  let audioExportJob = $state.raw<AbortController | null>(null);
+  onDestroy(() => audioExportJob?.abort());
+  const audioExportReferences = $derived.by(() => {
+    if (!exportWindowOpen || !['wav','opus','all'].includes(exportFormat) || timelineAudioFolder || !offlineHasSoundtrack) return [];
+    try { return offlineWavReferences(project); } catch { return []; }
+  });
+  const audioExportReady = $derived(offlineHasSoundtrack && audioExportReferences.every(asset => audioExportFiles[asset.path]));
+  async function exportTimelineAudio(format: 'wav' | 'opus') {
+    if (busy || !audioExportReady || modal !== 'export') return false;
+    const controller = new AbortController(), source = project, revision = historyTick, folder = timelineAudioFolder;
+    audioExportJob = controller;
+    busy = true;
+    try {
+      const range = videoRange(), snapshot = $state.snapshot(source);
+      const valid = () => {
+        controller.signal.throwIfAborted();
+        license.assertOutputAllowed();
+        if (modal !== 'export' || project !== source || historyTick !== revision || timelineAudioFolder !== folder ||
+            range.start !== exportRangeStart - 1 || range.end !== exportRangeEnd - 1)
+          throw Error('The project or export range changed. Retry audio export.');
+      };
+      const readProject = timelineAudioPreviewLoader(), files = audioExportFiles;
+      const { encodeTimelineAudio } = await import('./export-timeline-audio');
+      valid();
+      status = 'Mixing timeline audio…';
+      const bytes = await encodeTimelineAudio(snapshot, format, range, async (path, signal) => {
+        valid();
+        if (readProject) return readProject(path, signal);
+        if (files[path]) return files[path];
+        throw Error(`Choose the WAV for ${path}.`);
+      }, controller.signal, audioExportPrecision, audioExportBitrate);
+      valid();
+      if (desktop) {
+        audioExportJob = null;
+        const chosen = await saveNativeAudioFile(format, bytes);
+        if (!chosen) { status = 'Audio export cancelled.'; return false; }
+      } else {
+        const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: format === 'wav' ? 'audio/wav' : 'audio/ogg' }));
+        try {
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = snapshot.name.replace(/[^a-zA-Z0-9 _-]/g, '_') + '.' + format;
+          link.click();
+        } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+      }
+      status = `Exported ${format === 'wav' ? 'WAV' : 'Opus'} audio`;
+      return true;
+    } catch (cause) {
+      if (controller.signal.aborted) status = 'Audio export cancelled.';
+      else error = String(cause);
+      return false;
+    } finally {
+      audioExportJob = null;
+      busy = false;
+    }
+  }
   const htmlButtonAssets = $derived.by(() => {
     if (!project.symbols?.some(symbol => symbol.buttonSounds)) return [];
     const ids = new Set([...movieButtonSoundDefinitions(project).values()].flatMap(sounds => Object.values(sounds)));
@@ -13398,6 +13458,7 @@
     stillFrame = frame + 1;
     includeVideoAudio = true;
     videoAudioFiles = {};
+    audioExportFiles = {};
     videoRejectClipping = false;
     htmlAudioFormat = 'none';
     htmlIncludeMovieAudio = true;
@@ -18437,7 +18498,7 @@
       clearInterval(timer);
       window.removeEventListener('beforeunload', unload);
       canvas.removeEventListener('wheel', wheelZoom);
-      appAudioExport?.abort();htmlAudioExport?.abort();pngExport?.abort();pngExport=null;gifExport?.abort();gifExport=null;
+      audioExportJob?.abort();appAudioExport?.abort();htmlAudioExport?.abort();pngExport?.abort();pngExport=null;gifExport?.abort();gifExport=null;
       closePreview(false);
     };
   });
@@ -22516,10 +22577,8 @@
             WebM supports VP8 video and 48 kHz Opus audio.
           {:else if desktopProfile}
             Export the animation at the chosen resolution and frame range.
-          {:else if exportFormat==='wav'}
-            Export the project soundtrack as uncompressed WAV audio. In the preparation dialog, choose 8-, 16-, 24- or 32-bit PCM precision, or 32-bit floating-point. Set the audio range, sample rate and channels, then download or save the prepared WAV. The default is 16-bit. Enable Listen at WAV export precision to audition the chosen quality before saving. Preparation does not start playback or change your project.
-          {:else if exportFormat==='opus'}
-            Download or save the timeline soundtrack as a compressed 48 kHz Opus file. The preparation dialog lets you choose the full timeline or a frame range and audition the mix.
+          {:else if exportFormat==='wav' || exportFormat==='opus'}
+            Export the timeline soundtrack for the frame range above. Use Prepare to audition the mix or adjust advanced settings.
           {:else if exportFormat==='html'}
             {htmlAudioFormat==='none'?'Choose WAV or Opus to include the timeline soundtrack.':'Viewers press Play to start the timeline soundtrack.'}
           {:else if ['windows-app','android-app','ios-app'].includes(exportFormat)}
@@ -22530,16 +22589,39 @@
             Images, GIF and IVF are silent. For sound, choose MP4 or WebM with project audio, HTML with WAV or Opus, or enable project audio in FFmpeg output.
           {/if}
         </p>
-{#if exportFormat==='all'||exportFormat==='wav'}<fieldset><legend>WAV audio</legend>
-              <p>Prepare the full timeline or an audio frame range in the next dialog. Existing clip timing, offsets, volume and fades are included. Project scripts do not run.</p>
-              {#if !offlineHasSoundtrack}<p>Place an audio asset on the timeline before exporting its soundtrack.</p>{/if}
-              <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openAudioPreview(true)}>Prepare WAV audio…</button>
-              <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openAudioPreview(true,'wav',true)}>Prepare selected WAV audio…</button>
-</fieldset>{/if}
-{#if exportFormat==='all'||exportFormat==='opus'}<fieldset><legend>Opus audio</legend>
-              <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openAudioPreview(true,'opus')}>Prepare Opus audio…</button>
-              <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openAudioPreview(true,'opus',true)}>Prepare selected Opus audio…</button>
-</fieldset>{/if}
+{#if ['wav','opus','all'].includes(exportFormat)}
+  {#if !offlineHasSoundtrack}<p>Place a sound on the timeline to export audio.</p>{/if}
+  {#each audioExportReferences as asset (asset.path)}
+    <label>WAV for {asset.path}<input type="file" accept=".wav,audio/wav" disabled={busy} onchange={event=>{
+      const file = event.currentTarget.files?.[0], next = { ...audioExportFiles };
+      if (file) next[asset.path] = file; else delete next[asset.path];
+      audioExportFiles = next;
+    }}/></label>
+  {/each}
+  {#each soundtrackFormats as format}
+    {#if exportFormat==='all' || exportFormat===format}
+      {@const label = format==='wav' ? 'WAV' : 'Opus'}
+      <fieldset><legend>{label} audio</legend>
+        {#if format==='wav'}
+          <label>WAV precision <select bind:value={audioExportPrecision} disabled={busy}>
+            {#each [8,16,24,32] as bits}<option value={bits}>{bits}-bit PCM</option>{/each}
+            <option value="float32">32-bit floating-point</option>
+          </select></label>
+        {:else}
+          <label>Opus bitrate <select bind:value={audioExportBitrate} disabled={busy}>
+            {#each opusBitratePresets as rate}<option value={rate}>{rate/1000} kbps</option>{/each}
+          </select></label>
+          {#if !htmlOpusAvailable}<p>Opus encoding is unavailable here. Choose WAV to export your soundtrack.</p>{/if}
+        {/if}
+        <button class="primary-button" disabled={busy || !audioExportReady || (format==='opus' && !htmlOpusAvailable)}
+          onclick={()=>runConfiguredExport(()=>exportTimelineAudio(format))}>Export {label} audio…</button>
+        <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openAudioPreview(true,format)}>Prepare {label} audio…</button>
+        <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openAudioPreview(true,format,true)}>Prepare selected {label} audio…</button>
+      </fieldset>
+    {/if}
+  {/each}
+  {#if audioExportJob}<button onclick={()=>audioExportJob?.abort()}>Cancel audio export</button>{/if}
+{/if}
 {#if exportFormat==='all'||exportFormat==='still'}<fieldset><legend>Single frame</legend>
               <label>Frame <input aria-label="Single frame number" type="number" min="1" max={project.duration} disabled={busy} bind:value={stillFrame}/></label>
               <label>File type <select aria-label="Single frame file type" disabled={busy} bind:value={stillFormat}>
@@ -22914,7 +22996,7 @@
   <PopupWindow class="dialog audio-preview-dialog" aria-label="Preview audio" title={audioPreviewConfig.clipPreview ? `Preview audio clip: ${audioPreviewConfig.clipPreview.name}` : audioPreviewConfig.sourceName ? `Preview ${audioPreviewConfig.sourceName}` : audioPreviewConfig.savedProject ? 'Preview saved audio' : 'Preview audio'} close={dismissAudioPreview}
     focus='input[type="file"]' onkeydown={wrapDialogTab}
     oncancel={event=>{event.preventDefault();dismissAudioPreview();}}>
-    <AudioPreview sourceName={audioPreviewConfig.sourceName} presentationProject={audioPreviewConfig.presentationProject} fps={audioPreviewConfig.fps} duration={audioPreviewConfig.duration} exportOpus={audioPreviewConfig.exportOpus} initialRange={audioPreviewConfig.initialRange} sceneSoundtrack={audioPreviewConfig.sceneSoundtrack} movieAudioClips={audioPreviewConfig.movieAudioClips} clipPreview={audioPreviewConfig.clipPreview} savedProject={audioPreviewConfig.savedProject} loadSaved={audioPreviewConfig.loadSaved} followFrame={audioPreviewConfig.followFrame} releaseFrame={audioPreviewConfig.releaseFrame} />
+    <AudioPreview preferProjectFiles={exportWindowOpen} sourceName={audioPreviewConfig.sourceName} presentationProject={audioPreviewConfig.presentationProject} fps={audioPreviewConfig.fps} duration={audioPreviewConfig.duration} exportOpus={audioPreviewConfig.exportOpus} initialRange={audioPreviewConfig.initialRange} sceneSoundtrack={audioPreviewConfig.sceneSoundtrack} movieAudioClips={audioPreviewConfig.movieAudioClips} clipPreview={audioPreviewConfig.clipPreview} savedProject={audioPreviewConfig.savedProject} loadSaved={audioPreviewConfig.loadSaved} followFrame={audioPreviewConfig.followFrame} releaseFrame={audioPreviewConfig.releaseFrame} />
   </PopupWindow>
 {:else if modal==='audioImport'}
   {@const importTitle = audioImportReplacement ? 'Replace Library sound' : 'Import audio'}

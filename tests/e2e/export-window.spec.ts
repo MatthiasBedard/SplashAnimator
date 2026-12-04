@@ -12,6 +12,43 @@ import { exportHtmlFromShortcut, openHtmlShortcut } from './export-settings';
 import { audioClippingFixture } from '../audio-reduce-clipping';
 import { addRememberedEventArtwork, testMovieEventFixture } from '../test-movie-audio';
 
+for (const format of ['wav', 'opus'] as const) test(`exports a playable ${format} directly from the audio export page`, async ({ page }) => {
+  test.skip(!process.env.SPLASH_TEST_LICENSE, 'Requires the signed export fixture.');
+  const { graphicVideoAudioFixture } = await import('../symbol-timeline-audio');
+  const { project, path, bytes } = graphicVideoAudioFixture('Audio mix', 'movie');
+  await page.addInitScript(project => {
+    if (window === window.top) localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+  }, project);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('button', { name: 'Export…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
+  await dialog.getByLabel('Export format', { exact: true }).selectOption(format);
+  const action = dialog.getByRole('button', { name: format === 'wav' ? 'Export WAV audio…' : 'Export Opus audio…', exact: true });
+  await expect(action).toBeVisible();
+  await expect(action).toBeDisabled();
+  await dialog.getByLabel(`WAV for ${path}`, { exact: true }).setInputFiles({
+    name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),
+  });
+  const first = format === 'wav' ? 1 : 4, last = format === 'wav' ? project.duration : 9;
+  await dialog.getByLabel('Export start frame').fill(String(first));
+  await dialog.getByLabel('Export end frame').fill(String(last));
+  const [download] = await Promise.all([page.waitForEvent('download'), action.click()]);
+  expect(download.suggestedFilename()).toBe(`Audio mix.${format}`);
+  await expect(dialog).toHaveCount(0);
+  const file = await readFile((await download.path())!);
+  const decoded = await page.evaluate(async raw => {
+    const ctx = new AudioContext({ sampleRate: 48000 });
+    try {
+      const sound = await ctx.decodeAudioData(Uint8Array.from(raw).buffer);
+      return { frames: sound.length, audible: sound.getChannelData(0).some(value => Math.abs(value) > 0.01) };
+    } finally { await ctx.close(); }
+  }, [...file]);
+  expect(decoded.audible).toBe(true);
+  expect(Math.abs(decoded.frames - (Math.round(last * 48000 / project.fps) - Math.round((first - 1) * 48000 / project.fps)))).toBeLessThanOrEqual(1);
+});
+
 for (const target of ['desktop images', 'browser without an audio encoder', 'browser without the audio codec'] as const) {
   test(`a project with audio can export silent artwork on ${target}`, async ({ page }) => {
     const license = process.env.SPLASH_TEST_LICENSE;

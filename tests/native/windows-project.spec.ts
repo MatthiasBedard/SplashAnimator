@@ -1909,8 +1909,9 @@ test('Windows saves an individual Library sound as Opus', async ({ playwright },
 
 for (const [format, mode] of [
   ['opus', 'low-rate'], ['opus', 'high-rate'], ['opus', 'stream'], ['opus', 'full-stream'],
-  ['wav', 'stream'], ['wav', 'full-stream'],
-] as const) test(mode === 'stream' || mode === 'full-stream'
+  ['wav', 'stream'], ['wav', 'full-stream'], ['wav', 'direct'], ['opus', 'direct'],
+] as const) test(mode === 'direct' ? `Windows saves a playable ${format} directly from the audio export page`
+  : mode === 'stream' || mode === 'full-stream'
   ? `Windows saves ${mode === 'stream' ? 'selected' : 'full-timeline'} audio-only ${format === 'wav' ? 'WAV' : 'Opus'} with Stream phase and stereo curves`
   : mode === 'high-rate' ? 'Windows exports audio-only Opus with 96 kHz edits in a selected range'
   : 'Windows exports audio-only Opus from a prepared 8 kHz project mix', async ({ playwright }, testInfo) => {
@@ -1919,7 +1920,7 @@ for (const [format, mode] of [
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
     const highRate = mode === 'high-rate';
-    const stream = mode === 'stream' || mode === 'full-stream' ? streamExportFixture() : undefined;
+    const stream = mode === 'stream' || mode === 'full-stream' || mode === 'direct' ? streamExportFixture() : undefined;
     const label = format === 'wav' ? 'WAV' : 'Opus';
     const filename = `splash-audio.${format}`;
     const { project, bytes } = stream ?? (highRate ? selectedHighRateOpusFixture() : {
@@ -1950,6 +1951,27 @@ for (const [format, mode] of [
     await page.keyboard.press('Escape');
     await openNativeProject(app, folder);
     const before = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
+    if (mode === 'direct' && stream) {
+      await page.getByRole('button', { name: 'File', exact: true }).click();
+      await page.getByRole('button', { name: 'Export…', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
+      await dialog.getByLabel('Export format').selectOption(format);
+      await expect(dialog.locator('input[type=file]:visible')).toHaveCount(0);
+      await dialog.getByLabel('Export start frame').fill('4');
+      await dialog.getByLabel('Export end frame').fill('13');
+      if (format === 'opus') await dialog.getByLabel('Opus bitrate').selectOption('256000');
+      const action = dialog.getByRole('button', { name: `Export ${label} audio…`, exact: true });
+      await Promise.all([selectFolder(app.owner, `Save ${label} audio`), action.click()]);
+      await expect(dialog).toBeVisible();
+      await expect(action).toBeEnabled();
+      await Promise.all([selectFolder(app.owner, `Save ${label} audio`, root), action.click()]);
+      await expect(dialog).toHaveCount(0);
+      const output = await readFile(path.join(root, filename));
+      if (format === 'wav') verifyStreamWav(output, stream.source, 7200, 24000);
+      else await verifyStreamOpus(page, [...output], stream.source, 7200, 24000);
+      expect(await readFile(path.join(folder, project.assets[0].path))).toEqual(Buffer.from(bytes));
+      return;
+    }
     await page.evaluate(({ highRate, filename, mime }) => {
       Reflect.set(window, 'showSaveFilePicker', highRate ? async () => ({
         async createWritable() {
