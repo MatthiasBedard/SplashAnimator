@@ -1,3 +1,4 @@
+import { SYMBOL_EFFECTS } from '../../document/src/symbol-effects';
 import type { SymbolEffectId } from '../../document/src/symbol-effects';
 import type { BlendMode } from '../../document/src/blend-modes';
 export const movieClipEvents = [
@@ -82,7 +83,22 @@ export interface MovieInput {
   pointerId?: number;
   pointerType?: string;
 }
+export const movieEffectDefaults = Object.fromEntries(
+  SYMBOL_EFFECTS.map((effect) => {
+    switch (effect.id) {
+      case 'opacity':
+        return [effect.id, { alpha: effect.initial }];
+      case 'blur':
+        return [effect.id, { blurX: effect.initial, blurY: effect.initial }];
+      case 'tint':
+        return [effect.id, { tintColor: effect.initial.color, tintAmount: effect.initial.amount }];
+      case 'blend':
+        return [effect.id, { blendMode: effect.initial }];
+    }
+  }),
+) as Record<SymbolEffectId, Partial<MovieValues>>;
 export interface MovieChange {
+  effects?: Partial<Record<SymbolEffectId, boolean>>;
   token: string;
   values: Partial<MovieValues>;
   frame?: number;
@@ -96,7 +112,11 @@ export interface MovieStep {
 }
 type Handler = (event: object) => void;
 // Serialized into QuickJS. Keep all executable dependencies inside the factory.
-export function createMovieStage(events: readonly string[], blends: readonly string[]) {
+export function createMovieStage(
+  events: readonly string[],
+  blends: readonly string[],
+  defaults: typeof movieEffectDefaults,
+) {
   let registeringFrame: number | undefined;
   function create(desc: MovieDescriptor) {
     const values: Partial<MovieValues> = {};
@@ -129,15 +149,52 @@ export function createMovieStage(events: readonly string[], blends: readonly str
     } as const;
     type EffectField = keyof typeof effectFields;
     const handles = new Map<SymbolEffectId, object>();
-    let effects: Readonly<Partial<Record<SymbolEffectId, object>>>;
+    const overrides: Partial<Record<SymbolEffectId, boolean>> = {};
+    function checkEffect(id: SymbolEffectId) {
+      if (!active) throw Error('Movie Clip is off stage.');
+      if (typeof id !== 'string' || !Object.hasOwn(defaults, id))
+        throw Error('Unknown Movie Clip effect.');
+    }
+    function add(id: SymbolEffectId) {
+      checkEffect(id);
+      if (!handles.has(id)) {
+        overrides[id] = true;
+        Object.assign(values, defaults[id]);
+        refreshEffects();
+      }
+      return handles.get(id)!;
+    }
+    function remove(id: SymbolEffectId) {
+      checkEffect(id);
+      if (!handles.has(id)) return false;
+      overrides[id] = false;
+      refreshEffects();
+      return true;
+    }
+    const collection: Partial<Record<SymbolEffectId, object>> & {
+      add: typeof add;
+      remove: typeof remove;
+    } = Object.create(null);
+    Object.defineProperties(collection, { add: { value: add }, remove: { value: remove } });
+    const effects = new Proxy(collection, {
+      set: () => false,
+      deleteProperty: () => false,
+      defineProperty: () => false,
+      preventExtensions: () => false,
+      setPrototypeOf: () => false,
+    });
     function refreshEffects() {
+      const applied = [
+        ...desc.appliedEffects.filter((id) => overrides[id] === undefined),
+        ...(Object.keys(overrides) as SymbolEffectId[]).filter((id) => overrides[id]),
+      ];
       for (const [field, [id]] of Object.entries(effectFields)) {
-        if (!desc.appliedEffects.includes(id)) {
+        if (!applied.includes(id)) {
           handles.delete(id);
           delete values[field as EffectField];
         }
       }
-      for (const id of desc.appliedEffects) {
+      for (const id of applied) {
         if (handles.has(id)) continue;
         const handle = {};
         handles.set(id, handle);
@@ -162,9 +219,13 @@ export function createMovieStage(events: readonly string[], blends: readonly str
         }
         Object.freeze(handle);
       }
-      effects = Object.freeze(
-        Object.fromEntries(desc.appliedEffects.map((id) => [id, handles.get(id)])),
-      );
+      for (const key of Object.keys(collection) as SymbolEffectId[]) delete collection[key];
+      for (const id of applied)
+        Object.defineProperty(collection, id, {
+          value: handles.get(id),
+          enumerable: true,
+          configurable: true,
+        });
     }
     const api = {
       get effects() {
@@ -375,7 +436,12 @@ export function createMovieStage(events: readonly string[], blends: readonly str
         }
       },
       change(): MovieChange {
-        return { token: desc.token, values, ...(frame === undefined ? {} : { frame }) };
+        return {
+          token: desc.token,
+          values,
+          ...(Object.keys(overrides).length ? { effects: overrides } : {}),
+          ...(frame === undefined ? {} : { frame }),
+        };
       },
     };
   }
@@ -436,7 +502,12 @@ export function createMovieStage(events: readonly string[], blends: readonly str
         for (const [token, clip] of clips) clip.dispatch({ token, type: 'enterFrame' });
       return [...clips.values()]
         .map((clip) => clip.change())
-        .filter((change) => change.frame !== undefined || Object.keys(change.values).length);
+        .filter(
+          (change) =>
+            change.effects !== undefined ||
+            change.frame !== undefined ||
+            Object.keys(change.values).length,
+        );
     },
   };
 }

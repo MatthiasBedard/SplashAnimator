@@ -38,14 +38,20 @@ interface SplashMovieEvent {
   readonly ctrlKey:boolean; readonly altKey:boolean; readonly shiftKey:boolean; readonly pointerId:number; readonly pointerType:string;
   readonly stageX:number; readonly stageY:number; readonly key:string; readonly button:number; readonly delta:number;
 }
+interface SplashMovieEffects {
+    blur: { x:number; y:number };
+    tint: { color:string; amount:number };
+    opacity: { value:number };
+    blend: { mode:'normal' | ${blendModes.map(([name])=>JSON.stringify(name)).join(' | ')} };
+}
 interface SplashMovieClip extends SplashPlacement {
   name:string; buttonMode:boolean; useHandCursor:boolean; mouseChildren:boolean;
   x:number; y:number; width:number; height:number; rotation:number; scaleX:number; scaleY:number;
-  readonly effects: {
-    readonly blur?: { x:number; y:number };
-    readonly tint?: { color:string; amount:number };
-    readonly opacity?: { value:number };
-    readonly blend?: { mode:'normal' | ${blendModes.map(([name])=>JSON.stringify(name)).join(' | ')} };
+  readonly effects: Readonly<Partial<SplashMovieEffects>> & {
+    /** Return the applied effect, creating it with the editor defaults if needed. */
+    add<K extends keyof SplashMovieEffects>(kind:K):SplashMovieEffects[K];
+    /** Remove this effect for the lifetime of the placement. */
+    remove(kind:keyof SplashMovieEffects):boolean;
   };
   pivotX:number; pivotY:number; visible:boolean; mouseEnabled:boolean;
   readonly currentFrame:number; readonly currentLabel:string|undefined; readonly totalFrames:number; readonly playing:boolean;

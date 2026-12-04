@@ -1,7 +1,7 @@
 import { blendModes } from '../../document/src/blend-modes';
 import variant from '@jitl/quickjs-singlefile-browser-release-sync';
 import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core';
-import { createMovieStage, movieClipEvents } from './movie-clip';
+import { createMovieStage, movieClipEvents, movieEffectDefaults } from './movie-clip';
 import { createScriptTimelineRuntime } from './timeline';
 import { readFrameLabels, validateFrameLabels } from '../../document/src/frame-labels';
 import { scriptFrameFactoryStart, scriptFrameFactoryEnd } from './script-execution-host';
@@ -54,7 +54,7 @@ self.onmessage = async ({
     );
     evaluate(`const dispatch=(()=>{
       const host=(${createScriptTimelineRuntime})(${JSON.stringify(data.config)},${readFrameLabels},${validateFrameLabels});
-      const movie=(${createMovieStage})(${JSON.stringify(movieClipEvents)},${JSON.stringify(blendModes.map(([name]) => name))});
+      const movie=(${createMovieStage})(${JSON.stringify(movieClipEvents)},${JSON.stringify(blendModes.map(([name]) => name))},${JSON.stringify(movieEffectDefaults)});
       const frames=new Map([${frames.join(',')}]), state={}, input=Object.freeze({});
       return step=>{
         let budget=100000;

@@ -9,6 +9,7 @@ for (const mode of ['Test Movie', 'HTML export'] as const)
     mode + ' dispatches clicks on stopped Movie Clip artwork and displays property writes',
     async ({ page }) => {
       const project = newProject();
+      project.background = '#ffffff';
       project.width = 200;
       project.height = 100;
       project.duration = 3;
@@ -39,9 +40,9 @@ for (const mode of ['Test Movie', 'HTML export'] as const)
         {
           ...symbolInstance(clip, 20, 20),
           instanceName: 'actor',
-          instanceTint: { color: '#ff0000', amount: 0.25 },
+          instanceTint: { color: '#0000ff', amount: 1 },
         },
-        { ...symbolInstance(graphic, 150, 20), instanceName: 'decal' },
+        { ...symbolInstance(graphic, 150, 60), instanceName: 'decal' },
       ];
       project.frameScripts = [
         {
@@ -52,7 +53,22 @@ const actor=stage?.getMovieClip("actor");
 if(!actor) throw Error("Missing actor");
 if(actor.effects.blur || 'tintColor' in actor) throw Error("Unexpected effect");
 let presses=0;
-actor.addEventListener("click",event=>{presses++; event.target.x=20+presses*40; if(presses===2){const tint=event.target.effects.tint; if(!tint)throw Error("Missing tint"); tint.color="#00ff00";tint.amount=1;}});`,
+actor.addEventListener("click",event=>{
+  const effects=event.target.effects;
+  presses++;
+  event.target.x=20+Math.min(presses,3)*40;
+  if(presses===1)effects.remove("tint");
+  if(presses===2){
+    const tint=effects.add("tint");
+    tint.color="#00ff00";
+    tint.amount=1;
+  }
+  if(presses===3){
+    effects.remove("tint");
+    effects.add("opacity").value=0.5;
+  }
+  if(presses===4)effects.remove("opacity");
+});`,
         },
       ];
       await page.addInitScript((project) => {
@@ -95,11 +111,15 @@ actor.addEventListener("click",event=>{presses++; event.target.x=20+presses*40; 
         await page.mouse.click(r.x + (x * r.width) / 200, r.y + (y * r.height) / 100);
       };
       await click(21, 21);
-      await expect.poll(() => color(40)).toEqual([255, 0, 0]);
+      await expect.poll(() => color(40)).toEqual([0, 0, 255]);
       await click(40, 40);
       await expect.poll(() => color(80)).toEqual([255, 0, 0]);
       await click(80, 40);
       await expect.poll(() => color(120)).toEqual([0, 255, 0]);
+      await click(120, 40);
+      await expect.poll(async () => (await color(160)).map(channel => Math.round(channel/16))).toEqual([16,8,8]);
+      await click(160, 40);
+      await expect.poll(() => color(160)).toEqual([255, 0, 0]);
       await expect(canvas).toHaveAttribute('data-frame', '0');
     },
   );

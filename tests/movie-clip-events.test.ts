@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import {
   createMovieStage,
   movieClipEvents,
+  movieEffectDefaults,
   type MovieDescriptor,
   type MovieStep,
 } from '../packages/scripting/src/movie-clip';
@@ -38,7 +39,7 @@ const parent: MovieDescriptor = {
 };
 
 it('keeps listeners on their placement lifetime and bubbles nested click events in order', () => {
-  const movie = createMovieStage(movieClipEvents, []);
+  const movie = createMovieStage(movieClipEvents, [], movieEffectDefaults);
   const child = {
     ...parent,
     token: 'a/b',
@@ -80,7 +81,7 @@ it('keeps listeners on their placement lifetime and bubbles nested click events 
 });
 
 it('exposes only applied effects and drops script overrides when a key removes the effect', () => {
-  const movie = createMovieStage(movieClipEvents, []);
+  const movie = createMovieStage(movieClipEvents, [], movieEffectDefaults);
   const step: MovieStep = {
     clips: [{ ...parent, appliedEffects: ['blur', 'opacity'], hiddenEffects: ['blur'] }],
     events: [],
@@ -107,4 +108,32 @@ it('exposes only applied effects and drops script overrides when a key removes t
   }).toThrow('no longer applied');
   movie.step(step, () => {});
   expect(clip.effects.blur).toMatchObject({ x: 0, y: 0 });
+});
+
+it('adds one effect per kind and keeps runtime presence changes local to a placement lifetime', () => {
+  const movie = createMovieStage(movieClipEvents, ['multiply'], movieEffectDefaults);
+  const step: MovieStep = { clips: [parent], events: [], tick: false, enter: false, frame: 0 };
+  movie.step(step, () => {});
+  const effects = movie.stage.getMovieClip('menu')!.effects;
+  expect(effects.remove('tint')).toBe(false);
+  const blur = effects.add('blur') as { x: number; y: number };
+  expect(blur).toMatchObject({ x: 4, y: 4 });
+  blur.x = 9;
+  expect(effects.add('blur')).toBe(blur);
+  expect(effects.blur).toBe(blur);
+  expect(effects.add('tint')).toMatchObject({ color: '#ffffff', amount: 0.25 });
+  expect(effects.add('opacity')).toMatchObject({ value: 1 });
+  expect(effects.add('blend')).toMatchObject({ mode: 'multiply' });
+  expect(effects.remove('blur')).toBe(true);
+  expect(effects.blur).toBeUndefined();
+  expect(() => {
+    blur.y = 10;
+  }).toThrow();
+  const next = { ...step, clips: [{ ...parent, appliedEffects: ['blur' as const] }] };
+  expect(movie.step(next, () => {})[0].effects?.blur).toBe(false);
+  expect(effects.add('blur')).toMatchObject({ x: 4, y: 4 });
+  movie.step({ ...step, clips: [] }, () => {});
+  expect(() => effects.add('blur')).toThrow();
+  movie.step(step, () => {});
+  expect(Object.keys(movie.stage.getMovieClip('menu')!.effects)).toEqual([]);
 });

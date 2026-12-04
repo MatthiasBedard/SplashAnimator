@@ -92,7 +92,12 @@ export function startMovieClipPlayer() {
     if (ticking) tick++;
     const valid = new Map(canvas.splashMovieArtwork.clips().map((clip) => [clip.token, clip]));
     const changes: MovieChange[] = [];
-    function validProperty(clip: MovieDescriptor, key: string, value: unknown) {
+    function validProperty(
+      clip: MovieDescriptor,
+      overrides: MovieChange['effects'],
+      key: string,
+      value: unknown,
+    ) {
       const owner = {
         alpha: 'opacity',
         blurX: 'blur',
@@ -103,7 +108,10 @@ export function startMovieClipPlayer() {
       } as const;
       if (
         Object.hasOwn(owner, key) &&
-        !clip.appliedEffects.includes(owner[key as keyof typeof owner])
+        !(
+          overrides?.[owner[key as keyof typeof owner]] ??
+          clip.appliedEffects.includes(owner[key as keyof typeof owner])
+        )
       )
         return false;
       switch (key) {
@@ -140,13 +148,23 @@ export function startMovieClipPlayer() {
       const clip = change && valid.get(change.token);
       if (
         !clip ||
+        (change.effects !== undefined &&
+          (!change.effects ||
+            typeof change.effects !== 'object' ||
+            Array.isArray(change.effects) ||
+            !Object.entries(change.effects).every(
+              ([key, value]) =>
+                ['blur', 'tint', 'opacity', 'blend'].includes(key) && typeof value === 'boolean',
+            ))) ||
         !change.values ||
         typeof change.values !== 'object' ||
         (change.frame !== undefined &&
           (!Number.isInteger(change.frame) ||
             change.frame < 0 ||
             change.frame >= clip.totalFrames)) ||
-        !Object.entries(change.values).every(([key, value]) => validProperty(clip, key, value))
+        !Object.entries(change.values).every(([key, value]) =>
+          validProperty(clip, change.effects, key, value),
+        )
       ) {
         fail('Invalid Movie Clip property change.');
         return;
