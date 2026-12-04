@@ -679,11 +679,11 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
       return { button };
     }
     if (s.symbolPlayback?.mode !== 'movie') return renderData(s);
-    const definition = movieScripts && s.instanceName ? valid.symbols?.find(def=>def.id===s.symbolId && def.defaultPlayback==='movie' && !def.buttonStates) : undefined;
+    const definition = movieScripts ? valid.symbols?.find(def=>def.id===s.symbolId && def.defaultPlayback==='movie' && !def.buttonStates) : undefined;
     const original=authoredPlacements.get(s);
     const paint=original?.shape??s;
     const blur=blurAxes(paint.instanceBlur);
-    const clip = definition ? {name:s.instanceName!, x:s.x,y:s.y,width:s.width,height:s.height,rotation:s.rotation,alpha:paint.opacity??1,
+    const clip = definition ? {name:s.instanceName??'',basis:s.transform,registration:definition.registrationOffset, x:s.x,y:s.y,width:s.width,height:s.height,rotation:s.rotation,alpha:paint.opacity??1,
       inheritedAlpha:original?.inheritedAlpha??1,
       appliedEffects:appliedSymbolEffects(paint).map(effect=>effect.id),hiddenEffects:paint.instanceHiddenEffects,
       blurX:blur.x,blurY:blur.y,blendMode:paint.instanceBlend??'normal',tintColor:paint.instanceTint?.color??'#ffffff',tintAmount:paint.instanceTint?.amount??0,

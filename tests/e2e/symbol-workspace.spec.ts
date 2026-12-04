@@ -2956,3 +2956,28 @@ test('edit an open symbol tween curve in place before its endpoint exists', asyn
     expect(after.shapes[0].x).toBeCloseTo(key.shapes[0].x,8);
   }
 });
+
+test('Movie Clip collision layer is created in the shared timeline and survives reopening',async({page})=>{
+  const f=await setup(page,true);
+  await f.open('library');
+  await page.getByRole('button',{name:'Insert',exact:true}).click();
+  await page.getByRole('button',{name:'Collision layer',exact:true}).click();
+  const row=page.getByRole('group',{name:'Layer row Collision',exact:true});
+  await expect(row).toBeVisible();
+  const editor=page.getByRole('main',{name:'Symbol editing workspace'});
+  await editor.getByLabel('Drawing tools',{exact:true}).getByRole('button',{name:'Rectangle',exact:true}).click();
+  await editor.getByLabel('Drawing fill',{exact:true}).fill('#00ccff');
+  const box=(await f.stage.boundingBox())!,middle={x:box.x+box.width/2,y:box.y+box.height/2};
+  await page.mouse.move(middle.x-15,middle.y-10);
+  await page.mouse.down();
+  await page.mouse.move(middle.x+15,middle.y+10,{steps:4});
+  await page.mouse.up();
+  await expect.poll(()=>f.pixel(f.stage,middle)).toEqual([0,204,255,255]);
+  await row.locator('button.layer-name').click({button:'right'});
+  await expect(page.getByRole('menuitem',{name:'Add collision layer'})).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'Save and return to scene',exact:true}).click();
+  await expect.poll(async()=>(await f.read()).symbols?.[0].timeline?.layers?.filter(layer=>layer.collisionLayer).length).toBe(1);
+  await f.open('library');
+  await expect(row).toBeVisible();
+});

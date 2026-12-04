@@ -1,7 +1,7 @@
 import { readWebDownload, openWebExport } from './web-export-files';
 import { openExportSettings } from './export-settings';
 import { expect, test } from './editor-test';
-import { newProject, type Vector } from '../../packages/document/src';
+import { newProject, newLayer, type Vector } from '../../packages/document/src';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
 
 for (const mode of ['Test Movie', 'HTML export'] as const)
@@ -35,13 +35,22 @@ for (const mode of ['Test Movie', 'HTML export'] as const)
         defaultPlayback: 'movie' as const,
       };
       const graphic = { ...clip, id: 'graphic', name: 'Graphic', defaultPlayback: undefined };
-      project.symbols = [clip, graphic];
+      const wall = { ...clip, id: 'wall', name: 'Wall' };
+      const collision = newLayer('Hit shape');
+      collision.collisionLayer = true;
+      collision.keys[0].shapes = [{ ...art, id: 'hit', x: 0, y: -16, width: 12, height: 12 }];
+      project.symbols = [
+        { ...clip, timeline: { duration: 1, keys: [], layers: [collision] } },
+        graphic,
+        wall,
+      ];
       project.layers[0].keys[0].shapes = [
         {
           ...symbolInstance(clip, 20, 20),
           instanceName: 'actor',
           instanceTint: { color: '#0000ff', amount: 1 },
         },
+        { ...symbolInstance(wall, 65, -30), instanceName: 'wall' },
         { ...symbolInstance(graphic, 150, 60), instanceName: 'decal' },
       ];
       project.frameScripts = [
@@ -52,12 +61,20 @@ if(stage?.getMovieClip("decal")) throw Error("Graphic received Movie Clip API");
 const actor=stage?.getMovieClip("actor");
 if(!actor) throw Error("Missing actor");
 if(actor.effects.blur || 'tintColor' in actor) throw Error("Unexpected effect");
+const wall=stage?.getMovieClip("wall");
+if(!wall)throw Error("Missing wall");
+const bounds=actor.getBounds();
+if(bounds.x!==20||bounds.y!==4||bounds.width!==12||bounds.height!==12||
+  actor.hitTestPoint(20,4)||!actor.hitTestPoint(26,10)||actor.hitTestObject(wall))throw Error("Incorrect collision geometry");
 let presses=0;
 actor.addEventListener("click",event=>{
   const effects=event.target.effects;
   presses++;
   event.target.x=20+Math.min(presses,3)*40;
-  if(presses===1)effects.remove("tint");
+  if(presses===1){
+    if(!actor.hitTestObject(wall)||!actor.hitTestObject())throw Error("Collision after moving");
+    effects.remove("tint");
+  }
   if(presses===2){
     const tint=effects.add("tint");
     tint.color="#00ff00";
@@ -110,6 +127,13 @@ actor.addEventListener("click",event=>{
         const r = (await canvas.boundingBox())!;
         await page.mouse.click(r.x + (x * r.width) / 200, r.y + (y * r.height) / 100);
       };
+      expect(
+        await canvas.evaluate((node) =>
+          Array.from(
+            (node as HTMLCanvasElement).getContext('2d')!.getImageData(26, 10, 1, 1).data,
+          ).slice(0, 3),
+        ),
+      ).toEqual([255, 255, 255]);
       await click(21, 21);
       await expect.poll(() => color(40)).toEqual([0, 0, 255]);
       await click(40, 40);
@@ -117,7 +141,9 @@ actor.addEventListener("click",event=>{
       await click(80, 40);
       await expect.poll(() => color(120)).toEqual([0, 255, 0]);
       await click(120, 40);
-      await expect.poll(async () => (await color(160)).map(channel => Math.round(channel/16))).toEqual([16,8,8]);
+      await expect
+        .poll(async () => (await color(160)).map((channel) => Math.round(channel / 16)))
+        .toEqual([16, 8, 8]);
       await click(160, 40);
       await expect.poll(() => color(160)).toEqual([255, 0, 0]);
       await expect(canvas).toHaveAttribute('data-frame', '0');

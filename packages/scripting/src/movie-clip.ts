@@ -1,3 +1,4 @@
+import { createCollisionQueries, type Vertex } from './movie-collision';
 import { SYMBOL_EFFECTS } from '../../document/src/symbol-effects';
 import type { SymbolEffectId } from '../../document/src/symbol-effects';
 import type { BlendMode } from '../../document/src/blend-modes';
@@ -59,6 +60,8 @@ export interface MovieDescriptor extends MovieValues {
   token: string;
   parentToken?: string;
   inheritedAlpha?: number;
+  basis?: [number, number, number, number];
+  registration?: { x: number; y: number };
   appliedEffects: readonly SymbolEffectId[];
   hiddenEffects?: readonly SymbolEffectId[];
   id: string;
@@ -116,7 +119,10 @@ export function createMovieStage(
   events: readonly string[],
   blends: readonly string[],
   defaults: typeof movieEffectDefaults,
+  collision = createCollisionQueries([]),
 ) {
+  let collisionVersion = 0;
+  const regions = new WeakMap<object, () => ReturnType<typeof collision.project>>();
   let registeringFrame: number | undefined;
   function create(desc: MovieDescriptor) {
     const values: Partial<MovieValues> = {};
@@ -137,6 +143,7 @@ export function createMovieStage(
       if (value === undefined) throw Error('Unknown Movie Clip frame label.');
       if (!Number.isInteger(value) || value < 0 || value >= desc.totalFrames)
         throw Error('Movie Clip frame is outside the timeline.');
+      collisionVersion++;
       frame = value;
     }
     const effectFields = {
@@ -227,7 +234,85 @@ export function createMovieStage(
           configurable: true,
         });
     }
+    // The renderer bakes authored ancestor transforms into each placement. Apply script deltas
+    // from the innermost instance out, including writes made earlier in this same callback.
+    function delta(point: Vertex): Vertex {
+      const angle = (desc.rotation * Math.PI) / 180,
+        c = Math.cos(angle),
+        n = Math.sin(angle);
+      const px = values.pivotX ?? desc.pivotX,
+        py = values.pivotY ?? desc.pivotY;
+      const dx = point[0] - desc.x,
+        dy = point[1] - desc.y;
+      const x =
+        (dx * c + dy * n - px) * (desc.scaleX ? (values.scaleX ?? desc.scaleX) / desc.scaleX : 1);
+      const y =
+        (dy * c - dx * n - py) * (desc.scaleY ? (values.scaleY ?? desc.scaleY) / desc.scaleY : 1);
+      const rot = ((values.rotation ?? desc.rotation) * Math.PI) / 180;
+      const p: Vertex = [
+        (values.x ?? desc.x) + px * c - py * n + x * Math.cos(rot) - y * Math.sin(rot),
+        (values.y ?? desc.y) + px * n + py * c + x * Math.sin(rot) + y * Math.cos(rot),
+      ];
+      return (desc.parentToken && clips.get(desc.parentToken)?.delta(p)) || p;
+    }
+    let cached: ReturnType<typeof collision.project> | undefined,
+      cachedVersion = -1;
+    function region(): ReturnType<typeof collision.project> {
+      if (cached && cachedVersion === collisionVersion) return cached;
+      const [a, b, c, d] = desc.basis ?? [1, 0, 0, 1],
+        angle = (desc.rotation * Math.PI) / 180;
+      const cos = Math.cos(angle),
+        sin = Math.sin(angle);
+      const origin = delta([desc.x, desc.y]);
+      const u = delta([
+        desc.x + (a * cos - b * sin) * desc.scaleX,
+        desc.y + (a * sin + b * cos) * desc.scaleX,
+      ]);
+      const v = delta([
+        desc.x + (c * cos - d * sin) * desc.scaleY,
+        desc.y + (c * sin + d * cos) * desc.scaleY,
+      ]);
+      const x = -(desc.registration?.x ?? 0),
+        y = -(desc.registration?.y ?? 0);
+      const w = desc.scaleX ? desc.width / desc.scaleX : 0,
+        h = desc.scaleY ? desc.height / desc.scaleY : 0;
+      cached = collision.project(
+        desc.symbolId,
+        frame ?? desc.currentFrame,
+        [
+          [
+            [x, y],
+            [x + w, y],
+            [x + w, y + h],
+            [x, y + h],
+          ],
+        ],
+        ([x, y]) => [
+          origin[0] + x * (u[0] - origin[0]) + y * (v[0] - origin[0]),
+          origin[1] + x * (u[1] - origin[1]) + y * (v[1] - origin[1]),
+        ],
+      );
+      cachedVersion = collisionVersion;
+      return cached;
+    }
     const api = {
+      getBounds() {
+        return active ? { ...region().bounds } : { x: 0, y: 0, width: 0, height: 0 };
+      },
+      hitTestPoint(x: number, y: number) {
+        return (
+          active && Number.isFinite(x) && Number.isFinite(y) && collision.point(region(), x, y)
+        );
+      },
+      hitTestObject(other?: object) {
+        if (!active) return false;
+        const hit = (candidate: object) => {
+          const get = regions.get(candidate);
+          return candidate !== api && !!get && collision.overlap(region(), get());
+        };
+        if (other !== undefined) return hit(other);
+        return anyOverlap(region().bounds, hit);
+      },
       get effects() {
         return effects;
       },
@@ -345,6 +430,7 @@ export function createMovieStage(
         )
           throw Error('Invalid Movie Clip ' + key);
         values[key] = value;
+        collisionVersion++;
         if (key === 'scaleX' && desc.scaleX)
           values.width = Math.abs((desc.width * value) / desc.scaleX);
         if (key === 'scaleY' && desc.scaleY)
@@ -377,6 +463,7 @@ export function createMovieStage(
     }
     refreshEffects();
     Object.freeze(api);
+    regions.set(api, region);
     function dispatch(event: MovieInput, target: object = api) {
       let stopped = false,
         immediate = false;
@@ -412,6 +499,7 @@ export function createMovieStage(
     }
     return {
       api,
+      delta,
       dispatch,
       get parent() {
         return desc.parentToken;
@@ -429,6 +517,7 @@ export function createMovieStage(
       },
       remove() {
         active = false;
+        regions.delete(api);
         try {
           dispatch({ token: desc.token, type: 'removedFromStage' });
         } finally {
@@ -446,6 +535,58 @@ export function createMovieStage(
     };
   }
   const clips = new Map<string, ReturnType<typeof create>>();
+  // Build the broad phase only for whole-stage queries in larger scenes. Oversized colliders
+  // remain in a separate list so a single large background cannot allocate millions of cells.
+  let gridVersion = -1;
+  const grid = new Map<string, object[]>(),
+    large: object[] = [];
+  function cells(b: ReturnType<typeof collision.project>['bounds']) {
+    const l = Math.floor(b.x / 128),
+      r = Math.floor((b.x + b.width) / 128);
+    const t = Math.floor(b.y / 128),
+      d = Math.floor((b.y + b.height) / 128);
+    if (![l, r, t, d].every(Number.isSafeInteger) || (r - l + 1) * (d - t + 1) > 64)
+      return undefined;
+    const keys: string[] = [];
+    for (let x = l; x <= r; x++) for (let y = t; y <= d; y++) keys.push(x + ',' + y);
+    return keys;
+  }
+  function anyOverlap(
+    bounds: ReturnType<typeof collision.project>['bounds'],
+    hit: (api: object) => boolean,
+  ) {
+    const query = clips.size >= 32 ? cells(bounds) : undefined;
+    if (!query) {
+      for (const clip of clips.values()) if (hit(clip.api)) return true;
+      return false;
+    }
+    if (gridVersion !== collisionVersion) {
+      grid.clear();
+      large.length = 0;
+      for (const { api } of clips.values()) {
+        const b = regions.get(api)!().bounds;
+        if (!b.width || !b.height) continue;
+        const keys = cells(b);
+        if (!keys) {
+          large.push(api);
+          continue;
+        }
+        for (const key of keys) {
+          const bucket = grid.get(key);
+          if (bucket) bucket.push(api);
+          else grid.set(key, [api]);
+        }
+      }
+      gridVersion = collisionVersion;
+    }
+    const checked = new Set<object>();
+    for (const key of query)
+      for (const api of grid.get(key) ?? []) {
+        if (!checked.has(api) && hit(api)) return true;
+        checked.add(api);
+      }
+    return large.some(hit);
+  }
   function lookup(
     name: string,
     layerId?: string,
@@ -466,6 +607,7 @@ export function createMovieStage(
   return {
     stage,
     step(step: MovieStep, run: () => void) {
+      collisionVersion++;
       const live = new Set(step.clips.map((c) => c.token));
       for (const [key, clip] of clips)
         if (!live.has(key)) {

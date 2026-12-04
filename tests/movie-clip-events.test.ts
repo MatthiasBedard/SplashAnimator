@@ -1,3 +1,4 @@
+import { createCollisionQueries } from '../packages/scripting/src/movie-collision';
 import { expect, it } from 'vitest';
 import {
   createMovieStage,
@@ -136,4 +137,72 @@ it('adds one effect per kind and keeps runtime presence changes local to a place
   expect(() => effects.add('blur')).toThrow();
   movie.step(step, () => {});
   expect(Object.keys(movie.stage.getMovieClip('menu')!.effects)).toEqual([]);
+});
+
+it('updates nested stage-space collision after writes, seeks and spatial-index invalidation', () => {
+  const queries = createCollisionQueries([
+    {
+      id: 'child',
+      keys: [
+        {
+          frame: 0,
+          shapes: [
+            [
+              [
+                [0, 0],
+                [10, 0],
+                [0, 10],
+              ],
+            ],
+          ],
+        },
+        { frame: 1, shapes: [] },
+      ],
+    },
+  ]);
+  const movie = createMovieStage(movieClipEvents, [], movieEffectDefaults, queries);
+  const child = {
+    ...parent,
+    token: 'child',
+    id: 'child',
+    symbolId: 'child',
+    name: 'child',
+    parentToken: parent.token,
+    x: 100,
+  };
+  const other = {
+    ...parent,
+    id: 'other',
+    token: 'other',
+    name: 'other',
+    x: 210,
+    width: 3,
+    height: 3,
+  };
+  const far = Array.from({ length: 35 }, (_, i) => ({
+    ...other,
+    name: 'far' + i,
+    id: 'f' + i,
+    token: 'f' + i,
+    x: 2000 + i * 100,
+  }));
+  movie.step(
+    { clips: [parent, child, other, ...far], events: [], frame: 0, tick: false, enter: false },
+    () => {},
+  );
+  const root = movie.stage.getMovieClip('menu')! as ReturnType<typeof movie.stage.getMovieClip> & {
+    x: number;
+  };
+  const target = movie.stage.getMovieClip('other')!;
+  const nested = root!.getChildMovieClip('child')!;
+  expect(nested.getBounds()).toEqual({ x: 100, y: 0, width: 10, height: 10 });
+  expect(nested.hitTestObject()).toBe(false);
+  root!.x = 110;
+  expect(nested.hitTestPoint(211, 1)).toBe(true);
+  expect(nested.hitTestPoint(219, 9)).toBe(false);
+  expect(nested.hitTestObject(target)).toBe(true);
+  expect(nested.hitTestObject()).toBe(true);
+  nested.gotoAndStop(1);
+  expect(nested.hitTestObject(target)).toBe(false);
+  expect(nested.getBounds().width).toBe(0);
 });

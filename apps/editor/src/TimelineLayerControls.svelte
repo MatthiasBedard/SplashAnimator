@@ -50,7 +50,7 @@
     class="layer-name"
     aria-current={current || undefined}
     aria-keyshortcuts={renameShortcut}
-    title={shortcutTitle('Rename '+label,'renameLayer')}
+    title={shortcutTitle((layer.collisionLayer?'Collision layer · ':'')+'Rename '+label,'renameLayer')}
     onkeydown={renameKey}
     ondblclick={rename}
     onclick={select}>{icon} <span>{label}</span></button

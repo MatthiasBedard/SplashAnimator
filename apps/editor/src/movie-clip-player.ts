@@ -301,5 +301,5 @@ export function startMovieClipPlayer() {
     });
   addEventListener('pagehide', stop, { once: true });
   guard();
-  worker.postMessage({ frames: program.frames, config: program.config });
+  worker.postMessage({ frames: program.frames, config: program.config, collisions:program.collisions });
 }

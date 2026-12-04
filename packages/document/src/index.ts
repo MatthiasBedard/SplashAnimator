@@ -247,6 +247,8 @@ export type Layer = {
   drawingMode?: 'object' | 'merge';
   /** Authoring-view preferences; published artwork and exports ignore these. */
   guideLayer?: true;
+  /** Geometry used for Movie Clip collision queries while this layer is exposed. */
+  collisionLayer?: true;
   outline?: boolean;
   outlineColor?: string;
 };
@@ -415,9 +417,13 @@ export function newProject(name = 'Untitled'): Project {
 }
 /** Keep guide geometry available to followers while suppressing its own movie paint and hits. */
 export function movieLayerView(project: Project): Project {
-  if (!project.layers.some(layer => layer.guideLayer && layer.visible)) return project;
-  return { ...project, layers: project.layers.map(layer => layer.guideLayer && layer.visible
-    ? { ...layer, visible: false } : layer) };
+  const hidden=(layer:Layer)=>layer.visible&&(layer.guideLayer||layer.collisionLayer);
+  const hide=(layer:Layer)=>hidden(layer)?{...layer,visible:false}:layer;
+  const layers=project.layers.some(hidden)?project.layers.map(hide):project.layers;
+  const symbols=project.symbols?.some(def=>def.timeline?.layers?.some(hidden))
+    ? project.symbols.map(def=>def.timeline?.layers?.some(hidden)
+      ? {...def,timeline:{...def.timeline,layers:def.timeline.layers.map(hide)}} : def) : project.symbols;
+  return layers===project.layers && symbols===project.symbols ? project : {...project,layers,symbols};
 }
 export function keyAt(layer: Layer, frame: number): Keyframe {
   return [...layer.keys].reverse().find((k) => k.frame <= frame) ?? layer.keys[0];
@@ -599,7 +605,9 @@ function validateDocument(input: unknown, references?: Set<string>): void {
           (Array.isArray(symbol.timeline.layers) && symbol.timeline.layers.length <= 127),
         'symbol layers',
       );
+      assert((symbol.timeline.layers??[]).filter(layer=>layer?.collisionLayer).length<=1,'one collision layer per symbol');
       for (const layer of symbol.timeline.layers ?? []) {
+        assert(layer?.collisionLayer===undefined||layer.collisionLayer===true,'collision layer flag');
         assert(
           layer &&
             typeof layer.id === 'string' &&

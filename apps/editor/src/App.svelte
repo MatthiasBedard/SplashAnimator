@@ -7270,6 +7270,9 @@
           },true),
         }] : []),
         {label:project.layerMasks?.some(m=>m.maskLayerId===layerId)?'Convert to normal layer':'Convert to mask layer',run:toggleLayerMask},
+        ...(scopedSymbol && librarySymbolType(scopedSymbol.session.definition)==='movie' ? [{
+          label:'Add collision layer',disabled:project.layers.some(layer=>layer.collisionLayer),run:()=>addTimelineTrack(true)
+        }] : []),
         { label: 'Add layer', shortcut:shortcutLabel('addLayer'), run: addLayer },
         { label: 'Duplicate layer', disabled: locked, run: () => organizeLayer('duplicate') },
         { label: 'Distribute artwork to layers', disabled: locked, run: () => organizeLayer('distribute') },
@@ -12866,9 +12869,12 @@
     else if (position >= layerStart + timelineArtworkRows)
       layerStart = position - timelineArtworkRows + 1;
   }
-  function addLayer() {
+  function addLayer() { addTimelineTrack(false); }
+  function addTimelineTrack(collision:boolean) {
+    if(collision && (!scopedSymbol || librarySymbolType(scopedSymbol.session.definition)!=='movie' || project.layers.some(layer=>layer.collisionLayer)))return;
     edit('Add layer', () => {
-      const l = newLayer(`Layer ${project.layers.length + 1}`, project.layers);
+      const l = newLayer(collision?'Collision':`Layer ${project.layers.length + 1}`, project.layers);
+      if(collision)l.collisionLayer=true;
       l.drawingMode = 'merge';
       brushObjects = false;
       pencilObjects = false;
@@ -18952,6 +18958,9 @@
                   menu = '';
                 }}>Layer{#if shortcutLabel('addLayer')} <kbd aria-hidden="true">{shortcutLabel('addLayer')}</kbd>{/if}</button
               >
+              {#if scopedSymbol && librarySymbolType(scopedSymbol.session.definition)==='movie'}
+                <button disabled={project.layers.some(layer=>layer.collisionLayer)} onclick={()=>{addTimelineTrack(true);menu='';}}>Collision layer</button>
+              {/if}
             {:else if name === 'Control'}<button title={shortcutTitle('Play or stop timeline','play')}
                 disabled={pendingDrawingJobs}
                 onclick={() => {
@@ -19709,7 +19718,7 @@
                       frameAnchorLayer = layerId;
                     }}>{layer.name}</button>{/if}
                 {:else}
-                  <TimelineLayerControls {shortcutTitle} renameShortcut={shortcutAria(shortcutOverrides,'renameLayer',macShortcuts)} isRenameKey={event=>shortcutForKey(event,shortcutOverrides)==='renameLayer'} {layer} current={layer.id===layerId} icon={project.layerMasks?.some(m=>m.maskLayerId===layer.id)?'◩':maskOwner(layer.id)?'↳':layer.guideLayer?'⌁':'▱'} tween={tweenLayerLabel(layer)} renaming={!!rename} name={rename?.name ?? layer.name}
+                  <TimelineLayerControls {shortcutTitle} renameShortcut={shortcutAria(shortcutOverrides,'renameLayer',macShortcuts)} isRenameKey={event=>shortcutForKey(event,shortcutOverrides)==='renameLayer'} {layer} current={layer.id===layerId} icon={project.layerMasks?.some(m=>m.maskLayerId===layer.id)?'◩':maskOwner(layer.id)?'↳':layer.collisionLayer?'⬡':layer.guideLayer?'⌁':'▱'} tween={tweenLayerLabel(layer)} renaming={!!rename} name={rename?.name ?? layer.name}
                   select={()=>{layerId=layer.id;selected=[];}} rename={()=>beginTimelineRename('layer',layer.id)} commit={(name,restore)=>{if(rename)closeTimelineRename(rename,restore,name);}} cancel={restore=>{if(rename)closeTimelineRename(rename,restore);}}
                   toggle={kind=>toggleLayerOption(layer,kind)}/>
 

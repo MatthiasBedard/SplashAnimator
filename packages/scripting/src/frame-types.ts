@@ -45,6 +45,12 @@ interface SplashMovieEffects {
     blend: { mode:'normal' | ${blendModes.map(([name])=>JSON.stringify(name)).join(' | ')} };
 }
 interface SplashMovieClip extends SplashPlacement {
+  /** Stage-coordinate bounding rectangle of the current collision geometry. */
+  getBounds(): {x:number;y:number;width:number;height:number};
+  /** Check a stage-coordinate point against the current collision geometry. */
+  hitTestPoint(x:number,y:number):boolean;
+  /** Check another Movie Clip, or any other active Movie Clip when omitted. */
+  hitTestObject(other?:SplashMovieClip):boolean;
   name:string; buttonMode:boolean; useHandCursor:boolean; mouseChildren:boolean;
   x:number; y:number; width:number; height:number; rotation:number; scaleX:number; scaleY:number;
   readonly effects: Readonly<Partial<SplashMovieEffects>> & {

@@ -1,3 +1,4 @@
+import {createCollisionQueries,type CollisionLibrary} from './movie-collision';
 import { blendModes } from '../../document/src/blend-modes';
 import variant from '@jitl/quickjs-singlefile-browser-release-sync';
 import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core';
@@ -9,7 +10,7 @@ import type { CompiledScriptProgram } from './compile-program';
 
 self.onmessage = async ({
   data,
-}: MessageEvent<Pick<CompiledScriptProgram, 'frames' | 'config'>>) => {
+}: MessageEvent<Pick<CompiledScriptProgram, 'frames' | 'config'>&{collisions:CollisionLibrary}>) => {
   self.onmessage = null;
   try {
     const module = await newQuickJSWASMModuleFromVariant(variant);
@@ -54,7 +55,7 @@ self.onmessage = async ({
     );
     evaluate(`const dispatch=(()=>{
       const host=(${createScriptTimelineRuntime})(${JSON.stringify(data.config)},${readFrameLabels},${validateFrameLabels});
-      const movie=(${createMovieStage})(${JSON.stringify(movieClipEvents)},${JSON.stringify(blendModes.map(([name]) => name))},${JSON.stringify(movieEffectDefaults)});
+      const movie=(${createMovieStage})(${JSON.stringify(movieClipEvents)},${JSON.stringify(blendModes.map(([name]) => name))},${JSON.stringify(movieEffectDefaults)},(${createCollisionQueries})(${JSON.stringify(data.collisions??[])}));
       const frames=new Map([${frames.join(',')}]), state={}, input=Object.freeze({});
       return step=>{
         let budget=100000;

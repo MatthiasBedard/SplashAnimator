@@ -1,3 +1,4 @@
+import {compileMovieCollisions} from './movie-collision-library';
 import {blendModes} from '../../../packages/document/src/blend-modes';
 import movieWorkerAsset from '../../../packages/scripting/src/movie-clip-worker.ts?worker&url';
 import {startMovieClipPlayer} from './movie-clip-player';
@@ -52,7 +53,7 @@ export async function buildMovieClipPlayer(project:Project, signal:AbortSignal, 
     active();
     if(!program){const first=diagnostics[0];throw Error(first ? `Frame ${first.frame+1}, line ${first.line}: ${first.message}` : 'Movie Clip script compilation failed.');}
     const worker=await readBundledRuntime(import.meta.env.DEV?'/__splash/movie-clip-worker.js':movieWorkerAsset,signal);active();
-    const data=JSON.stringify({blendModes:['normal',...blendModes.map(([name])=>name)],width:project.width,height:project.height,config:program.config,frames:program.frames,worker}).replace(/</g,'\\u003c');
+    const data=JSON.stringify({collisions:compileMovieCollisions(project),blendModes:['normal',...blendModes.map(([name])=>name)],width:project.width,height:project.height,config:program.config,frames:program.frames,worker}).replace(/</g,'\\u003c');
   return `<script id="script-program" type="application/json">${data}</script><script>(${startMovieClipPlayer})();</script>`;
 }
 
