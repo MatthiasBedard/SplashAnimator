@@ -1367,52 +1367,102 @@ dd {
   position: fixed;
   inset: 0;
   box-sizing: border-box;
-  width: min(720px, 92vw);
-  max-height: 88vh;
+  width: min(960px, calc(100vw - 24px));
+  max-height: min(88dvh, 820px);
   color: inherit;
 }
 .export-dialog::backdrop {
   background: #11151cbf;
   backdrop-filter: blur(4px);
 }
-.export-options {
+.export-dialog > .popup-body {
   display: grid;
-  gap: 14px;
-  margin: 16px 0;
+  grid-template-rows: minmax(0, 1fr) auto;
+  overflow: hidden;
+  padding: 0;
 }
-.export-options .export-warning {
+.export-layout {
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  min-height: 0;
+}
+.export-setup, .export-options {
+  overflow: auto;
+  min-width: 0;
+  padding: 20px;
+  display: grid;
+  align-content: start;
+  gap: 16px;
+}
+.export-setup {
+  background: var(--surface-dark);
+  border-inline-end: 1px solid var(--accent-divider);
+}
+.export-project, .export-format, .export-range label {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+.export-project {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--accent-divider);
+  overflow-wrap: anywhere;
+}
+.export-project strong { font-size: 1.15rem; }
+.export-project span, .export-range small { color: var(--accent-muted); }
+.export-range {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.export-range :is(button, small) { grid-column: 1 / -1; }
+.export-setup :is(select, input) { width: 100%; min-width: 0; box-sizing: border-box; }
+.export-options { gap: 12px; }
+.export-dialog .export-options p, .export-dialog .export-feedback p {
+  margin: 0;
+  line-height: 1.5;
+}
+.export-options p:empty { display: none; }
+.export-options .export-warning, .export-feedback [role="alert"] {
   border-inline-start: 3px solid #ba8736;
   padding-inline-start: .7rem;
 }
-
 .export-options fieldset {
   display: grid;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
-  border: 1px solid #515663;
-  border-radius: 6px;
-  padding: 14px;
+  margin: 0;
+  border: 1px solid var(--accent-divider);
+  border-radius: 8px;
+  padding: 16px;
 }
-.export-options legend {
-  padding: 0 6px;
-  font-weight: 600;
+.export-options legend { padding: 0 6px; font-weight: 650; font-size: 1.08rem; }
+.export-options label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.export-options fieldset > label:has(> select) {
+  display: grid;
+  grid-template-columns: minmax(100px, 2fr) minmax(0, 3fr);
 }
-.export-options label,
-.export-range {
+.export-options :is(input, select) { min-width: 0; max-width: 100%; }
+.export-options small { line-height: 1.5; }
+.export-footer {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 20px;
+  border-top: 1px solid var(--accent-divider);
 }
-.export-range label {
-  display: grid;
-  gap: 4px;
+.export-feedback { min-width: 0; max-height: 20dvh; overflow: auto; overflow-wrap: anywhere; }
+.export-footer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+@media (max-width: 700px) {
+  .export-layout { display: block; overflow: auto; }
+  .export-setup, .export-options { overflow: visible; padding: 14px; }
+  .export-setup { border-inline-end: 0; border-bottom: 1px solid var(--accent-divider); }
+  .export-project { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; padding: 0; border: 0; }
+  .export-footer { padding: 8px 14px; }
 }
-.export-range input {
-  width: 90px;
-}
-.export-options small {
-  line-height: 1.5;
+@media (max-width: 480px) {
+  .export-options fieldset > label:has(> select) { grid-template-columns: minmax(0, 1fr); }
 }
 
 .layer-row.mask-layer .layer-name { color: #82d6de; }

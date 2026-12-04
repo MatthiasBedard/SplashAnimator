@@ -22694,12 +22694,58 @@
 {#if exportWindowOpen}
   <PopupWindow class="dialog export-dialog" aria-label="Export" title="Export" close={()=>modal=null} closeDisabled={busy} manage={showExportDialog} visible={modal==='export'}
     onkeydown={wrapDialogTab} oncancel={event=>{event.preventDefault();if(!busy)modal=null;}}>
-        <p>{project.name} · {project.width} × {project.height} · {project.fps} fps · {project.duration} frames</p>
-        <label>Format<select aria-label="Export format" disabled={busy} bind:value={exportFormat}><option value="still">Single frame</option><option value="png">PNG image / sequence / sprite sheet</option><option value="gif">Animated GIF</option><option value="html">HTML animation</option>{#if !desktop}<option value="windows-app">Windows desktop app</option><option value="android-app">Android app</option><option value="ios-app">iPhone and iPad app</option>{/if}<option value="webm">WebM video / audio</option><option value="mp4">MP4 video</option><option value="ivf">IVF video</option>{#if desktop}<option value="mov">QuickTime MOV video</option><option value="mkv">Matroska video</option><option value="avi">AVI video</option><option value="mpg">MPEG-2 video</option>{/if}<option value="wav">WAV audio</option><option value="opus">Opus audio</option><option value="ffmpeg">FFmpeg input bundle</option><option value="all">All formats</option></select></label>
+    <div class="export-layout">
+      <aside class="export-setup" aria-label="Export setup">
+        <div class="export-project">
+          <strong>{project.name}</strong>
+          <span>{project.width} × {project.height} · {project.fps} fps</span>
+          <span>{project.duration} frames</span>
+        </div>
+        <label class="export-format">Format
+          <select aria-label="Export format" disabled={busy} bind:value={exportFormat}>
+            <optgroup label="Images">
+              <option value="still">Single frame</option>
+              <option value="png">PNG image / sequence / sprite sheet</option>
+              <option value="gif">Animated GIF</option>
+            </optgroup>
+            <optgroup label="Interactive">
+              <option value="html">HTML animation</option>
+              {#if !desktop}
+                <option value="windows-app">Windows desktop app</option>
+                <option value="android-app">Android app</option>
+                <option value="ios-app">iPhone and iPad app</option>
+              {/if}
+            </optgroup>
+            <optgroup label="Video">
+              <option value="webm">WebM video / audio</option>
+              <option value="mp4">MP4 video</option>
+              <option value="ivf">IVF video</option>
+              {#if desktop}
+                <option value="mov">QuickTime MOV video</option>
+                <option value="mkv">Matroska video</option>
+                <option value="avi">AVI video</option>
+                <option value="mpg">MPEG-2 video</option>
+              {/if}
+            </optgroup>
+            <optgroup label="Audio">
+              <option value="wav">WAV audio</option>
+              <option value="opus">Opus audio</option>
+            </optgroup>
+            <option value="ffmpeg">FFmpeg input bundle</option>
+            <option value="all">All formats</option>
+          </select>
+        </label>
         {#if !['still','windows-app','android-app','ios-app'].includes(exportFormat)}
-        <div class="export-range"><label>Start frame<input aria-label="Export start frame" type="number" min="1" max={project.duration} disabled={busy} bind:value={exportRangeStart}/></label><label>End frame<input aria-label="Export end frame" type="number" min="1" max={project.duration} disabled={busy} bind:value={exportRangeEnd}/></label>{#if !desktopProfile || exportFormat==='all'}<button disabled={busy} onclick={useExportRange}>Use frame range</button>{/if}</div>
-        {#if !desktopProfile || exportFormat==='all'}<p>Current frame: {frame+1}. Selected range: {timelineRangeStart+1}–{timelineRangeEnd+1}.</p>{/if}
+          <div class="export-range">
+            <label>Start frame<input aria-label="Export start frame" type="number" min="1" max={project.duration} disabled={busy} bind:value={exportRangeStart}/></label>
+            <label>End frame<input aria-label="Export end frame" type="number" min="1" max={project.duration} disabled={busy} bind:value={exportRangeEnd}/></label>
+            {#if !desktopProfile || exportFormat==='all'}
+              <button disabled={busy} onclick={useExportRange}>Use frame range</button>
+              <small>Current frame: {frame+1}. Selected range: {timelineRangeStart+1}–{timelineRangeEnd+1}.</small>
+            {/if}
+          </div>
         {/if}
+      </aside>
         <div class="export-options">
         {#if !['still','png','gif','ivf'].includes(exportFormat) && project.symbols?.some(symbol => symbol.timeline?.audioClips?.length)}
           <p>When timeline audio is enabled, graphic symbols contribute to the soundtrack, including nested graphics. Audio-only and video exports also include exposed Movie Clip sounds when project audio is enabled.</p>
@@ -22845,7 +22891,7 @@
                 </div>
               {/if}
               {#if license.savingAllowed}
-                <button disabled={busy||!htmlAudioReady} onclick={()=>runConfiguredExport(()=>downloadConfiguredHTML(false))}>Export HTML animation…</button>
+                <button class="primary-button" disabled={busy||!htmlAudioReady} onclick={()=>runConfiguredExport(()=>downloadConfiguredHTML(false))}>Export HTML animation…</button>
                 <button disabled={busy||preview||!htmlAudioReady} onclick={()=>runConfiguredExport(()=>downloadConfiguredHTML(true))}>Export remembered HTML animation…</button>
                 {#if desktop && project.frameScripts?.length}
                   <button disabled={busy} onclick={()=>runConfiguredExport(exportScriptPreview)}>Export script preview with linked sounds…</button>
@@ -23029,8 +23075,13 @@
 
 </fieldset>{/if}
 </div>
+    </div>
+    <footer class="export-footer">
+      <div class="export-feedback">
         {#if error}<p role="alert">{error}</p><button onclick={()=>error=''}>Dismiss</button>{/if}
         <p role="status">{status}</p>
+      </div>
+      <div class="export-footer-actions">
         {#if pngExport}<button onclick={()=>pngExport?.abort()}>Cancel PNG export</button>{/if}
         {#if gifExport}<button onclick={()=>gifExport?.abort()}>Cancel GIF export</button>{/if}
         {#if videoExport&&!mp4Finalizing}<button class="cancel-video-export" onclick={()=>videoExport?.abort()}>Cancel {videoExportLabel} export</button>{/if}
@@ -23039,6 +23090,8 @@
             onclick={() => { registerFromExport = true; helpDialog = 'register'; }}>Register to export</button>
         {/if}
         <button disabled={busy} onclick={()=>modal=null}>Close export</button>
+      </div>
+    </footer>
 
   </PopupWindow>
 {/if}
