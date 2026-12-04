@@ -2522,6 +2522,7 @@
   } from '../../../packages/stage/src';
   import { openPNGWritable, discardPNGWritable, type PNGFileStream } from './png-file';
   import { exportPNGSheetToSink, exportPNGSheet, exportPNGFrame, exportPNGSequence, exportPNGSequenceToSink } from './export-png';
+  import { publishedFrameTransport } from '../../../packages/export-web/src/frame-stops';
   import { exportWebFolder } from '../../../packages/export-web/src';
   import { stillFormats, type StillFormat } from './still-formats';
   import type { WebCanvasSizing } from '../../../packages/export-web/src/web-folder';
@@ -22640,6 +22641,11 @@
 </fieldset>{/if}
 {#if exportFormat==='all'||exportFormat==='html'}<fieldset><legend>HTML animation</legend>
               <p>{desktop ? 'Export a web folder.' : 'Extract the exported ZIP.'} Open index.html directly or upload the complete folder to your website.</p>
+              {#if project.frameScripts?.length}
+                <p>HTML playback follows main-timeline keyframes scripted with <code>timeline.stop()</code> or <code>timeline.play()</code>.</p>
+                {@const unsupported = project.frameScripts.filter(script => !publishedFrameTransport(script.source))}
+                {#if unsupported.length}<p class="export-warning">Other frame code is available in script preview. HTML playback skips that code on frame{unsupported.length === 1 ? '' : 's'} {unsupported.map(script => script.frame + 1).join(', ')}.</p>{/if}
+              {/if}
               <label>Canvas size<select aria-label="HTML canvas size" disabled={busy} bind:value={htmlCanvasSizing}>
                 <option value="fit">Fit window</option>
                 <option value="shrink">Shrink to fit</option>
@@ -23130,7 +23136,7 @@
     <p class="hint">Change bindings in File → Preferences → Keyboard Shortcuts.</p>
     <p class="hint">
       In the browser editor, use Control → Preview saved scripts to run frame scripts.
-      Timeline playback, Test Movie and ordinary exports run without frame scripts.
+      HTML export supports main-timeline stop and play statements. Use script preview for other frame code.
     </p>
   </PopupWindow>
 {/if}

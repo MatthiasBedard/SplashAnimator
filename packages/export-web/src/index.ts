@@ -1,3 +1,4 @@
+import { publishedStopFrames, createFrameStopCursor, playWithFrameStops } from './frame-stops';
 import {symbolBlurBounds} from '../../stage/src/symbol-mask-painter';
 import {createLayerMaskCompositor} from '../../stage/src/layer-mask-compositor';
 import {hasMaskChain, maskAncestors, maskPaintChains} from '../../document/src/layer-masks';
@@ -832,8 +833,10 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
     localMedia[path] = dataUrl;
     return addWebMedia(webFiles, path, dataUrl);
   };
+  const stops = webFiles ? publishedStopFrames(authored.frameScripts) : [];
   const compiled = {
     ...p,
+    ...(stops.length ? { stopFrames: stops } : {}),
     opacityBindings:undefined,
     opacityChannels:channels.length?channels:undefined,
     clockPlan: compileMovieClockPlan(valid),
@@ -926,12 +929,14 @@ if(next<poses.length)requestAnimationFrame(play);}catch{c.dataset.capture='error
   const standaloneSound = webFiles && soundData
     ? addWebMedia(webFiles, `assets/audio/soundtrack.${soundtrack?.format === 'opus' ? 'ogg' : 'wav'}`, soundData)
     : soundData;
-  const standalonePlayback = eventAudio ? htmlEventPlayback(eventAudio, !!webFiles) : standaloneSound ? soundtrackPlayback(onePassSoundtrack) : interactiveArtwork ? `Promise.all([ready,document.fonts.ready]).then(()=>{
+  const standalonePlayback = eventAudio ? htmlEventPlayback(eventAudio, !!webFiles, stops.length > 0) : standaloneSound ? soundtrackPlayback(onePassSoundtrack, stops.length > 0) : interactiveArtwork ? `Promise.all([ready,document.fonts.ready]).then(()=>{
     draw(0,0,0);
     c.splashPresentScriptFrame=(frame,tick)=>{draw(0,frame,tick);c.dataset.frame=String(frame);c.dataset.tick=String(tick);};
     c.dataset.frame='0';c.dataset.tick='0';c.dataset.scriptArtwork='ready';
     c.dispatchEvent(new Event('splash-script-artwork'));
   }).catch(()=>{c.dataset.scriptArtwork='error';c.dispatchEvent(new Event('splash-script-artwork'));});`
+    : stops.length ? `Promise.all([ready,document.fonts.ready]).then(()=>(
+      ${playWithFrameStops.toString()})(c,document.getElementById('resume-animation'),p.fps,p.duration,frameStops,draw));`
     : `ready.then(()=>requestAnimationFrame(draw)).catch(error=>{
   const message=document.createElement('p');
   message.className='asset-error';
@@ -948,8 +953,9 @@ if(next<poses.length)requestAnimationFrame(play);}catch{c.dataset.capture='error
   const audioControls = eventAudio || hasButtonAudio
     ? `<div class="event-transport" role="group" aria-label="Audio controls">${playControl}${eventAudio?.cues.length ? '<button type="button" id="stop-event-sounds" disabled>Stop Event sounds</button>' : ''}${eventAudio?.movieLoop ? '<button type="button" id="stop-audio-animation" disabled>Stop animation</button>' : ''}${hasButtonAudio ? '<button type="button" id="button-sounds">Enable button sounds</button>' : ''}</div>`
     : playControl;
+  const resumeControl = stops.length && !hasSoundtrack ? '<button id="resume-animation" type="button" hidden disabled>Play animation</button>' : '';
   const eventStyle = eventAudio || hasButtonAudio ? '.event-transport{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;max-width:100%}' : '';
-  const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${replayText?'Splash script replay':'Splash animation'}</title><style>body{margin:0;background:#20232a;display:grid;place-items:center;height:100vh}canvas{max-width:100%;max-height:100vh;object-fit:contain;touch-action:none}.asset-error{margin:24px;color:#f4f5f8;font:16px system-ui;text-align:center}${hasAudio?'body{grid-template-rows:minmax(0,1fr) auto}canvas{max-height:100%}button{margin:8px 0 16px;padding:7px 14px;font:inherit}':''}${canvasStyle}${eventStyle}</style>${useStageLayout ? `<main class="web-stage">${canvas}</main>` : canvas}${audioControls}${embeddedAudio?`<audio hidden preload="auto"${standaloneSound&&!onePassSoundtrack?' loop':''} src="${embeddedAudio}"></audio>`:''}`;
+  const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${replayText?'Splash script replay':'Splash animation'}</title><style>body{margin:0;background:#20232a;display:grid;place-items:center;height:100vh}canvas{max-width:100%;max-height:100vh;object-fit:contain;touch-action:none}.asset-error{margin:24px;color:#f4f5f8;font:16px system-ui;text-align:center}${hasAudio?'body{grid-template-rows:minmax(0,1fr) auto}canvas{max-height:100%}button{margin:8px 0 16px;padding:7px 14px;font:inherit}':''}${canvasStyle}${eventStyle}${resumeControl ? '#resume-animation{position:fixed;bottom:8px;left:50%;transform:translateX(-50%);padding:6px 14px}' : ''}</style>${useStageLayout ? `<main class="web-stage">${canvas}</main>` : canvas}${audioControls}${resumeControl}${embeddedAudio?`<audio hidden preload="auto"${standaloneSound&&!onePassSoundtrack?' loop':''} src="${embeddedAudio}"></audio>`:''}`;
   const player = `
 const {fontFamilyForRendering:fontFamilies}=(${createFontFamilyResolver.toString()})();
 const selectSoftwareBlend=${softwareBlend.toString()}, paintBoxBlur=${paintBoxBlur.toString()};
@@ -975,6 +981,7 @@ function paint(ctx,shape,layout,image,richPaint,textOwner){
 const layout=${wrapText.toString()};
 ${movieArtwork.some((s) => s.text?.runs?.length) || p.layers.some((l) => l.keys.some((k) => k.shapes.some((s) => s.text?.runs?.length))) ? `const richRuntime=(${createRichTextRuntime.toString()})();const richResolve=(${createBidiTextRuntime.toString()})((${bidiFactory.toString()})(),richRuntime.canonicalTextRuns);const richPaint=(${createRichPainter.toString()})(richRuntime,richResolve,fontFamilies);` : 'const richPaint=undefined;'}
 const p=${data},c=document.querySelector('canvas'),x=c.getContext('2d');x.scale(${output.width/p.width},${output.height/p.height});let start;const images=Object.create(null);
+${stops.length ? `const frameStops=(${createFrameStopCursor.toString()})(p.stopFrames,p.duration);` : ''}
 const makeButtonExposures=(${createButtonExposureRuntime.toString()});
 const crossedEntry=(${crossedButtonEntry.toString()});
 const movieEntry=(${movieButtonEntrySeconds.toString()});

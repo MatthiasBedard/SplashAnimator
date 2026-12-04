@@ -70,7 +70,9 @@ function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, 
   stopAnimation: HTMLButtonElement | null, ready: Promise<unknown>,
   draw: (timestamp: number, frame: number) => void, frames: number, fps: number,
   manifest: ReturnType<typeof htmlEventAudio>, local: Record<string, string> | undefined, embedded: boolean,
-  start: typeof import('../../audio/src/playback').startMovieAudioWithEvents) {
+  start: typeof import('../../audio/src/playback').startMovieAudioWithEvents,
+  stops?: ReturnType<typeof import('./frame-stops').createFrameStopCursor>) {
+  let held: number | undefined;
   let context: AudioContext | undefined, playback: ReturnType<typeof start> | undefined;
   let loading: AbortController | undefined, paused = true, raf = 0;
   function show(isPaused: boolean) {
@@ -105,9 +107,15 @@ function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, 
     if (!playback) return;
     try {
       const position = playback.position();
-      draw(0, position.absoluteFrame);
-      canvas.dataset.frame = String(position.frame);
-      if (position.ended) {
+      const stopAt = held === undefined && !paused ? stops?.visit(position.absoluteFrame) : undefined;
+      if (stopAt !== undefined) {
+        held = stopAt;
+        playback.pause(stopAt);
+        show(true);
+      }
+      draw(0, held ?? position.absoluteFrame);
+      canvas.dataset.frame = String(held === undefined ? position.frame : held % frames);
+      if (position.ended && held === undefined) {
         paused = true;
         transport.disabled = false;
         transport.textContent = 'Replay animation';
@@ -115,7 +123,7 @@ function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, 
         release();
         return;
       }
-      if (position.tailPlaying) {
+      if (position.tailPlaying && held === undefined) {
         transport.disabled = true;
         transport.textContent = 'Finishing Event sounds…';
         canvas.dataset.audio = 'tail';
@@ -128,12 +136,15 @@ function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, 
     if (loading) return;
     if (playback) {
       try {
-        if (paused) playback.resume?.();
+        if (paused) { held = undefined; playback.resume?.(); }
         else playback.pause?.();
         show(!paused);
       } catch { fail(); }
       return;
     }
+    held = undefined;
+    stops?.reset();
+    stops?.visit(0); // Play resumes an initial stop on frame one.
     const request = new AbortController();
     loading = request;
     transport.disabled = true;
@@ -214,8 +225,8 @@ function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, 
   }).catch(fail);
 }
 
-export function htmlEventPlayback(manifest: ReturnType<typeof htmlEventAudio>, usesFolder: boolean) {
-  return `(${runEventAudio.toString()})(c,document.querySelector('button'),document.getElementById('stop-event-sounds'),document.getElementById('stop-audio-animation'),ready,draw,p.duration,p.fps,${JSON.stringify(manifest)},${usesFolder ? 'localMedia' : 'undefined'},${!usesFolder},${movieAudioPlaybackSource()});`;
+export function htmlEventPlayback(manifest: ReturnType<typeof htmlEventAudio>, usesFolder: boolean, hasStops = false) {
+  return `(${runEventAudio.toString()})(c,document.querySelector('button'),document.getElementById('stop-event-sounds'),document.getElementById('stop-audio-animation'),ready,draw,p.duration,p.fps,${JSON.stringify(manifest)},${usesFolder ? 'localMedia' : 'undefined'},${!usesFolder},${movieAudioPlaybackSource()}${hasStops ? ',frameStops' : ''});`;
 }
 
 export function htmlSoundtrackSource(soundtrack: HTMLSoundtrack, frames: number, fps: number) {
@@ -232,9 +243,10 @@ export function htmlSoundtrackSource(soundtrack: HTMLSoundtrack, frames: number,
 }
 
 /** Only used by normal animation HTML with an embedded soundtrack. */
-export const soundtrackPlayback = (onePass: boolean) => `const soundtrack=document.querySelector('audio'),transport=document.querySelector('button');
+export const soundtrackPlayback = (onePass: boolean, hasStops = false) => `const soundtrack=document.querySelector('audio'),transport=document.querySelector('button');
 const onePass=${onePass};
 let failed=false,raf=0,cycle=0,previous=0;
+${hasStops ? 'let held;' : ''}
 const fail=()=>{
   failed=true;
   soundtrack.pause();
@@ -258,21 +270,33 @@ function paintSound(){
     if(!onePass&&seconds<previous)cycle++;
     previous=seconds;
     const frame=onePass&&soundtrack.ended?p.duration-1:Math.min(p.duration-1,Math.floor(seconds*p.fps));
-    draw(0,cycle*p.duration+frame);
-    c.dataset.frame=String(frame);
+    ${hasStops ? `const target=cycle*p.duration+frame;
+    const stopAt=held===undefined?frameStops.visit(target):undefined;
+    if(stopAt!==undefined){
+      held=stopAt;
+      soundtrack.pause();
+      transport.textContent='Play animation';c.dataset.audio='paused';
+      cycle=Math.floor(stopAt/p.duration);
+      previous=(stopAt%p.duration)/p.fps;
+      soundtrack.currentTime=previous;
+    }
+    const position=held??target;
+    draw(0,position);c.dataset.frame=String(position%p.duration);` :
+    `draw(0,cycle*p.duration+frame);c.dataset.frame=String(frame);`}
     raf=requestAnimationFrame(paintSound);
   }catch{fail();}
 }
 soundtrack.addEventListener('error',fail);
 soundtrack.addEventListener('play',()=>{transport.textContent='Pause animation';c.dataset.audio='playing';});
 soundtrack.addEventListener('pause',()=>{if(!failed&&!(onePass&&soundtrack.ended)){transport.textContent='Play animation';c.dataset.audio='paused';}});
-soundtrack.addEventListener('ended',()=>{if(onePass&&!failed){transport.textContent='Replay animation';c.dataset.audio='ended';}});
+soundtrack.addEventListener('ended',()=>{if(onePass&&!failed${hasStops ? '&&held===undefined' : ''}){transport.textContent='Replay animation';c.dataset.audio='ended';}});
 window.addEventListener('pagehide',()=>soundtrack.pause());
 transport.onclick=async()=>{
   if(!soundtrack.paused){soundtrack.pause();return;}
   transport.disabled=true;
   try{
-    if(onePass&&soundtrack.ended){soundtrack.currentTime=0;previous=0;draw(0,0);c.dataset.frame='0';}
+    ${hasStops ? 'held=undefined;' : ''}
+    if(onePass&&soundtrack.ended){soundtrack.currentTime=0;previous=0;${hasStops ? 'frameStops.reset();frameStops.visit(0);' : ''}draw(0,0);c.dataset.frame='0';}
     await soundtrack.play();
   }catch(error){
     if(!failed&&error?.name==='AbortError'&&soundtrack.paused&&!soundtrack.error){

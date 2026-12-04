@@ -326,10 +326,12 @@ function createMovieAudioPlayback(audioSampleRange:typeof import('./pcm').audioS
    return {frame:movieLoop?frame%movieLoop.sceneFrames:frame,absoluteFrame:passesAt(at)*(endFrame-(movieLoop?.startFrame??startFrame))+frame,
      ended:pictureEnded&&!tailPlaying,tailPlaying,eventsPlaying};
   },
-  pause(){
+  pause(atFrame?:number){
    if(stopped||paused)return;
-   const now=context.currentTime;
-   offset=cursor(now);
+   const now=context.currentTime, current=cursor(now);
+   if(atFrame!==undefined&&(!Number.isSafeInteger(atFrame)||atFrame<startFrame))
+    throw Error('Invalid timeline pause frame.');
+   offset=atFrame===undefined?current:Math.min(current,Math.max(0,Math.round(atFrame*sampleRate/fps)-range.start));
    if(!loop&&offset>=frames)return;
    paused=true;
    if(track){release(track);track=undefined;}

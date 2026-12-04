@@ -12,6 +12,54 @@ import { exportHtmlFromShortcut, openHtmlShortcut } from './export-settings';
 import { audioClippingFixture } from '../audio-reduce-clipping';
 import { addRememberedEventArtwork, testMovieEventFixture } from '../test-movie-audio';
 
+for (const mode of ['silent', 'wav', 'events'] as const) test(`published HTML holds a scripted keyframe during ${mode} playback`, async ({ page, browser }) => {
+  test.skip(!process.env.SPLASH_TEST_LICENSE, 'Requires the signed export fixture.');
+  const project = newProject('Frame stop');
+  project.fps = 12;
+  project.duration = 12;
+  const layer = project.layers[0];
+  const shape = { id: 'pose', kind: 'rectangle' as const, x: 0, y: 0, width: 32, height: 32,
+    fill: '#ff0000', stroke: '#000000', strokeWidth: 0, rotation: 0, points: [] };
+  layer.keys.push({ frame: 3, shapes: [shape] }, { frame: 7, shapes: [{ ...shape, fill: '#0000ff' }] });
+  project.frameScripts = [
+    { layerId: layer.id, frame: 3, source: '// On entry\ntimeline.stop();' },
+    { layerId: layer.id, frame: 7, source: 'timeline.stop()' },
+  ];
+  const path = 'assets/audio/tone.wav';
+  if (mode !== 'silent') {
+    project.assets = [{ id: 'tone', path, audio: { name: 'Tone', format: 'pcm16-wav', sampleRate: 48000, channels: 1, frames: 48000 } }];
+    setAudioClips(project, [{ id: 'sound', assetId: 'tone', layerId: layer.id, startFrame: 0, offsetSamples: 0, gain: 1, startMode: mode === 'events' ? 'event' : 'stream' }]);
+  }
+  await page.addInitScript(project => {
+    if (window === window.top) localStorage.setItem('splash-recovery-v1', JSON.stringify({project, folder:null, manifest:null}));
+  }, project);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const dialog = await openHtmlShortcut(page);
+  if (mode !== 'silent') {
+    if (mode === 'events') await dialog.getByLabel('HTML audio format').selectOption('wav-events');
+    await dialog.getByLabel(`WAV for ${path}`, {exact:true}).setInputFiles({name:'tone.wav',mimeType:'audio/wav',
+      buffer: Buffer.from(encodePcm16Wav([new Float32Array(48000).fill(.15)],48000))});
+  }
+  const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', {name:'Export HTML animation…',exact:true}).click()]);
+  const viewer = await browser.newPage();
+  try {
+    await openWebExport(viewer, await readWebDownload(download), true);
+    const canvas = viewer.locator('canvas');
+    const play = viewer.getByRole('button', {name:'Play animation',exact:true});
+    if (mode !== 'silent') await play.click();
+    for (const frame of [3,7,3]) {
+      await expect(canvas).toHaveAttribute('data-frame', String(frame));
+      await expect(play).toBeEnabled();
+      const pixel = await canvas.evaluate(node => [...(node as HTMLCanvasElement).getContext('2d')!.getImageData(16,16,1,1).data]);
+      expect(pixel).toEqual(frame === 3 ? [255,0,0,255] : [0,0,255,255]);
+      await viewer.waitForTimeout(230);
+      await expect(canvas).toHaveAttribute('data-frame', String(frame));
+      await play.click();
+    }
+  } finally { await viewer.close(); }
+});
+
 for (const format of ['wav', 'opus'] as const) test(`exports a playable ${format} directly from the audio export page`, async ({ page }) => {
   test.skip(!process.env.SPLASH_TEST_LICENSE, 'Requires the signed export fixture.');
   const { graphicVideoAudioFixture } = await import('../symbol-timeline-audio');
