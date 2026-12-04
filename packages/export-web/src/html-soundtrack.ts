@@ -182,9 +182,14 @@ function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, 
       const audio = new AudioContext({ sampleRate: manifest.sampleRate });
       context = audio;
       const running = audio.resume();
+      const decoded = new Map<string, Float32Array[]>();
       const decode = async (file: {path: string; frames: number}) => {
+        const existing = decoded.get(file.path);
+        if (existing) return existing;
         const wave = await decodeBuffer(audio, file, manifest, local, request.signal);
-        return Array.from({length: manifest.channels}, (_, i) => wave.getChannelData(i));
+        const channels = Array.from({length: manifest.channels}, (_, i) => wave.getChannelData(i));
+        decoded.set(file.path, channels);
+        return channels;
       };
       await running;
       const main = await decode(manifest.main), events = [];

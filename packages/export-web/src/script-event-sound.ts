@@ -40,11 +40,17 @@ export async function prepareScriptEventSound(canvas: HTMLCanvasElement, fps: nu
   window.addEventListener('pagehide', release, {once:true});
   try {
     const main = await decode(context, manifest.main, manifest, local, controller.signal);
+    const decoded = new Map([[manifest.main.path, main]]);
     const cues = new Map<number, {index: number; buffer: AudioBuffer}[]>();
     for (const [index, cue] of manifest.cues.entries()) {
       const frame = Math.round(cue.startSample * fps / manifest.sampleRate);
       const list = cues.get(frame) ?? [];
-      list.push({index, buffer: await decode(context, cue, manifest, local, controller.signal)});
+      let buffer = decoded.get(cue.path);
+      if (!buffer) {
+        buffer = await decode(context, cue, manifest, local, controller.signal);
+        decoded.set(cue.path, buffer);
+      }
+      list.push({index, buffer});
       cues.set(frame, list);
     }
     function source(buffer: AudioBuffer, offset = 0) {

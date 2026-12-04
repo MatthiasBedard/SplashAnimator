@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { exportHTML } from '../packages/export-web/src';
+import { exportHTML, exportWebFolder } from '../packages/export-web/src';
 import { htmlEventAudio, type HTMLSoundtrack } from '../packages/export-web/src/html-soundtrack';
 import { compileMovieClockPlan } from '../packages/animation/src/movie-clock-plan';
 import { prepareCreateLiveMotionSpans } from '../packages/animation/src/live-motion';
@@ -12,6 +12,23 @@ import { pcm16WavFixture } from './wav-fixture';
 function compiled(html: string) {
   return JSON.parse(html.slice(html.indexOf('const p=') + 8, html.indexOf(',c=document.querySelector')));
 }
+
+it('reuses matching WAV files across Stream and Event playback while retaining each cue', () => {
+  const project = newProject();
+  project.duration = 1;
+  project.fps = 10;
+  const main = pcm16WavFixture([Array(800).fill(0)], 8000);
+  const effect = pcm16WavFixture([[120, 240]], 8000);
+  const cues = [main, effect, effect.slice(), pcm16WavFixture([[240, 120]], 8000)].map((bytes, i) =>
+    ({startSample: i * 100, frames: (bytes.length - 44) / 2, bytes}));
+  const files = exportWebFolder(project, {format:'wav', bytes:main, events:{gain:1, cues}});
+  expect([...files.keys()].filter(path => path.endsWith('.wav'))).toEqual([
+    'assets/audio/soundtrack.wav', 'assets/audio/event-2.wav', 'assets/audio/event-4.wav',
+  ]);
+  const player = String(files.get('index.html')) + String(files.get('scripts/player.js'));
+  for (const [i, path] of ['soundtrack','event-2','event-2','event-4'].entries())
+    expect(player).toContain(JSON.stringify({startSample:i*100,frames:cues[i].frames,path:`assets/audio/${path}.wav`}));
+});
 
 it('retains event source groups and requires a valid group for Start cues', () => {
   const bytes = pcm16WavFixture([Array(800).fill(0)], 8000);

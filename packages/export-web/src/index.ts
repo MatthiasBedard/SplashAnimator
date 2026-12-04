@@ -846,9 +846,15 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
   );
   // Local file URLs cannot reliably supply font bytes or readable Canvas pixels.
   const localMedia: Record<string, string> = {};
-  const folderMedia = (path: string, dataUrl?: string) => {
+  const audioPaths = new Map<string, string>();
+  const folderMedia = (path: string, dataUrl?: string, localFallback = true) => {
     if (!webFiles || !dataUrl) throw Error(`Cannot export missing media for ${path}.`);
-    localMedia[path] = dataUrl;
+    if (path.startsWith('assets/audio/')) {
+      const existing = audioPaths.get(dataUrl);
+      if (existing) return existing;
+      audioPaths.set(dataUrl, path);
+    }
+    if (localFallback) localMedia[path] = dataUrl;
     return addWebMedia(webFiles, path, dataUrl);
   };
   const stops = webFiles ? publishedStopFrames(authored.frameScripts) : [];
@@ -945,7 +951,7 @@ if(next<poses.length)requestAnimationFrame(play);}catch{c.dataset.capture='error
   const hasButtonAudio = !!buttonAudio?.files.length;
   const soundData = soundtrack && !eventAudio ? htmlSoundtrackSource(soundtrack, p.duration, p.fps) : undefined;
   const standaloneSound = webFiles && soundData
-    ? addWebMedia(webFiles, `assets/audio/soundtrack.${soundtrack?.format === 'opus' ? 'ogg' : 'wav'}`, soundData)
+    ? folderMedia(`assets/audio/soundtrack.${soundtrack?.format === 'opus' ? 'ogg' : 'wav'}`, soundData, false)
     : soundData;
   const scriptedEvents = movieScripts && eventAudio && !eventAudio.movieLoop && eventAudio.cues.length > 0;
   const eventReady = scriptedEvents ? `,(${prepareScriptEventSound.toString()})(c,p.fps,${JSON.stringify(eventAudio)},localMedia,${decodeEventBuffer.toString()}).then(present=>{c.splashPresentAudio=present;})` : '';
