@@ -1,5 +1,4 @@
 import {blurAxes} from '../../document/src/blur';
-import {visibleSymbolEffects} from '../../document/src/symbol-effects';
 import {createMovieClipArtwork} from './movie-clip-artwork';
 import { publishedStopFrames, createFrameStopCursor, playWithFrameStops } from './frame-stops';
 import {symbolBlurBounds} from '../../stage/src/symbol-mask-painter';
@@ -24,7 +23,7 @@ import { compileButtonStatePlans } from '../../animation/src/button-state-clock'
 import type { MovieClockPlan } from '../../animation/src/movie-clock-plan';
 import { createExportButtonRuntime, createMaskCoverage, type ExportHitItem } from './button-runtime';
 import { groupDrawingPaint, hasInstanceBlur, hasVisibleSymbolCompositing, expandSymbols, expandStaticButtonContainers, symbolLocalFrame, type SymbolPaintItem } from '../../geometry/src/symbols';
-import { symbolEffectVisible } from '../../document/src/symbol-effects';
+import { appliedSymbolEffects, symbolEffectVisible } from '../../document/src/symbol-effects';
 import { createMovieClock } from '../../animation/src/movie-clock';
 import { compileMovieClockPlan } from '../../animation/src/movie-clock-plan';
 import { createMovieTreeRuntime } from '../../animation/src/movie-tree-clock';
@@ -335,6 +334,10 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
     : undefined;
   type SharedPlacement = NonNullable<ReturnType<ReturnType<typeof createSharedSymbolPaint>['place']>>;
   const sharedPlacements = new WeakMap<Vector, SharedPlacement>();
+  const authoredPlacements = new WeakMap<Vector,{shape:Vector; inheritedAlpha:number}>();
+  const placementOptions = movieScripts ? {placedSymbol(placed:Vector, authored:Vector, inheritedAlpha:number){
+    authoredPlacements.set(placed,{shape:authored,inheritedAlpha});
+  }} : undefined;
   const expandUnbound = (
     shapes: Project['layers'][number]['keys'][number]['shapes'],
     frame = 0,
@@ -349,7 +352,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
         sharedPlacements.set(shape, placement);
         return [shape];
       }
-      return expandStaticButtonContainers(valid, [source]).flatMap((shape) => {
+      return expandStaticButtonContainers(valid, [source], placementOptions).flatMap((shape) => {
         if (shape.kind === 'symbol' && buttonDefinitions.has(shape.symbolId!)) {
           const copy = { ...shape };
           const token = JSON.stringify([scope, shape.id, shape.symbolId]);
@@ -357,7 +360,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
           exposureSpans.set(token, { start, end });
           return [copy];
         }
-        return expandSymbols(valid, [shape], frame, undefined, () => true);
+        return expandSymbols(valid, [shape], frame, undefined, () => true, undefined, undefined, undefined, placementOptions);
       });
     });
     compiledShapes += result.length;
@@ -394,7 +397,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
           rootSources.set(child, token);
           exposureSpans.set(token, { start: span.start, end: span.end });
           return true;
-        }, pose);
+        }, pose, undefined, placementOptions);
         compiledShapes += leaves.length;
         if (compiledShapes > MAX_HTML_COMPILED_SHAPES) throw Error('Animated symbol export exceeds one million compiled shapes.');
         for (const item of pose) {
@@ -631,7 +634,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
             ],
             0,
             undefined,
-            name === 'hit' ? undefined : () => true, items && name !== 'hit' ? nested : undefined, items,
+            name === 'hit' ? undefined : () => true, items && name !== 'hit' ? nested : undefined, items, undefined, placementOptions,
           );
           if (name !== 'hit') {
             const span = exposureSpans.get(token)!;
@@ -677,9 +680,13 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
     }
     if (s.symbolPlayback?.mode !== 'movie') return renderData(s);
     const definition = movieScripts && s.instanceName ? valid.symbols?.find(def=>def.id===s.symbolId && def.defaultPlayback==='movie' && !def.buttonStates) : undefined;
-    const paint=definition?visibleSymbolEffects(s):s;
+    const original=authoredPlacements.get(s);
+    const paint=original?.shape??s;
     const blur=blurAxes(paint.instanceBlur);
-    const clip = definition ? {name:s.instanceName!, x:s.x,y:s.y,width:s.width,height:s.height,rotation:s.rotation,alpha:paint.opacity??1,blurX:blur.x,blurY:blur.y,blendMode:paint.instanceBlend??'normal',tintColor:paint.instanceTint?.color??'#ffffff',tintAmount:paint.instanceTint?.amount??0,
+    const clip = definition ? {name:s.instanceName!, x:s.x,y:s.y,width:s.width,height:s.height,rotation:s.rotation,alpha:paint.opacity??1,
+      inheritedAlpha:original?.inheritedAlpha??1,
+      appliedEffects:appliedSymbolEffects(paint).map(effect=>effect.id),hiddenEffects:paint.instanceHiddenEffects,
+      blurX:blur.x,blurY:blur.y,blendMode:paint.instanceBlend??'normal',tintColor:paint.instanceTint?.color??'#ffffff',tintAmount:paint.instanceTint?.amount??0,
       scaleX:definition.width?s.width/definition.width:1,scaleY:definition.height?s.height/definition.height:1,
       pivotX:s.pivot?.x??s.width/2,pivotY:s.pivot?.y??s.height/2,labels:definition.timeline?.frameLabels} : undefined;
     const signature = JSON.stringify([layer, s, owner]);
@@ -702,7 +709,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
         const items: SymbolPaintItem[] | undefined = hasSymbolMasks ? [] : undefined;
         const nested = (shape: typeof s) => shape.id !== s.id && !!shape.symbolId && buttonDefinitions.has(shape.symbolId);
         const expanded = items || layer === undefined || !buttonDefinitions.size
-          ? expandSymbols(valid, [clip ? {...s,opacity:1,instanceBlur:undefined,instanceBlend:undefined,instanceTint:undefined} : s], 0, () => frame, child => child.id !== s.id, items ? nested : undefined, items)
+          ? expandSymbols(valid, [clip ? {...s,opacity:1,instanceBlur:undefined,instanceBlend:undefined,instanceTint:undefined} : s], 0, () => frame, child => child.id !== s.id, items ? nested : undefined, items, undefined, placementOptions)
           : undefined;
         if (layer !== undefined && buttonDefinitions.size) {
           const placed = expanded && new Map(expanded.filter(nested).map(shape => [shape.id, shape]));

@@ -36,7 +36,11 @@ for (const mode of ['Test Movie', 'HTML export'] as const)
       const graphic = { ...clip, id: 'graphic', name: 'Graphic', defaultPlayback: undefined };
       project.symbols = [clip, graphic];
       project.layers[0].keys[0].shapes = [
-        { ...symbolInstance(clip, 20, 20), instanceName: 'actor' },
+        {
+          ...symbolInstance(clip, 20, 20),
+          instanceName: 'actor',
+          instanceTint: { color: '#ff0000', amount: 0.25 },
+        },
         { ...symbolInstance(graphic, 150, 20), instanceName: 'decal' },
       ];
       project.frameScripts = [
@@ -46,8 +50,9 @@ for (const mode of ['Test Movie', 'HTML export'] as const)
 if(stage?.getMovieClip("decal")) throw Error("Graphic received Movie Clip API");
 const actor=stage?.getMovieClip("actor");
 if(!actor) throw Error("Missing actor");
+if(actor.effects.blur || 'tintColor' in actor) throw Error("Unexpected effect");
 let presses=0;
-actor.addEventListener("click",event=>{presses++; event.target.x=20+presses*40; if(presses===2){event.target.tintColor="#00ff00";event.target.tintAmount=1;}});`,
+actor.addEventListener("click",event=>{presses++; event.target.x=20+presses*40; if(presses===2){const tint=event.target.effects.tint; if(!tint)throw Error("Missing tint"); tint.color="#00ff00";tint.amount=1;}});`,
         },
       ];
       await page.addInitScript((project) => {

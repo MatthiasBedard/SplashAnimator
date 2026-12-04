@@ -1,3 +1,4 @@
+import type { SymbolEffectId } from '../../document/src/symbol-effects';
 import type { BlendMode } from '../../document/src/blend-modes';
 export const movieClipEvents = [
   'click',
@@ -56,6 +57,9 @@ export interface MovieValues {
 export interface MovieDescriptor extends MovieValues {
   token: string;
   parentToken?: string;
+  inheritedAlpha?: number;
+  appliedEffects: readonly SymbolEffectId[];
+  hiddenEffects?: readonly SymbolEffectId[];
   id: string;
   name: string;
   symbolId: string;
@@ -115,7 +119,57 @@ export function createMovieStage(events: readonly string[], blends: readonly str
         throw Error('Movie Clip frame is outside the timeline.');
       frame = value;
     }
+    const effectFields = {
+      alpha: ['opacity', 'value'],
+      blurX: ['blur', 'x'],
+      blurY: ['blur', 'y'],
+      tintColor: ['tint', 'color'],
+      tintAmount: ['tint', 'amount'],
+      blendMode: ['blend', 'mode'],
+    } as const;
+    type EffectField = keyof typeof effectFields;
+    const handles = new Map<SymbolEffectId, object>();
+    let effects: Readonly<Partial<Record<SymbolEffectId, object>>>;
+    function refreshEffects() {
+      for (const [field, [id]] of Object.entries(effectFields)) {
+        if (!desc.appliedEffects.includes(id)) {
+          handles.delete(id);
+          delete values[field as EffectField];
+        }
+      }
+      for (const id of desc.appliedEffects) {
+        if (handles.has(id)) continue;
+        const handle = {};
+        handles.set(id, handle);
+        for (const [field, [owner, name]] of Object.entries(effectFields)) {
+          if (owner !== id) continue;
+          const key = field as EffectField;
+          function check() {
+            if (!active || handles.get(id) !== handle)
+              throw Error('This Movie Clip effect is no longer applied.');
+          }
+          Object.defineProperty(handle, name, {
+            enumerable: true,
+            get() {
+              check();
+              return values[key] ?? desc[key];
+            },
+            set(value: unknown) {
+              check();
+              setProperty(key, value);
+            },
+          });
+        }
+        Object.freeze(handle);
+      }
+      effects = Object.freeze(
+        Object.fromEntries(desc.appliedEffects.map((id) => [id, handles.get(id)])),
+      );
+    }
     const api = {
+      get effects() {
+        return effects;
+      },
       get id() {
         return desc.id;
       },
@@ -199,22 +253,55 @@ export function createMovieStage(events: readonly string[], blends: readonly str
         return !!listeners.get(type)?.size;
       },
     };
+    function setProperty(key: Exclude<keyof MovieValues, 'name'>, value: unknown) {
+      if (!active) throw Error('Movie Clip is off stage.');
+      if (
+        key === 'visible' ||
+        key === 'mouseEnabled' ||
+        key === 'mouseChildren' ||
+        key === 'buttonMode' ||
+        key === 'useHandCursor'
+      ) {
+        if (typeof value !== 'boolean') throw Error('Expected a boolean for ' + key);
+        values[key] = value;
+      } else if (key === 'tintColor') {
+        if (typeof value !== 'string' || !/^#[a-f0-9]{6}$/i.test(value))
+          throw Error('Expected a hex tint color.');
+        values.tintColor = value;
+      } else if (key === 'blendMode') {
+        if (typeof value !== 'string' || (value !== 'normal' && !blends.includes(value)))
+          throw Error('Unknown blend mode.');
+        values.blendMode = value as MovieValues['blendMode'];
+      } else {
+        if (
+          typeof value !== 'number' ||
+          !Number.isFinite(value) ||
+          Math.abs(value) > 1e6 ||
+          ((key === 'width' || key === 'height') && value < 0) ||
+          ((key === 'alpha' || key === 'tintAmount') && (value < 0 || value > 1)) ||
+          ((key === 'blurX' || key === 'blurY') &&
+            (value < 0 || value > 256 || !Number.isInteger(value)))
+        )
+          throw Error('Invalid Movie Clip ' + key);
+        values[key] = value;
+        if (key === 'scaleX' && desc.scaleX)
+          values.width = Math.abs((desc.width * value) / desc.scaleX);
+        if (key === 'scaleY' && desc.scaleY)
+          values.height = Math.abs((desc.height * value) / desc.scaleY);
+        if (key === 'width' && desc.width) values.scaleX = (desc.scaleX * value) / desc.width;
+        if (key === 'height' && desc.height) values.scaleY = (desc.scaleY * value) / desc.height;
+      }
+    }
     for (const key of [
       'x',
       'y',
       'width',
       'height',
       'rotation',
-      'alpha',
       'scaleX',
       'scaleY',
       'pivotX',
       'pivotY',
-      'blurX',
-      'blurY',
-      'tintColor',
-      'tintAmount',
-      'blendMode',
       'visible',
       'mouseEnabled',
       'mouseChildren',
@@ -224,48 +311,10 @@ export function createMovieStage(events: readonly string[], blends: readonly str
       Object.defineProperty(api, key, {
         enumerable: true,
         get: () => values[key] ?? desc[key],
-        set: (value: unknown) => {
-          if (!active) throw Error('Movie Clip is off stage.');
-          if (
-            key === 'visible' ||
-            key === 'mouseEnabled' ||
-            key === 'mouseChildren' ||
-            key === 'buttonMode' ||
-            key === 'useHandCursor'
-          ) {
-            if (typeof value !== 'boolean') throw Error('Expected a boolean for ' + key);
-            values[key] = value;
-          } else if (key === 'tintColor') {
-            if (typeof value !== 'string' || !/^#[a-f0-9]{6}$/i.test(value))
-              throw Error('Expected a hex tint color.');
-            values.tintColor = value;
-          } else if (key === 'blendMode') {
-            if (typeof value !== 'string' || (value !== 'normal' && !blends.includes(value)))
-              throw Error('Unknown blend mode.');
-            values.blendMode = value as MovieValues['blendMode'];
-          } else {
-            if (
-              typeof value !== 'number' ||
-              !Number.isFinite(value) ||
-              Math.abs(value) > 1e6 ||
-              ((key === 'width' || key === 'height') && value < 0) ||
-              ((key === 'alpha' || key === 'tintAmount') && (value < 0 || value > 1)) ||
-              ((key === 'blurX' || key === 'blurY') &&
-                (value < 0 || value > 256 || !Number.isInteger(value)))
-            )
-              throw Error('Invalid Movie Clip ' + key);
-            values[key] = value;
-            if (key === 'scaleX' && desc.scaleX)
-              values.width = Math.abs((desc.width * value) / desc.scaleX);
-            if (key === 'scaleY' && desc.scaleY)
-              values.height = Math.abs((desc.height * value) / desc.scaleY);
-            if (key === 'width' && desc.width) values.scaleX = (desc.scaleX * value) / desc.width;
-            if (key === 'height' && desc.height)
-              values.scaleY = (desc.scaleY * value) / desc.height;
-          }
-        },
+        set: (value: unknown) => setProperty(key, value),
       });
     }
+    refreshEffects();
     Object.freeze(api);
     function dispatch(event: MovieInput, target: object = api) {
       let stopped = false,
@@ -310,7 +359,11 @@ export function createMovieStage(events: readonly string[], blends: readonly str
         counts.clear();
       },
       update(next: MovieDescriptor, tick: boolean) {
+        const changed =
+          desc.appliedEffects.length !== next.appliedEffects.length ||
+          next.appliedEffects.some((id, index) => desc.appliedEffects[index] !== id);
         desc = next;
+        if (changed) refreshEffects();
         if (tick && playing && frame !== undefined) frame = (frame + 1) % desc.totalFrames;
       },
       remove() {

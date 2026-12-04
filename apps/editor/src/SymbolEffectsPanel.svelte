@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Vector } from '@splash/document';
-  import { SYMBOL_EFFECTS, symbolEffectVisible, type SymbolEffectId, type SymbolEffectPatch } from '../../../packages/document/src/symbol-effects';
+  import { appliedSymbolEffects, SYMBOL_EFFECTS, symbolEffectVisible, type SymbolEffectId, type SymbolEffectPatch } from '../../../packages/document/src/symbol-effects';
   import { blendModes, isBlendMode } from '../../../packages/document/src/blend-modes';
   import NumberSlider from './NumberSlider.svelte';
   import BlurControls from './BlurControls.svelte';
@@ -16,14 +16,7 @@
   } = $props();
   const panelId = $props.id();
   const supported = $derived(SYMBOL_EFFECTS.filter(effect => !button || 'buttons' in effect));
-  const applied = $derived.by(() => {
-    const order = instance.instanceEffectOrder ?? [];
-    const rank = (id: SymbolEffectId) => {
-      const index = order.indexOf(id);
-      return index === -1 ? order.length : index;
-    };
-    return supported.filter(effect => instance[effect.field] !== undefined).sort((a, b) => rank(a.id) - rank(b.id));
-  });
+  const applied = $derived(appliedSymbolEffects(instance, button));
   const available = $derived(supported.filter(effect => instance[effect.field] === undefined));
   let dragged = $state<SymbolEffectId>();
   let dropTarget = $state<SymbolEffectId>();

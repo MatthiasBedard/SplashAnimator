@@ -49,6 +49,13 @@ export function createMovieClipArtwork() {
     ) {
       const change = changes.get(desc.token);
       const v = { ...desc, ...change?.values };
+      // An override belongs to the currently applied effect, including during a frame transition.
+      const enabled = (id: MovieDescriptor['appliedEffects'][number]) =>
+        desc.appliedEffects.includes(id) && !desc.hiddenEffects?.includes(id);
+      v.alpha = (desc.inheritedAlpha ?? 1) * (enabled('opacity') ? v.alpha : 1);
+      if (!enabled('blur')) v.blurX = v.blurY = 0;
+      if (!enabled('tint')) v.tintAmount = 0;
+      if (!enabled('blend')) v.blendMode = 'normal';
       const local = change?.frame ?? desc.currentFrame;
       const parentMatrix = ancestor;
       const parent = parentToken;

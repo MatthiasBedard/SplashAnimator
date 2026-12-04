@@ -129,7 +129,7 @@ export function expandSymbols(
   preserveSymbol?: (shape: Vector, frame: number) => boolean,
   paintItems?: SymbolPaintItem[],
   buttonFrame?: (shape: Vector, container?: SymbolPaintItem[]) => number | undefined,
-  options?: { omitDefaultOpacity?: boolean; ignoreSymbolOpacity?: boolean; preserveAuthoredEffects?: boolean },
+  options?: { omitDefaultOpacity?: boolean; ignoreSymbolOpacity?: boolean; preserveAuthoredEffects?: boolean; placedSymbol?: (placed:Vector, authored:Vector, inheritedAlpha:number)=>void },
 ): Vector[] {
   const definitions = new Map((project.symbols ?? []).map((s) => [s.id, s]));
   const result: Vector[] = [];
@@ -208,6 +208,7 @@ export function expandSymbols(
             ...(child.groups ?? []).map((g) => prefix + '/' + g),
           ];
           if (child.kind === 'symbol') {
+            options?.placedSymbol?.(child,original,opacity);
             expand([child], exposure.age, [...ancestry, definition.id], layerItems, mapped === undefined ? buttonOwner : source.id,
               ignoreSymbolOpacity && !maskSources?.has(exposure.layerId));
           } else {
@@ -222,7 +223,7 @@ export function expandSymbols(
   return result;
 }
 /** Flatten fixed graphic poses; retain movie and animated-parent boundaries. */
-export function expandStaticButtonContainers(project: Project, shapes: Vector[]): Vector[] {
+export function expandStaticButtonContainers(project: Project, shapes: Vector[], options?: Parameters<typeof expandSymbols>[8]): Vector[] {
   const definitions = new Map(project.symbols?.map((d) => [d.id, d]));
   return shapes.flatMap((source) => {
     const definition = definitions.get(source.symbolId!);
@@ -243,7 +244,7 @@ export function expandStaticButtonContainers(project: Project, shapes: Vector[])
         ((d?.timeline?.duration ?? 1) > 1 && child.symbolPlayback?.mode !== 'single') ||
         child.symbolPlayback?.mode === 'movie'
       );
-    }).map((child) => {
+    }, undefined, undefined, options).map((child) => {
       const d = definitions.get(child.symbolId!);
       // Detaching a fixed pose must retain the exposure age supplied to graphic children.
       const duration = d?.timeline?.duration ?? 1;

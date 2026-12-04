@@ -92,7 +92,20 @@ export function startMovieClipPlayer() {
     if (ticking) tick++;
     const valid = new Map(canvas.splashMovieArtwork.clips().map((clip) => [clip.token, clip]));
     const changes: MovieChange[] = [];
-    function validProperty(key: string, value: unknown) {
+    function validProperty(clip: MovieDescriptor, key: string, value: unknown) {
+      const owner = {
+        alpha: 'opacity',
+        blurX: 'blur',
+        blurY: 'blur',
+        tintColor: 'tint',
+        tintAmount: 'tint',
+        blendMode: 'blend',
+      } as const;
+      if (
+        Object.hasOwn(owner, key) &&
+        !clip.appliedEffects.includes(owner[key as keyof typeof owner])
+      )
+        return false;
       switch (key) {
         case 'visible':
         case 'mouseEnabled':
@@ -133,7 +146,7 @@ export function startMovieClipPlayer() {
           (!Number.isInteger(change.frame) ||
             change.frame < 0 ||
             change.frame >= clip.totalFrames)) ||
-        !Object.entries(change.values).every(([key, value]) => validProperty(key, value))
+        !Object.entries(change.values).every(([key, value]) => validProperty(clip, key, value))
       ) {
         fail('Invalid Movie Clip property change.');
         return;

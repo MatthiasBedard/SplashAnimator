@@ -17,6 +17,13 @@ export type SymbolEffectPatch = Partial<Pick<Vector, SymbolEffectField | 'instan
 
 const effectIds = new Set<string>(SYMBOL_EFFECTS.map(effect => effect.id));
 
+export function appliedSymbolEffects(instance:Vector, button=false) {
+  const order=instance.instanceEffectOrder??[];
+  const rank=(id:SymbolEffectId)=>order.includes(id)?order.indexOf(id):order.length;
+  return SYMBOL_EFFECTS.filter(effect=>(!button||'buttons' in effect)&&instance[effect.field]!==undefined)
+    .sort((a,b)=>rank(a.id)-rank(b.id));
+}
+
 export function validSymbolEffectIds(value: unknown): value is SymbolEffectId[] {
   if (!Array.isArray(value) || value.length > effectIds.size) return false;
   const seen = new Set<string>();

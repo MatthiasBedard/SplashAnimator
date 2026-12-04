@@ -41,9 +41,13 @@ interface SplashMovieEvent {
 interface SplashMovieClip extends SplashPlacement {
   name:string; buttonMode:boolean; useHandCursor:boolean; mouseChildren:boolean;
   x:number; y:number; width:number; height:number; rotation:number; scaleX:number; scaleY:number;
-  blurX:number; blurY:number; tintColor:string; tintAmount:number;
-  blendMode:'normal' | ${blendModes.map(([name])=>JSON.stringify(name)).join(' | ')};
-  alpha:number; pivotX:number; pivotY:number; visible:boolean; mouseEnabled:boolean;
+  readonly effects: {
+    readonly blur?: { x:number; y:number };
+    readonly tint?: { color:string; amount:number };
+    readonly opacity?: { value:number };
+    readonly blend?: { mode:'normal' | ${blendModes.map(([name])=>JSON.stringify(name)).join(' | ')} };
+  };
+  pivotX:number; pivotY:number; visible:boolean; mouseEnabled:boolean;
   readonly currentFrame:number; readonly currentLabel:string|undefined; readonly totalFrames:number; readonly playing:boolean;
   play():void; stop():void; gotoAndPlay(frame:number|string):void; gotoAndStop(frame:number|string):void; nextFrame():void; prevFrame():void;
   addEventListener(type:SplashMovieEventName,handler:(event:SplashMovieEvent)=>void):void;
