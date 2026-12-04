@@ -229,8 +229,9 @@ export function finishSymbolScene(definition: SymbolDefinition, original: Projec
   if (base.keys[0].openMotionTween) next.openMotionTween = clone(base.keys[0].openMotionTween);
   else delete next.openMotionTween;
   const { name, visible, locked, outline, outlineColor } = base;
-  const metadata = { name, visible, locked, ...(outline !== undefined ? { outline } : {}), ...(outlineColor !== undefined ? { outlineColor } : {}) };
-  if (definition.baseLayer || name !== 'Artwork' || !visible || locked || outline !== undefined || outlineColor !== undefined)
+  const endOfLayer = base.keys[0].endOfLayer;
+  const metadata = { name, visible, locked, ...(endOfLayer ? { endOfLayer } : {}), ...(outline !== undefined ? { outline } : {}), ...(outlineColor !== undefined ? { outlineColor } : {}) };
+  if (definition.baseLayer || endOfLayer || name !== 'Artwork' || !visible || locked || outline !== undefined || outlineColor !== undefined)
     next.baseLayer = metadata;
   if (definition.timeline || duration > 1 || additional.length || base.motionSpans || frameScripts || frameLabels || frameComments || audioClips?.length) {
     next.timeline = {

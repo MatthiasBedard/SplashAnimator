@@ -1,7 +1,7 @@
 import { id, layerFrameCount, setLayerFrameCount, validateProject, type AudioClip, type LiveMotionSpan, type Project } from '../../../packages/document/src';
 import { isAudioKeyframe } from '../../../packages/animation/src/audio-frame-anchors';
 import { liveNumericChannels, liveColorChannels, validateLiveGraphicData } from '../../../packages/document/src/live-motion';
-import { insertRootKey, editRootExposure, keyEveryFrame } from '../../../packages/animation/src/timeline';
+import { insertRootKey, editRootExposure, keyEveryFrame, shiftOwnedSpan } from '../../../packages/animation/src/timeline';
 import { mapFrameAnnotations, publishFrameAnnotations } from '../../../packages/animation/src/frame-annotations';
 import { selectionTrajectoryStamp } from '../../../packages/animation/src/selection-trajectory';
 import { createMotionFrameSampler } from '../../../packages/animation/src/motion-frames';
@@ -10,6 +10,7 @@ import {
   prepareRemoveLiveMotionSpans,
 } from '../../../packages/animation/src/live-motion';
 import { detachBasicMotionSpan, splitBasicMotionSpan } from '../../../packages/animation/src/motion-spans';
+import { requireOwnedMotionInterior, checkMotionReconstruction, motionInteriorBaseline } from '../../../packages/animation/src/motion-ownership';
 import { motionSymbolPlayback } from '../../../packages/animation/src/motion-symbols';
 import { splitLiveMotionLayerAtKey } from '../../../packages/animation/src/live-motion-split';
 import { splitLiveGroupMotionLayerAtKey } from '../../../packages/animation/src/live-group-motion-split';
@@ -398,6 +399,29 @@ export function prepareTimelineFrameInsertion(
           selectionTrajectoryStamp(outsideKeys(originalLayer.keys)))
     )
       throw Error('Keyframe preparation changed outside artwork or project settings.');
+    if (action === 'frame' && originalLayer.motionSpans?.some(span => span.autoRefresh && span.end > at)) {
+      // Symbol tweens store their in-between poses. Move the recipe along with
+      // its keys so an old endpoint cannot turn into an extra authored key.
+      editedLayer.motionSpans = originalLayer.motionSpans.map(span => {
+        if (!span.autoRefresh || span.end <= at) return span;
+        if (span.start > at) return shiftOwnedSpan(originalLayer, span, count);
+        const generated = requireOwnedMotionInterior(originalLayer, span);
+        checkMotionReconstruction(source, { ...originalLayer, visible: true }, span, generated,
+          'Refresh the tween before inserting frames into edited in-between artwork.');
+        const recipe = { ...span, ...insertTimeAfter(span, at, count) };
+        const keys = editedLayer.keys.filter(key => key.frame <= recipe.start || key.frame >= recipe.end);
+        const sampler = createMotionFrameSampler({ ...candidate, layers: [{ ...editedLayer, visible: true, keys }] }, layerId, recipe);
+        const interior: typeof keys = [];
+        try {
+          for (let frame = recipe.start + 1; frame < recipe.end; frame++)
+            interior.push({ frame, shapes: sampler.sample(frame) });
+        } finally {
+          sampler.dispose();
+        }
+        editedLayer.keys = [...keys, ...interior].sort((a, b) => a.frame - b.frame);
+        return { ...recipe, baseline: motionInteriorBaseline(interior) };
+      });
+    }
     if (!removing) {
       for (const [i, track] of candidate.layers.entries()) {
         const length = track.id === layerId ? nextLength : layerFrameCount(source.layers[i], source.duration);

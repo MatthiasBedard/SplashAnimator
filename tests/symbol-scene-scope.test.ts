@@ -33,6 +33,20 @@ describe('shared symbol scene scope', () => {
     expect(source.schemaVersion).toBe(59);
     validateProject(saved);
   });
+  it('preserves a zero-length Artwork layer when another Movie Clip layer is extended', () => {
+    const { art, definition, source } = fixture();
+    definition.defaultPlayback = 'movie';
+    definition.timeline!.layers![0].keys[0].shapes = [art];
+    const draft = prepareSymbolScene(source, definition)!;
+    const local = draft.project;
+    local.schemaVersion = 72;
+    local.layers[0].keys = [{ frame: 0, shapes: [], endOfLayer: true }];
+    const extended = prepareTimelineFrameInsertion(local, 'paint', 8, 'frame');
+    const result = finishSymbolScene(definition, draft.original, extended);
+    const saved = composeScopedSymbolProject(source, [result]);
+    expect(prepareSymbolScene(saved, result)!.project.layers).toEqual(extended.layers);
+  });
+
   it('admits explicit mask membership only on original symbol tracks and preserves source artwork', () => {
     const { definition, source } = fixture();
     const draft = prepareSymbolScene(source, definition)!;

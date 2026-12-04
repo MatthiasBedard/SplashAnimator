@@ -223,6 +223,20 @@ function rememberedSymbolFixture(end: number) {
   }, undefined, 'symbol');
 }
 
+it('extends the tween when inserting exposures without promoting its former endpoint', () => {
+  const source = rememberedSymbolFixture(8);
+  const layer = source.layers[0];
+  const inserted = prepareTimelineFrameInsertion(source, layer.id, 3, 'frame', undefined, 'symbol', 2);
+  const scene = prepareTimelineFrameInsertion(source, layer.id, 3, 'frame', undefined, undefined, 2);
+  expect(inserted.layers).toEqual(scene.layers);
+  const edited = inserted.layers[0];
+  expect(edited.motionSpans?.map(span => [span.start, span.end])).toEqual([[0, 10]]);
+  expect(edited.keys.map(key => key.frame)).toEqual([...Array.from({ length: 11 }, (_, i) => i), 12]);
+  expect(edited.keys[10].shapes).toEqual(layer.keys[8].shapes);
+  expect(JSON.parse(edited.motionSpans![0].baseline)).toEqual(edited.keys.slice(1, 10));
+  expect(inserted.duration).toBe(source.duration + 2);
+});
+
 for (const [end, at, ranges] of [
   [8, 1, [[1, 8]]], [8, 4, [[0, 4], [4, 8]]], [8, 7, [[0, 7]]], [2, 1, []],
 ] as const) {

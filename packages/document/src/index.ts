@@ -272,7 +272,7 @@ export type SymbolDefinition = {
   scriptClass?: string;
   registrationOffset?: Point;
   /** Persisted authoring metadata for the reserved bottom track. */
-  baseLayer?: Pick<Layer, 'name' | 'visible' | 'locked' | 'outline' | 'outlineColor'>;
+  baseLayer?: Pick<Layer, 'name' | 'visible' | 'locked' | 'outline' | 'outlineColor'> & { endOfLayer?: true };
   openMotionTween?: OpenMotionTween;
   /** Library insertion preference; existing instance playback remains explicit. */
   defaultPlayback?: 'loop' | 'movie';
@@ -311,6 +311,7 @@ export function symbolLayers(definition: SymbolDefinition): Layer[] {
       ...(definition.baseLayer?.outline !== undefined ? {outline:definition.baseLayer.outline}:{}),
       ...(definition.baseLayer?.outlineColor !== undefined ? {outlineColor:definition.baseLayer.outlineColor}:{}),
       keys: [{ frame: 0, shapes: definition.shapes,
+        ...(definition.baseLayer?.endOfLayer !== undefined ? { endOfLayer: definition.baseLayer.endOfLayer } : {}),
         ...(definition.openMotionTween ? { openMotionTween: definition.openMotionTween } : {}) },
       ...(definition.timeline?.keys ?? [])],
     },
@@ -573,7 +574,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
     if(baseMetadata?.value!==undefined){
       const b=baseMetadata.value;
       assert(b&&typeof b==='object'&&!Array.isArray(b)&&[Object.prototype,null].includes(Object.getPrototypeOf(b)),'symbol base layer');
-      assert(Reflect.ownKeys(b).every(k=>typeof k==='string'&&['name','visible','locked','outline','outlineColor'].includes(k)&&Object.getOwnPropertyDescriptor(b,k)?.enumerable&&'value'in Object.getOwnPropertyDescriptor(b,k)!),'symbol base layer');
+      assert(Reflect.ownKeys(b).every(k=>typeof k==='string'&&['name','visible','locked','outline','outlineColor','endOfLayer'].includes(k)&&Object.getOwnPropertyDescriptor(b,k)?.enumerable&&'value'in Object.getOwnPropertyDescriptor(b,k)!),'symbol base layer');
       assert(['name','visible','locked'].every(k=>Object.prototype.hasOwnProperty.call(b,k))&&typeof b.name==='string'&&!!b.name.trim()&&b.name.length<=80&&typeof b.visible==='boolean'&&typeof b.locked==='boolean','symbol base layer');
     }
     validateMultiFramePivot(symbol.multiFramePivot);

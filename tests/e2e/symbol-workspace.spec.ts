@@ -2829,6 +2829,39 @@ test('a symbol motion tween starts without an end and completes when a key is in
   await expect.poll(f.read).toEqual(opened);
 });
 
+test('Movie Clip frame insertion holds artwork and keeps the authored tween endpoint on reopen', async ({page}) => {
+  const f = await setup(page, true);
+  const grid = page.getByLabel('Timeline frames', { exact: true });
+  const click = (frame: number, button: 'left' | 'right' = 'left') =>
+    grid.click({ button, position: { x: frame * 18 + 8, y: 40 } });
+  const save = () => page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+  await f.open('stage');
+  await click(7);
+  await grid.press('F5');
+  await save();
+  const plain = (await f.read()).symbols![0].timeline!;
+  expect(plain.duration).toBe(9);
+  expect(plain.keys.map(key => key.frame)).toEqual([4]);
+  await f.open('stage');
+  await click(4, 'right');
+  await page.getByRole('menuitem', {name: 'Convert to motion tween', exact: true}).click();
+  await click(8, 'right');
+  await page.getByRole('menuitem', {name: 'Insert keyframe', exact: true}).click();
+  await click(6);
+  await grid.press('F5');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await save();
+  const result = await f.read();
+  expect(result.symbols![0].timeline!.motionSpans).toEqual([
+    expect.objectContaining({start: 4, end: 9, autoRefresh: true}),
+  ]);
+  expect(result.layers).toEqual(f.p.layers);
+  await f.open('stage');
+  await click(6);
+  await grid.press('Control+ArrowRight');
+  await expect(page.locator('.frame-readout')).toContainText('Frame 10 / 10');
+});
+
 for (const command of ['Shift+F5', 'Delete frames'] as const) {
   test(`${command} shortens a motion tween inside a symbol`, async ({ page }) => {
     const f = await setup(page);
@@ -2865,12 +2898,12 @@ for (const command of ['Shift+F5', 'Delete frames'] as const) {
     await grid.press('Control+Shift+z');
     await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
     const result = await f.read(), timeline = result.symbols![0].timeline!;
-    expect(timeline.duration).toBe(last + 1);
+    expect(timeline.duration).toBe(last);
     expect(timeline.motionSpans?.map(span => [span.start, span.end, span.autoRefresh]))
       .toEqual(junction ? [[0, 3, true], [4, 7, true]] : [[0, 3, true]]);
     expect(timeline.keys.map(key => [key.frame, key.shapes[0]?.x])).toEqual(junction ? [
-      [1, 12.5], [2, 25], [3, 37.5], [4, 62.5], [5, 75], [6, 87.5], [7, 100], [8, undefined],
-    ] : [[1, expect.closeTo(100 / 3)], [2, expect.closeTo(200 / 3)], [3, 100], [4, undefined]]);
+      [1, 12.5], [2, 25], [3, 37.5], [4, 62.5], [5, 75], [6, 87.5], [7, 100],
+    ] : [[1, expect.closeTo(100 / 3)], [2, expect.closeTo(200 / 3)], [3, 100]]);
     expect(result.layers).toEqual(f.p.layers);
     await f.stage.press('Control+z');
     await expect.poll(f.read).toEqual(f.p);
