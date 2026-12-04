@@ -1,4 +1,4 @@
-import { id, layerFrameCount, setLayerFrameCount, validateProject, type AudioClip, type LiveMotionSpan, type Project } from '../../../packages/document/src';
+import { id, layerFrameCount, setLayerFrameCount, validateProject, type AudioClip, type Layer, type LiveMotionSpan, type Project } from '../../../packages/document/src';
 import { isAudioKeyframe } from '../../../packages/animation/src/audio-frame-anchors';
 import { liveNumericChannels, liveColorChannels, validateLiveGraphicData } from '../../../packages/document/src/live-motion';
 import { insertRootKey, editRootExposure, keyEveryFrame, shiftOwnedSpan } from '../../../packages/animation/src/timeline';
@@ -10,7 +10,7 @@ import {
   prepareRemoveLiveMotionSpans,
 } from '../../../packages/animation/src/live-motion';
 import { detachBasicMotionSpan, promoteEditedTweenPoses, splitBasicMotionSpan } from '../../../packages/animation/src/motion-spans';
-import { requireOwnedMotionInterior, checkMotionReconstruction, motionInteriorBaseline } from '../../../packages/animation/src/motion-ownership';
+import { requireOwnedMotionInterior, checkMotionReconstruction, motionInteriorBaseline, sameMotionArtwork } from '../../../packages/animation/src/motion-ownership';
 import { motionSymbolPlayback } from '../../../packages/animation/src/motion-symbols';
 import { splitLiveMotionLayerAtKey } from '../../../packages/animation/src/live-motion-split';
 import { splitLiveGroupMotionLayerAtKey } from '../../../packages/animation/src/live-group-motion-split';
@@ -38,6 +38,84 @@ function insertTimeAfter(span: LiveMotionSpan, at: number, count: number): LiveM
   }));
   return shifted;
 }
+function splitLiveKey(project: Project, layer: Layer, span: LiveMotionSpan, at: number) {
+  const split = span.rotation?.rigidGroups
+    ? splitLiveGroupMotionLayerAtKey
+    : span.symbolContinuity === 'movie-trees'
+      ? splitLiveMovieTreeMotionLayerAtKey
+      : span.symbolContinuity === 'movies'
+        ? splitLiveMovieMotionLayerAtKey
+        : span.symbolContinuity === 'graphics'
+          ? splitLiveGraphicMotionLayerAtKey
+          : splitLiveMotionLayerAtKey;
+  return split(project, layer, span, at, id());
+}
+
+function trimTweensForBlankKey(project: Project, layer: Layer, at: number) {
+  const touches = (span: { start: number; end: number }) => span.start <= at && at <= span.end;
+  const previous = at - 1;
+  const live = layer.liveMotionSpans?.find(span => touches(span) && span.start < previous);
+  if (live) {
+    const visible = { ...layer, visible: true };
+    const timeline = { ...project, layers: project.layers.map(track => track === layer ? visible : track) };
+    const original = createMotionFrameSampler(timeline, layer.id, live);
+    try {
+      const split = splitLiveKey(timeline, visible, live, previous);
+      const prefix = split.liveMotionSpans?.find(span => span.start === live.start && span.end === previous);
+      if (prefix) {
+        const shortened = createMotionFrameSampler({ ...timeline, layers: timeline.layers.map(track =>
+          track === visible ? split : track) }, layer.id, prefix);
+        try {
+          for (let frame = live.start + 1; frame < previous; frame++)
+            if (!sameMotionArtwork(original.sample(frame), shortened.sample(frame)))
+              throw Error('The shortened tween changes an earlier pose.');
+        } finally { shortened.dispose(); }
+      }
+      layer.keys = split.keys;
+      layer.liveMotionSpans = split.liveMotionSpans;
+    } catch {
+      // Some path and paint interpolations cannot be split exactly. Keep the
+      // actual poses before the blank rather than approximating their motion.
+      const prefix: Layer['keys'] = [];
+      for (let frame = live.start + 1; frame < at; frame++)
+        prefix.push({ frame, shapes: original.sample(frame) });
+      layer.keys = [...layer.keys, ...prefix].sort((a, b) => a.frame - b.frame);
+    } finally { original.dispose(); }
+  }
+  if (layer.liveMotionSpans) {
+    layer.liveMotionSpans = layer.liveMotionSpans.filter(span => !touches(span));
+    if (!layer.liveMotionSpans.length) delete layer.liveMotionSpans;
+  }
+
+  if (!layer.motionSpans?.some(touches)) return;
+  const anchored = new Set([
+    ...project.frameLabels ?? [], ...project.frameComments ?? [], ...project.frameScripts ?? [],
+  ].filter(entry => entry.layerId === layer.id || entry.layerId === undefined).map(entry => entry.frame));
+  for (const clip of project.audioClips ?? []) if (clip.layerId === layer.id) anchored.add(clip.startFrame);
+  const discarded = new Set<number>();
+  for (const span of layer.motionSpans.filter(touches)) {
+    if (!span.autoRefresh) continue;
+    const baseline: Layer['keys'] = JSON.parse(span.baseline);
+    for (const key of layer.keys) {
+      if (key.frame <= at || key.frame <= span.start) continue;
+      if (key.frame >= span.end || anchored.has(key.frame) ||
+          !sameMotionArtwork(key, baseline[key.frame - span.start - 1], 0)) break;
+      discarded.add(key.frame);
+    }
+    if (span.start >= previous) continue;
+    const draft = { ...layer, visible: true };
+    try {
+      splitBasicMotionSpan({ ...project, layers: [draft] }, [layer.id], span.start, span.end, previous, true, true);
+      layer.motionSpans = draft.motionSpans;
+    } catch {
+      // The stored poses already preserve the prefix, including hand edits.
+    }
+  }
+  layer.keys = layer.keys.filter(key => !discarded.has(key.frame));
+  layer.motionSpans = layer.motionSpans?.filter(span => !touches(span));
+  if (!layer.motionSpans?.length) delete layer.motionSpans;
+}
+
 export type TimelineCellCommand =
   'key' | 'blank' | 'frame' | 'plain' | 'remove-motion' | 'remove-shape';
 
@@ -157,6 +235,7 @@ export function prepareTimelineFrameInsertion(
     const layer = candidate.layers.find((layer) => layer.id === layerId);
     if (!layer || layer.locked) throw Error('Timeline layer is locked or missing.');
     const capturedKeys = layer.keys;
+    if (blank) trimTweensForBlankKey(candidate, layer, at);
     if (action === 'key' && symbolId !== undefined)
       promoteEditedTweenPoses(candidate, layer, at, end, true);
     const keysBeforeInsertion = capturedKeys === layer.keys ? sourceLayer.keys : structuredClone(layer.keys);
@@ -198,10 +277,6 @@ export function prepareTimelineFrameInsertion(
     );
     if (action === 'plain' && tween && at <= tween.span.end)
       throw Error('Remove the tween before inserting a plain key inside it.');
-    if (blank && layer.liveMotionSpans?.some((span) => span.start <= at && at <= span.end))
-      throw Error(
-        'A blank key cannot be a tween endpoint. Remove the adjacent tween before clearing its artwork.',
-      );
     if (action === 'frame') {
       if (at < originalLength) {
         if (layer.liveMotionSpans?.some((s) => s.end > at)) {
@@ -244,7 +319,6 @@ export function prepareTimelineFrameInsertion(
     } else if (keyRange) {
       layer.keys = keyEveryFrame(layer, at, end, candidate.symbols);
     } else if (remembered && !removing) {
-      if (blank) throw Error('Remove the tween before inserting a blank key inside it.');
       splitBasicMotionSpan(candidate, [layerId], remembered.start, remembered.end, at, true, true);
     } else if (span) {
       const sampler = createMotionFrameSampler(candidate, layerId, span);
@@ -254,16 +328,7 @@ export function prepareTimelineFrameInsertion(
       } finally {
         sampler.dispose();
       }
-      const split = span.rotation?.rigidGroups
-        ? splitLiveGroupMotionLayerAtKey
-        : span.symbolContinuity === 'movie-trees'
-          ? splitLiveMovieTreeMotionLayerAtKey
-          : span.symbolContinuity === 'movies'
-            ? splitLiveMovieMotionLayerAtKey
-            : span.symbolContinuity === 'graphics'
-              ? splitLiveGraphicMotionLayerAtKey
-              : splitLiveMotionLayerAtKey;
-      candidate.layers[candidate.layers.indexOf(layer)] = split(candidate, layer, span, at, id());
+      candidate.layers[candidate.layers.indexOf(layer)] = splitLiveKey(candidate, layer, span, at);
       if (
         selectionTrajectoryStamp(
           candidate.layers

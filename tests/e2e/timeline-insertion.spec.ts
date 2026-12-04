@@ -273,6 +273,26 @@ test('dragging a Movie Clip tween endpoint preserves edited in-between artwork a
   expect(saved.keys.find(key => key.frame === 9)?.shapes).toEqual(layer.keys[8].shapes);
 });
 
+test('Insert blank keyframe in a Movie Clip tween holds until the next edited pose', async ({page}) => {
+  const { project, layer } = editedMovieTweenFixture();
+  const { point, read } = await openTimeline(page, project);
+  const item = page.getByRole('option', {name:'Library item Edited tween', exact:true});
+  await item.dblclick();
+  const cell = await point(2, 0);
+  await page.mouse.click(cell.x, cell.y, {button:'right'});
+  await page.getByRole('menuitem', {name:'Insert blank keyframe', exact:true}).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', {name:'Save and return to scene', exact:true}).click();
+  const saved = await read(), keys = saved.symbols![0].timeline!.keys;
+  expect(keys.find(key => key.frame === 1)).toEqual(layer.keys[1]);
+  expect(keys.find(key => key.frame === 2)?.shapes).toEqual([]);
+  expect(keys.some(key => key.frame === 3)).toBe(false);
+  expect(keys.find(key => key.frame === 4)).toEqual(layer.keys[4]);
+  expect(saved.layers).toEqual(project.layers);
+  await item.dblclick();
+  await expect(page.getByRole('main', {name:'Symbol editing workspace', exact:true})).toBeVisible();
+});
+
 test('F6 and Insert keyframe preserve edited Movie Clip tween poses across reopening', async ({page}) => {
   const { project, layer } = editedMovieTweenFixture();
   const { timeline, read, point, select } = await openTimeline(page, project);

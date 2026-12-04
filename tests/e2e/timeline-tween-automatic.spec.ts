@@ -670,6 +670,25 @@ for (const mode of ['active', 'visible'] as const) {
   });
 }
 
+test('F7 starts a blank exposure inside a live tween and supports undo and redo', async ({page}) => {
+  const f = await setup(page, 'symbol');
+  await f.convert('motion');
+  const before = await f.read();
+  await f.seek(4);
+  await f.timeline.press('F7');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  const edited = await f.read();
+  expect(edited.layers[0].keys.map(key => key.frame)).toEqual([0, 3, 4, 8, 10]);
+  expect(edited.layers[0].keys.find(key => key.frame === 4)?.shapes).toEqual([]);
+  expect(edited.layers[0].liveMotionSpans?.map(span => [span.start, span.end])).toEqual([[0, 3]]);
+  expect(edited.layers[0].keys.find(key => key.frame === 8)).toEqual(before.layers[0].keys[1]);
+  expect(edited.duration).toBe(before.duration);
+  await f.timeline.press('Control+z');
+  await expect.poll(f.read).toEqual(before);
+  await f.timeline.press('Control+Shift+z');
+  await expect.poll(f.read).toEqual(edited);
+});
+
 test('Add new folder works between tween keys without changing the animation', async ({ page }) => {
   const f = await setup(page, 'symbol');
   await f.convert('motion');

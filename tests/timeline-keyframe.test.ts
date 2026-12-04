@@ -307,7 +307,6 @@ it.each([[3, 1], [4, 1], [2, 4]])('inserts symbol keys at %i (count %i) while pr
   const { id, keys } = p.layers[0];
   keys[3].shapes[0].x += 10;
   const before = structuredClone(p);
-  expect(() => prepareTimelineFrameInsertion(p, id, 3, 'blank', undefined, 'symbol')).toThrow('blank key');
   const result = prepareTimelineFrameInsertion(p, id, at, 'key', undefined, 'symbol', count);
   const layer = result.layers[0];
   for (const frame of [3, ...Array.from({length: count}, (_, n) => at + n)]) {
@@ -441,9 +440,49 @@ for (const at of [-1, 100000, NaN, Infinity, 1.2])
     expect(() => prepareTimelineKeyframe(p, p.layers[0].id, at)).toThrow();
     expect(p).toEqual(before);
   });
-it('rejects locks, blank tween endpoints and unsafe source data without writes', () => {
+for (const kind of ['motion', 'shape', 'symbol'] as const) {
+  it.each([0, 1, 4, 7, 8])(`inserts a blank at %i in a ${kind} tween without changing duration or earlier poses`, at => {
+    const source = kind === 'symbol' ? rememberedSymbolFixture(8) : fixture(kind);
+    const original = structuredClone(source);
+    const layer = source.layers[0];
+    const before = kind === 'symbol' ? layer.keys.map(key => key.shapes) : poses(source);
+    const result = prepareTimelineFrameInsertion(source, layer.id, at, 'blank', undefined, kind === 'symbol' ? 'symbol' : undefined);
+    const track = result.layers[0];
+    expect(track.keys.find(key => key.frame === at)?.shapes).toEqual([]);
+    expect(track.keys.filter(key => key.frame > at && key.frame < 8)).toEqual([]);
+    if (at < 8) expect(track.keys.find(key => key.frame === 8)).toEqual(layer.keys.find(key => key.frame === 8));
+    const spans = track.liveMotionSpans ?? track.motionSpans ?? [];
+    if (kind !== 'shape' || spans.length)
+      expect(spans.map(span => [span.start, span.end])).toEqual(at >= 3 ? [[0, at - 1]] : []);
+    const sampler = track.liveMotionSpans?.length ? createMotionFrameSampler(result, track.id, track.liveMotionSpans[0]) : undefined;
+    try {
+      for (let i = 0; i < at; i++) {
+        const shapes = track.keys.find(key => key.frame === i)?.shapes ?? sampler?.sample(i);
+        expect(sameMotionArtwork(shapes, before[i]), 'pose at ' + i).toBe(true);
+      }
+    } finally { sampler?.dispose(); }
+    expect(result.duration).toBe(source.duration);
+    expect(result.layers[1]).toEqual(source.layers[1]);
+    expect(source).toEqual(original);
+  });
+}
+it.each(['scene', 'symbol'])('blanks a shared tween endpoint in the %s and keeps its label', scope => {
+  const source = scope === 'symbol' ? rememberedSymbolFixture(8) : fixture();
+  const symbolId = scope === 'symbol' ? 'symbol' : undefined;
+  const layerId = source.layers[0].id;
+  const joined = prepareTimelineFrameInsertion(source, layerId, 4, 'key', undefined, symbolId);
+  joined.frameLabels = [{ layerId, frame: 4, name: 'Beat' }];
+  const result = prepareTimelineFrameInsertion(joined, layerId, 4, 'blank', undefined, symbolId);
+  const track = result.layers[0];
+  expect(track.keys.find(key => key.frame === 4)?.shapes).toEqual([]);
+  expect(track.keys.filter(key => key.frame > 4 && key.frame < 8)).toEqual([]);
+  expect(track.liveMotionSpans ?? track.motionSpans).toMatchObject([{ start: 0, end: 3 }]);
+  expect(result.frameLabels).toEqual(joined.frameLabels);
+  expect(track.keys.find(key => key.frame === 8)).toEqual(joined.layers[0].keys.find(key => key.frame === 8));
+});
+
+it('rejects locks and unsafe source data without writes', () => {
   const p = fixture();
-  expect(() => prepareTimelineKeyframe(p, p.layers[0].id, 4, true)).toThrow(/blank key/i);
   p.layers[0].locked = true;
   expect(() => prepareTimelineKeyframe(p, p.layers[0].id, 4)).toThrow(/locked/);
   p.layers[0].locked = false;
