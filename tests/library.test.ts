@@ -1,3 +1,4 @@
+import { prepareLibraryDeletion } from '../packages/document/src/delete-library-items';
 import { expect, it } from 'vitest';
 import { newProject, validateProject, migrateProject } from '../packages/document/src';
 import {
@@ -13,6 +14,7 @@ import {
   replaceSymbolArtwork,
   updateSymbolArtwork,
   duplicateSymbol,
+  symbolInstance,
 } from '../packages/geometry/src/symbols';
 const png =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX9sAAAAASUVORK5CYII=';
@@ -50,6 +52,36 @@ function fixture() {
   ];
   return p;
 }
+it('deletes used sounds and bitmap fills without dropping the enclosing artwork', () => {
+  const p = fixture(), symbol = p.symbols![0];
+  p.schemaVersion = 79;
+  const assetId = 'sound';
+  p.assets.push({id:assetId,path:'assets/audio/sound.wav',audio:{name:'Sound',format:'pcm16-wav',sampleRate:8000,channels:1,frames:5}});
+  const clip = {id:'clip',assetId,startFrame:0,offsetSamples:0,gain:1,muted:false};
+  p.audioClips=[{...clip,layerId:p.layers[0].id}];
+  symbol.timeline={duration:4,keys:[],audioClips:[{...clip,layerId:'@base'}]};
+  symbol.buttonStates={up:0,over:1,down:2,hit:3};
+  symbol.buttonSounds={up:assetId};
+  symbol.shapes[0].bitmap={assetId:'b',x:0,y:0,width:1,height:1};
+  validateProject(p);
+  const {project}=prepareLibraryDeletion(p,[{kind:'audio',id:assetId},{kind:'bitmap',id:'b'}]);
+  expect(project.assets).toEqual([]);
+  expect(project.audioClips).toEqual([]);
+  expect(project.symbols![0].timeline?.audioClips).toEqual([]);
+  expect(project.symbols![0].buttonSounds).toBeUndefined();
+  expect(project.symbols![0].shapes[0].bitmap).toBeUndefined();
+  expect(p.assets).toHaveLength(2);
+});
+it('reports enclosing symbols emptied by deletion and keeps unrelated siblings', () => {
+  const p=fixture(), child=p.symbols![0], parent={...child,id:'parent',name:'Parent',shapes:[symbolInstance(child,0,0)]};
+  const sibling={...child,id:'sibling',name:'Sibling'};
+  p.symbols=[parent,child,sibling];
+  p.layers[0].keys[0].shapes=[symbolInstance(parent,5,5),symbolInstance(sibling,10,10)];
+  const {project,emptied}=prepareLibraryDeletion(p,[{kind:'symbol',id:child.id}]);
+  expect(emptied).toEqual(['Parent']);
+  expect(project.symbols).toEqual([sibling]);
+  expect(project.layers[0].keys[0].shapes).toEqual([p.layers[0].keys[0].shapes[1]]);
+});
 it('keeps legacy/default documents exact and renders organization independently from timeline folders', () => {
   const p = fixture();
   expect(validateProject(p)).toEqual(p);

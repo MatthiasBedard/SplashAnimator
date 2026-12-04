@@ -182,6 +182,46 @@ test('Library symbol properties edit the definition and place a named instance o
   expect(result.layers[1].keys[0].shapes[0]).toMatchObject({instanceName:'startButton',symbolPlayback:{mode:'movie'}});
 });
 
+test('Delete a placed Library symbol from the footer or context menu and undo', async ({page}) => {
+  const f = await setup(page, false, false, false, false, project => {
+    const def = {id:'actor',name:'Actor',width:100,height:80,shapes:project.layers[0].keys[0].shapes};
+    project.symbols=[def];
+    project.layers[0].keys[0].shapes=[symbolInstance(def,60,40)];
+  });
+  const row=page.getByRole('option',{name:'Library item Actor',exact:true});
+  await row.click();
+  await page.getByRole('button',{name:'Delete selected library items'}).click();
+  const dialog=page.getByRole('dialog',{name:'Delete Library items?'});
+  await dialog.getByRole('button',{name:'Cancel'}).click();
+  expect(await f.read()).toEqual(f.p);
+  await row.click({button:'right'});
+  await page.getByRole('menuitem',{name:'Delete',exact:true}).click();
+  await dialog.getByRole('button',{name:'Delete',exact:true}).click();
+  await expect(row).toHaveCount(0);
+  const after=await f.read();
+  expect(after.symbols).toEqual([]);
+  expect(after.layers[0].keys[0].shapes).toEqual([]);
+  await f.stage.press('Control+z');
+  await expect.poll(f.read).toEqual(f.p);
+});
+
+test('Delete an unused Library item while editing a symbol', async ({page}) => {
+  await setup(page,false,false,false,false,project=>{
+    const def={id:'actor',name:'Actor',width:100,height:80,shapes:project.layers[0].keys[0].shapes};
+    project.symbols=[def,{...def,id:'other',name:'Other'}];
+  });
+  await page.getByRole('option',{name:'Library item Actor',exact:true}).dblclick();
+  const workspace=page.getByRole('main',{name:'Symbol editing workspace'});
+  await expect(workspace).toBeVisible();
+  const other=page.getByRole('option',{name:'Library item Other',exact:true});
+  await other.click();
+  await other.press('Delete');
+  await page.getByRole('button',{name:'Save and continue'}).click();
+  await expect(workspace).toHaveCount(0);
+  await expect(other).toHaveCount(0);
+  await expect(page.getByRole('option',{name:'Library item Actor',exact:true})).toBeVisible();
+});
+
 test('keyboard symbol conversion confines focus and returns to the stage', async ({ page }) => {
   const f = await setup(page);
   await f.stage.press('Control+a');

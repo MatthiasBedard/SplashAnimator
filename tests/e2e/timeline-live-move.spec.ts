@@ -114,6 +114,7 @@ async function openTimeline(page: Page, p: Project) {
 }
 test('Library Edit and double-click open a definition from an interior tween frame', async ({page}) => {
   const f = await setup(page);
+  await expect(page.locator('.frame-readout')).toHaveText('Frame 1 / 12');
   const row = page.getByRole('option', {name:'Library item ' + f.p.symbols![0].name, exact:true});
   const editor = page.getByRole('main', {name:'Symbol editing workspace'});
   for (const gesture of ['double-click', 'menu']) {

@@ -1091,6 +1091,7 @@
   } from '../../../packages/geometry/src/symbols';
   let symbolName = $state('Symbol 1');
   import RegistrationPicker from './RegistrationPicker.svelte';
+  import { prepareLibraryDeletion } from '../../../packages/document/src/delete-library-items';
   import LibraryRow from './LibraryRow.svelte';
   import LibraryPreview from './LibraryPreview.svelte';
   import LibrarySoundTest from './LibrarySoundTest.svelte';
@@ -1105,14 +1106,14 @@
   const libraryKey=(item:{kind:string;id:string})=>item.kind+':'+item.id;
   const libraryFolders = $derived.by(() => libraryFolderPaths(project));
   const currentLibraryFolder = $derived.by(() => project.libraryFolders?.find((f) => f.id === libraryFolder));
-  const libraryItems = $derived.by(() => {
-    const items = [
+  const allLibraryItems = $derived.by(() => [
       ...(project.symbols ?? []).map((symbol) => ({ kind: 'symbol' as const, id: symbol.id, name: symbol.name, folder: libraryItemFolder(project, 'symbol', symbol.id), symbol })),
       ...project.assets.filter((a) => a.bitmap).map((asset) => ({ kind: 'bitmap' as const, id: asset.id, name: asset.bitmap!.name, folder: libraryItemFolder(project, 'bitmap', asset.id), asset })),
       ...project.assets.filter(a=>a.audio).map(asset=>({kind:'audio' as const,id:asset.id,name:asset.audio!.name,folder:libraryItemFolder(project,'audio',asset.id),asset})),
-    ];
+  ]);
+  const libraryItems = $derived.by(() => {
     const search = librarySearch.trim().toLowerCase();
-    return items.filter((item) => (libraryKind === 'all' || libraryKind === item.kind || (item.kind==='symbol'&&libraryKind===librarySymbolType(item.symbol))) &&
+    return allLibraryItems.filter((item) => (libraryKind === 'all' || libraryKind === item.kind || (item.kind==='symbol'&&libraryKind===librarySymbolType(item.symbol))) &&
       (search ? (item.name+' '+libraryLinkName(project,item.kind,item.id)).toLowerCase().includes(search) : item.folder === libraryFolder))
       .sort((a, b) => ((librarySort === 'type' ? (a.kind==='symbol'?librarySymbolType(a.symbol):a.kind).localeCompare(b.kind==='symbol'?librarySymbolType(b.symbol):b.kind) : librarySort==='link' ? libraryLinkName(project,a.kind,a.id).localeCompare(libraryLinkName(project,b.kind,b.id)) : 0) ||
         a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }) || a.id.localeCompare(b.id)) * (libraryDescending ? -1 : 1));
@@ -1169,19 +1170,44 @@
     libraryRenaming='';restoreLibraryFocus(key);
   }
   function restoreLibraryFocus(key?:string){queueMicrotask(()=>{if(symbolEditing||modal)return;const target=key?[...document.querySelectorAll<HTMLElement>('[data-library-key]')].find(n=>n.dataset.libraryKey===key):undefined;(target??document.querySelector<HTMLElement>('[aria-label="Library items"]'))?.focus();});}
+  let libraryDeletion = $state.raw<{source:Project; revision:number; result:Project; names:string[]; emptied:string[]} | null>(null);
+  function dismissLibraryDeletion() {
+    libraryDeletion=null;
+    restoreLibraryFocus(librarySelection.focus);
+  }
+  function confirmLibraryDeletion() {
+    const pending=libraryDeletion;
+    if (!pending) return;
+    if (project===pending.source && historyTick===pending.revision && !libraryImportBlocked(true,false,false))
+      edit('Delete library items',()=>{project=pending.result;},true);
+    dismissLibraryDeletion();
+  }
+  let scopedDeletion = $state.raw<{scope:SymbolEditScope; keys:string[]} | null>(null);
+  function continueScopedDeletion() {
+    const pending=scopedDeletion;
+    scopedDeletion=null;
+    if (!pending || scopedSymbol!==pending.scope || !canLeaveSymbolScene()) return;
+    if (finishPaintSelectionBefore(()=>{if(scopedSymbol===pending.scope){scopedDeletion=pending;continueScopedDeletion();}})) return;
+    leaveSymbolScene(true);
+    if (!scopedSymbol) deleteLibrary(pending.keys);
+  }
   function deleteLibrary(keys=librarySelection.selected){
-    if(libraryImportBlocked())return;
-    const picked=libraryPicked(keys);
-    if(!picked.length)return;
-    if(picked.length!==keys.length||picked.some(libraryUsed)){error='Used library items cannot be deleted. Remove their instances first.';return;}
-    edit('Delete library items',()=>{
-      const symbols=new Set(picked.filter(i=>i.kind==='symbol').map(i=>i.id)),assets=new Set(picked.filter(i=>i.kind!=='symbol').map(i=>i.id));
-      project.symbols=project.symbols?.filter(s=>!symbols.has(s.id));project.assets=project.assets.filter(a=>!assets.has(a.id));
-      if(project.libraryItems)project.libraryItems=project.libraryItems.filter(i=>!keys.includes(libraryKey(i)));
-      if(project.libraryLinks)project.libraryLinks=project.libraryLinks.filter(i=>!keys.includes(libraryKey(i)));
-      validateProject(project);
-    },true);
-    restoreLibraryFocus();
+    if(libraryImportBlocked(true,true,false) || playing || libraryDeletion || !keys.length)return;
+    if (scopedSymbol) {
+      if (canLeaveSymbolScene()) scopedDeletion={scope:scopedSymbol,keys:[...keys]};
+      return;
+    }
+    const picked=allLibraryItems.filter(item=>keys.includes(libraryKey(item)));
+    if(!picked.length || picked.length!==keys.length)return;
+    try {
+      const plan=prepareLibraryDeletion(project,picked);
+      libraryDeletion={source:project, revision:historyTick, result:plan.project, names:picked.map(item=>item.name), emptied:plan.emptied};
+      if (!picked.some(libraryUsed)) confirmLibraryDeletion();
+    } catch (cause) { error=String(cause); }
+  }
+  function deleteLibraryProperty(key:string) {
+    libraryProperties='';
+    deleteLibrary([key]);
   }
   function duplicateLibrary(keys=librarySelection.selected){
     const picked=libraryPicked(keys);if(libraryImportBlocked()||picked.length!==keys.length||!picked.length||picked.some(i=>i.kind!=='symbol'))return;
@@ -1394,7 +1420,7 @@
     const definitionOnly = !scope && liveInputBlocked();
     e.preventDefault();e.stopPropagation();
     if(playing || (scope ? !key || scopedLibraryPlacementBlocked() : libraryImportBlocked(true,false,false)))return;
-    if(definitionOnly && !key?.startsWith('symbol:'))return;
+    if(definitionOnly && !key)return;
     closeContext();menu='';
     if(key)librarySelection=pickLibraryItem(libraryItems.map(libraryKey),librarySelection,key,{context:true});
     const keys=[...librarySelection.selected],picked=libraryPicked(keys),item=picked.length===1?picked[0]:undefined;
@@ -1410,21 +1436,21 @@
       const edit = run(() => editLibraryItem(libraryKey(item)));
       actions.push({label:'Edit',shortcut:'Enter',run:edit}, {label:'Edit timeline',run:edit});
     }
-    if (definitionOnly && !actions.length) return;
+    if (picked.length) actions.push({label:'Delete',shortcut:'Delete / Backspace',run:run(()=>deleteLibrary(keys))});
     if (scope) {
       if (item?.kind === 'symbol') actions.push({ label: 'Place symbol', run: run(() => placeSymbol(item.id)) });
       else if (item?.kind === 'bitmap') actions.push(
         { label: 'Place bitmap on stage', disabled: !item.asset.bitmap?.dataUrl, run: run(() => useBitmap(item.id, true)) },
         { label: 'Apply bitmap fill', disabled: !item.asset.bitmap?.dataUrl || !canFillScopedLibraryBitmap(), run: run(() => useBitmap(item.id, false)) },
       );
-      else if (!audioIds.length) return;
+      else if (!audioIds.length && !picked.length) return;
     } else if (!definitionOnly) {
     if(item){
       if(item.kind==='symbol')actions.push({label:'Place symbol',disabled:activeLayer.locked||!activeLayer.visible||!!groupScope.length,run:run(()=>placeSymbol(item.id))});
       if(item.kind==='bitmap')actions.push({label:'Place bitmap on stage',disabled:!item.asset.bitmap?.dataUrl||activeLayer.locked||!activeLayer.visible,run:run(()=>useBitmap(item.id,true))},{label:'Apply bitmap fill',disabled:!item.asset.bitmap?.dataUrl||!selected.length||activeLayer.locked,run:run(()=>useBitmap(item.id,false))},{label:'Download bitmap PNG',disabled:!license.savingAllowed||!item.asset.bitmap?.dataUrl,run:run(()=>downloadBitmap(item.asset.bitmap!.dataUrl!,item.name))});
       actions.push({label:'Rename',shortcut:'F2',run:run(()=>libraryRenaming=libraryKey(item))},{label:'Properties…',run:run(()=>libraryProperties=libraryKey(item))});
     }
-    if(picked.length)actions.push({label:'Duplicate',disabled:picked.some(i=>i.kind!=='symbol'),run:run(()=>duplicateLibrary(keys))},{label:'Move to folder…',run:run(()=>{libraryMoveTarget=libraryFolder;libraryMoving={keys,source,revision};})},{label:'Delete',shortcut:'Delete / Backspace',disabled:picked.some(libraryUsed),run:run(()=>deleteLibrary(keys))});
+    if(picked.length)actions.push({label:'Duplicate',disabled:picked.some(i=>i.kind!=='symbol'),run:run(()=>duplicateLibrary(keys))},{label:'Move to folder…',run:run(()=>{libraryMoveTarget=libraryFolder;libraryMoving={keys,source,revision};})});
     actions.push({label:'Select all',shortcut:shortcutText('Primary+a',macShortcuts),disabled:!libraryItems.length,run:()=>librarySelection={selected:libraryItems.map(libraryKey),anchor:libraryItems[0]?libraryKey(libraryItems[0]):undefined}},{label:'Select unused items',run:()=>librarySelection={selected:libraryItems.filter(i=>!libraryUsed(i)).map(libraryKey)}});
     }
     if (audioIds.length) {
@@ -5048,6 +5074,7 @@
     }
   }
   const editsAllowedDuringLiveSampling = new Set([
+    'Delete library items',
     'Add layer',
     'Toggle layer visibility',
     'Toggle layer lock',
@@ -7175,16 +7202,7 @@
         },
         {
           label: 'Remove bitmap',
-          disabled: bitmapUsed(asset.id),
-          run: () => {
-            if (!bitmapUsed(asset.id))
-              edit('Remove bitmap asset', () => {
-                project.assets = project.assets.filter((a) => a.id !== asset.id);
-                  if (project.libraryItems) project.libraryItems = project.libraryItems.filter((item) => item.kind !== 'bitmap' || item.id !== asset.id);
-                  if(project.libraryLinks)project.libraryLinks=project.libraryLinks.filter(item=>item.kind!=='bitmap'||item.id!==asset.id);
-              });
-            canvas.focus();
-          },
+          run: () => deleteLibrary(['bitmap:'+asset.id]),
         },
       ];
     } else if (surface === 'timeline') {
@@ -22472,17 +22490,7 @@
               fitting its existing bounds. Selected source artwork stays on stage. Make an instance
               unique first to edit only its definition.
             </p>
-            <button
-              disabled={symbolUsed(project, symbol.id)}
-              onclick={() => {
-                if (!symbolUsed(project, symbol.id))
-                  edit('Remove symbol', () => {
-                    project.symbols = project.symbols?.filter((s) => s.id !== symbol.id);
-                    if (project.libraryItems) project.libraryItems = project.libraryItems.filter((item) => item.kind !== 'symbol' || item.id !== symbol.id);
-                  if(project.libraryLinks)project.libraryLinks=project.libraryLinks.filter(item=>item.kind!=='symbol'||item.id!==symbol.id);
-                  });
-              }}>Remove symbol</button
-            >
+            <button onclick={()=>deleteLibraryProperty(rowKey)}>Remove symbol</button>
               </div>
             </div>
             </LibraryRow>
@@ -22552,15 +22560,7 @@
               onclick={() => downloadBitmap(bitmap.dataUrl!, bitmap.name)}
               >Download bitmap PNG</button
             >
-            <button
-              disabled={bitmapUsed(asset.id)}
-              onclick={() =>
-                edit('Remove bitmap asset', () => {
-                  project.assets = project.assets.filter((a) => a.id !== asset.id);
-                  if (project.libraryItems) project.libraryItems = project.libraryItems.filter((item) => item.kind !== 'bitmap' || item.id !== asset.id);
-                  if(project.libraryLinks)project.libraryLinks=project.libraryLinks.filter(item=>item.kind!=='bitmap'||item.id!==asset.id);
-                })}>Remove bitmap</button
-            >
+            <button onclick={()=>deleteLibraryProperty(rowKey)}>Remove bitmap</button>
             </LibraryRow>
           </div>
           {:else}
@@ -22577,6 +22577,7 @@
                 <p class="hint">{asset.audio!.sampleRate} Hz · {asset.audio!.channels} channels · {(asset.audio!.frames/asset.audio!.sampleRate).toFixed(2)} s</p>
                 <button disabled={libraryActionBlocked(false)||!canPlaceAudioAt(activeLayer,frame)||hasKeyframeSound(layerId,frame)||!!scopedSymbol} title={'Place on '+activeLayer.name+' at frame '+(frame+1)} onclick={()=>placeLibraryAudio([asset.id])}>Place audio on timeline</button>
                 <button title={shortcutTitle('Edit audio clips','editAudio')} onclick={openAudioClips}>Edit audio clips</button>
+                <button onclick={()=>deleteLibraryProperty(rowKey)}>Remove audio</button>
               </LibraryRow>
             </div>
           {/if}
@@ -22584,7 +22585,7 @@
         </div>
         <div class="library-selection-footer">
           <span>{librarySelection.selected.length} selected</span>
-          <button aria-label="Delete selected library items" title="Delete selected library items (Delete / Backspace)" disabled={!librarySelection.selected.length||libraryImportBlocked(false)||libraryPicked().some(libraryUsed)} onclick={()=>deleteLibrary()}>Delete</button>
+          <button aria-label="Delete selected library items" title="Delete selected library items (Delete / Backspace)" disabled={!librarySelection.selected.length||libraryImportBlocked(true,true,false)||playing||!!scopedSymbol&&!canLeaveSymbolScene()} onclick={()=>deleteLibrary()}>Delete</button>
         </div>
         </div>
       </DockPanel>
@@ -22623,6 +22624,23 @@
   </footer>
 </div>
 
+{#if scopedDeletion}
+  <PopupWindow class="library-move-dialog" title="Delete from the project Library?" close={()=>scopedDeletion=null} focus=".cancel-deletion"
+    oncancel={e=>{e.preventDefault();scopedDeletion=null;}}>
+    <p>Save your symbol edits and return to the scene to delete the selected Library items.</p>
+    <button class="cancel-deletion" onclick={()=>scopedDeletion=null}>Cancel</button>
+    <button onclick={continueScopedDeletion}>Save and continue</button>
+  </PopupWindow>
+{/if}
+{#if libraryDeletion}
+  <PopupWindow class="library-move-dialog" title="Delete Library items?" close={dismissLibraryDeletion} focus=".cancel-deletion"
+    oncancel={e=>{e.preventDefault();dismissLibraryDeletion();}}>
+    <p>Delete {libraryDeletion.names.join(', ')} and remove their placed instances, bitmap fills, or sounds throughout this project?</p>
+    {#if libraryDeletion.emptied.length}<p>This also deletes symbols whose artwork would be empty: {libraryDeletion.emptied.join(', ')}.</p>{/if}
+    <button class="cancel-deletion" onclick={dismissLibraryDeletion}>Cancel</button>
+    <button onclick={confirmLibraryDeletion}>Delete</button>
+  </PopupWindow>
+{/if}
 {#if libraryMoving}
   <PopupWindow class="library-move-dialog" aria-label="Move library items" title={`Move ${libraryMoving.keys.length} library items`} close={dismissLibraryMove} focus='select'
     oncancel={event=>{event.preventDefault();dismissLibraryMove();}} onkeydown={wrapDialogTab}>
