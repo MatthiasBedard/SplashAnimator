@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { newProject, newLayer, validateProject } from '../packages/document/src';
+import { DEFAULT_LAYER_OUTLINE, newProject, newLayer, validateProject } from '../packages/document/src';
 import { evaluate } from '../packages/animation/src';
 import { duplicateLayer } from '../packages/animation/src/layers';
 
@@ -14,6 +14,18 @@ it('keeps omitted authoring settings absent and roundtrips explicit settings', (
   const copied = p.layers.find((l) => l.id === ids)!;
   expect(copied.outline).toBe(true);
   expect(copied.outlineColor).toBe('#fF8800');
+});
+
+it('allocates unused colors up to timeline capacity, respecting custom and implicit colors', () => {
+  const layers = [newLayer('Original'), { ...newLayer('Custom'), outlineColor: '#E67834' }];
+  const used = new Set([DEFAULT_LAYER_OUTLINE, '#e67834']);
+  while (layers.length < 1000) {
+    const layer = newLayer('Added', layers);
+    expect(layer.outlineColor).toMatch(/^#[0-9a-f]{6}$/);
+    expect(used.has(layer.outlineColor!)).toBe(false);
+    used.add(layer.outlineColor!);
+    layers.push(layer);
+  }
 });
 
 for (const field of ['outline', 'outlineColor'])

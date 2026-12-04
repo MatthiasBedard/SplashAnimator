@@ -283,7 +283,7 @@ export function prepareCurrentLayerGroup(
         throw Error('Choose a destination outside owned tween artwork.');
     } else {
       if (command.groups.length) throw Error('A new layer starts at its root.');
-      destination = { ...newLayer('Grouped artwork'), drawingMode: 'object' };
+      destination = { ...newLayer('Grouped artwork', candidate.layers), drawingMode: 'object' };
       if (start) destination.keys.push({ frame: start, shapes: [] });
       if (end < candidate.duration) destination.keys.push({ frame: end, shapes: [] });
       const last = Math.max(...plans.map((p) => candidate.layers.indexOf(p.layer)));

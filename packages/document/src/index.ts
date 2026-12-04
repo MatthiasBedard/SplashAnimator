@@ -372,8 +372,29 @@ export type Project = {
 };
 export const id = () => crypto.randomUUID();
 export const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
-export function newLayer(name: string): Layer {
-  return { id: id(), name, visible: true, locked: false, keys: [{ frame: 0, shapes: [] }] };
+export const DEFAULT_LAYER_OUTLINE = '#00a6b8';
+const layerOutlinePalette = [
+  DEFAULT_LAYER_OUTLINE, '#e67834', '#9771d1', '#4da461', '#db608e', '#4c85d2', '#bd921e', '#b35a52',
+];
+
+export function nextLayerOutlineColor(layers: readonly Layer[]): string {
+  const used = new Set(layers.map(layer => (layer.outlineColor ?? DEFAULT_LAYER_OUTLINE).toLowerCase()));
+  for (const color of layerOutlinePalette) if (!used.has(color)) return color;
+
+  // Walk the RGB space in large steps, keeping the channels in a midrange
+  // that stays visible on both the timeline and the stage.
+  for (let index = 1; ; index++) {
+    const rgb = ((index * 0x9e3779) & 0x7f7f7f) + 0x404040;
+    const color = '#' + rgb.toString(16).padStart(6, '0');
+    if (!used.has(color)) return color;
+  }
+}
+
+export function newLayer(name: string, siblings: readonly Layer[] = []): Layer {
+  return {
+    id: id(), name, visible: true, locked: false, keys: [{ frame: 0, shapes: [] }],
+    ...(siblings.length ? { outlineColor: nextLayerOutlineColor(siblings) } : {}),
+  };
 }
 export function newProject(name = 'Untitled'): Project {
   return {

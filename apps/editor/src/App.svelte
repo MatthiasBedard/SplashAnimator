@@ -1780,7 +1780,7 @@
             if(!pieces.length)throw Error('No vector paint in this selection.');
             if(createLayer){
               const groups=new Set(pieces.flatMap(s=>s.groups??[]));if(outside.some(s=>s.groups?.some(g=>groups.has(g))))throw Error('Select complete groups before creating a symbol.');
-              const objects=newLayer(mode==='movie'?'Movie clips':'Symbols');objects.drawingMode='object';
+              const objects=newLayer(mode==='movie'?'Movie clips':'Symbols', candidate.layers);objects.drawingMode='object';
               objects.keys=key.frame===0?[{frame:0,shapes:pieces}]:[{frame:0,shapes:[]},{frame:key.frame,shapes:pieces}];
               const next=layer.keys.find(k=>k.frame>key.frame);if(next)objects.keys.push({frame:next.frame,shapes:[]});
               key.shapes=outside;candidate.layers.splice(candidate.layers.indexOf(layer)+1,0,objects);target=objects.id;
@@ -1814,7 +1814,7 @@
   }
   function addLibrarySymbolInstance(candidate: Project, layer: Project['layers'][number], at: number, definition: SymbolDefinition) {
     if (layer.drawingMode === 'merge') {
-      layer = newLayer('Symbols');
+      layer = newLayer('Symbols', candidate.layers);
       candidate.layers.push(layer);
     }
     const instance = symbolInstance(definition, (authoringExtent.width - definition.width) / 2, (authoringExtent.height - definition.height) / 2);
@@ -5157,7 +5157,7 @@
     const splitLayer = merge
       ? groupScope.length > 0 || original.keys.some(k => k.shapes.some(s => s.kind === 'text' || s.kind === 'symbol' || s.groups?.length))
       : original.drawingMode === 'merge';
-    const destination = splitLayer ? newLayer(merge ? 'Pencil paint' : 'Pencil objects') : original;
+    const destination = splitLayer ? newLayer(merge ? 'Pencil paint' : 'Pencil objects', before.layers) : original;
     const key = keyAt(destination, frame);
     const input = merge && !splitLayer ? keyAt(before.layers.find(l => l.id === owner.layer)!, frame).shapes : [];
     const incoming = !splitLayer && groupScope.length ? { ...job.shape, groups: [...groupScope] } : job.shape;
@@ -5514,7 +5514,7 @@
       ? original.drawingMode === 'merge'
       : original.drawingMode !== 'merge' && (scope.length > 0 || original.keys.some((k) =>
           k.shapes.some((s) => s.kind === 'text' || s.kind === 'symbol' || s.groups?.length)));
-    const destination = splitLayer ? newLayer(job.objects ? 'Brush objects' : 'Brush paint') : original;
+    const destination = splitLayer ? newLayer(job.objects ? 'Brush objects' : 'Brush paint', before.layers) : original;
     const drawingScope = splitLayer ? [] : scope;
     const key = keyAt(destination, frame);
     const input = splitLayer ? [] : keyAt(before.layers.find((l) => l.id === owner.layer)!, owner.frame).shapes;
@@ -6837,8 +6837,10 @@
   let layerProperties=$state.raw<{allowGuide:boolean;mask:boolean;layer:Project['layers'][number];apply:(values:{mask:boolean;guide:boolean;name:string;visible:boolean;locked:boolean;outline:boolean;outlineColor:string})=>void}>();
   let layerPropertiesError=$state('');
   $effect(()=>{if(modal!=='layerProperties')layerProperties=undefined;});
-  function openLayerProperties(){
-    const source=project,layer=activeLayer,revision=historyTick,originalHistory=history,stamp=JSON.stringify(layer);
+  function openLayerProperties(id: string){
+    const source = project, layer = source.layers.find(item => item.id === id);
+    if (!layer) return;
+    const revision=historyTick,originalHistory=history,stamp=JSON.stringify(layer);
     layerPropertiesError='';
     layerProperties={allowGuide:!scopedSymbol&&!maskOwner(layer.id),mask:!!project.layerMasks?.some(m=>m.maskLayerId===layer.id),layer:clone(layer),apply(values){
       if(project!==source||history!==originalHistory||historyTick!==revision||!project.layers.includes(layer)||JSON.stringify(layer)!==stamp){layerPropertiesError='The layer changed. Reopen Layer properties.';return;}
@@ -7230,7 +7232,7 @@
       ];
     else
       items = [
-        { label: 'Layer properties…', run: openLayerProperties },
+        { label: 'Layer properties…', run: () => openLayerProperties(target!) },
         ...(!scopedSymbol && project.folders?.length ? [{
           label: 'Move layer to folder', children: [
             { id: undefined, label: 'Root' },
@@ -10505,13 +10507,14 @@
     const anchor = candidate.layers.find(layer => layer.id === owner);
     if (!anchor || anchor.locked || (scoped && !anchor.visible)) throw Error('Choose an unlocked timeline layer before placing audio.');
     if (candidate.layers.length + assets.length > audioPlacementLayerLimit(scoped)) throw Error('There is not enough room for new audio layers.');
-    const layers = assets.map(({ audio }) => {
+    const layers: Project['layers'] = [];
+    for (const { audio } of assets) {
       if (!audio) throw Error('A selected Library sound is no longer available.');
-      const layer = newLayer(audio.name.trim().slice(0, 80) || 'Audio');
+      const layer = newLayer(audio.name.trim().slice(0, 80) || 'Audio', [...candidate.layers, ...layers]);
       if (at > 0) insertKey(layer, at, true);
       if (anchor.folderId) layer.folderId = anchor.folderId;
-      return layer;
-    });
+      layers.push(layer);
+    }
     // Append above the existing stack so masks keep their contiguous targets.
     candidate.layers.push(...[...layers].reverse());
     appendTimelineAudio(candidate, assets.map(({ id: assetId }, index) => ({
@@ -10599,7 +10602,7 @@
   function placeDroppedArtwork(candidate: Project, layer: Project['layers'][number], at: number, artwork: Vector[]) {
     if (!artwork.length) return { layer: layer.id, selected: [], placed: false };
     if (layer.drawingMode === 'merge') {
-      const objectLayer = newLayer('Placed artwork');
+      const objectLayer = newLayer('Placed artwork', candidate.layers);
       objectLayer.drawingMode = 'object';
       if (layer.folderId) objectLayer.folderId = layer.folderId;
       candidate.layers.splice(candidate.layers.indexOf(layer) + 1, 0, objectLayer);
@@ -10763,7 +10766,7 @@
     if (place && scopedSymbol) {
       editScopedArtwork(scopedSymbol, 'Place bitmap', (candidate, layer, at) => {
         if (layer.drawingMode === 'merge') {
-          layer = newLayer('Bitmaps');
+          layer = newLayer('Bitmaps', candidate.layers);
           layer.drawingMode = 'object';
           candidate.layers.push(layer);
         }
@@ -10927,7 +10930,7 @@
   }
   function insertClipboardArtwork(candidate: Project, layer: Project['layers'][number], at: number, artwork: Vector[], separateMerge: boolean) {
     if (separateMerge && layer.drawingMode === 'merge') {
-      const destination = newLayer('Clipboard');
+      const destination = newLayer('Clipboard', candidate.layers);
       destination.drawingMode = 'object';
       if (layer.folderId) destination.folderId = layer.folderId;
       if (at > 0) insertKey(destination, at, true);
@@ -12835,7 +12838,7 @@
   }
   function addLayer() {
     edit('Add layer', () => {
-      const l = newLayer(`Layer ${project.layers.length + 1}`);
+      const l = newLayer(`Layer ${project.layers.length + 1}`, project.layers);
       l.drawingMode = 'merge';
       brushObjects = false;
       pencilObjects = false;

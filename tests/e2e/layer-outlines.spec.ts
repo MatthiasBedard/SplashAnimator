@@ -114,6 +114,27 @@ test('layer icons align in Outline, Hide, Lock order and preserve toggle behavio
   expect([ink.outline,ink.visible,ink.locked]).toEqual([true,false,true]);
 });
 
+test('added layers get distinct outline colors that survive reopening', async ({ page }) => {
+  const project = newProject();
+  const { read } = await setup(page, project);
+  const add = page.getByRole('button', { name: 'Add layer', exact: true });
+  await add.click();
+  await add.click();
+  const layers = (await read()).layers;
+  expect(layers).toHaveLength(3);
+  const colors = layers.map(layer => layer.outlineColor ?? '#00a6b8');
+  expect(new Set(colors).size).toBe(3);
+  await page.reload();
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.getByRole('group', { name: /^Layer row / })).toHaveCount(layers.length);
+  for (const [index, layer] of layers.entries()) {
+    const dialog = await properties(page, layer.name);
+    await expect(dialog.getByLabel('Layer properties name')).toHaveValue(layer.name);
+    await expect(dialog.getByLabel('Layer outline color')).toHaveValue(colors[index]);
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  }
+});
+
 test('outline column shows only that layer contours and supports Undo, Redo and reopen', async ({
   page,
 }) => {
@@ -205,7 +226,14 @@ test('right-click properties apply name, visibility, lock, outline and color as 
   await dialog.getByLabel('Layer properties name', { exact: true }).fill('Contours');
   await dialog.getByLabel('Layer properties outline', { exact: true }).check();
   await dialog.getByLabel('Layer properties locked', { exact: true }).check();
-  await dialog.getByLabel('Layer outline color', { exact: true }).fill('#00ff00');
+  await dialog.getByLabel('Layer outline color', { exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Color picker', exact: true });
+  await picker.getByRole('button', { name: 'Picker palette #2389ED', exact: true }).click();
+  await expect(dialog.getByLabel('Layer outline color')).toHaveValue('#2389ed');
+  const hex = picker.getByRole('textbox', { name: 'Hex color', exact: true });
+  await hex.fill('#00ff00');
+  await hex.press('Enter');
+  await hex.press('Escape');
   await dialog.getByRole('button', { name: 'Apply layer properties', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   const expected = structuredClone(p);
@@ -216,6 +244,7 @@ test('right-click properties apply name, visibility, lock, outline and color as 
     outlineColor: '#00ff00',
   });
   await expect.poll(f.read).toEqual(expected);
+  await expect(page.getByRole('button', { name: 'Toggle outline Contours' })).toHaveCSS('color', 'rgb(0, 255, 0)');
   await expect
     .poll(() =>
       f.canvas.evaluate((n) => {
@@ -301,7 +330,8 @@ test('live tween authoring respects outline mode without changing saved motion',
           d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
         let cyan = 0;
         for (let i = 0; i < d.length; i += 4)
-          if (d[i] === 0 && d[i + 1] > 80 && d[i + 2] > 80) cyan++;
+          // A rotated one-pixel outline blends with the white stage at its edges.
+          if (d[i + 1] - d[i] > 65 && d[i + 2] > d[i + 1] && d[i + 2] - d[i + 1] <= 20) cyan++;
         return cyan;
       }),
     )

@@ -1,5 +1,6 @@
 import {
   clone,
+  DEFAULT_LAYER_OUTLINE,
   keyAt,
   symbolLayers,
   type SymbolDefinition,
@@ -56,7 +57,7 @@ export function symbolEditContext(
       const expanded = expandSymbols(project, [s], frame - key.frame);
       (passed ? over : under).push(...expanded);
       (passed ? overOutline : underOutline).push(
-        ...expanded.map(() => (l.outline ? (l.outlineColor ?? '#00a6b8') : null)),
+        ...expanded.map(() => (l.outline ? (l.outlineColor ?? DEFAULT_LAYER_OUTLINE) : null)),
       );
       if (referenceLayers) {
         const owners = passed ? referenceLayers.over : referenceLayers.under;
@@ -137,7 +138,7 @@ export function symbolTrackEditContext(
     });
     (passed ? over : under).push(...shapes);
     (passed ? overOutline : underOutline).push(
-      ...shapes.map(() => (layer.outline ? (layer.outlineColor ?? '#00a6b8') : null)),
+      ...shapes.map(() => (layer.outline ? (layer.outlineColor ?? DEFAULT_LAYER_OUTLINE) : null)),
     );
   }
   return {

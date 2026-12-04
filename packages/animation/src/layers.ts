@@ -3,7 +3,7 @@ import { validateLiveGraphicData } from '../../document/src/live-motion';
 import { motionInteriorBaseline } from './motion-ownership';
 import { projectDistributedMotion } from './motion-spans';
 import { mapFrameAnnotations } from './frame-annotations';
-import { assertSingleKeyframeSound, clone, id, validateProject, type Project } from '@splash/document';
+import { assertSingleKeyframeSound, clone, id, nextLayerOutlineColor, validateProject, type Project } from '@splash/document';
 export function removeRootLayer(project: Project, layerId: string) {
   const layer = project.layers.find((item) => item.id === layerId);
   if (!layer || layer.locked || project.layers.length < 2)
@@ -258,6 +258,11 @@ export function distributeLayerArtwork(
   );
   if (!partition) return [source.id];
   const { layers, owners, destinations } = partition;
+  const siblings = [...project.layers];
+  for (const layer of layers.slice(1)) {
+    layer.outlineColor = nextLayerOutlineColor(siblings);
+    siblings.push(layer);
+  }
   if (source.motionSpans?.length) projectDistributedMotion(captured, source, layers);
   const nextLayers = [...project.layers];
   nextLayers.splice(index, 1, ...layers);

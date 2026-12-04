@@ -4,7 +4,7 @@ import { newProject, newLayer, type Project, type Vector } from '../../packages/
 for (const mode of ['active', 'visible'] as const) test(`external frame JSON inserts a complete timed layer block with fresh IDs and atomic history in ${mode} mode`, async ({ page, context }) => {
   const p = newProject();
   p.duration = 16;
-  p.layers = ['Untouched', 'Merge destination', 'Object destination', 'Merge source', 'Object source'].map(newLayer);
+  p.layers = ['Untouched', 'Merge destination', 'Object destination', 'Merge source', 'Object source'].map(name => newLayer(name));
   p.layers[1].drawingMode = p.layers[3].drawingMode = 'merge';
   const shape = (id: string, x: number): Vector => ({
     id, kind: 'rectangle', x, y: 50, width: 25, height: 20, rotation: 0,

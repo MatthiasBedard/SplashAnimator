@@ -87,7 +87,8 @@
     >Outline color<input
       type="color"
       aria-label="Layer outline color"
-      bind:value={outlineColor}
+      value={outlineColor}
+      onchange={event => { outlineColor = event.currentTarget.value; }}
     /></label
   >
   <p>

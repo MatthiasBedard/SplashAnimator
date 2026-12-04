@@ -4,7 +4,7 @@ import { matrix } from '../../../packages/geometry/src/affine';
 import { renderData, canvasPath } from '../../../packages/stage/src/render-data';
 import { createOnionPainter } from '../../../packages/stage/src';
 
-export const DEFAULT_LAYER_OUTLINE = '#00a6b8';
+export { DEFAULT_LAYER_OUTLINE } from '../../../packages/document/src';
 
 /** Outline suspends clipping on the editor stage. Visibility still controls painting the boundary. */
 export function authoringLayerMasks(

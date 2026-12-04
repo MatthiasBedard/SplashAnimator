@@ -21,6 +21,7 @@
   let { projectColors = () => [] }: { projectColors?: () => string[] } = $props();
   const MODE_KEY = 'splash-color-picker-mode';
   let popup = $state<HTMLDivElement>();
+  let pickerHome: HTMLElement | null = null;
   let target = $state<HTMLInputElement | null>(null);
   let label: string | null = null;
   let anchor: DOMRect | null = null;
@@ -108,6 +109,9 @@
     hsv = hsvFrom(paintRgb(full), hsv);
     alpha = withAlpha ? paintAlpha(full) : 1;
     try { project = projectColors(); } catch { project = []; }
+    // A modal makes controls outside its DOM subtree inert, even in the top layer.
+    const parent = input.closest('dialog[open]') ?? pickerHome;
+    if (popup && parent && popup.parentElement !== parent) parent.appendChild(popup);
     popup?.showPopover();
     void place().then(() => popup?.querySelector<HTMLElement>('[aria-current="true"]')?.focus({ preventScroll: true }));
   }
@@ -178,6 +182,7 @@
   }
 
   onMount(() => {
+    pickerHome = popup?.parentElement ?? null;
     const well = (event: Event) => {
       const input = event.target;
       return input instanceof HTMLInputElement && input.type === 'color' && !input.disabled && !input.closest('[data-native-color]')
@@ -211,7 +216,9 @@
 <div class="color-picker" class:wide={accessibility.colorBlindSwatches} popover="auto" bind:this={popup} role="dialog" tabindex="-1" aria-label="Color picker"
   style:--hue={`hsl(${hsv.h} 100% 50%)`} style:--rgb={rgb}
   onkeydown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); popup?.hidePopover(); } }}
-  ontoggle={event => { if (event.newState === 'closed') { if (dragging) commit(); dragging = false; target?.focus({ preventScroll: true }); target = null; } }}>
+  ontoggle={event => { if (event.newState === 'closed') { if (dragging) commit(); dragging = false;
+    if (popup && pickerHome && popup.parentElement !== pickerHome) pickerHome.appendChild(popup);
+    target?.focus({ preventScroll: true }); target = null; } }}>
   <div class="modes" role="tablist" aria-label="Color mode">
     {#each COLOR_MODES as item (item.id)}
       <button type="button" role="tab" aria-selected={mode === item.id} aria-current={mode === item.id}
