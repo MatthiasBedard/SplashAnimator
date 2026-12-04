@@ -90,3 +90,32 @@ test('grid snaps primitive endpoints and Alt temporarily bypasses it', async ({ 
     0,
   );
 });
+
+test('View menu snap indicators follow each setting independently', async ({ page }) => {
+  await page.goto('/');
+  const view = page.getByRole('button', { name: 'View', exact: true });
+  await view.click();
+  const modes = ['grid', 'objects', 'guides'].map((mode) =>
+    page.getByRole('button', { name: `Snap to ${mode}`, exact: true }),
+  );
+  const enabled = await Promise.all(
+    modes.map(async (button) => (await button.getAttribute('aria-pressed')) === 'true'),
+  );
+  async function expectIndicators() {
+    for (const [i, button] of modes.entries()) {
+      await expect(button).toHaveAttribute('aria-pressed', String(enabled[i]));
+      const checkmark = button.getByText('✓', { exact: true });
+      if (enabled[i]) await expect(checkmark).toBeVisible();
+      else await expect(checkmark).toHaveCount(0);
+    }
+  }
+  await expectIndicators();
+  for (const [i, button] of modes.entries()) {
+    await button.click();
+    enabled[i] = !enabled[i];
+    await expectIndicators();
+  }
+  await view.click();
+  await view.click();
+  await expectIndicators();
+});

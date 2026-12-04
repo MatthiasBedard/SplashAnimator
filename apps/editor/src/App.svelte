@@ -18556,15 +18556,18 @@
                 }}>Reset grid settings</button
               >
 
-              <button aria-pressed={snapGrid} onclick={() => (snapGrid = !snapGrid)}
-                >Snap to grid</button
-              >
-              <button aria-pressed={snapObjects} onclick={() => (snapObjects = !snapObjects)}
-                >Snap to objects</button
-              >
-              <button aria-pressed={snapGuides} onclick={() => (snapGuides = !snapGuides)}
-                >Snap to guides</button
-              >
+              <button aria-pressed={snapGrid} onclick={() => (snapGrid = !snapGrid)}>
+                Snap to grid
+                {#if snapGrid}<span aria-hidden="true">✓</span>{/if}
+              </button>
+              <button aria-pressed={snapObjects} onclick={() => (snapObjects = !snapObjects)}>
+                Snap to objects
+                {#if snapObjects}<span aria-hidden="true">✓</span>{/if}
+              </button>
+              <button aria-pressed={snapGuides} onclick={() => (snapGuides = !snapGuides)}>
+                Snap to guides
+                {#if snapGuides}<span aria-hidden="true">✓</span>{/if}
+              </button>
               <button aria-pressed={guidesVisible} onclick={() => (guidesVisible = !guidesVisible)}
                 >Show guides</button
               >
