@@ -643,6 +643,33 @@ async function tweenSymbolPoint(canvas: Locator) {
   return [box.x + box.width / 2 - 75, box.y + box.height / 2 - 35] as const;
 }
 
+for (const mode of ['active', 'visible'] as const) {
+  test(`clicking empty stage space on a non-keyframe leaves the timeline alone in ${mode} mode`, async ({ page }) => {
+    const f = await setup(page, 'symbol');
+    await f.convert('motion');
+    const before = await f.read();
+    await page.getByLabel('Selection layers', { exact: true }).selectOption(mode);
+    // Frame 10 holds the last authored pose. Frame 5 is interpolated.
+    for (const frame of [9, 4]) {
+      await f.seek(frame);
+      await expect(page.getByRole('alert')).toHaveCount(0);
+      expect(await f.read()).toEqual(before);
+    }
+    await expect.poll(() => f.pixel(75, 65)).toEqual([255, 0, 0, 255]);
+    const box = (await f.canvas.boundingBox())!;
+    const blank = [box.x + box.width / 2 + 70, box.y + box.height / 2 + 50] as const;
+    await page.mouse.click(...blank);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await page.mouse.click(...await tweenSymbolPoint(f.canvas));
+    await expect(page.getByLabel('Shape X', { exact: true })).toHaveValue('60');
+    await page.mouse.click(...blank);
+    await expect(page.getByLabel('Shape X', { exact: true })).toHaveCount(0);
+    await page.mouse.click(...blank);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    expect(await f.read()).toEqual(before);
+  });
+}
+
 test('Add new folder works between tween keys without changing the animation', async ({ page }) => {
   const f = await setup(page, 'symbol');
   await f.convert('motion');

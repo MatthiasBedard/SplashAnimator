@@ -7517,16 +7517,7 @@
       const handle = box && hit ? { cage: box.cage, pivot: box.pivot, hit } : undefined;
       const pick = handle && box ? { layerId, shapeId: box.shape.id, roots: [box.shape] } :
         painter.foregroundTweenRoot(at, start, 4 / zoom);
-      if (!pick) {
-        if (pickedTweenRoots) {
-          tweenPick = undefined;
-          selected = [];
-          if (acrossLayers) setCrossLayerSelection([]);
-          e.preventDefault();
-          return true;
-        }
-        return false;
-      }
+      if (!pick) return false;
       const layer = source.layers.find(layer => layer.id === pick.layerId);
       const span = layer?.liveMotionSpans?.find(span => span.start < at && at < span.end);
       if (!layer?.visible || layer.locked || !span || tweenCellKind(span) !== 'motion') return false;
@@ -7720,7 +7711,26 @@
 
   function downAuthored(e:PointerEvent,temporarySelect:boolean){
     if (liveTweenMove || beginLiveTweenMove(e, temporarySelect)) return;
-    if(liveInputBlocked()&&!['hand','zoom'].includes(tool)){e.preventDefault();error='Live sampled artwork is read-only. Insert a preserved live tween key first.';return;}
+    if (liveInputBlocked() && tool !== 'hand' && tool !== 'zoom') {
+      e.preventDefault();
+      if (temporarySelect || tool === 'select' || tool === 'subselect' || tool === 'lasso') {
+        // Sampled hits are handled above. A selection press must never fall
+        // through to an authoring command on the held endpoint.
+        if (e.isPrimary && e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey &&
+            !busy && !gesture && !playing && !preview) {
+          tweenPick = undefined;
+          selected = [];
+          paintRegion = [];
+          nodeSelection = null;
+          nodeIndices = [];
+          if (crossLayerMode && multiSelection?.length) setCrossLayerSelection([]);
+          canvas.focus({ preventScroll: true });
+        }
+        return;
+      }
+      error = 'Live sampled artwork is read-only. Insert a preserved live tween key first.';
+      return;
+    }
     if(liveVisibleInterior&&!['hand','zoom'].includes(tool)){try{if(!liveStageReady)throw Error('Live stage resources are not ready.');liveStagePainter?.check(frame);if(activeLayer.visible&&!activeLayer.locked)liveStagePainter?.authored(frame,[layerId]);if((temporarySelect||['select','subselect','lasso'].includes(tool))&&liveStagePainter?.foregroundSampled(frame,point(e),4/zoom))throw Error('Foreground live artwork is read-only.');}catch(cause){e.preventDefault();error=String(cause);return;}}
     const stylusErase = isPenEraser(e);
     const eyedrop = tool === 'eyedropper' || (e.pointerType === 'pen' && e.button === 2);
