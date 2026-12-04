@@ -22636,7 +22636,7 @@
           {:else if exportFormat==='wav' || exportFormat==='opus'}
             Export the timeline soundtrack for the frame range above. Use Prepare to audition the mix or adjust advanced settings.
           {:else if exportFormat==='html'}
-            {htmlAudioFormat==='none'?'Choose WAV or Opus to include the timeline soundtrack.':'Viewers press Play to start the timeline soundtrack.'}
+            {htmlAudioFormat==='none'?'Choose WAV or Opus to include the timeline soundtrack.':'The export includes the timeline soundtrack.'}
           {:else if ['windows-app','android-app','ios-app'].includes(exportFormat)}
             Include project audio below to embed a WAV soundtrack. Viewers press Play to start synchronized sound and animation.
           {:else if exportFormat==='ffmpeg'}

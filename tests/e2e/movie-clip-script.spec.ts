@@ -1,4 +1,6 @@
-import { readWebDownload, openWebExport } from './web-export-files';
+import { pathToFileURL } from 'node:url';
+import { extractWebDownload, readWebDownload, openWebExport } from './web-export-files';
+import { audioFadeFixture } from '../audio-fade-preset';
 import { openExportSettings } from './export-settings';
 import { expect, test } from './editor-test';
 import { newProject, newLayer, type Vector } from '../../packages/document/src';
@@ -149,3 +151,42 @@ actor.addEventListener("click",event=>{
       await expect(canvas).toHaveAttribute('data-frame', '0');
     },
   );
+
+test('a Movie Clip button resumes the exported soundtrack until the next scripted stop', async ({ page }, testInfo) => {
+  const { project, bytes } = audioFadeFixture();
+  project.duration = 48;
+  const clip = { id: 'button', name: 'Start', defaultPlayback: 'movie' as const, width: 80, height: 80,
+    shapes: [{ id: 'ink', kind: 'ellipse' as const, x: 0, y: 0, width: 80, height: 80, fill: '#ff0000',
+      stroke: '#000000', strokeWidth: 0, rotation: 0, points: [] }] };
+  project.symbols = [clip];
+  project.layers[0].keys[0].shapes = [{ ...symbolInstance(clip, 0, 0), instanceName: 'btn1' }];
+  project.frameScripts = [
+    { frame: 0, source: 'timeline.stop(); stage?.getMovieClip("btn1")?.addEventListener("click", () => timeline.play());' },
+    { frame: 36, source: 'timeline.stop();' },
+  ];
+  await page.addInitScript(project => localStorage.setItem('splash-recovery-v1',
+    JSON.stringify({ project, folder: null, manifest: null })), project);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const settings = await openExportSettings(page);
+  await settings.getByLabel('Export format').selectOption('html');
+  await settings.getByLabel('HTML audio format', { exact: true }).selectOption('wav');
+  await settings.getByLabel('WAV for assets/audio/tone.wav').setInputFiles({
+    name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),
+  });
+  const [download] = await Promise.all([page.waitForEvent('download'),
+    settings.getByRole('button', { name: 'Export HTML animation…', exact: true }).click()]);
+  const entry = await extractWebDownload(download, testInfo.outputPath('export'));
+  await page.goto(pathToFileURL(entry).href);
+  const canvas = page.locator('canvas');
+  const audio = page.locator('audio');
+  await expect.poll(() => canvas.getAttribute('data-tick')).toMatch(/^[1-9]/);
+  await expect(audio).toHaveJSProperty('paused', true);
+  const box = (await canvas.boundingBox())!;
+  await page.mouse.click(box.x + 40 * box.width / project.width, box.y + 40 * box.height / project.height);
+  await expect(audio).toHaveJSProperty('paused', false);
+  await expect.poll(() => audio.evaluate(a => (a as HTMLAudioElement).currentTime)).toBeGreaterThan(0.1);
+  await expect(canvas).toHaveAttribute('data-frame', '36');
+  await expect(audio).toHaveJSProperty('paused', true);
+  expect(await audio.evaluate(a => (a as HTMLAudioElement).currentTime)).toBeCloseTo(36 / project.fps, 1);
+});

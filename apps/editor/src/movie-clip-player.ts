@@ -29,9 +29,59 @@ export function startMovieClipPlayer() {
   let timer: ReturnType<typeof setTimeout>, deadline: ReturnType<typeof setTimeout>;
   const period = 1000 / program.config.fps;
   let nextTick = performance.now() + period;
+  const soundControl = document.querySelector<HTMLButtonElement>('#script-sound');
+  const soundtrack = soundControl && document.querySelector('audio');
+  let audioPlaying = false;
+  let audioFrame = -1;
+  let playRequest = 0;
+  function seekSound(seconds: number) {
+    if (!soundtrack || Math.abs(soundtrack.currentTime - seconds) < 0.01) return;
+    // A server without byte-range support can restart the file on an unavailable seek.
+    const ranges = soundtrack.seekable;
+    for (let i = 0; i < ranges.length; i++) {
+      if (seconds >= ranges.start(i) && seconds <= ranges.end(i)) {
+        soundtrack.currentTime = seconds;
+        return;
+      }
+    }
+  }
+  function playSound() {
+    if (!soundtrack || !soundControl || !audioPlaying) return;
+    seekSound(audioFrame * period / 1000);
+    const request = ++playRequest;
+    void soundtrack.play().then(() => {
+      if (request === playRequest) soundControl.hidden = true;
+    }, (error: DOMException) => {
+      if (request !== playRequest) return;
+      soundControl.hidden = false;
+      soundControl.disabled = error.name !== 'NotAllowedError';
+      soundControl.textContent = soundControl.disabled ? 'Audio unavailable' : 'Enable sound';
+    });
+  }
+  if (soundControl) soundControl.onclick = playSound;
+  function syncSound(position: number, playing: boolean) {
+    if (!soundtrack || !soundControl) return;
+    const seconds = position * period / 1000;
+    const jumped = position !== audioFrame && (!playing || position !== audioFrame + 1);
+    if (playing !== audioPlaying || jumped ||
+        (playing && !soundtrack.paused && Math.abs(soundtrack.currentTime - seconds) > 0.15)) {
+      seekSound(seconds);
+    }
+    audioFrame = position;
+    if (playing === audioPlaying) return;
+    audioPlaying = playing;
+    if (playing) playSound();
+    else {
+      ++playRequest;
+      soundtrack.pause();
+      soundControl.hidden = true;
+    }
+  }
   const events: MovieInput[] = [];
   const stop = () => {
     closed = true;
+    ++playRequest;
+    soundtrack?.pause();
     clearTimeout(timer);
     clearTimeout(deadline);
     worker.terminate();
@@ -174,6 +224,7 @@ export function startMovieClipPlayer() {
     try {
       canvas.splashMovieArtwork.apply(changes);
       canvas.splashPresentScriptFrame!(frame, tick);
+      syncSound(frame, data.playing);
     } catch (error) {
       fail(String(error));
       return;

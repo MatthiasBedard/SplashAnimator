@@ -64,7 +64,7 @@ self.onmessage = async ({
           if(step.enter)frames.get(before)?.(movie.stage,host.runtime)(host.api,state,input,undefined,()=>{if(--budget<0)throw Error('Movie Clip work limit exceeded.');});
         });
         if(step.tick&&host.api.currentFrame===before)host.advance();
-        return JSON.stringify({frame:host.api.currentFrame,changes});
+        return JSON.stringify({frame:host.api.currentFrame,playing:host.api.playing,changes});
       };
     })();`);
     self.onmessage = ({ data }) => {
