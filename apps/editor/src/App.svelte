@@ -1081,6 +1081,7 @@
   import { assertSymbolHasArtwork, symbolArtworks } from '../../../packages/document/src';
   import {
     convertToSymbol,
+    setSymbolRegistration,
     symbolInstance,
     symbolUsed,
     breakSymbol,
@@ -1089,6 +1090,7 @@
     replaceSymbolArtwork,
   } from '../../../packages/geometry/src/symbols';
   let symbolName = $state('Symbol 1');
+  import RegistrationPicker from './RegistrationPicker.svelte';
   import LibraryRow from './LibraryRow.svelte';
   import LibraryPreview from './LibraryPreview.svelte';
   import LibrarySoundTest from './LibrarySoundTest.svelte';
@@ -1206,25 +1208,29 @@
     }else if(!libraryImportBlocked()) libraryProperties=key;
   }
   async function revealLibraryAudio(assetId: string) {
+    if (project.assets.some(asset => asset.id === assetId && asset.audio)) await revealLibraryItem('audio',assetId);
+  }
+  async function revealLibraryItem(kind: 'audio' | 'symbol', id: string, properties = false) {
     const owner = project;
-    if (pendingDrawingJobs || modal || !owner.assets.some(asset => asset.id === assetId && asset.audio)) return;
-    const key = libraryKey({ kind: 'audio', id: assetId });
+    if (pendingDrawingJobs || modal) return;
+    const key = libraryKey({kind,id});
     panelLayout = activatePanel({
       ...panelLayout,
       sidebarVisible: true,
       sidebarCollapsed: false,
       hidden: panelLayout.hidden.filter(id => id !== 'library'),
     }, 'library');
-    libraryFolder = libraryItemFolder(owner, 'audio', assetId);
+    libraryFolder = libraryItemFolder(owner, kind, id);
     librarySearch = '';
-    if (libraryKind !== 'all' && libraryKind !== 'audio') libraryKind = 'audio';
+    if (libraryKind !== 'all') libraryKind = kind;
     librarySelection = { selected: [key], focus: key, anchor: key };
     await tick();
     if (project !== owner || modal || librarySelection.focus !== key) return;
     const row = [...document.querySelectorAll<HTMLElement>('[data-library-key]')]
       .find(element => element.dataset.libraryKey === key);
     row?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    row?.focus({ preventScroll: true });
+    if (properties) libraryProperties=key;
+    else row?.focus({ preventScroll: true });
   }
   function findNextLibrarySoundUse(asset: { id: string; name: string }) {
     if (busy || gesture || timelineDrag || penDraft || timelineEdit.active || timelineScrub.active || preview ||
@@ -1827,12 +1833,14 @@
       modal='convertSymbol';
     }catch(cause){error=String(cause);}
   }
-  function addLibrarySymbolInstance(candidate: Project, layer: Project['layers'][number], at: number, definition: SymbolDefinition) {
-    if (layer.drawingMode === 'merge') {
+  function addLibrarySymbolInstance(candidate: Project, layer: Project['layers'][number], at: number, definition: SymbolDefinition, name = '', createLayer = false) {
+    if (createLayer || layer.drawingMode === 'merge') {
       layer = newLayer('Symbols', candidate.layers);
+      if (at > 0) layer.keys.push({frame:at, shapes:[]});
       candidate.layers.push(layer);
     }
     const instance = symbolInstance(definition, (authoringExtent.width - definition.width) / 2, (authoringExtent.height - definition.height) / 2);
+    if (name.trim()) instance.instanceName = name.trim();
     keyAt(layer, at).shapes.push(instance);
     return { instance, layer: layer.id };
   }
@@ -1897,7 +1905,7 @@
     } catch (cause) { error = String(cause); }
     finally { placingScopedArtwork = false; }
   }
-  function placeSymbol(symbolId: string) {
+  function placeSymbol(symbolId: string, name = '', createLayer = false) {
     if (
       busy ||
       gesture ||
@@ -1911,7 +1919,7 @@
     if (!definition) return;
     if (scopedSymbol) {
       editScopedArtwork(scopedSymbol, 'Place symbol instance', (candidate, layer, at) => {
-        const placement = addLibrarySymbolInstance(candidate, layer, at, definition);
+        const placement = addLibrarySymbolInstance(candidate, layer, at, definition, name, createLayer);
         return { layer: placement.layer, selected: [placement.instance.id], placed: true };
       });
       return;
@@ -1919,7 +1927,7 @@
     edit(
       'Place symbol instance',
       () => {
-        const placement = addLibrarySymbolInstance(project, activeLayer, frame, definition);
+        const placement = addLibrarySymbolInstance(project, activeLayer, frame, definition, name, createLayer);
         if (layerId !== placement.layer) {
           layerId = placement.layer;
           revealActiveLayer();
@@ -21330,6 +21338,9 @@
                 }}
               /></label>
             {/if}
+            {#if definition && !scopedSymbol}
+              <button disabled={libraryImportBlocked()} onclick={() => revealLibraryItem('symbol',definition.id,true)}>Symbol definition properties</button>
+            {/if}
             {@render artworkDimensions(instance, disabled)}
             {@render symbolRotationPoint(instance)}
             <button disabled={disabled || !directMember(instance)} onclick={editSymbolInContext}>Edit symbol in stage context</button>
@@ -22376,26 +22387,49 @@
               pick={e=>pickLibrary(e,rowKey)} context={e=>openLibraryContext(e,rowKey)} edit={()=>editLibraryItem(rowKey)}
               rename={()=>{if(!libraryImportBlocked())libraryRenaming=rowKey;}} commitName={name=>renameLibrary(rowKey,name)} cancelRename={()=>{libraryRenaming='';restoreLibraryFocus(rowKey);}} closeProperties={()=>{libraryProperties='';restoreLibraryFocus(rowKey);}} drag={e=>dragLibrary(e,rowKey)}>
 
+            <div class="symbol-settings">
+              <div class="symbol-fields">
+                <label>Name<input aria-label="Symbol name" value={symbol.name} maxlength="200"
+                  onchange={e => {const name=e.currentTarget.value.trim(); if(name) edit('Rename symbol',()=>{symbol.name=name;validateProject(project);},true); e.currentTarget.value=symbol.name;}} /></label>
+                <label>Type<select aria-label="Symbol type" value={librarySymbolType(symbol)} disabled={!!symbol.buttonStates}
+                  onchange={e => {const mode=e.currentTarget.value; edit('Change symbol type', () => {symbol.defaultPlayback=mode==='movie'?'movie':'loop';});}}>
+                  {#if symbol.buttonStates}<option value="button">Button</option>{:else}
+                    <option value="graphic">Graphic symbol</option><option value="movie">Movie clip</option>
+                  {/if}
+                </select></label>
+              </div>
+              <div class="symbol-section">
+                <RegistrationPicker value={Array.from({length:9}, (_,i)=>i).find(i =>
+                  symbol.width*(i%3)/2 === (symbol.registrationOffset?.x ?? 0) &&
+                  symbol.height*Math.floor(i/3)/2 === (symbol.registrationOffset?.y ?? 0)) ?? -1}
+                  change={index => edit('Change symbol registration', () => {
+                    setSymbolRegistration(project,symbol,index);
+                    validateProject(project);
+                  },true,true)} />
+              </div>
+              <details class="symbol-section" open><summary>Library and linkage</summary>
+                <div class="symbol-fields">
             <label>Link name<input aria-label={'Link name '+symbol.name} placeholder="e.g. characters.Hero" value={libraryLinkName(project,'symbol',symbol.id)} maxlength="200" onchange={e=>{changeLibraryLink('symbol',symbol.id,e.currentTarget.value);e.currentTarget.value=libraryLinkName(project,'symbol',symbol.id);}}/></label>
             <label>Folder<select aria-label="Symbol library folder" value={libraryItemFolder(project, 'symbol', symbol.id)} onchange={(e) => moveLibrary('symbol', symbol.id, e.currentTarget.value)}><option value="">Library root</option>{#each libraryFolders as folder}<option value={folder.id}>{folder.path}</option>{/each}</select></label>
-            <label
-              >Name<input
-                aria-label="Symbol name"
-                value={symbol.name}
-                maxlength="200"
-                onchange={(e) => {
-                  const name = e.currentTarget.value.trim();
-                  if (name)
-                    edit('Rename symbol', () => {
-                      symbol.name = name;
-                    });
-                }}
-              /></label
-            >
-            <button
-              disabled={activeLayer.locked || !activeLayer.visible || !!groupScope.length}
-              onclick={() => placeSymbol(symbol.id)}>Place symbol</button
-            >
+                  <label>TypeScript class<input maxlength="200" value={symbol.scriptClass ?? ''} placeholder="Optional class name"
+                    onchange={e => {const value=e.currentTarget.value.trim(); edit('Change symbol class', () => {
+                      if (value) symbol.scriptClass=value; else delete symbol.scriptClass;
+                      validateProject(project);
+                    }); e.currentTarget.value=project.symbols?.find(item=>item.id===symbol.id)?.scriptClass ?? '';}} /></label>
+                </div>
+              </details>
+              <form class="symbol-section symbol-placement" onsubmit={e => {
+                e.preventDefault();
+                const data=new FormData(e.currentTarget);
+                placeSymbol(symbol.id,String(data.get('instanceName') ?? ''),data.has('createLayer'));
+                libraryProperties='';
+              }}>
+                <h4>Place an instance</h4>
+                <label>Instance name<input name="instanceName" maxlength="200" placeholder="Optional stage instance name" /></label>
+                <label class="layer-option"><input type="checkbox" name="createLayer" />Create new layer</label>
+                <button type="submit" disabled={activeLayer.locked || !activeLayer.visible || !!groupScope.length}>Place symbol</button>
+              </form>
+              <div class="symbol-commands">
             <button
               disabled={!!penDraft}
               onclick={() => {
@@ -22449,6 +22483,8 @@
                   });
               }}>Remove symbol</button
             >
+              </div>
+            </div>
             </LibraryRow>
           </div>
           {:else if item.kind==='bitmap'}

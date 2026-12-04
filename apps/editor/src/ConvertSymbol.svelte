@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RegistrationPicker from './RegistrationPicker.svelte';
   import { untrack, onDestroy } from 'svelte';
   let {
     kind,
@@ -25,7 +26,6 @@
     createLayer = $state(false),
     message = $state(''),
     pending = $state(false);
-  const positions = ['Top left', 'Top center', 'Top right', 'Middle left', 'Center', 'Middle right', 'Bottom left', 'Bottom center', 'Bottom right'];
   let registration = $state(0), scriptClass = $state(''), instanceName = $state('');
   let revision = 0,
     alive = true;
@@ -61,12 +61,13 @@
   }
 </script>
 
-<form
+<form class="symbol-settings"
   onsubmit={(e) => {
     e.preventDefault();
     void submit();
   }}
 >
+  <div class="symbol-fields">
   <label
     >Name<input
       aria-label="Symbol name"
@@ -90,18 +91,11 @@
       ></select
     ></label
   >
-  <fieldset class="registration"><legend>Registration point</legend>
-    <div class="points">
-      {#each positions as position, index}
-        <input type="radio" name="registration" aria-label={position} title={position} value={index} bind:group={registration} disabled={pending} />
-      {/each}
-    </div>
-  </fieldset>
-  <details><summary>Advanced</summary>
-    <label>Instance name<input bind:value={instanceName} disabled={pending} maxlength="200" placeholder="Optional stage instance name" /></label>
-    <label>TypeScript class<input bind:value={scriptClass} disabled={pending} maxlength="200" pattern="[A-Za-z_$][A-Za-z0-9_$]*" placeholder="Optional class name" /></label>
-    <p>Frame scripts can use <code>stage.library.bindClass</code> for a named instance or <code>stage.library.spawnClass</code> to create one.</p>
-  </details>
+  </div>
+  <p class="symbol-help">{mode === 'movie' ? 'Movie clips play independently in Test Movie and exports.' : 'Graphic symbols follow the parent timeline.'}</p>
+  <div class="symbol-section">
+    <RegistrationPicker value={registration} change={index => {registration = index; revision++;}} disabled={pending}/>
+  </div>
   <label
     class="layer-option"
     title="Keep the symbol on its original layer unless checked. Paint layers switch to object drawing so they can contain symbols."
@@ -116,36 +110,14 @@
       }}
     />Create new layer
   </label>
-  <p>
-    Graphic symbols follow the parent timeline. Movie clips play independently in Test Movie and
-    exports. Edit the new symbol’s artwork and timeline in the library.
-  </p>
+  <details class="symbol-section"><summary>Advanced</summary><div class="symbol-fields">
+    <label>Instance name<input bind:value={instanceName} disabled={pending} maxlength="200" placeholder="Optional stage instance name" /></label>
+    <label>TypeScript class<input bind:value={scriptClass} disabled={pending} maxlength="200" pattern="[A-Za-z_$][A-Za-z0-9_$]*" placeholder="Optional class name" /></label>
+    </div><p>Frame scripts can use <code>stage.library.bindClass</code> for a named instance or <code>stage.library.spawnClass</code> to create one.</p>
+  </details>
   {#if message}<p role="alert">{message}</p>{/if}
-  <button type="submit" disabled={pending || !label.trim()}>Convert selection</button>
+  <footer class="symbol-actions">
+  <button class="primary-button" type="submit" disabled={pending || !label.trim()}>Convert selection</button>
   <button type="button" onclick={original.cancel}>Cancel</button>
+  </footer>
 </form>
-
-<style>
-  .registration { display: flex; margin: 0; padding: 0; border: 0; }
-  .points { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; margin-top: 4px; }
-  .points input { appearance: none; width: 14px; height: 14px; margin: 0; border: 1px solid currentColor; border-radius: 2px; cursor: pointer; }
-  .points input:checked { background: currentColor; }
-  details summary { cursor: pointer; }
-  details label { margin-top: 8px; }
-  form {
-    display: grid;
-    gap: 12px;
-  }
-  label {
-    display: grid;
-    gap: 5px;
-  }
-  .layer-option {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-  }
-  p {
-    max-width: 460px;
-  }
-</style>

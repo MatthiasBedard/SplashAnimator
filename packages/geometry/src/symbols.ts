@@ -40,6 +40,33 @@ export function symbolInstance(definition: SymbolDefinition, x: number, y: numbe
   };
 }
 
+/** Rebase every exposure and compensate placements so the artwork stays on stage. */
+export function setSymbolRegistration(project: Project, definition: SymbolDefinition, index: number) {
+  if (!Number.isInteger(index) || index < 0 || index > 8) throw Error('Choose a registration point.');
+  const x = definition.width * (index % 3) / 2, y = definition.height * Math.floor(index / 3) / 2;
+  const dx = x - (definition.registrationOffset?.x ?? 0), dy = y - (definition.registrationOffset?.y ?? 0);
+  for (const art of symbolArtworks(definition)) for (const shape of art) {
+    shape.x -= dx;
+    shape.y -= dy;
+  }
+  const compensate = (instance: Vector) => {
+    if (instance.symbolId !== definition.id || instance.kind !== 'symbol') return;
+    const [a,b,c,d] = matrix(instance);
+    const u = dx * (definition.width ? instance.width / definition.width : 1);
+    const v = dy * (definition.height ? instance.height / definition.height : 1);
+    const pivot = symbolLocalPivot(instance);
+    instance.x += a*u + c*v;
+    instance.y += b*u + d*v;
+    instance.pivot = {x:pivot.x-u, y:pivot.y-v};
+  };
+  for (const scene of projectSceneData(project)) for (const layer of scene.layers)
+    for (const key of layer.keys) key.shapes.forEach(compensate);
+  for (const owner of project.symbols ?? []) for (const art of symbolArtworks(owner)) art.forEach(compensate);
+  if (definition.multiFramePivot) { definition.multiFramePivot.x -= dx; definition.multiFramePivot.y -= dy; }
+  if (index) definition.registrationOffset = {x,y};
+  else delete definition.registrationOffset;
+}
+
 /** The instance's rotation point lives in placement coordinates, independent of its artwork. */
 export function symbolLocalPivot(instance: Vector): Point {
   return instance.pivot ?? { x: instance.width / 2, y: instance.height / 2 };

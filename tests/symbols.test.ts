@@ -2,6 +2,7 @@ import { it, expect } from 'vitest';
 import { newProject, validateProject, type Vector } from '../packages/document/src';
 import {
   convertToSymbol,
+  setSymbolRegistration,
   expandSymbols,
   symbolInstance,
   symbolUsed,
@@ -31,6 +32,25 @@ const artwork = (): Vector => ({
   stroke: '#000000',
   strokeWidth: 0,
   points: [],
+});
+
+it('keeps transformed nested artwork on stage when changing its registration point', () => {
+  const project = newProject();
+  const child = {id:'child', name:'Child', width:80, height:40, shapes:[artwork()]};
+  const placement = {...symbolInstance(child, 24, 32), rotation:30, width:160, transform:artwork().transform};
+  const parent = {id:'parent', name:'Parent', width:160, height:80, shapes:[placement]};
+  project.symbols = [child, parent];
+  const root = symbolInstance(parent, 50, 22);
+  project.layers[0].keys[0].shapes = [root];
+  const before = expandSymbols(project, [root])[0];
+  for (const position of [8, 4, 0]) {
+    setSymbolRegistration(project, child, position);
+    const after = expandSymbols(project, [root])[0];
+    expect(after.x).toBeCloseTo(before.x);
+    expect(after.y).toBeCloseTo(before.y);
+    expect(after.transform).toEqual(before.transform);
+    validateProject(project);
+  }
 });
 
 it('picks a transformed nested Movie Clip using its sampled clock and leaf geometry', () => {

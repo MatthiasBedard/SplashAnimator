@@ -116,7 +116,7 @@
     }}
     onkeydown={wrapDialogTab}
     onclick={(e) => {
-      if ((e.target as HTMLElement).closest('.library-property-actions button')) closeProperties();
+      if ((e.target as HTMLElement).closest('.library-property-actions button') && !(e.target as HTMLElement).closest('form')) closeProperties();
     }}
   >
     <div class="library-record-properties library-property-actions">{@render children()}</div>

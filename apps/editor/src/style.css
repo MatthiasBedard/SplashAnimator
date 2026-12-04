@@ -1439,3 +1439,22 @@ dd {
 .script-surface[hidden]{display:none}
 .script-covered>:not(.script-surface){visibility:hidden}
 .script-surface>p[role=alert]{position:absolute;bottom:0;background:#30343c;padding:6px}
+
+.symbol-settings { display:grid; gap:14px; min-width:0; }
+.symbol-settings .symbol-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr)); gap:10px 14px; }
+.symbol-settings label { display:grid; gap:5px; min-width:0; }
+.symbol-settings label :is(input:not([type=checkbox]),select) { width:100%; min-width:0; box-sizing:border-box; }
+.symbol-settings .layer-option { display:flex; align-items:center; gap:8px; }
+.symbol-settings .layer-option input { width:auto; margin:0; }
+.symbol-settings .symbol-section, .symbol-settings .symbol-actions { border-top:1px solid var(--accent-divider); padding-top:12px; }
+.symbol-settings summary, .symbol-settings h4 { font-size:inherit; font-weight:600; margin:0; }
+.symbol-settings summary { cursor:pointer; }
+.symbol-settings details[open] > summary { margin-bottom:12px; }
+.symbol-settings p { margin:0; line-height:1.45; }
+.symbol-settings details p { margin-top:10px; }
+.symbol-settings .symbol-actions { display:flex; justify-content:flex-end; gap:8px; margin:0; }
+.symbol-settings .symbol-actions button { width:auto; margin:0; padding:6px 12px; min-height:32px; }
+.symbol-placement { display:grid; gap:9px; }
+.symbol-commands { display:flex; flex-wrap:wrap; gap:6px; }
+.symbol-commands p { flex-basis:100%; }
+.library-record-properties:has(> .symbol-settings) { border:0; background:transparent; padding:0; }

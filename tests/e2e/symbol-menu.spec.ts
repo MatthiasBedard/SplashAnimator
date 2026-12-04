@@ -152,7 +152,34 @@ test('registration and advanced linkage preserve artwork on stage', async ({ pag
   const result = await f.read();
   expect(result.layers[0].keys[0].shapes[0]).toMatchObject({ x: 160, y: 120, instanceName: 'hero' });
   expect(result.symbols?.[0]).toMatchObject({ scriptClass: 'Player', shapes: [{ x: -100, y: -80 }] });
+  await page.mouse.move(1, 1);
   await expect.poll(() => f.pixel(90, 65)).toEqual([255, 0, 0, 255]);
+});
+
+test('Library symbol properties edit the definition and place a named instance on a new layer', async ({page}) => {
+  const f = await setup(page);
+  await f.stage.press('Control+a');
+  await page.keyboard.press('F8');
+  const convert = page.getByRole('dialog', {name:'Convert selection to symbol'});
+  await convert.getByLabel('Symbol name').fill('Player');
+  await convert.getByRole('button', {name:'Convert selection'}).click();
+  await page.getByRole('button',{name:'Symbol definition properties'}).click();
+  await page.getByRole('button',{name:'Close library properties'}).click();
+  await page.getByRole('option', {name:'Library item Player',exact:true}).click({button:'right'});
+  await page.getByRole('menuitem', {name:/Properties/}).click();
+  const properties = page.getByRole('dialog', {name:/Library properties/});
+  await properties.getByRole('radio', {name:'Bottom right'}).check();
+  await properties.getByLabel('Symbol type').selectOption('movie');
+  await properties.getByLabel('TypeScript class').fill('PlayerClip');
+  await properties.getByLabel('Symbol name').fill('Player button');
+  await properties.getByLabel('Instance name').fill('startButton');
+  await properties.getByLabel('Create new layer').check();
+  await properties.getByRole('button', {name:'Place symbol',exact:true}).click();
+  await expect(properties).toHaveCount(0);
+  const result = await f.read();
+  expect(result.symbols?.[0]).toMatchObject({name:'Player button', defaultPlayback:'movie', scriptClass:'PlayerClip', registrationOffset:{x:100,y:80}});
+  expect(result.layers[0].keys[0].shapes[0]).toMatchObject({x:160,y:120});
+  expect(result.layers[1].keys[0].shapes[0]).toMatchObject({instanceName:'startButton',symbolPlayback:{mode:'movie'}});
 });
 
 test('keyboard symbol conversion confines focus and returns to the stage', async ({ page }) => {
