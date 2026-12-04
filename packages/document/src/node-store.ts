@@ -90,18 +90,54 @@ export class NodeDirectoryStore implements DirectoryStore, AudioAssetStore {
       await fs.link(temp,file);
     }finally{if(created)await fs.unlink(temp);}
   }
-  async listScripts(): Promise<string[]> {
+  async listScripts(includeFolders = false): Promise<string[]> {
     const files: string[] = [], folders = ['scripts'];
     if (!(await this.exists('scripts'))) return files;
     while (folders.length) {
       const folder = folders.pop()!;
       for (const entry of await fs.readdir(await this.resolve(folder), { withFileTypes: true })) {
         const name = folder + '/' + entry.name;
-        if (entry.isDirectory() && isScriptPath(name + '/file.ts')) folders.push(name);
+        if (entry.isDirectory() && isScriptPath(name + '/file.ts')) {
+          folders.push(name);
+          if (includeFolders) files.push(name + '/');
+        }
         else if (entry.isFile() && isScriptPath(name)) files.push(name);
       }
     }
     return files.sort();
+  }
+  async scriptEntry(op: string, relative: string, folder: boolean, destination?: string, expected?: string | null) {
+    const valid = (name: string) => name.startsWith('scripts/') && isScriptPath(folder ? name + '/file.ts' : name);
+    if (!valid(relative)) throw Error('Invalid script path.');
+    const file = await this.resolve(relative);
+    if (op === 'mkdir' && folder) {
+      await fs.mkdir(file);
+      return;
+    }
+    if (op !== 'rename' && op !== 'delete') throw Error('Unknown script operation.');
+    const lock = await fs.open(file + '.lock', 'wx');
+    try {
+      const stat = await fs.lstat(file);
+      if (!(folder ? stat.isDirectory() : stat.isFile())) throw Error('Script entry changed on disk.');
+      if (expected != null && (folder || await this.read(relative) !== expected)) throw Error('Script changed on disk. Reopen it before continuing.');
+      if (op === 'delete') {
+        const trash = await this.resolve('.splash/trash');
+        await fs.mkdir(trash, {recursive:true});
+        await fs.rename(file, path.join(trash, id() + '-' + path.basename(file)));
+        return;
+      }
+      if (!destination || !valid(destination) || destination.startsWith(relative + '/')) throw Error('Invalid script destination.');
+      const to = await this.resolve(destination);
+      if (destination !== relative && destination.toLowerCase() === relative.toLowerCase() && await this.exists(destination)) {
+        const other = await fs.lstat(to, {bigint:true}), original = await fs.lstat(file, {bigint:true});
+        if (other.dev === original.dev && other.ino === original.ino) { await fs.rename(file, to); return; }
+      }
+      const destinationLock = await fs.open(to + '.lock', 'wx');
+      try {
+        if (await this.exists(destination)) throw Error('A file or folder already has that name.');
+        await fs.rename(file, to);
+      } finally { await destinationLock.close(); await fs.unlink(to + '.lock'); }
+    } finally { await lock.close(); await fs.unlink(file + '.lock'); }
   }
   async commit(relative: string, content: string, expected: string | null) {
     if (isScriptPath(relative) && Buffer.byteLength(content, 'utf8') > 32 * 1024 * 1024)

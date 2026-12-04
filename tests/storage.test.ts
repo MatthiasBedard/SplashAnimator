@@ -57,6 +57,19 @@ describe('real .spl directory persistence', () => {
       await expect(store.commit(invalid,'',null)).rejects.toThrow();
     expect(await reopened.read(file)).toBe('export const hp=3;');
   });
+  it('manages script directories and files without overwriting a destination', async()=>{
+    const {store}=await fixture();
+    await store.scriptEntry('mkdir','scripts/ui',true);
+    expect(await store.listScripts(true)).toContain('scripts/ui/');
+    await store.commit('scripts/ui/button.ts','export class Button {}',null);
+    await expect(store.scriptEntry('rename','scripts/ui/button.ts',false,'scripts/main.ts')).rejects.toThrow();
+    await store.scriptEntry('rename','scripts/ui',true,'scripts/widgets');
+    const file='scripts/widgets/button.ts';
+    await expect(store.scriptEntry('delete',file,false,undefined,'stale')).rejects.toThrow();
+    await store.scriptEntry('rename',file,false,'scripts/widgets/control.ts','export class Button {}');
+    await store.scriptEntry('delete','scripts/widgets',true);
+    expect(await store.listScripts(true)).toEqual(['scripts/main.ts']);
+  });
   it('roundtrips remembered position and opacity keys and regenerates it from changed endpoints',async()=>{
     const {project,store}=await fixture(),p=liveSplitFixture(),layer=p.layers[0];
     delete layer.liveMotionSpans;

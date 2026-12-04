@@ -3,7 +3,7 @@
   import type { ScriptTab } from './script-workspace';
   import { applyCodeEditorPreferences } from './code-editor-preferences';
   import { followMonacoTheme, monacoTheme } from './monaco-theme';
-  let { tab }: { tab: ScriptTab } = $props();
+  let { tab, scope }: { tab: ScriptTab; scope: string } = $props();
   let host: HTMLDivElement;
   let status = $state<'loading' | 'ready' | 'failed' | 'retrying'>('loading');
   let retry = $state<HTMLButtonElement>();
@@ -22,20 +22,24 @@
         await Promise.all([
           import('monaco-editor/languages/definitions/typescript/register'),
           import('monaco-editor/features/find/register'),
+          import('monaco-editor/features/suggest/register'),
+          import('monaco-editor/features/hover/register'),
+          import('./project-typescript'),
         ]);
         if (!alive) return;
         const model = monaco.editor.createModel(
           tab.text,
           'typescript',
           monaco.Uri.from({
-            scheme: 'inmemory',
-            authority: crypto.randomUUID(),
-            path: '/' + tab.path,
+            scheme: 'file',
+            path: '/' + scope + '/' + tab.path,
           }),
         );
         disposers.push(() => model.dispose());
         const editor = monaco.editor.create(host, {
           model,
+          fixedOverflowWidgets: true,
+          wordBasedSuggestions: 'off',
           automaticLayout: true,
           theme: monacoTheme(),
           ariaLabel: tab.path,

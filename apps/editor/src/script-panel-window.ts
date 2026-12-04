@@ -84,6 +84,16 @@ export function openScriptWindow(
             if (closed) acknowledgeLateSave(command);
             else savedFiles.set(command.path, command);
           }
+          if (command.op === 'rename' || command.op === 'delete') {
+            for (const [path, save] of [...savedFiles]) {
+              if (path !== command.path && !(command.folder && path.startsWith(command.path + '/'))) continue;
+              savedFiles.delete(path);
+              if (command.op === 'rename') {
+                const next = command.destination + path.slice(command.path.length);
+                savedFiles.set(next, {...save, path:next});
+              }
+            }
+          }
           if (command.op === 'remove' && command.path.startsWith('Frames/')) savedFrameTabs.set(command.path, null);
           if (!closed) channel.postMessage({ type: 'fileResult', id: data.id, value });
         },

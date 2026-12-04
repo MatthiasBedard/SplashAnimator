@@ -6,7 +6,7 @@ import { newProject, type Vector } from '../../packages/document/src';
 import { readFile, writeFile } from 'node:fs/promises';
 import { encodePcm16Wav } from '../../packages/audio/src/wav-encode';
 import { decodePcm16Wav } from '../../packages/audio/src/wav';
-import { NodeDirectoryStore } from '../../packages/document/src/node-store';
+import { NodeDirectoryStore, createDirectory } from '../../packages/document/src/node-store';
 import { loadProject } from '../../packages/document/src/storage';
 import { pathToFileURL } from 'node:url';
 
@@ -3425,6 +3425,56 @@ test('a failed project code mount releases Monaco resources and retries without 
   await probe.dispose();
 });
 
+test('project TypeScript completions and script explorer operations preserve open drafts', async ({page}, info) => {
+  test.skip(!process.env.SPLASH_TEST_LICENSE, 'Run with the isolated licensing fixture.');
+  const root = info.outputPath('Explorer.spl');
+  await createDirectory(root);
+  const store = new NodeDirectoryStore(root);
+  await page.addInitScript(({project,license})=>{
+    localStorage.setItem('splash-license-v1',license!);
+    localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:'Explorer.spl',manifest:null}));
+  },{project:newProject(),license:process.env.SPLASH_TEST_LICENSE});
+  await page.route('**/api/projects',async route=>{
+    const q=route.request().postDataJSON();
+    try {
+      const result=q.op==='scriptEntry'?await store.scriptEntry(q.content,q.path,q.directory,q.source,q.expected)
+        :q.op==='listScripts'?await store.listScripts(true):q.op==='commit'?await store.commit(q.path,q.content,q.expected)
+        :q.op==='read'?await store.read(q.path):null;
+      await route.fulfill({json:{result:result??null}});
+    }catch(error){await route.fulfill({json:{error:String(error)}});}
+  });
+  await openEditorFromStartup(page);
+  await page.getByRole('button',{name:'Recover changes',exact:true}).click();
+  await page.getByRole('button',{name:'Window',exact:true}).click();
+  await page.getByRole('button',{name:'Script Editor',exact:true}).click();
+  const panel=page.getByRole('dialog',{name:'Edit frame source'});
+  const button=(name:string)=>panel.getByRole('button',{name,exact:true});
+  await button('New folder').click();
+  await panel.getByLabel('New folder path').fill('actors');
+  await panel.getByLabel('New folder path').press('Enter');
+  await button('New file in scripts/actors').click();
+  await panel.getByLabel('New file path').fill('actors/hero.ts');
+  await button('Create').click();
+  const input=panel.getByRole('textbox',{name:'scripts/actors/hero.ts',exact:true});
+  await input.focus();
+  await page.keyboard.insertText('export const hero = { speed: 4 };\nhero.');
+  await input.press('Control+Space');
+  await expect(page.getByRole('listitem',{name:/speed/}).first()).toBeVisible({timeout:15000});
+  await input.press('Escape');
+  await page.keyboard.insertText('speed;');
+  await button('Save file').click();
+  await expect.poll(()=>store.read('scripts/actors/hero.ts').catch(()=>null)).toContain('hero.speed;');
+  await input.focus();await page.keyboard.insertText(' // draft');
+  await button('actors').press('F2');
+  await panel.getByLabel('New name').fill('characters');
+  await button('Rename').click();
+  await expect(panel.getByRole('textbox',{name:'scripts/characters/hero.ts'})).toBeVisible();
+  await expect(panel.locator('.view-lines:visible')).toContainText('// draft');
+  await button('hero.ts').press('Delete');
+  await button('Delete').click();
+  await expect.poll(()=>store.exists('scripts/characters/hero.ts')).toBe(false);
+  await expect(button('characters')).toBeVisible();
+});
 test('project explorer keeps nested drafts across floating and docking',async({page})=>{
   const p=newProject();
   const files = [

@@ -22,6 +22,9 @@ export const emptyWorkspace = (): ScriptWorkspace => ({
 });
 export type FileCommand =
   | { op: 'list' }
+  | { op: 'mkdir'; path: string }
+  | { op: 'rename'; path: string; folder: boolean; destination: string; expected?: string }
+  | { op: 'delete'; path: string; folder: boolean; destination?: string; expected?: string }
   | { op: 'read'; path: string }
   | { op: 'remove'; path: string; expected: string | null }
   | { op: 'save'; path: string; expected: string | null; text: string };

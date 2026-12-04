@@ -41,6 +41,11 @@
     if (active) activeFrameEditor?.discardDraft();
     else discardPrimary();
   }
+  const modelScope = crypto.randomUUID();
+  let action = $state<'file' | 'mkdir' | 'rename' | 'delete'>('file');
+  let actionTarget = $state('');
+  let actionFolder = $state(false);
+  let managing = $state(false);
   const fileInputId = $props.id();
   let tabList = $state<HTMLDivElement>();
   let focusedTab = $state<string>();
@@ -108,12 +113,12 @@
       ...workspace.tabs.filter((t) => !t.path.startsWith('Frames/')).map((t) => t.path),
     ])) {
       if (!displayPath(path).toLowerCase().includes(query)) continue;
-      const parts = path.split('/');
+      const parts = path.replace(/\/$/, '').split('/');
       let parent = '';
       for (let i = 0; i < parts.length; i++) {
         const entry = parent ? parent + '/' + parts[i] : parts[i];
         const siblings = childrenByFolder.get(parent) ?? new SvelteMap<string, boolean>();
-        siblings.set(entry, i < parts.length - 1);
+        siblings.set(entry, path.endsWith('/') || i < parts.length - 1);
         childrenByFolder.set(parent, siblings);
         parent = entry;
       }
@@ -144,6 +149,7 @@
     ];
   });
   let tree = $derived(sections.flatMap(({ rows }) => rows));
+  let selectedEntry = $derived(focusedPath.startsWith('scripts/') ? tree.find(([path]) => path === focusedPath) : undefined);
   let hasScriptFiles = $derived(
     paths.some((path) => path.startsWith('scripts/')) ||
       workspace.tabs.some((tab) => tab.path.startsWith('scripts/')),
@@ -204,6 +210,12 @@
     let next: string | undefined;
     const expanded = isExpanded(path);
     switch (event.key) {
+      case 'F2':
+      case 'Delete':
+        if (!path.startsWith('scripts/')) return;
+        event.stopPropagation();
+        manage(path, folder, event.key === 'F2' ? 'rename' : 'delete');
+        break;
       case 'ArrowDown':
         next = tree[index + 1]?.[0];
         break;
@@ -297,7 +309,8 @@
       if (alive && ticket === selection) opening = '';
     }
   }
-  async function startCreate(folder?: string, trigger = newFileButton) {
+  async function startCreate(folder?: string, trigger = newFileButton, kind: 'file' | 'mkdir' = 'file') {
+    action = kind;
     const selected = tree.find(([path]) => path === focusedPath);
     const parent = folder ?? (selected?.[1] ? selected[0] : parentFolder(selected?.[0] ?? activePath));
     createTrigger = trigger;
@@ -316,7 +329,60 @@
     (createTrigger ?? newFileButton)?.focus();
     createTrigger = undefined;
   }
+  function manage(path: string, folder: boolean, kind: 'rename' | 'delete') {
+    if (!path.startsWith('scripts/') || saving || managing) return;
+    action = kind;
+    actionTarget = path;
+    actionFolder = folder;
+    name = leaf(path);
+    explorerMessage = '';
+    creating = true;
+    void tick().then(() => { newFileInput?.focus(); newFileInput?.setSelectionRange(name.lastIndexOf('/') + 1, name.length); });
+  }
+  async function applyEntryAction() {
+    const target = actionTarget;
+    const destination = action === 'rename' ? parentFolder(target) + '/' + name.trim() :
+      'scripts/' + name.trim().replace(/^scripts\//, '');
+    const folder = action === 'mkdir' || actionFolder;
+    if (action !== 'delete' && ((action === 'rename' && name.includes('/')) || !isScriptPath(folder ? destination + '/file.ts' : destination))) {
+      explorerMessage = 'Enter a valid path inside scripts.'; return;
+    }
+    const inside = (path: string) => path === target || (folder && path.startsWith(target + '/'));
+    const remap = (path: string) => inside(path) ? destination + path.slice(target.length) : path;
+    managing = true;
+    try {
+      if (action === 'mkdir') {
+        await operate({op:'mkdir', path:destination});
+      } else if (action === 'rename' || action === 'delete') {
+        const tab = workspace.tabs.find(t => t.path === target);
+        if (action === 'rename' && (destination === target || [...paths, ...workspace.tabs.map(t=>t.path)]
+            .some(p => p.replace(/\/$/, '').toLowerCase() === destination.toLowerCase() && !inside(p)))) {
+          throw Error('Choose an unused name.');
+        }
+        if (folder ? paths.some(p => p.startsWith(target + '/')) : tab?.original !== null)
+          await operate({op:action, path:target, folder, destination, expected:tab?.original ?? undefined});
+        selection++; opening = '';
+        if (action === 'delete') {
+          workspace.tabs = workspace.tabs.filter(t => !inside(t.path));
+          if (inside(workspace.active)) workspace.active = '';
+          explorer.collapsed = explorer.collapsed.filter(p => !inside(p));
+        } else {
+          for (const item of workspace.tabs) item.path = remap(item.path);
+          workspace.active = remap(workspace.active);
+          explorer.collapsed = explorer.collapsed.map(remap);
+        }
+      }
+      focusedPath = action === 'delete' ? parentFolder(target) : destination;
+      reveal(focusedPath);
+      creating = false;
+      await refresh();
+      await tick(); focusRow(focusedPath);
+    } catch (error) { explorerMessage = String(error); }
+    finally { managing = false; }
+  }
   async function create() {
+    if (managing || saving) return;
+    if (action !== 'file') { await applyEntryAction(); return; }
     if (compositionBlocksSwitch()) return;
     const input = name.trim().replace(/^scripts\//, '');
     const path = 'scripts/' + (input.endsWith('.ts') ? input : input + '.ts');
@@ -330,7 +396,7 @@
       explorerMessage = 'That filename is already in use.';
       return;
     }
-    if (existing.some((p) => p.startsWith(key + '/') || key.startsWith(p + '/'))) {
+    if (existing.some((p) => p.startsWith(key + '/') || (!p.endsWith('/') && key.startsWith(p + '/')))) {
       explorerMessage = 'A file and a folder cannot share the same path.';
       return;
     }
@@ -372,6 +438,7 @@
     document.getElementById(tabId(workspace.active || primary))?.focus();
   }
   async function saveFile(tab: ScriptTab) {
+    if (managing) return;
     if (!saving && tab.text === tab.original) return;
     // Capture only explicitly saved text. Edits during a write can remain drafts.
     pendingFileSaves.set(tab, tab.text);
@@ -544,7 +611,7 @@
                 onclick={() => saveFile(tab)}>Save file</button
               >
             </div>
-            <div class="surface"><ProjectCode {tab} /></div>
+            <div class="surface"><ProjectCode {tab} scope={modelScope} /></div>
           {/if}
         </div>
       {/each}
@@ -602,6 +669,10 @@
               <path d="M9 2H3v12h10v-3M10 2v6m-3-3h6" />
             </svg>
           </button>
+          <button type="button" class="explorer-action" title="New folder" aria-label="New folder"
+            disabled={creating || saving} onclick={e => startCreate(undefined, e.currentTarget, 'mkdir')}>
+            <LibraryIcon kind="folder" />
+          </button>
           <button
             type="button"
             class="explorer-action"
@@ -655,6 +726,14 @@
             </svg>
           </button>
         </div>
+        {#if !creating}
+          <div class="entry-actions">
+            <button type="button" disabled={!selectedEntry || saving || loading}
+              onclick={() => selectedEntry && manage(...selectedEntry, 'rename')}>Rename</button>
+            <button type="button" disabled={!selectedEntry || saving || loading}
+              onclick={() => selectedEntry && manage(...selectedEntry, 'delete')}>Delete</button>
+          </div>
+        {/if}
         {#if creating}
           <div class="create-viewport">
             <form
@@ -664,13 +743,16 @@
                 create();
               }}
             >
-              <label for={fileInputId}>New TypeScript file</label>
+              {#if action === 'delete'}
+                <p>Delete {displayPath(actionTarget)}{actionFolder ? ' and its contents' : ''}? Any unsaved edits to this selection will be discarded.</p>
+              {:else}
+              <label for={fileInputId}>{action === 'file' ? 'New TypeScript file' : action === 'mkdir' ? 'New folder' : 'Rename ' + leaf(actionTarget)}</label>
               <input
                 id={fileInputId}
                 bind:this={newFileInput}
                 bind:value={name}
-                aria-label="New file path"
-                placeholder="folder/file.ts"
+                aria-label={action === 'file' ? 'New file path' : action === 'mkdir' ? 'New folder path' : 'New name'}
+                placeholder={action === 'mkdir' ? 'folder' : 'folder/file.ts'}
                 autocomplete="off"
                 spellcheck="false"
                 onkeydown={(event) => {
@@ -680,9 +762,10 @@
                   }
                 }}
               />
+              {/if}
               <div class="create-actions">
-                <button type="button" onclick={cancelCreate}>Cancel</button>
-                <button type="submit" disabled={!name.trim() || loading}>Create</button>
+                <button type="button" disabled={managing} onclick={cancelCreate}>Cancel</button>
+                <button type="submit" disabled={!name.trim() || loading || managing}>{action === 'delete' ? 'Delete' : action === 'rename' ? 'Rename' : 'Create'}</button>
               </div>
               {#if explorerMessage}<p class="explorer-status" role="status">
                   {explorerMessage}
@@ -717,6 +800,7 @@
                       class:folder-selected={folder && path === tabStop && path === focusedPath}
                       class:draft={drafts.has(path)}
                       class:opening={opening === path}
+                      oncontextmenu={e => { if (path.startsWith('scripts/')) { e.preventDefault(); focusedPath = path; e.currentTarget.focus(); } }}
                       onfocus={() => (focusedPath = path)}
                       onclick={() => (folder ? setExpanded(path, !isExpanded(path)) : open(path))}
                       onkeydown={(event) => rowKeys(event, path, folder)}
@@ -768,6 +852,7 @@
 </div>
 
 <style>
+  .entry-actions { display:flex; gap:4px; padding:2px 6px; }
   .workspace,
   .primary,
   .document,
@@ -874,7 +959,7 @@
   }
   .explorer-heading {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) repeat(3, auto);
     gap: 2px;
     align-items: center;
     flex: none;

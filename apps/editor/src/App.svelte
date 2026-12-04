@@ -4655,10 +4655,17 @@
       const current=()=>{if(history!==owner||project.id!==projectId||projectFolder!==folder)throw Error('Project changed. Reopen the script editor.');};
       current();
       if(command.op==='list'){
-        const disk=folder?await request<string[]>('listScripts',{project:folder}):[];current();
+        const disk=folder?await request<string[]>('listScripts',{project:folder,content:'tree'}):[];current();
         return disk;
       }
       const path=command.path;
+      if(command.op==='mkdir'||command.op==='rename'||command.op==='delete'){
+        if(!folder)throw Error('Save the project to a folder before managing script files.');
+        license.assertOutputAllowed();
+        await request('scriptEntry',{project:folder,path,content:command.op,source:command.op==='mkdir'?undefined:command.destination,
+          directory:command.op==='mkdir'||command.folder,expected:command.op==='mkdir'?undefined:command.expected});
+        current();return null;
+      }
       const framePath=/^Frames\/(?:(?<symbol>[^/]+)\/)?Frame (?<frame>[1-9]\d*)$/.exec(path)?.groups;
       if(framePath){
         if(scopedSymbol&&framePath.symbol!==undefined)throw Error('Return to the scene to edit another symbol’s frame scripts.');

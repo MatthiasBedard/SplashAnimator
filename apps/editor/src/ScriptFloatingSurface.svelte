@@ -69,7 +69,7 @@
 <style>
   .floating-script-surface {
     position: fixed;
-    z-index: 4;
+    z-index: 9; /* Above stage and timeline resize handles. */
     display: flex;
     flex-direction: column;
     box-sizing: border-box;

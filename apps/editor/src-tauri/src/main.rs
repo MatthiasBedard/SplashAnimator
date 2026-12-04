@@ -65,7 +65,7 @@ impl AuthorizedFolder {
     }
 }
 #[derive(Deserialize)]
-struct Request { op: String, project: Option<String>, source: Option<String>, path: Option<String>, content: Option<String>, expected: Option<String>, files: Option<Vec<web_folder_export::Entry>> }
+struct Request { op: String, project: Option<String>, source: Option<String>, directory: Option<bool>, path: Option<String>, content: Option<String>, expected: Option<String>, files: Option<Vec<web_folder_export::Entry>> }
 type Result<T> = std::result::Result<T, String>;
 const LICENSE_LIMIT: u64 = 16384;
 
@@ -195,7 +195,7 @@ fn script_path(path: &str) -> bool {
         !(stem.len() == 4 && (stem.starts_with("com") || stem.starts_with("lpt")) && (b'1'..=b'9').contains(&stem.as_bytes()[3]))
     })
 }
-fn list_scripts(root: &Path) -> Result<Vec<String>> {
+fn list_scripts(root: &Path, include_folders: bool) -> Result<Vec<String>> {
     let mut folders = vec![String::from("scripts")];
     let mut files = Vec::new();
     while let Some(folder) = folders.pop() {
@@ -206,11 +206,43 @@ fn list_scripts(root: &Path) -> Result<Vec<String>> {
             let kind = item.file_type().map_err(err)?;
             let Some(name) = item.file_name().to_str().map(str::to_owned) else { continue; };
             let path = format!("{folder}/{name}");
-            if kind.is_dir() && script_path(&format!("{path}/file.ts")) { folders.push(path); }
+            if kind.is_dir() && script_path(&format!("{path}/file.ts")) { if include_folders { files.push(format!("{path}/")); } folders.push(path); }
             else if kind.is_file() && script_path(&path) { files.push(path); }
         }
     }
     files.sort(); Ok(files)
+}
+fn script_entry(root: &Path, name: &str, op: &str, directory: bool, destination: Option<&str>, expected: Option<&str>) -> Result<()> {
+    let valid = |value: &str| value.starts_with("scripts/") && if directory {
+        script_path(&format!("{value}/file.ts"))
+    } else { script_path(value) };
+    if !valid(name) { return Err("Invalid script path.".into()); }
+    let file = relative(root, name)?;
+    if op == "mkdir" && directory { return fs::create_dir(file).map_err(err); }
+    if !matches!(op, "rename" | "delete") { return Err("Unknown script operation.".into()); }
+    let lock_path = |path: &Path| path.with_file_name(format!("{}.lock", path.file_name().unwrap().to_string_lossy()));
+    let _lock = save_lock::NativeSaveLock::acquire(&lock_path(&file))?;
+    let metadata = fs::symlink_metadata(&file).map_err(err)?;
+    if !(if directory { metadata.is_dir() } else { metadata.is_file() }) {
+        return Err("Script entry changed on disk.".into());
+    }
+    if let Some(text) = expected {
+        if directory || read(&file)? != text { return Err("Script changed on disk. Reopen it before continuing.".into()); }
+    }
+    if op == "delete" {
+        let trash = relative(root, ".splash/trash")?;
+        fs::create_dir_all(&trash).map_err(err)?;
+        return fs::rename(&file, trash.join(format!("{}-{}", uuid::Uuid::new_v4(), file.file_name().unwrap().to_string_lossy()))).map_err(err);
+    }
+    let destination = destination.ok_or("Missing script destination.")?;
+    if !valid(destination) || destination.starts_with(&format!("{name}/")) { return Err("Invalid script destination.".into()); }
+    let target = relative(root, destination)?;
+    if destination != name && destination.eq_ignore_ascii_case(name) && target.exists() && same_file::is_same_file(&file, &target).map_err(err)? {
+        return fs::rename(file, target).map_err(err);
+    }
+    let _target_lock = save_lock::NativeSaveLock::acquire(&lock_path(&target))?;
+    if target.try_exists().map_err(err)? { return Err("A file or folder already has that name.".into()); }
+    fs::rename(file, target).map_err(err)
 }
 #[derive(Debug, serde::Serialize)]
 struct CommitReceipt {
@@ -415,9 +447,14 @@ fn project_operation(request: Request, state: tauri::State<Projects>, window: ta
     }
     let folder = authorized(&state, required(&q.project)?)?;
     let root = &folder.root;
-    if q.op == "listScripts" { return Ok(json!(list_scripts(root)?)); }
+    if q.op == "listScripts" { return Ok(json!(list_scripts(root, q.content.as_deref() == Some("tree"))?)); }
     let name = required(&q.path)?; let file = relative(root, name)?;
     match q.op.as_str() {
+        "scriptEntry" => {
+            folder.verify()?;
+            script_entry(root, name, required(&q.content)?, q.directory.unwrap_or(false), q.source.as_deref(), q.expected.as_deref())?;
+            Ok(Value::Null)
+        },
         "read" => Ok(json!(read(&file)?)),
         "exists" => Ok(json!(file.exists())),
         "write" => {
@@ -667,10 +704,19 @@ mod tests {
         let root = temp.path();
         let file = "scripts/actors/player.ts";
         commit(root, file, "first", None).unwrap();
-        assert_eq!(list_scripts(root).unwrap(), vec![file]);
+        assert_eq!(list_scripts(root, false).unwrap(), vec![file]);
         commit(root, file, "second", Some("first")).unwrap();
         assert!(commit(root, file, "stale", Some("first")).is_err());
         assert_eq!(read(&relative(root, file).unwrap()).unwrap(), "second");
+        script_entry(root, "scripts/ui", "mkdir", true, None, None).unwrap();
+        assert!(list_scripts(root, true).unwrap().contains(&"scripts/ui/".into()));
+        let moved = "scripts/ui/button.ts";
+        script_entry(root, file, "rename", false, Some(moved), Some("second")).unwrap();
+        assert!(script_entry(root, moved, "delete", false, None, Some("stale")).is_err());
+        script_entry(root, "scripts/ui", "rename", true, Some("scripts/widgets"), None).unwrap();
+        assert_eq!(read(&relative(root, "scripts/widgets/button.ts").unwrap()).unwrap(), "second");
+        script_entry(root, "scripts/widgets", "delete", true, None, None).unwrap();
+        assert!(!root.join("scripts/widgets").exists());
         for invalid in ["scripts/../outside.ts", "scripts/con.ts", "settings/config.ts"] {
             assert!(commit(root, invalid, "", None).is_err());
         }

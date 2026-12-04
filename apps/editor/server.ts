@@ -48,6 +48,7 @@ export function projectServer(): Plugin {
             content: string;
             expected: string | null;
             source: string;
+            directory?: boolean;
           };
           await fs.mkdir(root, { recursive: true });
           let result: unknown;
@@ -71,7 +72,11 @@ export function projectServer(): Plugin {
                 result = q.project;
                 break;
               case 'listScripts':
-                result = await store.listScripts();
+                result = await store.listScripts(q.content === 'tree');
+                break;
+              case 'scriptEntry':
+                await store.scriptEntry(q.content, q.path, q.directory === true, q.source, q.expected);
+                result = true;
                 break;
               case 'read':
                 result = await store.read(q.path);

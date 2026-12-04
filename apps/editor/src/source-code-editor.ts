@@ -1,5 +1,6 @@
 import * as monaco from 'monaco-editor/editor/editor.api';
-import 'monaco-editor/languages/definitions/typescript/register';
+import { conf, language } from 'monaco-editor/languages/definitions/typescript/typescript';
+
 import 'monaco-editor/features/suggest/register';
 import 'monaco-editor/editor/contrib/suggest/browser/suggestController';
 import 'monaco-editor/features/hover/register';
@@ -10,6 +11,11 @@ import { createSourceLanguageClient } from './source-language-client';
 import { sourceSelection } from './source-selection';
 import { applyCodeEditorPreferences } from './code-editor-preferences';
 import { followMonacoTheme, monacoTheme } from './monaco-theme';
+// Frame scripts have their own host declarations and diagnostics.
+const frameLanguage = 'splash-frame';
+monaco.languages.register({ id: frameLanguage });
+monaco.languages.setLanguageConfiguration(frameLanguage, conf);
+monaco.languages.setMonarchTokensProvider(frameLanguage, language);
 let serial = 0;
 export function createSourceCodeEditor(
   container: HTMLElement,
@@ -20,7 +26,7 @@ export function createSourceCodeEditor(
 ) {
   const model = monaco.editor.createModel(
     source,
-    'typescript',
+    frameLanguage,
     monaco.Uri.parse(`inmemory://splash/frame-${++serial}.ts`),
   );
   const disposers = [() => model.dispose()];
@@ -158,7 +164,7 @@ export function createSourceCodeEditor(
       schedule();
     });
     disposers.push(() => content.dispose());
-    const completion = monaco.languages.registerCompletionItemProvider('typescript', {
+    const completion = monaco.languages.registerCompletionItemProvider(frameLanguage, {
       triggerCharacters: ['.'],
       async provideCompletionItems(candidate, position, _context, token) {
         if (candidate !== model || !available()) return;
@@ -194,7 +200,7 @@ export function createSourceCodeEditor(
       },
     });
     disposers.push(() => completion.dispose());
-    const hover = monaco.languages.registerHoverProvider('typescript', {
+    const hover = monaco.languages.registerHoverProvider(frameLanguage, {
       async provideHover(candidate, position, token) {
         if (candidate !== model || !available()) return;
         const version = model.getVersionId();
