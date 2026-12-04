@@ -147,6 +147,36 @@ test('Subselection shows vertices and tangent handles without the regular object
   await expect.poll(() => f.pixel({ x: 47, y: 60 })).not.toEqual([255, 255, 255, 255]);
   expect(await f.read()).toEqual(f.p);
 });
+test('Subselection cursor identifies editable anchors, handles and curves at the pointer', async ({ page }) => {
+  const f = await setup(page);
+  const move = async (x: number, y: number) => {
+    const point = await f.screen({ x, y });
+    await page.mouse.move(point.x, point.y);
+  };
+  await move(50, 60);
+  await expect(f.canvas).toHaveCSS('cursor', 'move');
+  await move(90, 75);
+  await expect(f.canvas).toHaveCSS('cursor', 'pointer');
+  expect(await f.read()).toEqual(f.p);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(f.canvas).toHaveCSS('cursor', 'grab');
+  await page.mouse.down();
+  await expect(f.canvas).toHaveCSS('cursor', 'grabbing');
+  await page.mouse.up();
+  await expect(f.canvas).toHaveCSS('cursor', 'grab');
+  await page.keyboard.down('Alt');
+  await expect(f.canvas).toHaveCSS('cursor', 'copy');
+  await page.keyboard.up('Alt');
+  await move(70, 60);
+  await expect(f.canvas).toHaveCSS('cursor', 'move');
+  await move(205, 230);
+  await expect(f.canvas).toHaveCSS('cursor', 'crosshair');
+  await page.getByRole('button', { name: 'Toggle lock Layer 1', exact: true }).click();
+  await move(50, 60);
+  await expect(f.canvas).toHaveCSS('cursor', 'crosshair');
+});
+
 for (const mode of ['object', 'merge'] as const)
   test(`${mode}: box selection from no prior pick moves vertices across two affine paths and retains them after release`, async ({
     page,

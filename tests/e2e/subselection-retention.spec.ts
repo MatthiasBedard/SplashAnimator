@@ -238,6 +238,12 @@ test('a merged tangent stays selected while its anchor stays fixed', async ({ pa
         ),
       ),
     );
+  const vertex = await f.screen(anchor);
+  await page.mouse.click(vertex.x, vertex.y);
+  await expect.poll(() => f.pixel(start)).toEqual([55, 219, 232, 255]);
+  const handle = await f.screen(start);
+  await page.mouse.move(handle.x, handle.y);
+  await expect(f.canvas).toHaveCSS('cursor', 'move');
   await f.drag(start, target);
   await expect.poll(() => hasHandle(target)).toBe(true);
   await expect(page.getByText('1 anchors selected', { exact: true })).toBeVisible();

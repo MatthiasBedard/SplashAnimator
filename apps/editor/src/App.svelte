@@ -2351,7 +2351,7 @@
   import TimelineTween from './TimelineTween.svelte';
   import ConvertSymbol from './ConvertSymbol.svelte';
   import {captureMergeNodeSelection,restoreMergeNodeSelection,captureMergeNodeSets,restoreMergeNodeSets} from './merge-node-selection';
-  import {subselectionNodes,subselectionOutline,selectAnchorBox,prepareAnchorSetEdit,connectedAnchorSets,captureStrokeMoveJunctions,type AnchorSets} from './subselection';
+  import {subselectionHandlePicker,subselectionNodes,subselectionOutline,selectAnchorBox,prepareAnchorSetEdit,connectedAnchorSets,captureStrokeMoveJunctions,type AnchorSets} from './subselection';
   import {prepareTimelineTween,timelineTweenRange,tweenLayerLabel,type TweenKind,type TimelineTweenInput} from './timeline-tween';
   import { prepareAutomaticTimelineTween } from './timeline-tween-automatic';
   import LayerProperties from './LayerProperties.svelte';
@@ -3834,7 +3834,7 @@
   function stageCssMatrix(rect: DOMRect) {
     return multiply([rect.width/viewWidth,0,0,rect.height/viewHeight,0,0],camera.matrix);
   }
-  function stagePointer(e: MouseEvent, rect = canvas.getBoundingClientRect()) {
+  function stagePointer(e: Pick<MouseEvent, 'clientX' | 'clientY'>, rect = canvas.getBoundingClientRect()) {
     if (uniformUprightView) return {x:(e.clientX-rect.left-origin.x)/zoom,y:(e.clientY-rect.top-origin.y)/zoom};
     return inversePoint(camera.matrix, viewportPoint(e, rect));
   }
@@ -6281,6 +6281,55 @@
     const front = stagePick(pointer, false, 0, false);
     if (!front || front.shape.id === primary.id && front.layer.id === layerId) return action;
   }
+  let subselectionPointer = $state.raw<{clientX: number; clientY: number} | null>(null);
+  let subselectionDragCursor = $state<'move' | 'grabbing' | 'ew-resize' | 'crosshair'>();
+  const pickSubselectionHandle = $derived.by(() => tool === 'subselect' && activeLayer.visible && !activeLayer.locked
+    ? subselectionHandlePicker(anchorArtwork(), primary?.id, camera.matrix) : undefined);
+
+  function subselectionTarget(pointer: Pick<MouseEvent, 'clientX' | 'clientY'>, rect: DOMRect, point: Point, alt: boolean, shift: boolean, showSelectable = false) {
+    if (!pickSubselectionHandle || rect.width <= 0 || rect.height <= 0) return;
+    const cursor = { x: pointer.clientX - rect.left, y: pointer.clientY - rect.top };
+    if (primary?.kind === 'brush' && primary.points.length) {
+      const sample = pressureIndex();
+      const tip = stageCssPoint(worldPoint(primary, pressureHandle(primary, sample)), rect);
+      if (Math.hypot(tip.x - cursor.x, tip.y - cursor.y) < 8) return { kind: 'width', sample } as const;
+    }
+    const handle = pickSubselectionHandle(cursor, rect.width / viewWidth, rect.height / viewHeight);
+    if (handle) return { kind: 'handle', handle } as const;
+    if (shift) return;
+    const stage = stageCssMatrix(rect);
+    if (alt) {
+      const hit = primary && hitCurve(primary, cursor, 7, stage);
+      if (hit) return { kind: 'insert', hit } as const;
+      return;
+    }
+    if (!primary && !showSelectable) return;
+    const front = stagePick(point, false, 4 / zoom, false);
+    const onPrimary = front && front.layer.id === layerId && front.shape.id === primary?.id;
+    if (primary && (!front || onPrimary)) {
+      const edge = pickBendEdge(primary, cursor, 7, stage);
+      if (edge) return { kind: 'bend', edge } as const;
+    }
+    if (showSelectable && front && !onPrimary && !front.layer.locked && directMember(front.shape) &&
+        pickBendEdge(front.shape, cursor, 7, stage)) return { kind: 'select' } as const;
+  }
+
+  const subselectionCursor = $derived.by(() => {
+    if (tool !== 'subselect' || !canvas || busy || playing || preview || modal || canvasResize || liveCurveConfig ||
+        sampledStageMode || liveInputBlocked() || !activeLayer.visible || activeLayer.locked) return;
+    if (subselectionDragCursor) return subselectionDragCursor;
+    if (gesture || !hover || !subselectionPointer) return;
+    const rect = canvas.getBoundingClientRect(), point = stagePointer(subselectionPointer, rect);
+    try {
+      if (liveVisibleInterior && (!liveStageReady || liveStagePainter?.foregroundSampled(frame, point, 4 / zoom))) return;
+      const target = subselectionTarget(subselectionPointer, rect, point, hoverAlt, hoverShift, true);
+      if (target?.kind === 'handle') return 'move';
+      if (target?.kind === 'width') return 'ew-resize';
+      if (target?.kind === 'bend') return 'grab';
+      if (target?.kind === 'insert') return 'copy';
+      if (target?.kind === 'select') return 'pointer';
+    } catch { return; }
+  });
   const penAnchorHover = $derived.by(() =>
     tool === 'pen' && hover && !hoverAlt && !temporarySelectionCursor && canUseTemporarySelection()
       ? stagePenAnchorAction(hover) : undefined,
@@ -7321,6 +7370,7 @@
       up:upAuthored,
       cancel:cancelGesture,
       released:pointer=>{
+        subselectionDragCursor = undefined;
         zoomPress = undefined;
         if (brushPublicationWait?.pointer === pointer) {
           const { resume } = brushPublicationWait;
@@ -7905,21 +7955,6 @@
       };
       return;
     }
-    if (
-      tool === 'subselect' &&
-      primary?.kind === 'brush' &&
-      primary.points.length &&
-      !activeLayer.locked && activeLayer.visible &&
-      rect.width > 0 && rect.height > 0
-    ) {
-      const sample = pressureIndex();
-      const tip = stageCssPoint(worldPoint(primary, pressureHandle(primary, sample)), rect);
-      if (Math.hypot(tip.x - (e.clientX - rect.left), tip.y - (e.clientY - rect.top)) < 8) {
-        const start = ordinaryTransformPoint(e, rect);
-        gesture = { before, start, last: start, kind: 'brush-width', brushWidthSample: sample, basePan: pan };
-        return;
-      }
-    }
     if (tool === 'gradient') {
       if (primary && !activeLayer.locked && activeLayer.visible) {
         const rect = canvas.getBoundingClientRect();
@@ -7962,83 +7997,72 @@
       return;
     }
     if (tool === 'subselect') {
-      const rect = canvas.getBoundingClientRect(), stage = stageCssMatrix(rect);
-      const cursor = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-      if (!activeLayer.locked && activeLayer.visible) {
-        let match: {owner:string;index:number;part:'anchor'|'in'|'out'}|null=null, distance=9;
-        // Selected tangent handles have priority; anchors can be picked directly
-        // across editable artwork, even before any object is selected.
-        const candidates=anchorArtwork().slice().reverse();
-        for(const item of candidates){
-          const nodes=subselectionNodes(item), basis=multiply(stage,matrix(item));
-          for(const [index,node] of nodes.entries())for(const part of (item.id===primary?.id?['in','out','anchor']:['anchor']) as ('in'|'out'|'anchor')[]){
-            const target=part==='anchor'?node:node[part];if(!target)continue;
-            const screen=mapPoint(basis,target),d=Math.hypot(screen.x-cursor.x,screen.y-cursor.y);
-            if(d<distance){distance=d;match={owner:item.id,index,part};}
-          }
-        }
-        if(match){
-          const pick=match,previous=activeAnchorSets();
-          let sets:AnchorSets;
-          if(pick.part==='anchor'&&e.shiftKey){
-            sets=clone(previous);const indices=sets[pick.owner]??[];
-            sets[pick.owner]=indices.includes(pick.index)?indices.filter(i=>i!==pick.index):[...indices,pick.index];
-            if(!sets[pick.owner].length)delete sets[pick.owner];
-            setAnchorSets(sets,sets[pick.owner]?pick.owner:undefined);
-            return;
-          }
-          sets=pick.part==='anchor'&&previous[pick.owner]?.includes(pick.index)?clone(previous):{[pick.owner]:[pick.index]};
-          setAnchorSets(sets,pick.owner,pick);
-          try{const moveSets=pick.part==='anchor'?joinedAnchorSets(anchorArtwork(),sets):sets,attachedFill=activeLayer.drawingMode==='merge'?captureAttachedFillEdit(anchorArtwork(),Object.keys(moveSets),true):undefined;
-            const start=ordinaryTransformPoint(e,rect);
-            gesture={before,start,last:start,kind:'node',basePan:pan,nodeSets:clone(moveSets),attachedFill};
-            beginOrdinaryNodePreview();
-          }catch(cause){stageDispatch.release();error=String(cause);}
+      let target: ReturnType<typeof subselectionTarget>;
+      try { target = subselectionTarget(e, rect, p, e.altKey, e.shiftKey); }
+      catch (cause) { error = String(cause); stageDispatch.release(); return; }
+      if (target?.kind === 'width') {
+        const start = ordinaryTransformPoint(e, rect);
+        gesture = { before, start, last: start, kind: 'brush-width', brushWidthSample: target.sample, basePan: pan };
+        subselectionDragCursor = 'ew-resize';
+        return;
+      }
+      if (target?.kind === 'handle') {
+        const pick=target.handle,previous=activeAnchorSets();
+        let sets:AnchorSets;
+        if(pick.part==='anchor'&&e.shiftKey){
+          sets=clone(previous);const indices=sets[pick.owner]??[];
+          sets[pick.owner]=indices.includes(pick.index)?indices.filter(i=>i!==pick.index):[...indices,pick.index];
+          if(!sets[pick.owner].length)delete sets[pick.owner];
+          setAnchorSets(sets,sets[pick.owner]?pick.owner:undefined);
           return;
         }
+        sets=pick.part==='anchor'&&previous[pick.owner]?.includes(pick.index)?clone(previous):{[pick.owner]:[pick.index]};
+        setAnchorSets(sets,pick.owner,pick);
+        try{const moveSets=pick.part==='anchor'?joinedAnchorSets(anchorArtwork(),sets):sets,attachedFill=activeLayer.drawingMode==='merge'?captureAttachedFillEdit(anchorArtwork(),Object.keys(moveSets),true):undefined;
+          const start=ordinaryTransformPoint(e,rect);
+          gesture={before,start,last:start,kind:'node',basePan:pan,nodeSets:clone(moveSets),attachedFill};
+          subselectionDragCursor = 'move';
+          beginOrdinaryNodePreview();
+        }catch(cause){stageDispatch.release();error=String(cause);}
+        return;
       }
-      if (primary && e.altKey && !e.shiftKey && !activeLayer.locked && activeLayer.visible) {
-        const hit = hitCurve(primary, cursor, 7, stage);
-        if (hit) {
-          acrossNodeSets={};selected=[primary.id];
-          edit(
-            'Insert anchor on curve',
-            () => {
-              const index = insertAnchor(primary!, hit.index, hit.t);
-              if (index !== undefined) {
-                nodeOwner = primary!.id;
-                nodeIndices = [index];
-                nodeSelection = { index, part: 'anchor' };
-              }
-            },
-            true,
-          );
-          stageDispatch.release();
-          return;
-        }
-      }
-      if(primary&&!e.shiftKey&&!e.altKey&&!activeLayer.locked&&activeLayer.visible){
-        const front=topShape(p,false);
-        if (!front || front.id === primary.id) {
-          try {
-            const edge = pickBendEdge(primary, cursor, 7, stage);
-            if (edge) {
-              const nodeRestore = { sets: clone(activeAnchorSets()), selected: [...selected], owner: nodeOwner,
-                pick: nodeSelection ? {...nodeSelection} : null };
-              acrossNodeSets = {}; selected = [primary.id]; nodeOwner = primary.id;
-              nodeIndices = [edge.index, edge.end]; nodeSelection = { index: edge.index, part: 'anchor' };
-              const attachedFill = activeLayer.drawingMode === 'merge' ? captureAttachedFillEdit(anchorArtwork(), [primary.id], true) : undefined;
-              const start = ordinaryTransformPoint(e, rect);
-              gesture = { before, start, last: start, kind: 'edge', basePan: pan, nodeRestore, attachedFill,
-                edge: {owner: primary.id, ...edge} };
-              beginOrdinaryNodePreview();
-              return;
+      if (primary && target?.kind === 'insert') {
+        const hit = target.hit;
+        acrossNodeSets={};selected=[primary.id];
+        edit(
+          'Insert anchor on curve',
+          () => {
+            const index = insertAnchor(primary!, hit.index, hit.t);
+            if (index !== undefined) {
+              nodeOwner = primary!.id;
+              nodeIndices = [index];
+              nodeSelection = { index, part: 'anchor' };
             }
-          } catch (cause) { error = String(cause); return; }
-        }
+          },
+          true,
+        );
+        stageDispatch.release();
+        return;
+      }
+      if(primary && target?.kind === 'bend'){
+        try {
+          const edge = target.edge;
+          const nodeRestore = { sets: clone(activeAnchorSets()), selected: [...selected], owner: nodeOwner,
+            pick: nodeSelection ? {...nodeSelection} : null };
+          acrossNodeSets = {}; selected = [primary.id]; nodeOwner = primary.id;
+          nodeIndices = [edge.index, edge.end]; nodeSelection = { index: edge.index, part: 'anchor' };
+          const attachedFill = activeLayer.drawingMode === 'merge' ? captureAttachedFillEdit(anchorArtwork(), [primary.id], true) : undefined;
+          const start = ordinaryTransformPoint(e, rect);
+          gesture = { before, start, last: start, kind: 'edge', basePan: pan, nodeRestore, attachedFill,
+            edge: {owner: primary.id, ...edge} };
+          subselectionDragCursor = 'grabbing';
+          beginOrdinaryNodePreview();
+          return;
+        } catch (cause) { error = String(cause); return; }
       }
       if(!activeLayer.locked&&activeLayer.visible){
         marquee={a:p,b:p};
+        subselectionDragCursor = 'crosshair';
         gesture={before,start:p,last:p,kind:'node-marquee',basePan:pan,nodeBox:{
           sets:clone(activeAnchorSets()),context:anchorContext(),
           mode:e.shiftKey&&e.altKey?'intersect':e.altKey?'subtract':e.shiftKey?'add':'replace',
@@ -8280,6 +8304,7 @@
     // Reading it per sample can force hundreds of layout queries before paint.
     const sampleRect = canvas.getBoundingClientRect();
     let p = point(e, sampleRect);
+    if (tool === 'subselect') subselectionPointer = { clientX: e.clientX, clientY: e.clientY };
     hoverAlt = e.altKey;
     hoverShift = e.shiftKey;
     if (tool === 'pen') rawPenHover = p;
@@ -19151,7 +19176,7 @@
           class:eyedropper-cursor={tool === 'eyedropper' && !temporaryHand && !canvasPanButtons}
           class:bucket-cursor={tool === 'bucket' && !temporaryHand && !canvasPanButtons}
           class:ink-cursor={tool === 'ink' && !temporaryHand && !canvasPanButtons}
-          style:cursor={temporaryHand||canvasPanButtons?undefined:temporarySelectionCursor?'default':penAnchorCursor(penAnchorHover)??(ordinaryTransformCursor||crossTransformCursor||undefined)}
+          style:cursor={temporaryHand||canvasPanButtons?undefined:temporarySelectionCursor?'default':subselectionCursor??penAnchorCursor(penAnchorHover)??(ordinaryTransformCursor||crossTransformCursor||undefined)}
           aria-label="Drawing stage"
           data-context="canvas"
           tabindex="0"
@@ -19195,6 +19220,7 @@
           onauxclick={e=>{if(e.button===1)e.preventDefault();}}
           onpointercancel={event=>{if (!canvasTouch.finish(event, true)) stageDispatch.interrupt(event,false);}}
           onpointerleave={() => {
+            subselectionPointer = null;
             if (!gesture) {hover = null;selectionTransformHover=null;snapLines={};}
           }}
           onlostpointercapture={event=>{if (!canvasTouch.finish(event, true, true)) stageDispatch.interrupt(event,true);}}

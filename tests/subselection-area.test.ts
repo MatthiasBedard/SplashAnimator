@@ -4,6 +4,7 @@ import {
   selectAnchorBox,
   prepareAnchorSetEdit,
   subselectionNodes,
+  subselectionHandlePicker,
 } from '../apps/editor/src/subselection';
 import {
   captureMergeNodeSets,
@@ -47,6 +48,18 @@ function artwork(): Vector[] {
     },
   ];
 }
+it('picks the frontmost coincident anchor and measures tangent hit distance in displayed pixels', () => {
+  const [back] = artwork();
+  const front = { ...back, id: 'front' };
+  // Rotate the stage 90 degrees and display the canvas at nonuniform CSS scales.
+  const pick = subselectionHandlePicker([back, front], 'front', [0, 2, -2, 0, 400, 0]);
+  expect(pick({ x: 140, y: 200 }, 0.5, 2)).toEqual({ owner: 'front', index: 0, part: 'anchor' });
+  expect(pick({ x: 148, y: 280 }, 0.5, 2)).toEqual({ owner: 'front', index: 0, part: 'out' });
+  expect(pick({ x: 149, y: 280 }, 0.5, 2)).toBeUndefined();
+  expect(subselectionHandlePicker([back], undefined, [1, 0, 0, 1, 0, 0])({ x: 70, y: 60 }, 1, 1))
+    .toBeUndefined();
+});
+
 it('box-selects only anchors across artwork and affine bases, without writes or tangent-only picks', () => {
   const art = artwork(),
     before = structuredClone(art);

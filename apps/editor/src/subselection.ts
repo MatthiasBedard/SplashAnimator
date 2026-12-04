@@ -7,7 +7,7 @@ import {
   moveAnchors,
 } from '../../../packages/geometry/src/nodes';
 import { editableEdgeOutline } from '../../../packages/geometry/src/edge-bend';
-import { inversePoint, matrix, mapPoint } from '../../../packages/geometry/src/affine';
+import { inversePoint, matrix, mapPoint, multiply, type Matrix } from '../../../packages/geometry/src/affine';
 import { boundsIndex } from '../../../packages/geometry/src/bounds-index';
 import { combineSelection, type SelectionMode } from '../../../packages/geometry/src/lasso';
 
@@ -21,6 +21,40 @@ export function subselectionOutline(shape: Vector): Vector | undefined {
 export function subselectionNodes(shape: Vector): BezierNode[] {
   const outline = subselectionOutline(shape);
   return outline?.contours?.flat() ?? outline?.nodes ?? outline?.points ?? [];
+}
+type HandlePart = 'anchor' | 'in' | 'out';
+const anchorPart: HandlePart[] = ['anchor'];
+const selectedParts: HandlePart[] = ['in', 'out', 'anchor'];
+
+/** Index viewport positions once per artwork/view change. The final 9-pixel
+ * test uses displayed CSS pixels, including when the canvas is stretched. */
+export function subselectionHandlePicker(artwork: Vector[], primaryId: string | undefined, view: Matrix) {
+  const handles = [...artwork].reverse().flatMap(shape => {
+    const basis = multiply(view, matrix(shape));
+    const parts = shape.id === primaryId ? selectedParts : anchorPart;
+    return subselectionNodes(shape).flatMap((node, index) => parts.flatMap(part => {
+      const target = part === 'anchor' ? node : node[part];
+      return target ? [{ ...mapPoint(basis, target), owner: shape.id, index, part }] : [];
+    }));
+  });
+  const nearby = boundsIndex(handles.map(({ x, y }) => ({ left: x, right: x, top: y, bottom: y })));
+  return (cursor: Point, scaleX: number, scaleY: number) => {
+    const x = cursor.x / scaleX, y = cursor.y / scaleY;
+    const rx = 9 / scaleX, ry = 9 / scaleY;
+    let best = -1, distance = 9;
+    for (const i of nearby({ left: x - rx, right: x + rx, top: y - ry, bottom: y + ry })) {
+      const handle = handles[i];
+      const d = Math.hypot(handle.x * scaleX - cursor.x, handle.y * scaleY - cursor.y);
+      if (d < distance || (best >= 0 && d === distance && i < best)) {
+        best = i;
+        distance = d;
+      }
+    }
+    if (best >= 0) {
+      const { owner, index, part } = handles[best];
+      return { owner, index, part };
+    }
+  };
 }
 /** Original merged stroke anchors at the same world point are one junction,
  * even when the arrangement stores their branches in separate paths. Capture
