@@ -367,7 +367,16 @@ fn project_operation(request: Request, state: tauri::State<Projects>, window: ta
             let entries = q.files.ok_or("Missing web folder files")?;
             let Some(parent) = project_dialog(&window, &format!("Choose where to create {name}"), "SPLASH_NATIVE_PROJECT_SAVE_FOLDER")
                 .pick_folder() else { return Ok(Value::Null) };
-            return Ok(json!(web_folder_export::publish(&parent, name, &entries)?.to_string_lossy()));
+            let folder = web_folder_export::publish(&parent, name, &entries, |_| {
+                rfd::MessageDialog::new()
+                    .set_parent(&window)
+                    .set_title("Replace HTML export folder?")
+                    .set_description(format!("Replace {name} and all of its contents with this HTML export?"))
+                    .set_level(rfd::MessageLevel::Warning)
+                    .set_buttons(rfd::MessageButtons::YesNo)
+                    .show() == rfd::MessageDialogResult::Yes
+            })?;
+            return Ok(json!(folder.as_deref().map(|path| path.to_string_lossy())));
         }
         "release" => { release_folder(&state, required(&q.project)?)?; return Ok(Value::Null); }
         "select" => { let Some(folder) = project_dialog(&window, "Open a .spl project folder", "SPLASH_NATIVE_PROJECT_OPEN_FOLDER").pick_folder() else { return Ok(Value::Null) }; return Ok(json!(register(&state, folder)?)); }

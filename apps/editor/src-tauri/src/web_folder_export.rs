@@ -70,7 +70,12 @@ fn validate(entries: &[Entry]) -> Result<()> {
     Ok(())
 }
 
-pub fn publish(parent: &Path, name: &str, entries: &[Entry]) -> Result<PathBuf> {
+pub fn publish(
+    parent: &Path,
+    name: &str,
+    entries: &[Entry],
+    confirm_replace: impl FnOnce(&Path) -> bool,
+) -> Result<Option<PathBuf>> {
     if name.len() > 74
         || !name.ends_with("-web")
         || !name
@@ -90,19 +95,87 @@ pub fn publish(parent: &Path, name: &str, entries: &[Entry]) -> Result<PathBuf> 
         return Err("Choose an export location outside any .spl folder.".into());
     }
     let parent_identity = same_file::Handle::from_path(&parent).map_err(err)?;
-    // Reserve the exact directory name without ever replacing a previous export.
-    let mut folder = tempfile::Builder::new()
-        .prefix(name)
-        .rand_bytes(0)
+    let target = parent.join(name);
+    let metadata = match fs::symlink_metadata(&target) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let folder = tempfile::Builder::new()
+                .prefix(name)
+                .rand_bytes(0)
+                .tempdir_in(&parent)
+                .map_err(err)?;
+            return write_export(folder, &parent, &parent_identity, entries).map(Some);
+        }
+        Err(error) => return Err(err(error)),
+    };
+    no_links(&target)?;
+    #[cfg(windows)]
+    if std::os::windows::fs::MetadataExt::file_attributes(&metadata) & 0x400 != 0 {
+        return Err("Choose an export folder that is not a link or junction.".into());
+    }
+    if !metadata.is_dir() {
+        return Err(format!("{name} already exists as a file."));
+    }
+    let original = same_file::Handle::from_path(&target).map_err(err)?;
+    if !confirm_replace(&target) {
+        return Ok(None);
+    }
+    let mut scratch = tempfile::Builder::new()
+        .prefix(".splash-web-")
         .tempdir_in(&parent)
-        .map_err(|error| {
-            format!(
-                "Could not create {name}. Choose another location if it already exists. {error}"
-            )
-        })?;
+        .map_err(err)?;
+    let scratch_id = same_file::Handle::from_path(scratch.path()).map_err(err)?;
+    let stage = tempfile::tempdir_in(scratch.path()).map_err(err)?;
+    let staged = write_export(stage, scratch.path(), &scratch_id, entries)?;
+    let backup = scratch.path().join("previous");
+    if !matches_native_file(&parent, &parent_identity)
+        || !matches_native_file(scratch.path(), &scratch_id)
+        || !matches_native_file(&target, &original)
+    {
+        if !matches_native_file(scratch.path(), &scratch_id) {
+            scratch.disable_cleanup(true);
+        }
+        return Err("The export location changed. Choose it again.".into());
+    }
+    fs::rename(&target, &backup).map_err(err)?;
+    scratch.disable_cleanup(true);
+    if !matches_native_file(&backup, &original) {
+        return Err(format!(
+            "The export folder changed during replacement. Inspect {}.",
+            backup.display()
+        ));
+    }
+    if let Err(error) = fs::rename(&staged, &target) {
+        if !matches!(fs::symlink_metadata(&target), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+            || fs::rename(&backup, &target).is_err()
+        {
+            return Err(format!(
+                "Could not replace the export. The previous folder is at {}. {error}",
+                backup.display()
+            ));
+        }
+        scratch.disable_cleanup(false);
+        return Err(err(error));
+    }
+    scratch.disable_cleanup(false);
+    scratch.close().map_err(|error| {
+        format!(
+            "Export saved. Could not clean up {}. {error}",
+            backup.display()
+        )
+    })?;
+    Ok(Some(target))
+}
+
+fn write_export(
+    mut folder: tempfile::TempDir,
+    parent: &Path,
+    parent_identity: &same_file::Handle,
+    entries: &[Entry],
+) -> Result<PathBuf> {
     let identity = same_file::Handle::from_path(folder.path()).map_err(err)?;
     let owns_folder = |path: &Path| {
-        matches_native_file(&parent, &parent_identity) && matches_native_file(path, &identity)
+        matches_native_file(parent, parent_identity) && matches_native_file(path, &identity)
     };
     let result: Result<()> = (|| {
         // Publish the entry point after every dependency is complete.
@@ -156,7 +229,7 @@ mod tests {
     }
 
     #[test]
-    fn publishes_files_and_preserves_an_existing_export() {
+    fn creates_cancels_and_replaces_a_web_export() {
         let parent = crate::test_tempdir().unwrap();
         let entries = [
             entry(INDEX, "<canvas></canvas>"),
@@ -168,7 +241,11 @@ mod tests {
                 base64: Some("AQID".into()),
             },
         ];
-        let folder = publish(parent.path(), "Example-web", &entries).unwrap();
+        let folder = publish(parent.path(), "Example-web", &entries, |_| {
+            panic!("unexpected prompt")
+        })
+        .unwrap()
+        .unwrap();
         assert_eq!(
             folder,
             parent.path().canonicalize().unwrap().join("Example-web")
@@ -177,10 +254,47 @@ mod tests {
             fs::read(folder.join("assets/images/image-1.png")).unwrap(),
             [1, 2, 3]
         );
-        assert!(publish(parent.path(), "Example-web", &entries).is_err());
+        assert_eq!(
+            publish(parent.path(), "Example-web", &entries, |path| {
+                assert_eq!(path, folder);
+                false
+            })
+            .unwrap(),
+            None
+        );
         assert_eq!(
             fs::read_to_string(folder.join(INDEX)).unwrap(),
             "<canvas></canvas>"
+        );
+        let updated = [
+            entry(INDEX, "updated"),
+            entry(PLAYER, "player"),
+            entry(DATA, "{}"),
+        ];
+        assert_eq!(
+            publish(parent.path(), "Example-web", &updated, |_| true).unwrap(),
+            Some(folder.clone())
+        );
+        assert_eq!(fs::read_to_string(folder.join(INDEX)).unwrap(), "updated");
+        assert!(!folder.join("assets").exists());
+    }
+
+    #[test]
+    fn replacement_requires_the_directory_that_was_confirmed() {
+        let parent = crate::test_tempdir().unwrap();
+        let entries = [entry(INDEX, "new"), entry(PLAYER, ""), entry(DATA, "{}")];
+        let target = parent.path().join("Example-web");
+        fs::create_dir(&target).unwrap();
+        let result = publish(parent.path(), "Example-web", &entries, |path| {
+            fs::rename(path, parent.path().join("moved")).unwrap();
+            fs::create_dir(path).unwrap();
+            fs::write(path.join(INDEX), "different export").unwrap();
+            true
+        });
+        assert!(result.is_err());
+        assert_eq!(
+            fs::read_to_string(target.join(INDEX)).unwrap(),
+            "different export"
         );
     }
 
@@ -197,10 +311,18 @@ mod tests {
                 base64: Some("bad!".into()),
             },
         ];
-        assert!(publish(parent.path(), "Example-web", &entries).is_err());
+        assert!(publish(parent.path(), "Example-web", &entries, |_| true).is_err());
         assert!(!parent.path().join("Example-web").exists());
+        let original = parent.path().join("Original-web");
+        fs::create_dir(&original).unwrap();
+        fs::write(original.join(INDEX), "original").unwrap();
+        assert!(publish(parent.path(), "Original-web", &entries, |_| true).is_err());
+        assert_eq!(
+            fs::read_to_string(original.join(INDEX)).unwrap(),
+            "original"
+        );
         entries[3].path = "../outside.png".into();
-        assert!(publish(parent.path(), "Example-web", &entries).is_err());
+        assert!(publish(parent.path(), "Example-web", &entries, |_| true).is_err());
         assert!(!parent.path().join("Example-web").exists());
     }
 }
