@@ -73,7 +73,9 @@ test('layer visibility mutes keyframe audio in timeline playback and Test Movie'
   await movie.getByRole('button', { name: 'Close ×', exact: true }).click();
   await page.getByRole('button', { name: 'Toggle visibility Effects', exact: true }).click();
   await play.click();
-  await expect.poll(levels).toEqual([.125, .125, .625]);
+  // Once visible, the Event has its own voice. The output gain restores headroom for both voices.
+  await expect.poll(async () => (await clock()).records.slice(2).map(record => record.samples[0] * record.gain))
+    .toEqual([.125, .5]);
   await stop.click();
 });
 
@@ -637,7 +639,7 @@ for (const stream of [false, true]) test(stream
   await timeline.click({ position: { x: 6 * 18 + 8, y: 40 + 28 * eventRow } });
   const sound = page.locator('[data-keyframe-properties]').getByRole('region', { name: 'Keyframe sound', exact: true });
   await sound.getByLabel('Library sound', { exact: true }).selectOption('tone');
-  await sound.getByLabel('Sound sync for Tone', { exact: true }).selectOption('event');
+  await sound.getByLabel('Sound sync for Tone', { exact: true }).selectOption({ label: 'Event' });
   const expected = { ...project, schemaVersion: Math.max(project.schemaVersion ?? 0, 75),
     audioClips: [...project.audioClips!, { ...event, id: expect.any(String) }] };
   await expect.poll(() => recovery(page)).toEqual(expected);

@@ -1,5 +1,5 @@
 import { symbolLayers, type AudioClip, type Layer, type Project, type SymbolDefinition } from '../../document/src';
-import { boundStreamAudioClip, skippedTimelineAudioStarts, timelineClipSamples } from './clip-timing';
+import { audioClipStopFrame, boundStreamAudioClip, skippedTimelineAudioStarts, timelineClipSamples } from './clip-timing';
 import { audioSampleRange, type PcmExposure } from './pcm';
 
 type GraphicTrack = { definition: SymbolDefinition; duration: number; clips: AudioClip[]; children: GraphicPlacement[] };
@@ -155,7 +155,7 @@ export function sceneSoundtrackClips(project: Project) {
     for (const { track, exposure } of sceneGraphicPasses(project, undefined, undefined, true)) {
       const end = exposure.localFrame + exposure.endFrame - exposure.startFrame;
       for (const clip of track.clips) {
-        if (clip.startFrame >= end) continue;
+        if (clip.startFrame >= end || (isFiniteEvent(clip) && clip.startFrame < exposure.localFrame)) continue;
         referenced.add(clip);
       }
     }
@@ -182,17 +182,46 @@ export function graphicClipSamples({ clip, exposure }: Pick<SymbolAudioCue, 'cli
     end: Math.min(timing.end, Math.round(exposure.endFrame * sampleRate / fps)), passSamples: timing.passSamples };
 }
 
+/** An Event starts only when its frame is visited. A Stop applies only if this
+ * placement subsequently reaches it. Neither a wrap nor removal stops a voice. */
+export function symbolSoundTrigger(clip: AudioClip, exposure: PcmExposure,
+  visitedEnd = exposure.localFrame + exposure.endFrame - exposure.startFrame): AudioClip | undefined {
+  if (clip.startFrame < exposure.localFrame || clip.startFrame >= exposure.localFrame + exposure.endFrame - exposure.startFrame) return;
+  const stop = audioClipStopFrame(clip);
+  return { ...clip, startFrame: clip.startFrame + exposure.startFrame - exposure.localFrame,
+    playbackFrames: stop !== undefined && stop < visitedEnd ? clip.playbackFrames : undefined };
+}
+
+export function isFiniteEvent(clip: AudioClip) {
+  return clip.startMode === 'event' && !clip.loopToEnd;
+}
+
 /** Synchronized sound from graphic instances on the containing scene's authored layers. */
 export function planSceneGraphicAudio(project: Project, signal?: AbortSignal, viewport?: GraphicAudioViewport) {
   const result: GraphicCue[] = [];
   const assets = viewport && new Map(project.assets.map(asset => [asset.id, asset.audio]));
   const range = viewport && audioSampleRange(viewport.first, viewport.end, project.fps, viewport.sampleRate);
   let visits = 0;
-  for (const { track, layerId, exposure } of sceneGraphicPasses(project, signal, viewport)) {
+  // An Event triggered before the viewport can still be audible inside it.
+  let lookback = 0;
+  if (viewport && assets) for (const symbol of project.symbols ?? []) for (const clip of symbol.timeline?.audioClips ?? []) {
+    const audio = assets.get(clip.assetId);
+    if (isFiniteEvent(clip) && audio) {
+      const { passSamples } = timelineClipSamples(clip, audio, project, viewport.sampleRate);
+      lookback = Math.max(lookback, Math.ceil(passSamples * (clip.repeatCount ?? 1) * project.fps / viewport.sampleRate) + 1);
+    }
+  }
+  const search = viewport && lookback ? { ...viewport, first: Math.max(0, viewport.first - lookback) } : viewport;
+  for (const { track, layerId, exposure } of sceneGraphicPasses(project, signal, search)) {
     for (const clip of track.clips) {
       if (++visits > 2000000) throw Error('Graphic symbol audio exceeds the scene mix budget.');
       if (clip.startFrame >= exposure.localFrame + exposure.endFrame - exposure.startFrame) continue;
-      const cue = { clip, exposure, symbolName: track.definition.name, layerId };
+      let cue: GraphicCue = { clip, exposure, symbolName: track.definition.name, layerId };
+      if (isFiniteEvent(clip)) {
+        const trigger = symbolSoundTrigger(clip, exposure);
+        if (!trigger) continue;
+        cue = { ...cue, clip: trigger, exposure: { startFrame: 0, localFrame: 0, endFrame: project.duration } };
+      }
       if (viewport && range && assets) {
         const audio = assets.get(clip.assetId);
         if (!audio) continue;

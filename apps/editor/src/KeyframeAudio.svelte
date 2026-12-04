@@ -71,7 +71,7 @@
         disabled={disabled || hasAudioPlaybackWindow(current)} onchange={event => changeSync(event.currentTarget, current)}>
         <option value="overlap">Allow overlap</option>
         <option value="if-idle">Start only if idle</option>
-        <option value="event">Event (Test Movie)</option>
+        <option value="event">Event</option>
         <option value="stream">Stream to next keyframe</option>
         {#if canStopEarlier}<option value="stop">Stop earlier instances</option>{/if}
       </select>

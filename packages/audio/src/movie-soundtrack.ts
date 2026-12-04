@@ -3,7 +3,7 @@ import { createMovieTreeRuntime } from '../../animation/src/movie-tree-clock';
 import { createMovieClock } from '../../animation/src/movie-clock';
 import { movieLayerView, symbolLayers, type AudioClip, type Project, type SymbolDefinition, type Vector } from '../../document/src';
 import { audioClipStopFrame, boundStreamAudioClip, skippedTimelineAudioStarts, timelinePlaybackSampleRate } from './clip-timing';
-import { createMovieGraphicAudio, graphicClipSamples, sceneSoundtrackClips, type LayerSymbolAudioCue } from './graphic-symbol-audio';
+import { createMovieGraphicAudio, graphicClipSamples, isFiniteEvent, symbolSoundTrigger, sceneSoundtrackClips, type LayerSymbolAudioCue } from './graphic-symbol-audio';
 import { audioSampleRange, type PcmExposure } from './pcm';
 
 export function hasPlacedMovieAudio(project: Project) {
@@ -75,9 +75,16 @@ export function movieLoopSampleRate(project: Project, baseRate: number) {
 
 export function planLoopingMovieSoundtrack(source: Project, sampleRate: number, signal?: AbortSignal,
   independent?: { dynamicStarts: boolean }) {
+  const plan = findLoopingMovieSoundtrack(source, sampleRate, signal, independent);
+  if (!plan) throw Error('Could not prepare a repeating Movie Clip soundtrack. Use Play once with Movie Clip audio.');
+  return plan;
+}
+
+/** Ordinary timeline playback can use the scene pass when there is no repeating movie mix. */
+export function findLoopingMovieSoundtrack(source: Project, sampleRate: number, signal?: AbortSignal,
+  independent?: { dynamicStarts: boolean }) {
   const { cues, events, loopStart, endFrame } = planMovieAudio(source, signal, undefined, sampleRate, independent);
-  if (loopStart === undefined || (!cues.length && !events.length))
-    throw Error('Could not prepare a repeating Movie Clip soundtrack. Use Play once with Movie Clip audio.');
+  if (loopStart === undefined || (!cues.length && !events.length)) return;
   return { cues, events, startFrame: loopStart, endFrame };
 }
 
@@ -130,14 +137,14 @@ function planMovieAudio(source: Project, signal?: AbortSignal, layerId?: string,
       count();
       if (clip.startFrame >= end) continue;
       if (result.length + events.length >= 10000) throw Error('Movie Clip audio exceeds the scene mix budget.');
-      if (visitedEnd !== undefined && separates(clip)) {
-        if (clip.startFrame < exposure.localFrame) continue;
-        const stop = audioClipStopFrame(clip);
-        events.push({
-          ...clip,
-          startFrame: exposure.startFrame + clip.startFrame - exposure.localFrame,
-          playbackFrames: stop !== undefined && stop < visitedEnd ? clip.playbackFrames : undefined,
-        });
+      const independentStart = visitedEnd !== undefined && separates(clip);
+      if (isFiniteEvent(clip) || independentStart) {
+        const trigger = symbolSoundTrigger(clip, exposure, visitedEnd);
+        if (!trigger) continue;
+        if (independent) events.push(trigger);
+        else result.push({ clip: trigger, symbolName, layerId, exposure: {
+          startFrame: 0, localFrame: 0, endFrame: exposure.endFrame,
+        } });
       } else {
         result.push({ clip, exposure, symbolName, layerId });
       }
@@ -234,5 +241,6 @@ function planMovieAudio(source: Project, signal?: AbortSignal, layerId?: string,
     }
   }
   for (const pass of playing.values()) finish(pass);
+  for (const cue of result) if (isFiniteEvent(cue.clip)) cue.exposure.endFrame = soundtrackEnd;
   return { cues: result, events, endFrame: soundtrackEnd, loopStart };
 }

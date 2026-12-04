@@ -144,6 +144,23 @@ it('finishes a non-looping timeline at its exclusive sample end and holds the la
  expect(nodes[0].disconnect).toHaveBeenCalledOnce();
 });
 
+it('keeps Event tails across a selected range wrap while reporting absolute timeline frames', () => {
+ const {context,nodes}=fixture();
+ context.createBuffer.mockImplementation((_channels?:number,length=0,rate=8000)=>({
+   length,duration:length/rate,copyToChannel:vi.fn(),
+ }));
+ const playback=startMovieAudioWithEvents(context as unknown as AudioContext,[new Float32Array(1600)],
+   [{startSample:800,channels:[new Float32Array(2400)]}],
+   {fps:10,startFrame:5,endFrame:7,sampleRate:8000,playbackGain:1,loop:true});
+ try {
+   expect(playback.position().frame).toBe(5);
+   context.currentTime=.21;
+   expect(playback.position()).toMatchObject({frame:5,absoluteFrame:7,eventsPlaying:true});
+   expect(nodes[1].start).toHaveBeenCalledWith(.1,0);
+   expect(nodes[1].stop).not.toHaveBeenCalled();
+ } finally { playback.stop(); }
+});
+
 it('keeps scene Event starts and stops on absolute sample boundaries inside the longer Movie Clip loop', () => {
  const { context, nodes } = fixture();
  context.createBuffer.mockImplementation((_channels?:number,length=0,rate=8000)=>({

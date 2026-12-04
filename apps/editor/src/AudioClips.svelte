@@ -24,7 +24,7 @@
  type Section = typeof sections[number]['id'];
  const syncHelp = {
    timeline: 'Plays from the start frame with the timeline.',
-   event: 'Starts on this frame and can keep playing after Test Movie stops the timeline.',
+   event: 'Starts when playback reaches this frame and plays to the end of the sound, even after the symbol changes frames or disappears.',
    'if-idle': 'Starts only when this sound is not already playing.',
    stream: 'Follows the playhead and stops at the next keyframe.',
  } as const;

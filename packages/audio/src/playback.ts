@@ -22,10 +22,10 @@ export function applyPlaybackPrecision(buffer:AudioBuffer,bitDepth:WavPcmBits){
   for(let i=0;i<samples.length;i++)samples[i]=Math.min(scale-1,Math.max(-scale,Math.round(samples[i]*scale)))/scale||0;
  }
 }
-function makePlaybackBuffer(quantize:typeof applyPlaybackPrecision){
+function makePlaybackBuffer(quantize:typeof applyPlaybackPrecision,maxPcmBytes:number){
  return function(context:AudioContext,channels:readonly Float32Array[],frames:number,sampleRate:number,bitDepth?:WavPcmBits){
  if(bitDepth!==undefined&&bitDepth!==8&&bitDepth!==16&&bitDepth!==24&&bitDepth!==32)throw Error('Invalid playback PCM precision.');
- if(!Array.isArray(channels)||channels.length<1||channels.length>2||frames*channels.length*4>MAX_AUDIO_PCM_BYTES)throw new Error('Invalid or oversized playback PCM.');
+ if(!Array.isArray(channels)||channels.length<1||channels.length>2||frames*channels.length*4>maxPcmBytes)throw new Error('Invalid or oversized playback PCM.');
  const sources=[...channels],tag=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Float32Array.prototype),Symbol.toStringTag)!.get!,length=Object.getOwnPropertyDescriptor(ArrayBuffer.prototype,'byteLength')!.get!;
  for(const channel of sources){if(tag.call(channel)!=='Float32Array'||channel.length!==frames)throw new Error('Playback channels must match the prepared range.');length.call(channel.buffer);for(const sample of channel)if(!Number.isFinite(sample)||Math.abs(sample)>1)throw new Error('Invalid playback samples.');}
  const buffer=context.createBuffer(sources.length,frames,sampleRate);
@@ -34,7 +34,7 @@ function makePlaybackBuffer(quantize:typeof applyPlaybackPrecision){
  return buffer;
  };
 }
-const playbackBuffer=makePlaybackBuffer(applyPlaybackPrecision);
+const playbackBuffer=makePlaybackBuffer(applyPlaybackPrecision,MAX_AUDIO_PCM_BYTES);
 
 /** Explicit playback on a caller-owned context. Creation is silent; dispose stops sources
  * but never closes the shared context. Seek pauses. Resume is guarded against intervening
@@ -138,19 +138,19 @@ export function startTimelineAudioPlayback(
 function createMovieAudioPlayback(audioSampleRange:typeof import('./pcm').audioSampleRange,
  audioFrameAtSample:typeof import('./transport').audioFrameAtSample,bufferFor:ReturnType<typeof makePlaybackBuffer>){
  return function startMovieAudioWithEvents(context:AudioContext,channels:readonly Float32Array[],events:readonly PreparedMovieEvent[],
- {fps,endFrame,sampleRate,playbackGain,loop=false,firstFrame=0,movieLoop}:Pick<AudioTransportConfig,'fps'|'endFrame'|'sampleRate'|'loop'>&{
-  playbackGain:number;firstFrame?:number;movieLoop?:MovieAudioLoop;
+ {fps,startFrame=0,endFrame,sampleRate,playbackGain,loop=false,firstFrame=startFrame,movieLoop}:Pick<AudioTransportConfig,'fps'|'endFrame'|'sampleRate'|'loop'>&{
+  playbackGain:number;startFrame?:number;firstFrame?:number;movieLoop?:MovieAudioLoop;
  },
 ){
- const frames=audioSampleRange(0,endFrame,fps,sampleRate).end;
+ const range=audioSampleRange(startFrame,endFrame,fps,sampleRate),frames=range.end-range.start;
  if(context.state!=='running'||fps>sampleRate||!Number.isFinite(playbackGain)||playbackGain<1||
-   !Number.isSafeInteger(firstFrame)||firstFrame<0||firstFrame>=endFrame)
+   !Number.isSafeInteger(firstFrame)||firstFrame<startFrame||firstFrame>=endFrame)
   throw Error('Invalid Event playback position or context.');
  if(movieLoop&&(!loop||firstFrame!==0||!Number.isSafeInteger(movieLoop.sceneFrames)||movieLoop.sceneFrames<1||
    !Number.isSafeInteger(movieLoop.startFrame)||movieLoop.startFrame<0||movieLoop.startFrame>=endFrame||
    movieLoop.startFrame%movieLoop.sceneFrames||endFrame%movieLoop.sceneFrames))
   throw Error('Invalid Movie Clip audio loop.');
- const firstSample=Math.round(firstFrame*sampleRate/fps),lookAhead=sampleRate/4;
+ const firstSample=Math.round(firstFrame*sampleRate/fps)-range.start,lookAhead=sampleRate/4;
  const repeatSample=movieLoop?Math.round(movieLoop.startFrame*sampleRate/fps):0,repeatLength=frames-repeatSample;
  // Independent Events repeat at the scene cadence, even if the mixed movie buffer has a longer period.
  const cuePeriod=movieLoop?movieLoop.sceneFrames*sampleRate/fps:frames;
@@ -318,12 +318,12 @@ function createMovieAudioPlayback(audioSampleRange:typeof import('./pcm').audioS
    const now=context.currentTime,at=cursor(now);
    if(!paused&&(loop||hasStarts))schedule(now,at);
    const sample=Math.min(frames-1,Math.floor(bufferSample(at)));
-   const frame=audioFrameAtSample(sample,0,endFrame,fps,sampleRate);
+   const frame=audioFrameAtSample(sample+range.start,startFrame,endFrame,fps,sampleRate);
    const pictureEnded=!loop&&at>=frames;
    let eventsPlaying=false;
    for(const cue of scheduled)if(cue.when<=now&&now<cue.end){eventsPlaying=true;break;}
    const tailPlaying=pictureEnded&&eventsPlaying;
-   return {frame:movieLoop?frame%movieLoop.sceneFrames:frame,absoluteFrame:passesAt(at)*(endFrame-(movieLoop?.startFrame??0))+frame,
+   return {frame:movieLoop?frame%movieLoop.sceneFrames:frame,absoluteFrame:passesAt(at)*(endFrame-(movieLoop?.startFrame??startFrame))+frame,
      ended:pictureEnded&&!tailPlaying,tailPlaying,eventsPlaying};
   },
   pause(){
@@ -352,5 +352,5 @@ function createMovieAudioPlayback(audioSampleRange:typeof import('./pcm').audioS
 // Bind the same transport in the editor and in the generated file://-capable player.
 export const startMovieAudioWithEvents=createMovieAudioPlayback(audioSampleRange,audioFrameAtSample,playbackBuffer);
 export function movieAudioPlaybackSource(){
- return `(${createMovieAudioPlayback.toString()})(${audioSampleRange.toString()},${audioFrameAtSample.toString()},(${makePlaybackBuffer.toString()})(${applyPlaybackPrecision.toString()}))`;
+ return `(${createMovieAudioPlayback.toString()})(${audioSampleRange.toString()},${audioFrameAtSample.toString()},(${makePlaybackBuffer.toString()})(${applyPlaybackPrecision.toString()},${MAX_AUDIO_PCM_BYTES}))`;
 }

@@ -284,6 +284,49 @@ it('uses an independent nested Movie Clip clock across parent wraps in an export
  stop.abort(Error('Cancelled'));
  expect(()=>planMovieSoundtrack(p,stop.signal)).toThrow('Cancelled');
 });
+it.each(['loop', 'movie', 'graphic inside movie'] as const)('lets a %s symbol Event finish after its placement disappears', async mode => {
+ const p=fixture(), clip=p.audioClips![0];
+ p.schemaVersion=79; p.duration=6; p.assets[0].audio!.frames=320;
+ delete p.audioClips;
+ const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:16,height:16,rotation:0,fill:'#ffffff',stroke:'#000000',strokeWidth:0,points:[]};
+ const sound={id:'sound',name:'Sound',width:16,height:16,shapes:[art],
+   timeline:{duration:2,keys:[],audioClips:[{...clip,layerId:'@base',startMode:'event' as const}]}};
+ let placed=symbolInstance(sound,0,0);
+ placed.symbolPlayback={mode:mode==='movie'?'movie':'loop',firstFrame:0};
+ p.symbols=[sound];
+ if (mode==='graphic inside movie') {
+   const parent={id:'parent',name:'Parent',width:16,height:16,shapes:[placed],timeline:{duration:3,keys:[]}};
+   p.symbols.push(parent);
+   placed=symbolInstance(parent,0,0);
+   placed.symbolPlayback={mode:'movie',firstFrame:0};
+ }
+ p.layers[0].keys=[{frame:0,shapes:[placed]},{frame:1,shapes:[]},{frame:2,shapes:[placed]},{frame:3,shapes:[]}];
+ const load=async()=>new Blob([pcm16WavFixture([Array<number>(320).fill(8192)])]);
+ const job={sceneAudioBaseRate:8000,includeMovieAudio:true};
+ const full=await prepareProjectAudio(p,load,{...job,separateEvents:true});
+ expect(full.eventSounds.map(e=>[e.startSample,e.channels[0].length])).toEqual([[0,320],[160,320]]);
+ expect(full.channels[0]).toEqual(new Float32Array(480));
+ const expected=new Float32Array(480).fill(.25).fill(.5,160,320);
+ expect((await prepareProjectAudio(p,load,job)).channels[0]).toEqual(expected);
+ expect((await prepareProjectAudio(p,load,{...job,startFrame:3,endFrame:4,sampleRate:8000,graphicViewport:{},movieViewport:{}})).channels[0]).toEqual(expected.slice(240,320));
+ p.symbols[0].timeline!.audioClips![0].startMode='stream';
+ expect((await prepareProjectAudio(p,load,job)).channels[0]).toEqual(new Float32Array(480).fill(.25,0,80).fill(.25,160,240));
+});
+
+it('plays the scene when a placed Movie Clip never reaches its Event key', async () => {
+ const p=fixture(), clip=p.audioClips![0];
+ p.schemaVersion=77;
+ const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:16,height:16,rotation:0,fill:'#ffffff',stroke:'#000000',strokeWidth:0,points:[]};
+ const symbol={id:'late',name:'Late',width:16,height:16,shapes:[art],timeline:{duration:4,keys:[],
+   audioClips:[{...clip,layerId:'@base',startFrame:3,startMode:'event' as const}]}};
+ const placed=symbolInstance(symbol,0,0); placed.symbolPlayback={mode:'movie',firstFrame:0};
+ p.symbols=[symbol]; p.layers[0].keys=[{frame:0,shapes:[placed]},{frame:1,shapes:[]}];
+ const result=await prepareProjectAudio(p,async()=>blob(),{sceneAudioBaseRate:8000,includeMovieAudio:true,
+   loopMovieAudio:'if-available',loopMovieEvents:true,separateEvents:true});
+ expect(result.eventSounds).toEqual([]);
+ expect(result.channels[0]).toEqual(new Float32Array(160).fill(.5));
+});
+
 it('schedules Movie Clip Events on reentry and applies only Stops reached by that instance', async () => {
  const p=fixture(), clip=p.audioClips![0];
  p.schemaVersion=77;p.duration=8;p.assets[0].audio!.frames=320;
@@ -464,7 +507,9 @@ it('keeps audible finite Events separate in a full scene preview', async () => {
  expect(full.eventSounds).toEqual([{startSample:80,channels:[new Float32Array(101).fill(.25)]}]);
  expect((await prepareProjectAudio(p,load)).channels[0]).toEqual(new Float32Array(160).fill(.75,80));
  expect(p).toEqual(before);
- await expect(prepareProjectAudio(p,load,{startFrame:1,separateEvents:true})).rejects.toThrow(/full scene/);
+ const range=await prepareProjectAudio(p,load,{startFrame:1,separateEvents:true});
+ expect(range.eventSounds).toEqual([{startSample:0,channels:[new Float32Array(101).fill(.25)]}]);
+ expect(range.channels[0]).toEqual(full.channels[0].slice(80));
  event.muted=true;
  expect((await prepareProjectAudio(p,load,{separateEvents:true})).eventSounds).toEqual([]);
  event.muted=false;

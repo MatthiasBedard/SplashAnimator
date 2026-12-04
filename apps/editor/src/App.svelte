@@ -180,7 +180,7 @@
   import { assertAudioKeyframePlacements, isAudioKeyframe } from '../../../packages/animation/src/audio-frame-anchors';
   import { needsStereoClipMix } from '../../../packages/audio/src/clip-timing';
   import { audioSampleRange, averageStereoChannels } from '../../../packages/audio/src/pcm';
-  import { hasSceneGraphicAudio, sceneSoundtrackAssets } from '../../../packages/audio/src/graphic-symbol-audio';
+  import { hasSceneGraphicAudio, isFiniteEvent, sceneSoundtrackAssets, sceneSoundtrackClips } from '../../../packages/audio/src/graphic-symbol-audio';
   import { hasPlacedMovieAudio, movieLoopSampleRate, offlineSceneSoundtrack, planLoopingMovieSoundtrack, planMovieSoundtrack, planMovieSoundtrackWithEvents } from '../../../packages/audio/src/movie-soundtrack';
   import { visibleLayerAudio } from '../../../packages/audio/src/visible-layer-audio';
   import { audioClipStopFrame, skippedTimelineAudioStarts, timelineWaveformSampleRate, waveformClipSamples, waveformMovieCues } from './audio-waveform';
@@ -276,11 +276,11 @@
       return;
     }
     const folder=timelineAudioFolder;
-    if(!folder||!sceneTimelineHasAudio||sampledStageMode||preview){playing=true;return;}
+    if(!folder||!(sceneTimelineHasAudio||sceneHasMovieAudio)||sampledStageMode||preview){playing=true;return;}
     startTimelineAudio(folder);
   }
   function canStartTimelineAudio(){
-    return !!(timelineAudioFolder&&sceneTimelineHasAudio&&!sampledStageMode&&!preview&&
+    return !!(timelineAudioFolder&&(sceneTimelineHasAudio||sceneHasMovieAudio)&&!sampledStageMode&&!preview&&
       !playing&&!timelineAudio&&!busy&&!gesture&&!timelineDrag&&!timelineScrub.active&&!timelineEdit.active&&
       !penDraft&&!modal&&!pendingDrawingJobs&&!futureTimelineBlock);
   }
@@ -299,13 +299,13 @@
     startTimelineAudio(folder,undefined,undefined,false,false,true);
     menu='';
   }
-  function startTimelineAudio(folder: string, range?: TimelineAudioRange, movieSession?: number, loop=true, includeMovieAudio=false, reverse=false){
+  function startTimelineAudio(folder: string, range?: TimelineAudioRange, movieSession?: number, loop=true, includeMovieAudio=playbackHasMovieAudio, reverse=false){
     if(busy||gesture||timelineDrag||penDraft||modal)return;
     try{
       const snapshot=clone($state.snapshot(project));
       const context=new AudioContext();
       const owner:TimelineAudioJob={context,controller:new AbortController(),source:project,scope:scopedSymbol,folder,revision:historyTick,
-        first:range?.startFrame??(reverse||(loop&&!includeMovieAudio)?frame:0),cursor:frame,range,movieSession,loop,includeMovieAudio,reverse};
+        first:range?.startFrame??(reverse||(loop&&(movieSession===undefined||!includeMovieAudio))?frame:0),cursor:frame,range,movieSession,loop,includeMovieAudio,reverse};
       timelineAudio=owner;
       error='';
       status='Preparing timeline audio…';
@@ -320,6 +320,7 @@
     const timeout=setTimeout(()=>{if(timelineAudio===owner){stopTimelineAudio();reportTimelineAudioFailure('Timeline audio preparation timed out.',owner.movieSession);}},60000);
     try{
       const store=audioDirectory(owner.folder);
+      const loopMovieClock=owner.includeMovieAudio && owner.loop && !range && owner.first===0;
       const prepare=async()=>{
         const {prepareProjectAudio}=await import('../../../packages/audio/src/project-preview');
         active();
@@ -329,16 +330,16 @@
           active();
           return new Blob([new Uint8Array(bytes)],{type:'audio/wav'});
         },{signal,timeoutMs:60000,visibleLayersOnly:true,sceneAudioBaseRate:owner.context.sampleRate,
-          separateEvents:owner.movieSession!==undefined,dynamicStarts:owner.movieSession!==undefined,
-          includeMovieAudio:owner.includeMovieAudio,loopMovieAudio:owner.includeMovieAudio&&owner.loop,
-          loopMovieEvents:owner.movieSession!==undefined&&owner.includeMovieAudio&&owner.loop,...range});
+          separateEvents:!owner.reverse,dynamicStarts:owner.movieSession!==undefined,
+          includeMovieAudio:owner.includeMovieAudio,loopMovieAudio:loopMovieClock && (owner.movieSession === undefined ? 'if-available' : true),
+          loopMovieEvents:loopMovieClock,...range});
       };
       const [mixed]=await Promise.all([prepare(),resumed]);
       active();
       const movieLoop=mixed.movieLoop?{startFrame:mixed.movieLoop.startFrame,sceneFrames:snapshot.duration}:undefined;
       owner.playback=mixed.eventSounds.length
         ?startMovieAudioWithEvents(owner.context,mixed.channels,mixed.eventSounds,{
-          fps:snapshot.fps,endFrame:mixed.movieLoop?.endFrame??snapshot.duration,sampleRate:mixed.sampleRate,playbackGain:mixed.playbackGain,movieLoop,
+          fps:snapshot.fps,startFrame:range?.startFrame,endFrame:range?.endFrame??mixed.movieLoop?.endFrame??snapshot.duration,sampleRate:mixed.sampleRate,playbackGain:mixed.playbackGain,movieLoop,
           loop:owner.loop,firstFrame:owner.first,
         })
         :startTimelineAudioPlayback(owner.context,mixed.channels,{
@@ -13302,7 +13303,8 @@
   const htmlLoopMovieAudio = $derived(htmlAudioFormat === 'wav-loop');
   const isIndependentAudioClip = (clip: AudioClip) =>
     (clip.startMode === 'event' || clip.startMode === 'if-idle') && !clip.loopToEnd;
-  const hasSceneEventAudio = $derived(!!project.audioClips?.some(isIndependentAudioClip));
+  const hasSceneEventAudio = $derived(!!project.audioClips?.some(isIndependentAudioClip) ||
+    (sceneHasGraphicAudio && sceneSoundtrackClips(project).some(isFiniteEvent)));
   const htmlUseMovieAudio = $derived(sceneHasMovieAudio && (htmlLoopMovieAudio ||
     ((htmlAudioFormat==='wav'||htmlAudioFormat==='opus'||htmlAudioFormat==='wav-events') &&
       (htmlIncludeMovieAudio || !sceneAudioAssets.length || htmlAudioFormat === 'wav-events' && !hasSceneEventAudio))));

@@ -5,8 +5,8 @@ import { MAX_AUDIO_FILE_BYTES, MAX_AUDIO_PCM_BYTES } from '../../document/src/au
 import {decodePcm16WavAsync} from './wav-async';
 import {mixTimelinePcmAsync} from './pcm-async';
 import {audioClipStopFrame,boundStreamAudioClip,hasIndependentSceneAudio,needsStereoClipMix,skippedTimelineAudioStarts,timelineClipSamples,timelinePlaybackSampleRate} from './clip-timing';
-import {graphicClipSamples,planSceneGraphicAudio} from './graphic-symbol-audio';
-import {movieLoopSampleRate,movieSoundtrackCuesInRange,planLoopingMovieSoundtrack,planMovieSoundtrack,planMovieSoundtrackWithEvents} from './movie-soundtrack';
+import {graphicClipSamples,isFiniteEvent,planSceneGraphicAudio} from './graphic-symbol-audio';
+import {findLoopingMovieSoundtrack,movieLoopSampleRate,movieSoundtrackCuesInRange,planLoopingMovieSoundtrack,planMovieSoundtrack,planMovieSoundtrackWithEvents} from './movie-soundtrack';
 
 /** Select the authored mix layout without changing the strict preparation defaults. */
 export function authoredProjectAudioChannels(project: Pick<Project, 'audioClips' | 'assets'>): 1 | 2 {
@@ -42,7 +42,7 @@ export class ProjectAudioDecodeCache {
 export interface ProjectAudioJob {
   signal?:AbortSignal; timeoutMs?:number; startFrame?:number; endFrame?:number; channelCount?:1|2; sampleRate?:number;
   visibleLayersOnly?:boolean; skipSilentSources?:boolean; separateEvents?:boolean; dynamicStarts?:boolean; sceneAudioBaseRate?:number;
-  includeMovieAudio?:boolean; loopMovieAudio?:boolean; loopMovieEvents?:boolean;
+  includeMovieAudio?:boolean; loopMovieAudio?:boolean|'if-available'; loopMovieEvents?:boolean;
   movieViewport?:{layerId?:string}; graphicViewport?:{layerId?:string}; decodeCache?:ProjectAudioDecodeCache;
 }
 export type PreparedMovieEvent = {startSample:number;channels:Float32Array[];assetId?:string;ifIdle?:boolean;stopSample?:number;startFrame?:number;stopFrame?:number;movieCue?:true};
@@ -67,11 +67,11 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   if(loopRate!==undefined)audioSampleRange(0,snapshot.duration,snapshot.fps,loopRate);
   if(job.loopMovieEvents&&(!job.loopMovieAudio||!job.separateEvents))
     throw Error('Movie Clip cues require independent loop playback.');
-  const looping=loopRate===undefined?undefined:planLoopingMovieSoundtrack(snapshot,loopRate,signal,
+  const planLoop=job.loopMovieAudio==='if-available'?findLoopingMovieSoundtrack:planLoopingMovieSoundtrack;
+  const looping=loopRate===undefined?undefined:planLoop(snapshot,loopRate,signal,
     job.loopMovieEvents?{dynamicStarts:!!job.dynamicStarts}:undefined);
   const liveStart=(clip:AudioClip)=>job.dynamicStarts&&clip.startMode==='if-idle'&&!clip.loopToEnd;
   const independent=(clip:AudioClip)=>!clip.loopToEnd&&(clip.startMode==='event'||liveStart(clip));
-  const rootClips=looping?authoredRoot.filter(clip=>clip.gain&&!clip.muted&&clip.playbackFrames!==0):authoredRoot;
   const startFrame=job.startFrame??0,endFrame=looping?.endFrame??job.endFrame??snapshot.duration;
   const graphicLayer=job.graphicViewport?.layerId;
   const viewport=job.graphicViewport&&job.sampleRate!==undefined?{
@@ -82,7 +82,10 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
     ? planMovieSoundtrackWithEvents(snapshot, signal, job.dynamicStarts) : undefined;
   const movieAudio=looping?.cues??movieEvents?.cues??(includeMovie?
     planMovieSoundtrack(snapshot,signal,job.movieViewport?.layerId):[]);
-  const graphics=scenePlayback&&!soloing?planSceneGraphicAudio(snapshot,signal,viewport):[];
+  const graphicCues=scenePlayback&&!soloing?planSceneGraphicAudio(snapshot,signal,viewport):[];
+  const graphics=job.separateEvents?graphicCues.filter(cue=>!isFiniteEvent(cue.clip)):graphicCues;
+  const rootClips=looping?authoredRoot.filter(clip=>clip.gain&&!clip.muted&&clip.playbackFrames!==0):[...authoredRoot];
+  if(job.separateEvents) for(const cue of graphicCues) if(isFiniteEvent(cue.clip)) rootClips.push(cue.clip);
   const exposed=looping?[]:[...graphics,
     ...(job.movieViewport&&job.sampleRate!==undefined?
       movieSoundtrackCuesInRange(snapshot,movieAudio,startFrame,endFrame,job.sampleRate):movieAudio)];
@@ -117,10 +120,9 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
     scenePlayback?timelinePlaybackSampleRate(audio,job.sceneAudioBaseRate!):first!.sampleRate);
   const range=audioSampleRange(startFrame,endFrame,snapshot.fps,sampleRate);
   if(!looping&&endFrame>snapshot.duration)throw new Error('Project audio range exceeds limits.');
-  if(job.separateEvents&&!looping&&(startFrame!==0||endFrame!==snapshot.duration))throw Error('Independent Event playback requires the full scene.');
   if(job.dynamicStarts&&!job.separateEvents)throw Error('Live Start cues require independent playback.');
   const gainFor=(clip:AudioClip,index:number)=>clip.playbackFrames===0||clip.muted||(soloing&&!clip.solo)||
-    (index<rootClips.length&&!liveStart(clip)&&skipped.has(clip.id))?0:clip.gain*(snapshot.audioMasterGain??1);
+    (index<rootClips.length&&!isFiniteEvent(clip)&&!liveStart(clip)&&skipped.has(clip.id))?0:clip.gain*(snapshot.audioMasterGain??1);
   const timelineBlocked=new Set<number>();
   if(timelineClips.some(liveStart)){
     const occupiedUntil=new Map<string,number>();
@@ -157,8 +159,9 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
     for(const [index,clip] of timelineClips.entries())if(independent(clip)&&!timelineBlocked.has(index)&&gainFor(clip,index)!==0){
       const audio=assets.get(clip.assetId)!.audio!,stopFrame=audioClipStopFrame(clip);
       const movieCue=!!looping&&index>=rootClips.length;
-      const timedStop=stopFrame!==undefined&&(movieCue||stopFrame<=snapshot.duration);
-      const {start,end}=timelineClipSamples(timedStop?{...clip,playbackFrames:undefined}:clip,audio,snapshot,sampleRate);
+      if(clip.startFrame<startFrame||clip.startFrame>=endFrame)continue;
+      const timedStop=stopFrame!==undefined&&(movieCue||stopFrame<=endFrame);
+      const {start,end}=timelineClipSamples({...clip,playbackFrames:undefined},audio,snapshot,sampleRate);
       const stopSample=timedStop?Math.round(stopFrame*sampleRate/snapshot.fps):undefined;
       if(end>start){
         events.set(index,{start,length:end-start,...(movieCue?{movieCue:true}:{}),
@@ -178,7 +181,7 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
   // Keep the full clip list for mix decisions and the output clock. Only read sources
   // needed by the requested range, and skip zero-gain sources in waveform jobs.
   const rendered = clips.map((clip, index) => {
-    if (clip.playbackFrames === 0) return false;
+    if (clip.playbackFrames === 0 || (job.separateEvents && index < timelineClips.length && independent(clip) && !events.has(index))) return false;
     if (job.skipSilentSources && gains[index] === 0) return false;
     if (!selectedRange) return true;
     const metadata = assets.get(clip.assetId)!.audio!;
@@ -258,8 +261,8 @@ export async function prepareProjectAudio(project:Project,load:(path:string,sign
     for(const [index,{start,length,stopSample,stopFrame,movieCue}] of events){
       const event=await mix([{...sources[index]!,startFrame:0,playbackFrames:undefined}],0,Math.ceil(length*snapshot.fps/sampleRate));
       const clip=clips[index];
-      eventSounds.push({startSample:start,channels:event.channels.map(channel=>channel.slice(0,length)),
-        ...(stopSample===undefined?{}:{stopSample}),
+      eventSounds.push({startSample:start-range.start,channels:event.channels.map(channel=>channel.slice(0,length)),
+        ...(stopSample===undefined?{}:{stopSample:stopSample-range.start}),
         ...(looping?{startFrame:clip.startFrame,...(stopFrame===undefined?{}:{stopFrame}),...(movieCue?{movieCue}: {})}:{}),
         ...(job.dynamicStarts?{assetId:clip.assetId,...(liveStart(clip)?{ifIdle:true}:{})}:{})});
     }

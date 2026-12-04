@@ -1,3 +1,4 @@
+import { installMovieAudioClock } from '../test-movie-audio';
 import { useSceneAudioWorkspace } from '../scene-audio-workspace';
 import { openExportSettings } from './export-settings';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -652,6 +653,45 @@ test('scene seeking auditions Movie Clip sounds without drawing them', async ({ 
   await verifyMovieClipWaveform(page);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
 });
+
+for (const mode of ['loop', 'movie', 'open symbol'] as const) {
+  test(`ordinary timeline Play lets a ${mode} symbol Event play past its frame`, async ({ page }) => {
+    const { project, bytes } = movieTimelineEventFixture();
+    const layer = project.layers[0], placed = layer.keys[0].shapes[0];
+    placed.symbolPlayback = { mode: mode === 'loop' ? 'loop' : 'movie', firstFrame: 0 };
+    project.layers = [layer];
+    layer.keys = [{ frame: 0, shapes: [placed] }, { frame: 1, shapes: [] }];
+    const folder = 'C:/SplashTests/MovieTimelineEvents.spl';
+    await page.addInitScript(({ project, folder, bytes }) => {
+      if (window !== window.top) return;
+      localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
+      Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+        invoke: async (command: string, args?: unknown) => {
+          if (command === 'project_audio_read') return Uint8Array.from(bytes).buffer;
+          if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
+          return null;
+        },
+      });
+    }, { project, folder, bytes: [...bytes] });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+    if (mode === 'open symbol') {
+      await page.getByRole('option', { name: `Library item ${project.symbols![0].name}`, exact: true }).click({button:'right'});
+      await page.getByRole('menuitem', { name: 'Edit timeline', exact: true }).click();
+      await expect(page.getByRole('main', { name: 'Symbol editing workspace', exact: true })).toBeVisible();
+    }
+    const clock = await installMovieAudioClock(page, 48000);
+    await page.getByRole('button', { name: 'Play animation', exact: true }).click();
+    await expect.poll(async () => (await clock()).records.some(r => r.samples.length === 9600)).toBe(true);
+    await page.evaluate(time => { Reflect.get(window, 'movieAudioClock').time = time; }, 1.5 / project.fps);
+    await expect(page.getByRole('region', { name: 'Timeline', exact: true }).getByText('Frame 2', { exact: false }).first()).toBeVisible();
+    const event = (await clock()).records.find(r => r.samples.length === 9600)!;
+    expect(event.samples.some(sample => sample !== 0)).toBe(true);
+    expect(event.when).toBe(0);
+    expect(event.stopped).toBe(false);
+    expect(event.scheduledStop ?? Infinity).toBeGreaterThanOrEqual(9600 / 48000);
+  });
+}
 
 test('Test Movie schedules Event cues authored in a Movie Clip independently of its picture', async ({ page }) => {
   const { project, bytes } = movieTimelineEventFixture();
