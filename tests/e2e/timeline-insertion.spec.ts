@@ -293,6 +293,21 @@ test('Insert blank keyframe in a Movie Clip tween holds until the next edited po
   await expect(page.getByRole('main', {name:'Symbol editing workspace', exact:true})).toBeVisible();
 });
 
+test('range F6 keeps consecutive Movie Clip tween keys through redo and save', async ({page}) => {
+  const { project } = editedMovieTweenFixture();
+  const { timeline, read, select } = await openTimeline(page, project);
+  await page.getByRole('option', {name: 'Library item Edited tween', exact: true}).dblclick();
+  await select(2, 0, 6, 0);
+  await timeline.press('F6');
+  await timeline.press('Control+z');
+  await timeline.press('Control+Shift+z');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', {name:'Save and return to scene', exact:true}).click();
+  const saved = (await read()).symbols![0].timeline!;
+  expect(saved.motionSpans?.map(span => [span.start, span.end])).toEqual(
+    [[0, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 8]]);
+});
+
 test('F6 and Insert keyframe preserve edited Movie Clip tween poses across reopening', async ({page}) => {
   const { project, layer } = editedMovieTweenFixture();
   const { timeline, read, point, select } = await openTimeline(page, project);

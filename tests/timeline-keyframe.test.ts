@@ -148,7 +148,7 @@ for (const kind of ['motion', 'shape'] as const)
             ),
           ).toBe(true),
         );
-        expect(result.layers[0].liveMotionSpans).toHaveLength(at === 1 || at === 7 ? 1 : 2);
+        expect(result.layers[0].liveMotionSpans).toHaveLength(2);
         result.layers[0].keys[1].shapes[0].x = 999;
         expect(p).toEqual(before);
       });
@@ -266,7 +266,7 @@ it('extends the tween when inserting exposures without promoting its former endp
 });
 
 for (const [end, at, ranges] of [
-  [8, 1, [[1, 8]]], [8, 4, [[0, 4], [4, 8]]], [8, 7, [[0, 7]]], [2, 1, []],
+  [8, 1, [[0, 1], [1, 8]]], [8, 4, [[0, 4], [4, 8]]], [8, 7, [[0, 7], [7, 8]]], [2, 1, [[0, 1], [1, 2]]],
 ] as const) {
   it(`promotes only symbol frame ${at} from a remembered tween ending at ${end}`, () => {
     const p = rememberedSymbolFixture(end);
@@ -425,14 +425,28 @@ it('does not change existing endpoint keys and retains legacy dedicated split li
     /three frames/,
   );
 });
-it('repeated insertion reaches adjacent frames without invalid one-interval recipes', () => {
-  let p = fixture();
-  const original = poses(p);
-  for (const at of [1, 7, 4, 3, 2, 5, 6]) p = prepareTimelineKeyframe(p, p.layers[0].id, at);
-  expect(p.layers[0].liveMotionSpans).toEqual([]);
-  poses(p).forEach((art, i) => expect(sameMotionArtwork(original[i], art)).toBe(true));
-  validateProject(p);
-});
+for (const scope of ['scene', 'symbol']) {
+  it(`keeps tween intervals between consecutive F6 keys in the ${scope} timeline`, () => {
+    const symbol = scope === 'symbol' ? 'symbol' : undefined;
+    const source = symbol ? rememberedSymbolFixture(8) : fixture();
+    const layer = source.layers[0];
+    const keyed = prepareTimelineFrameInsertion(source, layer.id, 1, 'key', undefined, symbol, 7);
+    const track = keyed.layers[0];
+    const spans = track.liveMotionSpans ?? track.motionSpans;
+    expect(spans?.map(({ start, end }) => [start, end])).toEqual(
+      Array.from({ length: 8 }, (_, i) => [i, i + 1]));
+    const original = symbol ? layer.keys.map(key => key.shapes) : poses(source);
+    for (let i = 0; i <= 8; i++)
+      expect(sameMotionArtwork(track.keys.find(key => key.frame === i)?.shapes, original[i])).toBe(true);
+    const extended = prepareTimelineFrameInsertion(keyed, layer.id, 3, 'frame', undefined, symbol);
+    const widened = extended.layers[0];
+    const span = (widened.liveMotionSpans ?? widened.motionSpans)?.find(span => span.start === 3);
+    expect(span?.end).toBe(5);
+    const middle = symbol ? widened.keys.find(key => key.frame === 4)!.shapes : poses(extended)[4];
+    expect(middle[0].x).toBeCloseTo((original[3][0].x + original[4][0].x) / 2);
+    validateProject(extended);
+  });
+}
 for (const at of [-1, 100000, NaN, Infinity, 1.2])
   it(`rejects raw invalid target ${at} atomically`, () => {
     const p = fixture(),

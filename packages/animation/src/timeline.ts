@@ -927,7 +927,7 @@ export function retimeLayerFrameRanges(
     const recipes = spans.map(span => {
       if (resized.has(span)) {
         const from = mapped(span.start), to = mapped(span.end);
-        if (to - from < 2) throw new Error('Retiming must leave at least three frames in every remembered span.');
+        if (to <= from) throw new Error('Retiming must keep tween endpoints in order.');
         return { ...span, start: from, end: to };
       }
       if (span.end <= start) return span;
@@ -1232,7 +1232,7 @@ export function pasteLayerFrames(project: Project, at: number, clipboard: LayerF
           !Number.isSafeInteger(span.end) ||
           span.start < 0 ||
           span.start < previousEnd ||
-          span.end - span.start < 2 ||
+          span.end <= span.start ||
           span.end >= track.clip.duration
         )
           throw new Error('Invalid clipboard motion span range.');
@@ -1654,9 +1654,8 @@ export function relocateFrameKeys(
             retimed[field]=keys;
           }
         }
-        // Coincident endpoints collapse; a single interval has no interior
-        // sample, matching ordinary Insert key's sparse split representation.
-        return to - from < 2 ? [] : [retimed];
+        // Only coincident endpoints collapse.
+        return to <= from ? [] : [retimed];
       }).sort((a, b) => a.start - b.start),
     };
   });
@@ -1716,7 +1715,7 @@ export function relocateFrameKeys(
   for (const plan of plans) {
     const layer = byId.get(plan.targetId)!;
     for (const recipe of plan.resized.values()) {
-      if (recipe.end - recipe.start < 2) continue;
+      if (recipe.end <= recipe.start) continue;
       if (layer.keys.some(key => recipe.start < key.frame && key.frame < recipe.end))
         throw Error('The moved tween would cross another keyframe.');
       const sampler = createMotionFrameSampler({ ...next, layers: [{ ...layer, visible: true }] }, layer.id, recipe);

@@ -35,6 +35,11 @@ function isolateTweenRange(
   // Remembered motion already has a stored pose at each frame. Keep those
   // keys when only part of the recipe is moving or being replaced.
   const layer = candidate.layers.find(layer => layer.id === layerId)!;
+  // The segment across each cut connects a moving key to a stationary key.
+  if (layer.liveMotionSpans?.some(partial)) {
+    layer.liveMotionSpans = layer.liveMotionSpans.filter(span => !partial(span));
+    if (!layer.liveMotionSpans.length) delete layer.liveMotionSpans;
+  }
   if (layer.motionSpans?.some(partial)) {
     layer.motionSpans = layer.motionSpans.filter(span => !partial(span));
     if (!layer.motionSpans.length) delete layer.motionSpans;

@@ -283,12 +283,10 @@ function prepareMovieSplit(
     halves[1].id = rightId;
     halves[1].start = at;
     splitSymbolPlacementKeys(span, at-span.start, halves);
-    const kept=halves.filter(half=>half.end-half.start>=2);
-    if(kept.length===1)kept[0].id=span.id;
     const draft: Layer = {
       ...layer,
       keys: [...layer.keys, { frame: at, shapes: middle }].sort((a, b) => a.frame - b.frame),
-      liveMotionSpans: layer.liveMotionSpans!.flatMap((s) => (s.id === span.id ? kept : [s])),
+      liveMotionSpans: layer.liveMotionSpans!.flatMap((s) => (s.id === span.id ? halves : [s])),
     };
     const view = { ...project, layers: project.layers.map((l) => (l.id === layer.id ? draft : l)) };
     const expected = selectionTrajectoryStamp(draft);

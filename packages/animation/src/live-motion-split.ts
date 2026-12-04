@@ -264,12 +264,10 @@ function splitLayer(project:Project,layer:Layer,span:LiveMotionSpan,at:number,ri
           row.keys.filter(key=>key.offset>offset).map(key=>({...key,offset:key.offset-offset}))
       }));
     }
-    const kept=halves.filter(half=>half.end-half.start>=2);
-    if(kept.length===1)kept[0].id=span.id;
     const draft: Layer = {
       ...layer,
       keys: [...layer.keys, { frame: at, shapes: middle }].sort((a, b) => a.frame - b.frame),
-      liveMotionSpans: layer.liveMotionSpans!.flatMap((s) => (s.id === span.id ? kept : [s])),
+      liveMotionSpans: layer.liveMotionSpans!.flatMap((s) => (s.id === span.id ? halves : [s])),
     };
     const view = { ...project, layers: project.layers.map((l) => (l.id === layer.id ? draft : l)) };
     validateProject(view);

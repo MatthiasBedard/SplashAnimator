@@ -99,7 +99,7 @@ it('promotes a range of tween poses and retains the surrounding motion', () => {
   expect(edited.layers[0].keys.map(key => key.frame)).toEqual([0, 3, 4, 5, 6, 8]);
   for (const key of edited.layers[0].keys)
     expect(key.shapes[0].x).toBeCloseTo(8 + 10 * key.frame, 10);
-  expect(edited.layers[0].liveMotionSpans?.map(span => [span.start, span.end])).toEqual([[0, 3], [6, 8]]);
+  expect(edited.layers[0].liveMotionSpans?.map(span => [span.start, span.end])).toEqual([[0, 3], [3, 4], [4, 5], [5, 6], [6, 8]]);
   expect(edited.duration).toBe(source.duration);
   expect(source).toEqual(before);
 });

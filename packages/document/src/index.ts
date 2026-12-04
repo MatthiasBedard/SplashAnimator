@@ -776,7 +776,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
           Number.isInteger(span.start) &&
           Number.isInteger(span.end) &&
           span.start >= 0 &&
-          span.end - span.start >= 2 &&
+          span.end > span.start &&
           span.end < 100000 &&
           span.start >= spanEnd &&
           typeof span.baseline === 'string',

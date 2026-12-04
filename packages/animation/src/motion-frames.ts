@@ -901,10 +901,11 @@ export function generateMotionFrames(
   opacityEase?: MotionEase,
   paintEase?: MotionEase,
   strokeColor = false,
+  allowAdjacent = false,
 ): void {
   opacityEase=captureOpacityEase(opacityEase);
   paintEase=capturePaintEase(paintEase,paint);
-  range(start, end, project.duration, ease);
+  range(start, end, project.duration, ease, allowAdjacent);
   validateMotionRotation(rotation);
   if (path) validateMotionPath(path);
   const selected = [...new Set(ids)];

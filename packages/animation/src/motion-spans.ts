@@ -214,6 +214,7 @@ function generateRemembered(
     opacityEase,
     paintEase,
     options?.strokeColor,
+    true,
   );
   for (const {layer,plans} of propertyPlans) for (const key of interior(layer,start,end)) {
     for(const apply of plans) apply(key);
@@ -475,7 +476,7 @@ export function createRememberedMotionSampler(
   end: number,
 ) {
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 ||
-      end - start < 2 || end >= project.duration)
+      end <= start || end >= project.duration)
     throw new Error('Choose an integer sample inside a valid motion range.');
   const selected = [...new Set(ids)];
   if (!selected.length) throw new Error('Choose motion tracks.');
@@ -1164,8 +1165,7 @@ export function splitBasicMotionSpan(project: Timeline, ids: string[], start: nu
     Object.assign(left,trackHalves[0]); Object.assign(right,trackHalves[1]);
     if(correspondences[0]) left.correspondence=clone(correspondences[0]);else delete left.correspondence;
     if(correspondences[1]) right.correspondence=clone(correspondences[1]);else delete right.correspondence;
-    const halves = [left, right].filter((half) => half.end - half.start >= 2);
-    if (halves.length) halves[0].id = span.id;
+    const halves = [left, right];
     return { layer, keys: draft.keys, spans: layer.motionSpans!.flatMap((s) => s === span ? halves : [s]) };
   });
   for (const item of prepared) {
@@ -1483,7 +1483,7 @@ export function moveBasicMotionSpan(
   if (
     ![start, end, at, nextEnd].every(Number.isSafeInteger) ||
     start < 0 ||
-    end - start < 2 ||
+    end <= start ||
     at < 0 ||
     end >= project.duration ||
     nextEnd >= project.duration
