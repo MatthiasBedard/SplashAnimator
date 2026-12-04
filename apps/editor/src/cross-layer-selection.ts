@@ -271,6 +271,12 @@ export type CrossLayerChange =
   /** `strokeMatrix` keeps editable ink widths, as in an active-layer scale or skew. */
   | { kind: 'transform'; matrix: Matrix; strokeMatrix?: Matrix }
   | { kind: 'delete' };
+/** Automatic tween endpoints keep their vector IDs and stacking order for interpolation. */
+export function crossEditMergesPaint(layer: Project['layers'][number], frame: number, kind: string) {
+  return layer.drawingMode === 'merge' && !((kind === 'move' || kind === 'transform') &&
+    layer.motionSpans?.some(span => span.autoRefresh && (span.start === frame || span.end === frame)));
+}
+
 /** Render-only proposals replace original layer/key paths immutably, including
  * aliased original key/shape storage. Proposed scenes never supply pick identity. */
 export function previewCurrentLayerChange(
@@ -299,7 +305,7 @@ export function previewCurrentLayerChange(
         if (mask && request.kind === 'delete' &&
             project.opacityBindings?.some(binding => binding.layerId === layer.id))
           throw Error('Delete masked opacity-bound artwork from its active layer.');
-        if (layer.drawingMode === 'merge' && !allowMerge)
+        if (crossEditMergesPaint(layer, frame, request.kind) && !allowMerge)
           throw Error(
             'Move merged paint on its active layer. Moving it across layers is not available yet.',
           );
@@ -307,7 +313,7 @@ export function previewCurrentLayerChange(
         const baked = layer.motionSpans?.filter(span => span.start <= key.frame && key.frame <= span.end);
         const endpointBlocked = request.kind === 'delete' ||
           (request.kind === 'move' && !request.x && !request.y) ||
-          frame !== key.frame || !!mask || layer.drawingMode === 'merge';
+          frame !== key.frame || !!mask || crossEditMergesPaint(layer, frame, request.kind);
         if (
           baked?.some(span => endpointBlocked || (frame !== span.start && frame !== span.end)) ||
           (live?.length && (endpointBlocked || live.some(span =>
@@ -357,7 +363,7 @@ export function previewCurrentLayerChange(
   for (const layer of layers) {
     const target = targets.get(layer.id);
     const mask = target?.mask;
-    if (foregroundMove && target?.ids.size && layer.drawingMode === 'merge' &&
+    if (foregroundMove && target?.ids.size && crossEditMergesPaint(layer, frame, request.kind) &&
         (request.kind === 'transform' || (request.kind === 'move' && (request.x || request.y))))
       keyAt(layer, frame).shapes.sort((a, b) => Number(target.ids.has(a.id)) - Number(target.ids.has(b.id)));
     if (!target?.ids.size || !mask) continue;
@@ -448,7 +454,7 @@ export function prepareDeferredCurrentLayerChange(
   validateLiveGraphicData(change);
   const requested = new Set(selection), masked = crossLayerMaskTracks(project);
   const held = currentLayerKeys(project, frame).flatMap(({ layer, keys: [key] }) => {
-    if (layer.drawingMode !== 'merge') return [];
+    if (!crossEditMergesPaint(layer, frame, change.kind)) return [];
     const ids = expandSelection(key.shapes,
       key.shapes.filter((s) => requested.has(multiFrameId(layer.id, key.frame, s.id))).map((s) => s.id), []);
     if (!ids.length) return [];
@@ -589,7 +595,7 @@ export async function prepareMergedCurrentLayerChange(
       .map(({ layer, key: originalKey, keys: [key], mask }) => ({
         layer: layer.id,
         originalKey,
-        merge: layer.drawingMode === 'merge',
+        merge: crossEditMergesPaint(layer, frame, request.kind),
         mask,
         ids: expandSelection(
           key.shapes,

@@ -2981,3 +2981,42 @@ test('Movie Clip collision layer is created in the shared timeline and survives 
   await f.open('library');
   await expect(row).toBeVisible();
 });
+
+for (const mode of ['active', 'visible'] as const) {
+  for (const tween of [false, true]) {
+    test(`symbol stage drag keys the current ${tween ? 'tween' : 'held'} frame in ${mode} layers`, async ({ page }) => {
+      const f = await setup(page, true);
+      const point = await f.screen(120, 100);
+      await f.open('stage');
+      const timeline = page.getByLabel('Timeline frames', { exact: true });
+      if (tween) {
+        await timeline.click({ button: 'right', position: { x: 8, y: 40 } });
+        await page.getByRole('menuitem', { name: 'Convert to motion tween', exact: true }).click();
+      }
+      await page.getByLabel('Selection layers', { exact: true }).selectOption(mode);
+      await timeline.click({ position: { x: 44, y: 40 } });
+      await page.mouse.move(point.x, point.y);
+      await page.mouse.down();
+      await page.mouse.move(point.x + 25, point.y + 10, { steps: 4 });
+      await page.mouse.up();
+      await expect(page.getByText(/^Error:/).first()).not.toBeVisible();
+      await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+      await expect(page.getByRole('button', {name:'Save and return to scene',exact:true})).toHaveCount(0);
+      await expect.poll(async () => (await f.read()).symbols![0]).not.toEqual(f.definition);
+      const clip = (await f.read()).symbols!.find(s => s.id === 'clip')!;
+      expect(clip.timeline!.keys.map(key => key.frame)).toContain(2);
+      const key = clip.timeline!.keys.find(key => key.frame === 2)!;
+      expect(key.shapes[0].x).toBeGreaterThan(clip.shapes[0].x);
+      expect(clip.shapes[0].x).toBe(clip.timeline!.keys.find(key => key.frame === 4)!.shapes[0].x);
+      if (tween) {
+        expect(clip.timeline!.motionSpans?.map(span => [span.start, span.end])).toEqual([[0, 2], [2, 4]]);
+        for (const adjacent of [1, 3]) {
+          const neighbor = clip.timeline!.keys.find(k => k.frame === adjacent)!;
+          expect(neighbor.shapes[0].x).toBeCloseTo(key.shapes[0].x / 2);
+        }
+      } else {
+        expect(clip.timeline!.keys.map(k => k.frame)).toEqual([2, 4]);
+      }
+    });
+  }
+}

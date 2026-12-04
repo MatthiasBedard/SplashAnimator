@@ -908,9 +908,17 @@ export function splitSimpleMotionEase(ease: Ease, fraction: number): [Ease, Ease
   throw new Error('Preserved splits support Linear, Ease in, Ease out, the midpoint of Ease in-out, or representable custom cubic curves.');
 }
 
+// A moved endpoint regenerates its neighbors. Subdividing an 8-bit color
+// interpolation can round a channel one step differently on either half.
+function sameSplitColor(a: string, b: string, mode: 'exact' | 'edit-endpoint') {
+  if (a.toLowerCase() === b.toLowerCase()) return true;
+  if (mode === 'exact' || !/^#[0-9a-f]{6}$/i.test(a) || !/^#[0-9a-f]{6}$/i.test(b)) return false;
+  return [1, 3, 5].every(i => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) <= 1);
+}
+
 /** Promote one interior key, then reapply the recipe independently to both halves.
  * Default mode reauthors both halves; preserve mode restricts supported simple easing. */
-export function splitBasicMotionSpan(project: Timeline, ids: string[], start: number, end: number, at: number, preserve = false, allowAdjacent = false) {
+export function splitBasicMotionSpan(project: Timeline, ids: string[], start: number, end: number, at: number, preserve = false, allowAdjacent = false, colorMode: 'exact' | 'edit-endpoint' = 'exact') {
   const minimum = allowAdjacent ? 1 : 2;
   if (![start, end, at].every(Number.isSafeInteger) || at - start < minimum || end - at < minimum)
     throw new Error('Split requires at least three frames in each half.');
@@ -1112,11 +1120,11 @@ export function splitBasicMotionSpan(project: Timeline, ids: string[], start: nu
           };
           if(a.kind==='symbol' && JSON.stringify(a.symbolPlayback)!==JSON.stringify(b.symbolPlayback))
             throw new Error('Preserved split changed symbol playback phase or mode.');
-          if(span.fillColorKeys && a.fill.toLowerCase()!==b.fill.toLowerCase()) throw Error('Preserved split would change a rounded fill color.');
-          if(span.options?.strokeColor && a.stroke.toLowerCase() !== b.stroke.toLowerCase())
+          if(span.fillColorKeys && !sameSplitColor(a.fill, b.fill, colorMode)) throw Error('Preserved split would change a rounded fill color.');
+          if(span.options?.strokeColor && !sameSplitColor(a.stroke, b.stroke, colorMode))
             throw Error('Preserved split cannot reproduce rounded stroke colors.');
           if(span.options?.paint){
-            const color=(x:string,y:string)=>{if(x.toLowerCase()!==y.toLowerCase()) throw new Error('Preserved split cannot reproduce rounded paint colors.');};
+            const color=(x:string,y:string)=>{if(!sameSplitColor(x, y, colorMode)) throw new Error('Preserved split cannot reproduce rounded paint colors.');};
             color(a.fill,b.fill);color(a.stroke,b.stroke);
             if(Boolean(a.gradient)!==Boolean(b.gradient)||a.gradient?.stops.length!==b.gradient?.stops.length) throw new Error('Preserved split changed gradient paint structure.');
             a.gradient?.stops.forEach((stop,index)=>{const original=b.gradient!.stops[index];color(stop.color,original.color);compare(stop.opacity??1,original.opacity??1);});

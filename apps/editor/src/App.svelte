@@ -34,7 +34,7 @@
   import NumberSlider from './NumberSlider.svelte';
   import GradientRamp from './GradientRamp.svelte';
   import LibraryHeader from './LibraryHeader.svelte';
-  import {prepareAudioCutKeys,prepareTimelineFrameInsertion,prepareTimelineRowInsertions,type AudioCutAnchor,type TimelineCellCommand} from './timeline-keyframe';
+  import {prepareAudioCutKeys,prepareTimelineMoveKey,prepareTimelineFrameInsertion,prepareTimelineRowInsertions,type AudioCutAnchor,type TimelineCellCommand} from './timeline-keyframe';
   import {openMotionAt,timelineHeldKey,timelineTweenCell,tweenCellKind} from './timeline-tween-cell';
   import {prepareTimelineFrameMove} from './timeline-frame-move';
   import {captureAnimatedFrameClipboard,prepareAnimatedFramePaste,type AnimatedFrameClipboard} from '../../../packages/animation/src/animated-frame-clipboard';
@@ -2058,7 +2058,7 @@
   import {admitSymbolGroup,admitSymbolStageContext,stageSymbolEditContext} from './symbol-stage-ownership';
   import {drawPaintTransformHandles,editedGradientKey,hitPaintTransformHandle,type PaintTarget} from './paint-transform-handles';
   import { dragGradientHandle, gradientHandles, type GradientHandle } from '../../../packages/geometry/src/gradient';
-  import {currentLayerKeys,currentLayerPointTracks,currentLayerMembers,selectCurrentLayers,previewCurrentLayerChange,prepareCurrentLayerChange,prepareMergedCurrentLayerChange,prepareDeferredCurrentLayerChange,type CrossLayerChange} from './cross-layer-selection';
+  import {currentLayerKeys,currentLayerPointTracks,currentLayerMembers,selectCurrentLayers,previewCurrentLayerChange,prepareCurrentLayerChange,prepareMergedCurrentLayerChange,crossEditMergesPaint,prepareDeferredCurrentLayerChange,type CrossLayerChange} from './cross-layer-selection';
   import {copyCurrentLayers,pasteCurrentLayers,type CrossLayerClipboard} from './cross-layer-clipboard';
   import CrossLayerGroup from './CrossLayerGroup.svelte';
   import {prepareCurrentLayerGroup,type CrossLayerGroupCommand} from './cross-layer-group';
@@ -7604,7 +7604,7 @@
       const ids = new Set(expandSelection(pick.roots, [pick.shapeId], []));
       const roots = pick.roots.filter(shape => ids.has(shape.id));
       const selectSymbol = roots.length === 1 && roots[0].kind === 'symbol' && directMember(roots[0]);
-      if (!roots.length || (acrossLayers && !selectSymbol)) return false;
+      if (!roots.length) return false;
       e.preventDefault();
       canvas.focus({ preventScroll: true });
       admit();
@@ -7641,6 +7641,11 @@
     }
   }
 
+  function moveNeedsKey(layer: Project['layers'][number], at: number) {
+    return timelineHeldKey(layer, at).frame !== at ||
+      !!layer.motionSpans?.some(span => span.autoRefresh && span.start < at && at < span.end);
+  }
+
   function moveHeldSelection(
     before: Project, offset: Point, junctionEdits: Iterable<Vector> = [], admit = () => {}, operation?: Matrix,
   ) {
@@ -7652,9 +7657,11 @@
           frame !== at || layerId !== track || scopedSymbol !== scope || !samePaintIds([...moving], selected))
         throw Error('The original selection or timeline changed. Try moving again.');
     };
-    const candidate = prepareTimelineFrameInsertion(before, track, at, 'key', current, scope?.session.id);
+    const candidate = prepareTimelineMoveKey(before, track, at, current, scope?.session.id);
     const index = candidate.layers.findIndex(layer => layer.id === track);
     const layer = candidate.layers[index];
+    const tweenBaseline = layer.motionSpans?.some(span => span.start === at || span.end === at)
+      ? { layers: [structuredClone(layer)] } : undefined;
     const key = layer.keys.find(key => key.frame === at)!;
     const moved = key.shapes.filter(shape => moving.has(shape.id));
     if (moved.length !== moving.size) throw Error('The inserted key lost selected artwork.');
@@ -7668,6 +7675,7 @@
     // Tween endpoints keep their artwork order and the playback settings from F6.
     if (layer.drawingMode === 'merge' && !key.openMotionTween && !tweenOwnsPaintKey(layer, at))
       key.shapes.sort((a,b) => Number(moving.has(a.id)) - Number(moving.has(b.id)));
+    if (tweenBaseline) refreshChangedBasicMotionSpans({ ...candidate, ...tweenBaseline }, candidate);
     validateLiveGraphicData(candidate);
     validateProject(candidate);
     sampleMovedTweenEndpoints(candidate, track, at);
@@ -8755,7 +8763,7 @@
       const originalKey = keyAt(g.before.layers.find(l => l.id === layerId)!, frame);
       const originals = originalKey.shapes.filter(s => selected.includes(s.id));
       const offset = { x: p.x - g.start.x, y: p.y - g.start.y };
-      const held = originalKey.frame !== frame;
+      const held = moveNeedsKey(g.before.layers.find(l => l.id === layerId)!, frame);
       if (held && !originals.length) return;
       const delta = held && !offset.x && !offset.y ? offset : snapSelectionOffset(offset, e.altKey, originals, g, g.before, g.start);
       if (held) {
@@ -8763,8 +8771,11 @@
         // its edits in a provisional key, and discard it if the move is a no-op.
         if (!delta.x && !delta.y) {
           g.heldMoveOffset = undefined;
-          if (keyAt(activeLayer, frame).frame === frame)
+          if (originalKey.frame === frame) {
+            activeLayer.keys = activeLayer.keys.map(key => key.frame === frame ? clone(originalKey) : key);
+          } else if (keyAt(activeLayer, frame).frame === frame) {
             activeLayer.keys = activeLayer.keys.filter(key => key.frame !== frame);
+          }
           snapLines = {};
           return;
         }
@@ -9011,7 +9022,7 @@
         const moved = owner.operation.some((n,i)=>n!==[1,0,0,1,0,0][i]);
         const key = keyAt(activeLayer, frame);
         const heldSymbolTransform = g.kind === 'resize' && owner.originals.length === 1 && owner.originals[0].kind === 'symbol';
-        if (moved && key.frame !== frame && (g.kind === 'move' || heldSymbolTransform)) {
+        if (moved && moveNeedsKey(activeLayer, frame) && (g.kind === 'move' || heldSymbolTransform)) {
           const offset = { x: owner.operation[4], y: owner.operation[5] };
           moveHeldSelection(g.before, offset, owner.junctionEdits?.values(), admit, heldSymbolTransform ? owner.operation : undefined);
           preparedHeldMove = true;
@@ -11858,7 +11869,21 @@
       }
       const snapshot=structuredClone($state.snapshot(source));current();if(selectionTrajectoryStamp(snapshot)!==signature)throw Error('Original cross-layer snapshot changed during cloning.');
       const request=structuredClone($state.snapshot(change));current();
-      const requested=new Set(selection),merges=currentLayerKeys(snapshot,at).some(({layer,keys:[key]})=>layer.drawingMode==='merge'&&key.shapes.some(s=>requested.has(multiFrameId(layer.id,key.frame,s.id))));
+      let editSource = snapshot, editSelection = selection;
+      if ((request.kind === 'move' && (request.x || request.y)) ||
+          (request.kind === 'transform' && request.matrix.some((value, i) => value !== originalStrokeBasis[i]))) {
+        const requested = new Set(selection), remap = new SvelteMap<string, string>();
+        for (const {layer, key} of currentLayerKeys(snapshot, at)) {
+          if (!moveNeedsKey(layer, at)) continue;
+          const picked = key.shapes.filter(shape => requested.has(multiFrameId(layer.id, key.frame, shape.id)));
+          if (!picked.length) continue;
+          editSource = prepareTimelineMoveKey(editSource, layer.id, at, current, scopedSymbol?.session.id);
+          for (const shape of picked)
+            remap.set(multiFrameId(layer.id, key.frame, shape.id), multiFrameId(layer.id, at, shape.id));
+        }
+        editSelection = selection.map(id => remap.get(id) ?? id);
+      }
+      const requested=new Set(editSelection),merges=currentLayerKeys(editSource,at).some(({layer,keys:[key]})=>crossEditMergesPaint(layer,at,request.kind)&&key.shapes.some(s=>requested.has(multiFrameId(layer.id,key.frame,s.id))));
       let candidate:Project,retained:string[],deferred:ReturnType<typeof prepareDeferredCurrentLayerChange>=null;
       if(request.kind==='group'||request.kind==='ungroup'){
         const result=prepareCurrentLayerGroup(snapshot,at,selection,request,current);current();candidate=result.project;retained=result.selected;
@@ -11874,21 +11899,21 @@
         const options={rebuild:rebuildCurrentLayerInWorker,signal:job.controller.signal,admit:current};
         const result=request.kind==='cut'?await prepareMergedCurrentLayerChange(snapshot,at,selection,{kind:'delete'},options):await pasteCurrentLayers(snapshot,at,captured,!!request.inPlace,options);
         current();candidate=result.project;retained=result.selected;
-      }else if(merges&&(request.kind==='move'||request.kind==='transform')&&(deferred=prepareDeferredCurrentLayerChange(snapshot,at,selection,request))){
+      }else if(merges&&(request.kind==='move'||request.kind==='transform')&&(deferred=prepareDeferredCurrentLayerChange(editSource,at,editSelection,request))){
         // Like the active layer, place the artwork now and cut once the selection is released.
-        current();candidate=deferred.project;retained=selection;
+        current();candidate=deferred.project;retained=editSelection;
       }else if(merges){
-        const display=previewCurrentLayerChange(snapshot,at,selection,request,undefined,true,true);current();
+        const display=previewCurrentLayerChange(editSource,at,editSelection,request,undefined,true,true);current();
         job={controller:new AbortController(),display,valid:()=>valid()&&projectRenderSignature===renderSignature};
         crossLayerJob=job;busy=true;status='Resolving selected paint across layers…';
         const rebuild:typeof rebuildCurrentLayerInWorker = request.kind==='move'||request.kind==='transform'
           ? (shapes,ids,curves,signal)=>mergeSelectedArtworkInWorker(shapes,ids,curves,signal,ids,request.kind==='move'?shapes.filter(s=>!s.groups?.length).map(s=>s.id):undefined)
           : rebuildCurrentLayerInWorker;
-        const result=await prepareMergedCurrentLayerChange(snapshot,at,selection,request,{rebuild,signal:job.controller.signal,admit:current});
+        const result=await prepareMergedCurrentLayerChange(editSource,at,editSelection,request,{rebuild,signal:job.controller.signal,admit:current});
         current();candidate=result.project;retained=result.selected;
       }else{
-        candidate=prepareCurrentLayerChange(snapshot,at,selection,request);
-        const known=new Set(crossLayerIds(candidate));retained=selection.filter(id=>known.has(id));
+        candidate=prepareCurrentLayerChange(editSource,at,editSelection,request);
+        const known=new Set(crossLayerIds(candidate));retained=editSelection.filter(id=>known.has(id));
       }
       const output=selectionTrajectoryStamp(candidate),encoded=JSON.stringify(candidate),admitted=structuredClone(candidate),
         label=change.kind==='group'?'Group cross-layer artwork':change.kind==='ungroup'?'Ungroup cross-layer artwork':change.kind==='cut'?'Cut cross-layer artwork':change.kind==='paste'?(change.inPlace?'Paste cross-layer artwork in place':'Paste cross-layer artwork'):change.kind==='duplicate'?'Duplicate cross-layer artwork':change.kind==='delete'?'Delete cross-layer artwork':change.kind==='move'?'Move cross-layer artwork':'Transform cross-layer artwork',
@@ -15080,7 +15105,7 @@
       const preserveContours = keepsTweenPaintContours();
       const deferPaint = !preserveContours && activeLayer.drawingMode === 'merge';
       const revision = historyTick;
-      const createsKey = keyAt(activeLayer, frame).frame !== frame;
+      const createsKey = moveNeedsKey(activeLayer, frame);
       const before = edit('Nudge selection', () => {
         const chosen = new Set(selected);
         const delta = {x:key==='arrowleft'?-n:key==='arrowright'?n:0,y:key==='arrowup'?-n:key==='arrowdown'?n:0};

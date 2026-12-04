@@ -175,6 +175,20 @@ export function prepareAudioCutKeys(source: Project, clips: readonly AudioClip[]
   }
   return candidate;
 }
+/** A drag edits the sampled pose. Ordinary F6 still requires an exact preserved split. */
+export function prepareTimelineMoveKey(source: Project, layerId: string, at: number,
+    validate: () => void, symbolId?: string) {
+  const span = source.layers.find(layer => layer.id === layerId)?.motionSpans?.find(span =>
+    span.autoRefresh && span.start < at && at < span.end);
+  if (!span) return prepareTimelineFrameInsertion(source, layerId, at, 'key', validate, symbolId);
+  validate();
+  const candidate = structuredClone(source);
+  splitBasicMotionSpan(candidate, [layerId], span.start, span.end, at, true, true, 'edit-endpoint');
+  validateProject(candidate);
+  validate();
+  return candidate;
+}
+
 /** The clicked authoring column owns the target independently of the current
  * playable frame. Duration extension is part of the same detached edit. */
 export function prepareTimelineFrameInsertion(
