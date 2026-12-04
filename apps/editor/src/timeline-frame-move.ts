@@ -5,6 +5,7 @@ import {
   type FrameTrackMapping,
 } from '../../../packages/animation/src/timeline';
 import { selectionTrajectoryStamp } from '../../../packages/animation/src/selection-trajectory';
+import { splitBasicMotionSpan } from '../../../packages/animation/src/motion-spans';
 import { prepareTimelineKeyframe } from './timeline-keyframe';
 
 const preparing = new WeakMap<Project, { invalid: boolean }>();
@@ -119,13 +120,21 @@ export function prepareTimelineFrameMove(
           if (span.start >= start && span.end <= end && occupied.has(span.id)) span.id = id();
       }
     }
-    if (!copy && start === end && at !== start) {
+    if (!copy && at !== start) {
       for (const { sourceId, targetId } of routes) {
-        const layer = candidate.layers.find((l) => l.id === sourceId);
-        if (
-          sourceId === targetId &&
-          layer?.liveMotionSpans?.some((s) => s.start < start && start < s.end)
-        )
+        if (sourceId !== targetId) continue;
+        const layer = candidate.layers.find(l => l.id === sourceId);
+        if (!layer || layer.locked) continue;
+        for (const frame of new Set([start, end])) {
+          const span = layer.motionSpans?.find(s => s.start < frame && frame < s.end);
+          if (span) {
+            const visible = layer.visible;
+            layer.visible = true;
+            splitBasicMotionSpan(candidate, [sourceId], span.start, span.end, frame, true, true);
+            layer.visible = visible;
+          }
+        }
+        if (start === end && layer.liveMotionSpans?.some(s => s.start < start && start < s.end))
           candidate = prepareTimelineKeyframe(candidate, sourceId, start, false, current);
       }
     }

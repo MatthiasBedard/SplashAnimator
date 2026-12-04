@@ -3,7 +3,7 @@ import { copyLayerArtwork } from './layers';
 import { isAudioKeyframe, planAudioFrameAnchors, retimeAudioKeyframes } from './audio-frame-anchors';
 import { mapFrameAnnotations, moveFrameAnnotations, publishFrameAnnotations, retimeFrameAnnotations } from './frame-annotations';
 import { graphicFrameAtAge } from './motion-symbols';
-import { createBasicMotionSpan, reverseBasicMotionSpan } from './motion-spans';
+import { createBasicMotionSpan, retimeRememberedRecipe, reverseBasicMotionSpan } from './motion-spans';
 import { clearFrames, copyFrames, placeFrameClip, moveFrames as moveExposures, type FrameClip } from './frame-exposures';
 export { clearFrames, copyFrames, type FrameClip } from './frame-exposures';
 import { createMotionFrameSampler } from './motion-frames';
@@ -1578,32 +1578,40 @@ export function relocateFrameKeys(
       throw Error('Choose existing, unlocked source and destination layers.');
     const across = sourceId !== targetId;
     const complete = across || copy;
-    const keys = clone(source.keys.filter((k) => k.frame >= start && k.frame <= end)),
-      spans = source.motionSpans?.filter((s) => s.start <= end && s.end >= start) ?? [];
+    const selectedFrame = (frame: number) => start <= frame && frame <= end;
+    const moved = (frame: number) => selectedFrame(frame) ? frame + offset : frame;
+    const spans: BasicMotionSpan[] = [];
+    const resized = new Map<BasicMotionSpan, BasicMotionSpan>();
+    const generated = new Set<number>();
     const live = complete ? source.liveMotionSpans?.filter(span => span.start <= end && span.end >= start) ?? [] : [];
     if (live.some(span => span.start < start || span.end > end))
       throw Error(copy ? 'Select the complete live tween to copy it.' : 'Select the complete live tween to move it to another layer.');
-    for (const span of spans) {
-      if (span.start < start || span.end > end)
+    for (const span of source.motionSpans ?? []) {
+      if (span.end < start || span.start > end) continue;
+      const entireSpan = selectedFrame(span.start) && selectedFrame(span.end);
+      if (!entireSpan && (complete || (!selectedFrame(span.start) && !selectedFrame(span.end))))
         throw Error(`${copy ? 'Copy' : 'Move'} the complete remembered motion span or detach it first.`);
-      checkMotionReconstruction(
-        next,
-        { ...source, visible: true },
-        span,
-        requireOwnedMotionInterior(source, span),
-        'Refresh remembered motion before moving its keyframes.',
-      );
+      const interior = requireOwnedMotionInterior(source, span);
+      checkMotionReconstruction(next, { ...source, visible: true }, span, interior,
+        'Refresh remembered motion before moving its keyframes.');
+      if (entireSpan) spans.push(span);
+      else {
+        const from = moved(span.start), to = moved(span.end);
+        if (to < from) throw Error('Move a tween key before its next endpoint or onto it to replace it.');
+        resized.set(span, retimeRememberedRecipe(span, from, to));
+        for (const key of interior) generated.add(key.frame);
+      }
     }
+    const keys = clone(source.keys.filter(key => selectedFrame(key.frame) && !generated.has(key.frame)));
     const captured = { ...source, keys, motionSpans: clone(spans), liveMotionSpans: live };
     return {
       sourceId,
       targetId,
-      complete,
+      complete, resized, generated,
       ...routeFrameBlockArtwork(captured, target, offset, copy),
       // A cross-layer move transfers a complete recipe. Same-layer edits
       // can retime individual endpoints without changing their ownership.
       retainedLive: copy ? undefined : across ? source.liveMotionSpans?.filter(span => span.end < start || span.start > end) : source.liveMotionSpans?.flatMap((span) => {
-        const moved = (frame: number) => frame >= start && frame <= end ? frame + offset : frame;
         const from = moved(span.start), to = moved(span.end);
         if (to < from) throw Error('Move a tween key before its next endpoint or onto it to replace it.');
         const retimed = {...span,start:from,end:to};
@@ -1650,7 +1658,7 @@ export function relocateFrameKeys(
     if (!plan.keys.length) continue;
     const target = byId.get(plan.targetId)!;
     for (const span of target.motionSpans ?? []) {
-      if (!copy && sources.includes(target.id) && span.start >= start && span.end <= end) continue;
+      if (plan.resized.has(span) || (!copy && sources.includes(target.id) && span.start >= start && span.end <= end)) continue;
       if (span.end < at || span.start >= tail) continue;
       if (span.start < at || span.end >= tail)
         throw Error('The drop would replace part of a remembered motion span.');
@@ -1666,7 +1674,7 @@ export function relocateFrameKeys(
   for (const plan of plans) {
     if (copy || !plan.keys.length) continue;
     const source = byId.get(plan.sourceId)!;
-    source.keys = source.keys.filter((k) => k.frame < start || k.frame > end);
+    source.keys = source.keys.filter(k => (k.frame < start || k.frame > end) && !plan.generated.has(k.frame));
     if (source.motionSpans)
       source.motionSpans = source.motionSpans.filter((s) => s.end < start || s.start > end);
     if (plan.retainedLive !== undefined) setFrameBlockLiveSpans(source, plan.retainedLive);
@@ -1689,6 +1697,25 @@ export function relocateFrameKeys(
       delete layer.motionSpans;
   }
   next.duration = Math.max(project.duration, tail);
+  for (const plan of plans) {
+    const layer = byId.get(plan.targetId)!;
+    for (const recipe of plan.resized.values()) {
+      if (recipe.end - recipe.start < 2) continue;
+      if (layer.keys.some(key => recipe.start < key.frame && key.frame < recipe.end))
+        throw Error('The moved tween would cross another keyframe.');
+      const sampler = createMotionFrameSampler({ ...next, layers: [{ ...layer, visible: true }] }, layer.id, recipe);
+      const interior: Layer['keys'] = [];
+      try {
+        for (let frame = recipe.start + 1; frame < recipe.end; frame++)
+          interior.push({ frame, shapes: sampler.sample(frame) });
+      } finally {
+        sampler.dispose();
+      }
+      recipe.baseline = motionInteriorBaseline(interior);
+      layer.keys = [...layer.keys, ...interior].sort((a, b) => a.frame - b.frame);
+      layer.motionSpans = [...(layer.motionSpans ?? []), recipe].sort((a, b) => a.start - b.start);
+    }
+  }
   if (!copy) {
     const incoming = plans.filter(plan => plan.keys.length);
     const movedFrom = new Map(incoming.map(plan => [plan.sourceId, plan]));

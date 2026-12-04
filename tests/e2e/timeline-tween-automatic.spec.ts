@@ -262,7 +262,7 @@ test('wraps multiple Movie Clips in one editable motion tween', async ({ page })
   await expect.poll(f.read).toEqual(converted);
 });
 
-test('saves a tween wrapper created inside a symbol in the shared editor', async ({ page }) => {
+test('saves a tween wrapper after dragging its endpoint inside a symbol in the shared editor', async ({ page }) => {
   const f = await setup(page, 'nested-clips', false);
   const stage = (await f.canvas.boundingBox())!;
   await page.mouse.dblclick(stage.x + stage.width / 2 - 110, stage.y + stage.height / 2 - 50);
@@ -273,12 +273,19 @@ test('saves a tween wrapper created inside a symbol in the shared editor', async
   await page.mouse.click(end.x, end.y, { button: 'right' });
   await page.getByRole('menuitem', { name: 'Insert keyframe', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveCount(0);
+  const key = await f.point(4, 0), destination = await f.point(3, 0);
+  await page.mouse.click(key.x, key.y);
+  await page.mouse.move(key.x, key.y);
+  await page.mouse.down();
+  await page.mouse.move(destination.x, destination.y, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.getByRole('alert')).toHaveCount(0);
   await save.click();
   await expect.poll(async () => (await f.read()).symbols?.length).toBe(4);
   const result = await f.read();
   const [parent, wrapper] = result.symbols!.slice(2);
   expect(parent.shapes.map(shape => shape.symbolId)).toEqual([wrapper.id]);
-  expect(parent.timeline?.motionSpans?.map(({ start, end }) => [start, end])).toEqual([[0, 4]]);
+  expect(parent.timeline?.motionSpans?.map(({ start, end }) => [start, end])).toEqual([[0, 3]]);
   expect(wrapper.shapes.map(shape => shape.symbolId)).toEqual(['existing', 'other-clip']);
   expect(result.layers).toEqual(f.p.layers);
 });

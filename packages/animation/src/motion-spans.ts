@@ -1271,6 +1271,12 @@ export function motionSpanFrameCount(length: number, spans?: readonly number[]):
   return total;
 }
 
+/** Scale property key offsets with the endpoints, keeping their interval easing. */
+export function retimeRememberedRecipe(span: BasicMotionSpan, start: number, end: number): BasicMotionSpan {
+  const tracks = mapPropertyTracks(span, offset => Math.round(offset * (end - start) / (span.end - span.start)));
+  return { ...span, ...tracks, start, end };
+}
+
 /** Resize a complete connected recipe chain, retaining each recipe and authored endpoint. */
 export function retimeBasicMotionSpan(
   project: Timeline,
@@ -1320,11 +1326,6 @@ export function retimeBasicMotionSpan(
       boundaries.set(chain[i].end, next);
     }
     const mapped = (frame: number) => boundaries.get(frame)!;
-    const retimedTracks=(span:BasicMotionSpan)=>{
-      const result=mapPropertyTracks(span,n=>Math.round(n*(mapped(span.end)-mapped(span.start))/(span.end-span.start)));
-      for (const field of allIntervalTimingFields) if(span[field]) result[field]=clone(span[field]);
-      return result;
-    };
     for (const span of chain) {
       if (JSON.stringify(interior(layer, span.start, span.end)) !== span.baseline)
         throw new Error('Generated keys changed; detach the span to preserve those edits.');
@@ -1384,7 +1385,7 @@ export function retimeBasicMotionSpan(
         span.correspondence,
         span.opacityEase,
         span.paintEase,
-        retimedTracks(span),
+        retimeRememberedRecipe(span, mapped(span.start), mapped(span.end)),
       );
     return {
       layer,
@@ -1392,10 +1393,7 @@ export function retimeBasicMotionSpan(
       spans: layer.motionSpans!.map((s) => {
         if (members.has(s))
           return {
-            ...s,
-            ...retimedTracks(s),
-            start: mapped(s.start),
-            end: mapped(s.end),
+            ...retimeRememberedRecipe(s, mapped(s.start), mapped(s.end)),
             baseline: JSON.stringify(interior(draft, mapped(s.start), mapped(s.end))),
           };
         if (ripple && s.start >= end)

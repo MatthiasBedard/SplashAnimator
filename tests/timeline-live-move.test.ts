@@ -64,6 +64,40 @@ it('moves part of a remembered tween with its stored artwork and leaves outside 
   expect(moved.layers[0].keys).toEqual(source.keys.filter(key => key.frame < 2 || key.frame > 4));
   expect(moved.layers[1].keys.slice(1).map(key => key.shapes[0].x)).toEqual([28, 38, 48]);
 });
+it.each([0, 4, 8])('retimes a remembered tween when dragging its key at %s', frame => {
+  const p = liveSplitFixture(), layer = p.layers[0];
+  delete layer.liveMotionSpans;
+  createBasicMotionSpan(p, [layer.id], 0, 8, 'linear');
+  layer.motionSpans![0].autoRefresh = true;
+  p.frameLabels = [{ layerId: layer.id, frame, name: 'Pose' }];
+  const before = structuredClone(p);
+  const at = frame === 8 ? 6 : frame + 2;
+  const posed = layer.keys.find(key => key.frame === frame)!.shapes;
+  const result = move(p, frame, at);
+  expect(p).toEqual(before);
+  expect(result.frameLabels).toEqual([{ ...p.frameLabels[0], frame: at }]);
+  const track = result.layers[0];
+  expect(track.keys.find(key => key.frame === at)?.shapes).toEqual(posed);
+  expect(track.motionSpans?.map(span => [span.start, span.end])).toEqual(
+    frame === 0 ? [[2, 8]] : frame === 4 ? [[0, 6], [6, 8]] : [[0, 6]],
+  );
+  for (const span of track.motionSpans!) {
+    expect(span.autoRefresh).toBe(true);
+    expect(JSON.parse(span.baseline)).toEqual(track.keys.filter(key => span.start < key.frame && key.frame < span.end));
+  }
+  expect(track.keys.at(-1)).toEqual(layer.keys.at(-1));
+});
+it('refuses to overwrite edited in-betweens or cross an unrelated key during an endpoint drag', () => {
+  const p = liveSplitFixture(), layer = p.layers[0];
+  delete layer.liveMotionSpans;
+  createBasicMotionSpan(p, [layer.id], 0, 8, 'linear');
+  expect(() => move(p, 8, 11)).toThrow(/cross another keyframe/);
+  layer.keys[3].shapes[0].x += 10;
+  const before = structuredClone(p);
+  expect(() => move(p, 8, 6)).toThrow(/Generated keys changed/);
+  expect(p).toEqual(before);
+});
+
 it('deletes time before a live tween and shifts its pose and endpoint keys together', () => {
   const p = liveSplitFixture((source, span) => {
     span.start = source.layers[0].keys[0].frame = 2;

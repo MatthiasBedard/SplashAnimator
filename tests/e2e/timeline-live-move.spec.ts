@@ -64,6 +64,7 @@ async function setup(page: Page, kind: 'motion' | 'shape' = 'motion', middle = f
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   const timeline = page.getByLabel('Timeline frames', { exact: true }),
     canvas = page.getByLabel('Drawing stage', { exact: true });
+  await timeline.scrollIntoViewIfNeeded();
   const point = async (frame: number, row = 0) => {
     const b = (await timeline.boundingBox())!;
     return { x: b.x + frame * 18 + 9, y: b.y + 25 + row * 28 + 14 };
@@ -106,6 +107,24 @@ async function setup(page: Page, kind: 'motion' | 'shape' = 'motion', middle = f
   };
   return { p, timeline, canvas, point, drag, seek, read, pixel, history };
 }
+test('dragging a remembered tween endpoint retimes the animation and keeps the tween editable', async ({ page }) => {
+  const f = await setup(page, 'motion', false, true, false, true);
+  const source = f.p.layers[1];
+  await f.seek(8);
+  await expect(page.locator('.frame-readout')).toHaveText('Frame 9 / 12');
+  await f.drag(8, 6);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  const edited = await f.read();
+  expect(edited.layers[0]).toEqual(f.p.layers[0]);
+  const layer = edited.layers[1];
+  expect(layer.keys.map(key => key.frame)).toEqual([0, 1, 2, 3, 4, 5, 6, 10]);
+  expect(layer.motionSpans).toEqual([{ ...source.motionSpans![0], end: 6,
+    baseline: JSON.stringify(layer.keys.slice(1, 6)) }]);
+  expect(layer.keys[6].shapes).toEqual(source.keys[8].shapes);
+  expect(layer.keys[3].shapes[0].x).toBeCloseTo(48);
+  await f.history(edited);
+});
+
 test('moves a complete live tween block across two layers and replaces occupied destinations', async ({ page }) => {
   const f = await setup(page, 'motion', false, true, true);
   await f.drag(0, 8, 0, 1);
