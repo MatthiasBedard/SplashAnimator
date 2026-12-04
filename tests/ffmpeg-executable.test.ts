@@ -320,7 +320,8 @@ for (const mode of ['content', 'inode', 'hardlink', 'junction parent'] as const)
       await expect(
         prepareFFmpegExecutable(join(alias, basename(path)), { validate: () => {} }),
       ).rejects.toThrow(/links/);
-      restore = () => fs.rmdir(alias);
+      // A Windows junction is removed like a directory; elsewhere it is a plain symlink.
+      restore = () => process.platform === 'win32' ? fs.rmdir(alias) : fs.unlink(alias);
     }
     if (mode !== 'junction parent') {
       expect(() => owner.metadata()).toThrow();

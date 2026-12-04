@@ -413,7 +413,8 @@ for (const mode of [
       restore = async () => {
         if (mode === 'junction') {
           expect(await fs.readFile(join(file, 'keep.txt'), 'utf8')).toBe('foreign');
-          await fs.rmdir(file);
+          // A Windows junction is removed like a directory; elsewhere it is a plain symlink.
+          await (process.platform === 'win32' ? fs.rmdir(file) : fs.unlink(file));
         } else await fs.unlink(file);
         await fs.rename(backup, file);
       };
