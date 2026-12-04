@@ -4,6 +4,7 @@
   import type { HTMLDialogAttributes } from 'svelte/elements';
   import PopupHeader from './PopupHeader.svelte';
   import { showFocusedDialog, wrapDialogTab } from './dialog-focus';
+  import { snapToPixels } from './pixel-snap';
 
   const defaultTitleId = $props.id();
   let {
@@ -50,7 +51,7 @@
 
 <dialog {...attributes} class={['popup-window', className]} bind:this={dialog}
   aria-labelledby={attributes['aria-label'] ? undefined : titleId}
-  use:initialize={visible} {onkeydown}
+  use:initialize={visible} use:snapToPixels {onkeydown}
   oncancel={(event) => {
     if (closeDisabled) event.preventDefault();
     if (oncancel) oncancel(event);
