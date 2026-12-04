@@ -1200,8 +1200,10 @@
     return true;
   }
   function editLibraryItem(key:string){
-    const item=libraryItems.find(i=>libraryKey(i)===key);if(!item||libraryImportBlocked())return;
-    if(item.kind==='symbol')void editSymbolContents(item.id);else libraryProperties=key;
+    const item=libraryItems.find(i=>libraryKey(i)===key);if(!item)return;
+    if(item.kind==='symbol'){
+      if(!libraryImportBlocked(true,false,false)) editSymbolContents(item.id);
+    }else if(!libraryImportBlocked()) libraryProperties=key;
   }
   async function revealLibraryAudio(assetId: string) {
     const owner = project;
@@ -1383,7 +1385,10 @@
   function openLibraryContext(e:MouseEvent,key?:string){
     if((e.target as HTMLElement|null)?.closest('input,textarea,select'))return;
     const scope = scopedSymbol;
-    e.preventDefault();e.stopPropagation();if(playing || (scope ? !key || scopedLibraryPlacementBlocked() : libraryImportBlocked()))return;
+    const definitionOnly = !scope && liveInputBlocked();
+    e.preventDefault();e.stopPropagation();
+    if(playing || (scope ? !key || scopedLibraryPlacementBlocked() : libraryImportBlocked(true,false,false)))return;
+    if(definitionOnly && !key?.startsWith('symbol:'))return;
     closeContext();menu='';
     if(key)librarySelection=pickLibraryItem(libraryItems.map(libraryKey),librarySelection,key,{context:true});
     const keys=[...librarySelection.selected],picked=libraryPicked(keys),item=picked.length===1?picked[0]:undefined;
@@ -1395,6 +1400,11 @@
     const run=(fn:()=>void)=>()=>{if(scopedSymbol===scope&&project===source&&historyTick===revision&&view===JSON.stringify(libraryItems.map(libraryKey))&&
       (!scope || (frame===target.frame&&layerId===target.layerId&&!scopedLibraryPlacementBlocked()&&selectionTrajectoryStamp([selected,paintRegion])===selection)))fn();};
     const actions:ContextAction[]=[];
+    if (!scope && item?.kind === 'symbol') {
+      const edit = run(() => editLibraryItem(libraryKey(item)));
+      actions.push({label:'Edit',shortcut:'Enter',run:edit}, {label:'Edit timeline',run:edit});
+    }
+    if (definitionOnly && !actions.length) return;
     if (scope) {
       if (item?.kind === 'symbol') actions.push({ label: 'Place symbol', run: run(() => placeSymbol(item.id)) });
       else if (item?.kind === 'bitmap') actions.push(
@@ -1402,9 +1412,9 @@
         { label: 'Apply bitmap fill', disabled: !item.asset.bitmap?.dataUrl || !canFillScopedLibraryBitmap(), run: run(() => useBitmap(item.id, false)) },
       );
       else if (!audioIds.length) return;
-    } else {
+    } else if (!definitionOnly) {
     if(item){
-      if(item.kind==='symbol')actions.push({label:'Edit',shortcut:'Enter',run:run(()=>editLibraryItem(libraryKey(item)))},{label:'Edit timeline',run:run(()=>void editSymbolContents(item.id))},{label:'Place symbol',disabled:activeLayer.locked||!activeLayer.visible||!!groupScope.length,run:run(()=>placeSymbol(item.id))});
+      if(item.kind==='symbol')actions.push({label:'Place symbol',disabled:activeLayer.locked||!activeLayer.visible||!!groupScope.length,run:run(()=>placeSymbol(item.id))});
       if(item.kind==='bitmap')actions.push({label:'Place bitmap on stage',disabled:!item.asset.bitmap?.dataUrl||activeLayer.locked||!activeLayer.visible,run:run(()=>useBitmap(item.id,true))},{label:'Apply bitmap fill',disabled:!item.asset.bitmap?.dataUrl||!selected.length||activeLayer.locked,run:run(()=>useBitmap(item.id,false))},{label:'Download bitmap PNG',disabled:!license.savingAllowed||!item.asset.bitmap?.dataUrl,run:run(()=>downloadBitmap(item.asset.bitmap!.dataUrl!,item.name))});
       actions.push({label:'Rename',shortcut:'F2',run:run(()=>libraryRenaming=libraryKey(item))},{label:'Properties…',run:run(()=>libraryProperties=libraryKey(item))});
     }
@@ -1457,7 +1467,7 @@
       e.preventDefault();const next=view[e.key==='Home'?0:e.key==='End'?view.length-1:Math.max(0,Math.min(view.length-1,(e.target===e.currentTarget&&!librarySelection.focus?(e.key==='ArrowDown'?-1:view.length):view.indexOf(key))+(e.key==='ArrowDown'?1:-1)))];
       librarySelection=(e.ctrlKey||e.metaKey)&&!e.shiftKey?{...librarySelection,focus:next}:pickLibraryItem(view,librarySelection,next,{toggle:e.ctrlKey||e.metaKey,range:e.shiftKey});
       const target=[...document.querySelectorAll<HTMLElement>('[data-library-key]')].find(n=>n.dataset.libraryKey===next);target?.focus();
-    }else if(e.key==='F2'){e.preventDefault();if(librarySelection.selected.length===1)libraryRenaming=librarySelection.selected[0];}
+    }else if(e.key==='F2'){e.preventDefault();if(!libraryImportBlocked()&&librarySelection.selected.length===1)libraryRenaming=librarySelection.selected[0];}
     else if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();deleteLibrary();}
     else if(e.key==='Enter'){e.preventDefault();editLibraryItem(key);}
     else if(e.key===' '){e.preventDefault();librarySelection=pickLibraryItem(view,librarySelection,key,{toggle:e.ctrlKey||e.metaKey,range:e.shiftKey});}
@@ -22306,7 +22316,7 @@
           pending.
         </p>
       </DockPanel>
-      <DockPanel id="library" heading="LIBRARY" blocked={liveInputBlocked()||!!liveCurveConfig}>
+      <DockPanel id="library" heading="LIBRARY" blocked={!!liveCurveConfig}>
 
         <div role="group" aria-label="Library browser" class="library-browser" class:library-dragging={libraryDragging}
           ondragover={e=>{if(e.dataTransfer?.types.includes('Files')){e.preventDefault();e.stopPropagation();e.dataTransfer.dropEffect=libraryImportBlocked()?'none':'copy';libraryDragging=true;}}}
@@ -22322,7 +22332,7 @@
           {#each (project.libraryFolders ?? []).filter((f) => (f.parentId ?? '') === libraryFolder).sort((a,b) => a.name.localeCompare(b.name)) as folder (folder.id)}
             <button class="library-folder-row" aria-label={'Open library folder ' + folder.name} ondragover={libraryFolderDragOver} ondrop={e=>dropLibrary(e,folder.id)} onclick={() => libraryFolder = folder.id}><LibraryIcon kind="folder"/>{folder.name}</button>
           {/each}
-          {#if currentLibraryFolder}<details class="library-folder-properties"><summary>Folder properties</summary>
+          {#if currentLibraryFolder}<details class="library-folder-properties" inert={liveInputBlocked()}><summary>Folder properties</summary>
             <label>Folder name<input aria-label="Library folder name" maxlength="200" value={currentLibraryFolder.name} onchange={(e) => editLibraryFolder(e.currentTarget.value, currentLibraryFolder?.parentId)}/></label>
             <label>Parent folder<select aria-label="Library folder parent" value={currentLibraryFolder.parentId ?? ''} onchange={(e) => editLibraryFolder(currentLibraryFolder!.name, e.currentTarget.value)}><option value="">Library root</option>{#each libraryFolders.filter((f) => f.id !== libraryFolder) as folder}<option value={folder.id}>{folder.path}</option>{/each}</select></label>
             <button onclick={() => { const folder = currentLibraryFolder!; edit('Remove library folder', () => {removeLibraryFolder(project, folder.id); validateProject(project);}, true); }}>Remove library folder</button><p class="hint">Removing a folder moves its items and subfolders to its parent. Artwork is kept.</p>
@@ -22364,7 +22374,7 @@
               selected={librarySelection.selected.includes(rowKey)} active={librarySelection.focus===rowKey}
               error={error} properties={libraryProperties===rowKey} renaming={libraryRenaming===rowKey}
               pick={e=>pickLibrary(e,rowKey)} context={e=>openLibraryContext(e,rowKey)} edit={()=>editLibraryItem(rowKey)}
-              rename={()=>libraryRenaming=rowKey} commitName={name=>renameLibrary(rowKey,name)} cancelRename={()=>{libraryRenaming='';restoreLibraryFocus(rowKey);}} closeProperties={()=>{libraryProperties='';restoreLibraryFocus(rowKey);}} drag={e=>dragLibrary(e,rowKey)}>
+              rename={()=>{if(!libraryImportBlocked())libraryRenaming=rowKey;}} commitName={name=>renameLibrary(rowKey,name)} cancelRename={()=>{libraryRenaming='';restoreLibraryFocus(rowKey);}} closeProperties={()=>{libraryProperties='';restoreLibraryFocus(rowKey);}} drag={e=>dragLibrary(e,rowKey)}>
 
             <label>Link name<input aria-label={'Link name '+symbol.name} placeholder="e.g. characters.Hero" value={libraryLinkName(project,'symbol',symbol.id)} maxlength="200" onchange={e=>{changeLibraryLink('symbol',symbol.id,e.currentTarget.value);e.currentTarget.value=libraryLinkName(project,'symbol',symbol.id);}}/></label>
             <label>Folder<select aria-label="Symbol library folder" value={libraryItemFolder(project, 'symbol', symbol.id)} onchange={(e) => moveLibrary('symbol', symbol.id, e.currentTarget.value)}><option value="">Library root</option>{#each libraryFolders as folder}<option value={folder.id}>{folder.path}</option>{/each}</select></label>
@@ -22458,7 +22468,7 @@
               selected={librarySelection.selected.includes(rowKey)} active={librarySelection.focus===rowKey}
               error={error} properties={libraryProperties===rowKey} renaming={libraryRenaming===rowKey}
               pick={e=>pickLibrary(e,rowKey)} context={e=>openLibraryContext(e,rowKey)} edit={()=>editLibraryItem(rowKey)}
-              rename={()=>libraryRenaming=rowKey} commitName={name=>renameLibrary(rowKey,name)} cancelRename={()=>{libraryRenaming='';restoreLibraryFocus(rowKey);}} closeProperties={()=>{libraryProperties='';restoreLibraryFocus(rowKey);}} drag={e=>dragLibrary(e,rowKey)}>
+              rename={()=>{if(!libraryImportBlocked())libraryRenaming=rowKey;}} commitName={name=>renameLibrary(rowKey,name)} cancelRename={()=>{libraryRenaming='';restoreLibraryFocus(rowKey);}} closeProperties={()=>{libraryProperties='';restoreLibraryFocus(rowKey);}} drag={e=>dragLibrary(e,rowKey)}>
 
             <label>Link name<input aria-label={'Link name '+bitmap.name} placeholder="e.g. textures.Paper" value={libraryLinkName(project,'bitmap',asset.id)} maxlength="200" onchange={e=>{changeLibraryLink('bitmap',asset.id,e.currentTarget.value);e.currentTarget.value=libraryLinkName(project,'bitmap',asset.id);}}/></label>
             <label>Folder<select aria-label="Bitmap library folder" value={libraryItemFolder(project, 'bitmap', asset.id)} onchange={(e) => moveLibrary('bitmap', asset.id, e.currentTarget.value)}><option value="">Library root</option>{#each libraryFolders as folder}<option value={folder.id}>{folder.path}</option>{/each}</select></label>
@@ -22524,7 +22534,7 @@
               selected={librarySelection.selected.includes(rowKey)} active={librarySelection.focus===rowKey}
               error={error} properties={libraryProperties===rowKey} renaming={libraryRenaming===rowKey}
               pick={e=>pickLibrary(e,rowKey)} context={e=>openLibraryContext(e,rowKey)} edit={()=>editLibraryItem(rowKey)}
-              rename={()=>libraryRenaming=rowKey} commitName={name=>renameLibrary(rowKey,name)} cancelRename={()=>{libraryRenaming='';restoreLibraryFocus(rowKey);}} closeProperties={()=>{libraryProperties='';restoreLibraryFocus(rowKey);}} drag={e=>dragLibrary(e,rowKey)}>
+              rename={()=>{if(!libraryImportBlocked())libraryRenaming=rowKey;}} commitName={name=>renameLibrary(rowKey,name)} cancelRename={()=>{libraryRenaming='';restoreLibraryFocus(rowKey);}} closeProperties={()=>{libraryProperties='';restoreLibraryFocus(rowKey);}} drag={e=>dragLibrary(e,rowKey)}>
 
                 <label>Link name<input aria-label={'Link name '+item.name} value={libraryLinkName(project,'audio',item.id)} maxlength="200" onchange={e=>{changeLibraryLink('audio',item.id,e.currentTarget.value);e.currentTarget.value=libraryLinkName(project,'audio',item.id);}}/></label>
                 <label>Folder<select aria-label="Audio library folder" value={item.folder} onchange={e=>moveLibrary('audio',item.id,e.currentTarget.value)}><option value="">Library root</option>{#each libraryFolders as folder}<option value={folder.id}>{folder.path}</option>{/each}</select></label>

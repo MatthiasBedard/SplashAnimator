@@ -112,6 +112,24 @@ async function openTimeline(page: Page, p: Project) {
   };
   return { p, timeline, canvas, point, drag, seek, read, pixel, history };
 }
+test('Library Edit and double-click open a definition from an interior tween frame', async ({page}) => {
+  const f = await setup(page);
+  const row = page.getByRole('option', {name:'Library item ' + f.p.symbols![0].name, exact:true});
+  const editor = page.getByRole('main', {name:'Symbol editing workspace'});
+  for (const gesture of ['double-click', 'menu']) {
+    const position = await f.point(4, 0);
+    await page.mouse.click(position.x, position.y);
+    await expect(page.locator('.frame-readout')).toHaveText('Frame 5 / 12');
+    if (gesture === 'menu') {
+      await row.click({button:'right'});
+      await expect(page.getByRole('menuitem', {name:'Place symbol',exact:true})).toHaveCount(0);
+      await page.getByRole('menuitem', {name:'Edit',exact:true}).click();
+    } else await row.dblclick();
+    await expect(editor).toBeVisible();
+    await editor.getByRole('button',{name:'Cancel symbol editing'}).click();
+  }
+  expect(await f.read()).toEqual(f.p);
+});
 test('dragging an animated Graphic endpoint preserves its pose and undo history', async ({ page }) => {
   const { p, span } = liveGraphicFixture();
   const f = await openTimeline(page, createLiveGraphics(p, span));
