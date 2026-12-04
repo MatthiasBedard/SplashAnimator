@@ -74,77 +74,107 @@
   }
 </script>
 
+{#snippet versions(installed: string, latest: string | undefined | null, app = false)}
+  <dl class="versions">
+    <div><dt>Installed</dt><dd data-testid={app ? 'installed-version' : undefined}>{installed}</dd></div>
+    <div><dt>Latest</dt><dd data-testid={app ? 'latest-version' : undefined}>{latest ?? '—'}</dd></div>
+  </dl>
+{/snippet}
+
 <PopupWindow title="Splash Animator Update" closeDisabled={!!phase || encoderBusy === 'installing'} closeLabel="Close Update" class="dialog popup-update-dialog" titleId="update-title" bind:dialog {onclose} onkeydown={wrapDialogTab}
   oncancel={event => { if (phase || encoderBusy === 'installing') event.preventDefault(); }}>
-  <dl>
-    <div><dt>Installed version</dt><dd data-testid="installed-version">{$desktopUpdate.installed}</dd></div>
-    <div><dt>Latest version</dt><dd data-testid="latest-version">{$desktopUpdate.release?.latest ?? '—'}</dd></div>
-  </dl>
-  <label class="prerelease-option">
-    <input type="checkbox" checked={$desktopUpdate.includePrereleases} disabled={!!phase || $desktopUpdate.checking}
-      onchange={event => { problem = ''; setPrereleaseSubscription(event.currentTarget.checked); }} />
-    Subscribe to prereleases
-  </label>
-  <div class="status" role="status">
-    {#if phase === 'downloading'}
-      <label for="update-progress">Downloading and verifying the update…</label>
-      <progress id="update-progress" max={progress?.total ?? 1} value={progress?.total ? progress.received : undefined}></progress>
-    {:else if phase === 'installing'}
-      Installing the update. Splash Animator will close.
-    {:else if $desktopUpdate.checking}
-      Checking for updates…
-    {:else if problem || $desktopUpdate.error}
-      {problem || $desktopUpdate.error}
-    {:else if $desktopUpdate.release?.unavailable}
-      {$desktopUpdate.release.unavailable}
-    {:else if $desktopUpdate.release?.ticket}
-      {blocked ?? 'An update is available. Splash Animator will close to install it.'}
-    {:else}
-      No newer release is available.
-    {/if}
-  </div>
-  <footer>
-    <button disabled={!!phase || $desktopUpdate.checking} onclick={() => { problem = ''; void checkDesktopUpdate(); void checkEncoder(); }}>
-      Check again
-    </button>
-    {#if $desktopUpdate.release?.ticket}
-      <button class="install" disabled={!!phase || encoderBusy === 'installing' || !!blocked || $desktopUpdate.checking} onclick={update}>Download and install</button>
-    {/if}
-  </footer>
-  {#if desktop}
-    <section aria-label="Video encoder">
-      <h3>Video encoder</h3>
-      <dl>
-        <div><dt>Installed package</dt><dd>{installedEncoder?.version ?? (installedEncoder === null ? 'Not installed' : '—')}</dd></div>
-        <div><dt>Latest package</dt><dd>{availableEncoder?.version ?? '—'}</dd></div>
-      </dl>
-      <p aria-live="polite">{encoderError || (encoderBusy === 'checking' ? 'Checking encoder version…'
-        : encoderBusy === 'installing' ? 'Downloading and verifying the encoder…'
-        : availableEncoder?.older ? 'The installed encoder is newer than the configured source.'
-        : availableEncoder?.digest && installedEncoder?.digest === availableEncoder.digest ? 'Video encoder is up to date.' : '')}</p>
-      {#if availableEncoder && !availableEncoder.older && availableEncoder.digest !== installedEncoder?.digest}
-        <button disabled={!!encoderBusy || !!phase} onclick={installEncoder}>
-          {installedEncoder ? 'Update video encoder' : 'Download video encoder'}
-        </button>
+  <section aria-labelledby="application-update-heading">
+    <div class="summary">
+      <h3 id="application-update-heading"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 8h18M8 21h8m-4-3v3"/></svg>Splash Animator</h3>
+      {@render versions($desktopUpdate.installed, $desktopUpdate.release?.latest, true)}
+    </div>
+    <label class="prerelease-option">
+      <input type="checkbox" checked={$desktopUpdate.includePrereleases} disabled={!!phase || $desktopUpdate.checking}
+        onchange={event => { problem = ''; setPrereleaseSubscription(event.currentTarget.checked); }} />
+      Subscribe to prereleases
+    </label>
+    <div class="actions">
+      <div class="status" role="status">
+        {#if phase === 'downloading'}
+          <label for="update-progress">Downloading and verifying the update…</label>
+          <progress id="update-progress" max={progress?.total ?? 1} value={progress?.total ? progress.received : undefined}></progress>
+        {:else if phase === 'installing'}
+          Installing the update. Splash Animator will close.
+        {:else if $desktopUpdate.checking}
+          Checking for updates…
+        {:else if problem || $desktopUpdate.error}
+          {problem || $desktopUpdate.error}
+        {:else if $desktopUpdate.release?.unavailable}
+          {$desktopUpdate.release.unavailable}
+        {:else if $desktopUpdate.release?.ticket}
+          {blocked ?? 'An update is available. Splash Animator will close to install it.'}
+        {:else}
+          No newer release is available.
+        {/if}
+      </div>
+      {#if $desktopUpdate.release?.ticket}
+        <button class="primary-button" disabled={!!phase || encoderBusy === 'installing' || !!blocked || $desktopUpdate.checking} onclick={update}>Download and install</button>
       {/if}
+    </div>
+  </section>
+  {#if desktop}
+    <section aria-labelledby="encoder-update-heading">
+      <div class="summary">
+        <h3 id="encoder-update-heading"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16m10-16v16M3 9h4m-4 6h4m10-6h4m-4 6h4"/></svg>Video encoder</h3>
+        {@render versions(installedEncoder?.version ?? (installedEncoder === null ? 'Not installed' : '—'), availableEncoder?.version)}
+      </div>
+      <div class="actions">
+        <p aria-live="polite">{encoderError || (encoderBusy === 'checking' ? 'Checking encoder version…'
+          : encoderBusy === 'installing' ? 'Downloading and verifying the encoder…'
+          : availableEncoder?.older ? 'The installed encoder is newer than the configured source.'
+          : availableEncoder?.digest && installedEncoder?.digest === availableEncoder.digest ? 'Video encoder is up to date.'
+          : availableEncoder ? (installedEncoder ? 'An encoder update is available.' : 'Needed for desktop video export.') : '')}</p>
+        {#if availableEncoder && !availableEncoder.older && availableEncoder.digest !== installedEncoder?.digest}
+          <button disabled={!!encoderBusy || !!phase} onclick={installEncoder}>
+            {installedEncoder ? 'Update video encoder' : 'Download video encoder'}
+          </button>
+        {/if}
+      </div>
     </section>
   {/if}
+  <footer>
+    <button disabled={!!phase || $desktopUpdate.checking || !!encoderBusy} onclick={() => { problem = ''; void checkDesktopUpdate(); void checkEncoder(); }}>
+      Check again
+    </button>
+  </footer>
 </PopupWindow>
 
 <style>
-  :global(.popup-update-dialog) {
+  :global(.dialog.popup-update-dialog) {
     position: fixed;
-    box-sizing: border-box;
-    width: min(480px, calc(100vw - 32px));
+    width: min(560px, calc(100vw - 24px));
     color: inherit;
   }
+  :global(.popup-update-dialog .popup-body) { padding: 0; }
   :global(.popup-update-dialog::backdrop) { background: #11151cbf; backdrop-filter: blur(4px); }
-  dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-  dl > div { padding: 12px; border: 1px solid var(--line); border-radius: 6px; }
-  dd { margin: 6px 0 0; font-weight: 700; font-size: 18px; overflow-wrap: anywhere; }
-  .prerelease-option { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
-  .status { min-height: 2.5em; }
-  progress { display: block; width: 100%; margin-top: 8px; accent-color: var(--accent); }
-  footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-  .install { border-color: var(--accent); }
+  section { padding: 20px; display: grid; gap: 12px; }
+  section + section, footer { border-top: 1px solid var(--accent-divider); }
+  .summary { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; align-items: center; }
+  h3 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 16px; font-weight: 600; }
+  h3 svg {
+    flex: none; width: 32px; height: 32px; padding: 6px; border-radius: 6px;
+    color: var(--accent-text); background: var(--accent-subtle);
+    fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
+  }
+  .versions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; }
+  dt { color: var(--accent-muted); font-size: 12px; }
+  dd { margin: 3px 0 0; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .prerelease-option { display: inline-flex; align-items: center; gap: 7px; justify-self: start; }
+  .prerelease-option input { margin: 0; }
+  .actions { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; }
+  .actions p, .status { margin: 0; flex: 1 1 180px; line-height: 1.5; overflow-wrap: anywhere; }
+  .actions button, footer button { padding: 6px 12px; }
+  .actions .primary-button { width: auto; margin: 0; }
+  progress { display: block; width: 100%; margin-top: 6px; accent-color: var(--accent); }
+  footer { display: flex; justify-content: flex-end; padding: 10px 20px; background: var(--surface-dark); }
+  @media (max-width: 520px) {
+    section { padding: 16px; }
+    .summary { grid-template-columns: 1fr; gap: 12px; }
+    footer { padding-inline: 16px; }
+  }
 </style>

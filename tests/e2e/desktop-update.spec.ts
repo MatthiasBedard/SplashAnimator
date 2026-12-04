@@ -236,3 +236,20 @@ test('encoder source preference drives first install and subsequent update indep
   await expect(encoder.getByText('The installed encoder is newer than the configured source.')).toBeVisible();
   await expect(encoder.getByRole('button')).toHaveCount(0);
 });
+
+test('update actions stay with their component at desktop and narrow widths', async ({ page }, info) => {
+  await mockUpdater(page, 'channels');
+  await page.goto('/');
+  await openEditor(page);
+  const dialog = await openUpdate(page);
+  for (const width of [1100, 390]) {
+    await page.setViewportSize({ width, height: 700 });
+    const app = dialog.getByRole('region', { name: 'Splash Animator', exact: true });
+    const encoder = dialog.getByRole('region', { name: 'Video encoder' });
+    await expect(app.getByRole('button', { name: 'Download and install' })).toBeVisible();
+    await expect(encoder.getByRole('button', { name: 'Download video encoder' })).toBeVisible();
+    const body = dialog.locator('.popup-body');
+    expect(await body.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await dialog.screenshot({path: info.outputPath('update-' + width + '.png')});
+  }
+});
