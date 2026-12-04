@@ -1,3 +1,4 @@
+import { prepareTimelineFrameMove } from '../apps/editor/src/timeline-frame-move';
 import { prepareMaskLayer } from '../packages/document/src/mask-authoring';
 import { expect, it, vi, afterEach } from 'vitest';
 import {
@@ -222,6 +223,33 @@ function rememberedSymbolFixture(end: number) {
     start: 0, end, kind: 'motion', ease: 'linear', affine: true, createEndpoints: false,
   }, undefined, 'symbol');
 }
+
+it.each([[4, 5], [8, 9]])('moves automatic tween key %i to %i while retaining an edited in-between pose', (from, to) => {
+  const source = rememberedSymbolFixture(8);
+  const layer = source.layers[0];
+  const changed = layer.keys[4];
+  changed.shapes[0].x += 37;
+  const editedPose = structuredClone(changed.shapes);
+  const endPose = structuredClone(layer.keys[8].shapes);
+  const moved = prepareTimelineFrameMove(source, [{ sourceId: layer.id, targetId: layer.id }], from, from, to);
+  const middle = from === 4 ? to : 4, last = from === 8 ? to : 8;
+  expect(moved.layers[0].keys.find(key => key.frame === middle)?.shapes).toEqual(editedPose);
+  expect(moved.layers[0].keys.find(key => key.frame === last)?.shapes).toEqual(endPose);
+  expect(moved.layers[0].motionSpans?.map(span => [span.start, span.end])).toEqual([[0, middle], [middle, last]]);
+  validateProject(moved);
+});
+
+it('retains multiple edited poses when an automatic tween endpoint moves', () => {
+  const source = rememberedSymbolFixture(8);
+  const layer = source.layers[0];
+  // Disk serialization can reorder fields without authoring a new pose.
+  layer.keys[3] = { shapes: layer.keys[3].shapes, frame: 3 };
+  layer.keys[2].shapes[0].y -= 18;
+  layer.keys[5].shapes[0].x += 24;
+  const moved = prepareTimelineFrameMove(source, [{ sourceId: layer.id, targetId: layer.id }], 8, 8, 9);
+  expect(moved.layers[0].motionSpans?.map(span => [span.start, span.end])).toEqual([[0, 2], [2, 5], [5, 9]]);
+  for (const at of [2, 5]) expect(moved.layers[0].keys[at]).toEqual(layer.keys[at]);
+});
 
 it('extends the tween when inserting exposures without promoting its former endpoint', () => {
   const source = rememberedSymbolFixture(8);

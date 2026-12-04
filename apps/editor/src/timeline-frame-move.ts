@@ -1,11 +1,12 @@
-import { id, validateProject, type Project } from '../../../packages/document/src';
+import { id, validateProject, type Layer, type Project } from '../../../packages/document/src';
 import { validateLiveGraphicData } from '../../../packages/document/src/live-motion';
 import {
   transferFrameBlock,
   type FrameTrackMapping,
 } from '../../../packages/animation/src/timeline';
 import { selectionTrajectoryStamp } from '../../../packages/animation/src/selection-trajectory';
-import { splitBasicMotionSpan } from '../../../packages/animation/src/motion-spans';
+import { refreshBasicMotionSpan, splitBasicMotionSpan } from '../../../packages/animation/src/motion-spans';
+import { checkMotionReconstruction, motionInteriorBaseline, sameMotionArtwork } from '../../../packages/animation/src/motion-ownership';
 import { prepareTimelineKeyframe } from './timeline-keyframe';
 
 const preparing = new WeakMap<Project, { invalid: boolean }>();
@@ -40,6 +41,42 @@ function isolateTweenRange(
     if (!layer.motionSpans.length) delete layer.motionSpans;
   }
   return candidate;
+}
+
+// Automatic tweens in saved symbols can contain hand-edited in-between poses.
+// Promote those edits to endpoints before retiming so interpolation cannot erase them.
+function promoteEditedTweenPoses(project: Project, layer: Layer, start: number, end: number) {
+  for (const span of layer.motionSpans ?? []) {
+    if (!span.autoRefresh || span.end < start || span.start > end) continue;
+    const keys = layer.keys.filter(key => span.start < key.frame && key.frame < span.end);
+    if (motionInteriorBaseline(keys) === span.baseline) continue;
+    const original: Layer['keys'] = JSON.parse(span.baseline);
+    if (!Array.isArray(original) || original.length !== span.end - span.start - 1 ||
+        keys.length !== original.length || keys.some((key, i) =>
+          key.frame !== span.start + i + 1 || original[i]?.frame !== key.frame))
+      throw Error('The saved tween is missing an in-between frame.');
+    const poses = keys.filter((key, i) => !sameMotionArtwork(key, original[i], 0));
+    const draft = { ...layer, visible: true, keys: layer.keys.map(key =>
+      key.frame > span.start && key.frame < span.end ? original[key.frame - span.start - 1] : key) };
+    const timeline = { ...project, layers: [draft] };
+    checkMotionReconstruction(timeline, draft, span, original, 'The saved tween no longer matches its endpoint artwork.');
+    for (const pose of poses) {
+      const owner = draft.motionSpans!.find(s => s.start < pose.frame && pose.frame < s.end)!;
+      // A prior split retains the original samples. Re-evaluate its shorter
+      // segment before splitting again to use that segment's rounding.
+      if (owner !== span) refreshBasicMotionSpan(timeline, [layer.id], owner.start, owner.end);
+      splitBasicMotionSpan(timeline, [layer.id], owner.start, owner.end, pose.frame, true, true);
+    }
+    const authored = new Map(poses.map(key => [key.frame, key]));
+    draft.keys = draft.keys.map(key => authored.get(key.frame) ?? key);
+    for (const segment of draft.motionSpans ?? []) {
+      if (segment.start >= span.start && segment.end <= span.end &&
+          (authored.has(segment.start) || authored.has(segment.end)))
+        refreshBasicMotionSpan(timeline, [layer.id], segment.start, segment.end);
+    }
+    layer.keys = draft.keys;
+    layer.motionSpans = draft.motionSpans;
+  }
 }
 
 export function prepareTimelineFrameMove(
@@ -88,6 +125,13 @@ export function prepareTimelineFrameMove(
       selectionTrajectoryStamp(routes) !== requestStamp
     )
       throw Error('Timeline movement capture changed.');
+    if (!copy) {
+      for (const { sourceId, targetId } of routes) {
+        if (at === start && sourceId === targetId) continue;
+        const layer = candidate.layers.find(track => track.id === sourceId);
+        if (layer && !layer.locked) promoteEditedTweenPoses(candidate, layer, start, end);
+      }
+    }
     if (!copy && routes.some(route => route.sourceId !== route.targetId) &&
         [start, end, at].every(Number.isSafeInteger) && start >= 0 && end >= start &&
         end < candidate.duration && at >= 0 && at + end - start < 100000) {
