@@ -217,6 +217,8 @@ test('encoder source preference drives first install and subsequent update indep
   await page.getByRole('button', {name: 'Preferences…', exact: true}).click();
   const preferences = page.getByRole('dialog', {name: 'Preferences', exact: true});
   const mirror = 'https://mirror.example.com/pypi/imageio-ffmpeg/json';
+  await expect(preferences.getByLabel('Video encoder download source')).toHaveCount(0);
+  await preferences.getByRole('tab', {name: 'Video Encoder', exact: true}).click();
   await preferences.getByLabel('Video encoder download source').fill(mirror);
   await preferences.getByRole('button', {name: 'Save source'}).click();
   await preferences.press('Escape');

@@ -18550,12 +18550,12 @@
 {/if}
 {#if modal === 'preferences'}
   <PreferencesWindow close={closePreferences} {desktop}>
+    {#snippet encoder()}<div class="preference-fields"><EncoderSourcePreference /></div>{/snippet}
     {#snippet plugins()}<PluginPreferences />{/snippet}
     {#snippet themes()}<ThemePreferences />{/snippet}
     {#snippet accessibility()}<AccessibilityPreferences />{/snippet}
     {#snippet general()}
       <div class="preference-fields">
-        {#if desktop}<EncoderSourcePreference />{/if}
         <label>Zoom with the mouse wheel <input type="checkbox" bind:checked={wheelZoomByDefault} /></label>
         <p class="hint">When off, hold Ctrl or Command while scrolling to zoom.</p>
         <label>Minimum canvas zoom (%) <input type="number" step="0.1"
