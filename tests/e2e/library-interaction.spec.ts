@@ -234,9 +234,16 @@ test('bulk folder moves are one transaction with exact Undo/Redo and preserve al
   const dialog = page.getByRole('dialog', { name: 'Move library items', exact: true });
   const folder = dialog.getByLabel('Move selected library items to folder');
   const cancel = dialog.getByRole('button', { name: 'Cancel library move', exact: true });
+  // Focus stays inside the dialog: the title-bar Close button comes before the
+  // field, and Cancel is the last stop before wrapping.
+  const close = dialog.getByRole('button', { name: 'Close dialog', exact: true });
   await expect(folder).toBeFocused();
   await page.keyboard.press('Shift+Tab');
+  await expect(close).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
   await expect(cancel).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(close).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(folder).toBeFocused();
   await page.keyboard.press('Escape');
@@ -290,8 +297,11 @@ test('timeline audio drops reject mixed selections and frames outside the docume
   await f.row('Click').click();
   await f.row('Click').dragTo(timeline,{targetPosition:{x:13*18+9,y:10}});
   expect(await f.read()).toEqual(f.p);
+  // Sounds attach to keyframes: a held frame shows a no-drop cursor and changes nothing.
   await f.row('Click').dragTo(timeline,{targetPosition:{x:3*18+9,y:10}});
-  await expect.poll(async()=>(await f.read()).audioClips?.[0]?.startFrame).toBe(3);
+  expect(await f.read()).toEqual(f.p);
+  await f.row('Click').dragTo(timeline,{targetPosition:{x:0*18+9,y:10}});
+  await expect.poll(async()=>(await f.read()).audioClips?.[0]?.startFrame).toBe(0);
   const after=await f.read();
   expect(after.audioClips).toHaveLength(1);
   expect(after.audioClips![0]).toMatchObject({assetId:'sound',offsetSamples:0,gain:1});
@@ -308,11 +318,16 @@ test('dropping Library audio on the Stage assigns the active layer and frame', a
   await timeline.press('ArrowRight');
   await timeline.press('ArrowRight');
   const item = fixture.row('Click');
+  // Frame 3 is a held frame: the stage shows a no-drop cursor and nothing changes.
   await item.dragTo(stage);
+  expect(await fixture.read()).toEqual(fixture.p);
+  // Back on the keyframe at frame 1 the sound is assigned to the active layer and frame.
+  await timeline.press('Home');
+  await item.dragTo(stage);
+  await expect.poll(async () => (await fixture.read()).audioClips?.length).toBe(1);
   const placed = await fixture.read();
-  expect(placed.audioClips).toHaveLength(1);
   expect(placed.audioClips![0]).toMatchObject({ assetId: 'sound', layerId: fixture.p.layers[0].id,
-    startFrame: 2, offsetSamples: 0, gain: 1 });
+    startFrame: 0, offsetSamples: 0, gain: 1 });
   expect(placed.layers).toEqual(fixture.p.layers);
   expect(placed.assets).toEqual(fixture.p.assets);
   await stage.press('Control+z');
