@@ -41,8 +41,12 @@ test(`desktop ${format} ${saved ? 'offers project audio from Export' : 'requires
   await selectTimelineFrames(page, 4, 9);
   const settings = await openExportSettings(page);
   await settings.getByLabel('Export format', { exact: true }).selectOption(format.toLowerCase());
-  await expect(settings.getByLabel('Export start frame', { exact: true })).toHaveValue('4');
-  await expect(settings.getByLabel('Export end frame', { exact: true })).toHaveValue('9');
+  const start = settings.getByLabel('Export start frame', { exact: true });
+  const end = settings.getByLabel('Export end frame', { exact: true });
+  await expect(start).toHaveValue('1');
+  await expect(end).toHaveValue(String(project.duration));
+  await start.fill('4');
+  await end.fill('9');
   const launch = settings.getByRole('button', { name: `Save selected ${format} with project audio…`, exact: true });
   await expect(launch).toBeEnabled({ timeout: 4500 });
   await launch.click();

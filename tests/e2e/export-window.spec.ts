@@ -1263,8 +1263,11 @@ test('FFmpeg details return to the central export window without losing options'
 });
 
 test('export frame controls validate bounds and drive the selected PNG range', async ({ page }) => {
-  const f = await setup(page),
-    dialog = await f.open();
+  const f = await setup(page);
+  await page.getByLabel('Timeline frames', { exact: true }).click({ position: { x: 27, y: 40 } });
+  const dialog = await f.open();
+  await expect(dialog.getByLabel('Export start frame', { exact: true })).toHaveValue('1');
+  await expect(dialog.getByLabel('Export end frame', { exact: true })).toHaveValue('3');
   await dialog.getByLabel('Export start frame', { exact: true }).fill('0');
   await dialog.getByRole('button', { name: 'Use frame range', exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText('whole-number frame range');
