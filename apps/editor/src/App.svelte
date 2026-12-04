@@ -3179,6 +3179,15 @@
     const actions = applicationMenuActions(trigger);
     actions.at(last ? -1 : 0)?.focus();
   }
+  function preventDropdownLabelActivation(event: MouseEvent) {
+    if (!event.detail || !(event.target instanceof Element)) return;
+    const label = event.target.closest('label');
+    if (label?.control instanceof HTMLSelectElement &&
+        !event.target.closest('select, button, input, textarea, a[href]')) {
+      // A label forwards clicks anywhere in its layout box to its control.
+      event.preventDefault();
+    }
+  }
   function dismissOutsideApplicationMenu(event: PointerEvent) {
     if (!menu) return;
     const path = event.composedPath();
@@ -18618,7 +18627,7 @@
 </script>
 
 {#if crossGroupDraft}<CrossLayerGroup project={crossGroupDraft.project} frame={crossGroupDraft.frame} preferred={crossGroupDraft.preferred} selection={crossGroupDraft.selection} maskedLayer={crossGroupDraft.maskedLayer} apply={async(request,admit)=>{await publishCrossLayerChange(request,undefined,admit);}} cancel={dismissCrossLayerGroup}/>{/if}
-<svelte:window onpointerdowncapture={dismissOutsideApplicationMenu} ondragover={preventFileDropNavigation} ondrop={preventFileDropNavigation} onscroll={()=>{if(sampledStageDrag?.groupCurve||sampledStageDrag?.rootCurve||sampledStageDrag?.rootWaypoint||sampledStageDrag?.group||sampledStageDrag?.node||sampledStageDrag?.tangent||sampledStageDrag?.compound||sampledStageDrag?.compoundNode||sampledStageDrag?.pivot)cancelSampledStageDrag();}} onblur={()=>{endRegrab();timelineEdit.cancel();endTimelineScrub();spaceHand=false;temporarySelectionHeld=false;hoverShift=false;canvasTouch.end();endCanvasPan();stageDispatch.blurAuthored();cancelSampledStageDrag();cancelHierarchyDrag();}} onkeydown={keyboard} onpaste={pasteCanvasArtwork} onkeyup={(e) => {hoverAlt=e.altKey;hoverShift=e.shiftKey;if(e.key===' ')spaceHand=false;if(!e.ctrlKey&&!e.metaKey)temporarySelectionHeld=false;}} />
+<svelte:window onclickcapture={preventDropdownLabelActivation} onpointerdowncapture={dismissOutsideApplicationMenu} ondragover={preventFileDropNavigation} ondrop={preventFileDropNavigation} onscroll={()=>{if(sampledStageDrag?.groupCurve||sampledStageDrag?.rootCurve||sampledStageDrag?.rootWaypoint||sampledStageDrag?.group||sampledStageDrag?.node||sampledStageDrag?.tangent||sampledStageDrag?.compound||sampledStageDrag?.compoundNode||sampledStageDrag?.pivot)cancelSampledStageDrag();}} onblur={()=>{endRegrab();timelineEdit.cancel();endTimelineScrub();spaceHand=false;temporarySelectionHeld=false;hoverShift=false;canvasTouch.end();endCanvasPan();stageDispatch.blurAuthored();cancelSampledStageDrag();cancelHierarchyDrag();}} onkeydown={keyboard} onpaste={pasteCanvasArtwork} onkeyup={(e) => {hoverAlt=e.altKey;hoverShift=e.shiftKey;if(e.key===' ')spaceHand=false;if(!e.ctrlKey&&!e.metaKey)temporarySelectionHeld=false;}} />
 <ColorPickerHost {projectColors} />
 {#if modal === 'symbolButtonPreview' && symbolButtonPreview}
   <SymbolButtonPreview definition={symbolButtonPreview.definition} assets={project.assets}
