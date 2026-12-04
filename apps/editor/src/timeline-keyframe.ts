@@ -9,7 +9,7 @@ import {
   prepareCreateLiveMotionSpans,
   prepareRemoveLiveMotionSpans,
 } from '../../../packages/animation/src/live-motion';
-import { detachBasicMotionSpan, splitBasicMotionSpan } from '../../../packages/animation/src/motion-spans';
+import { detachBasicMotionSpan, promoteEditedTweenPoses, splitBasicMotionSpan } from '../../../packages/animation/src/motion-spans';
 import { requireOwnedMotionInterior, checkMotionReconstruction, motionInteriorBaseline } from '../../../packages/animation/src/motion-ownership';
 import { motionSymbolPlayback } from '../../../packages/animation/src/motion-symbols';
 import { splitLiveMotionLayerAtKey } from '../../../packages/animation/src/live-motion-split';
@@ -150,22 +150,25 @@ export function prepareTimelineFrameInsertion(
       ? Math.max(originalLength, at) + count : Math.max(originalLength, end + 1);
     const duration = Math.max(source.duration, nextLength);
     if (duration > 100000) throw Error('Timeline duration limit exceeded.');
-    if (keyRange && (sourceLayer.liveMotionSpans?.length || sourceLayer.motionSpans?.length ||
-        sourceLayer.keys.some(key => key.openMotionTween))) {
-      // Use the same pose-preserving split as F6 for each tween cell. The far end
-      // establishes the continuation before its interior is promoted to keys.
-      let keyed = structuredClone(source);
-      if (selectionTrajectoryStamp(keyed) !== stamp) throw Error('Keyframe source clone changed.');
-      for (let cell = end; cell >= at; cell--)
-        keyed = prepareTimelineFrameInsertion(keyed, layerId, cell, 'key', current, symbolId);
-      return keyed;
-    }
     let candidate = structuredClone(source);
     current();
     if (selectionTrajectoryStamp(candidate) !== stamp)
       throw Error('Keyframe source clone changed.');
     const layer = candidate.layers.find((layer) => layer.id === layerId);
     if (!layer || layer.locked) throw Error('Timeline layer is locked or missing.');
+    const capturedKeys = layer.keys;
+    if (action === 'key' && symbolId !== undefined)
+      promoteEditedTweenPoses(candidate, layer, at, end, true);
+    const keysBeforeInsertion = capturedKeys === layer.keys ? sourceLayer.keys : structuredClone(layer.keys);
+    if (keyRange && (sourceLayer.liveMotionSpans?.length || sourceLayer.motionSpans?.length ||
+        sourceLayer.keys.some(key => key.openMotionTween))) {
+      // Use the same pose-preserving split as F6 for each tween cell. The far end
+      // establishes the continuation before its interior is promoted to keys.
+      let keyed = candidate;
+      for (let cell = end; cell >= at; cell--)
+        keyed = prepareTimelineFrameInsertion(keyed, layerId, cell, 'key', current, symbolId);
+      return keyed;
+    }
     const removing = action === 'remove-motion' || action === 'remove-shape';
     const extendingLayer = !removing && end >= originalLength;
     if (extendingLayer && layer.keys.at(-1)?.endOfLayer) {
@@ -396,7 +399,7 @@ export function prepareTimelineFrameInsertion(
                 .concat(extendingLayer && originalLength === 0 ? [{ frame: 0, shapes: [] }] : []),
             )
         : selectionTrajectoryStamp(outsideKeys(editedLayer.keys)) !==
-          selectionTrajectoryStamp(outsideKeys(originalLayer.keys)))
+          selectionTrajectoryStamp(outsideKeys(keysBeforeInsertion)))
     )
       throw Error('Keyframe preparation changed outside artwork or project settings.');
     if (action === 'frame' && originalLayer.motionSpans?.some(span => span.autoRefresh && span.end > at)) {

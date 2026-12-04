@@ -1,5 +1,5 @@
 export { motionInteriorBaseline } from './motion-ownership';
-import { sameMotionArtwork, requireOwnedMotionInterior, checkMotionReconstruction } from './motion-ownership';
+import { motionInteriorBaseline, sameMotionArtwork, requireOwnedMotionInterior, checkMotionReconstruction } from './motion-ownership';
 import { symbolPlacementFields, validatePositionTiming, allIntervalTimingFields, intervalKeys, validatePositionEaseArray, validateGradientColorTracks, validateLiveScaleRange, hasKeyableSolidFill, liveColorChannels, validateLiveColorKeys, validateLiveNumericKeys, liveNumericChannels } from '../../document/src/live-motion';
 import {selectionTrajectoryStamp} from './selection-trajectory';
 import { matchStraightMotionNodes } from './motion-resample';
@@ -950,7 +950,12 @@ export function splitBasicMotionSpan(project: Timeline, ids: string[], start: nu
       if(span.paintEase!==undefined)paintEases=splitSimpleMotionEase(span.paintEase,(at-start)/(end-start));
       const original = { ...layer, keys: layer.keys.filter(k => k.frame <= start || k.frame >= end) };
       generateRemembered({ ...project, layers: [original] }, [key], start, end, span.ease, span.options, span.path, span.rotation, span.correspondence,span.opacityEase,span.paintEase,span);
-      if (JSON.stringify(interior(original, start, end)) !== JSON.stringify(interior(layer, start, end)))
+      const stored = interior(layer, start, end);
+      const reconstructed = interior(original, start, end);
+      const matches = span.autoRefresh
+        ? sameMotionArtwork(stored, baseline, 0) && sameMotionArtwork(reconstructed, stored)
+        : JSON.stringify(reconstructed) === JSON.stringify(stored);
+      if (!matches)
         throw new Error('Preserved splits require unchanged generated motion, including the split key and endpoints.');
       correspondences=[nodeMatching?{nodes:nodeMatching}:undefined,span.correspondence];
       if (span.correspondence?.source) {
@@ -1167,6 +1172,53 @@ export function splitBasicMotionSpan(project: Timeline, ids: string[], start: nu
     item.layer.keys = item.keys;
     if (item.spans.length) item.layer.motionSpans = item.spans;
     else delete item.layer.motionSpans;
+  }
+}
+
+// Automatic tweens in saved symbols can contain hand-edited in-between poses.
+// Promote those edits to endpoints before editing the timeline so interpolation cannot erase them.
+export function promoteEditedTweenPoses(project: Project, layer: Project['layers'][number], start: number, end: number, includeSelected = false) {
+  for (const span of layer.motionSpans ?? []) {
+    if (!span.autoRefresh || span.end < start || span.start > end) continue;
+    if (includeSelected && (span.end <= start || span.start >= end)) continue;
+    const keys = layer.keys.filter(key => span.start < key.frame && key.frame < span.end);
+    const unchangedKeys = motionInteriorBaseline(keys) === span.baseline;
+    if (unchangedKeys && !includeSelected) continue;
+    const original: typeof keys = JSON.parse(span.baseline);
+    if (!Array.isArray(original) || original.length !== span.end - span.start - 1 ||
+        keys.length !== original.length || keys.some((key, i) =>
+          key.frame !== span.start + i + 1 || original[i]?.frame !== key.frame))
+      throw Error('The saved tween is missing an in-between frame.');
+    const poses = keys.filter((key, i) => !sameMotionArtwork(key, original[i], 0) ||
+      (includeSelected && start <= key.frame && key.frame <= end));
+    const draft = { ...layer, visible: true, keys: layer.keys.map(key =>
+      key.frame > span.start && key.frame < span.end ? original[key.frame - span.start - 1] : key) };
+    const timeline = { ...project, layers: [draft] };
+    if (includeSelected) {
+      // An edited endpoint can leave an old set of generated poses on disk.
+      // Rebuild in scratch space, then restore the selected and hand-edited poses.
+      refreshBasicMotionSpan(timeline, [layer.id], span.start, span.end);
+      if (unchangedKeys && sameMotionArtwork(interior(draft, span.start, span.end), original)) continue;
+    } else {
+      checkMotionReconstruction(timeline, draft, span, original, 'The saved tween no longer matches its endpoint artwork.');
+    }
+    const initialRecipe = draft.motionSpans!.find(recipe => recipe.id === span.id);
+    for (const pose of poses) {
+      const owner = draft.motionSpans!.find(s => s.start < pose.frame && pose.frame < s.end)!;
+      // A prior split retains the original samples. Re-evaluate its shorter
+      // segment before splitting again to use that segment's rounding.
+      if (owner !== initialRecipe) refreshBasicMotionSpan(timeline, [layer.id], owner.start, owner.end);
+      splitBasicMotionSpan(timeline, [layer.id], owner.start, owner.end, pose.frame, true, true);
+    }
+    const authored = new Map(poses.map(key => [key.frame, key]));
+    draft.keys = draft.keys.map(key => authored.get(key.frame) ?? key);
+    for (const segment of draft.motionSpans ?? []) {
+      if (segment.start >= span.start && segment.end <= span.end &&
+          (authored.has(segment.start) || authored.has(segment.end)))
+        refreshBasicMotionSpan(timeline, [layer.id], segment.start, segment.end);
+    }
+    layer.keys = draft.keys;
+    layer.motionSpans = draft.motionSpans;
   }
 }
 

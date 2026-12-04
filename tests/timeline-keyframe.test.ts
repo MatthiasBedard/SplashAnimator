@@ -283,13 +283,38 @@ for (const [end, at, ranges] of [
   });
 }
 
-it('rejects blank and stale generated symbol key promotions without editing the tween', () => {
+it('inserts a key at the displayed pose when a saved symbol tween endpoint has changed', () => {
+  const p = rememberedSymbolFixture(8);
+  const layer = p.layers[0];
+  layer.keys[8].shapes[0].x += 24;
+  const result = prepareTimelineFrameInsertion(p, layer.id, 3, 'key', undefined, 'symbol');
+  const edited = result.layers[0];
+  expect(edited.motionSpans?.map(span => [span.start, span.end])).toEqual([[0, 3], [3, 8]]);
+  for (const at of [0, 3, 8]) expect(edited.keys[at]).toEqual(layer.keys[at]);
+});
+
+it('preserves every stored pose across consecutive splits of an unedited symbol tween', () => {
+  const p = rememberedSymbolFixture(8);
+  const layer = p.layers[0];
+  const first = prepareTimelineFrameInsertion(p, layer.id, 2, 'key', undefined, 'symbol');
+  const second = prepareTimelineFrameInsertion(first, layer.id, 5, 'key', undefined, 'symbol');
+  expect(second.layers[0].keys).toEqual(layer.keys);
+  expect(second.layers[0].motionSpans?.map(span => [span.start, span.end])).toEqual([[0, 2], [2, 5], [5, 8]]);
+});
+
+it.each([[3, 1], [4, 1], [2, 4]])('inserts symbol keys at %i (count %i) while preserving edited and selected poses', (at, count) => {
   const p = rememberedSymbolFixture(8);
   const { id, keys } = p.layers[0];
-  expect(() => prepareTimelineFrameInsertion(p, id, 4, 'blank', undefined, 'symbol')).toThrow('blank key');
-  keys[3].shapes[0].x += 1;
+  keys[3].shapes[0].x += 10;
   const before = structuredClone(p);
-  expect(() => prepareTimelineFrameInsertion(p, id, 4, 'key', undefined, 'symbol')).toThrow(/generated keys/i);
+  expect(() => prepareTimelineFrameInsertion(p, id, 3, 'blank', undefined, 'symbol')).toThrow('blank key');
+  const result = prepareTimelineFrameInsertion(p, id, at, 'key', undefined, 'symbol', count);
+  const layer = result.layers[0];
+  for (const frame of [3, ...Array.from({length: count}, (_, n) => at + n)]) {
+    expect(layer.keys.find(key => key.frame === frame)).toEqual(keys[frame]);
+    expect(layer.motionSpans?.some(span => span.start < frame && frame < span.end)).toBe(false);
+  }
+  expect(result.layers[1]).toEqual(before.layers[1]);
   expect(p).toEqual(before);
 });
 

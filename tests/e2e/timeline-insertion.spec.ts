@@ -228,7 +228,7 @@ test('timeline insertion on selected symbol rows preserves the other row after s
     .toEqual([[13, 14, 15], [13, 14, 15]]);
 });
 
-test('dragging a Movie Clip tween endpoint preserves edited in-between artwork after reopening', async ({page}) => {
+function editedMovieTweenFixture() {
   const project = newProject();
   const layer = newLayer('Artwork');
   const shape = { id: 'dot', kind: 'rectangle' as const, x: 0, y: 0, width: 30, height: 20,
@@ -239,6 +239,11 @@ test('dragging a Movie Clip tween endpoint preserves edited in-between artwork a
   layer.keys[4].shapes[0].y = 35;
   project.symbols = [{id: 'clip', name: 'Edited tween', defaultPlayback: 'movie', width: 120,
     height: 80, shapes: [shape], timeline: {duration: 12, keys: layer.keys.slice(1), motionSpans: layer.motionSpans}}];
+  return {project, layer};
+}
+
+test('dragging a Movie Clip tween endpoint preserves edited in-between artwork after reopening', async ({page}) => {
+  const {project, layer} = editedMovieTweenFixture();
   const {timeline, read, point, select} = await openTimeline(page, project);
   const openClip = () => page.getByRole('option', {name: 'Library item Edited tween', exact: true}).dblclick();
   const save = () => page.getByRole('button', {name: 'Save and return to scene', exact: true}).click();
@@ -266,6 +271,33 @@ test('dragging a Movie Clip tween endpoint preserves edited in-between artwork a
   expect(saved.motionSpans?.map(span => [span.start, span.end])).toEqual([[0, 5], [5, 9]]);
   expect(saved.keys.find(key => key.frame === 5)?.shapes).toEqual(layer.keys[4].shapes);
   expect(saved.keys.find(key => key.frame === 9)?.shapes).toEqual(layer.keys[8].shapes);
+});
+
+test('F6 and Insert keyframe preserve edited Movie Clip tween poses across reopening', async ({page}) => {
+  const { project, layer } = editedMovieTweenFixture();
+  const { timeline, read, point, select } = await openTimeline(page, project);
+  const open = () => page.getByRole('option', {name: 'Library item Edited tween', exact: true}).dblclick();
+  const save = () => page.getByRole('button', {name: 'Save and return to scene', exact: true}).click();
+  await open();
+  await select(4, 0);
+  await timeline.press('F6');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await timeline.press('Control+z');
+  await timeline.press('Control+Shift+z');
+  await save();
+  const first = (await read()).symbols![0].timeline!;
+  expect(first.motionSpans?.map(span => [span.start, span.end])).toEqual([[0, 4], [4, 8]]);
+  expect(first.keys[3].shapes).toEqual(layer.keys[4].shapes);
+  await open();
+  const cell = await point(6, 0);
+  await page.mouse.click(cell.x, cell.y, {button:'right'});
+  await page.getByRole('menuitem', {name:'Insert keyframe', exact:true}).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await save();
+  const saved = await read();
+  expect(saved.symbols![0].timeline!.motionSpans?.map(span => [span.start, span.end])).toEqual([[0, 4], [4, 6], [6, 8]]);
+  expect(saved.symbols![0].timeline!.keys).toEqual(first.keys);
+  expect(saved.layers).toEqual(project.layers);
 });
 
 for (const operation of ['insert frames', 'insert beyond the end', 'insert keyframes', 'convert to keyframes', 'insert blank key', 'delete frames',
