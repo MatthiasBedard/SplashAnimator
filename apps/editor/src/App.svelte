@@ -5000,6 +5000,8 @@
     'Toggle layer visibility',
     'Toggle layer lock',
     'Rename layer',
+    'Create folder',
+    'Update folder',
     'Rename folder',
     'Toggle layer outline',
     'Edit layer properties',

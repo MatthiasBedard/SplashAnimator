@@ -643,6 +643,34 @@ async function tweenSymbolPoint(canvas: Locator) {
   return [box.x + box.width / 2 - 75, box.y + box.height / 2 - 35] as const;
 }
 
+test('Add new folder works between tween keys without changing the animation', async ({ page }) => {
+  const f = await setup(page, 'symbol');
+  await f.convert('motion');
+  await f.seek(4);
+  await expect(page.getByLabel('Live stage status')).toContainText('read-only');
+  const before = await f.read();
+  await page.getByRole('button', { name: 'Add new folder', exact: true }).click();
+  await page.getByLabel('Folder name', { exact: true }).fill('Characters');
+  await page.getByRole('button', { name: 'Create folder', exact: true }).click();
+  const row = page.getByRole('group', { name: 'Folder row Characters', exact: true });
+  await expect(row).toBeVisible();
+  const created = await f.read();
+  expect(created).toEqual({ ...before, folders: [{ id: expect.any(String), name: 'Characters' }] });
+
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Folder properties…', exact: true }).click();
+  await page.getByLabel('Folder name', { exact: true }).fill('Cast');
+  await page.getByRole('button', { name: 'Update folder', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Folder row Cast', exact: true })).toBeVisible();
+  expect(await f.read()).toEqual({ ...created, folders: [{ ...created.folders![0], name: 'Cast' }] });
+  await f.timeline.press('Control+z');
+  await expect.poll(f.read).toEqual(created);
+  await f.timeline.press('Control+z');
+  await expect.poll(f.read).toEqual(before);
+  await f.timeline.press('Control+Shift+z');
+  await expect.poll(f.read).toEqual(created);
+});
+
 for (const layers of ['active', 'visible'] as const) {
   test(`selecting a live tween symbol in ${layers} layers authors a key only on edit`, async ({ page }) => {
     const f = await setup(page, 'symbol');
