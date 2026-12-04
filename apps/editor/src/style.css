@@ -1380,6 +1380,11 @@ dd {
   gap: 14px;
   margin: 16px 0;
 }
+.export-options .export-warning {
+  border-inline-start: 3px solid #ba8736;
+  padding-inline-start: .7rem;
+}
+
 .export-options fieldset {
   display: grid;
   gap: 10px;

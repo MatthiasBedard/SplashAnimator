@@ -13519,9 +13519,32 @@
       gifExport=null;busy=false;
     }
   }
+  async function publishImageExport(blob: Blob, name: string, validate: () => void, finishRendering: () => void) {
+    validate();
+    if (desktop) {
+      const { invoke } = await import('@tauri-apps/api/core');
+      const bytes = await blob.arrayBuffer();
+      validate();
+      finishRendering();
+      return invoke<boolean>('save_image_export', bytes, { headers: { 'x-splash-filename': name } });
+    }
+    const url = URL.createObjectURL(blob);
+    try {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = name;
+      validate();
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return true;
+    } catch (cause) {
+      URL.revokeObjectURL(url);
+      throw cause;
+    }
+  }
   async function downloadGIF(selected=false){
     if (!canPublishOutput()) return;
-    if(busy||desktop||(gifRemembered&&(gesture||timelineDrag||penDraft||pendingDrawingJobs||preview)))return;
+    if(busy||(gifRemembered&&(gesture||timelineDrag||penDraft||pendingDrawingJobs||preview)))return;
     menu='';busy=true;const controller=new AbortController();gifExport=controller;
     try{
       if(gifRemembered||project.layers.some(layer=>layer.liveMotionSpans?.length))playing=false;
@@ -13531,9 +13554,11 @@
       const capture=owner.remembered?await prepareRememberedGIFProject(snapshot,{range,dither,compression},{signal:controller.signal,validate:owner.active}):snapshot;
       owner.active();
       const result=await exportGIF(capture,controller.signal,transparent,range,(done,total)=>{owner.active();status=`Rendering GIF: ${done} / ${total}`;},loop,dither,compression);
-      owner.active();const url=URL.createObjectURL(result.blob);
-      try{const link=document.createElement('a');link.href=url;link.download=`${snapshot.name.replace(/[^a-zA-Z0-9 _-]/g,'_')}${owner.suffix}.gif`;owner.active();link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-      catch(cause){URL.revokeObjectURL(url);throw cause;}
+      const filename = `${snapshot.name.replace(/[^a-zA-Z0-9 _-]/g,'_').slice(0,180)}${owner.suffix}.gif`;
+      if (!await publishImageExport(result.blob, filename, owner.active, () => { gifExport = null; })) {
+        status = 'GIF export cancelled';
+        return false;
+      }
       status=`Exported ${owner.remembered?'remembered ':''}${result.count} GIF frames · ${result.quantized?(dither==='ordered'?'reduced color palette with ordered dithering':'reduced color palette'):'exact palette'} · ${loop?'loops forever':'plays once'} · ${compression==='dictionary'?'dictionary compression':'literal encoding'} · buttons Up`;
     }catch(e){if(controller.signal.aborted)status='GIF export cancelled';else error=String(e);}
     finally{gifExport=null;busy=false;}
@@ -13555,20 +13580,46 @@
   let includeVideoAudio = $state(true), videoRejectClipping = $state(false);
   let videoAudioFiles = $state<Record<string, File>>({});
   const missingVideoAssets = $derived.by(() => {
-    if (!exportWindowOpen || !includeVideoAudio || desktop || timelineAudioFolder || !offlineHasSoundtrack ||
+    if (!exportWindowOpen || !includeVideoAudio || !videoCanIncludeAudio || desktop || timelineAudioFolder || !offlineHasSoundtrack ||
         (videoFormat !== 'webm' && videoFormat !== 'mp4')) return [];
     try { return offlineWavReferences(project); } catch { return []; }
   });
+  let browserAudioCodec = $state<'checking' | 'available' | 'unavailable'>('checking');
+  const browserAudioApi = $derived(videoFormat === 'mp4' ? mp4AudioAvailable :
+    videoFormat === 'webm' && videoAudioAvailable && typeof globalThis.AudioEncoder.isConfigSupported === 'function');
+  $effect(() => {
+    if (desktop || !exportWindowOpen || !offlineHasSoundtrack || !browserAudioApi) return;
+    const mp4 = videoFormat === 'mp4', bitrate = mp4 ? mp4AudioBitrate : videoAudioBitrate;
+    const layout = mp4 ? mp4AudioChannels : videoAudioChannels;
+    let current = true;
+    browserAudioCodec = 'checking';
+    const channels = layout === 'mono' ? [1] : layout === 'stereo' ? [2] : [1, 2];
+    void Promise.all(channels.map(async numberOfChannels => {
+      const config = { sampleRate: 48000, numberOfChannels, bitrate,
+        ...(mp4 ? { codec: 'mp4a.40.2', aac: { format: 'aac' } } :
+          { codec: 'opus', opus: { format: 'opus' as const, frameDuration: 20000 } }) };
+      return (await AudioEncoder.isConfigSupported(config)).supported;
+    })).then(results => {
+      if (current) browserAudioCodec = results.every(supported => supported === false) ? 'unavailable' : 'available';
+    }, () => { if (current) browserAudioCodec = 'available'; });
+    return () => { current = false; };
+  });
+  const videoCanIncludeAudio = $derived(browserAudioApi && browserAudioCodec !== 'unavailable');
+  const browserUsesAudio = $derived(includeVideoAudio && offlineHasSoundtrack && videoCanIncludeAudio);
   const browserVideoReady = $derived((videoFormat === 'mp4' ? mp4EncodingAvailable : videoEncodingAvailable) &&
-    (videoFormat === 'ivf' || !includeVideoAudio || !offlineHasSoundtrack ||
-      ((videoFormat === 'mp4' ? mp4AudioAvailable : videoAudioAvailable) && missingVideoAssets.every(asset => videoAudioFiles[asset.path]))));
+    (!browserUsesAudio || (browserAudioCodec !== 'checking' && missingVideoAssets.every(asset => videoAudioFiles[asset.path]))));
+  const projectHasAudio = $derived(project.assets.some(asset => asset.audio));
+  const imageOnly = $derived(['still', 'png', 'gif'].includes(exportFormat));
+  const browserAudioUnavailable = $derived(!desktop && offlineHasSoundtrack && ['all', 'mp4', 'webm'].includes(exportFormat) &&
+    ['mp4', 'webm'].includes(videoFormat) &&
+    (!browserAudioApi || browserAudioCodec === 'unavailable'));
   let videoAudioJob=$state<AbortController|null>(null);
   let videoAudioOwner:{save:boolean;format:VideoAudioFormat;picker:typeof gifSavePicker;snapshot:Project;range:{start:number;end:number}|undefined;bitrate:number;keyFrameInterval:number;audioBitrate:number;audioChannels:1|2|undefined;remembered:boolean;active:(controller?:AbortController)=>void;load?:((path:string,signal:AbortSignal)=>Promise<Blob>)}|undefined;
   async function exportBrowserVideo(format: 'mp4' | 'webm' | 'ivf', save = false) {
     if (busy || !canPublishOutput()) return;
     error = '';
     try { videoRange(); } catch (cause) { error = String(cause); return false; }
-    if (format === 'ivf' || !includeVideoAudio || !offlineHasSoundtrack)
+    if (format === 'ivf' || !browserUsesAudio)
       return runConfiguredExport(() => format === 'mp4' ? downloadMp4(save) : downloadVideo(format, save));
     const trigger = document.activeElement;
     const running = exportVideoWithAudio(save, format);
@@ -13981,7 +14032,7 @@
     if (!canPublishOutput()) return;
     if (scopedSymbol) return;
     const live=project.layers.some(layer=>layer.liveMotionSpans?.length);
-    if (busy || desktop || ((pngRemembered||live)&&(gesture||timelineDrag||penDraft||pendingDrawingJobs||preview))) return;
+    if (busy || ((pngRemembered||live)&&(gesture||timelineDrag||penDraft||pendingDrawingJobs||preview))) return;
     menu = '';busy = true;
     const controller = new AbortController();pngExport = controller;
     try {
@@ -13997,13 +14048,11 @@
         : sheet
           ? await exportPNGSheet(capture,controller.signal,progress,range,transparent,scale,padding,extrude,trim,validate)
           : await exportPNGSequence(capture,controller.signal,progress,range,transparent,scale,validate);
-      owner.active();
-      const url=URL.createObjectURL(blob);
-      try{
-        const link=document.createElement('a');link.href=url;
-        link.download=`${snapshot.name.replace(/[^a-zA-Z0-9 _-]/g,'_')}${owner.suffix}-${sequence?(sheet?'sheet.zip':'frames.zip'):`frame-${capturedFrame+1}.png`}`;
-        owner.active();link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-      }catch(cause){URL.revokeObjectURL(url);throw cause;}
+      const filename = `${snapshot.name.replace(/[^a-zA-Z0-9 _-]/g,'_').slice(0,180)}${owner.suffix}-${sequence ? (sheet ? 'sheet.zip' : 'frames.zip') : `frame-${capturedFrame+1}.png`}`;
+      if (!await publishImageExport(blob, filename, owner.active, () => { pngExport = null; })) {
+        status = 'PNG export cancelled';
+        return false;
+      }
       status = sequence ? `Exported ${owner.remembered?'remembered ':''}${range?range.end-range.start+1:snapshot.duration} PNG frames at ${snapshot.fps} fps · buttons in Up state` : `Exported ${owner.remembered?'remembered ':''}PNG frame ${capturedFrame + 1} at ${scale}× resolution · buttons in Up state`;
     } catch (e) {
       if (controller.signal.aborted) status = 'PNG export cancelled';
@@ -22452,11 +22501,13 @@
         {#if !['still','png','gif','ivf'].includes(exportFormat) && project.symbols?.some(symbol => symbol.timeline?.audioClips?.length)}
           <p>When timeline audio is enabled, graphic symbols contribute to the soundtrack, including nested graphics. Audio-only and video exports also include exposed Movie Clip sounds when project audio is enabled.</p>
         {/if}
-        <p aria-label="Export audio guidance">
-          {#if ['still','png','gif'].includes(exportFormat)}
-            Still images, PNG sequences, sprite sheets and GIF animations cannot contain audio. Choose HTML with audio or WebM with project audio to keep the soundtrack.
-          {:else if exportFormat==='ivf'}
-            IVF contains video only and cannot carry an audio track. Choose WebM with project audio to keep the soundtrack.
+        <p aria-label="Export audio guidance" class:export-warning={projectHasAudio && (imageOnly || exportFormat==='ivf' || exportFormat==='all' || browserAudioUnavailable)}>
+          {#if imageOnly || exportFormat==='ivf'}
+            {#if projectHasAudio}{exportFormat==='ivf' ? 'IVF cannot carry an audio track.' : 'Still images and animated GIFs cannot contain audio.'} Audio will not be included in this export.{/if}
+          {:else if projectHasAudio && exportFormat==='all'}
+            Audio will not be included in still images, PNG sequences, sprite sheets, animated GIFs or IVF video.
+          {:else if offlineHasSoundtrack && browserAudioUnavailable}
+            This browser cannot encode {videoFormat==='mp4'?'AAC':'Opus'} audio for these settings. Audio will not be included in this video.
           {:else if exportFormat==='mp4'}
             {#if desktop}H.264 MP4 with 48 kHz AAC or HEVC with PCM audio.
             {:else if !mp4AudioAvailable}MP4 audio requires browser support for H.264 and AAC encoding.
@@ -22629,39 +22680,41 @@
               {/if}
             </fieldset>{/if}
 {#if exportFormat==='all'||['png','ffmpeg'].includes(exportFormat)}<fieldset><legend>Image settings</legend>
-<label><input type="checkbox" aria-label="Use remembered PNG motion" disabled={busy || desktop} bind:checked={pngRemembered} onchange={()=>{ffmpegOptionsRevision++;pngLiveRevision++;}}/>Evaluate remembered motion for PNG output</label>
-              <label><input type="checkbox" disabled={busy || desktop} bind:checked={pngSheetTrim} onchange={()=>pngLiveRevision++}/>Trim transparent sprite borders</label>
-              <label><input type="checkbox" disabled={busy || desktop || pngSheetPadding===0} bind:checked={pngSheetExtrude} onchange={()=>pngLiveRevision++}/>Extend sprite edges into padding</label>
-              <label>Sprite sheet padding <select aria-label="PNG sprite sheet padding" disabled={busy || desktop} bind:value={pngSheetPadding} onchange={()=>pngLiveRevision++}><option value={0}>None</option><option value={1}>1 pixel</option><option value={2}>2 pixels</option><option value={4}>4 pixels</option></select></label>
-              <label>PNG resolution <select aria-label="PNG export scale" disabled={busy || (desktop && exportFormat==='png')} bind:value={pngScale} onchange={()=>{ffmpegOptionsRevision++;pngLiveRevision++;}}><option value={0.5}>Half size</option><option value={1}>Document size</option><option value={2}>2× size</option><option value={4}>4× size</option></select></label>
-              <label><input type="checkbox" disabled={busy || (desktop && exportFormat==='png')} bind:checked={pngTransparent} onchange={()=>{ffmpegOptionsRevision++;pngLiveRevision++;}} />Transparent PNG background</label>
+<label><input type="checkbox" aria-label="Use remembered PNG motion" disabled={busy} bind:checked={pngRemembered} onchange={()=>{ffmpegOptionsRevision++;pngLiveRevision++;}}/>Evaluate remembered motion for PNG output</label>
+              <label><input type="checkbox" disabled={busy} bind:checked={pngSheetTrim} onchange={()=>pngLiveRevision++}/>Trim transparent sprite borders</label>
+              <label><input type="checkbox" disabled={busy || pngSheetPadding===0} bind:checked={pngSheetExtrude} onchange={()=>pngLiveRevision++}/>Extend sprite edges into padding</label>
+              <label>Sprite sheet padding <select aria-label="PNG sprite sheet padding" disabled={busy} bind:value={pngSheetPadding} onchange={()=>pngLiveRevision++}><option value={0}>None</option><option value={1}>1 pixel</option><option value={2}>2 pixels</option><option value={4}>4 pixels</option></select></label>
+              <label>PNG resolution <select aria-label="PNG export scale" disabled={busy} bind:value={pngScale} onchange={()=>{ffmpegOptionsRevision++;pngLiveRevision++;}}><option value={0.5}>Half size</option><option value={1}>Document size</option><option value={2}>2× size</option><option value={4}>4× size</option></select></label>
+              <label><input type="checkbox" disabled={busy} bind:checked={pngTransparent} onchange={()=>{ffmpegOptionsRevision++;pngLiveRevision++;}} />Transparent PNG background</label>
 
 </fieldset>{/if}
 {#if license.savingAllowed && (exportFormat==='all'||exportFormat==='png')}<fieldset><legend>PNG image, sequence and sprite sheet</legend>
-<button disabled={busy || desktop} title="Browser PNG export at the chosen resolution; nested playback starts at frame 1, buttons use Up state" onclick={()=>runConfiguredExport(()=>downloadPNG())}>Export current frame PNG…</button>
-              <button disabled={busy || desktop} title="All timeline frames at the chosen resolution in one ZIP; buttons Up; browser archive limit 512 MiB" onclick={()=>runConfiguredExport(()=>downloadPNG(true))}>Export PNG sequence ZIP…</button>
-              <button disabled={busy || desktop} title="PNG sprite sheet and frame rectangles in a ZIP; bounded raster size" onclick={()=>runConfiguredExport(()=>downloadPNG(true,false,true))}>Export PNG sprite sheet ZIP…</button>
-              <button disabled={busy || desktop} onclick={()=>runConfiguredExport(()=>downloadPNG(true,true,true))}>Export selected PNG sprite sheet ZIP…</button>
-              <button disabled={busy || desktop} title="Export selected main timeline frames; replay earlier frames to preserve nested clocks" onclick={()=>runConfiguredExport(()=>downloadPNG(true,true))}>Export selected PNG range ZIP…</button>
-              {#if pngSavePicker}
-                <button disabled={busy || desktop} onclick={()=>runConfiguredExport(()=>streamPNGSequence(false,true))}>Save PNG sprite sheet ZIP to file…</button>
-                <button disabled={busy || desktop} onclick={()=>runConfiguredExport(()=>streamPNGSequence(true,true))}>Save selected PNG sprite sheet ZIP to file…</button>
+<button disabled={busy} title="PNG export at the chosen resolution; nested playback starts at frame 1, buttons use Up state" onclick={()=>runConfiguredExport(()=>downloadPNG())}>Export current frame PNG…</button>
+              <button disabled={busy} title="All timeline frames at the chosen resolution in one ZIP; buttons Up; browser archive limit 512 MiB" onclick={()=>runConfiguredExport(()=>downloadPNG(true))}>Export PNG sequence ZIP…</button>
+              <button disabled={busy} title="PNG sprite sheet and frame rectangles in a ZIP; bounded raster size" onclick={()=>runConfiguredExport(()=>downloadPNG(true,false,true))}>Export PNG sprite sheet ZIP…</button>
+              <button disabled={busy} onclick={()=>runConfiguredExport(()=>downloadPNG(true,true,true))}>Export selected PNG sprite sheet ZIP…</button>
+              <button disabled={busy} title="Export selected main timeline frames; replay earlier frames to preserve nested clocks" onclick={()=>runConfiguredExport(()=>downloadPNG(true,true))}>Export selected PNG range ZIP…</button>
+              {#if !desktop && pngSavePicker}
+                <button disabled={busy} onclick={()=>runConfiguredExport(()=>streamPNGSequence(false,true))}>Save PNG sprite sheet ZIP to file…</button>
+                <button disabled={busy} onclick={()=>runConfiguredExport(()=>streamPNGSequence(true,true))}>Save selected PNG sprite sheet ZIP to file…</button>
               {/if}
-              {#if pngSavePicker}<button disabled={busy || desktop} onclick={()=>runConfiguredExport(()=>streamPNGSequence(true))}>Save selected PNG range ZIP to file…</button>{/if}
-              {#if pngSavePicker}<button disabled={busy || desktop} title="Stream PNG frames to a ZIP file without retaining the whole archive; ZIP64 output; filesystem limits apply; cancellation available until file finalization" onclick={()=>runConfiguredExport(()=>streamPNGSequence())}>Save PNG sequence ZIP to file…</button>{/if}
+              {#if !desktop && pngSavePicker}<button disabled={busy} onclick={()=>runConfiguredExport(()=>streamPNGSequence(true))}>Save selected PNG range ZIP to file…</button>{/if}
+              {#if !desktop && pngSavePicker}<button disabled={busy} title="Stream PNG frames to a ZIP file without retaining the whole archive; ZIP64 output; filesystem limits apply; cancellation available until file finalization" onclick={()=>runConfiguredExport(()=>streamPNGSequence())}>Save PNG sequence ZIP to file…</button>{/if}
 
 </fieldset>{/if}
 {#if exportFormat==='all'||exportFormat==='gif'}<fieldset><legend>Animated GIF</legend>
-<label><input type="checkbox" aria-label="Use remembered GIF motion" disabled={busy || desktop} bind:checked={gifRemembered}/>Evaluate remembered motion for GIF output</label>
-              <label><input type="checkbox" disabled={busy || desktop} bind:checked={gifLoop}/>Loop GIF forever</label>
-              <label><input type="checkbox" disabled={busy || desktop} bind:checked={gifTransparent}/>Transparent GIF background (white matte edges)</label>
-              <label><input type="checkbox" disabled={busy || desktop} bind:checked={gifDither}/>Dither reduced GIF colors</label>
-              <label><input type="checkbox" disabled={busy || desktop} bind:checked={gifCompress}/>Compress GIF with LZW dictionary</label>
+<label><input type="checkbox" aria-label="Use remembered GIF motion" disabled={busy} bind:checked={gifRemembered}/>Evaluate remembered motion for GIF output</label>
+              <label><input type="checkbox" disabled={busy} bind:checked={gifLoop}/>Loop GIF forever</label>
+              <label><input type="checkbox" disabled={busy} bind:checked={gifTransparent}/>Transparent GIF background (white matte edges)</label>
+              <label><input type="checkbox" disabled={busy} bind:checked={gifDither}/>Dither reduced GIF colors</label>
+              <label><input type="checkbox" disabled={busy} bind:checked={gifCompress}/>Compress GIF with LZW dictionary</label>
               {#if license.savingAllowed}
-                <button disabled={busy || desktop} title="Document size; up to 100 fps; bounded in-memory capture; colors may be reduced" onclick={()=>runConfiguredExport(()=>downloadGIF())}>Export GIF animation…</button>
-                <button disabled={busy || desktop} onclick={()=>runConfiguredExport(()=>downloadGIF(true))}>Export selected GIF range…</button>
-                <button disabled={busy || desktop || !gifSavePicker} onclick={()=>runConfiguredExport(()=>saveGIF())}>Save GIF animation to file...</button>
-                <button disabled={busy || desktop || !gifSavePicker} onclick={()=>runConfiguredExport(()=>saveGIF(true))}>Save selected GIF range to file...</button>
+                <button disabled={busy} title="Document size; up to 100 fps; bounded in-memory capture; colors may be reduced" onclick={()=>runConfiguredExport(()=>downloadGIF())}>Export GIF animation…</button>
+                <button disabled={busy} onclick={()=>runConfiguredExport(()=>downloadGIF(true))}>Export selected GIF range…</button>
+                {#if !desktop && gifSavePicker}
+                <button disabled={busy} onclick={()=>runConfiguredExport(()=>saveGIF())}>Save GIF animation to file...</button>
+                <button disabled={busy} onclick={()=>runConfiguredExport(()=>saveGIF(true))}>Save selected GIF range to file...</button>
+                {/if}
               {/if}
 
 </fieldset>{/if}
@@ -22686,8 +22739,10 @@
               <small>1 makes every frame independent. Larger intervals can reduce file size. Target bitrate is not a file-size guarantee.</small>
 
 
-    {#if videoFormat!=='ivf' && offlineHasSoundtrack}
-      <label><input type="checkbox" disabled={busy} bind:checked={includeVideoAudio}/>Include project audio</label>
+    {#if exportFormat==='all' && offlineHasSoundtrack && browserAudioUnavailable}<p class="export-warning">Audio will not be included in this video because the audio encoder is unavailable.</p>{/if}
+    {#if browserAudioApi && offlineHasSoundtrack}
+      <label><input type="checkbox" disabled={busy || !videoCanIncludeAudio} checked={browserUsesAudio}
+        onchange={event => includeVideoAudio = event.currentTarget.checked}/>Include project audio</label>
       {#if includeVideoAudio}
         {#if videoFormat==='mp4'}
           <label>Audio bitrate <select aria-label="MP4 audio target bitrate" disabled={busy} bind:value={mp4AudioBitrate}>
@@ -22700,7 +22755,7 @@
           <label>Audio channels <select aria-label="WebM audio channels" disabled={busy} bind:value={videoAudioChannels}>
             <option value="preserve">Authored channels</option><option value="mono">Mono</option><option value="stereo">Stereo</option></select></label>
         {/if}
-        <label><input type="checkbox" disabled={busy} bind:checked={videoRejectClipping}/>Stop export if the mix clips</label>
+        {#if videoCanIncludeAudio}<label><input type="checkbox" disabled={busy} bind:checked={videoRejectClipping}/>Stop export if the mix clips</label>{/if}
         {#each missingVideoAssets as asset (asset.path)}
           <label>Missing audio: {asset.name}<input type="file" aria-label={`WAV for ${asset.path}`} accept=".wav,audio/wav" disabled={busy}
             onchange={e=>{const file=e.currentTarget.files?.[0];if(file)videoAudioFiles[asset.path]=file;else delete videoAudioFiles[asset.path];}}/></label>

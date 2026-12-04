@@ -2,7 +2,7 @@ import { MAX_AUDIO_FILE_BYTES } from '../../../packages/document/src/audio-limit
 import type { DirectoryStore, AudioAssetStore, CommitReceipt } from '../../../packages/document/src/storage';
 import { isDraftAudioLocation, temporaryAudioDirectory } from './draft-audio-storage';
 import {chunkedReadRequired,INLINE_WAV_BYTES,readNativeAudioChunks,writeNativeAudioChunks} from './native-audio-chunks';
-export const desktop = '__TAURI_INTERNALS__' in window;
+export const desktop = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 export async function request<T>(op: string, args: Record<string, unknown> = {}): Promise<T> {
   if (desktop) {
     const { invoke } = await import('@tauri-apps/api/core');

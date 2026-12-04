@@ -1,3 +1,4 @@
+import { desktop } from './storage';
 import { validateProject, type Project } from '@splash/document';
 import { PNGArchive } from './png-archive';
 import { captureDimensions, exportHTML } from '../../../packages/export-web/src';
@@ -70,7 +71,8 @@ async function capturePNG(project: Project, frame: number | 'sequence', signal?:
   const active=()=>{signal?.throwIfAborted();admit?.();signal?.throwIfAborted();};
   active();
   const live=frame==='sequence'&&project.layers.some(layer=>layer.liveMotionSpans?.length);
-  const source=live?structuredClone(validateProject(project)):project;
+  const renderOnCanvas = live || desktop;
+  const source=renderOnCanvas?structuredClone(validateProject(project)):project;
   if(live&&typeof transparent!=='boolean')throw Error('Choose an explicit live PNG background policy.');
   const start=range?.start??0,end=range?.end??source.duration-1;
   if(range && (!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<start||end>=source.duration))
@@ -80,7 +82,7 @@ async function capturePNG(project: Project, frame: number | 'sequence', signal?:
   const output=captureDimensions(source.width,source.height,scale);
   const layout=sheet?pngSheetPages(output.width,output.height,count,padding):undefined;
   const sheetName=(page:number)=>layout?.pages===1?'sheet.png':`sheet-${String(page+1).padStart(6,'0')}.png`;
-  const html = live?undefined:exportHTML(project, frame, transparent, scale);
+  const html = renderOnCanvas?undefined:exportHTML(project, frame, transparent, scale);
   active();
   let host:HTMLIFrameElement|undefined,atlas:HTMLCanvasElement|undefined;
   // Each browser callback has a deadline, including toBlob, which may never settle.
@@ -144,10 +146,10 @@ async function capturePNG(project: Project, frame: number | 'sequence', signal?:
       }
     }
   }
-  async function* liveFrames() {
+  async function* canvasFrames(first: number, last: number) {
     const {streamProjectCanvasFrames}=await wait(import('./desktop-png'),'PNG renderer could not load.');
     const controller=new AbortController();
-    const iterator=streamProjectCanvasFrames(source,{start,end},scale,transparent,controller.signal,active);
+    const iterator=streamProjectCanvasFrames(source,{start:first,end:last},scale,transparent,controller.signal,active);
     try{
       while(true){
         const next=await wait(iterator.next(),'PNG rendering timed out.');
@@ -164,7 +166,11 @@ async function capturePNG(project: Project, frame: number | 'sequence', signal?:
     const encode = (source:HTMLCanvasElement) => wait(new Promise<Blob>((resolve, reject) => source.toBlob(
       blob => blob ? resolve(blob) : reject(new Error('PNG encoding failed.')), 'image/png',
     )), 'PNG encoding timed out.');
-    if (frame !== 'sequence') return await encode(authoredCanvas!);
+    if (frame !== 'sequence') {
+      if (authoredCanvas) return await encode(authoredCanvas);
+      for await (const {canvas} of canvasFrames(frame, frame)) return await encode(canvas);
+      throw Error('The PNG renderer did not produce the requested frame.');
+    }
     atlas=layout?document.createElement('canvas'):undefined;
     if(atlas){atlas.width=layout!.width;atlas.height=layout!.height;}
     const atlasContext=atlas?.getContext('2d');
@@ -183,7 +189,7 @@ async function capturePNG(project: Project, frame: number | 'sequence', signal?:
     if(!frameSink&&(!sheet||!trim))await writeManifest();
     let rowX=0,rowY=0,rowHeight=0,usedWidth=0,usedHeight=0;
     let held: { exposure: string; blob: Blob } | undefined;
-    for await (const {frame:index,canvas} of live?liveFrames():authoredFrames(authoredCanvas!)) {
+    for await (const {frame:index,canvas} of renderOnCanvas?canvasFrames(start,end):authoredFrames(authoredCanvas!)) {
       active();
       if(atlasContext){
         const tile=(index-start)%layout!.capacity;

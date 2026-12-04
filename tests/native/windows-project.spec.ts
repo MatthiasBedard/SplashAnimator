@@ -5104,6 +5104,69 @@ test('Windows replaces a Library sound and reopens the original timeline edits',
   }
 });
 
+test('Windows exports silent artwork from a project with symbol audio', async ({ playwright }, testInfo) => {
+  test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor.');
+  test.setTimeout(120000);
+  const root = testInfo.outputPath('silent-artwork');
+  const { project, bytes } = graphicVideoAudioFixture(fixtureName, 'movie');
+  const folder = path.join(root, fixtureName + '.spl');
+  await mkdir(folder, { recursive: true });
+  const store = new NodeDirectoryStore(folder);
+  await store.writeNewAudio(project.assets[0].path, bytes);
+  await saveProject(store, project, null);
+  const app = await launchNative(playwright.chromium, root, 'silent-artwork');
+  try {
+    const { page, owner } = app;
+    await page.getByRole('button', { name: 'Open editor', exact: true }).click();
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('button', { name: 'Register…', exact: true }).click();
+    const registration = page.getByRole('dialog', { name: 'Register Splash Animator', exact: true });
+    const code = registration.getByLabel('Signed license code');
+    if (await code.isVisible()) {
+      await code.fill(await readFile(license!, 'utf8'));
+      await registration.getByRole('button', { name: 'Register license', exact: true }).click();
+      await expect(registration.getByRole('status')).toContainText('License registered.');
+    }
+    await page.keyboard.press('Escape');
+    await openNativeProject(app, folder);
+    for (const [format, action, filename] of [
+      ['png', 'Export PNG sequence ZIP…', 'frames.zip'],
+      ['gif', 'Export GIF animation…', 'animation.gif'],
+      ['ivf', 'Export IVF video…', 'animation.ivf'],
+    ]) {
+      await page.getByRole('button', { name: 'File', exact: true }).click();
+      await page.getByRole('button', { name: 'Export…', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
+      await dialog.getByLabel('Export format').selectOption(format);
+      await expect(dialog.getByText(/audio will not be included/i)).toBeVisible();
+      const destination = path.join(root, filename);
+      await Promise.all([
+        exec('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+          path.resolve('tests/native/select-windows-audio-file.ps1'), '-OwnerProcess', String(owner),
+          '-Title', format === 'ivf' ? 'Save IVF video' : 'Save image export', '-FilePath', destination], { timeout: 25000 }),
+        dialog.getByRole('button', { name: action, exact: true }).click(),
+      ]);
+      if (format === 'ivf') {
+        await expect(dialog.getByRole('status')).toContainText(`Saved ${project.duration} frames`);
+        await dialog.getByRole('button', { name: 'Close export', exact: true }).click();
+      }
+      await expect(dialog).toHaveCount(0);
+      if (format === 'png') {
+        const archive = await readFile(destination);
+        expect(archive.includes(Buffer.from(`frame-${String(project.duration).padStart(6,'0')}.png`))).toBe(true);
+        expect(archive.includes(Buffer.from('audio.wav'))).toBe(false);
+      } else {
+        const encoder = path.resolve('apps/editor/src-tauri/resources/video-encoder/ffmpeg.exe');
+        const { stdout } = await exec(encoder, ['-v','error','-i', destination, '-map','0:v:0',
+          '-fps_mode','passthrough','-pix_fmt','rgb24','-f','rawvideo','pipe:1'], { encoding:'buffer' });
+        expect(stdout.length).toBe(project.duration * project.width * project.height * 3);
+      }
+    }
+    const audio = await readFile(path.join(folder, project.assets[0].path));
+    expect(audio).toEqual(Buffer.from(bytes));
+  } finally { await app.close(); }
+});
+
 test('Windows desktop FFmpeg restores keyboard focus after cancelling its native file picker', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-ffmpeg-keys-'));

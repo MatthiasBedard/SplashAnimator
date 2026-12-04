@@ -12,6 +12,62 @@ import { exportHtmlFromShortcut, openHtmlShortcut } from './export-settings';
 import { audioClippingFixture } from '../audio-reduce-clipping';
 import { addRememberedEventArtwork, testMovieEventFixture } from '../test-movie-audio';
 
+for (const target of ['desktop images', 'browser without an audio encoder', 'browser without the audio codec'] as const) {
+  test(`a project with audio can export silent artwork on ${target}`, async ({ page }) => {
+    const license = process.env.SPLASH_TEST_LICENSE;
+    test.skip(!license, 'Requires the signed export fixture.');
+    const project = newProject('Silent artwork');
+    Object.assign(project, { width: 32, height: 32, duration: 2 });
+    project.assets = [{ id: 'sound', path: 'assets/audio/sound.wav',
+      audio: { name: 'Sound', format: 'pcm16-wav', channels: 1, sampleRate: 48000, frames: 4800 } }];
+    setAudioClips(project, [{ id: 'cue', assetId: 'sound', startFrame: 0, offsetSamples: 0, gain: 1 }]);
+    await page.addInitScript(({ project, target, license }) => {
+      if (window !== window.top) return;
+      localStorage.setItem('splash-license-v1', license!);
+      localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+      if (target === 'desktop images') {
+        Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
+          invoke: async (command: string, body: unknown) => {
+            if (command === 'read_license') return license;
+            if (command === 'save_image_export') {
+              Reflect.set(window, 'savedImagePrefix', [...new Uint8Array(body as ArrayBuffer).slice(0, 4)]);
+              return true;
+            }
+            return null;
+          } });
+      } else if (target === 'browser without an audio encoder') Reflect.set(window, 'AudioEncoder', undefined);
+      else AudioEncoder.isConfigSupported = async config => ({ supported: false, config });
+    }, { project, target, license });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+    const cases = target === 'desktop images'
+      ? [['png','Export current frame PNG…','89504e47'],['png','Export PNG sequence ZIP…','504b0304'],
+         ['png','Export PNG sprite sheet ZIP…','504b0304'],['gif','Export GIF animation…','47494638']]
+      : [['still','Export frame…','89504e47'],['webm','Export WebM video…','1a45dfa3'],['ivf','Export IVF video…','444b4946'],['mp4','Export MP4 video…','66747970']];
+    for (const [format, command, prefix] of cases) {
+      await page.getByRole('button', { name: 'File', exact: true }).click();
+      await page.getByRole('button', { name: 'Export…', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
+      await dialog.getByLabel('Export format').selectOption(format);
+      const action = dialog.getByRole('button', { name: command, exact: true });
+      await expect(action).toBeEnabled();
+      await expect(dialog.getByText(/audio will not be included/i)).toBeVisible();
+      await expect(dialog.locator('input[type=file]:visible')).toHaveCount(0);
+      if (target === 'browser without the audio codec' && ['mp4', 'webm'].includes(format)) {
+        await expect(dialog.getByLabel('Include project audio', { exact: true })).not.toBeChecked();
+      }
+      const download = target === 'desktop images' ? undefined : page.waitForEvent('download');
+      await action.click();
+      await expect(dialog).toHaveCount(0);
+      const bytes = download ? await readFile((await (await download).path())!)
+        : Buffer.from(await page.evaluate(() => Reflect.get(window, 'savedImagePrefix')));
+      const offset = format === 'mp4' ? 4 : 0;
+      expect(bytes.subarray(offset, offset + 4).toString('hex')).toBe(prefix);
+    }
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project.audioClips)).toEqual(project.audioClips);
+  });
+}
+
 for (const mode of ['standard-event', 'stream-event', 'high-rate-event', 'high-rate-mix', 'remembered-event'] as const) test(mode === 'remembered-event'
   ? 'remembered HTML exports independent WAV Events with re-evaluated artwork'
   : mode === 'standard-event'

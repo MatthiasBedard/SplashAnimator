@@ -1,3 +1,4 @@
+import { desktop } from './storage';
 import {validateProject,type Project} from '@splash/document';
 import {validateLiveMotionData} from '../../../packages/document/src/live-motion';
 import {exportHTML} from '../../../packages/export-web/src';
@@ -20,9 +21,9 @@ async function renderGIF(project:Project,signal:AbortSignal,transparent:boolean,
   validateLiveMotionData(project);
   const {start,end,count,width,height}=gifCaptureSettings(project,range,dither,compression);
   const digests=new Uint8Array(count*32);
-  const live=project.layers.some(layer=>layer.liveMotionSpans?.length);
-  const snapshot=live?structuredClone(validateProject(project)):project;
-  const html=live?undefined:exportHTML(project,'sequence',transparent,1),controller=new AbortController();
+  const renderOnCanvas=desktop || project.layers.some(layer=>layer.liveMotionSpans?.length);
+  const snapshot=renderOnCanvas?structuredClone(validateProject(project)):project;
+  const html=renderOnCanvas?undefined:exportHTML(project,'sequence',transparent,1),controller=new AbortController();
   const abort=()=>controller.abort(signal.reason??new DOMException('GIF export cancelled.','AbortError'));
   signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();
   const timer=setTimeout(()=>controller.abort(new Error('GIF export timed out.')),60000);
@@ -43,7 +44,7 @@ async function renderGIF(project:Project,signal:AbortSignal,transparent:boolean,
   };
   const replay=async(pass:'analyze'|'index')=>{
     active.throwIfAborted();
-    if(live){
+    if(renderOnCanvas){
       const {captureProjectCanvasFrames}=await import('./desktop-png');
       active.throwIfAborted();
       await captureProjectCanvasFrames(snapshot,{start,end},1,transparent,active,()=>{},async(index,canvas,current)=>{
