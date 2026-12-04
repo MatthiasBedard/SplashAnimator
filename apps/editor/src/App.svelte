@@ -12344,16 +12344,20 @@
     try{
       const original=project,sourceHistory=history,revision=historyTick,folder=projectFolder,savedManifest=manifest;
       const context=()=>selectionTrajectoryStamp({frame,layerId,frameAnchor,frameAnchorLayer,selectedBatchLayers,groupScope,selected});
-      validateLiveGraphicData(original);validateProject(original);
-      const stamp=selectionTrajectoryStamp(original),owned=context(),manifestStamp=selectionTrajectoryStamp(manifest);
-      const current=()=>{validate();if(timelineMoveReentered||project!==original||history!==sourceHistory||historyTick!==revision||context()!==owned||projectFolder!==folder||manifest!==savedManifest||selectionTrajectoryStamp(manifest)!==manifestStamp||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||modal||sampledStageMode||liveCurveConfig||selectionTrajectoryStamp(original)!==stamp)throw Error('The original timeline edit source or context changed. Try again.');};
-      current();const before=structuredClone($state.snapshot(original)) as Project;current();
+      // One plain snapshot serves as the stamp source and the detached before-image.
+      const snapshot=$state.snapshot(original) as Project;
+      validateLiveGraphicData(snapshot);validateProject(snapshot);
+      const stamp=selectionTrajectoryStamp(snapshot),owned=context(),manifestStamp=selectionTrajectoryStamp(manifest);
+      // Preparation is synchronous and never writes to original. Identity checks run at every
+      // step; the complete source stamp runs once more before publication (full=true).
+      const current=(full=false)=>{validate();if(timelineMoveReentered||project!==original||history!==sourceHistory||historyTick!==revision||context()!==owned||projectFolder!==folder||manifest!==savedManifest||selectionTrajectoryStamp(manifest)!==manifestStamp||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||modal||sampledStageMode||liveCurveConfig||full&&selectionTrajectoryStamp(original)!==stamp)throw Error('The original timeline edit source or context changed. Try again.');};
+      current();const before=snapshot;current();
       if(selectionTrajectoryStamp(before)!==stamp)throw Error('Timeline movement snapshot changed.');
       const candidate=prepare(before,current),output=selectionTrajectoryStamp(candidate);
       if(output===stamp){current();return false;}
       if(scopedSymbol)assertSymbolHasArtwork(candidate.layers);
       const recovery=JSON.stringify({project:candidate,folder,manifest:savedManifest}),commit=sourceHistory.prepareRecord(before,label);
-      validateLiveGraphicData(candidate);validateProject(candidate);current();
+      validateLiveGraphicData(candidate);validateProject(candidate);current(true);
       if(selectionTrajectoryStamp(candidate)!==output||selectionTrajectoryStamp(before)!==stamp)throw Error('Prepared timeline movement changed before publication.');
       commit();project=candidate;selected=[];paintRegion=[];groupScope=[];nodeSelection=null;nodeIndices=[];playing=false;historyTick++;dirty=true;status=label;error='';
       try{writeProjectRecovery(recovery);}catch{status='Recovery cache is full; save the project folder.';}

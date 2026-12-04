@@ -75,13 +75,15 @@ export function prepareTimelineFrameMove(
         void Promise.resolve(result).catch(() => {});
         throw Error('Timeline movement admission must be synchronous.');
       }
-      validateLiveGraphicData(source);
+      // The routes are small; the complete source comparison runs in unchanged().
       validateLiveGraphicData(mappings);
-      if (
-        entry.invalid ||
-        selectionTrajectoryStamp(source) !== stamp ||
-        selectionTrajectoryStamp(mappings) !== requestStamp
-      )
+      if (entry.invalid || selectionTrajectoryStamp(mappings) !== requestStamp)
+        throw Error('Original timeline movement source or destination changed.');
+    };
+    // This function never writes to source, so only the admission callback could.
+    const unchanged = () => {
+      current();
+      if (selectionTrajectoryStamp(source) !== stamp)
         throw Error('Original timeline movement source or destination changed.');
     };
     current();
@@ -156,11 +158,10 @@ export function prepareTimelineFrameMove(
     transferFrameBlock(candidate, routes, start, end, at, copy);
     validateProject(candidate);
     validateLiveGraphicData(candidate);
+    // Equal stamps below prove the detached copy is the validated candidate.
     const expected = selectionTrajectoryStamp(candidate),
       output = structuredClone(candidate);
-    validateProject(output);
-    validateLiveGraphicData(output);
-    current();
+    unchanged();
     if (
       selectionTrajectoryStamp(candidate) !== expected ||
       selectionTrajectoryStamp(output) !== expected
