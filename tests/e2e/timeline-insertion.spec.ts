@@ -227,6 +227,88 @@ test('timeline insertion on selected symbol rows preserves the other row after s
     .toEqual([[13, 14, 15], [13, 14, 15]]);
 });
 
+for (const operation of ['insert frames', 'insert beyond the end', 'insert keyframes', 'convert to keyframes', 'insert blank key', 'delete frames',
+  'remove keyframes', 'cut and paste into empty time', 'copy and paste into empty time', 'move keyframe'] as const) {
+  test(`scene and symbol parity for ${operation}`, async ({page}) => {
+    const project = insertionFixture();
+    const [base, , short] = project.layers;
+    const art = { id: 'paint', kind: 'rectangle' as const, x: 0, y: 0, width: 30, height: 20,
+      rotation: 0, fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [] };
+    base.keys[0].shapes = [art];
+    short.keys[1].shapes = [{ ...art, id: 'accent', x: 25 }];
+    project.symbols = [{ id: 'clip', name: 'Parity clip', defaultPlayback: 'movie', width: 30, height: 20,
+      shapes: structuredClone(base.keys[0].shapes), timeline: { duration: project.duration,
+        keys: structuredClone(base.keys.slice(1)), layers: structuredClone(project.layers.slice(1)) } }];
+    const graphic = structuredClone(project.symbols[0]);
+    delete graphic.defaultPlayback;
+    project.symbols.push({ ...graphic, id: 'graphic', name: 'Parity graphic' });
+    const {timeline, point, select, read} = await openTimeline(page, project);
+    const command = async (frame: number, name: string) => {
+      const p = await point(frame, 0);
+      await page.mouse.click(p.x, p.y, {button: 'right'});
+      await page.getByRole('menuitem', {name, exact: true}).click();
+    };
+    const edit = async () => {
+      switch (operation) {
+        case 'insert beyond the end':
+          await select(14, 0);
+          await timeline.press('F5');
+          break;
+        case 'insert frames':
+        case 'insert keyframes':
+        case 'convert to keyframes':
+        case 'delete frames':
+        case 'remove keyframes':
+          await select(1, 0, 3, 1);
+          if (operation === 'convert to keyframes') await command(2, 'Convert to keyframe');
+          else await timeline.press(operation === 'insert frames' ? 'F5' : operation === 'insert keyframes' ? 'F6' :
+            operation === 'delete frames' ? 'Shift+F5' : 'Shift+F6');
+          break;
+        case 'insert blank key':
+          await select(3, 0);
+          await timeline.press('F7');
+          break;
+        case 'cut and paste into empty time':
+        case 'copy and paste into empty time':
+          await command(2, operation === 'cut and paste into empty time' ? 'Cut frames' : 'Copy frames');
+          await command(14, 'Paste frames');
+          break;
+        case 'move keyframe': {
+          await select(2, 0, 3, 0);
+          const start = await point(2, 0), end = await point(6, 0);
+          await page.mouse.move(start.x, start.y);
+          await page.mouse.down();
+          await page.mouse.move(end.x, end.y, { steps: 5 });
+          await page.mouse.up();
+          break;
+        }
+      }
+      await expect(page.getByRole('alert')).toHaveCount(0);
+      await timeline.press('Control+z');
+      await timeline.press('Control+Shift+z');
+    };
+    await edit();
+    const scene = await read();
+    expect(scene.layers).not.toEqual(project.layers);
+    for (const definition of project.symbols) {
+      const item = page.getByRole('option', {name: 'Library item ' + definition.name, exact: true});
+      await item.dblclick();
+      await expect(page.getByRole('main', {name: 'Symbol editing workspace', exact: true})).toBeVisible();
+      await edit();
+      await page.getByRole('button', {name: 'Save and return to scene', exact: true}).click();
+      const saved = await read(), clip = saved.symbols!.find(symbol => symbol.id === definition.id)!;
+      expect(saved.layers).toEqual(scene.layers);
+      expect(clip.timeline!.duration).toBe(scene.duration);
+      // Pasting allocates fresh artwork identities independently in each timeline.
+      const poses = (layers: Project['layers']) => layers.map(layer => layer.keys.map(key => ({
+        ...key, shapes: key.shapes.map(shape => ({ ...shape, id: undefined })),
+      })));
+      if (operation.includes('paste')) expect(poses(symbolLayers(clip))).toEqual(poses(scene.layers));
+      else expect(symbolLayers(clip).map(layer => layer.keys)).toEqual(scene.layers.map(layer => layer.keys));
+    }
+  });
+}
+
 test('the waveform on a layer ends at the next key and extends when that key is removed', async ({ page }) => {
   const project = newProject();
   project.duration = 12;
