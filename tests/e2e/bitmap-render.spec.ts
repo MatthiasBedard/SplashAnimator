@@ -37,7 +37,8 @@ for (const mode of ['object', 'merge'])
       );
     await expect.poll(async () => (await read()).length).toBe(1);
     await page.getByRole('option',{name:'Library item tiles.png',exact:true}).click({button:'right'});
-    await expect(page.getByRole('menuitem',{name:'Delete',exact:true})).toBeDisabled();
+    // Used items can be deleted after confirmation (and undone), so Delete stays available.
+    await expect(page.getByRole('menuitem',{name:'Delete',exact:true})).toBeEnabled();
     await page.keyboard.press('Escape');
     const stage = page.getByLabel('Drawing stage');
     await stage.focus();

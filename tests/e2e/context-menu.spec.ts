@@ -307,7 +307,8 @@ test('bitmap menus support keyboard invocation, rename, placement and reference 
   await page.getByRole('menuitem', { name: 'Place bitmap on stage', exact: true }).click();
   await expect(page.getByText('Place bitmap', { exact: true })).toBeVisible();
   await card.press('Shift+F10');
-  await expect(page.getByRole('menuitem', { name: 'Delete', exact: true })).toBeDisabled();
+  // Used items can be deleted after confirmation (and undone), so Delete stays available.
+  await expect(page.getByRole('menuitem', { name: 'Delete', exact: true })).toBeEnabled();
   await page.keyboard.press('Escape');
   await expect(card).toBeFocused();
   await page.getByLabel('Drawing stage').focus();

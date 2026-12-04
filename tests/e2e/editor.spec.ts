@@ -43,6 +43,8 @@ test('draw → style → keyframe → save actual folder → reopen → export p
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
+  // These steps check object drawing; new layers default to Merge Drawing.
+  await page.getByLabel('Drawing mode', { exact: true }).selectOption('object');
   await draw(page);
   await expect(page.getByLabel('Shape W', { exact: true })).toBeVisible();
   await page.getByLabel('Selected fill', { exact: true }).fill('#22cc88');
@@ -124,6 +126,8 @@ test('locked layers reject drawing; blank keyframes isolate later content; undo 
   page,
 }) => {
   await page.goto('/');
+  // These steps check object drawing; new layers default to Merge Drawing.
+  await page.getByLabel('Drawing mode', { exact: true }).selectOption('object');
   await draw(page, 'Oval');
   await page.getByRole('button', { name: 'Toggle lock Layer 1', exact: true }).click();
   await draw(page);

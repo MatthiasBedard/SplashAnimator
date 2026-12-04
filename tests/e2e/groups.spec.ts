@@ -3,6 +3,8 @@ test('nested group isolation scopes drawing, select-all and erasure to direct me
   page,
 }) => {
   await page.goto('/');
+  // These steps check object drawing; new layers default to Merge Drawing.
+  await page.getByLabel('Drawing mode', { exact: true }).selectOption('object');
   const b = (await page.getByLabel('Drawing stage').boundingBox())!;
   async function draw(x: number) {
     await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
@@ -42,6 +44,8 @@ test('groups persist, isolate member edits, move together, duplicate independent
   page,
 }) => {
   await page.goto('/');
+  // These steps check object drawing; new layers default to Merge Drawing.
+  await page.getByLabel('Drawing mode', { exact: true }).selectOption('object');
   const b = (await page.getByLabel('Drawing stage').boundingBox())!;
   await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
   for (const x of [250, 420]) {
@@ -54,7 +58,7 @@ test('groups persist, isolate member edits, move together, duplicate independent
   await page.getByLabel('Drawing stage').focus();
   await page.keyboard.press('Control+a');
   await page.keyboard.press('Control+g');
-  await expect(page.getByText('GROUP SELECTION', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'GROUP SELECTION', exact: true })).toBeVisible();
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Control+s');
   const name = `Groups-${Date.now()}`;
@@ -77,7 +81,7 @@ test('groups persist, isolate member edits, move together, duplicate independent
   await page.keyboard.press('Control+d');
   await expect(page.getByText(/4 objects at frame 1/)).toBeVisible();
   await page.keyboard.press('Control+Shift+g');
-  await expect(page.getByText('GROUP SELECTION', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'GROUP SELECTION', exact: true })).toHaveCount(0);
   await page.keyboard.press('Control+z');
   await page.mouse.click(b.x + 310, b.y + 240);
   await expect(page.getByText('2 vectors selected.', { exact: false })).toBeVisible();

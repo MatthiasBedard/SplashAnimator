@@ -17,6 +17,8 @@ test('real browser pen events render pressure widths and persist them through sa
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
+  // These steps check object drawing; new layers default to Merge Drawing.
+  await page.getByLabel('Drawing mode', { exact: true }).selectOption('object');
   await page.getByRole('button', { name: 'Brush', exact: true }).click();
   await page.getByLabel('Separate brush objects', { exact: true }).check();
   await page.getByLabel('Brush size', { exact: true }).fill('48');

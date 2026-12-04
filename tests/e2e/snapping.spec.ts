@@ -4,6 +4,8 @@ test('ruler guides snap drawing, lock, delete with undo and survive save/reopen'
   page,
 }) => {
   await page.goto('/');
+  // These steps check object drawing; new layers default to Merge Drawing.
+  await page.getByLabel('Drawing mode', { exact: true }).selectOption('object');
   const b = (await page.getByLabel('Drawing stage').boundingBox())!;
   const read = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
@@ -49,6 +51,8 @@ test('ruler guides snap drawing, lock, delete with undo and survive save/reopen'
 });
 test('grid snaps primitive endpoints and Alt temporarily bypasses it', async ({ page }) => {
   await page.goto('/');
+  // These steps check object drawing; new layers default to Merge Drawing.
+  await page.getByLabel('Drawing mode', { exact: true }).selectOption('object');
   const b = (await page.getByLabel('Drawing stage').boundingBox())!;
   const zoom = Number(await page.getByRole('combobox', { name: 'Zoom', exact: true }).inputValue());
   const origin = { x: b.x + (b.width - 960 * zoom) / 2, y: b.y + (b.height - 540 * zoom) / 2 };

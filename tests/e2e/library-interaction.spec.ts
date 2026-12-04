@@ -356,16 +356,21 @@ test('bulk Delete removes only unused selected items, cleans aliases and restore
   await page.keyboard.press('Control+Shift+z');
   await expect.poll(f.read).toEqual(out);
 });
-test('used-item deletion is disabled and Delete cannot delete stage artwork while Library owns focus', async ({
+test('used-item deletion asks first and Delete cannot delete stage artwork while Library owns focus', async ({
   page,
 }) => {
   const f = await setup(page, true);
   await f.row('Aardvark').click();
   await f.row('Apple').click({ modifiers: ['Control'] });
   await f.row('Aardvark').click({ button: 'right' });
-  await expect(page.getByRole('menuitem', { name: 'Delete', exact: true })).toBeDisabled();
+  await expect(page.getByRole('menuitem', { name: 'Delete', exact: true })).toBeEnabled();
   await page.keyboard.press('Escape');
   await f.row('Aardvark').focus();
   await page.keyboard.press('Delete');
+  // Used items are only removed after confirmation; cancelling changes nothing.
+  const confirm = page.getByRole('dialog', { name: 'Delete Library items?', exact: true });
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(confirm).toHaveCount(0);
   expect(await f.read()).toEqual(f.p);
 });
