@@ -449,7 +449,7 @@ for (const { editor, fail } of [
     await expect.poll(() => pendingGeometry(page)).toBe(1);
     await releaseGeometry(page);
     if (editor === 'symbol') {
-      await expect(page.getByLabel('Timeline', { exact: true })).not.toHaveAttribute('inert', '');
+      await expect(page.getByRole('region', { name: 'Timeline', exact: true })).not.toHaveAttribute('inert', '');
       await expect.poll(pixels).toEqual([green, green, green]);
       const apply = page.getByRole('button', { name: 'Scene 1', exact: true });
       await expect(apply).toBeEnabled();
@@ -1038,7 +1038,7 @@ test('default brush joins overlapping filled outlines without auto-selecting str
     await page.mouse.down();
     await page.mouse.move(b.x + 390, b.y + 190 + i * 3, { steps: 16 });
     await page.mouse.up();
-    await expect(page.getByLabel('Timeline', { exact: true })).not.toHaveAttribute('inert', '');
+    await expect(page.getByRole('region', { name: 'Timeline', exact: true })).not.toHaveAttribute('inert', '');
     await expect
       .poll(async () => (await read()).layers[0].keys[0].shapes.every((s) => s.kind === 'polygon'))
       .toBe(true);

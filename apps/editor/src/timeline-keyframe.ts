@@ -211,14 +211,20 @@ export function prepareTimelineFrameInsertion(
     validateLiveGraphicData(source);
     validateProject(source);
     const stamp = selectionTrajectoryStamp(source);
+    // This function never writes to source, so only the caller's admission
+    // callback could. Each step re-admits; the complete source comparison runs
+    // once more before the prepared project is returned (see unchanged below).
     const current = () => {
       const result = validate() as unknown;
       if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
         void Promise.resolve(result).catch(() => {});
         throw Error('Keyframe admission must be synchronous.');
       }
-      validateLiveGraphicData(source);
-      if (entry.invalid || selectionTrajectoryStamp(source) !== stamp)
+      if (entry.invalid) throw Error('Original keyframe source changed or reentered.');
+    };
+    const unchanged = () => {
+      current();
+      if (selectionTrajectoryStamp(source) !== stamp)
         throw Error('Original keyframe source changed or reentered.');
     };
     current();
@@ -443,11 +449,12 @@ export function prepareTimelineFrameInsertion(
       });
     if (
       candidate.duration !== duration ||
+      // Settings only: every layer is compared on its own below.
       selectionTrajectoryStamp({
         ...candidate,
         duration: source.duration,
-        layers: source.layers,
-      }) !== selectionTrajectoryStamp(expectedSettings) ||
+        layers: [],
+      }) !== selectionTrajectoryStamp({ ...expectedSettings, layers: [] }) ||
       selectionTrajectoryStamp(candidate.layers.map((layer) => layer.id)) !==
         selectionTrajectoryStamp(source.layers.map((layer) => layer.id)) ||
       candidate.layers.some(
@@ -513,11 +520,11 @@ export function prepareTimelineFrameInsertion(
     }
     validateProject(candidate);
     validateLiveGraphicData(candidate);
+    // Callers publish the detached copy. Equal stamps prove it is the exact
+    // validated candidate, so validating the copy again would repeat the same work.
     const expected = selectionTrajectoryStamp(candidate);
     const output = structuredClone(candidate);
-    validateProject(output);
-    validateLiveGraphicData(output);
-    current();
+    unchanged();
     if (
       selectionTrajectoryStamp(candidate) !== expected ||
       selectionTrajectoryStamp(output) !== expected

@@ -104,7 +104,7 @@ async function setup(page: Page, faults = true) {
     await page.mouse.down();
     await page.mouse.move(o.x + 350, o.y + y, { steps: 32 });
     await page.mouse.up();
-    await expect(page.getByLabel('Timeline', { exact: true })).not.toHaveAttribute('inert', '');
+    await expect(page.getByRole('region', { name: 'Timeline', exact: true })).not.toHaveAttribute('inert', '');
   }
   const pixel = (x: number, y: number) =>
     canvas.evaluate(

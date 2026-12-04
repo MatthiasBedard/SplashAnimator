@@ -12881,16 +12881,20 @@
         const selectionStamp = JSON.stringify(insertion);
         if (tracks.some(id => original.layers.find(layer => layer.id === id)?.locked))
           throw Error('Unlock the selected layers before inserting frames.');
-        validateLiveGraphicData(original);validateProject(original);
-        const stamp=selectionTrajectoryStamp(original),manifestStamp=selectionTrajectoryStamp(manifest);
-        const current=()=>{if(timelineKeyReentered||project!==original||history!==sourceHistory||historyTick!==revision||frame!==sourceFrame||layerId!==track||JSON.stringify(groupScope)!==scope||selectionTrajectoryStamp(selected)!==selection||projectFolder!==folder||manifest!==savedManifest||selectionTrajectoryStamp(manifest)!==manifestStamp||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||modal||sampledStageMode||liveCurveConfig||selectionTrajectoryStamp(original)!==stamp)throw Error('The original keyframe source or timeline context changed. Try again.');};
+        // One plain snapshot serves as the stamp source and the detached before-image.
+        const snapshot=$state.snapshot(original) as Project;
+        validateLiveGraphicData(snapshot);validateProject(snapshot);
+        const stamp=selectionTrajectoryStamp(snapshot),manifestStamp=selectionTrajectoryStamp(manifest);
+        // Preparation is synchronous and never writes to original. Identity checks run at every
+        // step; the complete source stamp runs once more before publication (full=true).
+        const current=(full=false)=>{if(timelineKeyReentered||project!==original||history!==sourceHistory||historyTick!==revision||frame!==sourceFrame||layerId!==track||JSON.stringify(groupScope)!==scope||selectionTrajectoryStamp(selected)!==selection||projectFolder!==folder||manifest!==savedManifest||selectionTrajectoryStamp(manifest)!==manifestStamp||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||modal||sampledStageMode||liveCurveConfig||full&&selectionTrajectoryStamp(original)!==stamp)throw Error('The original keyframe source or timeline context changed. Try again.');};
         const admit = () => {
           current();
           if (futureTimelineCell !== futurePick || futureTimelineBlock !== futureBlock ||
               (removing && multiFrameArtworkMode) || (!removing && JSON.stringify(timelineInsertionRange(at)) !== selectionStamp))
             throw Error('The selected timeline cells changed. Try again.');
         };
-        admit();const before=structuredClone($state.snapshot(original)) as Project;admit();
+        admit();const before=snapshot;admit();
         if(selectionTrajectoryStamp(before)!==stamp)throw Error('Original keyframe snapshot changed.');
         const candidate=prepareTimelineRowInsertions(before,tracks,position,action,admit,scopedSymbol?.session.id,count);
         const output=selectionTrajectoryStamp(candidate);
@@ -12898,7 +12902,7 @@
         const label=action==='frame'?'Insert frame':action==='blank'?'Insert blank keyframe':action==='plain'?'Insert plain keyframe':action==='remove-motion'?'Remove motion tween':action==='remove-shape'?'Remove shape tween':'Insert keyframe';
         if(output===stamp){admit();selected=chosen;playing=false;error='';return;}
         const recovery=JSON.stringify({project:candidate,folder,manifest:savedManifest}),commit=sourceHistory.prepareRecord(before,label);
-        validateProject(candidate);validateLiveGraphicData(candidate);admit();
+        validateProject(candidate);validateLiveGraphicData(candidate);admit();current(true);
         if(selectionTrajectoryStamp(candidate)!==output||selectionTrajectoryStamp(before)!==stamp)throw Error('Prepared keyframe changed before publication.');
         commit();futureTimelinePick=null;futureTimelineRange=null;project=candidate;frame=targetFrame;selected=chosen;paintRegion=[];groupScope=[];nodeSelection=null;nodeIndices=[];
         timelineBlockSelected = tracks.length > 1 || count > 1;
