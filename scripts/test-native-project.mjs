@@ -78,6 +78,7 @@ try {
         CARGO_TARGET_DIR: target,
         TAURI_CONFIG: JSON.stringify({
           identifier: 'studio.splash.animator.nativeacceptance',
+          bundle: { resources: { 'resources/video-encoder/': 'video-encoder/' } },
           build: { frontendDist: 'target/native-project-acceptance/frontend' },
         }),
       },

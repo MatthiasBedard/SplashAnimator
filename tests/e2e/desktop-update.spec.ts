@@ -13,6 +13,9 @@ async function mockUpdater(page: Page, mode: 'available' | 'retry' | 'unconfigur
     const tickets: string[] = [];
     let current = release;
     let checks = 0;
+    let encoder: {version: string; digest: string} | null = null;
+    let currentEncoder = {version: '0.6.0', digest: 'a'.repeat(64)};
+    Object.assign(window, { olderEncoder: () => currentEncoder = {version: '0.5.0', digest: 'c'.repeat(64)}, newerEncoder: () => currentEncoder = {version: '0.7.0', digest: 'b'.repeat(64)} });
     let completeDownload: (() => void) | undefined;
     let completeFirstCheck: (() => void) | undefined;
     Object.assign(window, {
@@ -30,7 +33,17 @@ async function mockUpdater(page: Page, mode: 'available' | 'retry' | 'unconfigur
         return id;
       },
       unregisterCallback: (id: number) => callbacks.delete(id),
-      async invoke(command: string, args?: { ticket?: string; progress?: { id: number }; includePrereleases?: boolean }) {
+      async invoke(command: string, args?: { source?: string; digest?: string; ticket?: string; progress?: { id: number }; includePrereleases?: boolean }) {
+        if (command === 'encoder_installed') return encoder;
+        if (command === 'encoder_check') {
+          Reflect.set(window, 'checkedEncoderSource', args?.source);
+          return { ...currentEncoder, older: encoder !== null && currentEncoder.version < encoder.version };
+        }
+        if (command === 'encoder_install') {
+          if (args?.digest !== currentEncoder.digest) throw Error('Unexpected encoder package');
+          encoder = currentEncoder;
+          return encoder;
+        }
         if (!command.startsWith('desktop_update_')) return null;
         commands.push(command);
         if (command === 'desktop_update_check') {
@@ -194,4 +207,32 @@ test('a failed desktop splash check can be retried, but unsaved artwork blocks i
   await expect(dialog.getByRole('button', { name: 'Download and install' })).toBeDisabled();
   await dialog.getByRole('button', { name: 'Check again' }).click();
   await expect.poll(() => commands(page)).toEqual(Array(3).fill('desktop_update_check'));
+});
+
+test('encoder source preference drives first install and subsequent update independently of app updates', async ({page}) => {
+  await mockUpdater(page, 'unconfigured');
+  await page.goto('/');
+  await openEditor(page);
+  await page.getByRole('button', {name: 'File', exact: true}).click();
+  await page.getByRole('button', {name: 'Preferences…', exact: true}).click();
+  const preferences = page.getByRole('dialog', {name: 'Preferences', exact: true});
+  const mirror = 'https://mirror.example.com/pypi/imageio-ffmpeg/json';
+  await preferences.getByLabel('Video encoder download source').fill(mirror);
+  await preferences.getByRole('button', {name: 'Save source'}).click();
+  await preferences.press('Escape');
+  const dialog = await openUpdate(page);
+  const encoder = dialog.getByRole('region', {name: 'Video encoder'});
+  await expect(encoder.getByText('Not installed')).toBeVisible();
+  await encoder.getByRole('button', {name: 'Download video encoder'}).click();
+  await expect(encoder.getByText('Video encoder is up to date.')).toBeVisible();
+  expect(await page.evaluate(() => Reflect.get(window, 'checkedEncoderSource'))).toBe(mirror);
+  await page.evaluate(() => Reflect.get(window, 'newerEncoder')());
+  await dialog.getByRole('button', {name: 'Check again'}).click();
+  await encoder.getByRole('button', {name: 'Update video encoder'}).click();
+  await expect(encoder.getByText('Video encoder is up to date.')).toBeVisible();
+  await expect(encoder.getByText('0.7.0')).toHaveCount(2);
+  await page.evaluate(() => Reflect.get(window, 'olderEncoder')());
+  await dialog.getByRole('button', {name: 'Check again'}).click();
+  await expect(encoder.getByText('The installed encoder is newer than the configured source.')).toBeVisible();
+  await expect(encoder.getByRole('button')).toHaveCount(0);
 });

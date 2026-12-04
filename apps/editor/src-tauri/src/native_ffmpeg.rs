@@ -13,7 +13,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tauri::{Manager, State};
+use tauri::State;
 use tempfile::{NamedTempFile, TempDir};
 use uuid::Uuid;
 
@@ -381,11 +381,7 @@ fn choose_job(
         return Err("IVF supports video only.".into());
     }
     let audio_bitrate = audio_bitrate_target(format, audio.is_some(), requested_audio_bitrate)?;
-    let program = window.path().resource_dir().map_err(err)?
-        .join("video-encoder").join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" });
-    if !program.is_file() {
-        return Err("The bundled video encoder is missing. Repair the desktop installation.".into());
-    }
+    let program = crate::encoder_update::executable(window)?;
     no_links(&program)?;
     let program = fs::canonicalize(program).map_err(err)?;
     let fingerprint = fingerprint(&program)?;

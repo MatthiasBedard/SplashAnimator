@@ -37,7 +37,7 @@ pub struct DownloadProgress {
     total: Option<u64>,
 }
 
-fn authorize(window: &WebviewWindow) -> crate::Result<()> {
+pub(crate) fn authorize(window: &WebviewWindow) -> crate::Result<()> {
     if window.label() == "main" && crate::editor_window_origin(window)? {
         Ok(())
     } else {
@@ -45,7 +45,7 @@ fn authorize(window: &WebviewWindow) -> crate::Result<()> {
     }
 }
 
-fn https_endpoint(value: &str) -> Option<Url> {
+pub(crate) fn https_endpoint(value: &str) -> Option<Url> {
     let url = Url::parse(value).ok()?;
     (url.scheme() == "https"
         && url.host().is_some()

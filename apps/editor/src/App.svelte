@@ -14,6 +14,7 @@
   import { loadKnownColors } from './known-colors.svelte';
   import { desktopUpdate } from './desktop-update';
   import PluginsDialog from './PluginsDialog.svelte';
+  import EncoderSourcePreference from './EncoderSourcePreference.svelte';
   import UpdateDialog from './UpdateDialog.svelte';
   import ProjectFileDialog from './ProjectFileDialog.svelte';
   import SceneManager from './SceneManager.svelte';
@@ -18540,7 +18541,7 @@
 {:else if helpDialog === 'register'}
   <RegisterDialog onclose={closeHelpDialog} />
 {:else if helpDialog === 'update'}
-  <UpdateDialog onclose={closeHelpDialog} getBlock={updateBlocked} />
+  <UpdateDialog {desktop} onclose={closeHelpDialog} getBlock={updateBlocked} />
 {:else if helpDialog === 'plugins'}
   <PluginsDialog onclose={closeHelpDialog} />
 {/if}
@@ -18554,6 +18555,7 @@
     {#snippet accessibility()}<AccessibilityPreferences />{/snippet}
     {#snippet general()}
       <div class="preference-fields">
+        {#if desktop}<EncoderSourcePreference />{/if}
         <label>Zoom with the mouse wheel <input type="checkbox" bind:checked={wheelZoomByDefault} /></label>
         <p class="hint">When off, hold Ctrl or Command while scrolling to zoom.</p>
         <label>Minimum canvas zoom (%) <input type="number" step="0.1"

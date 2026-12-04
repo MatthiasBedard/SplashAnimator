@@ -8,21 +8,52 @@
     type DownloadProgress,
   } from './desktop-update';
 
-  let { onclose, getBlock }: { onclose: () => void; getBlock: () => string | undefined } = $props();
+  import { invoke } from '@tauri-apps/api/core';
+  import { encoderSource } from './encoder-source';
+
+  let { desktop, onclose, getBlock }: { desktop: boolean; onclose: () => void; getBlock: () => string | undefined } = $props();
   const blocked = $derived(getBlock());
   let dialog = $state<HTMLDialogElement>(null!);
   let phase = $state<'downloading' | 'installing'>();
   let progress = $state<DownloadProgress>();
   let problem = $state('');
+  type Encoder = { version: string; digest: string };
+  let installedEncoder = $state<Encoder | null>();
+  let availableEncoder = $state<Encoder & {older: boolean}>();
+  let encoderBusy = $state<'' | 'checking' | 'installing'>('');
+  let encoderError = $state('');
+  let source = '';
+  async function checkEncoder() {
+    if (!desktop || encoderBusy) return;
+    encoderBusy = 'checking';
+    encoderError = '';
+    availableEncoder = undefined;
+    try {
+      installedEncoder = await invoke<Encoder | null>('encoder_installed');
+      source = encoderSource();
+      availableEncoder = await invoke<Encoder & {older: boolean}>('encoder_check', { source });
+    } catch (error) { encoderError = updateError(error); }
+    finally { encoderBusy = ''; }
+  }
+  async function installEncoder() {
+    if (!availableEncoder || encoderBusy || phase) return;
+    encoderBusy = 'installing';
+    encoderError = '';
+    try {
+      installedEncoder = await invoke<Encoder>('encoder_install', { source, digest: availableEncoder.digest });
+    } catch (error) { encoderError = updateError(error); }
+    finally { encoderBusy = ''; }
+  }
   onMount(() => {
     void checkDesktopUpdate();
+    void checkEncoder();
     const focus = showFocusedDialog(dialog);
     return focus.destroy;
   });
 
   async function update() {
     const ticket = $desktopUpdate.release?.ticket;
-    if (!ticket || phase || getBlock() || $desktopUpdate.checking) return;
+    if (!ticket || phase || encoderBusy === 'installing' || getBlock() || $desktopUpdate.checking) return;
     phase = 'downloading';
     progress = undefined;
     problem = '';
@@ -43,8 +74,8 @@
   }
 </script>
 
-<PopupWindow title="Splash Animator Update" closeDisabled={!!phase} closeLabel="Close Update" class="dialog popup-update-dialog" titleId="update-title" bind:dialog {onclose} onkeydown={wrapDialogTab}
-  oncancel={event => { if (phase) event.preventDefault(); }}>
+<PopupWindow title="Splash Animator Update" closeDisabled={!!phase || encoderBusy === 'installing'} closeLabel="Close Update" class="dialog popup-update-dialog" titleId="update-title" bind:dialog {onclose} onkeydown={wrapDialogTab}
+  oncancel={event => { if (phase || encoderBusy === 'installing') event.preventDefault(); }}>
   <dl>
     <div><dt>Installed version</dt><dd data-testid="installed-version">{$desktopUpdate.installed}</dd></div>
     <div><dt>Latest version</dt><dd data-testid="latest-version">{$desktopUpdate.release?.latest ?? '—'}</dd></div>
@@ -73,13 +104,31 @@
     {/if}
   </div>
   <footer>
-    <button disabled={!!phase || $desktopUpdate.checking} onclick={() => { problem = ''; void checkDesktopUpdate(); }}>
+    <button disabled={!!phase || $desktopUpdate.checking} onclick={() => { problem = ''; void checkDesktopUpdate(); void checkEncoder(); }}>
       Check again
     </button>
     {#if $desktopUpdate.release?.ticket}
-      <button class="install" disabled={!!phase || !!blocked || $desktopUpdate.checking} onclick={update}>Download and install</button>
+      <button class="install" disabled={!!phase || encoderBusy === 'installing' || !!blocked || $desktopUpdate.checking} onclick={update}>Download and install</button>
     {/if}
   </footer>
+  {#if desktop}
+    <section aria-label="Video encoder">
+      <h3>Video encoder</h3>
+      <dl>
+        <div><dt>Installed package</dt><dd>{installedEncoder?.version ?? (installedEncoder === null ? 'Not installed' : '—')}</dd></div>
+        <div><dt>Latest package</dt><dd>{availableEncoder?.version ?? '—'}</dd></div>
+      </dl>
+      <p aria-live="polite">{encoderError || (encoderBusy === 'checking' ? 'Checking encoder version…'
+        : encoderBusy === 'installing' ? 'Downloading and verifying the encoder…'
+        : availableEncoder?.older ? 'The installed encoder is newer than the configured source.'
+        : availableEncoder?.digest && installedEncoder?.digest === availableEncoder.digest ? 'Video encoder is up to date.' : '')}</p>
+      {#if availableEncoder && !availableEncoder.older && availableEncoder.digest !== installedEncoder?.digest}
+        <button disabled={!!encoderBusy || !!phase} onclick={installEncoder}>
+          {installedEncoder ? 'Update video encoder' : 'Download video encoder'}
+        </button>
+      {/if}
+    </section>
+  {/if}
 </PopupWindow>
 
 <style>
