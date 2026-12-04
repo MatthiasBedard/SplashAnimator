@@ -12632,8 +12632,10 @@
         const removing=action==='remove-motion'||action==='remove-shape';
         if(removing&&multiFrameArtworkMode)return;
         const insertion = timelineInsertionRange(at);
-        const position = action === 'frame' ? insertion.start : at;
-        const count = action === 'frame' ? insertion.end - insertion.start + 1 : 1;
+        const useRange = action === 'frame' || action === 'key';
+        const position = useRange ? insertion.start : at;
+        const count = useRange ? insertion.end - insertion.start + 1 : 1;
+        const targetFrame = count > 1 ? insertion.end : at;
         const tracks = removing ? [track] : insertion.layers;
         const selectionStamp = JSON.stringify(insertion);
         if (tracks.some(id => original.layers.find(layer => layer.id === id)?.locked))
@@ -12651,13 +12653,13 @@
         if(selectionTrajectoryStamp(before)!==stamp)throw Error('Original keyframe snapshot changed.');
         const candidate=prepareTimelineRowInsertions(before,tracks,position,action,admit,scopedSymbol?.session.id,count);
         const output=selectionTrajectoryStamp(candidate);
-        const chosen=action==='frame'||removing?[...selected]:candidate.layers.find(l=>l.id===track)!.keys.find(k=>k.frame===at)!.shapes.map(s=>s.id);
+        const chosen=action==='frame'||removing?[...selected]:candidate.layers.find(l=>l.id===track)!.keys.find(k=>k.frame===targetFrame)!.shapes.map(s=>s.id);
         const label=action==='frame'?'Insert frame':action==='blank'?'Insert blank keyframe':action==='plain'?'Insert plain keyframe':action==='remove-motion'?'Remove motion tween':action==='remove-shape'?'Remove shape tween':'Insert keyframe';
         if(output===stamp){admit();selected=chosen;playing=false;error='';return;}
         const recovery=JSON.stringify({project:candidate,folder,manifest:savedManifest}),commit=sourceHistory.prepareRecord(before,label);
         validateProject(candidate);validateLiveGraphicData(candidate);admit();
         if(selectionTrajectoryStamp(candidate)!==output||selectionTrajectoryStamp(before)!==stamp)throw Error('Prepared keyframe changed before publication.');
-        commit();futureTimelinePick=null;futureTimelineRange=null;project=candidate;frame=count > 1 ? insertion.end : at;selected=chosen;paintRegion=[];groupScope=[];nodeSelection=null;nodeIndices=[];
+        commit();futureTimelinePick=null;futureTimelineRange=null;project=candidate;frame=targetFrame;selected=chosen;paintRegion=[];groupScope=[];nodeSelection=null;nodeIndices=[];
         timelineBlockSelected = tracks.length > 1 || count > 1;
         frameAnchor = timelineBlockSelected || keepFrameSelected ? position : null;
         frameAnchorLayer=track;

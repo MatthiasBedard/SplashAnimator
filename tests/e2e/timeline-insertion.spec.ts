@@ -103,6 +103,39 @@ for (const command of ['F5', 'context menu', 'Insert menu'] as const) {
   });
 }
 
+for (const command of ['F6', 'Insert keyframe', 'Convert to keyframe'] as const) {
+  test(`${command} keys every selected column on every selected layer`, async ({ page }) => {
+    const project = insertionFixture();
+    const short = project.layers[2];
+    const shape = { id: 'art', kind: 'rectangle' as const, x: 5, y: 0, width: 10, height: 10,
+      rotation: 0, fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [] };
+    short.keys[0].shapes = [shape];
+    short.keys[1].shapes = [{ ...shape, x: 25 }];
+    project.frameLabels = [{ frame: 2, layerId: short.id, name: 'Change' }];
+    const { timeline, read, point, select } = await openTimeline(page, project);
+    await select(5, 1, 1, 0);
+    if (command === 'F6') await timeline.press('F6');
+    else {
+      const cell = await point(3, 0);
+      await page.mouse.click(cell.x, cell.y, { button: 'right' });
+      await page.getByRole('menuitem', { name: command, exact: true }).click();
+    }
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    const result = await read();
+    expect(result.layers[0]).toEqual(project.layers[0]);
+    expect(result.duration).toBe(project.duration);
+    expect(result.layers[1].keys.map(key => key.frame)).toEqual([0, 1, 2, 3, 4, 5, 7]);
+    expect(result.layers[2].keys.filter(key => !key.endOfLayer).map(key => [key.frame, key.shapes[0].x]))
+      .toEqual([[0, 5], [1, 5], [2, 25], [3, 25], [4, 25], [5, 25]]);
+    expect(layerFrameCount(result.layers[2], result.duration)).toBe(6);
+    expect(result.frameLabels).toEqual(project.frameLabels);
+    await timeline.press('Control+z');
+    await expect.poll(read).toEqual(project);
+    await timeline.press('Control+Shift+z');
+    await expect.poll(read).toEqual(result);
+  });
+}
+
 for (const command of ['F5', 'F6', 'F7', 'context menu'] as const) {
   test(`timeline insertion with ${command} edits every selected row at the same frame`, async ({ page }) => {
     const project = insertionFixture();
@@ -185,6 +218,13 @@ test('timeline insertion on selected symbol rows preserves the other row after s
   expect(symbolLayers(definition).map(layer => layerFrameCount(layer, 13))).toEqual([12, 13, 13]);
   await page.getByRole('option', { name: 'Library item Timeline sample', exact: true }).dblclick();
   await expect(page.getByRole('spinbutton', { name: 'Frames', exact: true })).toHaveValue('13');
+  await select(13, 0, 15, 1);
+  await timeline.press('F6');
+  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+  const keyedSymbol = (await read()).symbols![0];
+  expect(keyedSymbol.timeline!.duration).toBe(16);
+  expect(symbolLayers(keyedSymbol).slice(1).map(layer => layer.keys.filter(key => key.frame >= 13).map(key => key.frame)))
+    .toEqual([[13, 14, 15], [13, 14, 15]]);
 });
 
 test('the waveform on a layer ends at the next key and extends when that key is removed', async ({ page }) => {

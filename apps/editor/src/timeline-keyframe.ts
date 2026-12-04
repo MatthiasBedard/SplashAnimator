@@ -1,7 +1,7 @@
 import { id, layerFrameCount, setLayerFrameCount, validateProject, type AudioClip, type LiveMotionSpan, type Project } from '../../../packages/document/src';
 import { isAudioKeyframe } from '../../../packages/animation/src/audio-frame-anchors';
 import { liveNumericChannels, liveColorChannels, validateLiveGraphicData } from '../../../packages/document/src/live-motion';
-import { insertRootKey, editRootExposure } from '../../../packages/animation/src/timeline';
+import { insertRootKey, editRootExposure, keyEveryFrame } from '../../../packages/animation/src/timeline';
 import { mapFrameAnnotations, publishFrameAnnotations } from '../../../packages/animation/src/frame-annotations';
 import { selectionTrajectoryStamp } from '../../../packages/animation/src/selection-trajectory';
 import { createMotionFrameSampler } from '../../../packages/animation/src/motion-frames';
@@ -136,16 +136,29 @@ export function prepareTimelineFrameInsertion(
       !['key', 'blank', 'frame', 'plain', 'remove-motion', 'remove-shape'].includes(action)
     )
       throw Error('Choose a frame from 1 to 100000 and a valid insertion type.');
-    if (!Number.isSafeInteger(count) || count < 1 || (action !== 'frame' && count !== 1))
+    if (!Number.isSafeInteger(count) || count < 1 || (action !== 'frame' && action !== 'key' && count !== 1))
       throw Error('Choose a valid number of frames to insert.');
     const blank = action === 'blank';
     const sourceLayer = source.layers.find(layer => layer.id === layerId);
     if (!sourceLayer || sourceLayer.locked) throw Error('Timeline layer is locked or missing.');
+    const keyRange = action === 'key' && count > 1;
+    const end = keyRange ? at + count - 1 : at;
+    if (end >= 100000) throw Error('Timeline duration limit exceeded.');
     const originalLength = layerFrameCount(sourceLayer, source.duration);
     const nextLength = action === 'frame'
-      ? Math.max(originalLength, at) + count : Math.max(originalLength, at + 1);
+      ? Math.max(originalLength, at) + count : Math.max(originalLength, end + 1);
     const duration = Math.max(source.duration, nextLength);
     if (duration > 100000) throw Error('Timeline duration limit exceeded.');
+    if (keyRange && (sourceLayer.liveMotionSpans?.length || sourceLayer.motionSpans?.length ||
+        sourceLayer.keys.some(key => key.openMotionTween))) {
+      // Use the same pose-preserving split as F6 for each tween cell. The far end
+      // establishes the continuation before its interior is promoted to keys.
+      let keyed = structuredClone(source);
+      if (selectionTrajectoryStamp(keyed) !== stamp) throw Error('Keyframe source clone changed.');
+      for (let cell = end; cell >= at; cell--)
+        keyed = prepareTimelineFrameInsertion(keyed, layerId, cell, 'key', current, symbolId);
+      return keyed;
+    }
     let candidate = structuredClone(source);
     current();
     if (selectionTrajectoryStamp(candidate) !== stamp)
@@ -153,7 +166,7 @@ export function prepareTimelineFrameInsertion(
     const layer = candidate.layers.find((layer) => layer.id === layerId);
     if (!layer || layer.locked) throw Error('Timeline layer is locked or missing.');
     const removing = action === 'remove-motion' || action === 'remove-shape';
-    const extendingLayer = !removing && at >= originalLength;
+    const extendingLayer = !removing && end >= originalLength;
     if (extendingLayer && layer.keys.at(-1)?.endOfLayer) {
       layer.keys.pop();
       if (!layer.keys.length) layer.keys.push({ frame: 0, shapes: [] });
@@ -174,7 +187,7 @@ export function prepareTimelineFrameInsertion(
         });
       detachBasicMotionSpan(candidate, [layerId], tween.span.start, tween.span.end);
     }
-    candidate.duration = Math.max(source.duration, at + 1);
+    candidate.duration = Math.max(source.duration, end + 1);
     const span = layer.liveMotionSpans?.find((span) => span.start < at && at < span.end);
     const remembered = symbolId === undefined ? undefined : layer.motionSpans?.find((span) =>
       span.autoRefresh && span.start < at && at < span.end,
@@ -224,6 +237,8 @@ export function prepareTimelineFrameInsertion(
           }
         } else editRootExposure(candidate, layerId, at, 'insert-frame', duration, count);
       }
+    } else if (keyRange) {
+      layer.keys = keyEveryFrame(layer, at, end, candidate.symbols);
     } else if (remembered && !removing) {
       if (blank) throw Error('Remove the tween before inserting a blank key inside it.');
       splitBasicMotionSpan(candidate, [layerId], remembered.start, remembered.end, at, true, true);
@@ -318,7 +333,7 @@ export function prepareTimelineFrameInsertion(
     }
     current();
     const preparedDuration = action === 'frame' && at < originalLength
-      ? duration : Math.max(source.duration, at + 1);
+      ? duration : Math.max(source.duration, end + 1);
     if (candidate.duration !== preparedDuration) throw Error('Keyframe preparation changed the timeline duration unexpectedly.');
     candidate.duration = duration;
     const originalLayer = source.layers.find((layer) => layer.id === layerId)!;
@@ -329,10 +344,13 @@ export function prepareTimelineFrameInsertion(
       if (source.audioClips?.length) expectedSettings.audioClips = source.audioClips.map(clip =>
         clip.layerId === layerId && clip.startFrame > at ? { ...clip, startFrame: clip.startFrame + count } : clip);
     }
+    const originalFrames = keyRange ? new Set(originalLayer.keys.filter(key => !key.endOfLayer).map(key => key.frame)) : undefined;
     const outsideKeys = (keys: typeof editedLayer.keys) => keys
       .filter(key => !extendingLayer || !key.endOfLayer || key.frame !== originalLength)
       .filter(key => !(extendingLayer && originalLength === 0 && key.frame === 0 && key.shapes.length === 0))
-      .filter(key => key.frame !== at || removingOpen)
+      .filter(key => originalFrames
+        ? key.frame < at || key.frame > end || originalFrames.has(key.frame)
+        : key.frame !== at || removingOpen)
       .filter(key => !completedOpen || key.frame <= held.frame || key.frame > at)
       .map(key => {
         if ((!completedOpen && !removingOpen) || key.frame !== held.frame) return key;

@@ -1855,14 +1855,16 @@ function transferTracks(project:Project,mappings:FrameTrackMapping[],start:numbe
 }
 
 /** Materialize holds without changing artwork identities or following key times. */
-export function keyEveryFrame(layer: Layer, start: number, end: number): Layer['keys'] {
+export function keyEveryFrame(layer: Layer, start: number, end: number,
+    symbols: NonNullable<Project['symbols']> = []): Layer['keys'] {
+  const definitions = new Map(symbols.map(symbol => [symbol.id, symbol]));
   const keys = clone(layer.keys),
     added: Layer['keys'] = [];
   let index = 0;
   for (let frame = start; frame <= end; frame++) {
     while (index + 1 < layer.keys.length && layer.keys[index + 1].frame <= frame) index++;
     const held = layer.keys[index];
-    if (held.frame !== frame) added.push({ frame, shapes: clone(held.shapes) });
+    if (held.frame !== frame) added.push({ frame, shapes: restoredExposure(held, frame, definitions) });
   }
   return [...keys, ...added].sort((a, b) => a.frame - b.frame);
 }

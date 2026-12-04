@@ -92,6 +92,36 @@ it('extends through a selection beyond the last frame without authoring a key', 
   expect(() => prepareTimelineFrameInsertion(source, 'track', 99998, 'frame', undefined, undefined, 3))
     .toThrow(/limit/);
 });
+it('promotes a range of tween poses and retains the surrounding motion', () => {
+  const source = fixture(true);
+  const before = structuredClone(source);
+  const edited = prepareTimelineFrameInsertion(source, 'track', 3, 'key', undefined, undefined, 4);
+  expect(edited.layers[0].keys.map(key => key.frame)).toEqual([0, 3, 4, 5, 6, 8]);
+  for (const key of edited.layers[0].keys)
+    expect(key.shapes[0].x).toBeCloseTo(8 + 10 * key.frame, 10);
+  expect(edited.layers[0].liveMotionSpans?.map(span => [span.start, span.end])).toEqual([[0, 3], [6, 8]]);
+  expect(edited.duration).toBe(source.duration);
+  expect(source).toEqual(before);
+});
+
+it('keys a selection that crosses a tween endpoint and extends into its held artwork', () => {
+  const source = fixture(true);
+  const edited = prepareTimelineFrameInsertion(source, 'track', 7, 'key', undefined, undefined, 3);
+  expect(edited.layers[0].keys.map(key => key.frame)).toEqual([0, 7, 8, 9]);
+  expect(edited.layers[0].keys.at(-1)!.shapes).toEqual(source.layers[0].keys[1].shapes);
+});
+
+it('preserves the visible graphic frame when keying a held animated symbol across a range', () => {
+  const source = fixture();
+  const layer = source.layers[0];
+  const art = layer.keys[0].shapes[0];
+  source.symbols = [{ id: 'child', name: 'Child', width: 20, height: 20, shapes: [art],
+    timeline: { duration: 4, keys: [{ frame: 2, shapes: [{ ...art, x: 1 }] }] } }];
+  layer.keys[0].shapes = [{ ...art, kind: 'symbol', symbolId: 'child', symbolPlayback: { mode: 'loop', firstFrame: 2 } }];
+  const edited = prepareTimelineFrameInsertion(source, layer.id, 1, 'key', undefined, undefined, 3);
+  expect(edited.layers[0].keys.slice(0, 4).map(key => key.shapes[0].symbolPlayback?.firstFrame)).toEqual([2, 3, 0, 1]);
+  expect(edited.layers[0].keys.at(-1)).toEqual(layer.keys.at(-1));
+});
 it('retains saved symbol/library/playback data when adding a future key', () => {
   const p = fixture(),
     leaf = structuredClone(p.layers[0].keys[0].shapes[0]);
