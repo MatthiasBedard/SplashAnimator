@@ -251,6 +251,22 @@ it('retains multiple edited poses when an automatic tween endpoint moves', () =>
   for (const at of [2, 5]) expect(moved.layers[0].keys[at]).toEqual(layer.keys[at]);
 });
 
+it.each([[2, 5], [5, 2]])('replaces occupied tween key %i at %i identically in scenes and symbols', (from, at) => {
+  function drag(symbol?: string) {
+    let project = symbol ? rememberedSymbolFixture(8) : fixture();
+    const id = project.layers[0].id;
+    for (const frame of [2, 5])
+      project = prepareTimelineFrameInsertion(project, id, frame, 'key', undefined, symbol);
+    const pose = project.layers[0].keys.find(key => key.frame === from)!.shapes;
+    const moved = prepareTimelineFrameMove(project, [{sourceId: id, targetId: id}], from, from, at);
+    const layer = moved.layers[0];
+    expect(layer.keys.find(key => key.frame === at)!.shapes).toEqual(pose);
+    expect((layer.liveMotionSpans ?? layer.motionSpans)!.map(s => [s.start, s.end])).toEqual([[0, at], [at, 8]]);
+    return poses(moved).map(shapes => shapes[0].x);
+  }
+  expect(drag('symbol')).toEqual(drag());
+});
+
 it('extends the tween when inserting exposures without promoting its former endpoint', () => {
   const source = rememberedSymbolFixture(8);
   const layer = source.layers[0];

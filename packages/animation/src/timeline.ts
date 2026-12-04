@@ -1587,10 +1587,15 @@ export function relocateFrameKeys(
     const live = complete ? source.liveMotionSpans?.filter(span => span.start <= end && span.end >= start) ?? [] : [];
     if (live.some(span => span.start < start || span.end > end))
       throw Error(copy ? 'Select the complete live tween to copy it.' : 'Select the complete live tween to move it to another layer.');
+    const landingFrames = new Set(!complete ? source.keys.filter(key => selectedFrame(key.frame))
+      .map(key => key.frame + offset) : []);
     for (const span of source.motionSpans ?? []) {
-      if (span.end < start || span.start > end) continue;
+      const sourceOverlap = span.start <= end && span.end >= start;
+      // A stationary tween shares the replaced key. Regenerate its stored poses
+      // from the incoming artwork, just as a sparse scene tween samples it.
+      if (!sourceOverlap && !landingFrames.has(span.start) && !landingFrames.has(span.end)) continue;
       const entireSpan = selectedFrame(span.start) && selectedFrame(span.end);
-      if (!entireSpan && (complete || (!selectedFrame(span.start) && !selectedFrame(span.end))))
+      if (sourceOverlap && !entireSpan && (complete || (!selectedFrame(span.start) && !selectedFrame(span.end))))
         throw Error(`${copy ? 'Copy' : 'Move'} the complete remembered motion span or detach it first.`);
       const interior = requireOwnedMotionInterior(source, span);
       checkMotionReconstruction(next, { ...source, visible: true }, span, interior,
@@ -1599,7 +1604,7 @@ export function relocateFrameKeys(
       else {
         const from = moved(span.start), to = moved(span.end);
         if (to < from) throw Error('Move a tween key before its next endpoint or onto it to replace it.');
-        resized.set(span, retimeRememberedRecipe(span, from, to));
+        resized.set(span, sourceOverlap ? retimeRememberedRecipe(span, from, to) : { ...span });
         for (const key of interior) generated.add(key.frame);
       }
     }
@@ -1691,7 +1696,7 @@ export function relocateFrameKeys(
     const source = byId.get(plan.sourceId)!;
     source.keys = source.keys.filter(k => (k.frame < start || k.frame > end) && !plan.generated.has(k.frame));
     if (source.motionSpans)
-      source.motionSpans = source.motionSpans.filter((s) => s.end < start || s.start > end);
+      source.motionSpans = source.motionSpans.filter(s => !plan.resized.has(s) && (s.end < start || s.start > end));
     if (plan.retainedLive !== undefined) setFrameBlockLiveSpans(source, plan.retainedLive);
   }
   for (const plan of plans) {

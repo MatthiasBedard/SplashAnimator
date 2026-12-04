@@ -97,7 +97,10 @@ export function prepareTimelineFrameMove(
       for (const { sourceId, targetId } of routes) {
         if (at === start && sourceId === targetId) continue;
         const layer = candidate.layers.find(track => track.id === sourceId);
-        if (layer && !layer.locked) promoteEditedTweenPoses(candidate, layer, start, end);
+        if (layer && !layer.locked) {
+          promoteEditedTweenPoses(candidate, layer, start, end);
+          if (sourceId === targetId) promoteEditedTweenPoses(candidate, layer, at, at + end - start);
+        }
       }
     }
     if (!copy && routes.some(route => route.sourceId !== route.targetId) &&

@@ -271,6 +271,17 @@ test('dragging a Movie Clip tween endpoint preserves edited in-between artwork a
   expect(saved.motionSpans?.map(span => [span.start, span.end])).toEqual([[0, 5], [5, 9]]);
   expect(saved.keys.find(key => key.frame === 5)?.shapes).toEqual(layer.keys[4].shapes);
   expect(saved.keys.find(key => key.frame === 9)?.shapes).toEqual(layer.keys[8].shapes);
+  await openClip();
+  await select(7, 0);
+  await timeline.press('F6');
+  await drag(5, 7);
+  await timeline.press('Control+z');
+  await timeline.press('Control+Shift+z');
+  await save();
+  saved = (await read()).symbols![0].timeline!;
+  expect(saved.motionSpans?.map(span => [span.start, span.end])).toEqual([[0, 7], [7, 9]]);
+  expect(saved.keys.find(key => key.frame === 7)?.shapes).toEqual(layer.keys[4].shapes);
+  expect(saved.keys.find(key => key.frame === 8)?.shapes[0].y).toBeCloseTo(17.5);
 });
 
 test('Insert blank keyframe in a Movie Clip tween holds until the next edited pose', async ({page}) => {
@@ -336,7 +347,7 @@ test('F6 and Insert keyframe preserve edited Movie Clip tween poses across reope
 });
 
 for (const operation of ['insert frames', 'insert beyond the end', 'insert keyframes', 'convert to keyframes', 'insert blank key', 'delete frames',
-  'remove keyframes', 'cut and paste into empty time', 'copy and paste into empty time', 'move keyframe'] as const) {
+  'remove keyframes', 'cut and paste into empty time', 'copy and paste into empty time', 'move keyframe', 'move keyframe onto occupied key'] as const) {
   test(`scene and symbol parity for ${operation}`, async ({page}) => {
     const project = insertionFixture();
     const [base, , short] = project.layers;
@@ -344,6 +355,7 @@ for (const operation of ['insert frames', 'insert beyond the end', 'insert keyfr
       rotation: 0, fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [] };
     base.keys[0].shapes = [art];
     short.keys[1].shapes = [{ ...art, id: 'accent', x: 25 }];
+    if (operation === 'move keyframe onto occupied key') short.keys[0].shapes = [{ ...art, id: 'original' }];
     project.symbols = [{ id: 'clip', name: 'Parity clip', defaultPlayback: 'movie', width: 30, height: 20,
       shapes: structuredClone(base.keys[0].shapes), timeline: { duration: project.duration,
         keys: structuredClone(base.keys.slice(1)), layers: structuredClone(project.layers.slice(1)) } }];
@@ -381,9 +393,11 @@ for (const operation of ['insert frames', 'insert beyond the end', 'insert keyfr
           await command(2, operation === 'cut and paste into empty time' ? 'Cut frames' : 'Copy frames');
           await command(14, 'Paste frames');
           break;
-        case 'move keyframe': {
-          await select(2, 0, 3, 0);
-          const start = await point(2, 0), end = await point(6, 0);
+        case 'move keyframe':
+        case 'move keyframe onto occupied key': {
+          const occupied = operation === 'move keyframe onto occupied key';
+          await select(2, 0, occupied ? 2 : 3, 0);
+          const start = await point(2, 0), end = await point(occupied ? 0 : 6, 0);
           await page.mouse.move(start.x, start.y);
           await page.mouse.down();
           await page.mouse.move(end.x, end.y, { steps: 5 });
@@ -398,6 +412,11 @@ for (const operation of ['insert frames', 'insert beyond the end', 'insert keyfr
     await edit();
     const scene = await read();
     expect(scene.layers).not.toEqual(project.layers);
+    if (operation === 'move keyframe onto occupied key') {
+      const moved = scene.layers.find(layer => layer.id === short.id)!;
+      expect(moved.keys[0].shapes).toEqual(short.keys[1].shapes);
+      expect(moved.keys.some(key => key.frame === 2)).toBe(false);
+    }
     for (const definition of project.symbols) {
       const item = page.getByRole('option', {name: 'Library item ' + definition.name, exact: true});
       await item.dblclick();
