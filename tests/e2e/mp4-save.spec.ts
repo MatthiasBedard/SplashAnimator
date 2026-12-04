@@ -1,4 +1,4 @@
-import { openExportSettings, expectExportStatus } from './export-settings';
+import { openExportSettings, openVideoSettings, expectExportStatus } from './export-settings';
 import { test, expect } from '@playwright/test';
 import { newProject, type Vector } from '../../packages/document/src';
 function fixture() {
@@ -152,8 +152,7 @@ for (const mode of modes)
           'click',
           (event) => {
             if (
-              (event.target as HTMLElement)?.textContent?.includes('Save') &&
-              (event.target as HTMLElement)?.textContent?.includes('MP4')
+              (event.target as HTMLElement)?.textContent?.trim() === 'Save video to file…'
             ) {
               state.eventReturned = false;
             }
@@ -324,15 +323,12 @@ for (const mode of modes)
       await page.mouse.click(box.x + 45, box.y + 40);
       await page.keyboard.up('Shift');
     }
-    await openExportSettings(page);
+    await openVideoSettings(page, 'mp4', mode === 'selected' && [2, 3]);
     if (mode === 'remembered')
       await page.getByLabel('Use remembered video motion', { exact: true }).check();
     await page
       .getByRole('button', {
-        name:
-          mode === 'selected'
-            ? 'Save selected silent MP4 range to file…'
-            : 'Save silent MP4 video to file…',
+        name: 'Save video to file…',
         exact: true,
       })
       .click();
@@ -399,7 +395,7 @@ for (const mode of modes)
       ).toHaveCount(0);
       await openExportSettings(page);
       await expect(
-        page.getByRole('button', { name: 'Save silent MP4 video to file…', exact: true }),
+        page.getByRole('button', { name: 'Save video to file…', exact: true }),
       ).toBeDisabled();
       await openExportSettings(page);
       await page.evaluate(() => {
@@ -417,7 +413,7 @@ for (const mode of modes)
         .toBe(true);
       await openExportSettings(page);
       await expect(
-        page.getByRole('button', { name: 'Save silent MP4 video to file…', exact: true }),
+        page.getByRole('button', { name: 'Save video to file…', exact: true }),
       ).toBeDisabled();
       await openExportSettings(page);
       await page.getByRole('button', { name: 'Cancel MP4 export', exact: true }).click();
@@ -604,7 +600,7 @@ for (const mode of modes)
       });
       await openExportSettings(page);
       await page
-        .getByRole('button', { name: 'Save silent MP4 video to file…', exact: true })
+        .getByRole('button', { name: 'Save video to file…', exact: true })
         .click();
       await expectExportStatus(page, 'Saved 4 MP4 frames');
     }

@@ -1,4 +1,4 @@
-import { openExportSettings, expectExportStatus } from './export-settings';
+import { openExportSettings, openVideoSettings, expectExportStatus } from './export-settings';
 import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs/promises';
 import { newProject, type Vector } from '../../packages/document/src';
@@ -99,10 +99,10 @@ async function recover(page: Page) {
   return page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
 }
 async function start(page: Page, selected = false) {
-  await openExportSettings(page);
+  await openVideoSettings(page, 'mp4', selected && [2, 3]);
   await page
     .getByRole('button', {
-      name: selected ? 'Export selected silent MP4 range…' : 'Export silent MP4 video…',
+      name: 'Export MP4 video…',
       exact: true,
     })
     .click();
@@ -187,14 +187,14 @@ for (const { selected, remembered } of [
       await page.mouse.click(box.x + 45, box.y + 40);
       await page.keyboard.up('Shift');
     }
-    await openExportSettings(page);
+    await openVideoSettings(page, 'mp4', selected && [2, 3]);
     await page.getByLabel('Video target bitrate', { exact: true }).selectOption('1000000');
     await page.getByLabel('Video keyframe interval', { exact: true }).fill('2');
     if (remembered) await page.getByLabel('Use remembered video motion', { exact: true }).check();
     const pending = page.waitForEvent('download');
     await page
       .getByRole('button', {
-        name: selected ? 'Export selected silent MP4 range…' : 'Export silent MP4 video…',
+        name: 'Export MP4 video…',
         exact: true,
       })
       .click();
@@ -238,9 +238,11 @@ for (const { selected, remembered } of [
     await expect(page.getByLabel('Use remembered video motion', { exact: true })).toBeChecked({
       checked: remembered,
     });
+    await page.getByRole('combobox', { name: 'Video format', exact: true }).selectOption('webm');
     await expect(
       page.getByRole('button', { name: 'Export WebM video…', exact: true }),
     ).toBeEnabled();
+    await page.getByRole('combobox', { name: 'Video format', exact: true }).selectOption('ivf');
     await expect(
       page.getByRole('button', { name: 'Export IVF video…', exact: true }),
     ).toBeEnabled();
@@ -496,10 +498,10 @@ test('missing browser encoding disables both MP4 actions', async ({ page }) => {
   await recover(page);
   await openExportSettings(page);
   await expect(
-    page.getByRole('button', { name: 'Export silent MP4 video…', exact: true }),
+    page.getByRole('button', { name: 'Export MP4 video…', exact: true }),
   ).toBeDisabled();
   await expect(
-    page.getByRole('button', { name: 'Export selected silent MP4 range…', exact: true }),
+    page.getByRole('button', { name: 'Save video to file…', exact: true }),
   ).toBeDisabled();
 });
 for (const fault of ['cancel', 'timeout'] as const)

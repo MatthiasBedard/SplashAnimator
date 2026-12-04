@@ -21,6 +21,7 @@
     "test:production": "pnpm build && playwright test --config playwright.production.config.ts",
     "lint": "node --stack-size=4096 ./node_modules/eslint/bin/eslint.js .",
     "lint:changed": "node scripts/lint-changed.mjs",
+    "desktop:prepare-encoder": "node scripts/prepare-video-encoder.mjs",
     "desktop": "pnpm --filter @splash/editor desktop",
     "desktop:build": "pnpm --filter @splash/editor desktop:build",
     "format": "prettier --write .",

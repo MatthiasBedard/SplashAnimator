@@ -13,7 +13,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tauri::State;
+use tauri::{Manager, State};
 use tempfile::{NamedTempFile, TempDir};
 use uuid::Uuid;
 
@@ -46,6 +46,7 @@ pub enum OutputFormat {
     QuickTime,
     Avi,
     Mpeg,
+    Ivf,
     Hevc,
     Avc,
     Webm,
@@ -68,6 +69,7 @@ impl OutputFormat {
             ),
             Self::Avi => ("Save lossless AVI video", "Splash video.avi", "AVI video", "avi"),
             Self::Mpeg => ("Save MPEG-2 video", "Splash video.mpg", "MPEG-2 video", "mpg"),
+            Self::Ivf => ("Save IVF video", "Splash video.ivf", "IVF video", "ivf"),
             Self::Webm => ("Save WebM video", "Splash video.webm", "WebM video", "webm"),
             Self::Avc => (
                 "Save H.264 MP4 video",
@@ -375,21 +377,14 @@ fn choose_job(
             None,
         )
     };
+    if matches!(format, OutputFormat::Ivf) && audio.is_some() {
+        return Err("IVF supports video only.".into());
+    }
     let audio_bitrate = audio_bitrate_target(format, audio.is_some(), requested_audio_bitrate)?;
-    let Some(program) = rfd::FileDialog::new()
-        .set_parent(window)
-        .set_title("Choose your FFmpeg executable")
-        .pick_file()
-    else {
-        return Ok(None);
-    };
-    #[cfg(windows)]
-    if !program
-        .extension()
-        .and_then(|s| s.to_str())
-        .is_some_and(|s| s.eq_ignore_ascii_case("exe"))
-    {
-        return Err("Select an FFmpeg .exe file.".into());
+    let program = window.path().resource_dir().map_err(err)?
+        .join("video-encoder").join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" });
+    if !program.is_file() {
+        return Err("The bundled video encoder is missing. Repair the desktop installation.".into());
     }
     no_links(&program)?;
     let program = fs::canonicalize(program).map_err(err)?;
@@ -796,6 +791,11 @@ fn encoder_command(job: &Job, directory: &Path) -> Command {
             "-c:v", "mpeg2video", "-pix_fmt", "yuv420p", "-q:v", "2", "-bf", "0",
             "-fps_mode", "passthrough", "-packetsize", "2048", "-f", "vob", "pipe:1",
         ]),
+        OutputFormat::Ivf => command.stdout(Stdio::null())
+            .args(["-vf", WHITE_MATTE_FILTER, "-c:v", "libvpx", "-pix_fmt", "yuv420p",
+                "-b:v", "3M", "-auto-alt-ref", "0", "-lag-in-frames", "0",
+                "-fps_mode", "passthrough", "-f", "ivf", "-fs"])
+            .arg(LIMIT.to_string()).arg(OUTPUT),
         OutputFormat::Webm => command
             .stdout(Stdio::null())
             .args([
@@ -848,7 +848,7 @@ fn encode(job: &mut Job) -> Result<()> {
     }
     active(&job.cancel, deadline)?;
     let output = stage.path().join(OUTPUT);
-    let seekable = matches!(job.format, OutputFormat::Avc | OutputFormat::Webm);
+    let seekable = matches!(job.format, OutputFormat::Avc | OutputFormat::Webm | OutputFormat::Ivf);
     let file = if seekable {
         None
     } else {
@@ -942,11 +942,42 @@ fn check_output(job: &Job, path: &Path, deadline: Instant) -> Result<(File, u64)
         }
         OutputFormat::Avc => avc::check(job, &mut input, size, deadline)?,
         OutputFormat::Webm => webm::check(job, &mut input, size, deadline)?,
+        OutputFormat::Ivf => check_ivf(job, &mut input, size, deadline)?,
         OutputFormat::Avi => avi::check(job, &mut input, size, deadline)?,
         OutputFormat::Mpeg => check_mpeg(job, &mut input, size, deadline)?,
     }
     input.seek(SeekFrom::Start(0)).map_err(err)?;
     Ok((input, size))
+}
+
+fn check_ivf(job: &Job, input: &mut File, size: u64, deadline: Instant) -> Result<()> {
+    let mut header = [0; 32];
+    input.read_exact(&mut header).map_err(err)?;
+    let u32_at = |index| u32::from_le_bytes(header[index..index + 4].try_into().unwrap());
+    let video = &job.video;
+    if &header[..12] != b"DKIF\x00\x00\x20\x00VP80"
+        || u16::from_le_bytes([header[12], header[13]]) as u32 != video.width
+        || u16::from_le_bytes([header[14], header[15]]) as u32 != video.height
+        || u64::from(u32_at(16)) * u64::from(video.frame_rate.denominator)
+            != u64::from(u32_at(20)) * u64::from(video.frame_rate.numerator)
+        || u32_at(16) == 0 || u32_at(24) != video.frame_count
+    {
+        return Err("Invalid IVF video header.".into());
+    }
+    let mut position = 32u64;
+    for frame in 0..video.frame_count {
+        active(&job.cancel, deadline)?;
+        let mut packet = [0; 12];
+        input.read_exact(&mut packet).map_err(err)?;
+        let length = u32::from_le_bytes(packet[..4].try_into().unwrap());
+        position += 12 + u64::from(length);
+        if length == 0 || position > size || u64::from_le_bytes(packet[4..].try_into().unwrap()) != u64::from(frame) {
+            return Err("Invalid IVF frame.".into());
+        }
+        input.seek(SeekFrom::Start(position)).map_err(err)?;
+    }
+    if position != size { return Err("Unexpected trailing IVF frames.".into()); }
+    Ok(())
 }
 
 fn check_mpeg(job: &Job, input: &mut File, size: u64, deadline: Instant) -> Result<()> {
@@ -1541,7 +1572,7 @@ mod tests {
                         fs::metadata(&destination).unwrap().len());
                     ("avi", "ffv1", "bgra")
                 }
-                OutputFormat::Mpeg | OutputFormat::Hevc | OutputFormat::Avc | OutputFormat::Webm => {
+                OutputFormat::Ivf | OutputFormat::Mpeg | OutputFormat::Hevc | OutputFormat::Avc | OutputFormat::Webm => {
                     unreachable!("Lossy formats use a separate color fixture")
                 }
             };
@@ -1587,7 +1618,7 @@ mod tests {
             let tolerance = match format {
                 OutputFormat::Matroska => 0.001,
                 OutputFormat::QuickTime | OutputFormat::Avi => 0.000001,
-                OutputFormat::Mpeg | OutputFormat::Hevc | OutputFormat::Avc | OutputFormat::Webm => unreachable!(),
+                OutputFormat::Ivf | OutputFormat::Mpeg | OutputFormat::Hevc | OutputFormat::Avc | OutputFormat::Webm => unreachable!(),
             };
             assert!((timestamps[1] - 100.0 / 2997.0).abs() <= tolerance);
             let decode = |args: &[&str]| {
@@ -1821,6 +1852,56 @@ mod tests {
         assert!(verify(1, Some(3203)).is_err());
         assert!(verify(2, None).is_err());
         assert!(verify(2, Some(4096)).is_err());
+    }
+
+    #[test]
+    #[ignore = "requires the prepared platform video encoder"]
+    fn bundled_encoder_publishes_playable_timeline_videos() {
+        let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/video-encoder")
+            .join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" });
+        let fingerprint = fingerprint(&program).unwrap();
+        let picture = assert_success(Command::new(&program).args([
+            "-v", "error", "-f", "lavfi", "-i", "color=red:s=64x64", "-frames:v", "1",
+            "-c:v", "png", "-f", "image2pipe", "pipe:1",
+        ]).output().unwrap());
+        for format in [OutputFormat::Avc, OutputFormat::Webm, OutputFormat::Ivf, OutputFormat::Hevc,
+            OutputFormat::Matroska, OutputFormat::QuickTime, OutputFormat::Avi, OutputFormat::Mpeg] {
+            for with_audio in [false, true] {
+                if with_audio && matches!(format, OutputFormat::Ivf) { continue; }
+                let (_root, mut job) = fixture();
+                job.format = format;
+                job.program = program.clone();
+                job.fingerprint = fingerprint;
+                job.video.width = 64;
+                job.video.height = 64;
+                job.video.frame_rate = FrameRate { numerator: 30, denominator: 1 };
+                job.destination.set_extension(format.destination().3);
+                for frame in [3, 4] {
+                    fs::write(job.input.join(format!("frame-{frame:06}.png")), &picture).unwrap();
+                }
+                if with_audio {
+                    let mut bytes = wav(1);
+                    bytes.truncate(44 + 3200 * 2);
+                    bytes[4..8].copy_from_slice(&6436u32.to_le_bytes());
+                    bytes[40..44].copy_from_slice(&6400u32.to_le_bytes());
+                    fs::write(job.input.join(AUDIO_FILE), bytes).unwrap();
+                    job.audio = Some(Audio { file: AUDIO_FILE.into(), format: "pcm_s16le".into(),
+                        sample_rate: AUDIO_RATE, start: 3200, end: 6400, frames: 3200, channels: 1 });
+                    job.audio_bitrate = audio_bitrate_target(format, true, None).unwrap();
+                }
+                let output = job.destination.clone();
+                encode(&mut job).unwrap_or_else(|error| panic!("{} audio={with_audio}: {error}", format.destination().0));
+                publish(job).unwrap();
+                let pixels = assert_success(Command::new(&program).args(["-v","error","-i"]).arg(&output)
+                    .args(["-map","0:v:0","-fps_mode","passthrough","-pix_fmt","rgb24","-f","rawvideo","pipe:1"]).output().unwrap());
+                assert_eq!(pixels.len(), 2 * 64 * 64 * 3, "{} audio={with_audio}", format.destination().0);
+                if with_audio {
+                    let samples = assert_success(Command::new(&program).args(["-v","error","-i"]).arg(output)
+                        .args(["-map","0:a:0","-f","s16le","pipe:1"]).output().unwrap());
+                    assert!(samples.len() >= 6400);
+                }
+            }
+        }
     }
 
     fn assert_success(output: std::process::Output) -> Vec<u8> {

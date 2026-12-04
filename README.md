@@ -19,6 +19,8 @@ You may download, modify, and compile the source code for personal and other non
 
 **Important:** Compiling Splash Animator yourself does not grant a commercial-use license.
 
+Desktop development and release builds require Python 3 to prepare the video encoder. The first build downloads a checksum-verified FFmpeg binary for the target platform. Later builds reuse the local copy. The installer includes the encoder and its license notices, so users can export videos without installing FFmpeg separately.
+
 ---
 
 ## 📜 Licensing

@@ -4,9 +4,9 @@
   "version": "0.2.4",
   "identifier": "studio.splash.animator",
   "build": {
-    "beforeDevCommand": "pnpm --dir ../.. dev",
+    "beforeDevCommand": "pnpm --dir ../.. desktop:prepare-encoder && pnpm --dir ../.. dev",
     "devUrl": "http://127.0.0.1:1420",
-    "beforeBuildCommand": "pnpm --dir ../.. build",
+    "beforeBuildCommand": "pnpm --dir ../.. desktop:prepare-encoder && pnpm --dir ../.. build",
     "frontendDist": "../../../dist"
   },
   "app": {
@@ -33,6 +33,7 @@
     "active": true,
     "targets": "all",
     "resources": {
+      "resources/video-encoder/": "video-encoder/",
       "resources/plugins/": "plugins/",
       "resources/themes/": "themes/",
       "resources/known-colors.json": "resources/known-colors.json"

@@ -30,6 +30,16 @@ export async function openExportSettings(page: Page) {
   return dialog;
 }
 
+export async function openVideoSettings(page: Page, format: 'mp4' | 'webm' | 'ivf', range?: readonly [number, number] | false) {
+  const settings = await openExportSettings(page);
+  await settings.getByLabel('Export format', { exact: true }).selectOption(format);
+  if (range) {
+    await settings.getByLabel('Export start frame').fill(String(range[0]));
+    await settings.getByLabel('Export end frame').fill(String(range[1]));
+  }
+  return settings;
+}
+
 export async function prepareSelectedAudioExport(
   settings: Locator, format: 'wav' | 'opus', firstFrame: number, lastFrame: number,
 ) {

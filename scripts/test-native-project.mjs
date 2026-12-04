@@ -61,6 +61,7 @@ try {
   if (prepareLinux) {
     writeFileSync(path.join(target, 'test.license'), input + '.' + signature.toString('base64url'));
   } else {
+    run(process.execPath, ['scripts/prepare-video-encoder.mjs']);
     run(
       'cargo',
       [

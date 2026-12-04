@@ -1160,7 +1160,7 @@ test('File is compact and Export groups every existing format with retained sett
     ['gif', 'Export GIF animation…'],
     ['html', 'Export HTML animation…'],
     ['webm', 'Export WebM video…'],
-    ['mp4', 'Export silent MP4 video…'],
+    ['mp4', 'Export MP4 video…'],
     ['ivf', 'Export IVF video…'],
     ['ffmpeg', 'Export FFmpeg input bundle…'],
     ['png', 'Export PNG sprite sheet ZIP…'],
@@ -1178,8 +1178,10 @@ test('File is compact and Export groups every existing format with retained sett
   await expect(reopened.getByLabel('Export format', { exact: true })).toHaveValue('gif');
   await expect(reopened.getByLabel('Loop GIF forever', { exact: true })).not.toBeChecked();
   await reopened.getByLabel('Export format', { exact: true }).selectOption('all');
-  for (const [, command] of formats)
+  for (const [value, command] of formats) {
+    if (['webm','mp4','ivf'].includes(value)) await reopened.getByRole('combobox', { name: 'Video format', exact: true }).selectOption(value);
     await expect(reopened.getByRole('button', { name: command, exact: true })).toBeVisible();
+  }
   await reopened.getByRole('button', { name: 'Close export', exact: true }).click();
   expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(f.original);
 });

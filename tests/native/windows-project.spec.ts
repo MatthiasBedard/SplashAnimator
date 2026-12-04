@@ -5134,21 +5134,15 @@ test('Windows desktop FFmpeg restores keyboard focus after cancelling its native
     await menu.getByRole('button', { name: 'Export…', exact: true }).press('Enter');
     const exporter = page.getByRole('dialog', { name: 'Export', exact: true });
     await exporter.getByLabel('Export format').selectOption('ffmpeg');
-    const launch = exporter.getByRole('button', { name: 'Encode extracted FFmpeg input bundle…', exact: true });
-    await launch.press('Enter');
-    const dialog = page.getByRole('dialog', { name: 'Encode FFmpeg input bundle', exact: true });
-    await expect(dialog.getByLabel('Desktop video format')).toBeFocused();
-    await page.keyboard.press('Tab');
-    const start = dialog.getByRole('button', { name: 'Choose files and encode…', exact: true });
-    await expect(start).toBeFocused();
+    const dialog = exporter;
+    const start = dialog.getByRole('button', { name: 'Export bundle as video…', exact: true });
+    await start.focus();
     await Promise.all([
       selectFolder(owner, 'Choose the extracted ffmpeg.json'),
       page.keyboard.press('Enter'),
     ]);
     await expect(dialog.getByRole('status')).toHaveText('FFmpeg export cancelled.');
     await expect(start).toBeFocused();
-    await page.keyboard.press('Escape');
-    await expect(launch).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(file).toBeFocused();
     expect(await recovery()).toBe(before);
@@ -6249,24 +6243,19 @@ for (const mode of ['high-rate', 'graphic', 'nested', 'movie'] as const) test(mo
     await page.getByRole('button', { name: 'File', exact: true }).click();
     await page.getByRole('button', { name: 'Export…', exact: true }).click();
     const exportSettings = page.getByRole('dialog', { name: 'Export', exact: true });
-    await exportSettings.getByLabel('Export format').selectOption('ffmpeg');
+    await exportSettings.getByLabel('Export format').selectOption('mkv');
     await exportSettings.getByLabel('Export start frame').fill(mode === 'high-rate' ? '3' : '4');
     await exportSettings.getByLabel('Export end frame').fill('9');
-    await exportSettings.getByRole('button', { name: 'Encode selected desktop range…', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Encode desktop timeline', exact: true });
-    await dialog.getByLabel('Desktop video format').selectOption('matroska');
-    await dialog.getByLabel('Include project audio (48 kHz PCM)', { exact: true }).check();
+    const dialog = exportSettings;
+    await expect(dialog.getByLabel('Include project audio', { exact: true })).toBeChecked();
     await dialog.getByLabel('Stop export if the mix clips').check();
     const output = path.join(root, mode === 'high-rate' ? 'high-rate.mkv' : `${mode === 'graphic' ? '' : `${mode}-`}graphic-video.mkv`);
     const choose = (title: string, file: string) => exec('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass',
       '-File', path.resolve('tests/native/select-windows-audio-file.ps1'), '-OwnerProcess', String(owner),
       '-Title', title, '-FilePath', file], { timeout: 20000 });
     await Promise.all([
-      (async () => {
-        await choose('Choose your FFmpeg executable', ffmpeg!);
-        await choose('Save lossless Matroska video', output);
-      })(),
-      dialog.getByRole('button', { name: 'Choose files and encode…', exact: true }).click(),
+      choose('Save lossless Matroska video', output),
+      dialog.getByRole('button', { name: 'Export Matroska video…', exact: true }).click(),
     ]);
     const frames = mode === 'high-rate' ? 7 : 6;
     await expect(dialog.getByRole('status')).toHaveText(`Saved ${frames} frames as lossless Matroska with mono PCM audio.`, { timeout: 60000 });
@@ -6424,25 +6413,11 @@ for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='ma
     const recovery=()=>page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));const before=await recovery();
     await page.getByRole('button',{name:'File',exact:true}).click();await page.getByRole('button',{name:'Export…',exact:true}).click();
     const exporter=page.getByRole('dialog',{name:'Export',exact:true});
-    await exporter.getByLabel('Export format').selectOption(profile.direct?.toLowerCase() ?? 'ffmpeg');
+    await exporter.getByLabel('Export format').selectOption(profile.extension);
     await exporter.getByLabel('Export start frame').fill(String(profile.start+1));await exporter.getByLabel('Export end frame').fill(String(profile.end));
-    const action = profile.direct
-      ? `Save${profile.full ? '' : ' selected'} ${profile.direct} with project audio…`
-      : profile.full ? 'Encode desktop timeline…' : 'Encode selected desktop range…';
-    await exporter.getByRole('button', { name: action, exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: profile.direct ? `Save ${profile.direct} with project audio` : 'Encode desktop timeline', exact: true });
-    const includeAudio = dialog.getByLabel('Include project audio (48 kHz PCM)', { exact: true });
-    if (opus) {
-      await expect(dialog.getByText(/VP8 video and 48 kHz Opus audio/)).toBeVisible();
-      await expect(dialog.getByLabel('Desktop video format')).toHaveCount(0);
-    } else if (profile.direct) {
-      await expect(dialog.getByLabel('Desktop video format')).toHaveValue(profile.format);
-      await expect(dialog.getByText(/H.264 video and 48 kHz AAC audio/)).toBeVisible();
-      await expect(includeAudio).toHaveCount(0);
-    } else {
-      await dialog.getByLabel('Desktop video format').selectOption(profile.format);
-      await includeAudio.check();
-    }
+    const dialog = exporter;
+    await expect(dialog.getByLabel('Include project audio')).toBeChecked();
+    if (profile.format === 'hevc') await dialog.getByLabel('MP4 codec').selectOption('hevc');
     const bitrate = dialog.getByLabel(opus ? 'Opus target bitrate' : 'AAC target bitrate', { exact: true });
     if (profile.audioBitrate) {
       await expect(bitrate).toHaveValue('128000');
@@ -6453,9 +6428,9 @@ for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='ma
     if (channelChoice !== 'authored') await channels.selectOption(channelChoice);
     const output=path.join(root,`authored-audio.${profile.extension}`),frameCount=profile.end-profile.start;
     const choose=async(title:string,file:string)=>exec('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',path.resolve('tests/native/select-windows-audio-file.ps1'),'-OwnerProcess',String(owner),'-Title',title,'-FilePath',file],{timeout:20000});
-    const start = dialog.getByRole('button', { name: 'Choose files and encode…', exact: true });
+    const start = dialog.getByRole('button', { name: /^Export .+ video…$/ });
     const encode = (destination = output) => Promise.all([
-      (async () => { await choose('Choose your FFmpeg executable', ffmpeg!); await choose(profile.title, destination); })(),
+      choose(profile.title, destination),
       start.click(),
     ]);
     if (clipping) {

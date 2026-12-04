@@ -47,14 +47,10 @@ test(`desktop ${format} ${saved ? 'offers project audio from Export' : 'requires
   await expect(end).toHaveValue(String(project.duration));
   await start.fill('4');
   await end.fill('9');
-  const launch = settings.getByRole('button', { name: `Save selected ${format} with project audio…`, exact: true });
-  await expect(launch).toBeEnabled({ timeout: 4500 });
-  await launch.click();
-  const dialog = page.getByRole('dialog', { name: `Save ${format} with project audio`, exact: true });
-  await expect(dialog.getByText(/Frames 4–9/)).toBeVisible();
-  const encode = dialog.getByRole('button', { name: 'Choose files and encode…', exact: true });
+  const dialog = settings;
+  const encode = settings.getByRole('button', { name: `Export ${format} video…`, exact: true });
+  await expect(page.locator('dialog[open]')).toHaveCount(1);
   if (format === 'WebM') {
-    await expect(dialog.getByText(/VP8 video and 48 kHz Opus audio/)).toBeVisible();
     const bitrate = dialog.getByRole('combobox', { name: 'Opus target bitrate', exact: true });
     await expect(bitrate).toHaveValue('128000');
     await bitrate.selectOption('256000');
@@ -68,8 +64,7 @@ test(`desktop ${format} ${saved ? 'offers project audio from Export' : 'requires
     });
     await expect(bitrate).toHaveValue('256000');
   } else if (saved) {
-    await expect(dialog.getByLabel('Desktop video format')).toHaveValue('avc');
-    await expect(dialog.getByText(/H.264 video and 48 kHz AAC audio/)).toBeVisible();
+    await expect(dialog.getByLabel('MP4 codec')).toHaveValue('avc');
     const bitrate = dialog.getByRole('combobox', { name: 'AAC target bitrate', exact: true });
     await expect(bitrate).toHaveValue('128000', { timeout: 4500 });
     await bitrate.selectOption('192000');
@@ -80,20 +75,22 @@ test(`desktop ${format} ${saved ? 'offers project audio from Export' : 'requires
       format: 'avc', audioBitrate: 192000, video: { sourceStartFrame: 3, sourceEndFrameExclusive: 9, frameCount: 6 },
       audio: { sampleRate: 48000, channels: 1, start: 7200, end: 21600, frames: 14400 },
     });
-    await dialog.getByLabel('Desktop video format').selectOption('hevc');
+    await dialog.getByLabel('MP4 codec').selectOption('hevc');
     await expect(bitrate).toHaveCount(0);
     await encode.click();
     await expect(dialog.getByRole('status')).toHaveText('FFmpeg export cancelled.');
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeMp4CaptureRequest')?.format)).toBe('hevc');
     expect(await page.evaluate(() => Reflect.get(window, 'nativeMp4CaptureRequest')?.audioBitrate)).toBeUndefined();
-    await dialog.getByLabel('Desktop video format').selectOption('avc');
+    await dialog.getByLabel('MP4 codec').selectOption('avc');
     await expect(bitrate).toHaveValue('192000');
   } else {
-    await expect(dialog.getByText('Save the project before including its audio.', { exact: true })).toBeVisible();
+    await expect(dialog.getByText(/Project audio files are unavailable/)).toBeVisible();
     await expect(encode).toBeDisabled();
-    expect(await page.evaluate(() => Reflect.get(window, 'nativeMp4CaptureRequest'))).toBeUndefined();
+    await dialog.getByLabel('Include project audio').uncheck();
+    await encode.click();
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeMp4CaptureRequest')?.video?.frameCount)).toBe(6);
+    expect(await page.evaluate(() => Reflect.get(window, 'nativeMp4CaptureRequest')?.audio)).toBeUndefined();
   }
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(settings.getByLabel('Export format', { exact: true })).toHaveValue(format.toLowerCase());
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
 });
@@ -117,15 +114,9 @@ for (const [format, label, selected] of [['webm', 'WebM', false], ['mp4', 'MP4',
     if (selected) {
       await settings.getByLabel('Export start frame').fill('4');
       await settings.getByLabel('Export end frame').fill('9');
-      await settings.getByRole('button', { name: 'Use frame range', exact: true }).click();
     }
-    const action = settings.getByRole('button', {
-      name: `Export${selected ? ' selected' : ''} ${label} with project audio…`, exact: true,
-    });
-    await expect(action).toBeEnabled({ timeout: 4500 });
-    await action.click();
-    const dialog = page.getByRole('dialog', { name: `Export ${label} with project audio`, exact: true });
-    const publish = dialog.getByRole('button', { name: `Export ${label} with audio`, exact: true });
+    const dialog = settings;
+    const publish = dialog.getByRole('button', { name: `Export ${label} video…`, exact: true });
     await expect(publish).toBeDisabled();
     const pickSound = (data: Uint8Array) => dialog.getByLabel(`WAV for ${path}`, { exact: true }).setInputFiles({
       name: 'beep.wav', mimeType: 'audio/wav', buffer: Buffer.from(data),
@@ -306,29 +297,17 @@ for (const { selected, save } of [false, true].flatMap((selected) =>
       await expect(bitrate).toHaveValue(String(customAudio.bitrate));
       await expect(layout).toHaveValue(customAudio.layout);
     }
-    await settings
-      .getByRole('button', {
-        name: `${save ? 'Save' : 'Export'}${selected ? ' selected' : ''} MP4 with project audio${save ? ' to file' : ''}…`,
-        exact: true,
-      })
-      .click({ timeout: 3500 });
-    const action = save ? 'Save' : 'Export';
-    const dialog = page.getByRole('dialog', {
-      name: `${action} MP4 with project audio`,
-      exact: true,
-    });
-    if (customAudio)
-      await expect(
-        dialog.getByText(`${customAudio.bitrate / 1000} kbps target · ${customAudio.layout}`, {
-          exact: false,
-        }),
-      ).toBeVisible();
+    const dialog = settings;
+    if (selected) {
+      await settings.getByLabel('Export start frame').fill('2');
+      await settings.getByLabel('Export end frame').fill('6');
+    }
     await dialog.getByLabel('WAV for ' + path).setInputFiles({
       name: 'tone.wav',
       mimeType: 'audio/wav',
       buffer: Buffer.from(input),
     });
-    const exportMp4 = dialog.getByRole('button', { name: `${action} MP4 with audio`, exact: true });
+    const exportMp4 = dialog.getByRole('button', { name: save ? 'Save video to file…' : 'Export MP4 video…', exact: true });
     if (selected) {
       let unintendedDownloads = 0;
       const countDownload = () => {
@@ -372,7 +351,7 @@ for (const { selected, save } of [false, true].flatMap((selected) =>
       await expect
         .poll(() => page.evaluate(() => typeof Reflect.get(window, 'mp4AudioSave').release))
         .toBe('function');
-      await dialog.getByRole('button', { name: 'Cancel audio-video save', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Cancel MP4 audio export', exact: true }).click();
       await page.evaluate(() => {
         const state = Reflect.get(window, 'mp4AudioSave');
         state.hold = false;
@@ -586,22 +565,17 @@ for (const { format, label, sourceFrame, save } of streamVideoCases) {
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
     const settings = await openExportSettings(page);
     await settings.getByLabel('Export format').selectOption(format);
-    const verb = save ? 'Save' : 'Export';
     const frameCount = selected ? 6 : project.duration;
     if (selected) {
       await settings.getByLabel('Export start frame').fill(String(sourceFrame + 1));
       await settings.getByLabel('Export end frame').fill(String(sourceFrame + frameCount));
-      await settings.getByRole('button', { name: 'Use frame range', exact: true }).click();
     }
-    await settings.getByRole('button', {
-      name: `${verb}${selected ? ' selected' : ''} ${label} with project audio${save ? ' to file' : ''}…`, exact: true,
-    }).click();
-    const dialog = page.getByRole('dialog', { name: `${verb} ${label} with project audio`, exact: true });
+    const dialog = settings;
     await dialog.getByLabel('WAV for ' + path, { exact: true }).setInputFiles({
       name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(pcm16WavFixture([source], 48000)),
     });
     const output = testInfo.outputPath(`stream-channel-curves.${format}`);
-    const publish = dialog.getByRole('button', { name: `${verb} ${label} with audio`, exact: true });
+    const publish = dialog.getByRole('button', { name: save ? 'Save video to file…' : `Export ${label} video…`, exact: true });
     if (save) {
       await publish.click();
       await expect(dialog.getByRole('status')).toContainText(`Saved ${frameCount} ${label} frames`);
@@ -814,26 +788,17 @@ for (const { fullStereo, save } of [false, true].flatMap((fullStereo) =>
     const settings = await openExportSettings(page);
     await settings.getByLabel('Export format').selectOption('webm');
     await expect(settings.getByLabel('WebM audio channels')).toHaveValue('preserve');
-    await settings.getByLabel('Export start frame').fill('2');
-    await settings.getByLabel('Export end frame').fill('4');
-    await settings.getByRole('button', { name: 'Use frame range', exact: true }).click();
-    const verb = save ? 'Save' : 'Export';
-    await settings
-      .getByRole('button', {
-        name: `${verb}${fullStereo ? '' : ' selected'} WebM with project audio${save ? ' to file' : ''}…`,
-        exact: true,
-      })
-      .click();
-    const dialog = page.getByRole('dialog', {
-      name: `${verb} WebM with project audio`,
-      exact: true,
-    });
+    if (!fullStereo) {
+      await settings.getByLabel('Export start frame').fill('2');
+      await settings.getByLabel('Export end frame').fill('4');
+    }
+    const dialog = settings;
     await dialog
       .getByLabel('WAV for ' + path)
       .setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(wav) });
     if (stereoWav) await dialog.getByLabel('WAV for ' + stereoPath)
       .setInputFiles({ name: 'stereo.wav', mimeType: 'audio/wav', buffer: Buffer.from(stereoWav) });
-    const run = dialog.getByRole('button', { name: `${verb} WebM with audio`, exact: true });
+    const run = dialog.getByRole('button', { name: save ? 'Save video to file…' : 'Export WebM video…', exact: true });
     let downloads = 0;
     page.on('download', () => {
       downloads++;
@@ -846,7 +811,7 @@ for (const { fullStereo, save } of [false, true].flatMap((fullStereo) =>
     }).toBe('ready to cancel');
     await dialog
       .getByRole('button', {
-        name: `Cancel audio-video ${save ? 'save' : 'encoding'}`,
+        name: 'Cancel WebM audio export',
         exact: true,
       })
       .click();
@@ -1057,14 +1022,11 @@ for (const format of ['webm', 'mp4'] as const) for (const save of [true, false])
   if (save) {
     await settings.getByLabel('Export start frame').fill('3');
     await settings.getByLabel('Export end frame').fill('9');
-    await settings.getByRole('button', { name: 'Use frame range', exact: true }).click();
   }
   if (format === 'webm') await settings.getByLabel('WebM audio bitrate').selectOption('192000');
   else await settings.getByLabel('MP4 audio target bitrate').selectOption('192000');
-  await settings.getByRole('button', { name: save ? `Save selected ${label} with project audio to file…` : `Export ${label} with project audio…`, exact: true }).click();
-  const action = save ? 'Save' : 'Export';
-  const dialog = page.getByRole('dialog', { name: `${action} ${label} with project audio`, exact: true });
-  const run = dialog.getByRole('button', { name: `${action} ${label} with audio`, exact: true });
+  const dialog = settings;
+  const run = dialog.getByRole('button', { name: save ? 'Save video to file…' : `Export ${label} video…`, exact: true });
   const select = (wav: Uint8Array) => dialog.getByLabel('WAV for ' + path)
     .setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(wav) });
   const guard = dialog.getByLabel('Stop export if the mix clips');
@@ -1180,16 +1142,13 @@ for (const saveToFile of [true, false]) test(`WebM clipping preflight protects t
   if (saveToFile) {
     await settings.getByLabel('Export start frame').fill('3');
     await settings.getByLabel('Export end frame').fill('8');
-    await settings.getByRole('button', { name: 'Use frame range', exact: true }).click();
   }
-  await settings.getByRole('button', { name: saveToFile ? 'Save selected WebM with project audio to file…' : 'Export WebM with project audio…', exact: true }).click();
-  const action = saveToFile ? 'Save' : 'Export';
-  const dialog = page.getByRole('dialog', { name: `${action} WebM with project audio`, exact: true });
+  const dialog = settings;
   const protect = dialog.getByLabel('Stop export if the mix clips', { exact: true });
   await expect(protect).toBeVisible();
   await expect(protect).not.toBeChecked();
   await dialog.getByLabel('WAV for ' + path).setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(input) });
-  const run = dialog.getByRole('button', { name: `${action} WebM with audio`, exact: true });
+  const run = dialog.getByRole('button', { name: saveToFile ? 'Save video to file…' : `Export WebM video…`, exact: true });
   let downloads = 0;
   page.on('download', () => downloads++);
   await protect.check();

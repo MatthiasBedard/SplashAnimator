@@ -1,73 +1,74 @@
 <script module lang="ts">
-  import PopupWindow from './PopupWindow.svelte';
+  import type { Project } from '@splash/document';
+  import type { PNGFrameRange } from './export-png';
+  export type VideoProfile = 'avc' | 'hevc' | 'webm' | 'matroska' | 'quickTime' | 'avi' | 'mpeg' | 'ivf';
+  export type Capture = { snapshot: Project; range: PNGFrameRange; scale: number; transparent: boolean; audio?: CaptureAudio; validate: () => void };
   export type CaptureAudio = { channels: 1 | 2; load: (path: string, signal: AbortSignal) => Promise<Blob> };
 </script>
 
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
-  import type { Project } from '@splash/document';
-  import type { PNGFrameRange } from './export-png';
-  import { focusDialogFooter, wrapDialogTab } from './dialog-focus';
+  import { onDestroy, tick, untrack } from 'svelte';
   import { defaultMp4AudioBitrate, mp4AudioBitrates } from '../../../packages/export-video/src/aac-presets';
   import { defaultOpusBitrate, opusBitratePresets } from '../../../packages/export-video/src/opus-presets';
 
-  let { validate, close, capture }: { validate: () => void; close: () => void;
-    capture?: { snapshot: Project; range: PNGFrameRange; scale: number; transparent: boolean; hasSoundtrack: boolean; audioError: string; audio?: CaptureAudio; audioFormat?: 'mp4' | 'webm' };
+  let { profile, prepare, hasSoundtrack, audioAvailable, working, setBusy, report, validate }: {
+    profile: VideoProfile; prepare?: (audio: boolean, scale: number, transparent: boolean) => Capture;
+    hasSoundtrack: boolean; audioAvailable: boolean; working: boolean;
+    setBusy: (value: boolean) => void; report: (message: string) => void; validate: () => void;
   } = $props();
-  const audioFormat = $derived(capture?.audioFormat);
-  const title = $derived(audioFormat === 'mp4' ? 'Save MP4 with project audio'
-    : audioFormat === 'webm' ? 'Save WebM with project audio'
-    : capture ? 'Encode desktop timeline' : 'Encode FFmpeg input bundle');
   let phase = $state<'idle' | 'choosing' | 'capturing' | 'encoding' | 'saving'>('idle');
-  let message = $state('');
+
   let error = $state('');
-  let includeAudio = $state(false);
+  let includeAudio = $state(untrack(() => hasSoundtrack));
+  let scale = $state(1), transparent = $state(false);
+  let mp4Codec = $state<'avc' | 'hevc'>('avc');
   let audioChannels = $state<'authored' | 'mono' | 'stereo'>('authored');
   let aacBitrate = $state(defaultMp4AudioBitrate);
   let opusBitrate = $state(defaultOpusBitrate);
   let rejectClipping = $state(false);
   const formats = {
-    matroska: { label: 'lossless Matroska', saving: 'Matroska', option: 'Lossless Matroska (.mkv)' },
-    quickTime: { label: 'lossless QuickTime MOV', saving: 'QuickTime MOV', option: 'QuickTime Animation (.mov)' },
-    avi: { label: 'lossless AVI', saving: 'AVI', option: 'Lossless AVI (.avi)' },
-    mpeg: { label: 'MPEG-2', saving: 'MPEG-2', option: 'MPEG-2 (.mpg)' },
-    webm: { label: 'WebM', saving: 'WebM', option: 'VP8 / Opus (.webm)' },
-    avc: { label: 'H.264 MP4', saving: 'H.264 MP4', option: 'H.264 / AAC (.mp4)' },
-    hevc: { label: 'HEVC MP4', saving: 'HEVC MP4', option: 'HEVC / PCM (.mp4)' },
+    ivf: { label: 'IVF', saving: 'IVF' },
+    matroska: { label: 'lossless Matroska', saving: 'Matroska' },
+    quickTime: { label: 'lossless QuickTime MOV', saving: 'QuickTime MOV' },
+    avi: { label: 'lossless AVI', saving: 'AVI' },
+    mpeg: { label: 'MPEG-2', saving: 'MPEG-2' },
+    webm: { label: 'WebM', saving: 'WebM' },
+    avc: { label: 'H.264 MP4', saving: 'H.264 MP4' },
+    hevc: { label: 'HEVC MP4', saving: 'HEVC MP4' },
   } as const;
-  let format = $state<keyof typeof formats>(untrack(() => audioFormat === 'mp4' ? 'avc' : audioFormat === 'webm' ? 'webm' : 'matroska'));
+  const format = $derived(profile === 'avc' ? mp4Codec : profile);
   function audioCodec(profile: keyof typeof formats) { return profile === 'avc' ? 'AAC' : profile === 'webm' ? 'Opus' : 'PCM'; }
-  let dialog = $state<HTMLDialogElement>();
   let job: AbortController | undefined;
+  let exportButton = $state<HTMLButtonElement>();
 
   onDestroy(() => job?.abort());
-  $effect(() => { if (phase !== 'choosing') void focusDialogFooter(dialog); });
 
   async function run() {
-    if (job) return;
+    if (job || working) return;
     const request = new AbortController();
-    const input = capture;
+    let input: Capture | undefined;
     const selectedFormat = format;
     const selectedProfile = formats[selectedFormat];
-    const withAudio = !!audioFormat || includeAudio;
-    const soundtrack = withAudio ? input?.audio : undefined;
+    const withAudio = !!prepare && hasSoundtrack && includeAudio && format !== 'ivf';
+
     const requestedChannels = audioChannels;
     const getBitrate = () => selectedFormat === 'avc' ? aacBitrate : selectedFormat === 'webm' ? opusBitrate : undefined;
-    const requestedBitrate = soundtrack ? getBitrate() : undefined;
+    const requestedBitrate = withAudio ? getBitrate() : undefined;
     const protectMix = rejectClipping;
     const active = () => {
       request.signal.throwIfAborted();
       validate();
+      input?.validate();
       if (format !== selectedFormat) throw Error('The desktop output format changed. Retry export.');
-      if ((!!audioFormat || includeAudio) !== withAudio || (withAudio && (audioChannels !== requestedChannels || rejectClipping !== protectMix ||
+      if ((!!prepare && hasSoundtrack && includeAudio && format !== 'ivf') !== withAudio || (withAudio && (audioChannels !== requestedChannels || rejectClipping !== protectMix ||
         (requestedBitrate !== undefined && getBitrate() !== requestedBitrate))))
         throw Error('The desktop audio settings changed. Retry export.');
     };
     job = request;
     phase = 'choosing';
     error = '';
-    message = input ? 'Choose the FFmpeg executable and a new destination.' :
-      'Choose the input manifest, FFmpeg executable and a new destination.';
+    setBusy(true);
+    report(prepare ? 'Choose where to save the video.' : 'Choose the bundle manifest and video destination.');
     let id: string | undefined;
     let clippingSummary = '';
     let discard: (() => Promise<void>) | undefined;
@@ -75,6 +76,8 @@
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       validate();
+      input = prepare?.(withAudio, scale, transparent);
+      const soundtrack = input?.audio;
       if (withAudio && !soundtrack) throw Error('The project audio source changed. Reopen export.');
       const bitratePresets = selectedFormat === 'avc' ? mp4AudioBitrates : opusBitratePresets;
       if (requestedBitrate !== undefined && !bitratePresets.includes(requestedBitrate))
@@ -97,7 +100,7 @@
         ...(requestedBitrate !== undefined && { audioBitrate: requestedBitrate }),
       });
       if (!selection) {
-        message = 'FFmpeg export cancelled.';
+        report('FFmpeg export cancelled.');
         return;
       }
       id = selection.id;
@@ -111,10 +114,10 @@
             selection.audioBitrate !== (requestedBitrate ?? null))
           throw Error('The desktop capture settings changed. Reopen export.');
         phase = 'capturing';
-        message = 'Preparing desktop frame capture…';
+        report('Preparing desktop frame capture…');
         timer = setTimeout(() => request.abort(Error('Desktop capture timed out.')), 60000);
         if (soundtrack && audio) {
-          message = 'Preparing project audio…';
+          report('Preparing project audio…');
           const deadline = performance.now() + 60000;
           const remaining = () => {
             active();
@@ -161,7 +164,7 @@
             await invoke('ffmpeg_push_frame', bytes, { headers: {
               'x-splash-job': selection.id, 'x-splash-frame': String(frame + 1),
             } });
-            message = `Captured ${frame - input.range.start + 1} of ${video.frameCount} frames…`;
+            report(`Captured ${frame - video.sourceStartFrame + 1} of ${video.frameCount} frames…`);
           });
         clearTimeout(timer);
         active();
@@ -170,19 +173,19 @@
       const codec = audioCodec(selectedFormat);
       const targetLabel = selection.audioBitrate === null ? '' : ` at target ${selection.audioBitrate / 1000} kbps`;
       const audioLabel = selection.audioChannels ? ` with ${selection.audioChannels === 1 ? 'mono' : 'stereo'} ${codec} audio${targetLabel}` : '';
-      message = `Encoding ${selection.frameCount} frames at ${selection.width} × ${selection.height}${audioLabel}…`;
+      report(`Encoding ${selection.frameCount} frames at ${selection.width} × ${selection.height}${audioLabel}…`);
       await invoke('ffmpeg_encode', { id });
       active();
       phase = 'saving';
-      message = `Saving the complete ${selectedProfile.saving} file…`;
+      report(`Saving the complete ${selectedProfile.saving} file…`);
       await invoke('ffmpeg_publish', { id });
       id = undefined;
-      message = `Saved ${selection.frameCount} frames as ${selectedProfile.label}${audioLabel}.${clippingSummary}`;
+      report(`Saved ${selection.frameCount} frames as ${selectedProfile.label}${audioLabel}.${clippingSummary}`);
     } catch (cause) {
-      if (request.signal.aborted && request.signal.reason?.name === 'AbortError') message = 'FFmpeg export cancelled.';
+      if (request.signal.aborted && request.signal.reason?.name === 'AbortError') report('FFmpeg export cancelled.');
       else {
         error = String(cause);
-        message = '';
+        report('');
       }
     } finally {
       clearTimeout(timer);
@@ -192,43 +195,34 @@
       }
       job = undefined;
       phase = 'idle';
+      setBusy(false);
+      await tick();
+      exportButton?.focus({ preventScroll: true });
     }
   }
 </script>
 
-  <PopupWindow {title} close={close} closeDisabled={phase !== 'idle'} closeLabel="Close" class="panel popup-native-ffmpeg-export"
-    bind:dialog focus='select:not(:disabled)' aria-label={title} onkeydown={wrapDialogTab}
-    oncancel={event => { event.preventDefault(); if (phase === 'idle') close(); }}>
-    {#if audioFormat !== 'webm'}
-      <label>Desktop video format
-        <select bind:value={format} disabled={phase !== 'idle'}>
-          {#each Object.entries(formats) as [id, profile] (id)}
-            {#if !audioFormat || id === 'avc' || id === 'hevc'}
-              <option value={id}>{profile.option}</option>
-            {/if}
-          {/each}
-        </select>
-      </label>
+<fieldset><legend>{prepare ? 'Video settings' : 'Encode extracted FFmpeg bundle'}</legend>
+    {#if profile === 'avc'}
+      <label>MP4 codec <select bind:value={mp4Codec} disabled={working}>
+        <option value="avc">H.264</option><option value="hevc">HEVC</option>
+      </select></label>
     {/if}
-    {#if format === 'webm'}
-      <p>VP8 video and 48 kHz Opus audio when included. Transparent areas use white. FFmpeg must support libvpx and libopus.</p>
-    {:else if format === 'avc'}
-      <p>H.264 video and 48 kHz AAC audio when included. Transparent areas use white. FFmpeg must support libx264 and AAC.</p>
-    {:else if format === 'mpeg'}
-      <p>MPEG-2 fills transparent areas with white. Use even output dimensions and a standard MPEG-2 frame rate.</p>
-    {:else if format === 'hevc'}
-      <p>HEVC fills transparent areas with white. It requires FFmpeg with libx265, plus PCM in MP4 support if you include audio.</p>
-    {/if}
-    {#if capture}
-      <p>Frames {capture.range.start + 1}–{capture.range.end + 1} · {capture.scale}×</p>
-      {#if capture.audio}
-        {#if !audioFormat}
-          <label><input type="checkbox" bind:checked={includeAudio} disabled={phase !== 'idle'} />Include project audio (48 kHz {audioCodec(format)})</label>
-        {/if}
-        {#if audioFormat || includeAudio}
+    {#if prepare}
+      <label>Resolution <select bind:value={scale} disabled={working}>
+        <option value={0.5}>Half size</option><option value={1}>Document size</option>
+        <option value={2}>2× size</option><option value={4}>4× size</option>
+      </select></label>
+      {#if format !== 'mpeg'}
+        <label><input type="checkbox" bind:checked={transparent} disabled={working}/>Transparent background</label>
+      {/if}
+      {#if hasSoundtrack && format !== 'ivf'}
+        <label><input type="checkbox" bind:checked={includeAudio} disabled={working}/>Include project audio</label>
+        {#if includeAudio}
+          {#if !audioAvailable}<p>Project audio files are unavailable. Restore the audio files or turn off Include project audio to export a silent video.</p>{/if}
           {#if format === 'avc'}
             <label>AAC target bitrate
-              <select aria-label="AAC target bitrate" bind:value={aacBitrate} disabled={phase !== 'idle'}>
+              <select aria-label="AAC target bitrate" bind:value={aacBitrate} disabled={working}>
                 {#each mp4AudioBitrates as bitrate (bitrate)}
                   <option value={bitrate}>{bitrate / 1000} kbps</option>
                 {/each}
@@ -236,56 +230,31 @@
             </label>
           {:else if format === 'webm'}
             <label>Opus target bitrate
-              <select aria-label="Opus target bitrate" bind:value={opusBitrate} disabled={phase !== 'idle'}>
+              <select aria-label="Opus target bitrate" bind:value={opusBitrate} disabled={working}>
                 {#each opusBitratePresets as bitrate}<option value={bitrate}>{bitrate / 1000} kbps</option>{/each}
               </select>
             </label>
           {/if}
           <label>Audio channels
-            <select aria-label="Audio channels" bind:value={audioChannels} disabled={phase !== 'idle'}>
+            <select aria-label="Audio channels" bind:value={audioChannels} disabled={working}>
               <option value="authored">Authored channels</option>
               <option value="mono">Mono</option>
               <option value="stereo">Stereo</option>
             </select>
           </label>
           {#if audioChannels === 'mono'}<p>Mono averages the left and right channels after balance.</p>{/if}
-          <label><input type="checkbox" bind:checked={rejectClipping} disabled={phase !== 'idle'} />Stop export if the mix clips</label>
+          <label><input type="checkbox" bind:checked={rejectClipping} disabled={working} />Stop export if the mix clips</label>
         {/if}
-      {:else if capture.audioError}
-        <p role="alert">{capture.audioError}</p>
-      {:else if capture.hasSoundtrack}
-        <p>Save the project before including its audio.</p>
       {/if}
     {:else}
-      <p>Choose ffmpeg.json from an extracted Splash Animator input bundle. If the bundle includes mixed audio, keep its audio.wav beside the PNG frames. Select your FFmpeg executable and a new destination file.</p>
+      <p>Choose the manifest from an extracted FFmpeg input bundle when exporting.</p>
     {/if}
     {#if error}<p role="alert">{error}</p>{/if}
-    <p role="status">{message}</p>
-    <footer>
-      {#if phase === 'idle'}
-        <button type="button" disabled={!!audioFormat && !capture?.audio} onclick={run}>Choose files and encode…</button>
-      {:else if phase === 'encoding' || phase === 'capturing' || phase === 'saving'}
-        <button type="button" onclick={() => job?.abort()}>{phase === 'saving' ? 'Cancel save' : 'Cancel encoding'}</button>
-      {/if}
-    </footer>
-  </PopupWindow>
-
-<style>
-  :global(.popup-native-ffmpeg-export::backdrop) {
-    background: #0009;
-  }
-  :global(.popup-native-ffmpeg-export) {
-    position: fixed;
-    inset: 0;
-    box-sizing: border-box;
-    background: #25272d;
-    color: #eee;
-    border: 1px solid #60636d;
-    border-radius: 8px;
-    width: min(600px, 90vw);
-    max-height: 85vh;
-  }
-  p { font-size: 13px; line-height: 1.5; }
-  button { border-color: #777c8b; }
-  [role='alert'] { color: #ffb8aa; }
-</style>
+    {#if phase === 'idle'}
+      <button bind:this={exportButton} class="primary-button" type="button" disabled={working || (!!prepare && format !== 'ivf' && hasSoundtrack && includeAudio && !audioAvailable)} onclick={run}>
+        {prepare ? `Export ${profile === 'avc' ? 'MP4' : formats[format].saving} video…` : 'Export bundle as video…'}
+      </button>
+    {:else if phase !== 'choosing'}
+      <button type="button" onclick={() => job?.abort()}>{phase === 'saving' ? 'Cancel save' : 'Cancel encoding'}</button>
+    {/if}
+</fieldset>

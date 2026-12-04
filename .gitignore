@@ -46,4 +46,6 @@ Thumbs.db
 *.flv
 *.mov
 *.wmv
-
+/apps/editor/src-tauri/resources/video-encoder/*
+!/apps/editor/src-tauri/resources/video-encoder/NOTICE.txt
+!/apps/editor/src-tauri/resources/video-encoder/GPL-3.0.txt

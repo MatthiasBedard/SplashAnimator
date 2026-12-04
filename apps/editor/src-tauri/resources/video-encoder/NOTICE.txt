@@ -1,0 +1,7 @@
+This directory contains the FFmpeg executable distributed with Splash Animator.
+The desktop build stages the platform binary from imageio-ffmpeg 0.6.0.
+FFmpeg is a separate program. Its build configuration and license information
+are available with ffmpeg -version and ffmpeg -L.
+
+FFmpeg source and releases: https://ffmpeg.org/download.html
+Binary build provenance: https://github.com/imageio/imageio-ffmpeg/tree/v0.6.0

@@ -140,7 +140,7 @@
   }
   $effect(()=>{const value=JSON.stringify(panelLayout);try{localStorage.setItem(PANEL_LAYOUT_KEY,value);}catch{/* Workspace preferences are optional when storage is unavailable. */}});
   import FFmpegExport from './FFmpegExport.svelte';
-  import NativeFFmpegExport from './NativeFFmpegExport.svelte';
+  import NativeFFmpegExport, { type Capture, type VideoProfile } from './NativeFFmpegExport.svelte';
   import MaskPreview from './MaskPreview.svelte';
   import LiveTestMovie from './LiveTestMovie.svelte';
   import LiveMotionCreate from './LiveMotionCreate.svelte';
@@ -185,7 +185,6 @@
   import { visibleLayerAudio } from '../../../packages/audio/src/visible-layer-audio';
   import { audioClipStopFrame, skippedTimelineAudioStarts, timelineWaveformSampleRate, waveformClipSamples, waveformMovieCues } from './audio-waveform';
   import AudioPreview from './AudioPreview.svelte';
-  import VideoAudioExport from './VideoAudioExport.svelte';
   import AudioClips from './AudioClips.svelte';
   import KeyframeAudio from './KeyframeAudio.svelte';
   import AudioImport, { type AudioBatchPlacement } from './AudioImport.svelte';
@@ -3112,7 +3111,7 @@
     frameStart = $state(0),
     layerStart = $state(0);
   let menu = $state(''),
-    modal = $state<'closeDocument' | 'save' | 'open' | 'help' | 'scenes' | 'preferences' | 'programCheck' | 'rememberedPreview' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'scriptPreview' | 'audioPreview' | 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | 'symbolButtonPreview' | 'libraryOpus' | 'audioImport' | 'fontImport' | 'videoAudioExport' | 'ffmpegExport' | 'nativeFFmpeg' | 'layerProperties' | 'timelineFolder' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
+    modal = $state<'closeDocument' | 'save' | 'open' | 'help' | 'scenes' | 'preferences' | 'programCheck' | 'rememberedPreview' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'scriptPreview' | 'audioPreview' | 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | 'symbolButtonPreview' | 'libraryOpus' | 'audioImport' | 'fontImport' | 'ffmpegExport' | 'layerProperties' | 'timelineFolder' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
     saveName = $state('Untitled'),
     folders = $state<string[]>([]);
   type ApplicationMenu = (typeof applicationMenuNames)[number];
@@ -13238,32 +13237,41 @@
     return {...settings,live,snapshot,capturedFrame,range,active,suffix:remembered?'-remembered':''};
   }
   let exportFormat=$state('png'),exportWindowOpen=$state(false),exportRangeStart=$state(1),exportRangeEnd=$state(1);
-  let nativeCapture=$state.raw<{snapshot:Project;range:{start:number;end:number};scale:number;transparent:boolean;hasSoundtrack:boolean;audioError:string;audio?:import('./NativeFFmpegExport.svelte').CaptureAudio;audioFormat?:'mp4'|'webm';validate:()=>void}|undefined>();
-  function openNativeFFmpeg(mode:'bundle'|'timeline'|'range',audioFormat?:'mp4'|'webm'){
-    if(!desktop||!canPublishOutput()||busy||preview||gesture||timelineDrag||penDraft||pendingDrawingJobs)return;
-    if(mode==='bundle')nativeCapture=undefined;
-    else{
-      const source=project,revision=historyTick,folder=projectFolder,playhead=frame;
-      const {start,end}=mode==='timeline'?{start:0,end:source.duration-1}:{start:exportRangeStart-1,end:exportRangeEnd-1};
-      if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<start||end>=source.duration){error='Choose a whole-number frame range within the timeline.';return;}
-      const snapshot=structuredClone($state.snapshot(source)),signature=JSON.stringify(snapshot),scale=pngScale,transparent=pngTransparent;
-      const options=ffmpegOptionsRevision;
-      let clips:AudioClip[]=[],audioError='';
-      try { clips=offlineSceneSoundtrack(snapshot).audioClips; }
-      catch(cause){audioError=String(cause);}
-      const referenced=new Set(clips.map(clip=>clip.assetId));
-      const store=timelineAudioFolder&&referenced.size?audioDirectory(timelineAudioFolder):undefined;
-      const audio=store?{
-        channels:(clips.some(needsStereoClipMix)||snapshot.assets.some(asset=>asset.audio?.channels===2&&referenced.has(asset.id)))?2 as const:1 as const,
-        load:async(path:string,signal:AbortSignal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}),
-      }:undefined;
-      nativeCapture={snapshot,range:{start,end},scale,transparent,hasSoundtrack:clips.length>0,audioError,audio,audioFormat,validate:()=>{
-        if(modal!=='nativeFFmpeg'||project!==source||historyTick!==revision||projectFolder!==folder||frame!==playhead||
-          (mode==='range'&&(exportRangeStart!==start+1||exportRangeEnd!==end+1))||
-          projectRenderSignature!==signature||ffmpegOptionsRevision!==options)throw Error('Desktop export source changed. Reopen export.');
-      }};
+  const desktopProfiles = {
+    mp4: 'avc', webm: 'webm', ivf: 'ivf', mov: 'quickTime', avi: 'avi', mkv: 'matroska', mpg: 'mpeg',
+  } as const;
+  let allVideoFormat = $state<keyof typeof desktopProfiles>('mp4');
+  const videoFormat = $derived(exportFormat === 'all' ? allVideoFormat : exportFormat);
+  const desktopProfile = $derived(desktopProfiles[videoFormat as keyof typeof desktopProfiles]);
+  let bundleProfile = $state<VideoProfile>('matroska');
+
+  function videoRange() {
+    const start = exportRangeStart - 1, end = exportRangeEnd - 1;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || end >= project.duration)
+      throw Error('Choose a whole-number frame range within the timeline.');
+    return { start, end };
+  }
+  function prepareDesktopVideo(includeAudio: boolean, scale: number, transparent: boolean): Capture {
+    license.assertOutputAllowed();
+    const source = project, revision = historyTick, folder = timelineAudioFolder, playhead = frame, profile = desktopProfile;
+    const range = videoRange();
+    const snapshot = structuredClone($state.snapshot(source)), signature = JSON.stringify(snapshot);
+    let audio: Capture['audio'];
+    if (includeAudio) {
+      if (!folder) throw Error('The project audio files are unavailable.');
+      const clips = offlineSceneSoundtrack(snapshot).audioClips;
+      const referenced = new Set(clips.map(clip => clip.assetId));
+      const stereo = clips.some(needsStereoClipMix) || snapshot.assets.some(asset => asset.audio?.channels === 2 && referenced.has(asset.id));
+      const store = audioDirectory(folder);
+      audio = { channels: stereo ? 2 : 1, load: async (path, signal) =>
+        new Blob([new Uint8Array(await store.readAudio(path, signal))], { type: 'audio/wav' }) };
     }
-    modal='nativeFFmpeg';
+    return { snapshot, range, scale, transparent, audio, validate: () => {
+      if (modal !== 'export' || project !== source || historyTick !== revision || timelineAudioFolder !== folder ||
+          frame !== playhead || profile !== desktopProfile || range.start !== exportRangeStart - 1 ||
+          range.end !== exportRangeEnd - 1 || projectRenderSignature !== signature)
+        throw Error('The desktop export source or settings changed. Retry export.');
+    }};
   }
   let exportDialogOrigin: HTMLElement | undefined, exportActionFocus: HTMLElement | undefined;
   let htmlAudioFormat = $state<'none' | 'wav-events' | 'wav-loop' | HTMLSoundtrack['format']>('none');
@@ -13388,6 +13396,9 @@
     exportRangeStart = 1;
     exportRangeEnd = project.duration;
     stillFrame = frame + 1;
+    includeVideoAudio = true;
+    videoAudioFiles = {};
+    videoRejectClipping = false;
     htmlAudioFormat = 'none';
     htmlIncludeMovieAudio = true;
     htmlAudioChannels = 'preserve';
@@ -13541,19 +13552,40 @@
   const videoAudioAvailable=videoEncodingAvailable&&typeof globalThis.AudioEncoder!=='undefined'&&typeof globalThis.AudioData!=='undefined';
   const mp4AudioAvailable=mp4EncodingAvailable&&videoAudioAvailable&&typeof globalThis.AudioEncoder.isConfigSupported==='function';
   type VideoAudioFormat='webm'|'mp4';
-  let videoAudioConfig=$state<{id:number;save:boolean;format:VideoAudioFormat;assets:{path:string;name:string}[];automatic:boolean;summary:string}|null>(null),videoAudioFailure=$state('');
-  let videoAudioSerial=0;
+  let includeVideoAudio = $state(true), videoRejectClipping = $state(false);
+  let videoAudioFiles = $state<Record<string, File>>({});
+  const missingVideoAssets = $derived.by(() => {
+    if (!exportWindowOpen || !includeVideoAudio || desktop || timelineAudioFolder || !offlineHasSoundtrack ||
+        (videoFormat !== 'webm' && videoFormat !== 'mp4')) return [];
+    try { return offlineWavReferences(project); } catch { return []; }
+  });
+  const browserVideoReady = $derived((videoFormat === 'mp4' ? mp4EncodingAvailable : videoEncodingAvailable) &&
+    (videoFormat === 'ivf' || !includeVideoAudio || !offlineHasSoundtrack ||
+      ((videoFormat === 'mp4' ? mp4AudioAvailable : videoAudioAvailable) && missingVideoAssets.every(asset => videoAudioFiles[asset.path]))));
   let videoAudioJob=$state<AbortController|null>(null);
-  let videoAudioOwner:{id:number;save:boolean;format:VideoAudioFormat;picker:typeof gifSavePicker;snapshot:Project;range:{start:number;end:number}|undefined;bitrate:number;keyFrameInterval:number;audioBitrate:number;audioChannels:1|2|undefined;remembered:boolean;active:(controller?:AbortController)=>void;load?:((path:string,signal:AbortSignal)=>Promise<Blob>)}|undefined;
-  function closeVideoAudio(id:number){if(!videoAudioOwner||videoAudioOwner.id!==id)return;if(videoAudioJob&&videoExport===videoAudioJob)videoAudioJob.abort();videoAudioOwner=undefined;videoAudioConfig=null;if(modal==='videoAudioExport')modal=exportWindowOpen?'export':null;}
-  function videoAudioCloseFor(id:number){return()=>closeVideoAudio(id);}
-  function openVideoAudio(selected=false,save=false,format:VideoAudioFormat='webm'){
+  let videoAudioOwner:{save:boolean;format:VideoAudioFormat;picker:typeof gifSavePicker;snapshot:Project;range:{start:number;end:number}|undefined;bitrate:number;keyFrameInterval:number;audioBitrate:number;audioChannels:1|2|undefined;remembered:boolean;active:(controller?:AbortController)=>void;load?:((path:string,signal:AbortSignal)=>Promise<Blob>)}|undefined;
+  async function exportBrowserVideo(format: 'mp4' | 'webm' | 'ivf', save = false) {
+    if (busy || !canPublishOutput()) return;
+    error = '';
+    try { videoRange(); } catch (cause) { error = String(cause); return false; }
+    if (format === 'ivf' || !includeVideoAudio || !offlineHasSoundtrack)
+      return runConfiguredExport(() => format === 'mp4' ? downloadMp4(save) : downloadVideo(format, save));
+    const trigger = document.activeElement;
+    const running = exportVideoWithAudio(save, format);
+    await tick();
+    if (videoExport) document.querySelector<HTMLButtonElement>('.export-dialog .cancel-video-export')?.focus();
+    await running;
+    await tick();
+    if (modal === 'export' && trigger instanceof HTMLButtonElement && trigger.isConnected) trigger.focus();
+
+  }
+  async function exportVideoWithAudio(save: boolean, format: VideoAudioFormat) {
     if (!canPublishOutput()) return;
     if(busy||desktop||!videoAudioAvailable||(save&&!gifSavePicker)||gesture||timelineDrag||penDraft||pendingDrawingJobs||preview)return;
     if(format==='mp4'&&(!mp4AudioAvailable||symbolEditing||sampledStageMode))return;
     menu='';
     try{
-      playing=false;const original=project,folder=projectFolder,savedManifest=manifest,revision=historyTick,range=selected?{start:timelineRangeStart,end:timelineRangeEnd}:undefined;
+      playing=false;const original=project,folder=projectFolder,savedManifest=manifest,revision=historyTick,range=videoRange();
       const audioSettings=()=>format==='mp4'?[mp4AudioBitrate,mp4AudioChannels] as const:[videoAudioBitrate,videoAudioChannels] as const;
       const [audioBitrate,channelMode]=audioSettings();
       const bitrate=videoBitrate,keyFrameInterval=videoKeyFrameInterval,remembered=videoRemembered,
@@ -13561,18 +13593,22 @@
       if(!Number.isSafeInteger(keyFrameInterval)||keyFrameInterval<1||keyFrameInterval>300)throw Error('Video keyframe interval must be a whole number from 1 to 300.');
       const allowedBitrates=format==='mp4'?mp4AudioBitrates:opusBitratePresets;
       if(!allowedBitrates.includes(audioBitrate)||audioChannels===0)throw Error('Invalid video audio bitrate or channel choice.');
-      const options=()=>JSON.stringify([videoRemembered,videoBitrate,videoKeyFrameInterval,...audioSettings(),selected?timelineRangeStart:null,selected?timelineRangeEnd:null]),expected=options();
+      const options = () => JSON.stringify([videoRemembered,videoBitrate,videoKeyFrameInterval,...audioSettings(),
+        videoFormat,includeVideoAudio,videoRejectClipping,exportRangeStart,exportRangeEnd]);
+      const expected = options();
       const snapshot=structuredClone($state.snapshot(project)),signature=JSON.stringify(snapshot);
       const assets=offlineWavReferences(snapshot);
       if(!assets.length)throw Error('Project has no audio clips.');
       const store=timelineAudioFolder?audioDirectory(timelineAudioFolder):undefined;
-      const owner:NonNullable<typeof videoAudioOwner>={id:++videoAudioSerial,save,format,picker:save?gifSavePicker:undefined,snapshot,range,bitrate,keyFrameInterval,audioBitrate,audioChannels,remembered,
-        active:controller=>{license.assertOutputAllowed();controller?.signal.throwIfAborted();if(videoAudioOwner!==owner||modal!=='videoAudioExport'||project!==original||projectFolder!==folder||manifest!==savedManifest||historyTick!==revision||projectRenderSignature!==signature||options()!==expected||(controller&&videoAudioJob!==controller))throw Error('Audio-video source, folder or options changed. Export was not published.');},
+      const owner:NonNullable<typeof videoAudioOwner>= {save,format,picker:save?gifSavePicker:undefined,snapshot,range,bitrate,keyFrameInterval,audioBitrate,audioChannels,remembered,
+        active:controller=>{license.assertOutputAllowed();controller?.signal.throwIfAborted();if(videoAudioOwner!==owner||modal!=='export'||project!==original||projectFolder!==folder||manifest!==savedManifest||historyTick!==revision||projectRenderSignature!==signature||options()!==expected||(controller&&videoAudioJob!==controller))throw Error('Audio-video source, folder or options changed. Export was not published.');},
         load:store?async(path,signal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}):undefined};
-      const codecs=format==='mp4'?'H.264 video and 48 kHz AAC audio':'VP8 video and 48 kHz Opus audio';
-      videoAudioOwner=owner;videoAudioFailure='';videoAudioConfig={id:owner.id,save,format,assets,automatic:!!owner.load,summary:`${selected?`Frames ${range!.start+1}-${range!.end+1}`:'Full timeline'} · ${codecs} · ${audioBitrate/1000} kbps${format==='mp4'?' target':''} · ${audioChannels===1?'mono':audioChannels===2?'stereo':'authored channels and stereo balance'}${remembered?' · remembered motion':''} · buttons Up`};
-      status=save?'Choose project WAV files, then save.':'Choose project WAV files, then export.';modal='videoAudioExport';owner.active();
-    }catch(e){error=String(e);}
+      if (!owner.load && assets.some(asset => !videoAudioFiles[asset.path]))
+        throw Error('Restore the missing project audio files before exporting.');
+      videoAudioOwner = owner;
+      await downloadVideoAudio(new Map(Object.entries(videoAudioFiles)), videoRejectClipping);
+    } catch (cause) { error = String(cause); }
+    finally { videoAudioOwner = undefined; }
   }
   async function downloadVideoAudio(files:Map<string,File>,rejectClipping:boolean){
     if (!canPublishOutput()) return;
@@ -13580,7 +13616,7 @@
     const label=owner.format==='mp4'?'MP4':'WebM';
     const capturedFiles=new Map(files),controller=new AbortController();let begun:number|undefined,timer:ReturnType<typeof setTimeout>|undefined,timedOut=false,committing=false;
     const timeout=()=>{if(controller.signal.aborted)return;timedOut=true;controller.abort(Error(`${label} audio export timed out.`));};let rejectWait:(e:unknown)=>void=()=>{};const stopped=new Promise<never>((_,reject)=>{rejectWait=reject;});void stopped.catch(()=>{});const stop=()=>rejectWait(controller.signal.reason);controller.signal.addEventListener('abort',stop,{once:true});const active=()=>{if(begun!==undefined&&performance.now()-begun>=60000)timeout();owner.active(controller);if(begun!==undefined&&performance.now()-begun>=60000)timeout();controller.signal.throwIfAborted();};
-    videoAudioJob=controller;videoExport=controller;videoExportLabel=`${label} audio`;busy=true;videoAudioFailure='';
+    videoAudioJob=controller;videoExport=controller;videoExportLabel=`${label} audio`;busy=true;error='';
     let destination:ReturnType<typeof import('../../../packages/export-video/src/media-destination').createMediaWritableDestination>|undefined;
     try{
       active();const filename=`${owner.snapshot.name.replace(/[^a-zA-Z0-9 _-]/g,'_')}${owner.remembered?'-remembered':''}-audio.${owner.format}`;
@@ -13670,15 +13706,15 @@
         download(complete.bytes);
       }
       status=`${owner.save?'Saved':'Exported'} ${owner.remembered?'remembered ':''}${result.frameCount} WebM frames · VP8 video · ${result.keyFrames} key / ${result.deltaFrames} delta · 48 kHz Opus ${result.audioTrack.channels===1?'mono':'stereo'} at target ${owner.audioBitrate/1000} kbps · ${result.audioInputSampleCount} samples · ${result.resampling.assets} resampled assets · ${result.audioClippedSamples} clipped samples · buttons Up`;
-    }catch(e){if(videoAudioJob===controller){if((controller.signal.aborted&&!timedOut&&e===controller.signal.reason)||(begun===undefined&&e instanceof DOMException&&e.name==='AbortError'))status=`${label} audio export cancelled`;else if(videoAudioOwner===owner)videoAudioFailure=String(e);else error=String(e);}}
+    }catch(e){if(videoAudioJob===controller){if((controller.signal.aborted&&!timedOut&&e===controller.signal.reason)||(begun===undefined&&e instanceof DOMException&&e.name==='AbortError'))status=`${label} audio export cancelled`;else error=String(e);}}
     finally{
-      try{await destination?.abort(Error(`${label} audio output did not commit.`));}catch(e){if(videoAudioJob===controller){if(videoAudioOwner===owner)videoAudioFailure=`${label} audio destination cleanup failed: ${String(e)}`;else error=String(e);}}
+      try{await destination?.abort(Error(`${label} audio output did not commit.`));}catch(e){if(videoAudioJob===controller){error=`${label} audio destination cleanup failed: ${String(e)}`;}}
       if(timer!==undefined)clearTimeout(timer);controller.signal.removeEventListener('abort',stop);
       if(videoAudioJob===controller){videoAudioJob=null;if(videoExport===controller){videoExport=null;busy=false;}else if(committing&&videoExport===null)busy=false;}
     }
   }
 
-  async function downloadMp4(selectedRange=false,save=false){
+  async function downloadMp4(save=false){
     if (!canPublishOutput()) return;
     if(busy||desktop||!mp4EncodingAvailable||(save&&!gifSavePicker)||gesture||timelineDrag||penDraft||pendingDrawingJobs||preview||symbolEditing||sampledStageMode)return;
     menu='';playing=false;busy=true;
@@ -13692,9 +13728,9 @@
       const original=project,revision=historyTick,folder=projectFolder,savedManifest=manifest;
       const Encoder=globalThis.VideoEncoder,Frame=globalThis.VideoFrame,Support=Encoder?.isConfigSupported;
       const remembered=videoRemembered,bitrate=videoBitrate,keyFrameInterval=videoKeyFrameInterval,
-        range=selectedRange?{start:timelineRangeStart,end:timelineRangeEnd}:undefined;
+        range=videoRange();
       const context=()=>JSON.stringify([frame,layerId,groupScope,modal,!!preview,!!symbolEditing,sampledStageMode,mp4OptionsRevision,
-        videoRemembered,videoBitrate,videoKeyFrameInterval,selectedRange?timelineRangeStart:null,selectedRange?timelineRangeEnd:null]);
+        videoRemembered,videoBitrate,videoKeyFrameInterval,exportRangeStart,exportRangeEnd]);
       const expected=context(),signature=JSON.stringify($state.snapshot(project));
       const snapshot=validateProject($state.snapshot(project));
       const active=()=>{
@@ -13740,7 +13776,7 @@
     }catch(cause){if(!committing&&((controller.signal.aborted&&controller.signal.reason?.name==='AbortError')||(started===undefined&&cause instanceof DOMException&&cause.name==='AbortError')))status='MP4 export cancelled';else error=String(cause);}
     finally{try{await destination?.abort(Error('MP4 output did not commit.'));}catch(cleanup){error=`MP4 destination cleanup failed: ${String(cleanup)}`;}clearTimeout(timer);controller.signal.removeEventListener('abort',stop);if(videoExport===controller){videoExport=null;mp4Finalizing=false;busy=false;}}
   }
-  async function downloadVideo(selectedRange = false, container: 'ivf' | 'webm' = 'ivf', save = false) {
+  async function downloadVideo(container: 'ivf' | 'webm', save = false) {
     if (!canPublishOutput()) return;
     const live=project.layers.some(layer=>layer.liveMotionSpans?.length);
     if (busy || desktop || !videoEncodingAvailable || (save && !gifSavePicker) || ((videoRemembered||live)&&(gesture||timelineDrag||penDraft||pendingDrawingJobs||preview))) return;
@@ -13752,8 +13788,8 @@
     try {
       if(videoRemembered||live)playing=false;
       const remembered=videoRemembered,original=project,revision=historyTick;
-      const range=selectedRange?{start:timelineRangeStart,end:timelineRangeEnd}:undefined,bitrate=videoBitrate,keyFrameInterval=videoKeyFrameInterval;
-      const options=()=>JSON.stringify([videoRemembered,videoBitrate,videoKeyFrameInterval,selectedRange?timelineRangeStart:null,selectedRange?timelineRangeEnd:null]);
+      const range=videoRange(),bitrate=videoBitrate,keyFrameInterval=videoKeyFrameInterval;
+      const options=()=>JSON.stringify([videoRemembered,videoBitrate,videoKeyFrameInterval,exportRangeStart,exportRangeEnd]);
       const owned=remembered||live;
       const expected=options(),snapshot=owned?structuredClone($state.snapshot(project)):clone(project),signature=owned?JSON.stringify(snapshot):'';
       const active=()=>{
@@ -22407,10 +22443,10 @@
   <PopupWindow class="dialog export-dialog" aria-label="Export" title="Export" close={()=>modal=null} closeDisabled={busy} manage={showExportDialog} visible={modal==='export'}
     onkeydown={wrapDialogTab} oncancel={event=>{event.preventDefault();if(!busy)modal=null;}}>
         <p>{project.name} · {project.width} × {project.height} · {project.fps} fps · {project.duration} frames</p>
-        <label>Format<select aria-label="Export format" disabled={busy} bind:value={exportFormat}><option value="still">Single frame</option><option value="png">PNG image / sequence / sprite sheet</option><option value="gif">Animated GIF</option><option value="html">HTML animation</option>{#if !desktop}<option value="windows-app">Windows desktop app</option><option value="android-app">Android app</option><option value="ios-app">iPhone and iPad app</option>{/if}<option value="webm">WebM video / audio</option><option value="mp4">MP4 video</option><option value="ivf">IVF video</option><option value="wav">WAV audio</option><option value="opus">Opus audio</option><option value="ffmpeg">FFmpeg input bundle</option><option value="all">All formats</option></select></label>
+        <label>Format<select aria-label="Export format" disabled={busy} bind:value={exportFormat}><option value="still">Single frame</option><option value="png">PNG image / sequence / sprite sheet</option><option value="gif">Animated GIF</option><option value="html">HTML animation</option>{#if !desktop}<option value="windows-app">Windows desktop app</option><option value="android-app">Android app</option><option value="ios-app">iPhone and iPad app</option>{/if}<option value="webm">WebM video / audio</option><option value="mp4">MP4 video</option><option value="ivf">IVF video</option>{#if desktop}<option value="mov">QuickTime MOV video</option><option value="mkv">Matroska video</option><option value="avi">AVI video</option><option value="mpg">MPEG-2 video</option>{/if}<option value="wav">WAV audio</option><option value="opus">Opus audio</option><option value="ffmpeg">FFmpeg input bundle</option><option value="all">All formats</option></select></label>
         {#if !['still','windows-app','android-app','ios-app'].includes(exportFormat)}
-        <div class="export-range"><label>Start frame<input aria-label="Export start frame" type="number" min="1" max={project.duration} disabled={busy} bind:value={exportRangeStart}/></label><label>End frame<input aria-label="Export end frame" type="number" min="1" max={project.duration} disabled={busy} bind:value={exportRangeEnd}/></label><button disabled={busy} onclick={useExportRange}>Use frame range</button></div>
-        <p>Current frame: {frame+1}. Selected range: {timelineRangeStart+1}–{timelineRangeEnd+1}. Range commands use this timeline selection.{#if exportFormat!=='wav'&&exportFormat!=='opus'} HTML exports the full timeline. Each format keeps its supported background, playback and size limits.{/if}</p>
+        <div class="export-range"><label>Start frame<input aria-label="Export start frame" type="number" min="1" max={project.duration} disabled={busy} bind:value={exportRangeStart}/></label><label>End frame<input aria-label="Export end frame" type="number" min="1" max={project.duration} disabled={busy} bind:value={exportRangeEnd}/></label>{#if !desktopProfile || exportFormat==='all'}<button disabled={busy} onclick={useExportRange}>Use frame range</button>{/if}</div>
+        {#if !desktopProfile || exportFormat==='all'}<p>Current frame: {frame+1}. Selected range: {timelineRangeStart+1}–{timelineRangeEnd+1}.</p>{/if}
         {/if}
         <div class="export-options">
         {#if !['still','png','gif','ivf'].includes(exportFormat) && project.symbols?.some(symbol => symbol.timeline?.audioClips?.length)}
@@ -22422,19 +22458,13 @@
           {:else if exportFormat==='ivf'}
             IVF contains video only and cannot carry an audio track. Choose WebM with project audio to keep the soundtrack.
           {:else if exportFormat==='mp4'}
-            {#if desktop}
-              Save the full timeline or selected range as H.264 MP4 with 48 kHz AAC. HEVC with PCM is also available. Choose an FFmpeg build with the required codecs.
-            {:else if !mp4AudioAvailable}
-              This browser does not provide the encoding APIs for MP4 with audio. Choose WebM with project audio or use desktop FFmpeg.
-            {:else}
-              Choose an MP4 command labelled with project audio to include the timeline mix as 48 kHz AAC. Project scripts do not run. The silent MP4 commands export video alone.
-            {/if}
+            {#if desktop}H.264 MP4 with 48 kHz AAC or HEVC with PCM audio.
+            {:else if !mp4AudioAvailable}MP4 audio requires browser support for H.264 and AAC encoding.
+            {:else}H.264 MP4 with optional 48 kHz AAC audio.{/if}
           {:else if exportFormat==='webm'}
-            {#if desktop}
-              Save the full timeline or selected range as WebM with VP8 video and 48 kHz Opus. Choose an FFmpeg build with libvpx and libopus.
-            {:else}
-              The WebM video commands export silent video. Use the commands labelled with project audio to include the soundtrack, for either the full timeline or selected range.
-            {/if}
+            WebM supports VP8 video and 48 kHz Opus audio.
+          {:else if desktopProfile}
+            Export the animation at the chosen resolution and frame range.
           {:else if exportFormat==='wav'}
             Export the project soundtrack as uncompressed WAV audio. In the preparation dialog, choose 8-, 16-, 24- or 32-bit PCM precision, or 32-bit floating-point. Set the audio range, sample rate and channels, then download or save the prepared WAV. The default is 16-bit. Enable Listen at WAV export precision to audition the chosen quality before saving. Preparation does not start playback or change your project.
           {:else if exportFormat==='opus'}
@@ -22635,70 +22665,63 @@
               {/if}
 
 </fieldset>{/if}
-{#if exportFormat==='all'||['webm','mp4','ivf'].includes(exportFormat)}<fieldset><legend>Video settings</legend>
-<label><input type="checkbox" aria-label="Use remembered video motion" oninput={()=>mp4OptionsRevision++} onchange={()=>mp4OptionsRevision++} disabled={busy || desktop || !videoEncodingAvailable} bind:checked={videoRemembered}/>Evaluate remembered motion for video output</label>
-              <label>Video target bitrate <select aria-label="Video target bitrate" oninput={()=>mp4OptionsRevision++} onchange={()=>mp4OptionsRevision++} disabled={busy || desktop || !videoEncodingAvailable} bind:value={videoBitrate}><option value={1000000}>1 Mbps</option><option value={4000000}>4 Mbps</option><option value={10000000}>10 Mbps</option><option value={20000000}>20 Mbps</option></select></label>
-              <label>Video keyframe interval <input aria-label="Video keyframe interval" oninput={()=>mp4OptionsRevision++} type="number" min="1" max="300" step="1" disabled={busy || desktop || !videoEncodingAvailable} bind:value={videoKeyFrameInterval} /></label>
+{#if exportFormat==='all'}
+  <label>Video format <select bind:value={allVideoFormat} disabled={busy}>
+    <option value="mp4">MP4</option><option value="webm">WebM</option><option value="ivf">IVF</option>
+    {#if desktop}<option value="mov">QuickTime MOV</option><option value="mkv">Matroska</option><option value="avi">AVI</option><option value="mpg">MPEG-2</option>{/if}
+  </select></label>
+{/if}
+{#if desktopProfile && license.savingAllowed}
+  {#if desktop}
+    {#key desktopProfile}
+      <NativeFFmpegExport profile={desktopProfile} prepare={prepareDesktopVideo}
+        hasSoundtrack={offlineHasSoundtrack} audioAvailable={!!timelineAudioFolder} working={busy}
+        setBusy={value=>busy=value} report={value=>status=value} validate={()=>license.assertOutputAllowed()}/>
+    {/key}
+  {:else if videoFormat==='webm'||videoFormat==='mp4'||videoFormat==='ivf'}
+    <fieldset><legend>Video settings</legend>
+<label><input type="checkbox" aria-label="Use remembered video motion" oninput={()=>mp4OptionsRevision++} onchange={()=>mp4OptionsRevision++} disabled={busy || !videoEncodingAvailable} bind:checked={videoRemembered}/>Evaluate remembered motion for video output</label>
+              <label>Video target bitrate <select aria-label="Video target bitrate" oninput={()=>mp4OptionsRevision++} onchange={()=>mp4OptionsRevision++} disabled={busy || !videoEncodingAvailable} bind:value={videoBitrate}><option value={1000000}>1 Mbps</option><option value={4000000}>4 Mbps</option><option value={10000000}>10 Mbps</option><option value={20000000}>20 Mbps</option></select></label>
+              <label>Video keyframe interval <input aria-label="Video keyframe interval" oninput={()=>mp4OptionsRevision++} type="number" min="1" max="300" step="1" disabled={busy || !videoEncodingAvailable} bind:value={videoKeyFrameInterval} /></label>
               <small>1 makes every frame independent. Larger intervals can reduce file size. Target bitrate is not a file-size guarantee.</small>
 
-</fieldset>{/if}
-{#if exportFormat==='all'||exportFormat==='webm'}<fieldset><legend>WebM video and project audio</legend>
-              {#if desktop && license.savingAllowed}
-                <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openNativeFFmpeg('timeline','webm')}>Save WebM with project audio…</button>
-                <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openNativeFFmpeg('range','webm')}>Save selected WebM with project audio…</button>
-                {#if !offlineHasSoundtrack}<p>Place a sound on the timeline to export it with the video.</p>{/if}
-              {:else if !desktop}
-              {#if license.savingAllowed}
-                <button disabled={busy || desktop || !videoEncodingAvailable} title="Lossy VP8 WebM video; no audio; requires browser video encoding" onclick={()=>runConfiguredExport(()=>downloadVideo(false, 'webm'))}>Export WebM video…</button>
-                <button disabled={busy || desktop || !videoEncodingAvailable} title="Selected frames as lossy VP8 WebM video; no audio" onclick={()=>runConfiguredExport(()=>downloadVideo(true, 'webm'))}>Export selected WebM range…</button>
-              {/if}
-              <label>WebM audio bitrate <select aria-label="WebM audio bitrate" disabled={busy||desktop||!videoAudioAvailable} bind:value={videoAudioBitrate}>{#each opusBitratePresets as bitrate}<option value={bitrate}>{bitrate / 1000} kbps</option>{/each}</select></label>
-              <label>WebM audio channels <select aria-label="WebM audio channels" disabled={busy||desktop||!videoAudioAvailable} bind:value={videoAudioChannels}><option value="preserve">Authored channels and balance</option><option value="mono">Convert to mono</option><option value="stereo">Convert to stereo</option></select></label>
-              <small>Audio commands use referenced project WAVs, converted to 48 kHz Opus. Choose files when saved audio storage is unavailable.</small>
-              {#if license.savingAllowed}
-                <button disabled={busy||desktop||!videoAudioAvailable||!offlineHasSoundtrack} onclick={()=>openVideoAudio()}>Export WebM with project audio…</button>
-                <button disabled={busy||desktop||!videoAudioAvailable||!offlineHasSoundtrack} onclick={()=>openVideoAudio(true)}>Export selected WebM with project audio…</button>
-                <button disabled={busy||desktop||!videoAudioAvailable||!offlineHasSoundtrack||!gifSavePicker} onclick={()=>openVideoAudio(false,true)}>Save WebM with project audio to file…</button>
-                <button disabled={busy||desktop||!videoAudioAvailable||!offlineHasSoundtrack||!gifSavePicker} onclick={()=>openVideoAudio(true,true)}>Save selected WebM with project audio to file…</button>
-                <button disabled={busy || desktop || !videoEncodingAvailable || !gifSavePicker} onclick={()=>runConfiguredExport(()=>downloadVideo(false, 'webm', true))}>Save WebM video to file…</button>
-                <button disabled={busy || desktop || !videoEncodingAvailable || !gifSavePicker} onclick={()=>runConfiguredExport(()=>downloadVideo(true, 'webm', true))}>Save selected WebM range to file…</button>
-              {/if}
-              {/if}
-</fieldset>{/if}
-{#if license.savingAllowed && (exportFormat==='all'||exportFormat==='mp4')}<fieldset><legend>MP4 video</legend>
-              {#if desktop}
-                <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openNativeFFmpeg('timeline','mp4')}>Save MP4 with project audio…</button>
-                <button disabled={busy||!offlineHasSoundtrack} onclick={()=>openNativeFFmpeg('range','mp4')}>Save selected MP4 with project audio…</button>
-                {#if !offlineHasSoundtrack}<p>Place a sound on the timeline to export it with the video.</p>{/if}
-              {:else}
-              <label>MP4 audio target bitrate <select aria-label="MP4 audio target bitrate" disabled={busy||desktop||!mp4AudioAvailable||!offlineHasSoundtrack} bind:value={mp4AudioBitrate}>
-                {#each mp4AudioBitrates as bitrate}<option value={bitrate}>{bitrate/1000} kbps</option>{/each}
-              </select></label>
-              <label>MP4 audio channels <select aria-label="MP4 audio channels" disabled={busy||desktop||!mp4AudioAvailable||!offlineHasSoundtrack} bind:value={mp4AudioChannels}>
-                <option value="preserve">Authored channels and balance</option><option value="mono">Convert to mono</option><option value="stereo">Convert to stereo</option>
-              </select></label>
-              <button disabled={busy||desktop||!mp4AudioAvailable||!offlineHasSoundtrack} title="Download H.264 video with 48 kHz AAC project audio. Requires browser H.264 and AAC encoding." onclick={()=>openVideoAudio(false,false,'mp4')}>Export MP4 with project audio…</button>
-              <button disabled={busy||desktop||!mp4AudioAvailable||!offlineHasSoundtrack} title="Download selected frames with their project audio." onclick={()=>openVideoAudio(true,false,'mp4')}>Export selected MP4 with project audio…</button>
-              <button disabled={busy||desktop||!mp4AudioAvailable||!offlineHasSoundtrack||!gifSavePicker} onclick={()=>openVideoAudio(false,true,'mp4')}>Save MP4 with project audio to file…</button>
-              <button disabled={busy||desktop||!mp4AudioAvailable||!offlineHasSoundtrack||!gifSavePicker} onclick={()=>openVideoAudio(true,true,'mp4')}>Save selected MP4 with project audio to file…</button>
-<button disabled={busy||desktop||!mp4EncodingAvailable} title="Browser Baseline H.264 MP4; document background; no audio; codec support depends on the browser" onclick={()=>runConfiguredExport(()=>downloadMp4())}>Export silent MP4 video…</button>
-              <button disabled={busy||desktop||!mp4EncodingAvailable} title="Selected frames as silent Baseline H.264 MP4" onclick={()=>runConfiguredExport(()=>downloadMp4(true))}>Export selected silent MP4 range…</button>
-              <button disabled={busy||desktop||!mp4EncodingAvailable||!gifSavePicker} title="Save complete silent MP4 through a transactional browser file destination" onclick={()=>runConfiguredExport(()=>downloadMp4(false,true))}>Save silent MP4 video to file…</button>
-              <button disabled={busy||desktop||!mp4EncodingAvailable||!gifSavePicker} title="Save selected frames as silent MP4" onclick={()=>runConfiguredExport(()=>downloadMp4(true,true))}>Save selected silent MP4 range to file…</button>
-              {/if}
-</fieldset>{/if}
-{#if license.savingAllowed && (exportFormat==='all'||exportFormat==='ivf')}<fieldset><legend>IVF video</legend>
-<button disabled={busy || desktop || !videoEncodingAvailable} title="Lossy VP8 video in an IVF container; no audio; requires browser video encoding" onclick={()=>runConfiguredExport(()=>downloadVideo())}>Export IVF video…</button>
-              <button disabled={busy || desktop || !videoEncodingAvailable} title="Selected frames as lossy VP8 video; no audio" onclick={()=>runConfiguredExport(()=>downloadVideo(true))}>Export selected IVF range…</button>
-              <button disabled={busy || desktop || !videoEncodingAvailable || !gifSavePicker} onclick={()=>runConfiguredExport(()=>downloadVideo(false, 'ivf', true))}>Save IVF video to file…</button>
-              <button disabled={busy || desktop || !videoEncodingAvailable || !gifSavePicker} onclick={()=>runConfiguredExport(()=>downloadVideo(true, 'ivf', true))}>Save selected IVF range to file…</button>
 
-</fieldset>{/if}
+    {#if videoFormat!=='ivf' && offlineHasSoundtrack}
+      <label><input type="checkbox" disabled={busy} bind:checked={includeVideoAudio}/>Include project audio</label>
+      {#if includeVideoAudio}
+        {#if videoFormat==='mp4'}
+          <label>Audio bitrate <select aria-label="MP4 audio target bitrate" disabled={busy} bind:value={mp4AudioBitrate}>
+            {#each mp4AudioBitrates as bitrate}<option value={bitrate}>{bitrate/1000} kbps</option>{/each}</select></label>
+          <label>Audio channels <select aria-label="MP4 audio channels" disabled={busy} bind:value={mp4AudioChannels}>
+            <option value="preserve">Authored channels</option><option value="mono">Mono</option><option value="stereo">Stereo</option></select></label>
+        {:else}
+          <label>Audio bitrate <select aria-label="WebM audio bitrate" disabled={busy} bind:value={videoAudioBitrate}>
+            {#each opusBitratePresets as bitrate}<option value={bitrate}>{bitrate/1000} kbps</option>{/each}</select></label>
+          <label>Audio channels <select aria-label="WebM audio channels" disabled={busy} bind:value={videoAudioChannels}>
+            <option value="preserve">Authored channels</option><option value="mono">Mono</option><option value="stereo">Stereo</option></select></label>
+        {/if}
+        <label><input type="checkbox" disabled={busy} bind:checked={videoRejectClipping}/>Stop export if the mix clips</label>
+        {#each missingVideoAssets as asset (asset.path)}
+          <label>Missing audio: {asset.name}<input type="file" aria-label={`WAV for ${asset.path}`} accept=".wav,audio/wav" disabled={busy}
+            onchange={e=>{const file=e.currentTarget.files?.[0];if(file)videoAudioFiles[asset.path]=file;else delete videoAudioFiles[asset.path];}}/></label>
+        {/each}
+      {/if}
+    {/if}
+    <button class="primary-button" disabled={busy || !browserVideoReady}
+      onclick={()=>exportBrowserVideo(videoFormat as 'mp4'|'webm'|'ivf')}>Export {videoFormat==='webm'?'WebM':videoFormat.toUpperCase()} video…</button>
+    {#if gifSavePicker}<button disabled={busy || !browserVideoReady}
+      onclick={()=>exportBrowserVideo(videoFormat as 'mp4'|'webm'|'ivf',true)}>Save video to file…</button>{/if}
+    </fieldset>
+  {/if}
+{/if}
 {#if license.savingAllowed && (exportFormat==='all'||exportFormat==='ffmpeg')}<fieldset><legend>FFmpeg input bundle</legend>
 {#if desktop}
-              <button disabled={busy} onclick={()=>openNativeFFmpeg('timeline')}>Encode desktop timeline…</button>
-              <button disabled={busy} onclick={()=>openNativeFFmpeg('range')}>Encode selected desktop range…</button>
-              <button disabled={busy} onclick={()=>openNativeFFmpeg('bundle')}>Encode extracted FFmpeg input bundle…</button>
+  <label>Bundle output format <select bind:value={bundleProfile} disabled={busy}>
+    <option value="matroska">Matroska</option><option value="quickTime">QuickTime MOV</option><option value="avi">AVI</option>
+    <option value="mpeg">MPEG-2</option><option value="webm">WebM</option><option value="avc">MP4</option>
+  </select></label>
+  <NativeFFmpegExport profile={bundleProfile} hasSoundtrack={false} audioAvailable={false} working={busy}
+    setBusy={value=>busy=value} report={value=>status=value} validate={()=>license.assertOutputAllowed()}/>
 {:else}
 <button disabled={busy || desktop} onclick={()=>openFFmpeg()}>Export FFmpeg input bundle…</button>
               <button disabled={busy || desktop} onclick={()=>openFFmpeg(true)}>Export selected FFmpeg inputs…</button>
@@ -22712,7 +22735,7 @@
         <p role="status">{status}</p>
         {#if pngExport}<button onclick={()=>pngExport?.abort()}>Cancel PNG export</button>{/if}
         {#if gifExport}<button onclick={()=>gifExport?.abort()}>Cancel GIF export</button>{/if}
-        {#if videoExport&&!mp4Finalizing}<button onclick={()=>videoExport?.abort()}>Cancel {videoExportLabel} export</button>{/if}
+        {#if videoExport&&!mp4Finalizing}<button class="cancel-video-export" onclick={()=>videoExport?.abort()}>Cancel {videoExportLabel} export</button>{/if}
         {#if !license.savingAllowed}
           <button class="register-prompt" disabled={busy}
             onclick={() => { registerFromExport = true; helpDialog = 'register'; }}>Register to export</button>
@@ -22722,8 +22745,6 @@
   </PopupWindow>
 {/if}
 {#if modal==='ffmpegExport'&&ffmpegConfig}{#key ffmpegConfig.id}<FFmpegExport save={ffmpegConfig.save} finalizing={ffmpegFinalizing} assets={ffmpegConfig.assets} automatic={ffmpegConfig.automatic} summary={ffmpegConfig.summary} working={!!ffmpegJob} message={status} failure={ffmpegFailure} start={downloadFFmpeg} cancel={()=>ffmpegJob?.abort()} close={ffmpegCloseFor(ffmpegConfig.id)}/>{/key}
-{:else if modal==='nativeFFmpeg'}<NativeFFmpegExport capture={nativeCapture} validate={()=>{license.assertOutputAllowed();nativeCapture?.validate();}} close={()=>{nativeCapture=undefined;modal=exportWindowOpen?'export':null;}}/>
-{:else if modal==='videoAudioExport'&&videoAudioConfig}{#key videoAudioConfig.id}<VideoAudioExport assets={videoAudioConfig.assets} automatic={videoAudioConfig.automatic} summary={videoAudioConfig.summary} save={videoAudioConfig.save} format={videoAudioConfig.format} encoding={!!videoAudioJob} cancellable={!!videoAudioJob&&videoExport===videoAudioJob} message={status} failure={videoAudioFailure} start={downloadVideoAudio} cancel={()=>{if(videoAudioJob&&videoExport===videoAudioJob)videoAudioJob.abort();}} close={videoAudioCloseFor(videoAudioConfig.id)}/>{/key}
 {:else if modal==='open'||modal==='save'}
   <ProjectFileDialog kind={modal} bind:name={saveName} {folders} {desktop} copy={!!projectFolder}
     {busy} {error} save={()=>save(true)} {open} close={()=>closeProjectFileDialog()}/>

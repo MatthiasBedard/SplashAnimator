@@ -6,11 +6,11 @@ import { expectExportStatus, openExportSettings } from './export-settings';
 
 const cases = [
   { format: 'gif', live: false, command: 'Export selected GIF range…' },
-  { format: 'webm', live: false, command: 'Export selected WebM range…' },
-  { format: 'mp4', live: false, command: 'Export selected silent MP4 range…' },
+  { format: 'webm', live: false, command: 'Export WebM video…' },
+  { format: 'mp4', live: false, command: 'Export MP4 video…' },
   { format: 'gif', live: true, command: 'Export selected GIF range…' },
-  { format: 'webm', live: true, command: 'Export selected WebM range…' },
-  { format: 'mp4', live: true, command: 'Export selected silent MP4 range…' },
+  { format: 'webm', live: true, command: 'Export WebM video…' },
+  { format: 'mp4', live: true, command: 'Export MP4 video…' },
 ] as const;
 
 for (const { format, live, command } of cases) {
@@ -71,7 +71,7 @@ for (const { format, live, command } of cases) {
     await exporter.getByLabel('Export format').selectOption(format);
     await exporter.getByLabel('Export start frame').fill('2');
     await exporter.getByLabel('Export end frame').fill('4');
-    await exporter.getByRole('button', { name: 'Use frame range', exact: true }).click();
+    if (format === 'gif') await exporter.getByRole('button', { name: 'Use frame range', exact: true }).click();
     if (format === 'gif') await exporter.getByLabel('Transparent GIF background (white matte edges)').check();
     if (live) {
       const label = { gif: 'GIF', webm: 'WebM', mp4: 'MP4' }[format];
