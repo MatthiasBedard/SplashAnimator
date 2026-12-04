@@ -21,11 +21,11 @@ jobs:
       - run: pnpm check
       - run: pnpm lint
       - run: pnpm test
-      - run: pnpm build
       - run: pnpm exec playwright install chromium
-      # Smoke check against the built editor. The complete browser suites run locally;
-      # they are far longer than a hosted job may run (see playwright.ci.config.ts).
-      - run: pnpm exec playwright test --config playwright.ci.config.ts
+      # Builds with a test license and runs the everyday-workflow regression suite
+      # (playwright.regression.config.ts). The complete browser suites run locally;
+      # they are far longer than a hosted job may run.
+      - run: pnpm test:regression
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
