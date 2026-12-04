@@ -621,7 +621,10 @@ it('keeps both guide sections editable on either side of an authored F6 junction
   expect(result.layers[0].keys).toEqual(authored);
   const adjacent=prepareTimelineKeyframe(result,'track',1);
   expect(adjacent.layers[0].keys.map(key=>key.frame)).toEqual([0,1,4,8,9]);
-  expect(adjacent.layers[0].liveMotionSpans![0].guide?.interval).toEqual({start:0.125,end:0.5});
+  // Spans are kept in frame order; each keeps its own section of the guide.
+  expect(adjacent.layers[0].liveMotionSpans!.map(span=>[span.start,span.end,span.guide?.interval])).toEqual([
+    [0,1,{start:0,end:0.125}],[1,4,{start:0.125,end:0.5}],[4,8,{start:0.5,end:1}],
+  ]);
 });
 
 it('routes the original guide through layer and key moves and rejects overwriting a referenced key', () => {
