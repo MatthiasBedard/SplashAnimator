@@ -133,7 +133,10 @@ it('replaces destination audio on a key-range move and rejects copy overflow ato
   expect(p.audioClips!.some(c=>c.id==='other')).toBe(false);
   expect(p.audioClips!.find(c=>c.id==='cue-8')).toMatchObject({layerId:b,startFrame:8});
   const full=fixture(),owner=full.layers[0].id;
-  setAudioClips(full,Array.from({length:10000},(_,i)=>({...full.audioClips![0],id:`sound-${i}`})));
+  // Fill the 10,000-clip limit with one layer cue and scene-level sounds, which have
+  // no keyframe, so copying the cue must fail on the count alone.
+  const {layerId:_unused,...sceneSound}=full.audioClips![0];
+  setAudioClips(full,[full.audioClips![0],...Array.from({length:9999},(_,i)=>({...sceneSound,id:`sound-${i}`}))]);
   const before=clone(full);
   expect(()=>relocateFrameKeys(full,[{sourceId:owner,targetId:full.layers[1].id}],2,2,10,true)).toThrow(/count/);
   expect(full).toEqual(before);
@@ -181,9 +184,11 @@ it('retimes selected cue starts and following anchors without stretching the aud
   expect(p.duration).toBe(31);
   expect(p.audioClips).toEqual(before.audioClips!.map(c=>({...c,startFrame:anchors(p)[c.id]})));
   expect(p.assets).toEqual(before.assets);expect(validateProject(p)).toEqual(p);
-  const compressed=fixture();retimeLayerFrameRanges(compressed,[compressed.layers[0].id],2,8,1);
-  expect(anchors(compressed)).toEqual({'cue-2':2,'cue-5':2,'cue-8':2,'cue-12':6,other:5,scene:5});
-  expect(compressed.duration).toBe(24);expect(validateProject(compressed)).toEqual(compressed);
+  // Compressing three cue starts into one frame would put three sounds on one keyframe,
+  // which the one-sound-per-keyframe rule rejects without changing anything.
+  const compressed=fixture(),unchanged=clone(compressed);
+  expect(()=>retimeLayerFrameRanges(compressed,[compressed.layers[0].id],2,8,1)).toThrow(/only one sound/);
+  expect(compressed).toEqual(unchanged);
 });
 
 it('rejects invalid original sound metadata before reversing or retiming artwork',()=>{
