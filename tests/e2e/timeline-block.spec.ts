@@ -687,8 +687,11 @@ for (const command of ['Shift+F5', 'context menu'] as const) {
     else {
       const point = await f.point(3, 1);
       const items = page.getByRole('menu', { name: 'Editing actions' }).getByRole('menuitem');
+      // The visible shortcut is aria-hidden; compare the label people hear.
       const menuState = () => items.evaluateAll(buttons => buttons.map(button => ({
-        label: button.textContent,
+        label: Array.from(button.childNodes)
+          .filter(node => !(node instanceof Element && node.getAttribute('aria-hidden') === 'true'))
+          .map(node => node.textContent).join(''),
         disabled: (button as HTMLButtonElement).disabled,
       })));
       await page.mouse.click(point.x, point.y, { button: 'right' });
