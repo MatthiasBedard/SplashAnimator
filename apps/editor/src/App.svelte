@@ -3134,6 +3134,13 @@
     const actions = applicationMenuActions(trigger);
     actions.at(last ? -1 : 0)?.focus();
   }
+  function dismissOutsideApplicationMenu(event: PointerEvent) {
+    if (!menu) return;
+    const path = event.composedPath();
+    const trigger = applicationMenuTrigger(menu);
+    const dropdown = document.getElementById(`application-menu-${menu}`);
+    if (!(trigger && path.includes(trigger)) && !(dropdown && path.includes(dropdown))) menu = '';
+  }
   function toggleApplicationMenu(name: ApplicationMenu, event: MouseEvent) {
     menu = menu === name ? '' : name;
     if (event.detail === 0 && menu === name) void focusApplicationMenuAction(name);
@@ -18553,7 +18560,7 @@
 </script>
 
 {#if crossGroupDraft}<CrossLayerGroup project={crossGroupDraft.project} frame={crossGroupDraft.frame} preferred={crossGroupDraft.preferred} selection={crossGroupDraft.selection} maskedLayer={crossGroupDraft.maskedLayer} apply={async(request,admit)=>{await publishCrossLayerChange(request,undefined,admit);}} cancel={dismissCrossLayerGroup}/>{/if}
-<svelte:window ondragover={preventFileDropNavigation} ondrop={preventFileDropNavigation} onscroll={()=>{if(sampledStageDrag?.groupCurve||sampledStageDrag?.rootCurve||sampledStageDrag?.rootWaypoint||sampledStageDrag?.group||sampledStageDrag?.node||sampledStageDrag?.tangent||sampledStageDrag?.compound||sampledStageDrag?.compoundNode||sampledStageDrag?.pivot)cancelSampledStageDrag();}} onblur={()=>{endRegrab();timelineEdit.cancel();endTimelineScrub();spaceHand=false;temporarySelectionHeld=false;hoverShift=false;canvasTouch.end();endCanvasPan();stageDispatch.blurAuthored();cancelSampledStageDrag();cancelHierarchyDrag();}} onkeydown={keyboard} onpaste={pasteCanvasArtwork} onkeyup={(e) => {hoverAlt=e.altKey;hoverShift=e.shiftKey;if(e.key===' ')spaceHand=false;if(!e.ctrlKey&&!e.metaKey)temporarySelectionHeld=false;}} />
+<svelte:window onpointerdowncapture={dismissOutsideApplicationMenu} ondragover={preventFileDropNavigation} ondrop={preventFileDropNavigation} onscroll={()=>{if(sampledStageDrag?.groupCurve||sampledStageDrag?.rootCurve||sampledStageDrag?.rootWaypoint||sampledStageDrag?.group||sampledStageDrag?.node||sampledStageDrag?.tangent||sampledStageDrag?.compound||sampledStageDrag?.compoundNode||sampledStageDrag?.pivot)cancelSampledStageDrag();}} onblur={()=>{endRegrab();timelineEdit.cancel();endTimelineScrub();spaceHand=false;temporarySelectionHeld=false;hoverShift=false;canvasTouch.end();endCanvasPan();stageDispatch.blurAuthored();cancelSampledStageDrag();cancelHierarchyDrag();}} onkeydown={keyboard} onpaste={pasteCanvasArtwork} onkeyup={(e) => {hoverAlt=e.altKey;hoverShift=e.shiftKey;if(e.key===' ')spaceHand=false;if(!e.ctrlKey&&!e.metaKey)temporarySelectionHeld=false;}} />
 <ColorPickerHost {projectColors} />
 {#if modal === 'symbolButtonPreview' && symbolButtonPreview}
   <SymbolButtonPreview definition={symbolButtonPreview.definition} assets={project.assets}

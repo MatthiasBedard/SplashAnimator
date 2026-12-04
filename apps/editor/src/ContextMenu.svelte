@@ -72,8 +72,8 @@
 </script>
 
 <svelte:window
-  onpointerdown={(e) => {
-    if (!element?.contains(e.target as Node)) close();
+  onpointerdowncapture={(e) => {
+    if (element && !e.composedPath().includes(element)) close();
   }}
   onresize={close}
   onblur={close}
