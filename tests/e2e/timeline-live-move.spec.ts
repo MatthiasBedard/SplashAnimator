@@ -1,3 +1,4 @@
+import { liveGraphicFixture, createLiveGraphics } from '../live-graphics-fixture';
 import { test, expect, type Page } from '@playwright/test';
 import { type Project, newLayer } from '../../packages/document/src';
 import { liveSplitFixture } from '../live-motion-split-fixture';
@@ -51,6 +52,10 @@ async function setup(page: Page, kind: 'motion' | 'shape' = 'motion', middle = f
     plain.drawingMode = 'merge';
     p.layers.unshift(plain);
   }
+  return openTimeline(page, p);
+}
+
+async function openTimeline(page: Page, p: Project) {
   await page.addInitScript((p) => {
     if (sessionStorage.getItem('live-frame-move-seeded')) return;
     sessionStorage.setItem('live-frame-move-seeded', '1');
@@ -107,6 +112,19 @@ async function setup(page: Page, kind: 'motion' | 'shape' = 'motion', middle = f
   };
   return { p, timeline, canvas, point, drag, seek, read, pixel, history };
 }
+test('dragging an animated Graphic endpoint preserves its pose and undo history', async ({ page }) => {
+  const { p, span } = liveGraphicFixture();
+  const f = await openTimeline(page, createLiveGraphics(p, span));
+  await f.seek(10);
+  await f.drag(10, 8);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  const edited = await f.read();
+  expect(edited.layers[0].liveMotionSpans![0].end).toBe(8);
+  expect(edited.layers[0].keys.find(key => key.frame === 8)?.shapes[0].symbolPlayback)
+    .toEqual({ mode: 'loop', firstFrame: 4, keyframeCut: true });
+  await f.history(edited);
+});
+
 test('dragging a remembered tween endpoint retimes the animation and keeps the tween editable', async ({ page }) => {
   const f = await setup(page, 'motion', false, true, false, true);
   const source = f.p.layers[1];

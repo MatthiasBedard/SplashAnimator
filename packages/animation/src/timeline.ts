@@ -1,3 +1,4 @@
+import { needsGraphicBoundaryCut } from '../../document/src/graphic-clock';
 import { liveNumericChannels, liveColorChannels } from '../../document/src/live-motion';
 import { copyLayerArtwork } from './layers';
 import { isAudioKeyframe, planAudioFrameAnchors, retimeAudioKeyframes } from './audio-frame-anchors';
@@ -1600,6 +1601,21 @@ export function relocateFrameKeys(
         if (to < from) throw Error('Move a tween key before its next endpoint or onto it to replace it.');
         resized.set(span, retimeRememberedRecipe(span, from, to));
         for (const key of interior) generated.add(key.frame);
+      }
+    }
+    if (!complete && source.liveMotionSpans?.some(span => span.symbolContinuity === 'graphics')) {
+      const byFrame = new Map(source.keys.map(key => [key.frame, key]));
+      const durations = new Map(next.symbols?.map(symbol => [symbol.id, symbol.timeline?.duration ?? 1]));
+      for (const span of source.liveMotionSpans) {
+        const oldAge = span.end - span.start, age = moved(span.end) - moved(span.start);
+        if (span.symbolContinuity !== 'graphics' || age === oldAge || age < 2) continue;
+        const first = byFrame.get(span.start), last = byFrame.get(span.end);
+        if (!first || !last) continue;
+        first.shapes.forEach((from, index) => {
+          const to = last.shapes[index], duration = from.symbolId && durations.get(from.symbolId);
+          if (duration && needsGraphicBoundaryCut(from, to, duration, oldAge, duration, age))
+            to.symbolPlayback = { ...(to.symbolPlayback ?? { mode: 'loop', firstFrame: 0 }), keyframeCut: true };
+        });
       }
     }
     const keys = clone(source.keys.filter(key => selectedFrame(key.frame) && !generated.has(key.frame)));

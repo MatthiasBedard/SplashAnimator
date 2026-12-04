@@ -1,3 +1,4 @@
+import { liveGraphicFixture, createLiveGraphics } from './live-graphics-fixture';
 import { afterEach, expect, it, vi } from 'vitest';
 import { newLayer, validateProject, type Project } from '../packages/document/src';
 import { editLayerFrameRanges, removeLayerKeyframes, transferFrameBlock } from '../packages/animation/src/timeline';
@@ -453,3 +454,26 @@ for (const mutation of ['source', 'input', 'reentry', 'async'] as const)
     expect(p.layers[0].keys.map((k) => k.frame)).toEqual([0, 8, 10]);
     expect(p.layers[0].liveMotionSpans![0].end).toBe(8);
   });
+
+it.each([[2, 4], [10, 8], [6, 7]])('retimes an animated Graphic key from %i to %i without changing its authored pose', (from, at) => {
+  const { p, span } = liveGraphicFixture();
+  const original = createLiveGraphics(p, span);
+  const result = move(original, from, at);
+  const layer = result.layers[0];
+  const ends = layer.liveMotionSpans!.map(s => layer.keys.find(k => k.frame === s.end)!.shapes[0]);
+  expect(ends.every(shape => shape.symbolPlayback?.keyframeCut)).toBe(true);
+  expect(ends.at(-1)!.symbolPlayback!.firstFrame).toBe(4);
+  expect(layer.keys.some(k => k.frame === at)).toBe(true);
+  expect(original.layers[0].keys[2].shapes[0].symbolPlayback?.keyframeCut).toBeUndefined();
+});
+
+it.each([
+  ['once', 4, true], ['once', 8, false], ['single', 8, false],
+  ['default', 8, true], ['loop', 5, false],
+] as const)('preserves the %s clock when retiming the end to %i', (mode, at, cut) => {
+  const { p, span } = liveGraphicFixture(mode);
+  const result = move(createLiveGraphics(p, span), 10, at);
+  const playback = result.layers[0].keys.find(k => k.frame === at)!.shapes[0].symbolPlayback!;
+  expect(!!playback.keyframeCut).toBe(cut);
+  expect(playback.firstFrame).toBe(p.layers[0].keys[2].shapes[0].symbolPlayback!.firstFrame);
+});

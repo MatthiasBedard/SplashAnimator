@@ -1,4 +1,4 @@
-import type { Layer, Project } from './index';
+import type { Layer, Project, Vector } from './index';
 
 export function graphicFrameAtAge(
   duration: number, mode: 'single' | 'once' | 'loop', firstFrame: number, age: number,
@@ -7,6 +7,20 @@ export function graphicFrameAtAge(
   if (mode === 'single') return first;
   if (mode === 'once') return Math.min(first + age, duration - 1);
   return (first + age) % duration;
+}
+
+// Preserve the authored destination pose only when the timing edit itself
+// breaks a formerly continuous clock. Other mismatches still need validation.
+export function needsGraphicBoundaryCut(from: Vector, to: Vector | undefined,
+  oldDuration: number, oldAge: number, duration: number, age: number) {
+  if (from.kind !== 'symbol' || to?.kind !== 'symbol' || from.id !== to.id ||
+      from.symbolId !== to.symbolId || to.symbolPlayback?.keyframeCut) return false;
+  const mode = from.symbolPlayback?.mode ?? 'loop';
+  if (mode === 'movie' || mode !== (to.symbolPlayback?.mode ?? 'loop')) return false;
+  const first = from.symbolPlayback?.firstFrame ?? 0, last = to.symbolPlayback?.firstFrame ?? 0;
+  const matches = (length: number, elapsed: number) =>
+    graphicFrameAtAge(length, mode, first, elapsed) === Math.min(last, length - 1);
+  return matches(oldDuration, oldAge) && !matches(duration, age);
 }
 
 /**
@@ -29,16 +43,13 @@ export function preserveGraphicTweenBoundaries(project: Project, previousDuratio
         if (!start || !end) continue;
         for (const [i, from] of start.shapes.entries()) {
           const to = end.shapes[i];
-          if (from.kind !== 'symbol' || !from.symbolId || to?.id !== from.id || to.kind !== 'symbol' ||
-              to.symbolId !== from.symbolId || to.symbolPlayback?.keyframeCut) continue;
-          const mode = from.symbolPlayback?.mode ?? 'loop';
-          if (mode === 'movie' || mode !== (to.symbolPlayback?.mode ?? 'loop')) continue;
-          const first = from.symbolPlayback?.firstFrame ?? 0, last = to.symbolPlayback?.firstFrame ?? 0;
+          if (!from.symbolId) continue;
           const duration = durations.get(from.symbolId);
-          const previous = previousDurations ? previousDurations.get(from.symbolId) : first === 0 && last === 0 ? 1 : undefined;
-          if (duration === undefined || previous === undefined || previous === duration) continue;
-          const matches = (length: number) => graphicFrameAtAge(length, mode, first, span.end - span.start) === Math.min(last, length - 1);
-          if (!matches(previous) || matches(duration)) continue;
+          const previous = previousDurations ? previousDurations.get(from.symbolId) :
+            !(from.symbolPlayback?.firstFrame || to?.symbolPlayback?.firstFrame) ? 1 : undefined;
+          const age = span.end - span.start;
+          if (duration === undefined || previous === undefined || previous === duration ||
+              !needsGraphicBoundaryCut(from, to, previous, age, duration, age)) continue;
           if (!cuts.has(end.frame)) cuts.set(end.frame, new Set());
           cuts.get(end.frame)!.add(to.id);
         }
