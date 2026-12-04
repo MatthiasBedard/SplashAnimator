@@ -13460,12 +13460,14 @@
     videoAudioFiles = {};
     audioExportFiles = {};
     videoRejectClipping = false;
-    htmlAudioFormat = 'none';
+    htmlAudioFormat = offlineHasSoundtrack ? 'wav' : 'none';
     htmlIncludeMovieAudio = true;
     htmlAudioChannels = 'preserve';
     htmlOpusBitrate = defaultOpusBitrate;
     htmlRejectClipping = false;
-    htmlAudioFiles = {};appIncludeAudio=false;appIncludeMovieAudio=true;appIncludeButtonSounds=true;appIndependentAudio=false;appLoopMovieAudio=false;appRejectClipping=false;
+    htmlAudioFiles = {};
+    appIncludeAudio = offlineHasSoundtrack;
+    appIncludeMovieAudio=true;appIncludeButtonSounds=true;appIndependentAudio=false;appLoopMovieAudio=false;appRejectClipping=false;
     exportWindowOpen = true;
     modal = 'export';
   }

@@ -762,8 +762,8 @@ test(`HTML export embeds the selected ${mix} soundtrack format and follows the a
     const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
     await dialog.getByLabel('Export format', { exact: true }).selectOption('html');
     const codec = dialog.getByLabel('HTML audio format');
-    await expect(codec).toHaveValue('none');
-    await codec.selectOption(format);
+    await expect(codec).toHaveValue('wav');
+    if (format !== 'wav') await codec.selectOption(format);
     const outputChannels = dialog.getByLabel('HTML audio channels', { exact: true });
     if (format === 'none') await expect(outputChannels).toHaveCount(0);
     else {
@@ -937,6 +937,8 @@ test('HTML clipping protection stops WAV and Opus before publishing and allows r
   const guard = dialog.getByRole('checkbox', { name: 'Stop export if the mix clips', exact: true });
   const normal = dialog.getByRole('button', { name: 'Export HTML animation…', exact: true });
   const remembered = dialog.getByRole('button', { name: 'Export remembered HTML animation…', exact: true });
+  await expect(format).toHaveValue('wav');
+  await format.selectOption('none');
   await expect(guard).toHaveCount(0);
   await format.selectOption('wav');
   await expect(guard).toBeVisible();
@@ -1231,7 +1233,9 @@ test('File is compact and Export groups every existing format with retained sett
   }
   const downloading = page.waitForEvent('download');
   await exportHtmlFromShortcut(page);
-  expect((await readWebDownload(await downloading)).get('index.html')?.toString()).toContain('<canvas');
+  const silentFiles = await readWebDownload(await downloading);
+  expect(silentFiles.get('index.html')?.toString()).toContain('<canvas');
+  expect(silentFiles.has('assets/audio/soundtrack.wav')).toBe(false);
   // Choose PNG before reopening the general export window.
   await (await f.open()).getByLabel('Export format').selectOption('png');
   await page.keyboard.press('Escape');

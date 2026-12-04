@@ -1012,8 +1012,8 @@ test(`HTML publishes a synchronized soundtrack from ${movie ? 'Movie Clips' : 'p
   const settings = await openExportSettings(page);
   await settings.getByLabel('Export format').selectOption('html');
   const audio = settings.getByLabel('HTML audio format', { exact: true });
-  await expect(audio).toBeEnabled({ timeout: 4500 });
-  await audio.selectOption(mode);
+  await expect(audio).toHaveValue('wav');
+  if (mode !== 'wav') await audio.selectOption(mode);
   if (mode === 'wav') await settings.getByLabel('HTML audio channels', { exact: true }).selectOption('stereo');
   const action = settings.getByRole('button', {
     name: mode === 'wav' ? 'Export HTML animation…' : 'Export remembered HTML animation…', exact: true,

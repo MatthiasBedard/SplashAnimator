@@ -28,7 +28,7 @@
     cancel: () => void;
     close: () => void;
   } = $props();
-  let audio = $state(false),
+  let audio = $state(untrack(() => assets.length > 0)),
     rejectClipping = $state(false),
     channels = $state<'authored' | 'mono' | 'stereo'>('authored'),
     files = $state<Record<string, File>>({});

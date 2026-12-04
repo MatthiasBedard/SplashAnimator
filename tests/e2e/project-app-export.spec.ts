@@ -161,7 +161,7 @@ for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android']
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
     const settings = await openExportSettings(page);
     await settings.getByLabel('Export format').selectOption(target + '-app');
-    await settings.getByLabel('Include app audio (WAV)', { exact: true }).check();
+    await expect(settings.getByLabel('Include app audio (WAV)', { exact: true })).toBeChecked();
     const action = settings.getByRole('button', { name: `Export ${platform} app build kit…`, exact: true });
     await expect(action).toBeDisabled();
     await settings.getByLabel(`App WAV for ${path}`, { exact: true }).setInputFiles({

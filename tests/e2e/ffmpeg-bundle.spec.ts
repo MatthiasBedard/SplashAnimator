@@ -568,7 +568,7 @@ for (const selected of [false, true])
           scale = selected ? 2 : 1,
           dialog = await open(page, selected, scale, transparent),
           before = await f.read();
-        await expect(dialog.getByLabel('Include project audio in FFmpeg bundle')).not.toBeChecked();
+        await expect(dialog.getByLabel('Include project audio in FFmpeg bundle')).toBeChecked({ checked: audio });
         let workers = 0,
           closed = 0;
         page.on('worker', (w) => {
@@ -576,7 +576,6 @@ for (const selected of [false, true])
           w.on('close', () => closed++);
         });
         if (audio) {
-          await dialog.getByLabel('Include project audio in FFmpeg bundle').check();
           await expect(
             dialog.getByRole('button', { name: 'Export FFmpeg input ZIP', exact: true }),
           ).toBeDisabled();
