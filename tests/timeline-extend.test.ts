@@ -84,6 +84,14 @@ it('extends both selected rows to the timeline limit without adding time for the
   expect(both.duration).toBe(100000);
   expect(both.layers).toEqual(source.layers);
 });
+it('extends through a selection beyond the last frame without authoring a key', () => {
+  const source = fixture();
+  const edited = prepareTimelineFrameInsertion(source, 'track', 35, 'frame', undefined, undefined, 4);
+  expect(edited.duration).toBe(39);
+  expect(edited.layers[0]).toEqual(source.layers[0]);
+  expect(() => prepareTimelineFrameInsertion(source, 'track', 99998, 'frame', undefined, undefined, 3))
+    .toThrow(/limit/);
+});
 it('retains saved symbol/library/playback data when adding a future key', () => {
   const p = fixture(),
     leaf = structuredClone(p.layers[0].keys[0].shapes[0]);
@@ -140,18 +148,19 @@ it('inserts time inside live tween ownership and permits held time after its end
   expect(prepareTimelineFrameInsertion(p, 'track', 9, 'frame').layers).toEqual([p.layers[0], { ...p.layers[1], keys: [...p.layers[1].keys, { frame: p.duration, shapes: [], endOfLayer: true }] }]);
 });
 for (const live of [false, true]) {
-  it(`inserting a frame moves the key's annotations with its artwork, live=${live}`, () => {
+  it(`inserting a frame range moves the key's annotations with its artwork, live=${live}`, () => {
     const source = fixture(live);
     const own = { frame: 8, layerId: 'track' };
     source.frameLabels = [{ ...own, name: 'Arrival' }];
     source.frameScripts = [{ ...own, source: 'stop();' }];
     source.frameComments = [{ frame: 0, layerId: source.layers[1].id, text: 'Other row' }, { ...own, text: 'Hold' }];
     const before = structuredClone(source);
-    const edited = prepareTimelineFrameInsertion(source, 'track', 4, 'frame');
-    expect(edited.layers[0].keys[1].frame).toBe(9);
-    expect(edited.frameLabels).toEqual([{ ...source.frameLabels[0], frame: 9 }]);
-    expect(edited.frameScripts).toEqual([{ ...source.frameScripts[0], frame: 9 }]);
-    expect(edited.frameComments).toEqual([source.frameComments[0], { ...source.frameComments[1], frame: 9 }]);
+    const edited = prepareTimelineFrameInsertion(source, 'track', 4, 'frame', undefined, undefined, 3);
+    expect(edited.layers[0].keys[1].frame).toBe(11);
+    if (live) expect(edited.layers[0].liveMotionSpans![0].end).toBe(11);
+    expect(edited.frameLabels).toEqual([{ ...source.frameLabels[0], frame: 11 }]);
+    expect(edited.frameScripts).toEqual([{ ...source.frameScripts[0], frame: 11 }]);
+    expect(edited.frameComments).toEqual([source.frameComments[0], { ...source.frameComments[1], frame: 11 }]);
     expect(source).toEqual(before);
   });
 }

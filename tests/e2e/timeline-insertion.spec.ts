@@ -76,6 +76,33 @@ test('adding frames at a layer end preserves the other layers and their empty ce
   expect(colors[2]).toEqual(colors[3]);
 });
 
+for (const command of ['F5', 'context menu', 'Insert menu'] as const) {
+  test(`Insert Frame uses the selected width and first column via ${command}`, async ({page}) => {
+    const project = insertionFixture();
+    const { timeline, read, point, select } = await openTimeline(page, project);
+    if (command === 'Insert menu') await select(3, 1, 1, 0);
+    else await select(1, 0, 3, 1);
+    if (command === 'F5') await timeline.press('F5');
+    else if (command === 'context menu') {
+      const cell = await point(2, 1);
+      await page.mouse.click(cell.x, cell.y, { button: 'right' });
+      await page.getByRole('menuitem', { name: 'Insert frame', exact: true }).click();
+    } else {
+      await page.getByRole('button', { name: 'Insert', exact: true }).click();
+      await page.getByRole('button', { name: 'Frame F5', exact: true }).click();
+    }
+    const edited = await read();
+    expect(edited.duration).toBe(15);
+    expect(edited.layers.map(layer => layerFrameCount(layer, edited.duration))).toEqual([12, 15, 7]);
+    expect(edited.layers.map(layer => layer.keys.filter(key => !key.endOfLayer).map(key => key.frame)))
+      .toEqual([[0, 8], [0, 10], [0, 5]]);
+    await timeline.press('Control+z');
+    await expect.poll(read).toEqual(project);
+    await timeline.press('Control+Shift+z');
+    await expect.poll(read).toEqual(edited);
+  });
+}
+
 for (const command of ['F5', 'F6', 'F7', 'context menu'] as const) {
   test(`timeline insertion with ${command} edits every selected row at the same frame`, async ({ page }) => {
     const project = insertionFixture();

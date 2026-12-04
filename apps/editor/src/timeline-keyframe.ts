@@ -20,47 +20,47 @@ import { timelineHeldKey, timelineTweenCell, tweenCellKind } from './timeline-tw
 import { prepareTimelineTween } from './timeline-tween';
 
 const preparing = new WeakMap<Project, { invalid: boolean }>();
-function insertTimeAfter(span: LiveMotionSpan, at: number): LiveMotionSpan {
+function insertTimeAfter(span: LiveMotionSpan, at: number, count: number): LiveMotionSpan {
   if (span.end <= at) return span;
-  if (span.start > at) return {...span, start:span.start+1, end:span.end+1};
-  const shifted = {...span, end:span.end+1};
+  if (span.start > at) return {...span, start:span.start+count, end:span.end+count};
+  const shifted = {...span, end:span.end+count};
   for (const {field} of liveColorChannels) {
     const keys = span[field];
-    if (keys) shifted[field] = keys.map(key => span.start+key.offset > at ? {...key,offset:key.offset+1} : key);
+    if (keys) shifted[field] = keys.map(key => span.start+key.offset > at ? {...key,offset:key.offset+count} : key);
   }
   for (const {field} of liveNumericChannels) {
     const keys = span[field];
-    if (keys) shifted[field] = keys.map(key => span.start+key.offset > at ? {...key,offset:key.offset+1} : key);
+    if (keys) shifted[field] = keys.map(key => span.start+key.offset > at ? {...key,offset:key.offset+count} : key);
   }
   if (span.gradientColorTracks) shifted.gradientColorTracks=span.gradientColorTracks.map(row=>({...row,
-    keys:row.keys.map(key=>span.start+key.offset>at ? {...key,offset:key.offset+1} : key)
+    keys:row.keys.map(key=>span.start+key.offset>at ? {...key,offset:key.offset+count} : key)
   }));
   return shifted;
 }
 export type TimelineCellCommand =
   'key' | 'blank' | 'frame' | 'plain' | 'remove-motion' | 'remove-shape';
 
-function annotationsAfterInsertion(source: Project, layers: ReadonlySet<string>, at: number) {
+function annotationsAfterInsertion(source: Project, layers: ReadonlySet<string>, at: number, count: number) {
   const annotations: Pick<Project, 'frameLabels' | 'frameComments' | 'frameScripts'> = {};
   mapFrameAnnotations(source, annotations, entry =>
     entry.layerId !== undefined && layers.has(entry.layerId) && entry.frame > at
-      ? { ...entry, frame: entry.frame + 1 } : entry);
+      ? { ...entry, frame: entry.frame + count } : entry);
   return annotations;
 }
 
 export function prepareTimelineRowInsertions(source: Project, layerIds: readonly string[], at: number,
-    action: TimelineCellCommand, validate: () => void, symbolId?: string) {
+    action: TimelineCellCommand, validate: () => void, symbolId?: string, count = 1) {
   let candidate = source;
   const batchAnnotations = layerIds.length > 1 && action === 'frame' &&
     (source.frameLabels?.length || source.frameScripts?.length || source.frameComments?.length);
   // Adjacent annotated keys can move together into each other's old columns.
   // Resolve ownership on the complete block before preparing individual rows.
-  const annotations = batchAnnotations ? annotationsAfterInsertion(source, new Set(layerIds), at) : undefined;
+  const annotations = batchAnnotations ? annotationsAfterInsertion(source, new Set(layerIds), at, count) : undefined;
   if (annotations) {
     candidate = { ...source };
     publishFrameAnnotations(candidate, {});
   }
-  for (const id of layerIds) candidate = prepareTimelineFrameInsertion(candidate, id, at, action, validate, symbolId);
+  for (const id of layerIds) candidate = prepareTimelineFrameInsertion(candidate, id, at, action, validate, symbolId, count);
   if (annotations) {
     publishFrameAnnotations(candidate, annotations);
     validateProject(candidate);
@@ -105,6 +105,7 @@ export function prepareTimelineFrameInsertion(
   action: TimelineCellCommand,
   validate: () => void = () => {},
   symbolId?: string,
+  count = 1,
 ): Project {
   const prior = preparing.get(source);
   if (prior) {
@@ -135,12 +136,14 @@ export function prepareTimelineFrameInsertion(
       !['key', 'blank', 'frame', 'plain', 'remove-motion', 'remove-shape'].includes(action)
     )
       throw Error('Choose a frame from 1 to 100000 and a valid insertion type.');
+    if (!Number.isSafeInteger(count) || count < 1 || (action !== 'frame' && count !== 1))
+      throw Error('Choose a valid number of frames to insert.');
     const blank = action === 'blank';
     const sourceLayer = source.layers.find(layer => layer.id === layerId);
     if (!sourceLayer || sourceLayer.locked) throw Error('Timeline layer is locked or missing.');
     const originalLength = layerFrameCount(sourceLayer, source.duration);
-    const nextLength = action === 'frame' && at < originalLength
-      ? originalLength + 1 : Math.max(originalLength, at + 1);
+    const nextLength = action === 'frame'
+      ? Math.max(originalLength, at) + count : Math.max(originalLength, at + 1);
     const duration = Math.max(source.duration, nextLength);
     if (duration > 100000) throw Error('Timeline duration limit exceeded.');
     let candidate = structuredClone(source);
@@ -205,13 +208,13 @@ export function prepareTimelineFrameInsertion(
             ...candidate,
             layers: candidate.layers.map((l) => (l === layer ? exposureLayer : l)),
           };
-          editRootExposure(exposure, layerId, at, 'insert-frame', duration);
+          editRootExposure(exposure, layerId, at, 'insert-frame', duration, count);
           candidate.duration = exposure.duration;
           publishFrameAnnotations(candidate, exposure);
           if (exposure.audioClips) candidate.audioClips = exposure.audioClips;
           else delete candidate.audioClips;
           layer.keys = exposureLayer.keys;
-          layer.liveMotionSpans = spans.map(span => insertTimeAfter(span,at));
+          layer.liveMotionSpans = spans.map(span => insertTimeAfter(span, at, count));
           validateProject(candidate);
           for (const [i, span] of layer.liveMotionSpans.entries()) {
             if (spans[i].end <= at) continue;
@@ -219,7 +222,7 @@ export function prepareTimelineFrameInsertion(
             sampler.dispose();
             current();
           }
-        } else editRootExposure(candidate, layerId, at, 'insert-frame', duration);
+        } else editRootExposure(candidate, layerId, at, 'insert-frame', duration, count);
       }
     } else if (remembered && !removing) {
       if (blank) throw Error('Remove the tween before inserting a blank key inside it.');
@@ -322,9 +325,9 @@ export function prepareTimelineFrameInsertion(
     const editedLayer = candidate.layers.find((layer) => layer.id === layerId)!;
     const expectedSettings = { ...source };
     if (action === 'frame' && at < originalLength) {
-      publishFrameAnnotations(expectedSettings, annotationsAfterInsertion(source, new Set([layerId]), at));
+      publishFrameAnnotations(expectedSettings, annotationsAfterInsertion(source, new Set([layerId]), at, count));
       if (source.audioClips?.length) expectedSettings.audioClips = source.audioClips.map(clip =>
-        clip.layerId === layerId && clip.startFrame > at ? { ...clip, startFrame: clip.startFrame + 1 } : clip);
+        clip.layerId === layerId && clip.startFrame > at ? { ...clip, startFrame: clip.startFrame + count } : clip);
     }
     const outsideKeys = (keys: typeof editedLayer.keys) => keys
       .filter(key => !extendingLayer || !key.endOfLayer || key.frame !== originalLength)
@@ -354,7 +357,7 @@ export function prepareTimelineFrameInsertion(
       (action === 'frame'
         ? selectionTrajectoryStamp(editedLayer.liveMotionSpans) !==
             selectionTrajectoryStamp(
-              originalLayer.liveMotionSpans?.map(span => insertTimeAfter(span,at)),
+              originalLayer.liveMotionSpans?.map(span => insertTimeAfter(span, at, count)),
             ) ||
           selectionTrajectoryStamp({
             ...editedLayer,
@@ -369,7 +372,7 @@ export function prepareTimelineFrameInsertion(
           selectionTrajectoryStamp(editedLayer.keys) !==
             selectionTrajectoryStamp(
               (extendingLayer ? originalLayer.keys.filter(key => !key.endOfLayer || key.frame !== originalLength) : originalLayer.keys)
-                .map((key) => at < originalLength && key.frame > at ? { ...key, frame: key.frame + 1 } : key)
+                .map((key) => at < originalLength && key.frame > at ? { ...key, frame: key.frame + count } : key)
                 .filter(key => !key.endOfLayer || key.frame !== duration)
                 .concat(extendingLayer && originalLength === 0 ? [{ frame: 0, shapes: [] }] : []),
             )

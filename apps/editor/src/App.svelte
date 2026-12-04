@@ -7098,10 +7098,11 @@
       const openMotion = openMotionAt(activeLayer, timelineAt);
       const tweenKind = openMotion ? 'motion' : tween && tweenCellKind(tween.span);
       const tweenBlocked = locked || sampledStageMode || !!liveCurveConfig || multiFrameArtworkMode;
-      const insertionLayers = timelineInsertionLayers(timelineAt);
+      const insertion = timelineInsertionRange(timelineAt);
+      const insertionLayers = insertion.layers;
       const insertionBlocked = project.layers.some(layer => layer.locked && insertionLayers.includes(layer.id));
-      const insertFrameAtLimit = project.duration === 100000 && project.layers.some(layer =>
-        insertionLayers.includes(layer.id) && layerFrameCount(layer, project.duration) === project.duration);
+      const insertFrameAtLimit = project.layers.some(layer => insertionLayers.includes(layer.id) &&
+        Math.max(layerFrameCount(layer, project.duration), insertion.start) + insertion.end - insertion.start + 1 > 100000);
       const conversionBlocked = timelineAt >= project.duration || !!futureTimelineBlock || sampledStageMode ||
         !!liveCurveConfig || multiFrameArtworkMode ||
         (automaticTweenLayers().length === 1 && (locked || !keyAt(activeLayer, frame).shapes.length));
@@ -12614,10 +12615,12 @@
   function timelineInsertionFrame() {
     return futureTimelineBlock?.at ?? futureTimelineCell?.frame ?? frame;
   }
-  function timelineInsertionLayers(at: number) {
+  function timelineInsertionRange(at: number) {
     const start = futureTimelineBlock?.start ?? timelineRangeStart;
     const end = futureTimelineBlock?.end ?? timelineRangeEnd;
-    return at >= start && at <= end ? automaticTweenLayers() : [layerId];
+    return at >= start && at <= end
+      ? { start, end, layers: automaticTweenLayers() }
+      : { start: at, end: at, layers: [layerId] };
   }
   function keyframe(blank = false,at=timelineInsertionFrame()) {insertTimelineCell(blank?'blank':'key',at);}
   function insertTimelineCell(action:TimelineCellCommand,at:number,keepFrameSelected=false) {
@@ -12628,7 +12631,11 @@
         const original=project,sourceHistory=history,revision=historyTick,sourceFrame=frame,track=layerId,scope=JSON.stringify(groupScope),selection=selectionTrajectoryStamp(selected),folder=projectFolder,savedManifest=manifest,futurePick=futureTimelineCell,futureBlock=futureTimelineBlock;
         const removing=action==='remove-motion'||action==='remove-shape';
         if(removing&&multiFrameArtworkMode)return;
-        const tracks=removing?[track]:timelineInsertionLayers(at), trackSelection=JSON.stringify(tracks);
+        const insertion = timelineInsertionRange(at);
+        const position = action === 'frame' ? insertion.start : at;
+        const count = action === 'frame' ? insertion.end - insertion.start + 1 : 1;
+        const tracks = removing ? [track] : insertion.layers;
+        const selectionStamp = JSON.stringify(insertion);
         if (tracks.some(id => original.layers.find(layer => layer.id === id)?.locked))
           throw Error('Unlock the selected layers before inserting frames.');
         validateLiveGraphicData(original);validateProject(original);
@@ -12637,12 +12644,12 @@
         const admit = () => {
           current();
           if (futureTimelineCell !== futurePick || futureTimelineBlock !== futureBlock ||
-              (removing && multiFrameArtworkMode) || (!removing && JSON.stringify(timelineInsertionLayers(at)) !== trackSelection))
+              (removing && multiFrameArtworkMode) || (!removing && JSON.stringify(timelineInsertionRange(at)) !== selectionStamp))
             throw Error('The selected timeline cells changed. Try again.');
         };
         admit();const before=structuredClone($state.snapshot(original)) as Project;admit();
         if(selectionTrajectoryStamp(before)!==stamp)throw Error('Original keyframe snapshot changed.');
-        const candidate=prepareTimelineRowInsertions(before,tracks,at,action,admit,scopedSymbol?.session.id);
+        const candidate=prepareTimelineRowInsertions(before,tracks,position,action,admit,scopedSymbol?.session.id,count);
         const output=selectionTrajectoryStamp(candidate);
         const chosen=action==='frame'||removing?[...selected]:candidate.layers.find(l=>l.id===track)!.keys.find(k=>k.frame===at)!.shapes.map(s=>s.id);
         const label=action==='frame'?'Insert frame':action==='blank'?'Insert blank keyframe':action==='plain'?'Insert plain keyframe':action==='remove-motion'?'Remove motion tween':action==='remove-shape'?'Remove shape tween':'Insert keyframe';
@@ -12650,9 +12657,9 @@
         const recovery=JSON.stringify({project:candidate,folder,manifest:savedManifest}),commit=sourceHistory.prepareRecord(before,label);
         validateProject(candidate);validateLiveGraphicData(candidate);admit();
         if(selectionTrajectoryStamp(candidate)!==output||selectionTrajectoryStamp(before)!==stamp)throw Error('Prepared keyframe changed before publication.');
-        commit();futureTimelinePick=null;futureTimelineRange=null;project=candidate;frame=at;selected=chosen;paintRegion=[];groupScope=[];nodeSelection=null;nodeIndices=[];
-        timelineBlockSelected = tracks.length > 1;
-        frameAnchor=keepFrameSelected||tracks.length>1?at:null;
+        commit();futureTimelinePick=null;futureTimelineRange=null;project=candidate;frame=count > 1 ? insertion.end : at;selected=chosen;paintRegion=[];groupScope=[];nodeSelection=null;nodeIndices=[];
+        timelineBlockSelected = tracks.length > 1 || count > 1;
+        frameAnchor = timelineBlockSelected || keepFrameSelected ? position : null;
         frameAnchorLayer=track;
         playing=false;historyTick++;dirty=true;status=label;error='';
         try{writeProjectRecovery(recovery);}catch{status='Recovery cache is full; save the project folder.';}

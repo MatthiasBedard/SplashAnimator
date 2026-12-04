@@ -486,10 +486,12 @@ export function editRootExposure(
   frame: number,
   action: 'insert-frame' | 'remove-key',
   insertDuration = project.duration + 1,
+  count = 1,
 ) {
   const layer = editableLayerAt(project, layerId, frame);
   const extend = action === 'insert-frame';
-  if (extend && (!Number.isSafeInteger(insertDuration) || insertDuration < project.duration || insertDuration > 100000))
+  if (extend && (!Number.isSafeInteger(count) || count < 1 || count > 100000 ||
+      !Number.isSafeInteger(insertDuration) || insertDuration < project.duration || insertDuration > 100000))
     throw new Error('Timeline duration limit exceeded.');
   const index = extend ? -1 : layer.keys.findIndex((key) => key.frame === frame);
   if (!extend && (frame === 0 || index < 0)) return;
@@ -500,23 +502,23 @@ export function editRootExposure(
   if (bound) validateProject(project);
   const duration = extend ? insertDuration : project.duration;
   const keys = extend
-    ? layer.keys.map((key) => (key.frame > frame ? { ...key, frame: key.frame + 1 } : key))
+    ? layer.keys.map((key) => (key.frame > frame ? { ...key, frame: key.frame + count } : key))
     : layer.keys.filter((_, i) => i !== index);
   if (extend && keys.at(-1)?.endOfLayer && keys.at(-1)!.frame === duration) keys.pop();
   const candidate = { ...project, duration, layers: project.layers.map(l => l === layer ? { ...layer, keys } : l) };
   mapFrameAnnotations(project, candidate, entry => {
     if (entry.layerId !== layerId) return entry;
     if (!extend && entry.frame === frame) return null;
-    return extend && entry.frame > frame ? { ...entry, frame: entry.frame + 1 } : entry;
+    return extend && entry.frame > frame ? { ...entry, frame: entry.frame + count } : entry;
   });
   if (ownedAudio) publishAudioClips(candidate, planAudioFrameAnchors(project.audioClips!, [layerId], project.duration, duration,
-    { kind: 'insert', at: frame + 1, count: 1 }));
+    { kind: 'insert', at: frame + 1, count }));
   if (removedAudio) publishAudioClips(candidate, project.audioClips!.filter(clip =>
     clip.layerId !== layerId || clip.startFrame !== frame));
   if (bound) {
     const next = { ...layer, keys };
     if (extend) {
-      validateShiftedOpacityStart(project, next, frame + 1, 1);
+      validateShiftedOpacityStart(project, next, frame + 1, count);
     } else {
       const following = layer.keys[index + 1]?.frame ?? duration;
       for (const binding of project.opacityBindings ?? []) {
