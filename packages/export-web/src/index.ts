@@ -51,7 +51,8 @@ import { graphicVisibilityOwner } from '../../animation/src/placement-visibility
 import { graphicTransformOwner, captureReplayTransforms, replayTransformByteLimit, replayTransformSize, type TransformEntry } from '../../animation/src/placement-transform';
 import { captureSpawnArtwork, replaySpawnByteLimit, replaySpawnField, replaySpawnSize, scriptGraphicsLayer, type SpawnedGraphic } from '../../animation/src/spawn-artwork';
 import { encodeReplayWave } from './replay-wave';
-import { htmlEventAudio, htmlEventPlayback, htmlSoundtrackSource, soundtrackPlayback, type HTMLSoundtrack } from './html-soundtrack';
+import { prepareScriptEventSound } from './script-event-sound';
+import { decodeEventBuffer, htmlEventAudio, htmlEventPlayback, htmlSoundtrackSource, soundtrackPlayback, type HTMLSoundtrack } from './html-soundtrack';
 import { htmlButtonAudio, htmlButtonPlayback, type HTMLButtonSounds } from './button-sounds';
 /** Bound raster allocation independently of editable document geometry. */
 export function captureDimensions(width:number,height:number,scale:number){
@@ -946,13 +947,15 @@ if(next<poses.length)requestAnimationFrame(play);}catch{c.dataset.capture='error
   const standaloneSound = webFiles && soundData
     ? addWebMedia(webFiles, `assets/audio/soundtrack.${soundtrack?.format === 'opus' ? 'ogg' : 'wav'}`, soundData)
     : soundData;
-  const artworkReady = `Promise.all([ready,document.fonts.ready]).then(()=>{    draw(0,0,0);
+  const scriptedEvents = movieScripts && eventAudio && !eventAudio.movieLoop && eventAudio.cues.length > 0;
+  const eventReady = scriptedEvents ? `,(${prepareScriptEventSound.toString()})(c,p.fps,${JSON.stringify(eventAudio)},localMedia,${decodeEventBuffer.toString()}).then(present=>{c.splashPresentAudio=present;})` : '';
+  const artworkReady = `Promise.all([ready,document.fonts.ready${eventReady}]).then(()=>{    draw(0,0,0);
     c.splashPresentScriptFrame=(frame,tick)=>{draw(0,frame,tick);c.dataset.frame=String(frame);c.dataset.tick=String(tick);};
     c.dataset.frame='0';c.dataset.tick='0';c.dataset.scriptArtwork='ready';
     c.dispatchEvent(new Event('splash-script-artwork'));
   }).catch(()=>{c.dataset.scriptArtwork='error';c.dispatchEvent(new Event('splash-script-artwork'));});`;
   const scriptedSound = movieScripts && !!standaloneSound;
-  const standalonePlayback = scriptedSound ? artworkReady : eventAudio ? htmlEventPlayback(eventAudio, !!webFiles, stops.length > 0) : standaloneSound ? soundtrackPlayback(onePassSoundtrack, stops.length > 0) : interactiveArtwork ? artworkReady
+  const standalonePlayback = scriptedSound || scriptedEvents ? artworkReady : eventAudio ? htmlEventPlayback(eventAudio, !!webFiles, stops.length > 0) : standaloneSound ? soundtrackPlayback(onePassSoundtrack, stops.length > 0) : interactiveArtwork ? artworkReady
     : stops.length ? `Promise.all([ready,document.fonts.ready]).then(()=>(
       ${playWithFrameStops.toString()})(c,document.getElementById('resume-animation'),p.fps,p.duration,frameStops,draw));`
     : `ready.then(()=>requestAnimationFrame(draw)).catch(error=>{
@@ -968,7 +971,7 @@ if(next<poses.length)requestAnimationFrame(play);}catch{c.dataset.capture='error
   const windowResolution = web?.sizing === 'device';
   const useStageLayout = !!web || !!embeddedButtonSounds?.size;
   const canvasStyle = useStageLayout ? webCanvasLayout(web?.sizing ?? 'fit', output.width, output.height, hasAudio) : '';
-  const playControl = scriptedSound ? '<button type="button" id="script-sound" hidden>Enable sound</button>' : hasSoundtrack ? `<button type="button" disabled>${wave ? 'Play replay' : 'Play animation'}</button>` : '';
+  const playControl = scriptedEvents ? '<button type="button" id="enable-script-audio" hidden>Enable sound</button>' : scriptedSound ? '<button type="button" id="script-sound" hidden>Enable sound</button>' : hasSoundtrack ? `<button type="button" disabled>${wave ? 'Play replay' : 'Play animation'}</button>` : '';
   const audioControls = eventAudio || hasButtonAudio
     ? `<div class="event-transport" role="group" aria-label="Audio controls">${playControl}${eventAudio?.cues.length ? '<button type="button" id="stop-event-sounds" disabled>Stop Event sounds</button>' : ''}${eventAudio?.movieLoop ? '<button type="button" id="stop-audio-animation" disabled>Stop animation</button>' : ''}${hasButtonAudio ? '<button type="button" id="button-sounds">Enable button sounds</button>' : ''}</div>`
     : playControl;
@@ -1112,7 +1115,7 @@ ${captureFrame !== undefined && transparentCapture ? "x.clearRect(0,0,p.width,p.
   continue;
 }
 if(s.maskLayers&&(s.blurRadius||s.blendMode||s.tint)){blurDrawing(target,{blurRadius:s.blurRadius,blendMode:s.blendMode,tint:s.tint,opacity:s.opacity,worldBounds:s.worldBounds},tile=>{const previous=reservedMaskPixels;reservedMaskPixels=tile.maskReservedPixels;try{render([{...s,blurRadius:undefined,blendMode:undefined,tint:undefined,opacity:1}],layer,clocks,instanceId,tile${resolveTextOwner ? ',textOwner' : ''});}finally{reservedMaskPixels=previous;}},reservedMaskPixels);continue;}if(s.maskLayers){const reserve=reservedMaskPixels;reservedMaskPixels+=s.masks.length?3*target.canvas.width*target.canvas.height:0;try{compositeMasks(target,s.maskLayers,s.masks,(dest,id)=>render(s.maskLayers.find(l=>l.id===id).shapes,layer,clocks,instanceId,dest${resolveTextOwner ? ',textOwner' : ''}),reserve,1,s.opacity);}finally{reservedMaskPixels=reserve;}continue;}if(s.button!==undefined){if(hidden?.has(p.buttons[s.button].token))continue;const state=buttonRuntime.state(s.button);const sampled=buttonMovies.sample(s.button,state,seconds);stateFrames.set(s.button,sampled);render(buttonRuntime.pose(s.button),'root',sampled,p.buttons[s.button].instanceId,target${resolveTextOwner ? ',textOwner' : ''});continue;}const frames=s.movie===undefined?undefined:p.movieFrames[s.movie];if(frames){const id=instanceId===undefined?s.id:'preview'+s.id.slice(instanceId.length);const local=(clocks[layer+'/'+id+'/'+s.symbolId]??0)%frames.length;${movieScripts ? `if(s.clip){const desc={...s.clip,id:s.id,symbolId:s.symbolId,layerId:layer,token:JSON.stringify([layer,s.id,s.symbolId]),currentFrame:(local+s.symbolPlayback.firstFrame)%frames.length,totalFrames:frames.length,visible:true,mouseEnabled:true,mouseChildren:true,buttonMode:false,useHandCursor:true};movieArtwork.draw(target,desc,(dest,index)=>render(frames[(index-s.symbolPlayback.firstFrame%frames.length+frames.length)%frames.length],layer,clocks,instanceId,dest),(dest,fx,draw)=>blurDrawing(dest,fx,draw,reservedMaskPixels));continue;}` : ''}render(frames[local],layer,clocks,instanceId,target${resolveTextOwner ? ',textOwner' : ''});}else paint(target,s,layout,s.bitmap?images[s.bitmap.assetId]:undefined,richPaint${resolveTextOwner ? ',textOwner' : ''});}}${p.layerMasks?.length?`compositeMasks(x,p.layers,p.layerMasks,(target,id)=>{const l=rootPoses.find(l=>l.id===id);if(!l)return;reservedMaskPixels+=maskScratchPixels;try{for(const s of l.shapes){target.save();try{if(s.opacityOwner)target.globalAlpha*=rootOpacity(s.opacityOwner,f);render([s],l.id,movies,undefined,target);}finally{target.restore();}}}finally{reservedMaskPixels-=maskScratchPixels;}},p.assets.reduce((n,a)=>n+(a.bitmap?a.bitmap.width*a.bitmap.height:0),0));`:channels.length?`for(const l of rootPoses)for(const s of l.shapes){if(!s.opacityOwner){render([s],l.id);continue;}x.save();try{x.globalAlpha*=rootOpacity(s.opacityOwner,f);render([s],l.id);}finally{x.restore();}}`:'for(const l of rootPoses)render(l.shapes,l.id);'}${windowResolution ? '});' : ''}if(exactFrame===undefined)requestAnimationFrame(draw)}
-${movieScripts && eventAudio ? artworkReady : ''}
+${movieScripts && eventAudio && !scriptedEvents ? artworkReady : ''}
 ${playback ?? (trajectory ? `Promise.all([ready,document.fonts.ready]).then(async()=>{const poses=${JSON.stringify(trajectory).replace(/</g, '\\u003c')};let hiddenButtons;for(let i=0;i<poses.length;i++){hiddenButtons=poses[i].hiddenButtons??hiddenButtons;${textData ? 'presentText=i===poses.length-1;' : ''}draw(0,poses[i].frame,poses[i].tick,poses[i].buttonState,hiddenButtons);if(i%32===31)await new Promise(resolve=>setTimeout(resolve,0));}c.dataset.frame=String(poses.at(-1).frame);c.dataset.tick=String(poses.at(-1).tick);c.splashButtonAt=(x,y)=>buttonRuntime.targetAt(x,y);c.dataset.capture='ready';}).catch(()=>{c.dataset.capture='error';});` : captureFrame === undefined ? standalonePlayback : captureFrame === 'sequence' ? `Promise.all([ready,document.fonts.ready]).then(()=>{let next=0;c.addEventListener('capture-next',()=>{try{if(next>=p.duration)throw new Error('Capture finished');draw(0,next);c.dataset.frame=String(next++);c.dataset.capture='ready';}catch{c.dataset.capture='error';}});c.dataset.capture='waiting';}).catch(()=>{c.dataset.capture='error';});` : `Promise.all([ready,document.fonts.ready]).then(async()=>{for(let f=0;f<=${captureFrame};f++){draw(0,f);if(f%32===31)await new Promise(resolve=>setTimeout(resolve,0));}c.dataset.capture="ready";}).catch(()=>{c.dataset.capture="error";});`)}
 
 `;

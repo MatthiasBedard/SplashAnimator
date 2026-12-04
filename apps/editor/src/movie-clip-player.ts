@@ -8,6 +8,7 @@ import type {
 export function startMovieClipPlayer() {
   const canvas = document.querySelector('canvas') as HTMLCanvasElement & {
     splashPresentScriptFrame?: (frame: number, tick: number) => void;
+    splashPresentAudio?: (frame: number, playing: boolean) => void;
     splashMovieArtwork: {
       apply(changes: MovieChange[]): void;
       clips(): MovieDescriptor[];
@@ -225,6 +226,7 @@ export function startMovieClipPlayer() {
       canvas.splashMovieArtwork.apply(changes);
       canvas.splashPresentScriptFrame!(frame, tick);
       syncSound(frame, data.playing);
+      canvas.splashPresentAudio?.(frame, data.playing);
     } catch (error) {
       fail(String(error));
       return;

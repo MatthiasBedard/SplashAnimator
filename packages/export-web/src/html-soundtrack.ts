@@ -66,11 +66,40 @@ export function htmlEventAudio(soundtrack: HTMLSoundtrack, frames: number, fps: 
   return { main, cues, channels, sampleRate, gain: events?.gain ?? 1, movieLoop, onePass: soundtrack.onePass === true };
 }
 
+export async function decodeEventBuffer(audio: AudioContext, file: {path: string; frames: number},
+  manifest: {channels: number; sampleRate: number}, local: Record<string, string> | undefined, signal: AbortSignal) {
+  const {path, frames: length} = file;
+  const source = local?.[path] ?? path, prefix = 'data:audio/wav;base64,';
+  const expected = 44 + length * manifest.channels * 2;
+  let bytes: ArrayBuffer;
+  if (source.startsWith(prefix)) {
+    // Embedded app audio is available even with a connect-src 'none' policy.
+    if (source.length - prefix.length !== Math.ceil(expected / 3) * 4) throw Error('Audio file size changed.');
+    const wave = atob(source.slice(prefix.length));
+    if (wave.length !== expected) throw Error('Audio file size changed.');
+    const decoded = new Uint8Array(expected);
+    for (let i = 0; i < expected; i++) decoded[i] = wave.charCodeAt(i);
+    bytes = decoded.buffer;
+  } else {
+    const response = await fetch(source, { signal: signal });
+    if (!response.ok) throw Error('Audio file could not be loaded.');
+    bytes = await response.arrayBuffer();
+  }
+  signal.throwIfAborted();
+  if (bytes.byteLength !== expected) throw Error('Audio file size changed.');
+  const wave = await audio.decodeAudioData(bytes);
+  signal.throwIfAborted();
+  if (wave.length !== length || wave.sampleRate !== manifest.sampleRate || wave.numberOfChannels !== manifest.channels)
+    throw Error('Audio file layout changed.');
+  return wave;
+}
+
 function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, stopEvents: HTMLButtonElement | null,
   stopAnimation: HTMLButtonElement | null, ready: Promise<unknown>,
   draw: (timestamp: number, frame: number) => void, frames: number, fps: number,
   manifest: ReturnType<typeof htmlEventAudio>, local: Record<string, string> | undefined, embedded: boolean,
   start: typeof import('../../audio/src/playback').startMovieAudioWithEvents,
+  decodeBuffer: typeof decodeEventBuffer,
   stops?: ReturnType<typeof import('./frame-stops').createFrameStopCursor>) {
   let held: number | undefined;
   let context: AudioContext | undefined, playback: ReturnType<typeof start> | undefined;
@@ -153,30 +182,9 @@ function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, 
       const audio = new AudioContext({ sampleRate: manifest.sampleRate });
       context = audio;
       const running = audio.resume();
-      const decode = async ({ path, frames: length }: { path: string; frames: number }) => {
-        const source = local?.[path] ?? path, prefix = 'data:audio/wav;base64,';
-        const expected = 44 + length * manifest.channels * 2;
-        let bytes: ArrayBuffer;
-        if (source.startsWith(prefix)) {
-          // Embedded app audio is available even with a connect-src 'none' policy.
-          if (source.length - prefix.length !== Math.ceil(expected / 3) * 4) throw Error('Audio file size changed.');
-          const wave = atob(source.slice(prefix.length));
-          if (wave.length !== expected) throw Error('Audio file size changed.');
-          const decoded = new Uint8Array(expected);
-          for (let i = 0; i < expected; i++) decoded[i] = wave.charCodeAt(i);
-          bytes = decoded.buffer;
-        } else {
-          const response = await fetch(source, { signal: request.signal });
-          if (!response.ok) throw Error('Audio file could not be loaded.');
-          bytes = await response.arrayBuffer();
-        }
-        request.signal.throwIfAborted();
-        if (bytes.byteLength !== expected) throw Error('Audio file size changed.');
-        const wave = await audio.decodeAudioData(bytes);
-        request.signal.throwIfAborted();
-        if (wave.length !== length || wave.sampleRate !== manifest.sampleRate || wave.numberOfChannels !== manifest.channels)
-          throw Error('Audio file layout changed.');
-        return Array.from({ length: manifest.channels }, (_, channel) => wave.getChannelData(channel));
+      const decode = async (file: {path: string; frames: number}) => {
+        const wave = await decodeBuffer(audio, file, manifest, local, request.signal);
+        return Array.from({length: manifest.channels}, (_, i) => wave.getChannelData(i));
       };
       await running;
       const main = await decode(manifest.main), events = [];
@@ -226,7 +234,7 @@ function runEventAudio(canvas: HTMLCanvasElement, transport: HTMLButtonElement, 
 }
 
 export function htmlEventPlayback(manifest: ReturnType<typeof htmlEventAudio>, usesFolder: boolean, hasStops = false) {
-  return `(${runEventAudio.toString()})(c,document.querySelector('button'),document.getElementById('stop-event-sounds'),document.getElementById('stop-audio-animation'),ready,draw,p.duration,p.fps,${JSON.stringify(manifest)},${usesFolder ? 'localMedia' : 'undefined'},${!usesFolder},${movieAudioPlaybackSource()}${hasStops ? ',frameStops' : ''});`;
+  return `(${runEventAudio.toString()})(c,document.querySelector('button'),document.getElementById('stop-event-sounds'),document.getElementById('stop-audio-animation'),ready,draw,p.duration,p.fps,${JSON.stringify(manifest)},${usesFolder ? 'localMedia' : 'undefined'},${!usesFolder},${movieAudioPlaybackSource()},${decodeEventBuffer.toString()}${hasStops ? ',frameStops' : ''});`;
 }
 
 export function htmlSoundtrackSource(soundtrack: HTMLSoundtrack, frames: number, fps: number) {

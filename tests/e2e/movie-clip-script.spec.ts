@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { join, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { extractWebDownload, readWebDownload, openWebExport } from './web-export-files';
 import { audioFadeFixture } from '../audio-fade-preset';
@@ -152,9 +154,15 @@ actor.addEventListener("click",event=>{
     },
   );
 
-test('a Movie Clip button resumes the exported soundtrack until the next scripted stop', async ({ page }, testInfo) => {
+for (const event of [false, true]) test(event ? 'exported Event audio finishes across a scripted stop' : 'a Movie Clip button resumes the exported soundtrack until the next scripted stop', async ({ page }, testInfo) => {
   const { project, bytes } = audioFadeFixture();
   project.duration = 48;
+  if (event) {
+    project.schemaVersion = 75;
+    project.audioClips![0].startMode = 'event';
+    project.audioClips![0].repeatCount = 6;
+  }
+  const stopFrame = event ? 5 : 36;
   const clip = { id: 'button', name: 'Start', defaultPlayback: 'movie' as const, width: 80, height: 80,
     shapes: [{ id: 'ink', kind: 'ellipse' as const, x: 0, y: 0, width: 80, height: 80, fill: '#ff0000',
       stroke: '#000000', strokeWidth: 0, rotation: 0, points: [] }] };
@@ -162,7 +170,7 @@ test('a Movie Clip button resumes the exported soundtrack until the next scripte
   project.layers[0].keys[0].shapes = [{ ...symbolInstance(clip, 0, 0), instanceName: 'btn1' }];
   project.frameScripts = [
     { frame: 0, source: 'timeline.stop(); stage?.getMovieClip("btn1")?.addEventListener("click", () => timeline.play());' },
-    { frame: 36, source: 'timeline.stop();' },
+    { frame: stopFrame, source: 'timeline.stop();' },
   ];
   await page.addInitScript(project => localStorage.setItem('splash-recovery-v1',
     JSON.stringify({ project, folder: null, manifest: null })), project);
@@ -170,7 +178,7 @@ test('a Movie Clip button resumes the exported soundtrack until the next scripte
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   const settings = await openExportSettings(page);
   await settings.getByLabel('Export format').selectOption('html');
-  await settings.getByLabel('HTML audio format', { exact: true }).selectOption('wav');
+  await expect(settings.getByLabel('HTML audio format', { exact: true })).toHaveValue(event ? 'wav-events' : 'wav');
   await settings.getByLabel('WAV for assets/audio/tone.wav').setInputFiles({
     name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),
   });
@@ -181,9 +189,21 @@ test('a Movie Clip button resumes the exported soundtrack until the next scripte
   const canvas = page.locator('canvas');
   const audio = page.locator('audio');
   await expect.poll(() => canvas.getAttribute('data-tick')).toMatch(/^[1-9]/);
-  await expect(audio).toHaveJSProperty('paused', true);
+  if (!event) await expect(audio).toHaveJSProperty('paused', true);
   const box = (await canvas.boundingBox())!;
   await page.mouse.click(box.x + 40 * box.width / project.width, box.y + 40 * box.height / project.height);
+  if (event) {
+    const track = await readFile(join(dirname(entry), 'assets/audio/soundtrack.wav'));
+    expect(track.subarray(44).some(value => value !== 0)).toBe(false);
+    const voice = await readFile(join(dirname(entry), 'assets/audio/event-1.wav'));
+    expect(voice.subarray(44).some(value => value !== 0)).toBe(true);
+    const stopEvents = page.getByRole('button', {name:'Stop Event sounds'});
+    await expect(canvas).toHaveAttribute('data-frame', String(stopFrame));
+    await expect(stopEvents).toBeEnabled();
+    await expect(stopEvents).toBeDisabled();
+    await expect(canvas).toHaveAttribute('data-frame', String(stopFrame));
+    return;
+  }
   await expect(audio).toHaveJSProperty('paused', false);
   await expect.poll(() => audio.evaluate(a => (a as HTMLAudioElement).currentTime)).toBeGreaterThan(0.1);
   await expect(canvas).toHaveAttribute('data-frame', '36');

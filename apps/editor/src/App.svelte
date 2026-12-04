@@ -13507,7 +13507,8 @@
     videoAudioFiles = {};
     audioExportFiles = {};
     videoRejectClipping = false;
-    htmlAudioFormat = offlineHasSoundtrack ? 'wav' : 'none';
+    modal = 'export';
+    htmlAudioFormat = !offlineHasSoundtrack ? 'none' : independentAudioAvailable ? 'wav-events' : 'wav';
     htmlIncludeMovieAudio = true;
     htmlAudioChannels = 'preserve';
     htmlOpusBitrate = defaultOpusBitrate;
@@ -13516,7 +13517,6 @@
     appIncludeAudio = offlineHasSoundtrack;
     appIncludeMovieAudio=true;appIncludeButtonSounds=true;appIndependentAudio=false;appLoopMovieAudio=false;appRejectClipping=false;
     exportWindowOpen = true;
-    modal = 'export';
   }
   function showExportDialog(node: HTMLDialogElement, visible: boolean) {
     const update = (show: boolean) => {
@@ -22708,8 +22708,8 @@
               <p>{htmlCanvasSizing==='device' ? 'Redraw at the browser’s display resolution as the window resizes. The stage keeps its aspect ratio.' : htmlCanvasSizing==='fit' ? 'Scale up or down to fit the window.' : htmlCanvasSizing==='shrink' ? 'Scale down on smaller windows only.' : 'Use the project dimensions and scroll if needed.'}</p>
               <label>{htmlButtonAssets.length ? 'Timeline audio' : 'Audio'}<select aria-label="HTML audio format" disabled={busy||!offlineHasSoundtrack} bind:value={htmlAudioFormat}>
                 <option value="none">{htmlButtonAssets.length ? 'No timeline audio' : 'No audio'}</option>
-                <option value="opus" disabled={!htmlOpusAvailable}>Opus (smaller file)</option>
-                <option value="wav">WAV (uncompressed)</option>
+                <option value="opus" disabled={!htmlOpusAvailable}>{independentAudioAvailable ? 'Mixed Opus (bake Event sounds into soundtrack)' : 'Opus (smaller file)'}</option>
+                <option value="wav">{independentAudioAvailable ? 'Mixed WAV (bake Event sounds into soundtrack)' : 'WAV (uncompressed)'}</option>
                 {#if independentAudioAvailable}<option value="wav-events">WAV with independent Event and Start sounds</option>{/if}
                 {#if sceneHasMovieAudio}<option value="wav-loop">WAV with looping Movie Clip audio</option>{/if}
               </select></label>
