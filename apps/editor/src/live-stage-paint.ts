@@ -1,3 +1,4 @@
+import { transformVectors, type Matrix } from '../../../packages/geometry/src/affine';
 import { compositeLayerMasks } from '../../../packages/stage/src/layer-mask-compositor';
 import { authoringLayerMasks, DEFAULT_LAYER_OUTLINE, drawLayerOutline } from './layer-outline';
 import { keyAt, type Point, type Project, type Vector } from '../../../packages/document/src';
@@ -25,7 +26,7 @@ import { hit } from '../../../packages/geometry/src';
 import { hitSymbolArtwork } from '../../../packages/geometry/src/symbol-selection';
 import { createMaskedPlacementHit } from './masked-placement-hit';
 
-export type LiveStageTranslation = { layerId: string; ids: ReadonlySet<string>; offset: Point };
+export type LiveStageTranslation = { layerId: string; ids: ReadonlySet<string>; offset: Point; operation?: Matrix };
 
 function artworkRoots(project: Project, layerId: string, frame: number) {
   const layer = project.layers.find(layer => layer.id === layerId)!;
@@ -288,6 +289,11 @@ export function createLiveStagePainter(
             const move = (shape: Vector): Vector => {
               const root = roots?.find(shape.id);
               if (!placement || !root || !placement.ids.has(root.id)) return shape;
+              if (placement.operation) {
+                const transformed = { ...shape };
+                transformVectors([transformed], placement.operation);
+                return transformed;
+              }
               const { x, y } = placement.offset;
               return { ...shape, x: shape.x + x, y: shape.y + y };
             };

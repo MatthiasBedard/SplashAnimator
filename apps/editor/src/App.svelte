@@ -1048,7 +1048,6 @@
   import { inkContour, inkSegment, contourInkPlan } from '../../../packages/geometry/src/ink-contour';
   let inkScope = $state<'object' | 'contour' | 'edge' | 'network'>('object');
   import {
-    symbolEditContext,
     nestedSymbolEditContext,
   } from '../../../packages/geometry/src/symbol-context';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -1530,19 +1529,44 @@
   function canEditSymbolInstance(instance: Vector) {
     return inspectorObject === instance && inspectorCount === 1 && instance.kind === 'symbol' &&
       inspectorMembers.includes(instance) && inspectorLayer.visible && !inspectorLocked &&
-      !penDraft && !busy && !pendingDrawingJobs && !playing && !liveInputBlocked() &&
+      !penDraft && !busy && !pendingDrawingJobs && !playing && (!liveInputBlocked() || !!pickedTweenRoots && rangeStart === rangeEnd) &&
       !sampledStageMode && !liveCurveConfig;
   }
-  function editSymbolInstance(instance: Vector, label: string, update: () => void) {
+  function editSymbolInstance(instance: Vector, label: string,
+    update: (target: Vector, layer: Project['layers'][number], document: Project) => void, refreshRemembered = false) {
     if (gesture || !canEditSymbolInstance(instance)) return;
-    editInspected(label, update, true);
+    const layer = inspectorLayer, at = frame;
+    if (keyAt(layer, at).frame === at) {
+      editInspected(label, () => update(instance, layer, project), true, refreshRemembered);
+      return;
+    }
+    try {
+      const before = clone(project);
+      const candidate = prepareTimelineFrameInsertion(before, layer.id, at, 'key', undefined, scopedSymbol?.session.id);
+      const next = candidate.layers.find(item => item.id === layer.id)!;
+      const target = keyAt(next, at).shapes.find(shape => shape.id === instance.id);
+      if (!target || target.kind !== 'symbol') throw Error('The selected symbol is missing from this pose.');
+      const original = selectionTrajectoryStamp(candidate);
+      update(target, next, candidate);
+      if (selectionTrajectoryStamp(candidate) === original) return;
+      validateLiveGraphicData(candidate);
+      validateProject(candidate);
+      sampleMovedTweenEndpoints(candidate, layer.id, at);
+      project = candidate;
+      changed(before, label, undefined, refreshRemembered);
+      if (crossLayerMode) {
+        setCrossLayerSelection([multiFrameId(layer.id, at, target.id)]);
+        multiSelectionScope = currentMultiSelectionScope();
+      }
+      error = '';
+    } catch (cause) { error = String(cause); }
   }
   function setSymbolPlayback(instance: Vector, mode: NonNullable<Vector['symbolPlayback']>['mode'], firstFrame: number) {
     if (!['loop', 'once', 'single', 'movie'].includes(mode) ||
         !Number.isInteger(firstFrame) || firstFrame < 0 || firstFrame >= 10000) return;
     if (mode === (instance.symbolPlayback?.mode ?? 'loop') && firstFrame === (instance.symbolPlayback?.firstFrame ?? 0)) return;
-    editSymbolInstance(instance, 'Change symbol playback', () => {
-      const layer = inspectorLayer, key = keyAt(layer, frame);
+    editSymbolInstance(instance, 'Change symbol playback', (instance, layer, document) => {
+      const key = keyAt(layer, frame);
       const movieClock = mode === 'movie' || instance.symbolPlayback?.mode === 'movie';
       instance.symbolPlayback = { mode, firstFrame };
       for (const span of layer.liveMotionSpans ?? []) {
@@ -1563,27 +1587,27 @@
             next.symbolPlayback = { ...(next.symbolPlayback ?? { mode: 'loop', firstFrame: 0 }), keyframeCut: true };
         }
       }
-      if (layer.liveMotionSpans?.length) validateProject(project);
+      if (layer.liveMotionSpans?.length) validateProject(document);
     });
   }
   function renameSymbolInstance(instance: Vector, value: string) {
     const name = value.trim();
     if (name.length > 200 || name === (instance.instanceName ?? '')) return;
-    editSymbolInstance(instance, 'Rename symbol instance', () => {
+    editSymbolInstance(instance, 'Rename symbol instance', instance => {
       if (name) instance.instanceName = name;
       else delete instance.instanceName;
     });
   }
   function swapSymbolInstance(instance: Vector, symbolId: string) {
     if (symbolId === instance.symbolId || !project.symbols?.some(definition => definition.id === symbolId)) return;
-    editSymbolInstance(instance, 'Swap symbol instance', () => {
+    editSymbolInstance(instance, 'Swap symbol instance', (instance, _layer, document) => {
       instance.symbolId = symbolId;
       const scope = scopedSymbol;
       if (scope) {
-        const next = finishSymbolScene(scope.session.definition, scope.initial, project);
-        validateProject({ ...project, symbols: project.symbols!.map(definition => definition.id === next.id ? next : definition) });
+        const next = finishSymbolScene(scope.session.definition, scope.initial, document);
+        validateProject({ ...document, symbols: document.symbols!.map(definition => definition.id === next.id ? next : definition) });
       } else {
-        validateProject(project);
+        validateProject(document);
       }
     });
   }
@@ -1613,10 +1637,11 @@
     }
   }
   function editSymbolInContext() {
-    if (crossSymbol && !symbolEditing) changeCrossLayerMode(false, true);
-    if (symbolEditing || !primary || selected.length !== 1 || !directMember(primary)) return;
+    const instance = crossSymbol?.shape ?? primary;
+    if (symbolEditing || !instance || inspectorCount !== 1 || !directMember(instance)) return;
+    if (crossSymbol) changeCrossLayerMode(false, true);
     if (scopedSymbol) {
-      const instanceId = primary.id, location = { layerId, frame }, groups = [...groupScope];
+      const instanceId = instance.id, location = { layerId, frame }, groups = [...groupScope];
       // A Library definition has no scene instance. Its open canvas supplies the child's reference.
       if (!scopedSymbol.session.context || dirty || scopedSymbol.suspendedParent) {
         openChildFromDraft(instanceId, location, groups);
@@ -1626,11 +1651,11 @@
       return;
     }
     try {
-      const context = symbolEditContext(project, layerId, primary.id, frame);
-      const session = editSymbolContents(primary.symbolId!, true);
+      const context = stageSymbolEditContext(project, layerId, instance.id, frame);
+      const session = editSymbolContents(instance.symbolId!, true);
       if (!session) return;
       session.context = context;
-      session.stagePath={layerId,instanceId:primary.id,frame,children:[],...(groupScope.length?{groups:[...groupScope]}:{})};
+      session.stagePath={layerId,instanceId:instance.id,frame,children:[],...(groupScope.length?{groups:[...groupScope]}:{})};
       admitStageSymbolSession();
       openSharedSymbolScene();
     } catch (e) {
@@ -1980,7 +2005,7 @@
   import { penPreview, penEndpoint } from '../../../packages/geometry/src/pen-preview';
   import { penAnchorAction, penAnchorCursor, preparePenAnchorEdit } from './pen-anchor-edit';
   import {createMotionFrameSampler} from '../../../packages/animation/src/motion-frames';
-  import {admitSymbolGroup,admitSymbolStageContext} from './symbol-stage-ownership';
+  import {admitSymbolGroup,admitSymbolStageContext,stageSymbolEditContext} from './symbol-stage-ownership';
   import {drawPaintTransformHandles,editedGradientKey,hitPaintTransformHandle,type PaintTarget} from './paint-transform-handles';
   import { dragGradientHandle, gradientHandles, type GradientHandle } from '../../../packages/geometry/src/gradient';
   import {currentLayerKeys,currentLayerPointTracks,currentLayerMembers,selectCurrentLayers,previewCurrentLayerChange,prepareCurrentLayerChange,prepareMergedCurrentLayerChange,prepareDeferredCurrentLayerChange,type CrossLayerChange} from './cross-layer-selection';
@@ -3267,7 +3292,13 @@
   const liveActiveInterior=$derived(!!activeLayer.liveMotionSpans?.some(span=>span.start<frame&&frame<span.end));
   const liveVisibleInterior=$derived(project.layers.some(layer=>layer.visible&&layer.liveMotionSpans?.some(span=>span.start<frame&&frame<span.end)));
   function liveInputBlocked(){return liveActiveInterior||liveRangeBlocked;}
-  const shapes = $derived(liveActiveInterior?[]:keyAt(activeLayer, frame).shapes);
+  // Sampled roots are selection data. They never become authored artwork on a click.
+  let tweenPick = $state.raw<{ source: Project; revision: number; at: number; layer: string; roots: Vector[] }>();
+  const pickedTweenRoots = $derived.by(() => tweenPick?.source === project && tweenPick.revision === historyTick &&
+    tweenPick.at === frame && tweenPick.layer === layerId && liveActiveInterior &&
+    (crossLayerMode ? multiSelection?.includes(multiFrameId(layerId, frame, tweenPick.roots[0].id)) :
+      selected.includes(tweenPick.roots[0].id)) ? tweenPick.roots : undefined);
+  const shapes = $derived(liveActiveInterior ? pickedTweenRoots ?? [] : keyAt(activeLayer, frame).shapes);
   function keepsTweenPaintContours() {
     if (activeLayer.drawingMode !== 'merge' || !selected.length) return false;
     const picked = new Set(selected);
@@ -3306,7 +3337,9 @@
     const layer = project.layers.find(l => l.id === track);
     if (!layer || layer.locked || !layer.visible) return;
     const key = keyAt(layer, frame);
-    const shape = key.frame === at ? key.shapes.find(s => s.id === id) : undefined;
+    const artwork = layer.id === layerId && pickedTweenRoots && at === frame ? pickedTweenRoots :
+      key.frame === at ? key.shapes : undefined;
+    const shape = artwork?.find(s => s.id === id);
     return shape && !shape.groups?.length ? { layer, shape } : undefined;
   });
   const crossText = $derived(crossInspectorSelection?.shape.kind === 'text' ? crossInspectorSelection : undefined);
@@ -3489,6 +3522,10 @@
     return hit?.kind === 'skew' || hit?.kind === 'scale';
   }
   function transformSelection(operation: Matrix, label = 'Transform selection', strokeOperation?: Matrix) {
+    if (inspectorObject?.kind === 'symbol' && inspectorCount === 1 && keyAt(inspectorLayer, frame).frame !== frame) {
+      editSymbolInstance(inspectorObject, label, target => transformSelectionVectors([target], operation, strokeOperation));
+      return;
+    }
     if (crossLayerMode) {
       void publishCrossLayerChange(strokeOperation ? { kind: 'transform', matrix: operation, strokeMatrix: strokeOperation }
         : { kind: 'transform', matrix: operation });
@@ -3556,7 +3593,7 @@
     return crossLayerMode ? crossCagePivot() : selectionPivot;
   }
   function canSetSymbolPivot(instance: Vector) {
-    return crossSymbol?.shape === instance
+    return crossSymbol?.shape === instance && !pickedTweenRoots
       ? !crossLayerModeBlocked() && !liveInputBlocked()
       : canEditSymbolInstance(instance);
   }
@@ -3565,12 +3602,12 @@
     if (pivot && ![pivot.x, pivot.y].every(value => Number.isFinite(value) && Math.abs(value) <= 1e8)) return;
     const across = crossSymbol?.shape === instance;
     const revision = historyTick;
-    editInspected(pivot ? 'Move symbol rotation point' : 'Reset symbol rotation point', () => {
+    editSymbolInstance(instance, pivot ? 'Move symbol rotation point' : 'Reset symbol rotation point', (instance, _layer, document) => {
       if (pivot) instance.pivot = pivot;
       else delete instance.pivot;
-      validateProject(project);
-      validateLiveGraphicData(project);
-    }, true);
+      validateProject(document);
+      validateLiveGraphicData(document);
+    });
     if (across && historyTick !== revision) multiSelectionScope = currentMultiSelectionScope();
   }
   let groupScopeOwner: { projectId: string; layerId: string; frame: number } | undefined;
@@ -4112,7 +4149,7 @@
         if (ancestor.id === definition.id) throw Error('A symbol cannot contain itself or an enclosing symbol.');
       const context = scope.session.context
         ? nestedSymbolEditContext(scope.session.context, parentDefinition, instanceId, project.symbols ?? [], location)
-        : { ...symbolEditContext(project, location.layerId, instanceId, location.frame), ...scope.extent };
+        : { ...stageSymbolEditContext(project, location.layerId, instanceId, location.frame), ...scope.extent };
       const placement = scope.stage ? multiply(scope.stage.inverse, context.matrix) : context.matrix;
       const screen = multiply(camera.matrix, placement);
       if (!screen.every(Number.isFinite)) throw Error('The nested symbol placement cannot be represented on this stage.');
@@ -7424,11 +7461,20 @@
     roots: Vector[];
     translation: LiveStageTranslation;
     selectSymbol: boolean;
+    handle?: { cage: TransformFrame; pivot: Point; hit: TransformHit };
     acrossLayers: boolean;
     dragged: boolean;
     admit: () => void;
   };
   let liveTweenMove = $state.raw<LiveTweenMove>();
+
+  const pickedTweenCage = $derived.by(() => {
+    const shape = inspectorObject;
+    if (!pickedTweenRoots || !shape || !pickedTweenRoots.includes(shape)) return;
+    const corners = symbolArtworkCorners(project, shape, layerId, 0, authoringMovieFrames);
+    const cage = selectionTransformFrame([shape], new SvelteMap([[shape, corners]]));
+    if (cage) return { shape, cage, pivot: worldPoint(shape, symbolLocalPivot(shape)) };
+  });
 
   function beginLiveTweenMove(e: PointerEvent, temporarySelect: boolean) {
     const acrossLayers = crossLayerMode;
@@ -7457,8 +7503,22 @@
           throw Error('The tween artwork or stage changed. Try dragging again.');
       };
       const start = ordinaryTransformPoint(e);
-      const pick = painter.foregroundTweenRoot(at, start, 4 / zoom);
-      if (!pick) return false;
+      const box = pickedTweenCage;
+      const mode = acrossLayers ? crossSelectionTransformMode : selectionTransformMode;
+      const hit = box && hitTransformCage(box.cage, box.pivot, start, ordinaryTransformView(), mode);
+      const handle = box && hit ? { cage: box.cage, pivot: box.pivot, hit } : undefined;
+      const pick = handle && box ? { layerId, shapeId: box.shape.id, roots: [box.shape] } :
+        painter.foregroundTweenRoot(at, start, 4 / zoom);
+      if (!pick) {
+        if (pickedTweenRoots) {
+          tweenPick = undefined;
+          selected = [];
+          if (acrossLayers) setCrossLayerSelection([]);
+          e.preventDefault();
+          return true;
+        }
+        return false;
+      }
       const layer = source.layers.find(layer => layer.id === pick.layerId);
       const span = layer?.liveMotionSpans?.find(span => span.start < at && at < span.end);
       if (!layer?.visible || layer.locked || !span || tweenCellKind(span) !== 'motion') return false;
@@ -7476,7 +7536,7 @@
       liveTweenMove = {
         pointer: e.pointerId, at, start, clientStart: { x: e.clientX, y: e.clientY },
         roots, translation: { layerId: pick.layerId, ids, offset: { x: 0, y: 0 } },
-        selectSymbol, acrossLayers, dragged: false, admit,
+        selectSymbol, handle, acrossLayers, dragged: false, admit,
       };
       return true;
     } catch (cause) {
@@ -7503,7 +7563,7 @@
   }
 
   function moveHeldSelection(
-    before: Project, offset: Point, junctionEdits: Iterable<Vector> = [], admit = () => {},
+    before: Project, offset: Point, junctionEdits: Iterable<Vector> = [], admit = () => {}, operation?: Matrix,
   ) {
     const source = project, signature = projectRenderSignature, revision = historyTick;
     const at = frame, track = layerId, scope = scopedSymbol, moving = new Set(selected);
@@ -7519,7 +7579,8 @@
     const key = layer.keys.find(key => key.frame === at)!;
     const moved = key.shapes.filter(shape => moving.has(shape.id));
     if (moved.length !== moving.size) throw Error('The inserted key lost selected artwork.');
-    for (const shape of moved) {
+    if (operation) transformSelectionVectors(moved, operation);
+    else for (const shape of moved) {
       shape.x += offset.x;
       shape.y += offset.y;
     }
@@ -7546,18 +7607,51 @@
       const delta = { x: end.x - move.start.x, y: end.y - move.start.y };
       const moved = Math.hypot(e.clientX - move.clientStart.x, e.clientY - move.clientStart.y) >= 3;
       const dragged = move.dragged || moved;
+      if (move.handle && moved) {
+        const { cage, pivot, hit } = move.handle;
+        if (hit.kind === 'pivot') {
+          const next = { x: pivot.x + delta.x, y: pivot.y + delta.y };
+          if (finish) {
+            cancelLiveTweenMove();
+            setSymbolPivot(move.roots[0], localPoint(move.roots[0], next));
+          } else liveTweenMove = { ...move, dragged: true, translation: { ...move.translation, offset: delta } };
+        } else {
+          const { operation } = previewSelectionTransform(cage, hit, pivot, move.start, end, e);
+          if (finish) {
+            cancelLiveTweenMove();
+            if (operation.some((value, i) => value !== originalStrokeBasis[i]))
+              editSymbolInstance(move.roots[0], 'Transform tween symbol', target => transformSelectionVectors([target], operation));
+          } else liveTweenMove = { ...move, dragged: true, translation: { ...move.translation, operation } };
+        }
+        return;
+      }
       const offset = moved ? snapSelectionOffset(delta, e.altKey, move.roots, move.roots, project, move.start) : { x: 0, y: 0 };
       if (!moved) snapLines = {};
       if (!finish) {
-        if (dragged !== move.dragged || offset.x !== move.translation.offset.x || offset.y !== move.translation.offset.y)
-          liveTweenMove = { ...move, dragged, translation: { ...move.translation, offset } };
+        if (move.translation.operation || dragged !== move.dragged || offset.x !== move.translation.offset.x || offset.y !== move.translation.offset.y)
+          liveTweenMove = { ...move, dragged, translation: { ...move.translation, operation: undefined, offset } };
         return;
       }
       cancelLiveTweenMove();
       const translate = offset.x !== 0 || offset.y !== 0;
-      if (!translate && (dragged || !move.selectSymbol)) return;
-      move.admit();
       const { layerId: track, ids } = move.translation;
+      if (!translate) {
+        if (dragged || !move.selectSymbol) return;
+        move.admit();
+        layerId = track;
+        tweenPick = { source: project, revision: historyTick, at: move.at, layer: track, roots: move.roots };
+        selected = move.acrossLayers ? [] : [...ids];
+        if (move.acrossLayers) {
+          setCrossLayerSelection([...ids].map(id => multiFrameId(track, move.at, id)));
+          multiSelectionScope = currentMultiSelectionScope();
+        }
+        paintRegion = [];
+        frameAnchor = null;
+        timelineBlockSelected = false;
+        error = '';
+        return;
+      }
+      move.admit();
       const at = move.at, sourceHistory = history, stamp = liveStageSourceStamp;
       const before = structuredClone($state.snapshot(project)) as Project;
       move.admit();
@@ -7568,16 +7662,14 @@
       const key = layer.keys.find(key => key.frame === at)!;
       const movedRoots = key.shapes.filter(shape => ids.has(shape.id));
       if (movedRoots.length !== ids.size) throw Error('The inserted tween key lost selected artwork.');
-      if (translate) {
-        for (const shape of movedRoots) {
-          shape.x += offset.x;
-          shape.y += offset.y;
-        }
+      for (const shape of movedRoots) {
+        shape.x += offset.x;
+        shape.y += offset.y;
       }
       validateProject(candidate);
       validateLiveGraphicData(candidate);
-      if (translate) sampleMovedTweenEndpoints(candidate, track, at);
-      const label = translate ? 'Move tween artwork' : 'Insert tween keyframe';
+      sampleMovedTweenEndpoints(candidate, track, at);
+      const label = 'Move tween artwork';
       const prepared = selectionTrajectoryStamp(candidate);
       const recovery = JSON.stringify({ project: candidate, folder: projectFolder, manifest });
       const commit = sourceHistory.prepareRecord(before, label);
@@ -8820,9 +8912,10 @@
         admit();
         const moved = owner.operation.some((n,i)=>n!==[1,0,0,1,0,0][i]);
         const key = keyAt(activeLayer, frame);
-        if (moved && g.kind === 'move' && key.frame !== frame) {
+        const heldSymbolTransform = g.kind === 'resize' && owner.originals.length === 1 && owner.originals[0].kind === 'symbol';
+        if (moved && key.frame !== frame && (g.kind === 'move' || heldSymbolTransform)) {
           const offset = { x: owner.operation[4], y: owner.operation[5] };
-          moveHeldSelection(g.before, offset, owner.junctionEdits?.values(), admit);
+          moveHeldSelection(g.before, offset, owner.junctionEdits?.values(), admit, heldSymbolTransform ? owner.operation : undefined);
           preparedHeldMove = true;
         } else if (moved) {
           const result=clone(owner.originals);
@@ -9494,6 +9587,20 @@
       return;
     }
     const targets = inspectorMembers, layer = inspectorLayer, cross = crossInspectorSelection;
+    if (inspectorObject?.kind === 'symbol' && inspectorCount === 1 &&
+        field !== 'fill' && field !== 'stroke' && field !== 'strokeWidth') {
+      const dimension = field === 'width' || field === 'height';
+      const n = Math.max(dimension ? 0 : -100000, Math.min(100000, Number(value)));
+      if (!Number.isFinite(n) || inspectorObject[field] === n) return;
+      editSymbolInstance(inspectorObject, `Change ${field}`, target => {
+        if (dimension) {
+          const ratio = n / (target[field] || 1);
+          scaleVector(target, field === 'width' ? ratio : 1, field === 'height' ? ratio : 1);
+        }
+        target[field] = n;
+      });
+      return;
+    }
     const textOnly = targets.length > 0 && targets.every(s => s.kind === 'text');
     const preserveContours = field === 'fill' || textOnly || !!scopedSymbol && selected.length === 1 &&
       (field === 'x' || field === 'y') && keepsTweenPaintContours();
@@ -9691,7 +9798,7 @@
         apply: !blocked && canEditSymbolInstance(instance) ? color => {
           const tint = instance.instanceTint;
           if (tint && canEditSymbolInstance(instance))
-            editInspected('Change instance tint', () => applySymbolEffectPatch(instance, { instanceTint: { ...tint, color } }), true, true);
+            editSymbolInstance(instance, 'Change instance tint', target => applySymbolEffectPatch(target, { instanceTint: { ...tint, color } }), true);
         } : undefined });
     } else if (inspectorObject && !inspectorMembers.some(shape => shape.kind === 'symbol')) {
       const object = inspectorObject;
@@ -11640,7 +11747,17 @@
       const valid=()=>crossGroupDraft===groupOwner&&crossLayerMode&&multiFrame&&project===source&&history===sourceHistory&&historyTick===revision&&frame===at&&layerId===track&&crossLayerPolicy===policy&&multiPickForm===mode&&JSON.stringify(multiSelection)===pick&&crossLayerView()===view&&projectFolder===folder&&manifest===savedManifest&&!groupScope.length&&(!busy||(!!job&&crossLayerJob===job))&&!gesture&&!playing&&!preview&&!modal&&!sampledStageMode&&!liveCurveConfig&&!symbolEditing&&crossContextCurrent(context??null)&&(!clipboardCommand||(crossClipboard===clipOwner&&crossClipboardRevision===clipRevision&&(!clipOwner||selectionTrajectoryStamp(clipOwner)===clipSignature)))&&(!job||(crossLayerJob===job&&!job.controller.signal.aborted));
       let copied:CrossLayerClipboard|null=null,copiedSignature='';
       const current=()=>{admitInput?.();groupOwner?.admit();if(!valid()||selectionTrajectoryStamp(source)!==signature||(copied&&selectionTrajectoryStamp(copied)!==copiedSignature))throw Error('Original cross-layer selection, clipboard or input changed. Pick artwork again.');};
-      current();const snapshot=structuredClone($state.snapshot(source));current();if(selectionTrajectoryStamp(snapshot)!==signature)throw Error('Original cross-layer snapshot changed during cloning.');
+      current();
+      if (crossSymbol && keyAt(crossSymbol.layer, at).frame !== at && (change.kind === 'move' || change.kind === 'transform')) {
+        editSymbolInstance(crossSymbol.shape, change.kind === 'move' ? 'Move symbol' : 'Transform symbol', target => {
+          if (change.kind === 'move') { target.x += change.x; target.y += change.y; }
+          else if (change.matrix.some((value, i) => value !== originalStrokeBasis[i]))
+            transformSelectionVectors([target], change.matrix, change.strokeMatrix);
+          current();
+        });
+        return;
+      }
+      const snapshot=structuredClone($state.snapshot(source));current();if(selectionTrajectoryStamp(snapshot)!==signature)throw Error('Original cross-layer snapshot changed during cloning.');
       const request=structuredClone($state.snapshot(change));current();
       const requested=new Set(selection),merges=currentLayerKeys(snapshot,at).some(({layer,keys:[key]})=>layer.drawingMode==='merge'&&key.shapes.some(s=>requested.has(multiFrameId(layer.id,key.frame,s.id))));
       let candidate:Project,retained:string[],deferred:ReturnType<typeof prepareDeferredCurrentLayerChange>=null;
@@ -14564,6 +14681,16 @@
     }
     const cmd = e.ctrlKey || e.metaKey,
       key = e.key.toLowerCase();
+    if (!cmd && key.startsWith('arrow') && e.target === canvas && tool === 'select' &&
+        inspectorObject?.kind === 'symbol' && inspectorCount === 1 && keyAt(inspectorLayer, frame).frame !== frame) {
+      e.preventDefault();
+      const step = e.shiftKey ? 10 : 1;
+      editSymbolInstance(inspectorObject, 'Nudge selection', target => {
+        target.x += key === 'arrowleft' ? -step : key === 'arrowright' ? step : 0;
+        target.y += key === 'arrowup' ? -step : key === 'arrowdown' ? step : 0;
+      });
+      return;
+    }
     if(crossLayerMode&&e.target===canvas&&tool==='select'){
       if(shortcut==='all'){e.preventDefault();setCrossLayerSelection(crossLayerIds());return;}
       if(!cmd&&['delete','backspace'].includes(key)){e.preventDefault();deleteMultipleFrames();return;}
@@ -14839,7 +14966,7 @@
     if(!painter||!needed){if(painter)painter.cancel();return;}
     liveStageMessage='Preparing live stage…';
     const clocks = authoringMovieFrames;
-    void painter.prepare(at,()=>{if(frame!==at||authoringMovieFrames!==clocks||liveStageSerial!==owned||liveStagePainter!==painter)throw Error('Live stage frame changed.');},clocks).then(()=>{if(liveStageSerial===owned){liveStageReady=true;liveStageMessage='Click a tween symbol or drag tween artwork to create a key. Sampled geometry is read-only until it has a key.';liveStageRevision=++liveStagePaintSerial;}},cause=>{if(liveStageSerial===owned){liveStageMessage=String(cause);liveStageRevision=++liveStagePaintSerial;}});
+    void painter.prepare(at,()=>{if(frame!==at||authoringMovieFrames!==clocks||liveStageSerial!==owned||liveStagePainter!==painter)throw Error('Live stage frame changed.');},clocks).then(()=>{if(liveStageSerial===owned){liveStageReady=true;liveStageMessage='Click a tween symbol to select it. Its sampled pose stays read-only until you edit or move it.';liveStageRevision=++liveStagePaintSerial;}},cause=>{if(liveStageSerial===owned){liveStageMessage=String(cause);liveStageRevision=++liveStagePaintSerial;}});
     return()=>{liveStageSerial++;painter.cancel();};
   });
   $effect(()=>{if(liveInputBlocked()){selected=[];paintRegion=[];nodeSelection=null;nodeIndices=[];groupScope=[];}if(liveVisibleInterior&&sampledStageMode){cancelSampledStageDrag();sampledStageMode=false;}});
@@ -16756,7 +16883,7 @@
       authoringMovieFrames,
       authoringButtonPose?.position,
       sampledStageMode,
-      liveTweenMove?.translation.offset,
+      liveTweenMove?.translation, pickedTweenCage,
       sampledSelectionMode,sampledSelectionProposed?.pose.rendered,
       sampledStageProposed ? [sampledStageProposed.x,sampledStageProposed.y,sampledStageProposed.angle,sampledStageProposed.kind,sampledStageProposed.sx,sampledStageProposed.sy,sampledStageProposed.skewAxis,sampledStageProposed.skewAngle,sampledStageProposed.node,sampledStageProposed.tangent,sampledStageProposed.compound,sampledStageProposed.anchor,sampledStageProposed.pivot,sampledStageProposed.groupPivot,sampledStageProposed.trajectory,sampledStageProposed.waypoint,sampledStageProposed.rootTrajectory,sampledStageProposed.rootWaypoint] : null,
       (sampledStageDrag?.authoring||sampledStageDrag?.groupCurve||sampledStageDrag?.rootCurve||sampledStageDrag?.rootWaypoint||sampledStageDrag?.group||sampledStageDrag?.node||sampledStageDrag?.tangent||sampledStageDrag?.compound||sampledStageDrag?.compoundNode||sampledStageDrag?.pivot) && sampledStageDrag.pose ? [sampledStageDrag.translation?sampledStageDrag.translation.poseOffset?.x:sampledStageOffsetX,sampledStageDrag.translation?sampledStageDrag.translation.poseOffset?.y:sampledStageOffsetY,sampledStageDrag.rotation?sampledStageDrag.rotation.poseDegrees:sampledStageAngle,sampledStageDrag.scaling?sampledStageDrag.scaling.poseFactors?.x:sampledStageScaleX,sampledStageDrag.scaling?sampledStageDrag.scaling.poseFactors?.y:sampledStageScaleY,sampledStageDrag.skewing?sampledStageDrag.skewing.poseSkew?.axis:sampledStageSkewAxis,sampledStageDrag.skewing?sampledStageDrag.skewing.poseSkew?.degrees:sampledStageSkewAngle,sampledStageDrag.node?.selection.index,sampledStageDrag.node?.poseTarget,sampledStageDrag.tangent?.poseTarget,sampledStageDrag.compound?.poseTarget,sampledStageDrag.compoundNode?.poseTarget,sampledStageDrag.pivot?.x,sampledStageDrag.pivot?.y,sampledStageDrag.groupPivot?.x,sampledStageDrag.groupPivot?.y,sampledStageDrag.posePoint,sampledStageDrag.poseControls] : null,
@@ -16959,7 +17086,7 @@
       return;
     }
     if (!alphaOnly) paintStageDecorations(ctx);
-    if(liveVisibleInterior){if(liveStageReady&&liveStagePainter){try{const translation=liveTweenMove?.translation;liveStagePainter.paint(ctx,frame,1/zoom,translation&&(translation.offset.x||translation.offset.y)?translation:undefined);}catch(cause){liveStageReady=false;liveStageMessage=String(cause);}}return;}
+    if(liveVisibleInterior){if(liveStageReady&&liveStagePainter){try{const translation=liveTweenMove?.translation;liveStagePainter.paint(ctx,frame,1/zoom,liveTweenMove?.handle?.hit.kind!=='pivot'&&translation&&(translation.operation||translation.offset.x||translation.offset.y)?translation:undefined);}catch(cause){liveStageReady=false;liveStageMessage=String(cause);}}return;}
     if(paintSelectionRaster(ctx,alphaOnly))return;
     const movingRegion = pendingRegionMove?.preview;
     const affineRegion=regionTransformOperation??displayedDropTransform;
@@ -17544,10 +17671,17 @@
       }
       ctx.restore();
     };
-    if (canTransformSelection && selectionBounds && !ordinaryNodePreview && ordinaryTransformFrame)
+    if (pickedTweenCage) {
+      const { cage, pivot } = pickedTweenCage, drag = liveTweenMove?.translation;
+      const delta = drag?.offset ?? {x:0,y:0};
+      const pivotOnly = liveTweenMove?.handle?.hit.kind === 'pivot';
+      const op = drag?.operation ?? [1,0,0,1,delta.x,delta.y] as Matrix;
+      paintTransformCage(pivotOnly ? cage : {basis:multiply(op,cage.basis),box:cage.box},mapPoint(op,pivot),true,
+        crossLayerMode ? crossSelectionTransformMode : selectionTransformMode);
+    } else if (canTransformSelection && selectionBounds && !ordinaryNodePreview && ordinaryTransformFrame)
       paintTransformCage(ordinaryTransformFrame,selectionPivot,!activeLayer.locked,selectionTransformMode);
     if (crossLayerMode && multiHandles && !playing && tool === 'select') {
-      const frame=crossTransformFrame();
+      const frame=!pickedTweenCage && crossTransformFrame();
       if(frame)paintTransformCage(frame,crossCagePivot(),true,crossSelectionTransformMode);
     } else if (multiFrame && multiHandles && !playing && tool === 'select') {
       const b = multiBounds();
@@ -19219,6 +19353,7 @@
               }
             }
             if(!liveCurveConfig&&!sampledStageMode&&!liveInputBlocked()&&tool==='select'&&!stageText&&editTextAt(point(e as unknown as PointerEvent)))return;
+            if (pickedTweenRoots && inspectorObject?.kind === 'symbol' && tool === 'select') {editSymbolInContext();return;}
             if(pickConnectedStrokes(e))return;
             if(openCrossStageScope(e))return;
             if(pickCrossConnected(e))return;
@@ -20260,7 +20395,7 @@
 
       {#if independentCurveResult}<output aria-label="Updated independent route">Independent route {independentCurveResult.groupId} / {independentCurveResult.role} · {independentCurveResult.members} artwork members</output>{/if}
       {#if liveCurveConfig}<DockPanel id="live" heading="TWEEN CONTROLS">{#key liveCurveConfig.id}{#if liveCurveConfig.mode==='groupWaypointTangent'}<LiveGroupWaypointTangentEditor {...liveCurveConfig} {canvas} view={()=>({origin:{...origin},zoom,width:viewWidth,height:viewHeight})} close={()=>liveCurveConfig=undefined} connect={hooks=>{liveCurveHooks=hooks;liveCurvePaintRevision++;}} invalidate={()=>{liveCurvePaintRevision++;}} />{:else if liveCurveConfig.mode==='waypointTangent'}<LiveWaypointTangentEditor {...liveCurveConfig} {canvas} view={()=>({origin:{...origin},zoom,width:viewWidth,height:viewHeight})} close={()=>liveCurveConfig=undefined} connect={hooks=>{liveCurveHooks=hooks;liveCurvePaintRevision++;}} invalidate={()=>{liveCurvePaintRevision++;}} />{:else if liveCurveConfig.mode==='treeWaypoint'}<LiveMovieTreeWaypointEditor {...liveCurveConfig} {canvas} view={()=>({origin:{...origin},zoom,width:viewWidth,height:viewHeight})} close={()=>liveCurveConfig=undefined} connect={hooks=>{liveCurveHooks=hooks;liveCurvePaintRevision++;}} invalidate={()=>{liveCurvePaintRevision++;}} />{:else if liveCurveConfig.mode==='groupWaypoint'}<LiveGroupWaypointEditor {...liveCurveConfig} {canvas} view={()=>({origin:{...origin},zoom,width:viewWidth,height:viewHeight})} close={()=>liveCurveConfig=undefined} connect={hooks=>{liveCurveHooks=hooks;liveCurvePaintRevision++;}} invalidate={()=>{liveCurvePaintRevision++;}} />{:else if liveCurveConfig.mode==='waypoint'}<LiveWaypointEditor {...liveCurveConfig} {canvas} view={()=>({origin:{...origin},zoom,width:viewWidth,height:viewHeight})} close={()=>liveCurveConfig=undefined} connect={hooks=>{liveCurveHooks=hooks;liveCurvePaintRevision++;}} invalidate={()=>{liveCurvePaintRevision++;}} />{:else if liveCurveConfig.mode==='tree'}<LiveMovieTreeCubicEditor {...liveCurveConfig} {canvas} view={()=>({origin:{...origin},zoom,width:viewWidth,height:viewHeight})} close={()=>liveCurveConfig=undefined} connect={hooks=>{liveCurveHooks=hooks;liveCurvePaintRevision++;}} invalidate={()=>{liveCurvePaintRevision++;}} />{:else if liveCurveConfig.mode==='independentGroup'}<LiveGroupCubicEditor {...liveCurveConfig} independent={true} {canvas} view={()=>({origin:{...origin},zoom,width:viewWidth,height:viewHeight})} close={()=>liveCurveConfig=undefined} connect={hooks=>{liveCurveHooks=hooks;liveCurvePaintRevision++;}} invalidate={()=>{liveCurvePaintRevision++;}} />{:else if liveCurveConfig.mode==='group'}<LiveGroupCubicEditor {...liveCurveConfig} {canvas} view={()=>({origin:{...origin},zoom,width:viewWidth,height:viewHeight})} close={()=>liveCurveConfig=undefined} connect={hooks=>{liveCurveHooks=hooks;liveCurvePaintRevision++;}} invalidate={()=>{liveCurvePaintRevision++;}} />{:else}<LiveCubicEditor {...liveCurveConfig} {canvas} view={()=>({origin:{...origin},zoom,width:viewWidth,height:viewHeight})} close={()=>liveCurveConfig=undefined} connect={hooks=>{liveCurveHooks=hooks;liveCurvePaintRevision++;}} invalidate={()=>{liveCurvePaintRevision++;}} />{/if}{/key}</DockPanel>{/if}
-      <div inert={liveInputBlocked()||!!liveCurveConfig}>
+      <div inert={(liveInputBlocked() && !pickedTweenRoots)||!!liveCurveConfig}>
       {#if bonePair.length}
         {#key [layerId, frame, ...selected].join(':')}
           <TwoBoneControls pair={bonePair} disabled={busy || activeLayer.locked || !activeLayer.visible || playing}
@@ -20913,7 +21048,7 @@
         {@const mode = instance.symbolPlayback?.mode ?? 'loop'}
         {@const firstFrame = instance.symbolPlayback?.firstFrame ?? 0}
         {@const disabled = !canEditSymbolInstance(instance)}
-        <DockPanel id="symbol-instance" heading="SYMBOL INSTANCE" blocked={liveInputBlocked() || !!liveCurveConfig}>
+        <DockPanel id="symbol-instance" heading="SYMBOL INSTANCE" blocked={(liveInputBlocked() && !pickedTweenRoots) || !!liveCurveConfig}>
           {#key instance}
             <label class="property-line">Symbol<select
               aria-label="Swap symbol"
@@ -20976,14 +21111,14 @@
             {@render symbolRotationPoint(instance)}
             <button disabled={disabled || !directMember(instance)} onclick={editSymbolInContext}>Edit symbol in stage context</button>
             <button disabled={disabled || !!groupScope.length} onclick={() =>
-              editSymbolInstance(instance, 'Make symbol instance unique', () =>
-                makeSymbolUnique(project, inspectorLayer.id, frame, instance.id)
+              editSymbolInstance(instance, 'Make symbol instance unique', (target, layer, document) =>
+                makeSymbolUnique(document, layer.id, frame, target.id)
               )}>Make instance unique</button>
             <button disabled={disabled || !breakApartTarget()} title={shortcutTitle('Break apart symbol','breakApart')} onclick={breakSelectedSymbol}>Break apart symbol</button>
           {/key}
         </DockPanel>
       {:else if crossSymbol}
-        <DockPanel id="symbol-instance" heading="SYMBOL INSTANCE" blocked={liveInputBlocked() || !!liveCurveConfig}>
+        <DockPanel id="symbol-instance" heading="SYMBOL INSTANCE" blocked={(liveInputBlocked() && !pickedTweenRoots) || !!liveCurveConfig}>
           {#key crossSymbol.shape}{@render symbolRotationPoint(crossSymbol.shape)}{/key}
         </DockPanel>
       {/if}
@@ -20991,7 +21126,7 @@
         {@const instance = inspectorObject}
         {@const definition = project.symbols?.find(item => item.id === instance.symbolId)}
         {@const disabled = !canEditSymbolInstance(instance)}
-        <DockPanel id="effects" heading="EFFECTS" blocked={liveInputBlocked() || !!liveCurveConfig}>
+        <DockPanel id="effects" heading="EFFECTS" blocked={(liveInputBlocked() && !pickedTweenRoots) || !!liveCurveConfig}>
           {#key instance}
             <SymbolEffectsPanel {instance} button={!!definition?.buttonStates} {disabled} {maxBlur} scope={inspectorPropertyScope}
               collapsed={collapsedEffects} oncollapse={id => {
@@ -21006,7 +21141,7 @@
               }}
               onchange={(patch,label) => {
                 if (gesture || !canEditSymbolInstance(instance)) return;
-                editInspected(label, () => applySymbolEffectPatch(instance, patch), true, true);
+                editSymbolInstance(instance, label, target => applySymbolEffectPatch(target, patch), true);
               }}/>
           {/key}
         </DockPanel>

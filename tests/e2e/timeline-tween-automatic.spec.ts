@@ -644,7 +644,7 @@ async function tweenSymbolPoint(canvas: Locator) {
 }
 
 for (const layers of ['active', 'visible'] as const) {
-  test(`selecting a live tween symbol in ${layers} layers inserts only its editable pose`, async ({ page }) => {
+  test(`selecting a live tween symbol in ${layers} layers authors a key only on edit`, async ({ page }) => {
     const f = await setup(page, 'symbol');
     await f.convert('motion');
     const original = await f.read();
@@ -667,13 +667,10 @@ for (const layers of ['active', 'visible'] as const) {
     const x = page.getByLabel('Shape X', { exact: true });
     await expect(x).toHaveValue('60');
     await expect(x).toBeEnabled();
-    const keyed = await f.read();
-    expect(keyed.layers[0].keys.map(key => key.frame)).toEqual([0, 4, 8, 10]);
-    expect(keyed.layers[0].keys[1].shapes[0]).toMatchObject({ kind: 'symbol', x: 60, y: 50 });
-    expect(keyed.layers[0].keys.filter(key => key.frame !== 4)).toEqual(original.layers[0].keys);
-    expect(keyed.layers[0].liveMotionSpans?.map(({ start, end }) => [start, end])).toEqual([[0, 4], [4, 8]]);
-    expect(keyed.layers[1]).toEqual(original.layers[1]);
-    expect(keyed.symbols).toEqual(original.symbols);
+    expect(await f.read()).toEqual(original);
+    await x.focus();
+    await x.press('Tab');
+    expect(await f.read()).toEqual(original);
     await expect.poll(async () => {
       const [red, green, blue, alpha] = await f.pixel(75, 65);
       return red > 200 && green < 60 && blue < 60 && alpha === 255;
@@ -684,7 +681,57 @@ for (const layers of ['active', 'visible'] as const) {
     await expect.poll(async () => (await f.read()).layers[0].keys[1].shapes[0].x).toBe(80);
     await expect(page.getByRole('alert')).toHaveCount(0);
     await f.canvas.press('Control+z');
-    await expect.poll(f.read).toEqual(keyed);
+    await expect.poll(f.read).toEqual(original);
+    await f.canvas.press('Control+Shift+z');
+    await expect.poll(async () => (await f.read()).layers[0].keys[1].shapes[0].x).toBe(80);
+    const keyed = await f.read();
+    expect(keyed.layers[0].keys.map(key => key.frame)).toEqual([0, 4, 8, 10]);
+    expect(keyed.layers[0].keys[1].shapes[0]).toMatchObject({ kind: 'symbol', x: 80, y: 50 });
+    expect(keyed.layers[0].keys.filter(key => key.frame !== 4)).toEqual(original.layers[0].keys);
+    expect(keyed.layers[0].liveMotionSpans?.map(({ start, end }) => [start, end])).toEqual([[0, 4], [4, 8]]);
+    expect(keyed.layers[1]).toEqual(original.layers[1]);
+    expect(keyed.symbols).toEqual(original.symbols);
+    await f.canvas.press('Control+z');
+    await expect.poll(f.read).toEqual(original);
+  });
+}
+
+for (const layers of ['active', 'visible'] as const) {
+  test(`a held symbol in ${layers} layers keeps its exposure until a property changes`, async ({ page }) => {
+    const f = await setup(page, 'symbol');
+    await page.getByLabel('Selection layers', { exact: true }).selectOption(layers);
+    await f.seek(4);
+    const original = await f.read();
+    const box = (await f.canvas.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2 - 115, box.y + box.height / 2 - 55);
+    const name = page.getByLabel('Symbol instance name', { exact: true });
+    await expect(name).toBeEnabled();
+    expect(await f.read()).toEqual(original);
+    await name.fill('hero');
+    await name.press('Tab');
+    await expect.poll(async () => (await f.read()).layers[0].keys.find(key => key.frame === 4)?.shapes[0].instanceName).toBe('hero');
+    const keyed = await f.read();
+    expect(keyed.layers[0].keys.filter(key => key.frame !== 4)).toEqual(original.layers[0].keys);
+    await f.canvas.press('Control+z');
+    await expect.poll(f.read).toEqual(original);
+  });
+}
+
+for (const layers of ['active', 'visible'] as const) {
+  test(`moving a held symbol in ${layers} layers keys the move at the playhead`, async ({ page }) => {
+    const f = await setup(page, 'symbol');
+    await page.getByLabel('Selection layers', { exact: true }).selectOption(layers);
+    await f.seek(4);
+    const original = await f.read();
+    const box = (await f.canvas.boundingBox())!;
+    const x = box.x + box.width / 2 - 118, y = box.y + box.height / 2 - 58;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 24, y + 8, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(async () => (await f.read()).layers[0].keys.find(key => key.frame === 4)?.shapes[0].x).toBe(44);
+    const after = await f.read();
+    expect(after.layers[0].keys.filter(key => key.frame !== 4)).toEqual(original.layers[0].keys);
     await f.canvas.press('Control+z');
     await expect.poll(f.read).toEqual(original);
   });
@@ -713,11 +760,38 @@ test(`a fully transparent tween symbol can be selected at its sampled position i
   expect(await f.read()).toEqual(before);
   await page.mouse.click(...await tweenSymbolPoint(f.canvas));
   await expect(page.getByLabel('Shape X', { exact: true })).toHaveValue('60');
-  const keyed = await f.read();
-  expect(keyed.layers[0].keys.find(key => key.frame === 4)?.shapes[0]).toMatchObject({ kind: 'symbol', opacity: 0, x: 60 });
+  expect(await f.read()).toEqual(before);
+  await f.canvas.press('ArrowRight');
+  await expect.poll(async () => (await f.read()).layers[0].keys.find(key => key.frame === 4)?.shapes[0]).toMatchObject({ kind: 'symbol', opacity: 0, x: 61 });
   await f.canvas.press('Control+z');
   await expect.poll(f.read).toEqual(before);
 });
+
+for (const layers of ['active', 'visible'] as const) {
+  test(`dragging a sampled symbol scale handle in ${layers} layers keys only a changed transform`, async ({ page }) => {
+    const f = await setup(page, 'symbol');
+    await f.convert('motion');
+    await page.getByLabel('Selection layers', { exact: true }).selectOption(layers);
+    await f.seek(4);
+    await expect.poll(() => f.pixel(75, 65)).toEqual([255, 0, 0, 255]);
+    const original = await f.read();
+    await page.mouse.click(...await tweenSymbolPoint(f.canvas));
+    const [x, y] = await tweenSymbolPoint(f.canvas);
+    const corner = { x: x + 25, y: y + 25 };
+    await page.mouse.move(corner.x, corner.y);
+    await page.mouse.down();
+    await page.mouse.move(corner.x + 12, corner.y + 12);
+    await page.mouse.move(corner.x, corner.y);
+    await page.mouse.up();
+    expect(await f.read()).toEqual(original);
+    await page.mouse.down();
+    await page.mouse.move(corner.x + 12, corner.y + 12);
+    await page.mouse.up();
+    await expect.poll(async () => (await f.read()).layers[0].keys.find(key => key.frame === 4)?.shapes[0].transform?.[0] ?? 1).toBeGreaterThan(1);
+    await f.canvas.press('Control+z');
+    await expect.poll(f.read).toEqual(original);
+  });
+}
 
 test('double-clicking a live tween symbol opens the shared editor from its current pose', async ({ page }) => {
   const f = await setup(page, 'symbol');
@@ -729,7 +803,7 @@ test('double-clicking a live tween symbol opens the shared editor from its curre
   await page.mouse.dblclick(...await tweenSymbolPoint(f.canvas));
   await expect(page.getByRole('main', { name: 'Symbol editing workspace', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Cancel symbol editing', exact: true }).click();
-  expect((await f.read()).layers[0].keys.map(key => key.frame)).toEqual([0, 4, 8, 10]);
+  expect((await f.read()).layers[0].keys.map(key => key.frame)).toEqual([0, 8, 10]);
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 

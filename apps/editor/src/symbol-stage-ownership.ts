@@ -1,4 +1,4 @@
-import { keyAt, symbolLayers, validateProject, type Project, type Vector } from '../../../packages/document/src';
+import { clone, keyAt, symbolLayers, validateProject, type Project, type Vector } from '../../../packages/document/src';
 import { validateLiveGraphicData } from '../../../packages/document/src/live-motion';
 import { selectionTrajectoryStamp as stamp } from '../../../packages/animation/src/selection-trajectory';
 import {
@@ -6,6 +6,16 @@ import {
   symbolEditContext,
   type SymbolEditContext,
 } from '../../../packages/geometry/src/symbol-context';
+
+import { prepareTimelineFrameInsertion } from './timeline-keyframe';
+
+// Resolve the same sampled instance pose when opening and validating its stage context.
+export function stageSymbolEditContext(project: Project, layerId: string, instanceId: string, frame: number) {
+  const layer = project.layers.find(item => item.id === layerId);
+  const interior = layer?.liveMotionSpans?.some(span => span.start < frame && frame < span.end);
+  const view = interior ? prepareTimelineFrameInsertion(clone(project), layerId, frame, 'key') : project;
+  return symbolEditContext(view, layerId, instanceId, frame);
+}
 
 type SymbolStageLocation = Readonly<{ layerId: string; frame: number }>;
 
@@ -107,7 +117,7 @@ export function admitSymbolStageContext(
     instance = layer && keyAt(layer, frame).shapes.find((s) => s.id === instanceId);
   if (root.groups) admitSymbolGroup(instance, root.groups.value);
   let definition = project.symbols?.find((s) => s.id === instance?.symbolId),
-    resolved = symbolEditContext(project, layerId, instanceId, frame);
+    resolved = stageSymbolEditContext(project, layerId, instanceId, frame);
   for (const child of children) {
     if (!definition) throw Error('Original enclosing definition disappeared.');
     const keys = Object.hasOwn(child, 'location') ? ['instanceId', 'location'] : ['instanceId'],
