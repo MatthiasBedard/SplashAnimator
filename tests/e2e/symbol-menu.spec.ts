@@ -137,6 +137,24 @@ for (const [surface, kind] of [['edit', 'symbol'], ['context', 'movie clip']] as
     await expect.poll(f.read).toEqual(f.p);
   });
 
+test('registration and advanced linkage preserve artwork on stage', async ({ page }) => {
+  const f = await setup(page);
+  await f.stage.press('Control+a');
+  await page.keyboard.press('F8');
+  const dialog = page.getByRole('dialog', { name: 'Convert selection to symbol' });
+  await expect(dialog.getByRole('radio', { name: 'Top left' })).toBeChecked();
+  await dialog.getByRole('radio', { name: 'Bottom right' }).check();
+  await dialog.getByText('Advanced', { exact: true }).click();
+  await dialog.getByLabel('TypeScript class').fill('Player');
+  await dialog.getByLabel('Instance name').fill('hero');
+  await dialog.getByRole('button', { name: 'Convert selection' }).click();
+  await expect(dialog).toHaveCount(0);
+  const result = await f.read();
+  expect(result.layers[0].keys[0].shapes[0]).toMatchObject({ x: 160, y: 120, instanceName: 'hero' });
+  expect(result.symbols?.[0]).toMatchObject({ scriptClass: 'Player', shapes: [{ x: -100, y: -80 }] });
+  await expect.poll(() => f.pixel(90, 65)).toEqual([255, 0, 0, 255]);
+});
+
 test('keyboard symbol conversion confines focus and returns to the stage', async ({ page }) => {
   const f = await setup(page);
   await f.stage.press('Control+a');

@@ -7,7 +7,7 @@ export type ScriptLibrarySource = Pick<Project, 'symbols' | 'libraryLinks' | 'li
   Partial<Pick<Project, 'assets'>>;
 type Identified = {link: string; id: string; name: string};
 export type ScriptLibraryItem = Identified & (
-  {kind: 'symbol'; width: number; height: number; defaultPlayback: 'loop'|'movie'; canSpawn: boolean; timed?: true} |
+  {kind: 'symbol'; width: number; height: number; defaultPlayback: 'loop'|'movie'; canSpawn: boolean; scriptClass?: string; timed?: true} |
   {kind: 'bitmap'; width: number; height: number; canSpawn: boolean} |
   {kind: 'audio'; format: 'pcm16-wav'; sampleRate: number; channels: 1|2; frames: number}
 );
@@ -29,7 +29,7 @@ export function captureScriptLibrary(project: ScriptLibrarySource, spawnable: re
       const {name,width,height,defaultPlayback='loop'} = symbol;
       const timed = timelineIds.has(id);
       items.push({link,id,kind,name,width,height,defaultPlayback,canSpawn:timed || defaultPlayback==='loop' && spawnIds.has(id),
-        ...(timed?{timed:true}:{})});
+        ...(symbol.scriptClass ? {scriptClass:symbol.scriptClass} : {}), ...(timed?{timed:true}:{})});
       continue;
     }
     const asset = assets.get(id);
@@ -50,6 +50,7 @@ export function createScriptLibrary(
   spawn: (name: string, symbolId: string, transform: PlacementTransform) => void,
   bitmap?: (name: string, assetId: string, transform: PlacementTransform) => void,
   timeline?: (name: string, symbolId: string, transform: PlacementTransform) => void,
+  lookup?: (name: string, layerId?: string) => {symbolId: string} | undefined,
 ) {
   const byLink = new Map(items.map(item => [item.link,Object.freeze({...item})]));
   function get(link: string) {
@@ -58,6 +59,18 @@ export function createScriptLibrary(
   }
   return Object.freeze({
     get,
+    bindClass<T>(type: new (name: string) => T, name: string, layerId?: string): T {
+      const placement = lookup?.(name, layerId);
+      if (!placement || !items.some(item => item.kind === 'symbol' && item.id === placement.symbolId && item.scriptClass && item.scriptClass === type.name))
+        throw Error('The named stage instance is not linked to this class.');
+      return new type(name);
+    },
+    spawnClass<T>(type: new (name: string) => T, name: string, transform: PlacementTransform): T {
+      const entry = items.find(item => item.kind === 'symbol' && item.scriptClass && item.scriptClass === type.name);
+      if (!entry) throw Error('No library symbol is linked to this class.');
+      this.spawnGraphic(entry.link, name, transform);
+      return new type(name);
+    },
     spawnGraphic(link: string, name: string, transform: PlacementTransform) {
       const entry = get(link);
       if (entry?.kind !== 'symbol' || !entry.canSpawn) throw Error('This library link cannot create a preview graphic.');

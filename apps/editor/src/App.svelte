@@ -1734,7 +1734,7 @@
       true,
     );
   }
-  let symbolConversion=$state.raw<{kind:'graphic'|'movie';name:string;cancel:()=>void;apply:(name:string,mode:'graphic'|'movie',createLayer:boolean,validate:()=>void)=>Promise<void>}>();
+  let symbolConversion=$state.raw<{kind:'graphic'|'movie';name:string;cancel:()=>void;apply:(name:string,mode:'graphic'|'movie',createLayer:boolean,registration:number,scriptClass:string,instanceName:string,validate:()=>void)=>Promise<void>}>();
   $effect(()=>{if(modal!=='convertSymbol')symbolConversion=undefined;});
   function openSymbolConversion(kind:'graphic'|'movie'){
     if(symbolConversionBlocked||modal)return;
@@ -1760,7 +1760,7 @@
       const current=()=>{if(scopedSymbol!==scope||project!==source||history!==sourceHistory||historyTick!==revision||frame!==at||layerId!==track||lassoContext()!==context||selectionTrajectoryStamp(selected)!==selection||selectionTrajectoryStamp(paintRegion)!==regionStamp||selectionTrajectoryStamp(source)!==stamp||selectionTrajectoryStamp(before)!==stamp||modal!=='convertSymbol'||liveInputBlocked()||sampledStageMode||liveCurveConfig||multiFrame||
         (root && selectionTrajectoryStamp(root.source.project) !== root.session.sourceStamp) || stack.slice(1).some(draft => selectionTrajectoryStamp(draft.state.project) !== draft.stamp))throw Error('The original selection changed. Reopen symbol conversion.');};
       let publishing=false,poisoned=false;
-      symbolConversion={kind,name:symbolName,cancel(){modal=null;void restoreFileCommandFocus(origin);},async apply(name,mode,createLayer,validateInput){
+      symbolConversion={kind,name:symbolName,cancel(){modal=null;void restoreFileCommandFocus(origin);},async apply(name,mode,createLayer,registration,scriptClass,instanceName,validateInput){
         if(publishing){poisoned=true;throw Error('Symbol conversion is already running.');}publishing=true;poisoned=false;
         const admit=()=>{validateInput();current();validateLiveGraphicData(source);if(poisoned)throw Error('Symbol conversion cannot reenter.');};
         try{
@@ -1793,7 +1793,10 @@
             }
             chosen=pieces.map(s=>s.id);
           }
-          const instance=convertToSymbol(candidate,target,at,chosen,name);if(mode==='movie'){instance.symbolPlayback={mode:'movie',firstFrame:0};candidate.symbols!.find(s=>s.id===instance.symbolId)!.defaultPlayback='movie';}
+          const instance=convertToSymbol(candidate,target,at,chosen,name,registration);
+          if (instanceName) instance.instanceName = instanceName;
+          if (scriptClass) candidate.symbols!.find(s=>s.id===instance.symbolId)!.scriptClass=scriptClass;
+          if(mode==='movie'){instance.symbolPlayback={mode:'movie',firstFrame:0};candidate.symbols!.find(s=>s.id===instance.symbolId)!.defaultPlayback='movie';}
           if (scopedDraft) ownScopedSymbolCreation(scopedDraft.scope.initial, before, candidate, instance.symbolId!);
           else setLibraryLink(candidate,'symbol',instance.symbolId!,suggestLibraryLink(candidate,name));
           refreshEndpointEdits(before,candidate);

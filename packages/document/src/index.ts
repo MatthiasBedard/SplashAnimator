@@ -269,6 +269,8 @@ export function validateButtonSounds(sounds: ButtonSounds | undefined, states: B
     buttonSoundStates.includes(state as ButtonSoundState) && typeof assetId === 'string' && audioIds.has(assetId)), 'button sound must reference a Library audio asset and a playable state');
 }
 export type SymbolDefinition = {
+  scriptClass?: string;
+  registrationOffset?: Point;
   /** Persisted authoring metadata for the reserved bottom track. */
   baseLayer?: Pick<Layer, 'name' | 'visible' | 'locked' | 'outline' | 'outlineColor'>;
   openMotionTween?: OpenMotionTween;
@@ -537,6 +539,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
     'symbol library',
   );
   const symbolIds = references ?? new Set<string>();
+  const scriptClasses = new Set<string>();
   let symbolShapes = 0, symbolAudioClips = 0;
   for (const symbol of p.symbols ?? []) {
     assert(
@@ -547,6 +550,11 @@ function validateDocument(input: unknown, references?: Set<string>): void {
   }
   for (const symbol of p.symbols ?? []) {
     assert(!('restrictedArc' in symbol) && (!symbol.timeline || !('restrictedArc' in symbol.timeline)), 'restricted arc timing belongs to root group bindings');
+    if (symbol.scriptClass !== undefined) {
+      assert(typeof symbol.scriptClass === 'string' && /^[A-Za-z_$][A-Za-z0-9_$]{0,199}$/.test(symbol.scriptClass) && !scriptClasses.has(symbol.scriptClass), 'unique TypeScript class name');
+      scriptClasses.add(symbol.scriptClass);
+    }
+    if (symbol.registrationOffset !== undefined) assert(symbol.registrationOffset && finite(symbol.registrationOffset.x) && finite(symbol.registrationOffset.y), 'symbol registration offset');
     const playback=Object.getOwnPropertyDescriptor(symbol,'defaultPlayback');
     assert((playback!==undefined||!('defaultPlayback'in symbol))&&(!playback||(playback.enumerable&&'value'in playback&&[undefined,'loop','movie'].includes(playback.value))), 'symbol default playback');
     assert(playback?.value!=='movie'||symbol.buttonStates===undefined,'button insertion cannot use movie playback');

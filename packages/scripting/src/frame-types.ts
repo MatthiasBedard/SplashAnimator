@@ -37,6 +37,10 @@ type SplashLibraryItem = { readonly link: string; readonly id: string; readonly 
   { readonly kind: "audio"; readonly format: "pcm16-wav"; readonly sampleRate: number; readonly channels: 1 | 2; readonly frames: number }
 );
 interface SplashLibrary {
+  /** Construct the linked class for a named instance already on stage. */
+  bindClass<T>(type: new (name: string) => T, name: string, layerId?: string): T;
+  /** Place the linked symbol and construct its TypeScript class with the instance name. */
+  spawnClass<T>(type: new (name: string) => T, name: string, position: SplashPlacementTransform): T;
   /** Read metadata for an authored library link. Missing links return undefined. */
   get(link: string): SplashLibraryItem | undefined;
   /** Place an eligible linked symbol with its authored playback default under a script-owned preview name. */

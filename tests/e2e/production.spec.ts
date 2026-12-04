@@ -10583,7 +10583,7 @@ test('linked timeline symbols retain independent creation clocks in scene script
   project.symbols=[{id:'graphic',name:'Graphic',width:12,height:12,shapes:[art],timeline:{duration:3,keys:[
     {frame:1,shapes:[{...art,fill:'#00ff00'}]},{frame:2,shapes:[{...art,fill:'#0000ff'}]},
   ]}}];
-  project.symbols.push({...structuredClone(project.symbols[0]),id:'movie',name:'Movie',defaultPlayback:'movie'});
+  project.symbols.push({...structuredClone(project.symbols[0]),id:'movie',name:'Movie',defaultPlayback:'movie',scriptClass:'Actor'});
   project.symbols[1].timeline!.frameScripts=[{frame:0,source:'throw new Error("Linked descendant scripts must stay idle.");'}];
   project.libraryLinks=[{id:'graphic',kind:'symbol',name:'art.Graphic'},{id:'movie',kind:'symbol',name:'art.Movie'}];
   project.frameScripts=[{frame:0,source:`
@@ -10591,7 +10591,9 @@ test('linked timeline symbols retain independent creation clocks in scene script
     if (input.forge) state.$splashSpawnedGraphics=[["Wrong","movie",0,0,0,"timeline",0,0]];
     if (input.create) {
       stage.library.spawnGraphic("art.Graphic","Graphic",{x:0,y:0,rotation:0});
-      stage.library.spawnGraphic("art.Movie","Movie",{x:25,y:0,rotation:0});
+      class Actor { constructor(readonly name: string) {} }
+      const actor = stage.library.spawnClass(Actor,"Movie",{x:25,y:0,rotation:0});
+      if (actor.name !== "Movie") throw Error("Class initialization failed.");
     }
     if (input.advance) timeline.play(); else timeline.stop();
   `}];

@@ -89,7 +89,7 @@ export function executeIsolatedFrameWithState(source:string,checkpoint:ScriptTim
           ...(${createStageVisibility.toString()})(lookup,state,${JSON.stringify(hiddenPlacementsKey)},(${hiddenPlacementKeys.toString()})),
           ...(${createStageTransforms.toString()})(lookup,state,${JSON.stringify(placementTransformsKey)},(${readPlacementTransforms.toString()})),
           ...spawns,
-          library:(${createScriptLibrary.toString()})(data.scriptLibrary,spawns.spawnGraphic,spawnBitmap,spawnTimeline),
+          library:(${createScriptLibrary.toString()})(data.scriptLibrary,spawns.spawnGraphic,spawnBitmap,spawnTimeline,lookup),
           ...(data.allowSound?{sound:(${createScriptSoundChannels.toString()})(state,${JSON.stringify(scriptSoundKey)},new Map(data.scriptLibrary.filter(item=>item.kind==='audio').map(item=>[item.id,item])),data.checkpoint.tick,data.checkpoint.fps,(${readScriptSound.toString()}),(${scriptSoundPosition.toString()}),(${readScriptSounds.toString()}),(${createScriptSound.toString()}))}:{}),
         });
         const freeze=value=>{if(value&&typeof value==='object'){for(const child of Object.values(value))freeze(child);Object.freeze(value);}return value;};

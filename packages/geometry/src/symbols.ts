@@ -29,6 +29,7 @@ export function symbolInstance(definition: SymbolDefinition, x: number, y: numbe
     ...(definition.defaultPlayback==='movie'?{symbolPlayback:{mode:'movie' as const,firstFrame:0}}:{}),
     x,
     y,
+    ...(definition.registrationOffset ? { pivot: { x: definition.width / 2 - definition.registrationOffset.x, y: definition.height / 2 - definition.registrationOffset.y } } : {}),
     width: definition.width,
     height: definition.height,
     rotation: 0,
@@ -277,7 +278,9 @@ export function convertToSymbol(
   frame: number,
   selected: string[],
   name: string,
+  registration = 0,
 ): Vector {
+  if (!Number.isInteger(registration) || registration < 0 || registration > 8) throw Error('Choose a registration point.');
   const layer = project.layers.find((l) => l.id === layerId),
     label = name.trim();
   if (!layer || layer.locked || !layer.visible || layer.drawingMode === 'merge')
@@ -307,11 +310,14 @@ export function convertToSymbol(
     throw new Error('Symbol artwork budget exceeded.');
   let x = Infinity, y = Infinity, right = -Infinity, bottom = -Infinity;
   for (const shape of chosen) {
-    const bounds = objectBounds(shape);
-    x = Math.min(x, bounds.left);
-    y = Math.min(y, bounds.top);
-    right = Math.max(right, bounds.right);
-    bottom = Math.max(bottom, bounds.bottom);
+    const leaves = shape.kind === 'symbol' ? expandSymbols(project, [shape], frame - key.frame) : [shape];
+    for (const leaf of leaves.length ? leaves : [shape]) {
+      const bounds = objectBounds(leaf);
+      x = Math.min(x, bounds.left);
+      y = Math.min(y, bounds.top);
+      right = Math.max(right, bounds.right);
+      bottom = Math.max(bottom, bounds.bottom);
+    }
   }
   const definition: SymbolDefinition = {
     id: id(),
@@ -320,6 +326,12 @@ export function convertToSymbol(
     height: bottom - y,
     shapes: clone(chosen),
   };
+  if (registration) {
+    const offset = { x: definition.width * (registration % 3) / 2, y: definition.height * Math.floor(registration / 3) / 2 };
+    definition.registrationOffset = offset;
+    x += offset.x;
+    y += offset.y;
+  }
   definition.shapes.forEach((s) => {
     s.x -= x;
     s.y -= y;
@@ -365,6 +377,7 @@ export function duplicateSymbol(project: Project, symbolId: string): SymbolDefin
   if (!source) throw new Error('Missing symbol definition.');
   const definition = clone(source);
   definition.id = id();
+  delete definition.scriptClass;
   definition.name = source.name.slice(0, 195) + ' copy';
   const symbols = [...(project.symbols ?? []), definition];
   validateProject({ ...project, symbols });
@@ -410,6 +423,16 @@ export function replaceSymbolArtwork(
   if (!replacement.width || !replacement.height || !source.width || !source.height)
     throw new Error('Replacement artwork and symbol must have nonzero width and height.');
   replacement.id = source.id;
+  if (source.scriptClass) replacement.scriptClass = source.scriptClass;
+  if (source.registrationOffset) {
+    const x = source.registrationOffset.x * replacement.width / source.width;
+    const y = source.registrationOffset.y * replacement.height / source.height;
+    replacement.registrationOffset = { x, y };
+    for (const shape of replacement.shapes) {
+      shape.x -= x;
+      shape.y -= y;
+    }
+  }
   if (source.buttonStates) replacement.buttonStates = clone(source.buttonStates);
   if (source.buttonSounds) replacement.buttonSounds = clone(source.buttonSounds);
   if (source.multiFramePivot) replacement.multiFramePivot = clone(source.multiFramePivot);

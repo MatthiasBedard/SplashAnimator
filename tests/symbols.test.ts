@@ -385,3 +385,16 @@ it('can wrap an existing movie clip directly and rejects exceeding the nesting b
   expect(() => convertToSymbol(p, layer.id, 0, [wrapper.id], 'Too deep')).toThrow('nested symbol expansion budget');
   expect(p).toEqual(before);
 });
+
+it.each(Array.from({ length: 9 }, (_, index) => index))('preserves artwork with registration point %i', point => {
+  const project = newProject();
+  const layer = project.layers[0];
+  const shape = { ...artwork(), rotation: 0, transform: undefined };
+  layer.keys[0].shapes = [shape];
+  const instance = convertToSymbol(project, layer.id, 0, [shape.id], 'Art', point);
+  expect([instance.x, instance.y]).toEqual([50 + point % 3 * 40, 60 + Math.floor(point / 3) * 20]);
+  const restored = validateProject(JSON.parse(JSON.stringify(project)));
+  expect(expandSymbols(restored, [instance])[0]).toMatchObject({ x: 50, y: 60 });
+  const nested = convertToSymbol(project, layer.id, 0, [instance.id], 'Parent', 0);
+  expect([nested.x, nested.y]).toEqual([50, 60]);
+});

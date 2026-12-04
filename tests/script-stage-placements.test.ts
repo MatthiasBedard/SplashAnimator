@@ -687,3 +687,16 @@ it('keeps repeated events independent until their final source pass ends', () =>
   expect(at(15).channel('event2').status()).toBe('playing');
   expect(at(15).playEvent('fx.Tone')).toBe('event1');
 });
+
+it('resolves a TypeScript class for both authored and spawned instances', () => {
+  class Player { constructor(readonly name: string) {} }
+  const spawn = vi.fn();
+  const api = createScriptLibrary([{ link: 'hero', name: 'Hero', id: 'symbol', kind: 'symbol', width: 10, height: 10,
+    defaultPlayback: 'loop', canSpawn: true, scriptClass: 'Player' }], spawn, undefined, undefined,
+    name => name === 'placed' ? { symbolId: 'symbol' } : undefined);
+  expect(api.bindClass(Player, 'placed')).toBeInstanceOf(Player);
+  expect(() => api.bindClass(Player, 'missing')).toThrow();
+  const pose = { x: 14, y: 23, rotation: 0 };
+  expect(api.spawnClass(Player, 'created', pose).name).toBe('created');
+  expect(spawn).toHaveBeenCalledWith('created', 'symbol', pose);
+});
