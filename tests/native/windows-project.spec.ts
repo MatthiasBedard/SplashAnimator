@@ -53,7 +53,7 @@ import { installMovieAudioClock, addRememberedEventArtwork, testMovieAudioFixtur
 import { webExportData } from '../e2e/web-export-files';
 import { gradientTransformFixture, verifyGradientRamp, verifyGradientTransform } from '../gradient-transform-workflow';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { symbolAudioPlacementFixture, moveAndDuplicateSymbolAudio, expectSymbolAudioPlacement, previewSymbolAudioClip, overlappingSymbolAudioFixture, removeSymbolAudioClip, expectSymbolAudioRemoval, editOverlappingSymbolAudioClip, expectEditedSymbolAudioClip, symbolAudioMixFixture, soloSymbolAudioClip, expectSymbolAudioSolo, symbolAudioCutBounds, symbolAudioCutFixture, expectSymbolAudioCut, cutSymbolAudio, symbolLibraryDropFixture, librarySymbolPlaybackFixture, playSymbolAudioFromLibraryTimeline, playSharedSymbolAudio, verifySymbolLibraryDrop, symbolLibraryLayersFixture, placeLibrarySoundsOnSeparateSymbolLayers, expectLibrarySoundsOnSeparateSymbolLayers, librarySoundTestFixture, openSymbolLibrarySoundTest, placeLibrarySoundFromSymbolStageAndFrameMenu, importAudioIntoSymbol, symbolKeyframeSoundFixture, editSoundInSymbolKeyframe, authorSymbolClipEffects, expectedSymbolClipEffectsSample, symbolClipEffectsFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, verifyPublishedMovieOnePass, movieLocalOnePassFixture, verifyPublishedMovieLocalOnePass, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { symbolAudioPlacementFixture, moveAndDuplicateSymbolAudio, expectSymbolAudioPlacement, previewSymbolAudioClip, overlappingSymbolAudioFixture, removeSymbolAudioClip, expectSymbolAudioRemoval, editOverlappingSymbolAudioClip, expectEditedSymbolAudioClip, symbolAudioMixFixture, soloSymbolAudioClip, expectSymbolAudioSolo, symbolAudioCutBounds, symbolAudioCutFixture, expectSymbolAudioCut, cutSymbolAudio, symbolLibraryDropFixture, librarySymbolPlaybackFixture, playSymbolAudioFromLibraryTimeline, playSharedSymbolAudio, verifySymbolLibraryDrop, symbolLibraryLayersFixture, placeLibrarySoundsOnSeparateSymbolLayers, expectLibrarySoundsOnSeparateSymbolLayers, librarySoundTestFixture, openSymbolLibrarySoundTest, placeLibrarySoundFromSymbolStageAndFrameMenu, importAudioIntoSymbol, symbolKeyframeSoundFixture, editSoundInSymbolKeyframe, authorSymbolClipEffects, expectedSymbolClipEffectsSample, symbolClipEffectsFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, verifyPublishedMovieOnePass, movieLocalOnePassFixture, verifyPublishedMovieLocalOnePass, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyNoPlacedSoundWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedSymbolAudio, graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolWaveforms } from '../symbol-timeline-audio';
 
 const exec = promisify(execFile);
 const binary = process.env.SPLASH_NATIVE_PROJECT_TEST_EXE;
@@ -344,12 +344,12 @@ test('Windows Test Movie loops Movie Clip-local Event cues', async ({ playwright
   }
 });
 
-test('Windows shows Movie Clip sounds on their owning scene layer rows', async ({ playwright }) => {
+test('Windows keeps Movie Clip waveforms off the parent scene', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-movie-layer-waveform-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
-    const { project, path: assetPath, distantPath, bytes, levels, ownerId } = sceneMovieLayerWaveformFixture(fixtureName);
+    const { project, path: assetPath, distantPath, bytes } = sceneMovieLayerWaveformFixture(fixtureName);
     const folder = path.join(root, `${project.name}.spl`);
     await mkdir(folder);
     const store = new NodeDirectoryStore(folder);
@@ -360,7 +360,7 @@ test('Windows shows Movie Clip sounds on their owning scene layer rows', async (
     await app.page.setViewportSize({ width: 1440, height: 1000 });
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await openNativeProject(app, folder);
-    await verifyMovieClipLayerWaveforms(app.page, ownerId, levels);
+    await verifyNoPlacedSoundWaveforms(app.page);
     expect((await loadProject(store)).project).toEqual(project);
     expect(await store.readAudio(assetPath)).toEqual(bytes);
     expect(await store.readAudio(distantPath)).toEqual(bytes);
@@ -370,12 +370,12 @@ test('Windows shows Movie Clip sounds on their owning scene layer rows', async (
   }
 });
 
-test('Windows shows and auditions the first-pass Movie Clip scene waveform', async ({ playwright }) => {
+test('Windows auditions Movie Clip sound with an empty parent waveform', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-movie-waveform-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
-    const { project, path: assetPath, distantPath, bytes, levels } = sceneMovieWaveformFixture(fixtureName);
+    const { project, path: assetPath, distantPath, bytes } = sceneMovieWaveformFixture(fixtureName);
     const folder = path.join(root, `${project.name}.spl`);
     await mkdir(folder);
     const store = new NodeDirectoryStore(folder);
@@ -386,7 +386,7 @@ test('Windows shows and auditions the first-pass Movie Clip scene waveform', asy
     await app.page.setViewportSize({ width: 1440, height: 1000 });
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await openNativeProject(app, folder);
-    await verifyMovieClipWaveform(app.page, levels);
+    await verifyMovieClipWaveform(app.page);
     expect((await loadProject(store)).project).toEqual(project);
     expect(await store.readAudio(assetPath)).toEqual(bytes);
     expect(await store.readAudio(distantPath)).toEqual(bytes);
@@ -449,10 +449,10 @@ for (const routing of ['Movie Clip', 'Graphic inside Movie Clip']) test(
   }
 });
 
-test('Windows plays nested graphic audio and shows it on the containing scene layers', async ({ playwright }) => {
+test('Windows plays nested graphic audio and leaves its parent waveforms empty', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-nested-graphic-'));
-  const { project, path: assetPath, bytes, mix, levels } = nestedGraphicAudioFixture(fixtureName);
+  const { project, path: assetPath, bytes, mix } = nestedGraphicAudioFixture(fixtureName);
   const folder = path.join(root, `${project.name}.spl`);
   await mkdir(folder, { recursive: true });
   const store = new NodeDirectoryStore(folder);
@@ -464,7 +464,7 @@ test('Windows plays nested graphic audio and shows it on the containing scene la
     await app.page.setViewportSize({ width: 1440, height: 1000 });
     await app.page.getByRole('button', { name: 'Open editor', exact: true }).click();
     await openNativeProject(app, folder);
-    await verifyNestedGraphicWaveforms(app.page, project.layers[0].id, levels);
+    await verifyNoPlacedSoundWaveforms(app.page);
     await verifySceneGraphicAudio(app.page, mix, 48000);
     expect((await loadProject(store)).project).toEqual(project);
     expect(await store.readAudio(assetPath)).toEqual(bytes);
@@ -474,7 +474,7 @@ test('Windows plays nested graphic audio and shows it on the containing scene la
   }
 });
 
-test('Windows shows graphic sounds on their own scene layer rows', async ({ playwright }) => {
+test('Windows draws the parent sound on a layer that also contains a graphic', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-layer-graphic-wave-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -500,7 +500,7 @@ test('Windows shows graphic sounds on their own scene layer rows', async ({ play
   }
 });
 
-test('Windows shows the placed graphic audio waveform in its scene', async ({ playwright }) => {
+test('Windows auditions graphic audio without drawing its waveform on the scene', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-scene-graphic-wave-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -695,7 +695,7 @@ test('Windows plays graphic symbol audio in the containing scene and Test Movie'
   }
 });
 
-test('Windows draws and auditions nested graphic sound in its containing symbol', async ({ playwright }) => {
+test('Windows auditions nested graphic sound while drawing only local symbol waveforms', async ({ playwright }) => {
   test.skip(process.platform !== 'win32' || !binary, 'Requires the packaged Windows editor.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-nested-symbol-audio-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;

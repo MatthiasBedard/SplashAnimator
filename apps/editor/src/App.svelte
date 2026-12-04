@@ -4384,7 +4384,7 @@
   const timelineAudioFolder = $derived(timelineAudioImportLocation &&
     (!isDraftAudioLocation(timelineAudioImportLocation) || draftAudioProjects.has(timelineAudioImportLocation))
       ? timelineAudioImportLocation : null);
-  const layerWaveformsAvailable=$derived(sceneHasGraphicAudio || (!scopedSymbol && sceneHasMovieAudio) || project.audioClips?.some(clip => clip.layerId !== undefined));
+  const layerWaveformsAvailable=$derived(project.audioClips?.some(clip => clip.layerId !== undefined));
   const timelineArtworkHeight=$derived(workspace.timelineContent-timelineAudioLaneHeight);
   const timelineArtworkRows=$derived(Math.max(1,Math.floor((timelineArtworkHeight-25)/28)));
   const visibleLayers = $derived(expandedLayers.slice(layerStart, layerStart + timelineArtworkRows));
@@ -19300,7 +19300,7 @@
           {/if}
         {/snippet}
         {#snippet audioLane(width)}
-          {#if timelineAudioLaneHeight && (sceneTimelineHasAudio || sceneHasMovieAudio)}<TimelineAudioWaveform {shortcutTitle} documentOwner={history} bind:this={timelineWaveform} bind:showStereo={showStereoWaveforms} symbolTimeline={!!scopedSymbol} project={playbackProject} folder={timelineAudioOwner.projectFolder ?? timelineAudioFolder} {width} {frame} {frameStart} {cellWidth} includeGraphicAudio={playbackHasGraphicAudio} includeMovieAudio={playbackHasMovieAudio} moviePlan={playbackMovieWaveform} edit={openAudioClips} openMenu={event=>openContext(event,'timelineAudio')} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>
+          {#if timelineAudioLaneHeight && (sceneTimelineHasAudio || sceneHasMovieAudio)}<TimelineAudioWaveform {shortcutTitle} documentOwner={history} bind:this={timelineWaveform} bind:showStereo={showStereoWaveforms} symbolTimeline={!!scopedSymbol} project={playbackProject} folder={timelineAudioOwner.projectFolder ?? timelineAudioFolder} {width} {frame} {frameStart} {cellWidth} includeGraphicAudio={playbackHasGraphicAudio} moviePlan={playbackMovieWaveform} edit={openAudioClips} openMenu={event=>openContext(event,'timelineAudio')} refresh={()=>layerAudioRefresh++} auditionAllowed={!playing&&!timelineAudio&&!modal&&canResizeWorkspace('timeline')} seek={next=>{if(canResizeWorkspace('timeline')&&!modal){transportTimeline(next);return true;}return false;}}/>
           {:else if timelineAudioLaneHeight}
             <div class="empty-timeline-audio" style:height={`${timelineAudioLaneHeight}px`}><strong>{scopedSymbol ? 'Symbol audio' : 'Scene audio'}</strong> No audio on this timeline.</div>
           {/if}
@@ -19308,8 +19308,8 @@
         {#snippet frameOverlay(width)}
           {#if layerWaveformsAvailable}
             <TimelineLayerAudio documentOwner={history} refresh={layerAudioRefresh} showStereo={showStereoWaveforms} {project} folder={timelineAudioOwner.projectFolder ?? timelineAudioFolder} {width}
-              height={timelineArtworkHeight} {frame} {frameStart} {cellWidth} includeGraphicAudio={sceneHasGraphicAudio}
-              moviePlan={scopedSymbol ? undefined : sceneMovieWaveform} layerIds={visibleLayers.map(layer => layer.folderRowId ? null : layer.id)}
+              height={timelineArtworkHeight} {frame} {frameStart} {cellWidth}
+              layerIds={visibleLayers.map(layer => layer.folderRowId ? null : layer.id)}
               label={scopedSymbol ? 'Symbol timeline layer audio waveforms' : 'Timeline layer audio waveforms'} />
           {/if}
         {/snippet}

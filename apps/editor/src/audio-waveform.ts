@@ -1,8 +1,8 @@
-import {validateProject,type AudioAsset,type AudioClip,type Project} from '../../../packages/document/src';
+import {validateProject,type AudioClip,type Project} from '../../../packages/document/src';
 import {isAudioKeyframe} from '../../../packages/animation/src/audio-frame-anchors';
 import {audioSampleRange} from '../../../packages/audio/src/pcm';
 import {audioClipStopFrame,audioLayerExposureEnd,automaticProjectAudioSampleRate,boundStreamAudioClip,skippedTimelineAudioStarts,timelineClipSamples} from '../../../packages/audio/src/clip-timing';
-import {graphicClipSamples,planSceneGraphicAudio,sceneSoundtrackClips,type SymbolAudioCue} from '../../../packages/audio/src/graphic-symbol-audio';
+import {planSceneGraphicAudio,sceneSoundtrackClips,type SymbolAudioCue} from '../../../packages/audio/src/graphic-symbol-audio';
 import {planMovieSoundtrack,type MovieAudioCue} from '../../../packages/audio/src/movie-soundtrack';
 export {audioClipStopFrame,boundStreamAudioClip,skippedTimelineAudioStarts,timelineClipSamples as waveformClipSamples};
 
@@ -35,17 +35,6 @@ export function waveformGraphicCues(project: Project, include: boolean, first: n
 }
 
 type WaveformViewport = { frameStart: number; width: number; cellWidth: number; fps: number; duration: number; sampleRate: number };
-
-export function graphicWaveformSpan(cue: SymbolAudioCue, audio: AudioAsset, viewport: WaveformViewport, bottom: number, masterGain?: number) {
-  const { fps, sampleRate, frameStart, cellWidth, width } = viewport;
-  const timing = graphicClipSamples(cue, audio, fps, sampleRate);
-  const position = (sample: number) => Number(((sample / sampleRate * fps - frameStart) * cellWidth).toFixed(3));
-  const left = Math.max(0, position(timing.start)), right = Math.min(width, position(timing.end));
-  if (right <= left) return [];
-  const silence = waveformSilenceReason(cue.clip, masterGain, false, false);
-  return [{name:`${audio.name} (${cue.symbolName})${silence?` [${silence}]`:''}`,silence,
-    path:`M${left},2H${right}V${bottom}H${left}Z`,timing}];
-}
 
 export function waveformSilenceReason(clip: AudioClip, masterGain: number | undefined, soloing: boolean, skipped: boolean) {
   if (clip.muted) return 'muted';

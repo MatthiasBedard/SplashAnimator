@@ -9,7 +9,7 @@ import { newProject, type Project } from '../../packages/document/src';
 import { convertToSymbol, symbolInstance } from '../../packages/geometry/src/symbols';
 import { exportHTML } from '../../packages/export-web/src';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
-import { symbolAudioPlacementFixture, moveAndDuplicateSymbolAudio, expectSymbolAudioPlacement, previewSymbolAudioClip, overlappingSymbolAudioFixture, removeSymbolAudioClip, expectSymbolAudioRemoval, editOverlappingSymbolAudioClip, expectEditedSymbolAudioClip, symbolAudioMixFixture, soloSymbolAudioClip, expectSymbolAudioSolo, symbolAudioCutFixture, expectSymbolAudioCut, cutSymbolAudio, symbolLibraryDropFixture, librarySymbolPlaybackFixture, playSymbolAudioFromLibraryTimeline, playSharedSymbolAudio, verifySymbolLibraryDrop, symbolLibraryLayersFixture, placeLibrarySoundsOnSeparateSymbolLayers, expectLibrarySoundsOnSeparateSymbolLayers, librarySoundTestFixture, openSymbolLibrarySoundTest, placeLibrarySoundFromSymbolStageAndFrameMenu, importAudioIntoSymbol, symbolKeyframeSoundFixture, editSoundInSymbolKeyframe, authorSymbolClipEffects, expectedSymbolClipEffectsSample, symbolClipEffectsFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, verifyPublishedMovieOnePass, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyMovieClipLayerWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, graphicVideoAudioFixture, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedGraphicWaveforms, verifyNestedSymbolAudio, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolWaveforms } from '../symbol-timeline-audio';
+import { symbolAudioPlacementFixture, moveAndDuplicateSymbolAudio, expectSymbolAudioPlacement, previewSymbolAudioClip, overlappingSymbolAudioFixture, removeSymbolAudioClip, expectSymbolAudioRemoval, editOverlappingSymbolAudioClip, expectEditedSymbolAudioClip, symbolAudioMixFixture, soloSymbolAudioClip, expectSymbolAudioSolo, symbolAudioCutFixture, expectSymbolAudioCut, cutSymbolAudio, symbolLibraryDropFixture, librarySymbolPlaybackFixture, playSymbolAudioFromLibraryTimeline, playSharedSymbolAudio, verifySymbolLibraryDrop, symbolLibraryLayersFixture, placeLibrarySoundsOnSeparateSymbolLayers, expectLibrarySoundsOnSeparateSymbolLayers, librarySoundTestFixture, openSymbolLibrarySoundTest, placeLibrarySoundFromSymbolStageAndFrameMenu, importAudioIntoSymbol, symbolKeyframeSoundFixture, editSoundInSymbolKeyframe, authorSymbolClipEffects, expectedSymbolClipEffectsSample, symbolClipEffectsFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, verifyPublishedMovieOnePass, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyNoPlacedSoundWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, graphicVideoAudioFixture, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedSymbolAudio, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolWaveforms } from '../symbol-timeline-audio';
 
 test.beforeEach(async ({ context }) => { await useSceneAudioWorkspace(context); });
 
@@ -603,33 +603,33 @@ test('symbol clip editor applies independent stereo curves with trims, fades, re
   expect(saved.audioClips).toBeUndefined();
 });
 
-test('scene layer waveforms put Movie Clip sounds on their owning rows and isolate loss', async ({ page }) => {
-  const { project, bytes, levels, distantPath, ownerId } = sceneMovieLayerWaveformFixture();
+test('Movie Clip sounds stay off parent timeline rows and the scene waveform', async ({ page }) => {
+  const { project } = sceneMovieLayerWaveformFixture();
   const folder = 'C:/SplashTests/MovieLayerWaveform.spl';
-  await page.addInitScript(({ project, folder, bytes, distantPath }) => {
+  await page.addInitScript(({ project, folder }) => {
     if (window !== window.top) return;
-    Reflect.set(window, 'distantMovieAudioMissing', true);
+    Reflect.set(window, 'waveformAudioReads', 0);
     localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
     Reflect.set(window, '__TAURI_INTERNALS__', { metadata: { currentWindow: { label: 'main' } },
       invoke: async (command: string, args?: unknown) => {
         if (command === 'project_audio_read') {
-          if ((args as {owner:{path:string}}).owner.path === distantPath && Reflect.get(window, 'distantMovieAudioMissing'))
-            throw Error('Distant Movie Clip audio unavailable.');
-          return Uint8Array.from(bytes).buffer;
+          Reflect.set(window, 'waveformAudioReads', Number(Reflect.get(window, 'waveformAudioReads')) + 1);
+          throw Error('Parent waveform attempted to load child audio.');
         }
         if (command === 'project_operation') return (args as { request: { op: string } }).request.op === 'select' ? folder : false;
         return null;
       },
     });
-  }, { project, folder, distantPath, bytes: [...bytes] });
+  }, { project, folder });
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-  await verifyMovieClipLayerWaveforms(page, ownerId, levels, true);
+  await verifyNoPlacedSoundWaveforms(page);
+  expect(await page.evaluate(() => Reflect.get(window, 'waveformAudioReads'))).toBe(0);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
 });
 
-test('scene waveform shows and auditions first-pass Movie Clip sounds with scoped source loading', async ({ page }) => {
-  const { project, bytes, levels, distantPath } = sceneMovieWaveformFixture();
+test('scene seeking auditions Movie Clip sounds without drawing them', async ({ page }) => {
+  const { project, bytes, distantPath } = sceneMovieWaveformFixture();
   const folder = 'C:/SplashTests/MovieWaveform.spl';
   await page.addInitScript(({ project, folder, bytes, distantPath }) => {
     if (window !== window.top) return;
@@ -649,7 +649,7 @@ test('scene waveform shows and auditions first-pass Movie Clip sounds with scope
   }, { project, folder, distantPath, bytes: [...bytes] });
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-  await verifyMovieClipWaveform(page, levels, true);
+  await verifyMovieClipWaveform(page);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
 });
 
@@ -808,9 +808,9 @@ for (const routing of ['Movie Clip', 'Graphic inside Movie Clip']) test(
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
 });
 
-test('nested graphic audio follows the containing timeline in waveforms and WAV', async ({ page }, testInfo) => {
+test('nested graphic audio plays and exports while its waveform stays on its own timeline', async ({ page }, testInfo) => {
   const license = process.env.SPLASH_TEST_LICENSE;
-  const { project, path, bytes, levels, mix } = nestedGraphicAudioFixture();
+  const { project, path, bytes, mix } = nestedGraphicAudioFixture();
   const folder = 'C:/SplashTests/NestedGraphicAudio.spl';
   await page.addInitScript(({ project, folder, bytes, license }) => {
     if (window !== window.top) return;
@@ -828,7 +828,7 @@ test('nested graphic audio follows the containing timeline in waveforms and WAV'
   }, { project, folder, bytes: [...bytes], license });
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-  await verifyNestedGraphicWaveforms(page, project.layers[0].id, levels);
+  await verifyNoPlacedSoundWaveforms(page);
   await verifySceneGraphicAudio(page, mix, 48000);
   if (!license) return;
 
@@ -851,7 +851,7 @@ test('nested graphic audio follows the containing timeline in waveforms and WAV'
   verifyGraphicSoundtrackWav(await readFile(file), mix);
 });
 
-test('scene layer waveforms show each graphic placement and isolate missing sources', async ({ page }) => {
+test('scene waveforms draw only the parent sound alongside graphic placements', async ({ page }) => {
   const { project, otherPath, bytes, layerId } = sceneLayerGraphicWaveformFixture();
   const folder = 'C:/SplashTests/SceneLayerGraphicWaveform.spl';
   await page.addInitScript(({ project, folder, bytes, otherPath }) => {
@@ -872,11 +872,11 @@ test('scene layer waveforms show each graphic placement and isolate missing sour
   }, { project, folder, otherPath, bytes: [...bytes] });
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-  await verifySceneLayerGraphicWaveform(page, layerId, true);
+  await verifySceneLayerGraphicWaveform(page, layerId);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
 });
 
-test('scene audio waveform shows placed graphic sounds and auditions the exact frame', async ({ page }) => {
+test('scene seeking auditions graphic sounds without drawing them', async ({ page }) => {
   const { project, bytes } = sceneGraphicWaveformFixture();
   const folder = 'C:/SplashTests/SceneGraphicWaveform.spl';
   await page.addInitScript(({ project, folder, bytes }) => {
@@ -1125,7 +1125,7 @@ test('scene playback follows placed graphic symbol audio through offsets, repeat
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
 });
 
-test('nested graphic sound is visible and audible in its containing symbol timeline', async ({ page }) => {
+test('a containing symbol auditions nested graphic sound while showing only its own waveforms', async ({ page }) => {
   const { project, bytes } = nestedGraphicAudioFixture();
   const folder = 'C:/SplashTests/NestedSymbolWaveform.spl';
   await page.addInitScript(({ project, folder, bytes }) => {
