@@ -10,6 +10,9 @@ test('export setup and dismissal stay accessible across window sizes', async ({ 
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   const dialog = await openExportSettings(page);
   const format = dialog.getByLabel('Export format');
+  const platforms = format.locator('optgroup[label="Native apps"] option');
+  await expect(platforms).toHaveText(['Windows', 'Linux', 'macOS', 'iOS', 'Android'].map(name => name + ' (Coming soon)'));
+  await expect(format.locator('optgroup[label="Native apps"] option:disabled')).toHaveCount(5);
   const close = dialog.getByRole('button', { name: 'Close export', exact: true });
   await format.selectOption('html');
   await expect(dialog.getByLabel('HTML canvas size')).toBeVisible();
