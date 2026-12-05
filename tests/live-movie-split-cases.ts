@@ -10,7 +10,7 @@ import { captureMoviePoseClock } from '../packages/animation/src/movie-pose-cloc
 import { compileMovieClockPlan } from '../packages/animation/src/movie-clock-plan';
 import { liveGraphicFixture, createLiveGraphics } from './live-graphics-fixture';
 import { mapPoint, matrix } from '../packages/geometry/src/affine';
-import type { LiveMotionSpan, Layer, Project } from '../packages/document/src';
+import type { LiveMotionSpan, Layer, Project, SymbolDefinition } from '../packages/document/src';
 
 /** Helpers and cases shared by the movie and nested-movie split suites. Each
  * suite runs the cases against its own fixture and split function. */
@@ -56,9 +56,9 @@ export async function equivalent(p: Project, out: Project) {
 
 export type MovieSplitSuite = {
   /** Mode 'one' | 'zero' | 'clamped' first frame, plus basis. */
-  liveMovieFixture(mode?: string, basis?: string): { p: Project; span: LiveMotionSpan };
+  liveMovieFixture(mode?: string, basis?: string): { p: Project; span: LiveMotionSpan; definition: SymbolDefinition };
   createLiveMovies(p: Project, span: LiveMotionSpan): Project;
-  split(p: Project, layer: Layer, span: LiveMotionSpan, at: number, id: string): Project;
+  split(p: Project, layer: Layer, span: LiveMotionSpan, at: number, id: string): Layer;
 };
 
 export function sharedMovieSplitCases(suite: MovieSplitSuite) {
