@@ -18,7 +18,11 @@ import { createBasicMotionSpan } from '../packages/animation/src/motion-spans';
 import { sameMotionArtwork } from '../packages/animation/src/motion-ownership';
 import { prepareTimelineTween } from '../apps/editor/src/timeline-tween';
 import { prepareTimelineFrameInsertion } from '../apps/editor/src/timeline-keyframe';
+import { readFile } from 'node:fs/promises';
+import { encodeEmbeddedFont } from '../packages/document/src/embedded-font';
 import {
+  addScopedAssets,
+  scopedAssets,
   composeScopedSymbolProject,
   finishSymbolScene,
   prepareSymbolScene,
@@ -219,4 +223,18 @@ it('symbol timelines keep layer folders, as the main timeline does', () => {
   expect(reopened.project.folders).toEqual(saved.timeline!.folders);
   expect(reopened.project.layers.map(layer => layer.folderId)).toEqual([folder, folder]);
   expect(() => validateProject({ ...composed, schemaVersion: 80 })).toThrow(/schema 81/);
+});
+
+it('a font embedded inside a symbol joins the project when the symbol is saved', async () => {
+  const bytes = new Uint8Array(await readFile('node_modules/monaco-editor/esm/vs/base/browser/ui/codicons/codicon/codicon.ttf'));
+  const font = { name: 'codicon.ttf', family: 'Splash Font Symbol', bytes: bytes.length, dataUrl: encodeEmbeddedFont(bytes) };
+  const { project, definition } = scene();
+  const opened = prepareSymbolScene(project, definition)!;
+  const edited = structuredClone(opened.project);
+  addScopedAssets(edited, [{ id: 'font', path: 'assets/fonts/font.json', font }]);
+  expect(scopedAssets(opened.original, edited).map(asset => asset.id)).toEqual(['font']);
+  const saved = finishSymbolScene(definition, opened.original, edited);
+  const composed = composeScopedSymbolProject(project, [saved], scopedAssets(opened.original, edited));
+  expect(composed.assets.map(asset => asset.id)).toEqual(['font']);
+  validateProject(composed);
 });

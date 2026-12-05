@@ -301,3 +301,69 @@ test('layer folders and guide layers work inside a symbol as on the scene', asyn
   await expect(page.getByRole('group', { name: 'Folder row Parts', exact: true })).toBeVisible();
   expect(f.issues).toEqual([]);
 });
+
+test('Trace bitmap, Embed project font and PNG copy are available inside a symbol', async ({ page }) => {
+  const dataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAYAAACzzX7wAAAAFklEQVR4nGP4z8DwHxmjcf9jiFBfAQBRFD/BaDC6RQAAAABJRU5ErkJggg==';
+  const issues: string[] = [];
+  page.on('pageerror', error => issues.push(String(error)));
+  const p = newProject();
+  p.width = 500;
+  p.height = 300;
+  p.assets.push({ id: 'tiles', path: 'assets/bitmaps/tiles.json', bitmap: { width: 8, height: 4, dataUrl, name: 'tiles.png' } });
+  const picture: Vector = { ...art, id: 'picture', width: 80, height: 40, bitmap: { assetId: 'tiles', x: 0, y: 0, width: 80, height: 40 } };
+  const definition: SymbolDefinition = { id: 'clip', name: 'Parity clip', width: 100, height: 80, shapes: [picture] };
+  p.symbols = [definition];
+  p.layers[0].drawingMode = 'object';
+  p.layers[0].keys = [{ frame: 0, shapes: [symbolInstance(definition, 200, 100)] }];
+  await page.addInitScript(project => {
+    if (sessionStorage.getItem('parity-seeded')) return;
+    sessionStorage.setItem('parity-seeded', '1');
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+  }, p);
+  await page.goto('/');
+  const splash = page.getByRole('button', { name: 'Open editor', exact: true });
+  const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+  await expect(splash.or(recover)).toBeVisible({ timeout: 30_000 });
+  if (await splash.isVisible()) await splash.click();
+  await recover.click();
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+  const stage = page.getByLabel('Drawing stage', { exact: true });
+  const commands = async () => {
+    const enabled = async (menu: string, names: string[]) => {
+      await page.getByRole('button', { name: menu, exact: true }).click();
+      const states = [];
+      for (const name of names) states.push(await page.getByRole('button', { name, exact: true }).isEnabled());
+      await page.keyboard.press('Escape');
+      return states;
+    };
+    return [
+      ...await enabled('Edit', ['Copy selection as PNG (stage size)', 'Paste PNG from system clipboard']),
+      ...await enabled('File', ['Embed project font…', 'Export current frame PNG…']),
+    ];
+  };
+  // The same commands are available on the scene and inside the symbol.
+  await stage.press('Control+a');
+  const scene = await commands();
+  const row = page.getByRole('option', { name: 'Library item Parity clip', exact: true });
+  await row.scrollIntoViewIfNeeded();
+  await row.dblclick();
+  await expect(page.getByRole('main', { name: 'Symbol editing workspace', exact: true })).toBeVisible();
+  await stage.press('Control+a');
+  const inside = await commands();
+  // Without a license, PNG export opens the project export window, which stays on the scene.
+  const licensed = scene[0];
+  expect(licensed ? inside : inside.slice(0, 3)).toEqual(licensed ? scene : scene.slice(0, 3));
+  expect(scene[1]).toBe(true);
+  expect(scene[2]).toBe(true);
+  // Trace bitmap replaces the bitmap with vector paint inside the symbol.
+  await page.getByRole('button', { name: 'Trace bitmap…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Trace bitmap', exact: true });
+  const apply = dialog.getByRole('button', { name: 'Apply', exact: true });
+  await expect(apply).toBeEnabled();
+  await apply.click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+  await expect.poll(async () => (await read()).symbols![0].shapes.some(shape => shape.bitmap)).toBe(false);
+  expect((await read()).symbols![0].shapes.every(shape => shape.kind === 'polygon')).toBe(true);
+  expect(issues).toEqual([]);
+});

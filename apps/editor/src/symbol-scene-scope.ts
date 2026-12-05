@@ -46,8 +46,9 @@ export function scopedAssets(original: Project, edited: SymbolSceneProject): Pro
   const added = edited.assets.slice(original.assets.length);
   if (!Array.isArray(ids) || !added.length || ids.length !== added.length ||
       stamp(edited.assets.slice(0, original.assets.length)) !== stamp(original.assets) ||
-      added.some((asset, i) => asset.id !== ids[i] || asset.font ||
-        (asset.audio ? asset.bitmap !== undefined : !asset.bitmap?.dataUrl)))
+      added.some((asset, i) => asset.id !== ids[i] ||
+        (asset.font ? asset.bitmap !== undefined || asset.audio !== undefined
+          : asset.audio ? asset.bitmap !== undefined : !asset.bitmap?.dataUrl)))
     throw Error('The symbol draft changes unowned library assets.');
   return added;
 }

@@ -819,7 +819,7 @@
     }
   }
   function clearAudioStopAtFrame(id: string, owner: string | undefined, at: number) {
-    if (busy || gesture || preview || playing || timelineAudio || timelineDrag || modal || scopedSymbol) return;
+    if (busy || gesture || preview || playing || timelineAudio || timelineDrag || modal) return;
     const clips = project.audioClips ?? [];
     const clip = clips.find(item => item.id === id && item.layerId === owner);
     if (!clip || audioClipStopFrame(clip) !== at ||
@@ -827,6 +827,11 @@
     try {
       const updated = { ...clip };
       delete updated.playbackFrames;
+      // A symbol's sounds are published through its draft, like the stop command.
+      if (scopedSymbol) {
+        editTimelineAudioClips(clips.map(item => item.id === id ? updated : item), 'Clear audio stop');
+        return;
+      }
       const before = clone(project);
       setAudioClips(project, clips.map(item => item.id === id ? updated : item));
       error = '';
@@ -9724,7 +9729,7 @@
       return;
     }
     const textOnly = targets.length > 0 && targets.every(s => s.kind === 'text');
-    const preserveContours = field === 'fill' || textOnly || !!scopedSymbol && selected.length === 1 &&
+    const preserveContours = field === 'fill' || textOnly || selected.length === 1 &&
       (field === 'x' || field === 'y') && keepsTweenPaintContours();
     editInspected(`Change ${field}`, () => {
       const recolored: string[] = [];
@@ -10923,7 +10928,7 @@
   type SystemArtworkFormat = 'png' | 'artwork';
   type PasteArtworkFormat = SystemArtworkFormat | 'external' | 'text';
   function canUseSystemArtwork(format: PasteArtworkFormat) {
-    const scopedArtwork = format !== 'png' && !!scopedSymbol;
+    const scopedArtwork = !!scopedSymbol;
     return !libraryImportBlocked(true, scopedArtwork) && (!scopedArtwork || !scopedLibraryPlacementBlocked()) &&
       !helpDialog && !stageText && !groupScope.length && !multiFrame &&
       !crossLayerMode && !playing && !preview && !liveCurveConfig && !paintRegion.length &&
@@ -11213,7 +11218,7 @@
     }catch(cause){error=String(cause);}finally{busy=false;}
   }
   function openFontImport() {
-    if (libraryImportBlocked()) return;
+    if (libraryImportBlocked(true, true)) return;
     playing = false;
     menu = '';
     modal = 'fontImport';
@@ -11224,19 +11229,22 @@
     void restoreFileCommandFocus(applicationMenuTrigger('File') ?? undefined);
   }
   async function importProjectFont(file: File, family: string) {
-    if (modal !== 'fontImport' || busy || gesture || scopedSymbol || symbolEditing || pendingDrawingJobs)
+    if (modal !== 'fontImport' || busy || gesture || symbolEditing || pendingDrawingJobs)
       throw Error('Finish the current edit before embedding a font.');
+    const scope = scopedSymbol;
     const source = project, revision = historyTick, signature = JSON.stringify(source);
     const sourceHistory = history, request = fontImportRevision, folder = projectFolder, savedManifest = manifest;
     const candidate = structuredClone($state.snapshot(source));
     const asset = await prepareFontImport(file, family, id());
-    candidate.assets.push(asset);
+    // Inside a symbol, the font joins the project Library when the symbol is saved.
+    if (scope) addScopedAssets(candidate, [asset]);
+    else candidate.assets.push(asset);
     validateProject(candidate);
     const recovery = JSON.stringify({ project: candidate, folder, manifest: savedManifest });
     const commit = sourceHistory.prepareRecord(JSON.parse(signature) as Project, 'Embed project font');
     if (modal !== 'fontImport' || fontImportRevision !== request || project !== source ||
         history !== sourceHistory || historyTick !== revision || projectFolder !== folder || manifest !== savedManifest ||
-        busy || gesture || scopedSymbol || symbolEditing || pendingDrawingJobs || JSON.stringify(project) !== signature)
+        busy || gesture || scopedSymbol !== scope || symbolEditing || pendingDrawingJobs || JSON.stringify(project) !== signature)
       throw Error('The project or font dialog changed. Open the font import again.');
     commit();
     project = candidate;
@@ -11251,7 +11259,7 @@
   function traceableBitmap() {
     const shape = inspectorObject, mapping = shape?.bitmap, layer = inspectorLayer;
     if (!shape || !mapping || !isFullBitmapPlacement(shape) || inspectorCount !== 1 ||
-        !directMember(shape) || paintRegion.length || scopedSymbol || symbolEditing || (multiFrame && !crossLayerMode) ||
+        !directMember(shape) || paintRegion.length || symbolEditing || (multiFrame && !crossLayerMode) ||
         layer.locked || !layer.visible || layer.motionSpans?.length ||
         layer.liveMotionSpans?.length || project.opacityBindings?.some(binding =>
           binding.layerId === layer.id && binding.shapeId === shape.id)) return;
@@ -14253,7 +14261,6 @@
   }
   async function downloadPNG(sequence = false, selectedRange = false, sheet = false) {
     if (!canPublishOutput()) return;
-    if (scopedSymbol) return;
     const live=project.layers.some(layer=>layer.liveMotionSpans?.length);
     if (busy || ((pngRemembered||live)&&(gesture||timelineDrag||penDraft||pendingDrawingJobs||preview))) return;
     menu = '';busy = true;
@@ -18821,9 +18828,9 @@
               <button disabled={!canImportAudioFromFile('timeline')} onclick={()=>openFileAudioImport('timeline')}>Import audio to timeline…</button>
               <hr />
               <button disabled={exportSettingsBlocked} onclick={()=>openExport()}>Export…</button>
-              <button disabled={libraryImportBlocked()} onclick={openFontImport}>Embed project font…</button>
+              <button disabled={libraryImportBlocked(true, true)} onclick={openFontImport}>Embed project font…</button>
               <button disabled={exportSettingsBlocked} onclick={()=>openExport('html')}>Export HTML animation…</button>
-              <button disabled={license.savingAllowed ? busy || desktop || !!scopedSymbol : exportSettingsBlocked}
+              <button disabled={license.savingAllowed ? busy || desktop : exportSettingsBlocked}
                 onclick={()=>license.savingAllowed ? downloadPNG() : openExport('still', 'png')}>Export current frame PNG…</button>
               <button disabled={exportSettingsBlocked} onclick={()=>openExport('still')}>Export single frame…</button>
               <hr />
@@ -18894,8 +18901,8 @@
                   menu = '';
                 }}>Paste in place{#if shortcutLabel('pasteInPlace')} <kbd>{shortcutLabel('pasteInPlace')}</kbd>{/if}</button
               >
-              <button disabled={!license.savingAllowed || systemCopyPending || systemPastePending || !selected.length || !!scopedSymbol} onclick={() => copySystemArtwork('png')}>Copy selection as PNG (stage size)</button>
-              <button disabled={systemPastePending || systemCopyPending || !!scopedSymbol} onclick={() => pasteSystemArtwork('png')}>Paste PNG from system clipboard</button>
+              <button disabled={!license.savingAllowed || systemCopyPending || systemPastePending || !selected.length} onclick={() => copySystemArtwork('png')}>Copy selection as PNG (stage size)</button>
+              <button disabled={systemPastePending || systemCopyPending} onclick={() => pasteSystemArtwork('png')}>Paste PNG from system clipboard</button>
               {#if scopedSymbol}
                 <button disabled={systemPastePending || systemCopyPending || !canUseSystemArtwork('text')} onclick={() => pasteSystemArtwork('text')}>Paste plain text from clipboard</button>
               {/if}
@@ -22651,7 +22658,7 @@
                 <label>Link name<input aria-label={'Link name '+item.name} value={libraryLinkName(project,'audio',item.id)} maxlength="200" onchange={e=>{changeLibraryLink('audio',item.id,e.currentTarget.value);e.currentTarget.value=libraryLinkName(project,'audio',item.id);}}/></label>
                 <label>Folder<select aria-label="Audio library folder" value={item.folder} onchange={e=>moveLibrary('audio',item.id,e.currentTarget.value)}><option value="">Library root</option>{#each libraryFolders as folder}<option value={folder.id}>{folder.path}</option>{/each}</select></label>
                 <p class="hint">{asset.audio!.sampleRate} Hz · {asset.audio!.channels} channels · {(asset.audio!.frames/asset.audio!.sampleRate).toFixed(2)} s</p>
-                <button disabled={libraryActionBlocked(false)||!canPlaceAudioAt(activeLayer,frame)||hasKeyframeSound(layerId,frame)||!!scopedSymbol} title={'Place on '+activeLayer.name+' at frame '+(frame+1)} onclick={()=>placeLibraryAudio([asset.id])}>Place audio on timeline</button>
+                <button disabled={libraryActionBlocked(false)||!canPlaceAudioAt(activeLayer,frame)||hasKeyframeSound(layerId,frame)||(!!scopedSymbol&&scopedLibraryPlacementBlocked())} title={'Place on '+activeLayer.name+' at frame '+(frame+1)} onclick={()=>placeLibraryAudio([asset.id])}>Place audio on timeline</button>
                 <button title={shortcutTitle('Edit audio clips','editAudio')} onclick={openAudioClips}>Edit audio clips</button>
                 <button onclick={()=>deleteLibraryProperty(rowKey)}>Remove audio</button>
               </LibraryRow>
