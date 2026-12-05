@@ -142,6 +142,9 @@ async function setup(
       'splash-recovery-v1',
       JSON.stringify({ project: p, folder: null, manifest: null }),
     );
+    // These cases edit the held keyframe from frame 5 ("Edits the keyframe it
+    // comes from"); the default is covered in cross-layer-selection.spec.ts.
+    localStorage.setItem('splash-editor-preferences-v1', JSON.stringify({ heldFrameMove: 'source' }));
   }, p);
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();

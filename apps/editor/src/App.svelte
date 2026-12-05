@@ -87,7 +87,7 @@
       pressureSize, minimumSize, brushResponse, tiltNib, twistNib, brushScreenSize, brushSize,
       pressureOpacity, contactOpacityMinimum, contactOpacityResponse,
       stabilization, brushSmoothing, brushOptimize, pencilSmoothing, pencilOptimize, removeCoveredStrokes,
-      selectionLayers, selectionGesture,
+      selectionLayers, selectionGesture, heldFrameMove,
     });
   }
   setContext(EDITOR_PREFERENCES_CONTEXT, currentEditorPreferences);
@@ -2620,6 +2620,7 @@
     profileEnd = $state(0);
   let brushPaintMode = $state<BrushPaintMode>('normal');
   let removeCoveredStrokes = $state(initialPreferences.removeCoveredStrokes);
+  let heldFrameMove = $state(initialPreferences.heldFrameMove);
   import {
     addGradientStop,
     editGradientStop,
@@ -7642,6 +7643,10 @@
   }
 
   function moveNeedsKey(layer: Project['layers'][number], at: number) {
+    // With "edit the keyframe" chosen, a plain held frame edits its keyframe;
+    // tween in-betweens still get their own keyframe.
+    if (heldFrameMove === 'source')
+      return !!layer.motionSpans?.some(span => span.start < at && at < span.end);
     return timelineHeldKey(layer, at).frame !== at ||
       !!layer.motionSpans?.some(span => span.autoRefresh && span.start < at && at < span.end);
   }
@@ -18711,6 +18716,13 @@
           min={SNAP_DISTANCE_MIN} max={SNAP_DISTANCE_MAX} value={snapDistance}
           onchange={e => snapDistancePreference(e.currentTarget)} /></label>
         <p class="hint">Applies to selection, Line, Pencil and Pen snapping. Hold Alt to bypass snapping.</p>
+        <label>Moving artwork on an in-between frame
+          <select aria-label="Moving artwork on an in-between frame" bind:value={heldFrameMove}>
+            <option value="key">Adds a keyframe at the playhead</option>
+            <option value="source">Edits the keyframe it comes from</option>
+          </select>
+        </label>
+        <p class="hint">Inside a tween, moving artwork always adds a keyframe.</p>
       </div>
     {/snippet}
     {#snippet touch()}

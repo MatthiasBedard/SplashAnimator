@@ -19,6 +19,9 @@ const rect = (x: number, fill: string, id = 'same'): Vector => ({
   strokeWidth: 0,
   points: [],
 });
+// Most cases edit the held keyframe from frame 5 ("Edits the keyframe it comes
+// from"); the default, adding a keyframe at the playhead, has its own test.
+let setupHeldFrameMove: 'key' | 'source' = 'source';
 async function setup(page: Page, merge: boolean | 'both' = false, overlap = false, groups = false, masked: boolean | 'covered' | 'covered-merge' | 'partial' | 'partial-merge' | 'partial-merge-delete' | 'polygon' | 'curve' | 'polygon-mask' | 'masked-groups' = false, tween: boolean | 'affine' | 'movie' | 'movie-tree' | 'baked' | 'edited-baked' | 'affine-baked' = false) {
   let p = newProject();
   p.width = 400;
@@ -132,15 +135,16 @@ async function setup(page: Page, merge: boolean | 'both' = false, overlap = fals
   }
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  await page.addInitScript((p) => {
+  await page.addInitScript(({ p, heldFrameMove }) => {
     if (!sessionStorage.getItem('cross-layer-test-seeded')) {
       localStorage.setItem(
         'splash-recovery-v1',
         JSON.stringify({ project: p, folder: null, manifest: null }),
       );
+      localStorage.setItem('splash-editor-preferences-v1', JSON.stringify({ heldFrameMove }));
       sessionStorage.setItem('cross-layer-test-seeded', 'yes');
     }
-  }, p);
+  }, { p, heldFrameMove: setupHeldFrameMove });
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   await page
@@ -685,6 +689,35 @@ test('visible-layer marquee moves both original exposures while protecting hidde
   await page.keyboard.press('Control+Shift+z');
   await expect.poll(f.read).toEqual(expected);
   expect(f.errors).toEqual([]);
+});
+test('by default a cross-layer move on a held frame adds a keyframe at the playhead on each moved layer', async ({
+  page,
+}) => {
+  setupHeldFrameMove = 'key';
+  try {
+    const f = await setup(page);
+    await f.pick();
+    await f.drag({ x: 60, y: 90 }, { x: 80, y: 100 });
+    const expected = structuredClone(f.p);
+    for (const l of expected.layers.slice(0, 2)) {
+      const moved = structuredClone(l.keys[0]);
+      moved.frame = 4;
+      for (const shape of moved.shapes) if (shape.x < 300) {
+        shape.x += 20;
+        shape.y += 10;
+      }
+      l.keys.splice(1, 0, moved);
+    }
+    await expect.poll(f.read).toEqual(expected);
+    await f.canvas.focus();
+    await page.keyboard.press('Control+z');
+    await expect.poll(f.read).toEqual(f.p);
+    await page.keyboard.press('Control+Shift+z');
+    await expect.poll(f.read).toEqual(expected);
+    expect(f.errors).toEqual([]);
+  } finally {
+    setupHeldFrameMove = 'source';
+  }
 });
 test('cross-layer lasso and keyboard nudge delete exactly the original visible picks', async ({
   page,
