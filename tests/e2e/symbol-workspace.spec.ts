@@ -13,6 +13,13 @@ import {
 } from '../../packages/document/src';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { objectBounds } from '../../packages/geometry/src/layout';
+
+/** Bounds of the cyan rectangle drawn in a symbol. Merge Drawing stores filled
+ * paint as contours, so its position is in the geometry, not in x/y. */
+function drawnPaint(shapes: Vector[]) {
+  const paint = shapes.find((s) => s.fill === '#00ccff' && s.fillEnabled !== false);
+  return paint && objectBounds(paint);
+}
 import { createBasicMotionSpan } from '../../packages/animation/src/motion-spans';
 const errors = new WeakMap<Page, string[]>();
 test.afterEach(async ({ page }) => expect(errors.get(page) ?? []).toEqual([]));
@@ -945,7 +952,9 @@ test('symbol instance properties edit only the selected placement', async ({ pag
     firstFrame = panel.getByLabel('Symbol first frame'),
     swap = panel.getByLabel('Swap symbol'),
     x = panel.getByLabel('Shape X', { exact: true }),
-    opacity = panel.getByRole('spinbutton', { name: 'Object opacity', exact: true });
+    // Opacity is an effect in the Effects panel.
+    effects = page.getByRole('region', { name: 'Effects', exact: true }),
+    opacity = effects.getByRole('spinbutton', { name: 'Object opacity', exact: true });
   await expect(panel).toHaveCount(0);
   const point = await f.screen(110, 90);
   await page.mouse.click(point.x, point.y);
@@ -963,6 +972,7 @@ test('symbol instance properties edit only the selected placement', async ({ pag
   await expect(name).toHaveValue('Lead clip');
   await x.fill('105');
   await x.press('Tab');
+  if (!(await opacity.count())) await effects.getByLabel('Add effect', { exact: true }).selectOption('opacity');
   await opacity.fill('60');
   await opacity.press('Tab');
   const beforeSwap = structuredClone(f.p);
@@ -1893,9 +1903,7 @@ test('shared in-place symbol editing retains the rotated scene camera and local 
   await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
   const saved = await f.read();
   expect(saved.layers).toEqual(f.p.layers);
-  expect(saved.symbols![0].shapes).toContainEqual(expect.objectContaining({
-    fill: '#00ccff', fillEnabled: true, x: 25, y: 50, width: 20, height: 18,
-  }));
+  expect(drawnPaint(saved.symbols![0].shapes)).toEqual({ left: 25, top: 50, right: 45, bottom: 68 });
   await expect.poll(() => f.pixel(f.stage, ink)).toEqual([0, 204, 255, 255]);
   await expect.poll(() => f.pixel(f.stage, reference)).toEqual([0, 255, 0, 255]);
   await f.stage.press('Control+z');
@@ -1953,7 +1961,8 @@ test(`a ${placement} instance opens in the shared editor without shifting artwor
     await page.mouse.move(target.x, target.y, { steps: 5 });
     await expect.poll(() => f.pixel(f.stage, changed)).toEqual([255, 0, 0, 255]);
     await page.mouse.up();
-    await expect(page.locator('footer').getByText('Edit merge drawing', { exact: true })).toBeVisible();
+    // Transformed Merge Drawing paint is placed now and merged on deselection.
+    await expect(page.locator('footer').getByText('Transform selection', { exact: true })).toBeVisible();
     await f.stage.press('Control+z');
     await expect.poll(() => f.pixel(f.stage, changed)).toEqual([255, 255, 255, 255]);
   }
@@ -1974,9 +1983,7 @@ test(`a ${placement} instance opens in the shared editor without shifting artwor
   await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
   const saved = await f.read();
   expect(saved.layers).toEqual(f.p.layers);
-  expect(saved.symbols![0].shapes).toContainEqual(expect.objectContaining({
-    fill: '#00ccff', fillEnabled: true, x: 24, y: 48, width: 20, height: 16,
-  }));
+  expect(drawnPaint(saved.symbols![0].shapes)).toEqual({ left: 24, top: 48, right: 44, bottom: 64 });
   await expect.poll(() => f.pixel(f.stage, ink)).toEqual([0, 204, 255, 255]);
   await expect.poll(() => f.pixel(f.stage, reference)).toEqual([0, 255, 0, 255]);
   await f.stage.press('Control+z');
@@ -2053,9 +2060,7 @@ test('masked target symbols edit in place with clipped drawing and reachable han
   const saved = await f.read();
   expect(saved.layers).toEqual(f.p.layers);
   expect(saved.layerMasks).toEqual(f.p.layerMasks);
-  expect(saved.symbols![0].shapes).toContainEqual(expect.objectContaining({
-    fill: '#00ccff', fillEnabled: true, x: 20, y: 50, width: 30, height: 18,
-  }));
+  expect(drawnPaint(saved.symbols![0].shapes)).toEqual({ left: 20, top: 50, right: 50, bottom: 68 });
   await expect.poll(pixels).toEqual([cyan, white]);
   await f.stage.press('Control+z');
   await expect.poll(f.read).toEqual(f.p);
@@ -2177,9 +2182,7 @@ test('mask source symbols edit in place and reveal target paint during the gestu
   const saved = await f.read();
   expect(saved.layers).toEqual(f.p.layers);
   expect(saved.layerMasks).toEqual(f.p.layerMasks);
-  expect(saved.symbols![0].shapes).toContainEqual(expect.objectContaining({
-    fill: '#00ccff', fillEnabled: true, x: 25, y: 50, width: 20, height: 18,
-  }));
+  expect(drawnPaint(saved.symbols![0].shapes)).toEqual({ left: 25, top: 50, right: 45, bottom: 68 });
   await expect.poll(() => f.pixel(f.stage, newReveal)).toEqual(green);
   await f.stage.press('Control+z');
   await expect.poll(f.read).toEqual(f.p);
@@ -2254,9 +2257,7 @@ test('a symbol opened inside an isolated scene group returns to that group after
   await expect(page.getByRole('button', { name: 'Edit symbol in stage context', exact: true })).toBeEnabled();
   const saved = await f.read();
   expect(saved.layers).toEqual(f.p.layers);
-  expect(saved.symbols![0].shapes).toContainEqual(expect.objectContaining({
-    fill: '#00ccff', fillEnabled: true, x: 25, y: 50, width: 20, height: 18,
-  }));
+  expect(drawnPaint(saved.symbols![0].shapes)).toEqual({ left: 25, top: 50, right: 45, bottom: 68 });
   await expect.poll(() => f.pixel(f.stage, ink)).toEqual(cyan);
   await f.stage.press('Control+z');
   await expect.poll(f.read).toEqual(f.p);
