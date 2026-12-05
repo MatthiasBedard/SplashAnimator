@@ -457,7 +457,8 @@ for (const place of ['root', 'definition', 'timeline', 'child'])
     if (place === 'timeline') Object.assign(definition.timeline!, { liveMotionSpans: [span] });
     if (place === 'child')
       definition.timeline!.layers = [{ ...newLayer('Child'), liveMotionSpans: [span] }];
-    expect(() => validateProject(p)).toThrow(/root/);
+    // Symbol timeline layers can hold live tweens from schema 81, with their saved frames.
+    expect(() => validateProject(p)).toThrow(place === 'root' ? /root/ : place === 'definition' ? /timeline layers/ : /schema 81/);
   });
 
 for (const mode of ['sourceClone', 'requestClone', 'endpointClone'])

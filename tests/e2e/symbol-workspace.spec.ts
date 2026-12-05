@@ -2738,8 +2738,8 @@ test('converts to a motion tween from the shared symbol timeline and wraps its a
     expect(key.shapes).toEqual([expect.objectContaining({ kind: 'symbol', symbolId: wrapper.id })]);
   expect(clip.timeline!.keys[1].shapes[0].x).toBe(20);
   expect(clip.timeline!.keys[3].shapes[0].x).toBe(40);
-  expect(clip.timeline!.motionSpans).toEqual([
-    expect.objectContaining({ start: 0, end: 4, autoRefresh: true }),
+  expect(clip.timeline!.liveMotionSpans).toEqual([
+    expect.objectContaining({ start: 0, end: 4 }),
   ]);
   await f.stage.press('Control+z');
   await expect.poll(f.read).toEqual(f.p);
@@ -2787,8 +2787,8 @@ for (const kind of ['shape'] as const) {
     expect(out.symbols![0].timeline!.keys.map(key => key.frame)).toEqual([1, 2, 3, 4]);
     expect(out.symbols![0].timeline!.keys[1].shapes[0].x).toBe(20);
     expect(out.symbols![0].timeline!.keys[3].shapes[0].x).toBe(40);
-    expect(out.symbols![0].timeline!.motionSpans).toEqual([
-      expect.objectContaining({ start: 0, end: 4, autoRefresh: true }),
+    expect(out.symbols![0].timeline!.liveMotionSpans).toEqual([
+      expect.objectContaining({ start: 0, end: 4 }),
     ]);
     await f.stage.press('Control+z');
     await expect.poll(f.read).toEqual(f.p);
@@ -2845,9 +2845,9 @@ test('a symbol motion tween starts without an end and completes when a key is in
   await save();
   const finished = await f.read();
   expect(finished.symbols![0].openMotionTween).toBeUndefined();
-  expect(finished.symbols![0].timeline!.motionSpans).toEqual([
-    expect.objectContaining({ start: 0, end: 2, autoRefresh: true }),
-    expect.objectContaining({ start: 2, end: 4, autoRefresh: true }),
+  expect(finished.symbols![0].timeline!.liveMotionSpans).toEqual([
+    expect.objectContaining({ start: 0, end: 2 }),
+    expect.objectContaining({ start: 2, end: 4 }),
   ]);
   expect(finished.symbols![0].timeline!.keys.map(key => key.shapes[0].x)).toEqual([50, 100, 50, 0]);
   for (const key of finished.symbols![0].timeline!.keys)
@@ -2865,8 +2865,8 @@ test('a symbol motion tween starts without an end and completes when a key is in
   await expect.poll(() => f.pixel(f.stage, target)).toEqual([255, 255, 255, 255]);
   await save();
   const rejoined = await f.read();
-  expect(rejoined.symbols![0].timeline!.motionSpans).toEqual([
-    expect.objectContaining({ start: 0, end: 4, autoRefresh: true }),
+  expect(rejoined.symbols![0].timeline!.liveMotionSpans).toEqual([
+    expect.objectContaining({ start: 0, end: 4 }),
   ]);
   expect(rejoined.symbols![0].timeline!.keys.map(key => key.shapes[0].x)).toEqual([0, 0, 0, 0]);
   await f.stage.press('Control+z');
@@ -2898,8 +2898,8 @@ test('Movie Clip frame insertion holds artwork and keeps the authored tween endp
   await expect(page.getByRole('alert')).toHaveCount(0);
   await save();
   const result = await f.read();
-  expect(result.symbols![0].timeline!.motionSpans).toEqual([
-    expect.objectContaining({start: 4, end: 9, autoRefresh: true}),
+  expect(result.symbols![0].timeline!.liveMotionSpans).toEqual([
+    expect.objectContaining({start: 4, end: 9}),
   ]);
   expect(result.layers).toEqual(f.p.layers);
   await f.open('stage');
@@ -2945,8 +2945,8 @@ for (const command of ['Shift+F5', 'Delete frames'] as const) {
     await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
     const result = await f.read(), timeline = result.symbols![0].timeline!;
     expect(timeline.duration).toBe(last);
-    expect(timeline.motionSpans?.map(span => [span.start, span.end, span.autoRefresh]))
-      .toEqual(junction ? [[0, 3, true], [4, 7, true]] : [[0, 3, true]]);
+    expect(timeline.liveMotionSpans?.map(span => [span.start, span.end]))
+      .toEqual(junction ? [[0, 3], [4, 7]] : [[0, 3]]);
     expect(timeline.keys.map(key => [key.frame, key.shapes[0]?.x])).toEqual(junction ? [
       [1, 12.5], [2, 25], [3, 37.5], [4, 62.5], [5, 75], [6, 87.5], [7, 100],
     ] : [[1, expect.closeTo(100 / 3)], [2, expect.closeTo(200 / 3)], [3, 100]]);
@@ -2991,14 +2991,14 @@ test('edit an open symbol tween curve in place before its endpoint exists', asyn
   await x.press('Tab');
   await save();
   const saved=await f.read(), def=saved.symbols![0];
-  expect(def.timeline!.motionSpans![0].ease).toEqual(curve);
+  expect(def.timeline!.liveMotionSpans![0].ease).toEqual(curve);
   expect(def.timeline!.keys.find(k=>k.frame===2)!.shapes[0].x).toBeCloseTo(70,8);
   expect(saved.layers).toEqual(f.p.layers);
   await f.open('stage');
   await menu(2,'Insert keyframe');
   await save();
   const subdivided=(await f.read()).symbols![0].timeline!;
-  expect(subdivided.motionSpans!.map(span=>[span.start,span.end])).toEqual([[0,2],[2,4]]);
+  expect(subdivided.liveMotionSpans!.map(span=>[span.start,span.end])).toEqual([[0,2],[2,4]]);
   for (const key of def.timeline!.keys) {
     const after=subdivided.keys.find(item=>item.frame===key.frame)!;
     expect(after.shapes[0].x).toBeCloseTo(key.shapes[0].x,8);
@@ -3057,7 +3057,7 @@ for (const mode of ['active', 'visible'] as const) {
       expect(key.shapes[0].x).toBeGreaterThan(clip.shapes[0].x);
       expect(clip.shapes[0].x).toBe(clip.timeline!.keys.find(key => key.frame === 4)!.shapes[0].x);
       if (tween) {
-        expect(clip.timeline!.motionSpans?.map(span => [span.start, span.end])).toEqual([[0, 2], [2, 4]]);
+        expect(clip.timeline!.liveMotionSpans?.map(span => [span.start, span.end])).toEqual([[0, 2], [2, 4]]);
         for (const adjacent of [1, 3]) {
           const neighbor = clip.timeline!.keys.find(k => k.frame === adjacent)!;
           expect(neighbor.shapes[0].x).toBeCloseTo(key.shapes[0].x / 2);

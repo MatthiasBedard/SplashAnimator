@@ -274,7 +274,7 @@ export type SymbolDefinition = {
   scriptClass?: string;
   registrationOffset?: Point;
   /** Persisted authoring metadata for the reserved bottom track. */
-  baseLayer?: Pick<Layer, 'name' | 'visible' | 'locked' | 'outline' | 'outlineColor'> & { endOfLayer?: true };
+  baseLayer?: Pick<Layer, 'name' | 'visible' | 'locked' | 'outline' | 'outlineColor' | 'folderId'> & { endOfLayer?: true };
   openMotionTween?: OpenMotionTween;
   /** Library insertion preference; existing instance playback remains explicit. */
   defaultPlayback?: 'loop' | 'movie';
@@ -292,6 +292,10 @@ export type SymbolDefinition = {
     keys: Keyframe[];
     layers?: Layer[];
     motionSpans?: BasicMotionSpan[];
+    /** Live tweens on the base layer. Every in-between frame is also saved in `keys`. */
+    liveMotionSpans?: LiveMotionSpan[];
+    /** Timeline layer folders, as on the main timeline (schema 81). */
+    folders?: LayerFolder[];
   };
   id: string;
   name: string;
@@ -312,12 +316,45 @@ export function symbolLayers(definition: SymbolDefinition): Layer[] {
       locked: definition.baseLayer?.locked ?? false,
       ...(definition.baseLayer?.outline !== undefined ? {outline:definition.baseLayer.outline}:{}),
       ...(definition.baseLayer?.outlineColor !== undefined ? {outlineColor:definition.baseLayer.outlineColor}:{}),
+      ...(definition.baseLayer?.folderId !== undefined ? {folderId:definition.baseLayer.folderId}:{}),
       keys: [{ frame: 0, shapes: definition.shapes,
         ...(definition.baseLayer?.endOfLayer !== undefined ? { endOfLayer: definition.baseLayer.endOfLayer } : {}),
         ...(definition.openMotionTween ? { openMotionTween: definition.openMotionTween } : {}) },
       ...(definition.timeline?.keys ?? [])],
     },
-    ...(definition.timeline?.layers ?? []),
+    ...(definition.timeline?.layers ?? []).map(renderedSymbolLayer),
+  ];
+}
+/** Playback reads a live tween's saved in-between frames, so its recipe is left out. */
+function renderedSymbolLayer(layer: Layer): Layer {
+  if (layer.liveMotionSpans === undefined) return layer;
+  const rendered = { ...layer };
+  delete rendered.liveMotionSpans;
+  return rendered;
+}
+/** True when a symbol timeline uses live tweens, guide layers or layer folders (schema 81). */
+export function symbolUsesSceneTimelineFeatures(definition: SymbolDefinition): boolean {
+  return symbolHasLiveMotion(definition) || !!definition.timeline?.folders || definition.baseLayer?.folderId !== undefined ||
+    (definition.timeline?.layers ?? []).some(layer => layer.guideLayer || layer.folderId !== undefined);
+}
+/** True when a symbol timeline stores live tweens (schema 81). */
+export function symbolHasLiveMotion(definition: SymbolDefinition): boolean {
+  return !!definition.timeline && (definition.timeline.liveMotionSpans !== undefined ||
+    (definition.timeline.layers ?? []).some(layer => layer.liveMotionSpans !== undefined));
+}
+/** Frames a live tween owns between its endpoint keys. */
+export function withoutLiveTweenFrames(keys: Keyframe[], spans: readonly LiveMotionSpan[] | undefined): Keyframe[] {
+  return spans?.length ? keys.filter(key => !spans.some(span => span.start < key.frame && key.frame < span.end)) : keys;
+}
+/** A symbol's timeline as it is edited: live tweens own their in-between frames,
+ * exactly like layers on the main timeline. */
+export function symbolAuthoredLayers(definition: SymbolDefinition): Layer[] {
+  const [base, ...rendered] = symbolLayers(definition);
+  const spans = definition.timeline?.liveMotionSpans;
+  return [
+    spans ? { ...base, liveMotionSpans: spans, keys: withoutLiveTweenFrames(base.keys, spans) } : base,
+    ...(definition.timeline?.layers ?? []).map((layer, index) => layer.liveMotionSpans === undefined ? rendered[index]
+      : { ...layer, keys: withoutLiveTweenFrames(layer.keys, layer.liveMotionSpans) }),
   ];
 }
 export function symbolArtworks(definition: SymbolDefinition): Vector[][] {
@@ -330,6 +367,7 @@ export function hasAudioChannelEnvelopes(clip: Pick<AudioClip, typeof audioChann
   return clip.leftVolumeEnvelope !== undefined || clip.rightVolumeEnvelope !== undefined;
 }
 export function schemaVersionForSymbols(symbols: readonly SymbolDefinition[], base: Project['schemaVersion'] = 59): Project['schemaVersion'] {
+  if (base < 81 && symbols.some(symbolUsesSceneTimelineFeatures)) return 81;
   if (base < 80 && symbols.some(symbol => symbol.timeline?.audioClips?.some(hasAudioChannelEnvelopes))) return 80;
   if (base < 79 && symbols.some(symbol => symbol.timeline?.audioClips?.some(clip => clip.startMode === 'stream'))) return 79;
   if (base < 78 && symbols.some(symbol => symbol.timeline?.audioClips?.some(hasAudioPlaybackWindow))) return 78;
@@ -362,7 +400,7 @@ export type Project = {
   multiFramePivot?: { x: number; y: number };
   symbols?: SymbolDefinition[];
   folders?: LayerFolder[];
-  schemaVersion: 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71 | 72 | 73 | 74 | 75 | 76 | 77 | 78 | 79 | 80;
+  schemaVersion: 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71 | 72 | 73 | 74 | 75 | 76 | 77 | 78 | 79 | 80 | 81;
   scenes?: SceneCatalog;
   id: string;
   name: string;
@@ -510,7 +548,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
   const p = input as Project;
   validateLibraryOrganization(p);
   preflightLiveGraphicSource(p);
-  assert(Number.isInteger(p.schemaVersion) && p.schemaVersion >= 59 && p.schemaVersion <= 80, 'unsupported schema version');
+  assert(Number.isInteger(p.schemaVersion) && p.schemaVersion >= 59 && p.schemaVersion <= 81, 'unsupported schema version');
   validateSavedLayerMasks(p);
   assert(!('restrictedArc' in p), 'restricted arc timing belongs to independent group bindings');
   assert(!('liveMotionSpans' in p), 'live motion spans belong to root layers');
@@ -580,8 +618,9 @@ function validateDocument(input: unknown, references?: Set<string>): void {
     if(baseMetadata?.value!==undefined){
       const b=baseMetadata.value;
       assert(b&&typeof b==='object'&&!Array.isArray(b)&&[Object.prototype,null].includes(Object.getPrototypeOf(b)),'symbol base layer');
-      assert(Reflect.ownKeys(b).every(k=>typeof k==='string'&&['name','visible','locked','outline','outlineColor','endOfLayer'].includes(k)&&Object.getOwnPropertyDescriptor(b,k)?.enumerable&&'value'in Object.getOwnPropertyDescriptor(b,k)!),'symbol base layer');
+      assert(Reflect.ownKeys(b).every(k=>typeof k==='string'&&['name','visible','locked','outline','outlineColor','endOfLayer','folderId'].includes(k)&&Object.getOwnPropertyDescriptor(b,k)?.enumerable&&'value'in Object.getOwnPropertyDescriptor(b,k)!),'symbol base layer');
       assert(['name','visible','locked'].every(k=>Object.prototype.hasOwnProperty.call(b,k))&&typeof b.name==='string'&&!!b.name.trim()&&b.name.length<=80&&typeof b.visible==='boolean'&&typeof b.locked==='boolean','symbol base layer');
+      assert(b.folderId===undefined||(typeof b.folderId==='string'&&p.schemaVersion>=81),'symbol base layer folder requires schema 81');
     }
     validateMultiFramePivot(symbol.multiFramePivot);
     assert(Array.isArray(symbol.shapes), 'symbol artwork');
@@ -606,8 +645,10 @@ function validateDocument(input: unknown, references?: Set<string>): void {
         'symbol layers',
       );
       assert((symbol.timeline.layers??[]).filter(layer=>layer?.collisionLayer).length<=1,'one collision layer per symbol');
+      assert(symbol.timeline.folders === undefined || p.schemaVersion >= 81, 'symbol layer folders require schema 81');
       for (const layer of symbol.timeline.layers ?? []) {
         assert(layer?.collisionLayer===undefined||layer.collisionLayer===true,'collision layer flag');
+        assert(!layer?.guideLayer || p.schemaVersion >= 81, 'symbol guide layers require schema 81');
         assert(
           layer &&
             typeof layer.id === 'string' &&
@@ -616,7 +657,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
             typeof layer.name === 'string' &&
             !!layer.name.trim() &&
             layer.name.length <= 80 &&
-            layer.folderId === undefined &&
+            (layer.folderId === undefined || p.schemaVersion >= 81) &&
             Array.isArray(layer.keys) &&
             layer.keys.every((k) => Array.isArray(k.shapes)),
           'symbol layer',
@@ -645,7 +686,24 @@ function validateDocument(input: unknown, references?: Set<string>): void {
         'button state frame',
       );
     }
-    assert(!('liveMotionSpans' in symbol) && (!symbol.timeline || !('liveMotionSpans' in symbol.timeline)), 'live motion is root-only');
+    assert(!('liveMotionSpans' in symbol), 'symbol live tweens belong to its timeline layers');
+    if (symbol.timeline && ('liveMotionSpans' in symbol.timeline ||
+        (symbol.timeline.layers ?? []).some(layer => layer && 'liveMotionSpans' in layer))) {
+      assert(p.schemaVersion >= 81, 'symbol live tweens require schema 81');
+      const rendered = symbolLayers(symbol), duration = symbol.timeline.duration;
+      const authored = symbolAuthoredLayers(symbol);
+      authored.forEach((layer, index) => {
+        if (!('liveMotionSpans' in layer)) return;
+        assert(Array.isArray(layer.liveMotionSpans), 'symbol live tweens');
+        validateLiveMotionLayer(layer, duration);
+        const frames = new Set(rendered[index].keys.map(key => key.frame));
+        for (const span of layer.liveMotionSpans!) {
+          if (span.guide) resolveGuideArtwork(authored, layer.id, span.guide);
+          for (let frame = span.start + 1; frame < span.end; frame++)
+            assert(frames.has(frame), 'symbol live tweens keep their in-between frames');
+        }
+      });
+    }
     assert(!('frameLabels' in symbol), 'symbol frame labels belong to its timeline');
     assert(!('frameComments' in symbol), 'symbol frame comments belong to its timeline');
     assert(!('audioClips' in symbol), 'symbol sounds belong to its timeline');
@@ -675,7 +733,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
         audioClips,
         scenes: undefined,
         symbols: [],
-        folders: [],
+        folders: symbol.timeline?.folders ?? [],
         libraryItems: undefined,
         duration: symbol.timeline?.duration ?? p.duration,
         layers: tracks,
@@ -766,7 +824,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
     layerIds.add(l.id);
     if ('guideLayer' in l) {
       const role = Object.getOwnPropertyDescriptor(l, 'guideLayer');
-      assert(!references && role?.enumerable && 'value' in role && role.value === true, 'root guide layer role');
+      assert((!references || l.id !== '@base') && role?.enumerable && 'value' in role && role.value === true, 'guide layer role');
       assert(!p.layerMasks?.some(mask => mask.maskLayerId === l.id || mask.layerIds.includes(l.id)), 'guide layers cannot participate in masks');
     }
     assert(!references || !('liveMotionSpans' in l), 'live motion is root-only');

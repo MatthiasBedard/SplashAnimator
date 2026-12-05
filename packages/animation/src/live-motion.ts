@@ -49,7 +49,7 @@ function sync(validate: Admission['validate']) {
   }
 }
 /** Sample a sparse recipe without adding keys or changing its stored endpoints. */
-export function createLiveMotionSpanSampler(project: Project, layerId: string, span: LiveMotionSpan) {
+export function createLiveMotionSpanSampler(project: Pick<Project, 'layers' | 'duration' | 'symbols'>, layerId: string, span: LiveMotionSpan) {
   // Locks/visibility govern commands, not read-only presentation. No source write.
   const sampler = createMotionFrameSampler(
     {

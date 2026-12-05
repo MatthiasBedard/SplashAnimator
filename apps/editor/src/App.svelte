@@ -2090,7 +2090,7 @@
     collapsedFolders = $state<string[]>([]);
   let folderDraft = $state<{ id?: string; name: string; parent: string; message: string }>();
   function openFolderDialog(id?: string, parent?: string) {
-    if (scopedSymbol || busy || playing || preview || modal || gesture || timelineDrag) return;
+    if (busy || playing || preview || modal || gesture || timelineDrag) return;
     const folder = project.folders?.find(item => item.id === id);
     folderDraft = { id, name: folder?.name ?? 'New folder', parent: folder?.parentId ?? parent ?? '', message: '' };
     modal = 'timelineFolder';
@@ -2102,7 +2102,7 @@
   }
   function saveTimelineFolder() {
     const draft = folderDraft;
-    if (!draft || scopedSymbol || modal !== 'timelineFolder') return;
+    if (!draft || modal !== 'timelineFolder') return;
     const name = draft.name.trim(), parent = draft.parent || undefined;
     if (!name) { draft.message = 'Enter a folder name.'; return; }
     const changed = edit(draft.id ? 'Update folder' : 'Create folder', () => {
@@ -2120,13 +2120,14 @@
       if (action === 'up' || action === 'down')
         orderFolder(project, selectedFolder, action === 'up' ? -1 : 1);
       else positionFolder(project, selectedFolder, action);
+      if (scopedSymbol && project.layers[0].id !== '@base') throw Error('Keep the symbol base layer at the bottom of the timeline.');
     });
     layerStart = Math.max(0, expandedLayers.findIndex((l) => l.folderRowId === selectedFolder) - 1);
   }
   function editFolder(
     action: 'remove' | 'hide' | 'show' | 'lock' | 'unlock',
   ) {
-    if (busy || gesture || timelineDrag || scopedSymbol) return;
+    if (busy || gesture || timelineDrag) return;
     edit('Folder ' + action, () => {
       if (action === 'remove') {
         removeFolder(project, selectedFolder);
@@ -2155,7 +2156,7 @@
   let layerList=$state<HTMLDivElement>()!;
   function endHierarchyDrag(){hierarchyDrag=null;hierarchyDrop=null;hierarchyPointerY=null;}
   function beginHierarchyDrag(e: DragEvent, kind: 'layer' | 'folder', id: string) {
-    if (busy || gesture || timelineDrag || (scopedSymbol && (kind === 'folder' || id === '@base'))) {
+    if (busy || gesture || timelineDrag || (scopedSymbol && id === '@base')) {
       e.preventDefault();
       return;
     }
@@ -2192,6 +2193,7 @@
       const current=()=>{if(project!==drag.source||history!==drag.sourceHistory||historyTick!==drag.revision||busy||gesture||timelineDrag||playing||preview||modal)throw Error('Layer order changed. Drag the layer again.');validateLiveGraphicData(project);if(selectionTrajectoryStamp(project)!==drag.signature)throw Error('Layer source changed. Drag the layer again.');};
       current();const before=structuredClone($state.snapshot(project));current();if(selectionTrajectoryStamp(before)!==drag.signature)throw Error('Layer snapshot changed. Drag the layer again.');
       const candidate=prepareTimelineRowReorder(before,drag,{kind:layer.folderRowId?'folder':'layer',id:layer.folderRowId??layer.id},target.side);current();if(candidate===before)return;
+      if(scopedSymbol&&candidate.layers[0].id!=='@base')throw Error('Keep the symbol base layer at the bottom of the timeline.');
       const output=selectionTrajectoryStamp(candidate),encoded=JSON.stringify(candidate),admitted=structuredClone(candidate),
         recovery=JSON.stringify({project:admitted,folder:projectFolder,manifest}),commit=drag.sourceHistory.prepareRecord(before,'Reorder layers');
       validateProject(admitted);if(selectionTrajectoryStamp(candidate)!==output||selectionTrajectoryStamp(admitted)!==output||JSON.stringify(admitted)!==encoded)throw Error('Layer order candidate changed. Drag it again.');current();
@@ -6931,7 +6933,7 @@
     if (!layer) return;
     const revision=historyTick,originalHistory=history,stamp=JSON.stringify(layer);
     layerPropertiesError='';
-    layerProperties={allowGuide:!scopedSymbol&&!maskOwner(layer.id),mask:!!project.layerMasks?.some(m=>m.maskLayerId===layer.id),layer:clone(layer),apply(values){
+    layerProperties={allowGuide:!(scopedSymbol&&layer.id==='@base')&&!maskOwner(layer.id),mask:!!project.layerMasks?.some(m=>m.maskLayerId===layer.id),layer:clone(layer),apply(values){
       if(project!==source||history!==originalHistory||historyTick!==revision||!project.layers.includes(layer)||JSON.stringify(layer)!==stamp){layerPropertiesError='The layer changed. Reopen Layer properties.';return;}
       if(typeof values.name!=='string'||values.name.length>80||![values.visible,values.locked,values.outline,values.mask,values.guide].every(v=>typeof v==='boolean')||!/^#[\da-f]{6}$/i.test(values.outlineColor)){layerPropertiesError='Choose valid layer properties.';return;}
       if(values.guide!==!!layer.guideLayer||values.mask!==!!project.layerMasks?.some(m=>m.maskLayerId===layer.id)||values.name!==layer.name||values.visible!==layer.visible||values.locked!==layer.locked||values.outline!==(layer.outline??false)||values.outlineColor!==(layer.outlineColor??DEFAULT_LAYER_OUTLINE)){
@@ -7254,7 +7256,7 @@
       items = [
         { label: 'Convert to motion tween', disabled: conversionBlocked, run:()=>convertTimelineTween('motion') },
         { label: 'Convert to shape tween', disabled: conversionBlocked, run:()=>convertTimelineTween('shape') },
-        ...(tweenKind==='shape' && tween && !scopedSymbol && activeLayer.liveMotionSpans?.some(s=>s.id===tween.span.id && typeof s.correspondence?.nodes==='object' && s.correspondence.nodes.shapes) ? [{
+        ...(tweenKind==='shape' && tween && activeLayer.liveMotionSpans?.some(s=>s.id===tween.span.id && typeof s.correspondence?.nodes==='object' && s.correspondence.nodes.shapes) ? [{
           label:'Edit shape hints', disabled:tweenBlocked || !activeLayer.visible,
           run:()=>openTimelineTween('shape',false,tween.span.id),
         }] : []),
@@ -7313,15 +7315,15 @@
     else
       items = [
         { label: 'Layer properties…', run: () => openLayerProperties(target!) },
-        ...(!scopedSymbol && project.folders?.length ? [{
+        ...(project.folders?.length ? [{
           label: 'Move layer to folder', children: [
             { id: undefined, label: 'Root' },
             ...project.folders.map(folder => ({ id: folder.id, label: folderLabel(project, folder.id) })),
           ].map(folder => ({ label: folder.label, disabled: activeLayer.folderId === folder.id, run: () => {
-            if (edit('Assign layer folder', () => assignFolder(project, layerId, folder.id), true)) revealActiveLayer(true);
+            if (edit('Assign layer folder', () => { assignFolder(project, layerId, folder.id); if (scopedSymbol && project.layers[0].id !== '@base') throw Error('Keep the symbol base layer at the bottom of the timeline.'); }, true)) revealActiveLayer(true);
           } })),
         }] : []),
-        ...(!scopedSymbol && !maskOwner(layerId) && !project.layerMasks?.some(mask=>mask.maskLayerId===layerId) ? [{
+        ...(!(scopedSymbol && layerId === '@base') && !maskOwner(layerId) && !project.layerMasks?.some(mask=>mask.maskLayerId===layerId) ? [{
           label: activeLayer.guideLayer ? 'Convert to normal layer' : 'Convert to guide layer',
           run: () => edit('Change guide layer', () => {
             const candidate=clone(project), layer=candidate.layers.find(l=>l.id===layerId)!;
@@ -15333,7 +15335,6 @@
   });
   let liveCreateConfig=$state.raw<{id:number;snapshot:Project;at:number;track:string;validate:()=>void;apply:(input:LiveCreationInput,validate:()=>void)=>void}>();
   function openLiveCreate(){
-    if (scopedSymbol) return;
     if(modal||maskPreviewBlocked())return;
     menu='';
     try{
@@ -19744,7 +19745,7 @@
         layerMax={Math.max(0,expandedLayers.length-timelineArtworkRows)}
         first={()=>transportTimeline(0)} last={()=>transportTimeline(project.duration-1)} play={toggleTimelinePlayback} toggleOnion={()=>onion=!onion}
         keyframe={keyframe} removeKey={() => removeTimelineSelection('keys')} addLayer={addLayer}
-        addFolder={scopedSymbol ? undefined : () => openFolderDialog()} layerWidth={panelLayout.timelineLayerWidth}
+        addFolder={() => openFolderDialog()} layerWidth={panelLayout.timelineLayerWidth}
         resizeLayers={width=>panelLayout={...panelLayout,timelineLayerWidth:width}} canResizeLayers={()=>canResizeWorkspace('timeline')} deleteLayer={deleteLayer} shiftLayer={shiftLayer} deleteDisabled={activeLayer.locked||project.layers.length<2||!!scopedSymbol&&layerId==='@base'}
         changeFrameStart={value=>frameStart=value} changeLayerStart={value=>layerStart=value} down={timelineClick} move={timelineMove} up={timelineUp} keys={timelineKeys}
         frameOver={timelineAudioDragOver} frameDrop={dropAudioOnTimeline}
@@ -19976,7 +19977,7 @@
                 {@const kind = settings.kind}
                 {#if settings.openMotion}
                   <button type="button" disabled={tweenBlocked || !activeLayer.visible} onclick={event => openTimelineTween('motion', true, undefined, event.currentTarget)}>Edit easing…</button>
-                {:else if kind === 'shape' && settings.span && !scopedSymbol && activeLayer.liveMotionSpans?.some(span =>
+                {:else if kind === 'shape' && settings.span && activeLayer.liveMotionSpans?.some(span =>
                   span.id === settings.span?.id && typeof span.correspondence?.nodes === 'object' && span.correspondence.nodes.shapes)}
                   {@const spanId = settings.span.id}
                   <button type="button" disabled={tweenBlocked || !activeLayer.visible} onclick={event => openTimelineTween('shape', false, spanId, event.currentTarget)}>Edit shape hints…</button>

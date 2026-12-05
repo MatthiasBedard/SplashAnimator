@@ -285,7 +285,7 @@ test('saves a tween wrapper after dragging its endpoint inside a symbol in the s
   const result = await f.read();
   const [parent, wrapper] = result.symbols!.slice(2);
   expect(parent.shapes.map(shape => shape.symbolId)).toEqual([wrapper.id]);
-  expect(parent.timeline?.motionSpans?.map(({ start, end }) => [start, end])).toEqual([[0, 3]]);
+  expect(parent.timeline?.liveMotionSpans?.map(({ start, end }) => [start, end])).toEqual([[0, 3]]);
   expect(wrapper.shapes.map(shape => shape.symbolId)).toEqual(['existing', 'other-clip']);
   expect(result.layers).toEqual(f.p.layers);
 });

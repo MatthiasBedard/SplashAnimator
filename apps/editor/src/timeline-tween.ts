@@ -22,7 +22,6 @@ import { selectionTrajectoryStamp } from '../../../packages/animation/src/select
 import { symbolizeTweenEndpoints } from './tween-symbol';
 import { ownScopedSymbolCreation } from './symbol-scene-scope';
 import { motionSymbolPlayback } from '../../../packages/animation/src/motion-symbols';
-import { createBasicMotionSpan } from '../../../packages/animation/src/motion-spans';
 
 import { createMotionFrameSampler } from '../../../packages/animation/src/motion-frames';
 import { captureContourOwners } from '../../../packages/animation/src/motion-shape-morph';
@@ -146,7 +145,7 @@ export function prepareTimelineTween(
     let candidate = structuredClone(project);
     current();
     if (symbolId !== undefined && (!candidate.symbols?.some(symbol => symbol.id === symbolId) ||
-      candidate.duration > 10000 || candidate.layers.some(track => track.liveMotionSpans)))
+      candidate.duration > 10000))
       throw Error('Choose a valid symbol timeline of at most 10,000 frames.');
     if (symbolize && selectionTrajectoryStamp(candidate) !== source)
       throw Error('Original tween snapshot changed.');
@@ -167,7 +166,7 @@ export function prepareTimelineTween(
       const live = layer.liveMotionSpans?.find(s => s.id === edit?.spanId);
       const nodes = live?.correspondence?.nodes;
       if (!edit || typeof edit.text !== 'string' || !live || old !== live ||
-          kind !== 'shape' || symbolize || symbolId !== undefined ||
+          kind !== 'shape' || symbolize ||
           typeof nodes !== 'object' || !nodes.shapes || !nodes.curves ||
           Object.keys(live.correspondence!).some(k => k !== 'nodes') ||
           !startKey || !endKey)
@@ -359,22 +358,17 @@ export function prepareTimelineTween(
     delete (span as { baseline?: string }).baseline;
     delete (span as { autoRefresh?: boolean }).autoRefresh;
     if (symbolId !== undefined) {
-      // Symbol timelines store editable generated keys and their remembered recipe.
+      // A symbol saves every in-between frame of its live tweens, so they count toward the artwork budget.
       const libraryCount = (candidate.symbols ?? []).filter(symbol => symbol.id !== symbolId)
         .reduce((count, symbol) => count + symbolArtworks(symbol).reduce((n, art) => n + art.length, 0), 0);
       const localCount = candidate.layers.reduce((count, track) =>
-        count + track.keys.reduce((n, key) => n + key.shapes.length, 0), 0);
+        count + track.keys.reduce((n, key) => n + key.shapes.length, 0) +
+        (track.liveMotionSpans ?? []).reduce((n, live) => {
+          const first = track.keys.find(key => key.frame === live.start)!, last = track.keys.find(key => key.frame === live.end)!;
+          return n + (live.end - live.start - 1) * Math.max(first.shapes.length, last.shapes.length);
+        }, 0), 0);
       if (libraryCount + localCount + (end - start - 1) * Math.max(a.shapes.length, b.shapes.length) > MAX_SYMBOL_ARTWORK)
         throw Error('Motion would exceed the existing project symbol artwork budget.');
-      createBasicMotionSpan(candidate, [layerId], start, end, ease, options, span.path, rotation,
-        span.correspondence, span.opacityEase, span.paintEase);
-      const recipe = layer.motionSpans!.find(item => item.start === start && item.end === end)!;
-      recipe.id = span.id;
-      recipe.autoRefresh = true;
-      validateProject(candidate);
-      validateLiveGraphicData(candidate);
-      current();
-      return candidate;
     }
     const symbolModes = [undefined, 'graphics', 'graphic-with-movies', 'movies', 'movie-trees'] as const;
     const continuity = (old as LiveMotionSpan | undefined)?.symbolContinuity;

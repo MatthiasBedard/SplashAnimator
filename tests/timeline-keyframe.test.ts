@@ -219,9 +219,11 @@ function rememberedSymbolFixture(end: number) {
   delete layer.liveMotionSpans;
   layer.keys[1].frame = end;
   p.symbols = [{ id: 'symbol', name: 'Symbol', width: 40, height: 40, shapes: layer.keys[0].shapes }];
-  return prepareTimelineTween(p, layer.id, {
-    start: 0, end, kind: 'motion', ease: 'linear', affine: true, createEndpoints: false,
-  }, undefined, 'symbol');
+  // Older symbol timelines saved a tween as generated keys with an automatic recipe.
+  createBasicMotionSpan(p, [layer.id], 0, end, 'linear', { paint: true, affine: true });
+  layer.motionSpans![0].autoRefresh = true;
+  validateProject(p);
+  return p;
 }
 
 it.each([[4, 5], [8, 9]])('moves automatic tween key %i to %i while retaining an edited in-between pose', (from, to) => {

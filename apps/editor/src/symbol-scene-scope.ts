@@ -1,9 +1,13 @@
-import { clone, newProject, schemaVersionForSymbols, symbolLayers, validateButtonSounds, validateProject, type ButtonSounds, type ButtonSoundState, type ButtonStates, type Project, type SymbolDefinition } from '../../../packages/document/src';
+import { clone, newProject, schemaVersionForSymbols, symbolArtworks, symbolAuthoredLayers, symbolHasLiveMotion, validateButtonSounds, validateProject, type ButtonSounds, type ButtonSoundState, type ButtonStates, type Project, type SymbolDefinition } from '../../../packages/document/src';
 import { validateLiveGraphicData } from '../../../packages/document/src/live-motion';
 import { selectionTrajectoryStamp as stamp } from '../../../packages/animation/src/selection-trajectory';
 import { inversePoint, transformVectors, type Matrix } from '../../../packages/geometry/src/affine';
 import type { SymbolEditContext } from '../../../packages/geometry/src/symbol-context';
 import { updateSymbolTimelines } from '../../../packages/geometry/src/symbols';
+import { bakeLiveTweenFrames, rebakeSymbolLiveTweens } from '../../../packages/animation/src/symbol-live-motion';
+import { createLiveMotionSpanSampler, prepareCreateLiveMotionSpans } from '../../../packages/animation/src/live-motion';
+import { requireOwnedMotionInterior, sameMotionArtwork } from '../../../packages/animation/src/motion-ownership';
+import type { LiveMotionSpan } from '../../../packages/document/src/live-motion';
 import { authoringLayerMasks } from './layer-outline';
 import { extractEditedSymbolMask, prepareSymbolReferencePass } from './symbol-reference-masks';
 
@@ -113,11 +117,77 @@ export function composeScopedSymbolProject(source: Project, definitions: readonl
   candidate.assets.push(...clone(assets));
   candidate.symbols = [...(candidate.symbols ?? []), ...clone(additions)];
   updateSymbolTimelines(candidate, definitions.filter(definition => existingIds.has(definition.id)).map(definition => [definition.id, definition]));
+  rebakeDependentLiveTweens(candidate, replacements);
   return candidate;
 }
 
+/** A live tween in a symbol that places an edited symbol can draw differently
+ * now, so its saved in-between frames are redrawn. */
+function rebakeDependentLiveTweens(project: Project, edited: ReadonlyMap<string, SymbolDefinition>) {
+  const changed = new Set(edited.keys());
+  const symbols = project.symbols ?? [];
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const definition of symbols)
+      if (!changed.has(definition.id) && symbolArtworks(definition).some(shapes =>
+        shapes.some(shape => shape.kind === 'symbol' && changed.has(shape.symbolId!)))) {
+        changed.add(definition.id);
+        grew = true;
+      }
+  }
+  project.symbols = symbols.map(definition => !edited.has(definition.id) && changed.has(definition.id) &&
+    symbolHasLiveMotion(definition) ? rebakeSymbolLiveTweens(symbols, definition) : definition);
+  if (symbols.some((definition, i) => definition !== project.symbols![i])) validateProject(project);
+}
+
+const continuityModes = [undefined, 'graphics', 'graphic-with-movies', 'movies', 'movie-trees'] as const;
+/** Older symbols saved each tween as generated keys. Turn each one into a live tween
+ * when the live tween draws exactly the same frames; otherwise leave it as it was. */
+export function upgradeSymbolTweens(project: Project): Project {
+  let result = project;
+  for (const layer of project.layers) {
+    for (const span of layer.motionSpans ?? []) {
+      if (!span.autoRefresh) continue;
+      const track = result.layers.find(item => item.id === layer.id)!;
+      const recipe = track.motionSpans?.find(item => item.id === span.id);
+      if (!recipe) continue;
+      let generated: ReturnType<typeof requireOwnedMotionInterior>;
+      try { generated = requireOwnedMotionInterior(track, recipe); } catch { continue; }
+      const owned = new Set(generated);
+      const base = clone(result), next = base.layers.find(item => item.id === layer.id)!;
+      next.keys = next.keys.filter(key => !owned.has(key) && !generated.some(item => item.frame === key.frame));
+      next.motionSpans = next.motionSpans!.filter(item => item.id !== span.id);
+      if (!next.motionSpans.length) delete next.motionSpans;
+      const shared: Partial<typeof recipe> = clone(recipe);
+      delete shared.baseline;
+      delete shared.autoRefresh;
+      const startShapes = next.keys.find(key => key.frame === recipe.start)?.shapes ?? [];
+      for (const mode of continuityModes) {
+        if (mode !== undefined && !startShapes.some(shape => shape.kind === 'symbol')) continue;
+        if (mode === 'graphic-with-movies' && (startShapes.length !== 1 || shared.rotation?.rigidGroups)) continue;
+        const playback = mode === 'graphic-with-movies'
+          ? { symbolContinuity: 'graphics', nestedGraphicMovies: 'single-graphic' } as const
+          : mode ? { symbolContinuity: mode } : {};
+        try {
+          const candidate = prepareCreateLiveMotionSpans(base, [{ layerId: layer.id, span: { ...shared, ...playback } as LiveMotionSpan }]);
+          const live = candidate.layers.find(item => item.id === layer.id)!.liveMotionSpans!.find(item => item.id === span.id)!;
+          const sampler = createLiveMotionSpanSampler(candidate, layer.id, live);
+          try {
+            if (!generated.every(key => sameMotionArtwork(sampler.sample(key.frame), key.shapes))) continue;
+          } finally { sampler.dispose(); }
+          result = candidate;
+          break;
+        } catch { /* This mode does not reproduce the saved frames. */ }
+      }
+    }
+  }
+  return result;
+}
+
 function localSymbolLayers(definition: SymbolDefinition) {
-  return clone(symbolLayers(definition)).map(layer => ({
+  // Live tweens own their in-between frames here, exactly as on the main timeline.
+  return clone(symbolAuthoredLayers(definition)).map(layer => ({
     ...layer,
     drawingMode: layer.drawingMode ?? (layer.keys.some(key => key.shapes.some(shape =>
       shape.kind === 'text' || shape.kind === 'symbol' || shape.groups?.length)) ? 'object' as const : 'merge' as const),
@@ -176,6 +246,7 @@ export function prepareSymbolScene(project: Project, definition: SymbolDefinitio
   if (project.libraryFolders) local.libraryFolders = clone(project.libraryFolders);
   if (project.libraryLinks) local.libraryLinks = clone(project.libraryLinks);
   if (project.libraryItems) local.libraryItems = clone(project.libraryItems);
+  if (definition.timeline?.folders) local.folders = clone(definition.timeline.folders);
   if (definition.timeline?.frameScripts) local.frameScripts = clone(definition.timeline.frameScripts);
   if (definition.timeline?.frameLabels) local.frameLabels = clone(definition.timeline.frameLabels);
   if (definition.timeline?.frameComments) local.frameComments = clone(definition.timeline.frameComments);
@@ -183,7 +254,8 @@ export function prepareSymbolScene(project: Project, definition: SymbolDefinitio
   if (definition.multiFramePivot) local.multiFramePivot = clone(definition.multiFramePivot);
   local.layers = localSymbolLayers(definition);
   validateProject(local);
-  return { project: local, extent, stage, original: clone(local) };
+  const upgraded = upgradeSymbolTweens(local);
+  return { project: upgraded, extent, stage, original: clone(upgraded) };
 }
 
 export function finishSymbolScene(definition: SymbolDefinition, original: Project, edited: Project): SymbolDefinition {
@@ -197,7 +269,7 @@ export function finishSymbolScene(definition: SymbolDefinition, original: Projec
     throw Error('Keep all mapped Button state frames within the timeline.');
   const buttonSounds = (edited as SymbolSceneProject).symbolSceneButtonSounds;
   validateButtonSounds(buttonSounds, buttonStates, new Set(edited.assets.filter(asset => asset.audio).map(asset => asset.id)), 76);
-  const localFields = new Set(['layers', 'layerMasks', 'duration', 'frameScripts', 'frameLabels', 'frameComments', 'audioClips', 'multiFramePivot', 'symbolSceneButtonSounds']);
+  const localFields = new Set(['layers', 'layerMasks', 'folders', 'duration', 'frameScripts', 'frameLabels', 'frameComments', 'audioClips', 'multiFramePivot', 'symbolSceneButtonSounds']);
   if (edited.schemaVersion === 72 && original.schemaVersion < 72 && layers.some(layer => layer.keys.some(key => key.endOfLayer)))
     localFields.add('schemaVersion');
   const children = scopedNestedDefinitions(original, edited);
@@ -217,9 +289,14 @@ export function finishSymbolScene(definition: SymbolDefinition, original: Projec
   const header = (p: Project) => Object.fromEntries(Object.entries(p).filter(([key]) => !localFields.has(key)));
   if (stamp(header(edited)) !== stamp(header(original)))
     throw Error('This edit changes scene-level data. Undo it before saving the symbol.');
-  const [base, ...additional] = layers;
-  if (base.id !== '@base' || layers.some(l => l.folderId !== undefined || l.liveMotionSpans !== undefined) || duration > 10000)
+  if (layers[0]?.id !== '@base' || layers[0].guideLayer || duration > 10000)
     throw Error('The symbol needs its Artwork base layer, supported layer settings and at most 10,000 frames.');
+  // Save every in-between frame of a live tween with its keys, so the symbol plays
+  // everywhere without its recipe.
+  // The live draft can be a reactive proxy; sample a plain copy.
+  const sampled = layers.some(layer => layer.liveMotionSpans?.length) ? clone(edited) : edited;
+  const [base, ...additional] = sampled.layers.map(layer => layer.liveMotionSpans?.length
+    ? { ...layer, keys: bakeLiveTweenFrames(sampled, layer) } : layer);
   const next = clone(definition);
   if (buttonStates) next.buttonStates = clone(buttonStates);
   else delete next.buttonStates;
@@ -228,23 +305,26 @@ export function finishSymbolScene(definition: SymbolDefinition, original: Projec
   next.shapes = clone(base.keys[0].shapes);
   if (base.keys[0].openMotionTween) next.openMotionTween = clone(base.keys[0].openMotionTween);
   else delete next.openMotionTween;
-  const { name, visible, locked, outline, outlineColor } = base;
+  const { name, visible, locked, outline, outlineColor, folderId } = base;
   const endOfLayer = base.keys[0].endOfLayer;
-  const metadata = { name, visible, locked, ...(endOfLayer ? { endOfLayer } : {}), ...(outline !== undefined ? { outline } : {}), ...(outlineColor !== undefined ? { outlineColor } : {}) };
-  if (definition.baseLayer || endOfLayer || name !== 'Artwork' || !visible || locked || outline !== undefined || outlineColor !== undefined)
+  const metadata = { name, visible, locked, ...(endOfLayer ? { endOfLayer } : {}), ...(outline !== undefined ? { outline } : {}), ...(outlineColor !== undefined ? { outlineColor } : {}), ...(folderId !== undefined ? { folderId } : {}) };
+  if (definition.baseLayer || endOfLayer || name !== 'Artwork' || !visible || locked || outline !== undefined || outlineColor !== undefined || folderId !== undefined)
     next.baseLayer = metadata;
-  if (definition.timeline || duration > 1 || additional.length || base.motionSpans || frameScripts || frameLabels || frameComments || audioClips?.length) {
+  if (definition.timeline || duration > 1 || additional.length || base.motionSpans || base.liveMotionSpans?.length || edited.folders?.length || frameScripts || frameLabels || frameComments || audioClips?.length) {
     next.timeline = {
       duration, keys: clone(base.keys.slice(1)),
       ...(edited.layerMasks ? { layerMasks: clone(edited.layerMasks) } : {}),
+      ...(edited.folders?.length ? { folders: clone(edited.folders) } : {}),
       ...(additional.length || definition.timeline?.layers ? { layers: additional.map(layer => {
         const local = clone(layer);
         if (local.drawingMode === original.layers.find(l => l.id === local.id)?.drawingMode &&
             definition.timeline?.layers?.find(l => l.id === local.id)?.drawingMode === undefined)
           delete local.drawingMode;
+        if (local.liveMotionSpans?.length === 0) delete local.liveMotionSpans;
         return local;
       }) } : {}),
       ...(base.motionSpans ? { motionSpans: clone(base.motionSpans) } : {}),
+      ...(base.liveMotionSpans?.length ? { liveMotionSpans: clone(base.liveMotionSpans) } : {}),
       ...(frameScripts ? { frameScripts: clone(frameScripts) } : {}),
       ...(frameLabels ? { frameLabels: clone(frameLabels) } : {}),
       ...(frameComments ? { frameComments: clone(frameComments) } : {}),

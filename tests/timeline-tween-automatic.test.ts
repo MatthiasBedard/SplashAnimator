@@ -80,10 +80,13 @@ it('opens a motion tween on a static symbol and builds editable keys only after 
   expect(authored.timeline?.keys.map(key => key.frame)).toEqual([1, 2, 3]);
   expect(authored.timeline?.keys.at(-1)).toEqual({ frame: 3, shapes: [instance] });
   for (const key of authored.timeline!.keys) samePoints(expandSymbols(result, key.shapes), [art]);
-  expect(authored.timeline?.motionSpans).toEqual([
-    expect.objectContaining({ start: 0, end: 3, autoRefresh: true }),
-  ]);
+  // The symbol saves a live tween, like the scene, plus its in-between frames for playback.
+  expect(result.layers[0].liveMotionSpans?.map(span => [span.start, span.end])).toEqual([[0, 3]]);
+  expect(result.layers[0].keys.map(key => key.frame)).toEqual([0, 3]);
+  expect(authored.timeline?.motionSpans).toBeUndefined();
+  expect(authored.timeline?.liveMotionSpans).toEqual(result.layers[0].liveMotionSpans);
   const saved = composeScopedSymbolProject(scene, [authored, ...scopedNestedDefinitions(original, result)]);
+  expect(saved.schemaVersion).toBe(81);
   expect(saved.symbols!.find(symbol => symbol.id === wrapper.id)).toEqual(wrapper);
   expect(convert(result, '@base', 1, 'motion', undefined, undefined, definition.id)).toEqual(result);
 });
@@ -110,9 +113,12 @@ it('wraps raw artwork in a symbol for a bounded motion tween on a symbol timelin
     expect(key.shapes[0]).toMatchObject({ kind: 'symbol', symbolId: wrapper.id });
     samePoints(expandSymbols(nested, key.shapes), local.keys.find(item => item.frame === at)!.shapes);
   }
-  expect(layer.motionSpans?.map(span => [span.start, span.end, span.autoRefresh])).toEqual([[0, 8, true]]);
-  // Generated interior keys follow the same path as the scene's live tween.
-  samePoints(expandSymbols(nested, layer.keys.find(key => key.frame === 3)!.shapes), geometry(root, 3));
+  expect(layer.liveMotionSpans?.map(span => [span.start, span.end])).toEqual([[0, 8]]);
+  // The symbol's live tween follows the same path as the scene's live tween.
+  samePoints(geometry({ ...nested, layers: [layer] }, 3), geometry(root, 3));
+  // Saving keeps that in-between frame for playback.
+  const saved = finishSymbolScene(definition, original, nested);
+  samePoints(expandSymbols(nested, saved.timeline!.keys.find(key => key.frame === 3)!.shapes), geometry(root, 3));
   expect(project).toEqual(original);
 });
 it('upgrades an existing raw-artwork motion tween in a symbol to a symbol, as on the scene', () => {
@@ -131,11 +137,12 @@ it('upgrades an existing raw-artwork motion tween in a symbol to a symbol, as on
   const upgraded = convert(raw, '@base', 3, 'motion', undefined, undefined, definition.id);
   const [wrapper] = scopedNestedDefinitions(original, upgraded);
   const layer = upgraded.layers[0];
+  expect(layer.keys.map(key => key.frame)).toEqual([0, 8, 10]);
   for (const key of layer.keys.filter(key => key.frame <= 8)) {
     expect(key.shapes).toEqual([expect.objectContaining({ kind: 'symbol', symbolId: wrapper.id })]);
     samePoints(expandSymbols(upgraded, key.shapes), raw.layers[0].keys.find(item => item.frame === key.frame)!.shapes);
   }
-  expect(layer.motionSpans?.map(span => [span.start, span.end, span.autoRefresh])).toEqual([[0, 8, true]]);
+  expect(layer.liveMotionSpans?.map(span => [span.start, span.end])).toEqual([[0, 8]]);
   // Converting again changes nothing.
   expect(convert(upgraded, '@base', 3, 'motion', undefined, undefined, definition.id)).toEqual(upgraded);
   expect(project).toEqual(original);
@@ -267,7 +274,7 @@ it('keeps a new tween wrapper owned by the containing symbol draft until it is a
   const completed = prepareTimelineFrameInsertion(open, '@base', 4, 'key', undefined, parent.id);
   const definition = finishSymbolScene(parent, original, completed);
   const saved = composeScopedSymbolProject(scene, [definition, ...scopedNestedDefinitions(original, completed)]);
-  expect(saved.symbols!.find(symbol => symbol.id === parent.id)?.timeline?.motionSpans).toHaveLength(1);
+  expect(saved.symbols!.find(symbol => symbol.id === parent.id)?.timeline?.liveMotionSpans).toHaveLength(1);
   expect(saved.symbols!.find(symbol => symbol.id === wrapper.id)).toEqual(wrapper);
   expect(project).toEqual(original);
   expect(scene.symbols).toHaveLength(3);

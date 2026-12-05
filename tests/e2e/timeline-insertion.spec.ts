@@ -228,6 +228,12 @@ test('timeline insertion on selected symbol rows preserves the other row after s
     .toEqual([[13, 14, 15], [13, 14, 15]]);
 });
 
+/** Tween ranges of a saved symbol timeline. Reopening turns an older saved tween into a
+ * live tween when it draws the same frames, so both kinds count. */
+function tweenRanges(timeline: { motionSpans?: { start: number; end: number }[]; liveMotionSpans?: { start: number; end: number }[] }) {
+  return [...timeline.motionSpans ?? [], ...timeline.liveMotionSpans ?? []].map(span => [span.start, span.end])
+    .sort((a, b) => a[0] - b[0]);
+}
 function editedMovieTweenFixture() {
   const project = newProject();
   const layer = newLayer('Artwork');
@@ -262,13 +268,13 @@ test('dragging a Movie Clip tween endpoint preserves edited in-between artwork a
   await timeline.press('Control+Shift+z');
   await save();
   let saved = (await read()).symbols![0].timeline!;
-  expect(saved.motionSpans?.map(span => [span.start, span.end])).toEqual([[0, 4], [4, 9]]);
+  expect(tweenRanges(saved)).toEqual([[0, 4], [4, 9]]);
   expect(saved.keys.find(key => key.frame === 4)?.shapes).toEqual(layer.keys[4].shapes);
   await openClip();
   await drag(4, 5);
   await save();
   saved = (await read()).symbols![0].timeline!;
-  expect(saved.motionSpans?.map(span => [span.start, span.end])).toEqual([[0, 5], [5, 9]]);
+  expect(tweenRanges(saved)).toEqual([[0, 5], [5, 9]]);
   expect(saved.keys.find(key => key.frame === 5)?.shapes).toEqual(layer.keys[4].shapes);
   expect(saved.keys.find(key => key.frame === 9)?.shapes).toEqual(layer.keys[8].shapes);
   await openClip();
@@ -279,7 +285,7 @@ test('dragging a Movie Clip tween endpoint preserves edited in-between artwork a
   await timeline.press('Control+Shift+z');
   await save();
   saved = (await read()).symbols![0].timeline!;
-  expect(saved.motionSpans?.map(span => [span.start, span.end])).toEqual([[0, 7], [7, 9]]);
+  expect(tweenRanges(saved)).toEqual([[0, 7], [7, 9]]);
   expect(saved.keys.find(key => key.frame === 7)?.shapes).toEqual(layer.keys[4].shapes);
   expect(saved.keys.find(key => key.frame === 8)?.shapes[0].y).toBeCloseTo(17.5);
 });
@@ -315,7 +321,7 @@ test('range F6 keeps consecutive Movie Clip tween keys through redo and save', a
   await expect(page.getByRole('alert')).toHaveCount(0);
   await page.getByRole('button', {name:'Save and return to scene', exact:true}).click();
   const saved = (await read()).symbols![0].timeline!;
-  expect(saved.motionSpans?.map(span => [span.start, span.end])).toEqual(
+  expect(tweenRanges(saved)).toEqual(
     [[0, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 8]]);
 });
 
@@ -332,7 +338,7 @@ test('F6 and Insert keyframe preserve edited Movie Clip tween poses across reope
   await timeline.press('Control+Shift+z');
   await save();
   const first = (await read()).symbols![0].timeline!;
-  expect(first.motionSpans?.map(span => [span.start, span.end])).toEqual([[0, 4], [4, 8]]);
+  expect(tweenRanges(first)).toEqual([[0, 4], [4, 8]]);
   expect(first.keys[3].shapes).toEqual(layer.keys[4].shapes);
   await open();
   const cell = await point(6, 0);
@@ -341,7 +347,7 @@ test('F6 and Insert keyframe preserve edited Movie Clip tween poses across reope
   await expect(page.getByRole('alert')).toHaveCount(0);
   await save();
   const saved = await read();
-  expect(saved.symbols![0].timeline!.motionSpans?.map(span => [span.start, span.end])).toEqual([[0, 4], [4, 6], [6, 8]]);
+  expect(tweenRanges(saved.symbols![0].timeline!)).toEqual([[0, 4], [4, 6], [6, 8]]);
   expect(saved.symbols![0].timeline!.keys).toEqual(first.keys);
   expect(saved.layers).toEqual(project.layers);
 });

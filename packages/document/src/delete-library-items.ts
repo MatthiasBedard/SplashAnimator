@@ -20,7 +20,7 @@ export function prepareLibraryDeletion(source: Project, items: {kind: LibraryIte
     }
   } while (symbols.size !== previousSize);
 
-  function cleanLayer(layer: Layer) {
+  function cleanLayer(layer: Layer, liveOwner: { liveMotionSpans?: Layer['liveMotionSpans'] } = layer) {
     const removed = new Map<number, string[]>();
     const changed = new Set<number>();
     for (const key of layer.keys) {
@@ -39,7 +39,8 @@ export function prepareLibraryDeletion(source: Project, items: {kind: LibraryIte
     const unaffected = (span: {start:number; end:number}) =>
       !Array.from(changed).some(frame => span.start <= frame && frame <= span.end);
     if (layer.motionSpans) layer.motionSpans = layer.motionSpans.filter(unaffected);
-    if (layer.liveMotionSpans) layer.liveMotionSpans = layer.liveMotionSpans.filter(unaffected);
+    // A symbol timeline keeps a removed tween's saved frames as ordinary keys.
+    if (liveOwner.liveMotionSpans) liveOwner.liveMotionSpans = liveOwner.liveMotionSpans.filter(unaffected);
     return removed;
   }
   for (const scene of projectSceneData(project)) {
@@ -55,7 +56,10 @@ export function prepareLibraryDeletion(source: Project, items: {kind: LibraryIte
   if (project.symbols) project.symbols = project.symbols.filter(symbol => !symbols.has(symbol.id));
   for (const symbol of project.symbols ?? []) {
     const layers = symbolLayers(symbol);
-    layers.forEach(cleanLayer);
+    const stored = [symbol.timeline, ...(symbol.timeline?.layers ?? [])];
+    layers.forEach((layer, index) => cleanLayer(layer, stored[index] ?? layer));
+    if (symbol.timeline?.liveMotionSpans?.length === 0) delete symbol.timeline.liveMotionSpans;
+    for (const layer of symbol.timeline?.layers ?? []) if (layer.liveMotionSpans?.length === 0) delete layer.liveMotionSpans;
     // The base layer and its frame zero are projections of the definition.
     symbol.shapes = layers[0].keys[0].shapes;
     if (!layers[0].keys[0].openMotionTween) delete symbol.openMotionTween;

@@ -41,7 +41,7 @@ async function setup(page: Page) {
   await page.goto('/');
   const splash = page.getByRole('button', { name: 'Open editor', exact: true });
   const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
-  await expect(splash.or(recover)).toBeVisible();
+  await expect(splash.or(recover)).toBeVisible({ timeout: 30_000 });
   if (await splash.isVisible()) await splash.click();
   await recover.click();
   const read = () =>
@@ -91,7 +91,7 @@ test('Convert to motion tween wraps raw artwork in a new symbol inside a symbol,
   expect(clip.timeline!.keys.map(key => [key.frame, key.shapes.map(shape => [shape.kind, shape.symbolId])]))
     .toEqual([1, 2, 3, 4].map(frame => [frame, [['symbol', wrapper.id]]]));
   expect(clip.timeline!.keys.at(-1)!.shapes[0].x).toBe(40);
-  expect(clip.timeline!.motionSpans).toEqual([expect.objectContaining({ start: 0, end: 4, autoRefresh: true })]);
+  expect(clip.timeline!.liveMotionSpans).toEqual([expect.objectContaining({ start: 0, end: 4 })]);
   expect(f.issues).toEqual([]);
 });
 
@@ -117,9 +117,9 @@ test('Advanced motion tween settings create the same tween inside a symbol as on
   await f.openSymbol();
   await open(0);
   await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
-  await expect.poll(async () => (await f.read()).symbols![0].timeline?.motionSpans?.length).toBe(1);
+  await expect.poll(async () => (await f.read()).symbols![0].timeline?.liveMotionSpans?.length).toBe(1);
   const clip = (await f.read()).symbols![0];
-  expect(clip.timeline!.motionSpans!.map(span => [span.start, span.end])).toEqual([[0, 4]]);
+  expect(clip.timeline!.liveMotionSpans!.map(span => [span.start, span.end])).toEqual([[0, 4]]);
   expect(clip.timeline!.keys.map(key => [key.frame, key.shapes[0].x])).toEqual([[1, 10], [2, 20], [3, 30], [4, 40]]);
   expect(f.issues).toEqual([]);
 });
@@ -242,5 +242,62 @@ for (const [first, last] of [[3, 5], [0, 1]])
     test.setTimeout(240_000);
     const result = await sweep(page, [steps[0], deleteFrames(first, last)]);
     expect(result.layers[0].liveMotionSpans?.map(span => [span.start, span.end])).toEqual([[0, 2]]);
-    expect(result.symbols![0].timeline!.motionSpans?.map(span => [span.start, span.end])).toEqual([[0, 2]]);
+    expect(result.symbols![0].timeline!.liveMotionSpans?.map(span => [span.start, span.end])).toEqual([[0, 2]]);
   });
+
+test('Create live tween works inside a symbol as on the scene and saves its frames', async ({ page }) => {
+  const f = await setup(page);
+  const create = async (row: number) => {
+    await cell(f.timeline, 0, row);
+    await page.getByRole('button', { name: 'Control', exact: true }).click();
+    await page.getByRole('button', { name: 'Create live tween…', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Create live tween', exact: true });
+    await dialog.getByLabel('Live tween start frame', { exact: true }).fill('1');
+    await dialog.getByLabel('Live tween end frame', { exact: true }).fill('5');
+    await dialog.getByRole('button', { name: 'Create live tween', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText(/^Error:/).first()).not.toBeVisible();
+  };
+  await create(1);
+  await expect.poll(async () => (await f.read()).layers[0].liveMotionSpans?.map(span => [span.start, span.end])).toEqual([[0, 4]]);
+  await f.openSymbol();
+  await create(0);
+  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+  await expect.poll(async () => (await f.read()).symbols![0].timeline?.liveMotionSpans?.map(span => [span.start, span.end])).toEqual([[0, 4]]);
+  const clip = (await f.read()).symbols![0];
+  expect(clip.timeline!.keys.map(key => [key.frame, key.shapes[0].x])).toEqual([[1, 10], [2, 20], [3, 30], [4, 40]]);
+  // Reopening shows the live tween again, without the saved in-between frames as keys.
+  await f.openSymbol();
+  await cell(f.timeline, 2, 0);
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Edit live tween…', exact: true })).toBeEnabled();
+  expect(f.issues).toEqual([]);
+});
+
+test('layer folders and guide layers work inside a symbol as on the scene', async ({ page }) => {
+  const f = await setup(page);
+  await f.openSymbol();
+  // Folders.
+  await page.getByRole('button', { name: 'Add new folder', exact: true }).click();
+  await page.getByLabel('Folder name', { exact: true }).fill('Parts');
+  await page.getByRole('button', { name: 'Create folder', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Folder row Parts', exact: true })).toBeVisible();
+  // A second layer that becomes a guide layer; the base layer cannot.
+  await page.getByRole('button', { name: 'Add layer', exact: true }).first().click();
+  const added = page.getByRole('group', { name: /^Layer row Layer/ }).first().locator('button.layer-name');
+  await added.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Convert to guide layer', exact: true }).click();
+  await expect(page.getByText(/^Error:/).first()).not.toBeVisible();
+  await page.getByRole('group', { name: 'Layer row Artwork', exact: true }).locator('button.layer-name').click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Convert to guide layer', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+  await expect.poll(async () => (await f.read()).symbols![0].timeline?.folders?.map(folder => folder.name)).toEqual(['Parts']);
+  const saved = await f.read();
+  expect(saved.schemaVersion).toBe(81);
+  expect(saved.symbols![0].timeline!.layers!.filter(layer => layer.guideLayer)).toHaveLength(1);
+  // Reopening keeps both.
+  await f.openSymbol();
+  await expect(page.getByRole('group', { name: 'Folder row Parts', exact: true })).toBeVisible();
+  expect(f.issues).toEqual([]);
+});

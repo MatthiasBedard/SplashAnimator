@@ -95,7 +95,8 @@ export function symbolExposures(
   if (!definition.timeline) return definition.baseLayer?.visible===false ? [] : [{ shapes: definition.shapes, age: 0, layerId: '@base' }];
   const f = symbolLocalFrame(definition.timeline.duration, frame, playback);
   return symbolLayers(definition)
-    .filter((l) => l.visible && !l.collisionLayer)
+    // Guide layers only steer motion; like on the main timeline they never draw in output.
+    .filter((l) => l.visible && !l.collisionLayer && !l.guideLayer)
     .map((layer) => {
       const key = keyAt(layer, f);
       return { shapes: key.shapes, age: f - key.frame, layerId: layer.id };

@@ -87,9 +87,7 @@ export function prepareAutomaticTimelineTween(
     if (
       existing &&
       kind === (existing.options?.nodes || existing.options?.primitives ? 'shape' : 'motion') &&
-      // A symbol timeline upgrades a raw-artwork motion tween to a symbol like the scene does.
-      ((symbolId !== undefined && (kind === 'shape' ||
-        keyAt(layer, range.start).shapes.some(shape => shape.kind === 'symbol'))) || (kind === 'shape' &&
+      ((kind === 'shape' &&
         typeof existing.correspondence?.nodes === 'object' &&
         existing.correspondence.nodes.shapes === true) ||
         (keyAt(layer, range.start).shapes.length === 1 &&
