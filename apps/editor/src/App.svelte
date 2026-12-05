@@ -9041,12 +9041,19 @@
             ...result.map(s => [s.id, s] as const),
           ]);
           const art = key.shapes.map(s => replacements.get(s.id) ?? s);
-          if(g.kind==='move' && activeLayer.drawingMode==='merge' && !keepsTweenPaintContours()){
-            const moving=new Set(result.map(s=>s.id));
-            art.sort((a,b)=>Number(moving.has(a.id))-Number(moving.has(b.id)));
-          }
-          const layer = { ...activeLayer, keys: activeLayer.keys.map(k => k === key ? { ...k, shapes: art } : k) };
-          const candidate = { ...project, layers: project.layers.map(l => l.id === layerId ? layer : l) };
+          const moving=new Set(result.map(s=>s.id));
+          const reorder = g.kind==='move' && activeLayer.drawingMode==='merge' && !keepsTweenPaintContours();
+          if(reorder) art.sort((a,b)=>Number(moving.has(a.id))-Number(moving.has(b.id)));
+          // Validate one detached copy of the whole candidate. The same checks run
+          // through the reactive proxy cost several times more on large projects.
+          const plain = $state.snapshot(project) as Project;
+          const plainLayer = plain.layers.find(l => l.id === layerId)!;
+          const keyIndex = activeLayer.keys.indexOf(key);
+          if (keyIndex < 0 || plainLayer.keys[keyIndex]?.frame !== key.frame) throw Error('The original selection changed before release.');
+          const plainArt = plainLayer.keys[keyIndex].shapes.map(s => replacements.get(s.id) ?? s);
+          if(reorder) plainArt.sort((a,b)=>Number(moving.has(a.id))-Number(moving.has(b.id)));
+          const layer = { ...plainLayer, keys: plainLayer.keys.map((k, i) => i === keyIndex ? { ...k, shapes: plainArt } : k) };
+          const candidate = { ...plain, layers: plain.layers.map(l => l.id === layerId ? layer : l) };
           validateLiveGraphicData(candidate);validateProject(candidate);
           if (activeLayer.liveMotionSpans?.some(span => span.start === frame || span.end === frame)) {
             // The sampler owns detached project data, including symbol definitions.
