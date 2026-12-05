@@ -197,7 +197,11 @@ test('moves part of a motion tween onto an ordinary Merge Drawing layer', async 
   expect(target.drawingMode).toBe('object');
   expect(out.layers[2]).toEqual(f.p.layers[2]);
   expect(source.keys.some(key => key.frame >= 2 && key.frame <= 4)).toBe(false);
-  expect(source.liveMotionSpans).toEqual([expect.objectContaining({ start: 5, end: 8 })]);
+  // Tweens between consecutive keys are kept, so the source keeps its 1-2 part.
+  expect(source.liveMotionSpans).toEqual([
+    expect.objectContaining({ start: 0, end: 1 }),
+    expect.objectContaining({ start: 5, end: 8 }),
+  ]);
   expect(target.liveMotionSpans).toEqual([expect.objectContaining({ start: 4, end: 6 })]);
   expect(target.keys.map(key => key.frame)).toEqual([0, 4, 6]);
   await f.history(out);

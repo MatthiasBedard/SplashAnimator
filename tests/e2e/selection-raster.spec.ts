@@ -339,7 +339,8 @@ for (const operation of ['move', 'scale', 'move at a tween key'] as const)
     });
     expect(await f.pixel(120, 125)).toEqual([0, 255, 0, 255]);
     expect(await f.pixel(205, 125)).toEqual([255, 255, 255, 255]);
-    const start = operation === 'scale' ? { x: 240, y: 210 } : { x: 120, y: 125 };
+    // Transform handles fit the displayed (masked, 100px wide) artwork.
+    const start = operation === 'scale' ? { x: 180, y: 210 } : { x: 120, y: 125 };
     await f.move(start.x, start.y);
     await page.mouse.down();
     await f.move(start.x + 12, start.y + 12);
