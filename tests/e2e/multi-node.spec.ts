@@ -157,6 +157,8 @@ test('Bezier path close, open and split are reversible', async ({ page }) => {
         (JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project).layers[0]
           .keys[0].shapes,
     );
+  // Splitting a path is an Object Drawing command; new layers default to Merge Drawing.
+  await page.getByLabel('Drawing mode', { exact: true }).selectOption('object');
   await page.getByRole('button', { name: 'Pen', exact: true }).click();
   for (const [x, y] of [
     [300, 200],
