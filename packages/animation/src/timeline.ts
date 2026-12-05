@@ -8,6 +8,11 @@ import { createBasicMotionSpan, retimeRememberedRecipe, reverseBasicMotionSpan }
 import { clearFrames, copyFrames, placeFrameClip, moveFrames as moveExposures, type FrameClip } from './frame-exposures';
 export { clearFrames, copyFrames, type FrameClip } from './frame-exposures';
 import { createMotionFrameSampler } from './motion-frames';
+import { splitLiveMotionLayerAtKey } from './live-motion-split';
+import { splitLiveGraphicMotionLayerAtKey } from './live-graphic-motion-split';
+import { splitLiveGroupMotionLayerAtKey } from './live-group-motion-split';
+import { splitLiveMovieMotionLayerAtKey } from './live-movie-motion-split';
+import { splitLiveMovieTreeMotionLayerAtKey } from './live-movie-tree-motion-split';
 import {
   checkMotionReconstruction,
   motionInteriorBaseline,
@@ -215,6 +220,53 @@ function shortenAutomaticMotion(
   return { ...recipe, baseline: motionInteriorBaseline(interior) };
 }
 
+const partialLiveRemoval = 'Select the complete live tween before deleting frames that overlap it.';
+function splitLiveKey(project: Project, layer: Layer, span: LiveMotionSpan, at: number) {
+  const split = span.rotation?.rigidGroups ? splitLiveGroupMotionLayerAtKey
+    : span.symbolContinuity === 'movie-trees' ? splitLiveMovieTreeMotionLayerAtKey
+      : span.symbolContinuity === 'movies' ? splitLiveMovieMotionLayerAtKey
+        : span.symbolContinuity === 'graphics' ? splitLiveGraphicMotionLayerAtKey
+          : splitLiveMotionLayerAtKey;
+  return split(project, layer, span, at, id());
+}
+/** Deleting frames across one end of a live tween keeps the pose where the cut
+ * lands, as symbol timelines do: split there, so the removed half holds no
+ * in-between frames. */
+function splitLiveRemovalBoundaries(project: Project, layer: Layer, start: number, end: number): Layer {
+  let result = layer;
+  for (const boundary of [start - 1, end + 1]) {
+    const span = result.liveMotionSpans?.find(item => item.start < boundary && boundary < item.end &&
+      (boundary < start ? item.end <= end : item.start >= start));
+    if (!span) continue;
+    const visible = { ...result, visible: true };
+    const view = { ...project, layers: project.layers.map(track => track.id === layer.id ? visible : track) };
+    result = { ...splitLiveKey(view, visible, span, boundary), visible: layer.visible };
+  }
+  return result;
+}
+/** Deleting frames inside a live tween shortens it, as on symbol timelines. */
+function removeLiveTweenTime(span: LiveMotionSpan, start: number, end: number, count: number): LiveMotionSpan[] {
+  if (span.guide?.interval) throw Error(partialLiveRemoval);
+  const shortened: LiveMotionSpan = { ...span, end: span.end - count };
+  const retime = <K extends { offset: number }>(keys: readonly K[], label: string) => keys.map(key => {
+    const at = span.start + key.offset;
+    if (at >= start && at <= end) throw Error(`Deleting these frames would remove an interior ${label} key.`);
+    return at > end ? { ...key, offset: key.offset - count } : key;
+  });
+  for (const { field, property } of liveColorChannels) {
+    const keys = span[field];
+    if (keys) shortened[field] = retime(keys, property + ' color');
+  }
+  for (const { field, property } of liveNumericChannels) {
+    const keys = span[field];
+    if (keys) shortened[field] = retime(keys, property);
+  }
+  if (span.gradientColorTracks)
+    shortened.gradientColorTracks = span.gradientColorTracks.map(row => ({ ...row, keys: retime(row.keys, 'gradient color') }));
+  // Adjacent endpoints have no in-between frame, so they need no recipe.
+  return shortened.end - shortened.start < 2 ? [] : [shortened];
+}
+
 function durationAfterFrameRemoval(
   project: Project,
   selected: ReadonlySet<string>,
@@ -280,9 +332,10 @@ function removeLayerFrameRanges(
   const duration = durationAfterFrameRemoval(captured, selected, start, end, plannedAudio ?? captured.audioClips,
     buttonStates ?? symbol?.buttonStates);
 
-  const layers = project.layers.map((layer, index) => {
-    if (!selected.has(layer.id)) return layer.keys.at(-1)?.endOfLayer && layer.keys.at(-1)!.frame === duration
-      ? { ...layer, keys: layer.keys.slice(0, -1) } : layer;
+  const layers = project.layers.map((original, index) => {
+    if (!selected.has(original.id)) return original.keys.at(-1)?.endOfLayer && original.keys.at(-1)!.frame === duration
+      ? { ...original, keys: original.keys.slice(0, -1) } : original;
+    const layer = original.liveMotionSpans?.length ? splitLiveRemovalBoundaries(captured, original, start, end) : original;
     const length = layerFrameCount(layer, project.duration);
     const count = Math.max(0, Math.min(end + 1, length) - start), tail = length - count;
     if (!count) return layer.keys.at(-1)?.endOfLayer && layer.keys.at(-1)!.frame >= duration
@@ -315,7 +368,11 @@ function removeLayerFrameRanges(
         if (span.start > end)
           return [{ ...span, start: span.start - count, end: span.end - count }];
         if (span.start >= start && span.end <= end) return [];
-        throw Error('Select the complete live tween before deleting frames that overlap it.');
+        if (span.start < start && span.end > end) return removeLiveTweenTime(span, start, end, count);
+        // After the boundary split, a piece cut at one end keeps only one pose.
+        if (span.start === start - 1 && span.end <= end) return [];
+        if (span.end === end + 1 && span.start >= start) return [];
+        throw Error(partialLiveRemoval);
       });
       setFrameBlockLiveSpans(next, spans);
     }

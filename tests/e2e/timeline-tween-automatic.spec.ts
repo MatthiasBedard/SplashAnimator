@@ -525,7 +525,7 @@ test('repeating conversion does not create another symbol or history entry', asy
   await page.keyboard.press('Control+z');
   await expect.poll(f.read).toEqual(f.p);
 });
-test('deleting frames removes a complete live tween and rejects a partial selection atomically', async ({ page }) => {
+test('deleting frames removes a complete live tween and shortens it for a partial selection', async ({ page }) => {
   const f = await setup(page);
   await f.convert('motion');
   const before = await f.read();
@@ -539,8 +539,15 @@ test('deleting frames removes a complete live tween and rejects a partial select
   };
   await select(2, 4);
   await f.timeline.press('Shift+F5');
-  await expect(page.getByRole('alert')).toContainText('Select the complete live tween');
-  expect(await f.read()).toEqual(before);
+  // As inside a symbol, deleting frames inside the tween shortens it.
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect.poll(async () => (await f.read()).layers[0].liveMotionSpans?.map(span => [span.start, span.end]))
+    .toEqual([[0, 5]]);
+  const shortened = await f.read();
+  expect(shortened.layers[0].keys).toEqual([...before.layers[0].keys.map(key =>
+    key.frame > 4 ? { ...key, frame: key.frame - 3 } : key), { frame: 9, shapes: [], endOfLayer: true }]);
+  await f.timeline.press('Control+z');
+  await expect.poll(f.read).toEqual(before);
   await select(0, 8);
   await f.timeline.press('Shift+F5');
   const after = await f.read();

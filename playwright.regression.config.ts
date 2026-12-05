@@ -49,6 +49,7 @@ export default defineConfig({
     'layer-presentation.spec.ts',
     'layer-scene.spec.ts',
     'shape-tween-morph.spec.ts',
+    'symbol-timeline-parity.spec.ts',
     'tween-scrub-performance.spec.ts',
     'live-update.spec.ts',
     'live-motion-stage.spec.ts',

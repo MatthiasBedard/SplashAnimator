@@ -33,7 +33,7 @@ async function setup(
   extraLayer: boolean | number = false,
   baseTween = false,
   playbackChildren = false,
-  placement?: 'rotated' | 'stretched' | 'skewed' | 'surrounding-masks' | 'mask-target' | 'mask-source' | 'grouped' | 'grouped-child' | 'gradient-skew' | 'node-skew' | 'attached-skew' | 'width-skew' | 'button' | 'library-cycle' | 'library-bitmap' | 'library-bitmap-fill' | 'editable-clipboard' | 'library-child' | 'magnified' | 'reduced' | 'oversized' | 'local-mask' | 'local-mask-members',
+  placement?: 'rotated' | 'stretched' | 'skewed' | 'surrounding-masks' | 'mask-target' | 'mask-source' | 'grouped' | 'grouped-child' | 'gradient-skew' | 'node-skew' | 'attached-skew' | 'width-skew' | 'button' | 'library-cycle' | 'library-bitmap' | 'library-bitmap-fill' | 'editable-clipboard' | 'library-child' | 'magnified' | 'reduced' | 'oversized' | 'local-mask' | 'local-mask-members' | 'matching-keys',
   denseMask = false,
 ) {
   const issues: string[] = [];
@@ -93,6 +93,8 @@ async function setup(
       : {}),
   };
   p.symbols = [definition];
+  // The later key holds the same artwork, so a motion tween can join both keys.
+  if (placement === 'matching-keys') definition.timeline!.keys[0].shapes[0].fill = art.fill;
   if (placement === 'button') {
     definition.name = 'My button';
     definition.buttonStates = { up: 1, over: 3, down: 5, hit: 7 };
@@ -2706,7 +2708,44 @@ test('shared symbol frame comments stay local until Save and reopen on their own
   await expect.poll(f.read).toEqual(f.p);
 });
 
-for (const kind of ['motion', 'shape'] as const) {
+test('converts to a motion tween from the shared symbol timeline and wraps its artwork in a symbol', async ({ page }) => {
+  // A symbol timeline converts its artwork to a symbol just as the scene timeline does.
+  const f = await setup(page, true, false, false, false, false, false, false, 'matching-keys');
+  await f.open('stage');
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  await timeline.click({ button: 'right', position: { x: 8, y: 40 } });
+  await page.getByRole('menuitem', { name: 'Convert to motion tween', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText(/^Error:/).first()).not.toBeVisible();
+  expect(await f.read()).toEqual(f.p);
+  await timeline.click({ position: { x: 4 * 18 + 8, y: 40 } });
+  await f.stage.press('Control+a');
+  const x = page.getByLabel('Shape X', { exact: true });
+  await x.fill('40');
+  await x.press('Tab');
+  await timeline.click({ position: { x: 2 * 18 + 8, y: 40 } });
+  const movedPixel = await f.screen(175, 100);
+  await expect.poll(() => f.pixel(f.stage, movedPixel)).toEqual([255, 0, 0, 255]);
+  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+  await expect.poll(async () => (await f.read()).symbols?.length).toBe(2);
+  const out = await f.read();
+  expect(out.layers).toEqual(f.p.layers);
+  const [clip, wrapper] = out.symbols!;
+  expect(wrapper.shapes).toEqual([expect.objectContaining({ id: 'leaf', kind: 'rectangle', fill: '#ff0000' })]);
+  expect(clip.shapes).toEqual([expect.objectContaining({ kind: 'symbol', symbolId: wrapper.id, x: 0 })]);
+  expect(clip.timeline!.keys.map(key => key.frame)).toEqual([1, 2, 3, 4]);
+  for (const key of clip.timeline!.keys)
+    expect(key.shapes).toEqual([expect.objectContaining({ kind: 'symbol', symbolId: wrapper.id })]);
+  expect(clip.timeline!.keys[1].shapes[0].x).toBe(20);
+  expect(clip.timeline!.keys[3].shapes[0].x).toBe(40);
+  expect(clip.timeline!.motionSpans).toEqual([
+    expect.objectContaining({ start: 0, end: 4, autoRefresh: true }),
+  ]);
+  await f.stage.press('Control+z');
+  await expect.poll(f.read).toEqual(f.p);
+});
+
+for (const kind of ['shape'] as const) {
   test(`converts to a ${kind} tween from the shared symbol timeline`, async ({ page }) => {
     const f = await setup(page, true);
     const stage = await f.screen(120, 100);
@@ -2771,8 +2810,12 @@ test('a symbol motion tween starts without an end and completes when a key is in
   await save();
   const opened = await f.read();
   expect(opened.layers).toEqual(f.p.layers);
+  // As on the scene timeline, the tweened artwork becomes one new symbol.
+  const [, wrapper] = opened.symbols!;
+  expect(wrapper.shapes).toEqual([expect.objectContaining({ id: 'leaf', kind: 'rectangle', fill: '#ff0000' })]);
   expect(opened.symbols![0]).toEqual({
     ...f.definition, openMotionTween: { affine: true, ease: 'linear' },
+    shapes: [expect.objectContaining({ kind: 'symbol', symbolId: wrapper.id, x: 0, y: 0 })],
   });
   await f.open('stage');
   await timeline.click({ button: 'right', position: { x: 4 * 18 + 8, y: 40 } });
@@ -2807,6 +2850,8 @@ test('a symbol motion tween starts without an end and completes when a key is in
     expect.objectContaining({ start: 2, end: 4, autoRefresh: true }),
   ]);
   expect(finished.symbols![0].timeline!.keys.map(key => key.shapes[0].x)).toEqual([50, 100, 50, 0]);
+  for (const key of finished.symbols![0].timeline!.keys)
+    expect(key.shapes).toEqual([expect.objectContaining({ kind: 'symbol', symbolId: wrapper.id })]);
   await f.open('stage');
   await timeline.click({ position: { x: 2 * 18 + 8, y: 40 } });
   await timeline.press('Shift+F6');
@@ -2934,7 +2979,9 @@ test('edit an open symbol tween curve in place before its endpoint exists', asyn
   const save=()=>page.getByRole('button',{name:'Save and return to scene',exact:true}).click();
   await save();
   const opened=await f.read(), curve={kind:'cubic',x1:0,y1:1,x2:1,y2:1};
-  expect(opened.symbols![0]).toEqual({...f.definition,openMotionTween:{affine:true,ease:curve}});
+  const wrapper=opened.symbols![1];
+  expect(opened.symbols![0]).toEqual({...f.definition,openMotionTween:{affine:true,ease:curve},
+    shapes:[expect.objectContaining({kind:'symbol',symbolId:wrapper.id})]});
   expect(opened.layers).toEqual(f.p.layers);
   await f.open('stage');
   await menu(4,'Insert keyframe');
@@ -2986,7 +3033,7 @@ test('Movie Clip collision layer is created in the shared timeline and survives 
 for (const mode of ['active', 'visible'] as const) {
   for (const tween of [false, true]) {
     test(`symbol stage drag keys the current ${tween ? 'tween' : 'held'} frame in ${mode} layers`, async ({ page }) => {
-      const f = await setup(page, true);
+      const f = await setup(page, true, false, false, false, false, false, false, tween ? 'matching-keys' : undefined);
       const point = await f.screen(120, 100);
       await f.open('stage');
       const timeline = page.getByLabel('Timeline frames', { exact: true });

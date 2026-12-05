@@ -60,33 +60,134 @@ it('opens a motion tween on a static symbol and builds editable keys only after 
   scene.symbols = [definition];
   const { project, original } = prepareSymbolScene(scene, definition)!;
   const open = convert(project, '@base', 0, 'motion', undefined, undefined, definition.id);
-  expect(open.layers[0].keys).toEqual([{ frame: 0, shapes: [art], openMotionTween: { affine: true, ease: 'linear' } }]);
+  // Like the scene timeline, the symbol timeline wraps its raw artwork in one new symbol.
+  const [wrapper] = scopedNestedDefinitions(original, open);
+  expect(wrapper.shapes.map(shape => shape.id)).toEqual([art.id]);
+  expect(open.libraryLinks).toEqual(original.libraryLinks);
+  const [instance] = open.layers[0].keys[0].shapes;
+  expect(open.layers[0].keys).toEqual([{ frame: 0, shapes: [instance], openMotionTween: { affine: true, ease: 'linear' } }]);
+  expect(instance).toMatchObject({ kind: 'symbol', symbolId: wrapper.id });
+  samePoints(expandSymbols(open, [instance]), [art]);
   expect(open.duration).toBe(1);
   expect(finishSymbolScene(definition, original, open)).toEqual({
-    ...definition, openMotionTween: { affine: true, ease: 'linear' },
+    ...definition, shapes: [instance], openMotionTween: { affine: true, ease: 'linear' },
   });
   const result = prepareTimelineFrameInsertion(open, '@base', 3, 'key', undefined, definition.id);
   const authored = finishSymbolScene(definition, original, result);
   expect(project).toEqual(original);
-  expect(result.symbols).toEqual(scene.symbols);
-  expect(authored.shapes).toEqual([art]);
+  expect(result.symbols).toEqual([...scene.symbols, wrapper]);
+  expect(authored.shapes).toEqual([instance]);
   expect(authored.timeline?.keys.map(key => key.frame)).toEqual([1, 2, 3]);
-  expect(authored.timeline?.keys.at(-1)).toEqual({ frame: 3, shapes: [art] });
-  for (const key of authored.timeline!.keys) samePoints(key.shapes, [art]);
+  expect(authored.timeline?.keys.at(-1)).toEqual({ frame: 3, shapes: [instance] });
+  for (const key of authored.timeline!.keys) samePoints(expandSymbols(result, key.shapes), [art]);
   expect(authored.timeline?.motionSpans).toEqual([
     expect.objectContaining({ start: 0, end: 3, autoRefresh: true }),
   ]);
+  const saved = composeScopedSymbolProject(scene, [authored, ...scopedNestedDefinitions(original, result)]);
+  expect(saved.symbols!.find(symbol => symbol.id === wrapper.id)).toEqual(wrapper);
   expect(convert(result, '@base', 1, 'motion', undefined, undefined, definition.id)).toEqual(result);
+});
+it('wraps raw artwork in a symbol for a bounded motion tween on a symbol timeline, as on the scene', () => {
+  const scene = fixture();
+  const [start, end] = scene.layers[0].keys;
+  const definition = {
+    id: 'clip', name: 'Clip', width: 200, height: 120, shapes: structuredClone(start.shapes),
+    timeline: { duration: 12, keys: [end, { frame: 10, shapes: [] }].map(key => structuredClone(key)) },
+  };
+  // The same artwork tweens on the scene and inside the symbol.
+  const root = convert(scene, scene.layers[0].id, 0, 'motion');
+  scene.symbols = [definition];
+  const { project, original } = prepareSymbolScene(scene, definition)!;
+  const [local] = project.layers;
+  const nested = convert(project, local.id, 0, 'motion', undefined, undefined, definition.id);
+  const [wrapper] = scopedNestedDefinitions(original, nested);
+  const [sceneWrapper] = root.symbols!;
+  expect(wrapper.shapes).toEqual(sceneWrapper.shapes);
+  const layer = nested.layers.find(item => item.id === local.id)!;
+  for (const at of [0, 8]) {
+    const key = layer.keys.find(item => item.frame === at)!;
+    expect(key.shapes).toHaveLength(1);
+    expect(key.shapes[0]).toMatchObject({ kind: 'symbol', symbolId: wrapper.id });
+    samePoints(expandSymbols(nested, key.shapes), local.keys.find(item => item.frame === at)!.shapes);
+  }
+  expect(layer.motionSpans?.map(span => [span.start, span.end, span.autoRefresh])).toEqual([[0, 8, true]]);
+  // Generated interior keys follow the same path as the scene's live tween.
+  samePoints(expandSymbols(nested, layer.keys.find(key => key.frame === 3)!.shapes), geometry(root, 3));
+  expect(project).toEqual(original);
+});
+it('upgrades an existing raw-artwork motion tween in a symbol to a symbol, as on the scene', () => {
+  const scene = fixture();
+  const [start, end] = scene.layers[0].keys;
+  const definition = {
+    id: 'clip', name: 'Clip', width: 200, height: 120, shapes: structuredClone(start.shapes),
+    timeline: { duration: 12, keys: [end, { frame: 10, shapes: [] }].map(key => structuredClone(key)) },
+  };
+  scene.symbols = [definition];
+  const { project, original } = prepareSymbolScene(scene, definition)!;
+  const raw = prepareTimelineTween(project, '@base', {
+    start: 0, end: 8, kind: 'motion', affine: true, createEndpoints: false, ease: 'linear',
+  }, undefined, definition.id);
+  expect(raw.layers[0].keys.every(key => key.shapes.every(shape => shape.kind === 'rectangle'))).toBe(true);
+  const upgraded = convert(raw, '@base', 3, 'motion', undefined, undefined, definition.id);
+  const [wrapper] = scopedNestedDefinitions(original, upgraded);
+  const layer = upgraded.layers[0];
+  for (const key of layer.keys.filter(key => key.frame <= 8)) {
+    expect(key.shapes).toEqual([expect.objectContaining({ kind: 'symbol', symbolId: wrapper.id })]);
+    samePoints(expandSymbols(upgraded, key.shapes), raw.layers[0].keys.find(item => item.frame === key.frame)!.shapes);
+  }
+  expect(layer.motionSpans?.map(span => [span.start, span.end, span.autoRefresh])).toEqual([[0, 8, true]]);
+  // Converting again changes nothing.
+  expect(convert(upgraded, '@base', 3, 'motion', undefined, undefined, definition.id)).toEqual(upgraded);
+  expect(project).toEqual(original);
+});
+it('Remove motion tween in a symbol removes its generated frames, as on the scene', () => {
+  const scene = fixture();
+  const [start, end] = scene.layers[0].keys;
+  const definition = {
+    id: 'clip', name: 'Clip', width: 200, height: 120, shapes: structuredClone(start.shapes),
+    timeline: { duration: 12, keys: [end, { frame: 10, shapes: [] }].map(key => structuredClone(key)) },
+  };
+  const root = convert(scene, scene.layers[0].id, 0, 'motion');
+  const rootRemoved = prepareTimelineFrameInsertion(root, root.layers[0].id, 3, 'remove-motion');
+  scene.symbols = [definition];
+  const { project } = prepareSymbolScene(scene, definition)!;
+  const tweened = convert(project, '@base', 0, 'motion', undefined, undefined, definition.id);
+  const removed = prepareTimelineFrameInsertion(tweened, '@base', 3, 'remove-motion', undefined, definition.id);
+  expect(removed.layers[0].motionSpans).toBeUndefined();
+  expect(removed.layers[0].keys.map(key => key.frame)).toEqual(rootRemoved.layers[0].keys.map(key => key.frame));
+  expect(removed.layers[0].keys.map(key => key.frame)).toEqual([0, 8, 10]);
+});
+it('rejects differently painted motion endpoints with the same message on the scene and in a symbol', () => {
+  const scene = fixture();
+  const [start, end] = scene.layers[0].keys;
+  end.shapes[0].fill = '#0000ff';
+  let sceneError = '';
+  try { convert(scene, scene.layers[0].id, 0, 'motion'); } catch (cause) { sceneError = String(cause); }
+  expect(sceneError).toContain('Use a shape tween');
+  const definition = {
+    id: 'clip', name: 'Clip', width: 200, height: 120, shapes: structuredClone(start.shapes),
+    timeline: { duration: 12, keys: [end, { frame: 10, shapes: [] }].map(key => structuredClone(key)) },
+  };
+  scene.symbols = [definition];
+  const { project, original } = prepareSymbolScene(scene, definition)!;
+  expect(() => convert(project, project.layers[0].id, 0, 'motion', undefined, undefined, definition.id))
+    .toThrow(sceneError.replace(/^Error: /, ''));
+  expect(project).toEqual(original);
 });
 it('rejects a symbol tween whose generated artwork would exceed the aggregate budget', () => {
   const scene = fixture();
   const art = scene.layers[0].keys[0].shapes[0];
   const definition = {
     id: 'clip', name: 'Clip', width: 100, height: 80,
-    shapes: Array.from({ length: 11 }, (_, index) => ({ ...art, id: `art-${index}` })),
+    shapes: [art],
     timeline: { duration: 10000, keys: [] },
   };
-  scene.symbols = [definition];
+  // Other Library artwork leaves room for fewer generated keys than the tween needs.
+  const filler = {
+    id: 'filler', name: 'Filler', width: 100, height: 80,
+    shapes: Array.from({ length: MAX_SYMBOL_ARTWORK - 5000 }, (_, index) => ({ ...art, id: `filler-${index}` })),
+  };
+  scene.symbols = [definition, filler];
   const { project, original } = prepareSymbolScene(scene, definition)!;
   const open = convert(project, '@base', 0, 'motion', undefined, undefined, definition.id);
   expect(() => prepareTimelineFrameInsertion(open, '@base', 9999, 'key', undefined, definition.id))

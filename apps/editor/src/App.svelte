@@ -6830,7 +6830,6 @@
     void restoreFileCommandFocus(origin);
   }
   function openTimelineTween(kind:TweenKind, timingOnly=false, hintId?:string, origin?:HTMLElement){
-    if (scopedSymbol && !timingOnly) return;
     if(modal||busy||gesture||timelineDrag||playing||preview||penDraft||pendingDrawingJobs||sampledStageMode||liveCurveConfig||multiFrameArtworkMode)return;
     menu='';
     try{

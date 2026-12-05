@@ -87,7 +87,9 @@ export function prepareAutomaticTimelineTween(
     if (
       existing &&
       kind === (existing.options?.nodes || existing.options?.primitives ? 'shape' : 'motion') &&
-      (symbolId !== undefined || (kind === 'shape' &&
+      // A symbol timeline upgrades a raw-artwork motion tween to a symbol like the scene does.
+      ((symbolId !== undefined && (kind === 'shape' ||
+        keyAt(layer, range.start).shapes.some(shape => shape.kind === 'symbol'))) || (kind === 'shape' &&
         typeof existing.correspondence?.nodes === 'object' &&
         existing.correspondence.nodes.shapes === true) ||
         (keyAt(layer, range.start).shapes.length === 1 &&
@@ -98,8 +100,6 @@ export function prepareAutomaticTimelineTween(
     }
     const startKey = keyAt(layer, range.start);
     const open = kind === 'motion' ? startKey.openMotionTween : undefined;
-    const wrapArtwork = symbolId === undefined ||
-      (startKey.shapes.length > 1 && startKey.shapes.some(shape => shape.kind === 'symbol'));
     const result = prepareTimelineTween(
       candidate,
       layerId,
@@ -109,7 +109,8 @@ export function prepareAutomaticTimelineTween(
         affine: existing ? (existing.options?.affine ?? false) : (open?.affine ?? true),
         createEndpoints: kind === 'shape',
         ease: structuredClone(existing?.ease ?? open?.ease ?? 'linear'),
-        ...(kind === 'motion' && wrapArtwork ? { symbolize: true } : {}),
+        // Symbol timelines convert their artwork exactly like the scene timeline.
+        ...(kind === 'motion' ? { symbolize: true } : {}),
       },
       current,
       symbolId,

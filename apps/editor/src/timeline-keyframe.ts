@@ -279,6 +279,7 @@ export function prepareTimelineFrameInsertion(
     const open = held.shapes.length ? held.openMotionTween : undefined;
     const removingOpen = action === 'remove-motion' && !!open && at < source.duration;
     let completedOpen = false;
+    const removedGenerated = new Set<number>();
     if (removingOpen) {
       delete held.openMotionTween;
     } else if (removing) {
@@ -288,6 +289,17 @@ export function prepareTimelineFrameInsertion(
         return prepareRemoveLiveMotionSpans(candidate, [{ layerId, spanId: tween.live.id }], {
           validate: current,
         });
+      const generated = symbolId !== undefined && 'autoRefresh' in tween.span && tween.span.autoRefresh
+        ? requireOwnedMotionInterior(layer, tween.span) : [];
+      if (generated.length) {
+        // A symbol timeline stores the in-between frames as generated keys. Removing the
+        // tween removes them too, so the frames hold the start pose as on the scene.
+        checkMotionReconstruction(candidate, { ...layer, visible: true }, tween.span, generated,
+          'Refresh remembered motion before removing its generated keys.');
+        const owned = new Set(generated);
+        layer.keys = layer.keys.filter(key => !owned.has(key));
+        for (const key of generated) removedGenerated.add(key.frame);
+      }
       detachBasicMotionSpan(candidate, [layerId], tween.span.start, tween.span.end);
     }
     candidate.duration = Math.max(source.duration, end + 1);
@@ -441,6 +453,7 @@ export function prepareTimelineFrameInsertion(
         ? key.frame < at || key.frame > end || originalFrames.has(key.frame)
         : key.frame !== at || removingOpen)
       .filter(key => !completedOpen || key.frame <= held.frame || key.frame > at)
+      .filter(key => !removedGenerated.has(key.frame))
       .map(key => {
         if ((!completedOpen && !removingOpen) || key.frame !== held.frame) return key;
         const artwork = { ...key };
