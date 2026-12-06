@@ -1,7 +1,8 @@
 import { symbolLayers, type Project, type Layer, type Vector } from '../../document/src';
 import { visibleSymbolEffects } from '../../document/src/symbol-effects';
 import { graphicVisibilityOwner,captureGraphicVisibilityKeys } from '../../animation/src/placement-visibility';
-import { MAX_HTML_COMPILED_SHAPES } from '../../export-web/src/live-timeline';
+import { MAX_HTML_COMPILED_SHAPES, prepareLiveHTMLTimeline } from '../../export-web/src/live-timeline';
+import { liveTweenRanges, type BakedTweens } from '../../animation/src/placement-exposure';
 import { compileGraphicButtonPlan, compileGraphicButtonLifetimes } from '../../animation/src/graphic-button-plan';
 import { hasInstanceBlur, symbolExposures, symbolLocalFrame } from '../../geometry/src/symbols';
 import type { ScriptState } from './timeline';
@@ -309,10 +310,23 @@ export function buttonExposureToken(layer: string, frame: number, id: string, sy
   return JSON.stringify([layer + '/' + frame, id, symbolId]);
 }
 
-export function applyStageVisibility(project:Project, state?:ScriptState, directButtonTokens?: Set<string>): Project {
+/** A script override of a live-tweened Graphic holds for the whole tween, so the
+ * tween's in-between frames are baked first and each one receives the override. */
+export function bakeScriptedTweens(project:Project, targets:ReadonlySet<string>, baked?:BakedTweens):{project:Project;baked?:BakedTweens} {
+  if (baked || !targets.size) return {project,baked};
+  const owner=graphicVisibilityOwner(project, true);
+  const tweened=project.layers.some(layer=>layer.liveMotionSpans?.length&&layer.keys.some(key=>key.shapes.some(shape=>{
+    const token=owner(layer,key.frame,shape);
+    return token!==undefined&&targets.has(token);
+  })));
+  return tweened ? {project:prepareLiveHTMLTimeline(project),baked:liveTweenRanges(project.layers)} : {project};
+}
+
+export function applyStageVisibility(project:Project, state?:ScriptState, directButtonTokens?: Set<string>, baked?: BakedTweens): Project {
   const hidden=new Set(hiddenPlacementKeys(state?.[hiddenPlacementsKey]));
   if (!hidden.size) return project;
-  const owner=graphicVisibilityOwner(project, !!directButtonTokens);
+  ({project,baked}=bakeScriptedTweens(project,hidden,baked));
+  const owner=graphicVisibilityOwner(project, !!directButtonTokens, baked);
   const buttons = new Set(directButtonTokens ? project.symbols?.filter(definition=>definition.buttonStates).map(definition=>definition.id) : []);
   if (directButtonTokens && [...hidden].some(key=>key.startsWith('nested:'))) {
     const nested = nestedButtonOwners(project, project.layers, true);
@@ -324,15 +338,18 @@ export function applyStageVisibility(project:Project, state?:ScriptState, direct
     for (const child of animatedButtonOwners(project,project.layers,project.duration))
       if (hidden.delete(child.placement.visibilityKey!)) directButtonTokens.add(child.token);
   }
+  // Every frame of a tweened exposure shares its owner, so all of them are hidden.
+  const matched=new Set<string>();
   const layers=project.layers.map(layer=>({...layer,keys:layer.keys.map(key=>({...key,shapes:key.shapes.map(shape=>{
     const token=owner(layer,key.frame,shape);
-    if (!token || !hidden.delete(token)) return shape;
+    if (!token || !hidden.has(token)) return shape;
+    matched.add(token);
     if (directButtonTokens && buttons.has(shape.symbolId!)) {
       directButtonTokens.add(buttonExposureToken(layer.id,key.frame,shape.id,shape.symbolId!));
       return shape;
     }
     return {...visibleSymbolEffects(shape),opacity:0};
   })}))}));
-  if (hidden.size) throw Error('Unknown script placement visibility target.');
+  if (matched.size !== hidden.size) throw Error('Unknown script placement visibility target.');
   return {...project,layers};
 }

@@ -1,5 +1,6 @@
 import type { Layer, Project, Vector } from '../../document/src';
 import { graphicVisibilityOwner } from './placement-visibility';
+import type { BakedTweens } from './placement-exposure';
 
 export type PlacementTransform = { x: number; y: number; rotation: number };
 export type PlacementBasis = [number, number, number, number];
@@ -16,8 +17,8 @@ export function captureReplayTransforms(pose: object): TransformEntry[] | undefi
 }
 type TransformSource = Pick<Project, 'symbols' | 'layerMasks' | 'opacityBindings'>;
 
-export function graphicTransformOwner(project: TransformSource) {
-  const owner = graphicVisibilityOwner(project);
+export function graphicTransformOwner(project: TransformSource, baked?: BakedTweens) {
+  const owner = graphicVisibilityOwner(project, false, baked);
   const masked = new Set(project.layerMasks?.flatMap(mask => [mask.maskLayerId, ...mask.layerIds]));
   return (layer: Layer, frame: number, shape: Vector) => {
     if (!layer.visible || masked.has(layer.id)) return undefined;

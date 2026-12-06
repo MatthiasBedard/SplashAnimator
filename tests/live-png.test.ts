@@ -176,15 +176,15 @@ it('rejects clone corruption instead of rendering a modified pose', async () => 
   expect(changed).toBe(true);
 });
 it.each([2, 'sequence'] as const)(
-  'rejects unevaluated raster capture %s before compiling a held pose',
+  'rejects unevaluated raster capture %s but replays live tweens in script presentations',
   (frame) => {
     const p = liveSplitFixture(),
       before = structuredClone(p);
     expect(() => exportHTML(p, frame)).toThrow('evaluated single-frame PNG');
     expect(p).toEqual(before);
-    expect(() => exportPresentationHTML(p, [{ frame: 0, tick: 0 }])).toThrow(
-      'evaluated single-frame PNG',
-    );
+    // Script presentations bake live tweens exactly as playback does.
+    expect(exportPresentationHTML(p, [{ frame: 0, tick: 0 }])).toContain('<canvas');
+    expect(p).toEqual(before);
   },
 );
 it('rejects malformed original live range artwork before allocating a renderer or writing a sink', async () => {

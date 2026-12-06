@@ -9,7 +9,7 @@ import { createLiveMotionSpanSampler, prepareCreateLiveMotionSpans } from '../..
 import { requireOwnedMotionInterior, sameMotionArtwork } from '../../../packages/animation/src/motion-ownership';
 import type { LiveMotionSpan } from '../../../packages/document/src/live-motion';
 import { authoringLayerMasks } from './layer-outline';
-import { applyScopedLibraryChanges, assetLibraryHeader, hasLibraryChanges, libraryOps, libraryOrganizationFields, replayLibraryOps, scopedLibraryChanges, symbolLibraryFields, type ScopedLibraryChanges } from './symbol-library-draft';
+import { applyScopedLibraryChanges, assetLibraryHeader, hasLibraryChanges, libraryOps, libraryOrganizationFields, replayLibraryOps, scopedLibraryChanges, symbolLibraryFields, withoutLibraryEntry, type ScopedLibraryChanges } from './symbol-library-draft';
 import { extractEditedSymbolMask, prepareSymbolReferencePass } from './symbol-reference-masks';
 
 type SymbolSceneProject = Project & { symbolSceneButtonStates?: ButtonStates; symbolSceneButtonSounds?: ButtonSounds; symbolSceneNestedIds?: string[]; symbolSceneAssetIds?: string[]; symbolSceneLibraryOps?: unknown[] };
@@ -78,11 +78,10 @@ export function scopedNestedDefinitions(original: Project, edited: Project): Sym
   const base = libraryOps(edited).length ? replayLibraryOps(original, libraryOps(edited)) : original;
   const originalIds = new Set(base.symbols?.map(definition => definition.id));
   const artworkFields = new Set(['shapes', 'timeline', 'buttonStates', 'buttonSounds', 'baseLayer', 'multiFramePivot', 'openMotionTween']);
-  // Renaming or retyping any symbol in the Library is allowed, as on the main timeline.
-  const libraryFields = new Set<string>(symbolLibraryFields);
+  // Renaming or retyping any symbol in the Library, or editing its frame scripts,
+  // is allowed, as on the main timeline.
   const libraryHeader = (p: Project) => (p.symbols ?? []).filter(definition => originalIds.has(definition.id) || !owned.has(definition.id)).map(definition =>
-    Object.fromEntries(Object.entries(definition).filter(([key]) => !libraryFields.has(key) &&
-      (!owned.has(definition.id) || !artworkFields.has(key)))));
+    Object.fromEntries(Object.entries(withoutLibraryEntry(definition)).filter(([key]) => !owned.has(definition.id) || !artworkFields.has(key))));
   if (stamp(libraryHeader(base)) !== stamp(libraryHeader(edited)))
     throw Error('This edit changes unowned library data.');
   return edited.symbols!.filter(definition => owned.has(definition.id));

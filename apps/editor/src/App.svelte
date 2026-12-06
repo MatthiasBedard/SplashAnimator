@@ -4674,7 +4674,7 @@
   let scriptAudioLoader=$state<import('./script-sound-preview').ScriptSoundLoader>();
   function openProgramCheck(){
     if(gesture||busy)return;
-    playing=false;scriptProgramProject=project;
+    playing=false;scriptProgramProject=project;scriptPreviewSource=undefined;
     scriptProgramSnapshot={config:{duration:project.duration,fps:project.fps,seed:0,
       ...(project.frameLabels ? {frameLabels:clone(project.frameLabels)} : {})},sources:clone(project.frameScripts??[])};
     modal='programCheck';menu='';
@@ -4683,14 +4683,23 @@
     modal=null;
     void tick().then(()=>{if(!modal)applicationMenuTrigger('Control')?.focus({preventScroll:true});});
   }
+  // A preview opened inside a symbol plays the whole movie with the symbol's draft.
+  let scriptPreviewSource:{revision:number;scope:SymbolEditScope}|undefined;
   function validateProgramSnapshot(){
+    if(modal==='scriptPreview'&&scriptPreviewSource){
+      if(project!==scriptProgramProject||historyTick!==scriptPreviewSource.revision||scopedSymbol!==scriptPreviewSource.scope)
+        throw new Error('Saved sources changed. Close and reopen this panel.');
+      return;
+    }
     if((modal==='scriptPreview'&&JSON.stringify(project)!==JSON.stringify(scriptArtwork))||project!==scriptProgramProject||project.duration!==scriptProgramSnapshot.config.duration||project.fps!==scriptProgramSnapshot.config.fps||
       JSON.stringify(project.frameScripts??[])!==JSON.stringify(scriptProgramSnapshot.sources)||
       JSON.stringify(project.frameLabels??[])!==JSON.stringify(scriptProgramSnapshot.config.frameLabels??[]))
       throw new Error('Saved sources changed. Close and reopen this panel.');
   }
   function openProgramDiagnostic(target:number,location?:{line:number;column:number}){
-    validateProgramSnapshot();openFrameSource(target,location);
+    validateProgramSnapshot();
+    if(modal==='scriptPreview'&&scriptPreviewSource)throw new Error('Return to the scene to edit the main timeline’s frame scripts.');
+    openFrameSource(target,location);
   }
   let rememberedPreview=$state.raw<EditorRememberedPreview>();
   let rememberedPreviewOrigin:HTMLElement|undefined;
@@ -4743,16 +4752,25 @@
     const active=()=>{if(project!==original||historyTick!==revision)throw Error('Movie Clip preview source changed.');};
     busy=true;menu='';error='';
     try{
+      const movie=structuredClone($state.snapshot(scriptPlaybackProject()));
       const {buildInteractiveScriptHTML}=await import('./standalone-script-export');
-      movieClipPreviewHTML=await buildInteractiveScriptHTML(structuredClone($state.snapshot(project)),job.signal,active);
+      movieClipPreviewHTML=await buildInteractiveScriptHTML(movie,job.signal,active);
       modal='movieClipPreview';
     }catch(cause){error=String(cause);}finally{busy=false;}
   }
   function openScriptPreview(){
-    if(usesMovieClipScripts(project)){void previewMovieClipScripts();return;}
+    // Like Flash's Test Movie, the preview plays the whole movie, even inside a symbol.
+    let movie:Project;
+    try{movie=scriptPlaybackProject();}catch(cause){error=String(cause);menu='';return;}
+    if(usesMovieClipScripts(movie)){void previewMovieClipScripts();return;}
     if('__TAURI_INTERNALS__' in globalThis||'__TAURI__' in globalThis){error='Script preview is available only in the browser.';menu='';return;}
     if(gesture||busy)return;
-    openProgramCheck();scriptArtwork=clone(project);modal='scriptPreview';
+    if(scopedSymbol){
+      playing=false;menu='';scriptProgramProject=project;scriptPreviewSource={revision:historyTick,scope:scopedSymbol};
+      scriptProgramSnapshot={config:{duration:movie.duration,fps:movie.fps,seed:0,
+        ...(movie.frameLabels ? {frameLabels:clone(movie.frameLabels)} : {})},sources:clone(movie.frameScripts??[])};
+    }else openProgramCheck();
+    scriptArtwork=clone(movie);modal='scriptPreview';
     const openedArtwork=scriptArtwork;
     validateSceneScriptPreview=()=>{
       if(modal!=='scriptPreview'||scriptArtwork!==openedArtwork)throw Error('Scene script preview closed or changed.');
@@ -4786,13 +4804,18 @@
     return session;
   }
   let scriptSessionView=$derived.by(()=>{void project.id;void historyTick;return scriptSession(history);});
-  const frameScriptFiles = $derived.by((): FrameScriptFile[] => [
-    ...(project.frameScripts ?? []).map(({frame}) => ({path:frameScriptPath(frame)})),
-    ...(scopedSymbol ? [] : (project.symbols ?? []).flatMap(symbol =>
-      (symbol.timeline?.frameScripts ?? []).map(({frame}) => ({
-        path:frameScriptPath(frame, symbol.id),symbolName:symbol.name,
-      })))),
-  ]);
+  // As in Flash's script navigator, every symbol's frame scripts are listed wherever
+  // you edit. Inside a symbol, its own scripts are this timeline's frames.
+  const frameScriptFiles = $derived.by((): FrameScriptFile[] => {
+    const open = scopedSymbol ? openSymbolIds() : new Set<string>();
+    return [
+      ...(project.frameScripts ?? []).map(({frame}) => ({path:frameScriptPath(frame)})),
+      ...(project.symbols ?? []).filter(symbol => !open.has(symbol.id)).flatMap(symbol =>
+        (symbol.timeline?.frameScripts ?? []).map(({frame}) => ({
+          path:frameScriptPath(frame, symbol.id),symbolName:symbol.name,
+        }))),
+    ];
+  });
   $effect(() => {
     if (panelDetached && detachedScriptOwner===history) scriptWindow?.updateFrameFiles($state.snapshot(frameScriptFiles));
   });
@@ -4815,10 +4838,11 @@
       }
       const framePath=/^Frames\/(?:(?<symbol>[^/]+)\/)?Frame (?<frame>[1-9]\d*)$/.exec(path)?.groups;
       if(framePath){
-        if(scopedSymbol&&framePath.symbol!==undefined)throw Error('Return to the scene to edit another symbol’s frame scripts.');
         const at=Number(framePath.frame)-1;
         const symbol=framePath.symbol===undefined ? undefined :
           project.symbols?.find(item=>frameScriptPath(at,item.id)===path);
+        // A symbol open behind this one keeps its scripts in its own draft.
+        if(symbol&&scopedSymbol&&openSymbolIds().has(symbol.id))throw Error('Return to '+symbol.name+' to edit its frame scripts.');
         const timeline=framePath.symbol===undefined ? project : symbol?.timeline;
         if(!timeline||!Number.isSafeInteger(at)||at>=timeline.duration||gesture||busy)throw Error('Frame unavailable.');
         const original=timeline.frameScripts?.find(f=>f.frame===at)?.source??null;
@@ -14510,10 +14534,25 @@
       : undefined);
     return new TextEncoder().encode(html);
   }
+  /** The whole movie with the open symbol's unsaved edits, as Flash's Test Movie plays it. */
+  function scriptPlaybackProject(): Project {
+    const scope = scopedSymbol;
+    if (!scope) return project;
+    const drafts = symbolDraftStack(captureSymbolDraft(scope));
+    return composeScopedSymbolProject(drafts.at(-1)!.scope.source.project, [...finishSymbolDraftStack(drafts).values()],
+      symbolDraftAssets(drafts), symbolDraftLibrary(drafts));
+  }
+  function hasPlaybackScripts() {
+    let scope = scopedSymbol;
+    while (scope?.suspendedParent) scope = scope.suspendedParent.scope;
+    return !!(scope ? scope.source.project : project).frameScripts?.length;
+  }
   async function openNativeScriptPlayback() {
-    if (!desktop || busy || gesture || scopedSymbol || !project.frameScripts?.length) return;
-    const original = project, signature = projectRenderSignature, folder = timelineAudioFolder;
-    const snapshot = structuredClone($state.snapshot(project));
+    if (!desktop || busy || gesture || !hasPlaybackScripts()) return;
+    const original = project, scope = scopedSymbol, signature = projectRenderSignature, folder = timelineAudioFolder;
+    let snapshot: Project;
+    try { snapshot = structuredClone($state.snapshot(scriptPlaybackProject())); }
+    catch (cause) { error = String(cause); return; }
     const job = new AbortController();
     htmlAudioExport = job;
     busy = true;
@@ -14522,7 +14561,7 @@
     status = 'Preparing script preview…';
     const active = () => {
       job.signal.throwIfAborted();
-      if (htmlAudioExport !== job || project !== original || scopedSymbol ||
+      if (htmlAudioExport !== job || project !== original || scopedSymbol !== scope ||
         projectRenderSignature !== signature || timelineAudioFolder !== folder)
         throw Error('Script preview sources changed. Open the preview again.');
     };
@@ -19201,7 +19240,7 @@
               <button title={shortcutTitle('Script Editor','script')} disabled={busy} onclick={()=>openFrameSource()}>Edit current frame source…{#if shortcutLabel('script')} <kbd aria-hidden="true">{shortcutLabel('script')}</kbd>{/if}</button>
               <button disabled={busy} onclick={openProgramCheck}>Check saved frame sources…</button>
               {#if desktop}
-                <button disabled={busy || !!scopedSymbol || !project.frameScripts?.length} onclick={openNativeScriptPlayback}>Preview saved scripts…</button>
+                <button disabled={busy || !hasPlaybackScripts()} onclick={openNativeScriptPlayback}>Preview saved scripts…</button>
                 <button disabled={busy || !project.frameScripts?.length || !license.savingAllowed} onclick={()=>openExport('html')}>Export script preview…</button>
               {:else}
                 <button disabled={busy} onclick={openScriptPreview}>Preview saved scripts…</button>

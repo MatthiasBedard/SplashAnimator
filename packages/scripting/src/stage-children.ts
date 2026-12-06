@@ -1,4 +1,5 @@
-import { symbolLayers, type Layer, type Project, type Vector } from '../../document/src';
+import { symbolAuthoredLayers, type Layer, type Project, type Vector } from '../../document/src';
+import { exposureKeys } from '../../animation/src/placement-exposure';
 import { MAX_HTML_COMPILED_SHAPES } from '../../export-web/src/live-timeline';
 import { symbolLocalFrame } from '../../geometry/src/symbols';
 import type { StagePlacement } from './stage-placements';
@@ -28,7 +29,9 @@ export function captureGraphicChildren(project: Pick<Project, 'symbols' | 'layer
     const definition = source.get(id);
     let result: Definition | undefined;
     if (definition && (!definition.buttonStates||scriptedIds) && !definition.timeline?.layerMasks?.length) {
-      const layers = symbolLayers(definition).filter(layer => layer.visible);
+      // Tweens keep their instances, as on the main timeline: in-between frames
+      // continue the exposure of the key that starts the tween.
+      const layers = symbolAuthoredLayers(definition).filter(layer => layer.visible && !layer.guideLayer);
       const extraIds = new Set(layers.filter(layer => layer.id !== '@base').map(layer => layer.id));
       const tracks: Definition['tracks'] = [];
       let hasChild = false;
@@ -40,9 +43,8 @@ export function captureGraphicChildren(project: Pick<Project, 'symbols' | 'layer
           resolving.delete(id);
           return undefined;
         }
-        if (layer.motionSpans?.length || layer.liveMotionSpans?.length) continue;
         const keys: Exposure[] = [];
-        for (const key of layer.keys) {
+        for (const key of exposureKeys(layer)) {
           const items: ShapeRef[] = [];
           for (const shape of key.shapes) {
             if (shape.kind !== 'symbol' || !shape.instanceName || !shape.symbolId ||
@@ -73,8 +75,10 @@ export function captureGraphicChildren(project: Pick<Project, 'symbols' | 'layer
       return definitionFor(symbolId);
     },
     capture(layer: Layer, key: Layer['keys'][number]): ScriptGraphicParent[] {
-      if (!layer.visible || layer.guideLayer || masked.has(layer.id) ||
-          layer.motionSpans?.length || layer.liveMotionSpans?.length) return [];
+      // A parent on a tween keeps its children. Each key restarts the parent's
+      // clock, as remembered tween keys do; a live tween stores only its first key.
+      if (!layer.visible || layer.guideLayer || masked.has(layer.id)) return [];
+      const start = key.frame;
       // The same layer is allowed to have arbitrary authored IDs. Keep flattened
       // child paths clear of any root whose ID already enters that namespace.
       const prefixes = new Set<string>();
@@ -87,7 +91,7 @@ export function captureGraphicChildren(project: Pick<Project, 'symbols' | 'layer
             prefixes.has(shape.id) || !shape.symbolId || source.get(shape.symbolId)?.buttonStates ||
             (!scriptedIds&&shape.symbolPlayback?.mode === 'movie') ||
             !definitionFor(shape.symbolId)) return [];
-        return [{id:shape.id,symbolId:shape.symbolId,layerId:layer.id,start:key.frame,
+        return [{id:shape.id,symbolId:shape.symbolId,layerId:layer.id,start,
           ...(shape.symbolPlayback ? {playback:{...shape.symbolPlayback}} : {})}];
       });
     },

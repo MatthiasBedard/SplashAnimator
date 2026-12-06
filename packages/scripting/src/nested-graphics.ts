@@ -12,6 +12,7 @@ import {cloneScriptState,type ScriptState} from './timeline';
 import {advanceScriptButtonHover,type ScriptButtonHoverCheckpoint,type ScriptButtonHoverInput,type ScriptButtonTarget} from './button-input';
 import {buttonExposureToken,deepFixedButtonRoutes,deepGraphicButtonSpans,graphicVisibilityOwner,hiddenPlacementKeys,hiddenPlacementsKey,nestedButtonOwners,type animatedButtonOwners} from './stage-visibility';
 import {captureGraphicChildren} from './stage-children';
+import {exposureKeys} from '../../animation/src/placement-exposure';
 import {authoredRouteKey,captureAuthoredButtonRoutes,captureAuthoredMovieBoundaries,captureAuthoredStateLeaves,captureAuthoredStateMovies} from './authored-button-routes';
 
 type ButtonVisual='up'|'over'|'down';
@@ -329,14 +330,18 @@ export async function prepareNestedGraphics(
       return scope?[scope]:[];
     });
   }
-  const tracks=project.layers.filter(layer=>layer.visible&&!layer.guideLayer&&!excluded.has(layer.id)&&
-    !layer.liveMotionSpans?.length&&!layer.motionSpans?.length).map(layer=>layer.keys.map(key=>({
+  // As in Flash, a tween keeps its instances and their scripts: its in-between
+  // frames continue the exposure that starts it. Buttons still need a still layer.
+  const tracks=project.layers.filter(layer=>layer.visible&&!layer.guideLayer&&!excluded.has(layer.id)).map(layer=>{
+    const tweened=!!(layer.liveMotionSpans?.length||layer.motionSpans?.length);
+    return exposureKeys(layer).map(key=>({
       frame:key.frame,
       children:captureChildGraphics(layer,key),
-      movieButtons:captureMovieButtons(layer,key),
+      movieButtons:tweened?[]:captureMovieButtons(layer,key),
       items:[...key.shapes.flatMap((shape):GraphicOwner[]=>{
         if(shape.kind!=='symbol'||!shape.symbolId)return [];
         const mapping=options.allowDirectButtons===true?library.get(shape.symbolId)?.buttonStates:undefined;
+        if(mapping&&tweened)return [];
         const movie=!mapping&&shape.symbolPlayback?.mode==='movie';
         // The renderer holds Movie and Button lifetimes across keys that retain
         // layer, placement and definition; Graphic clocks belong to each key.
@@ -352,7 +357,7 @@ export async function prepareNestedGraphics(
           owner.button={frames:{...mapping},token,visibilityKey:visibilityOwner(layer,key.frame,shape)};
         }
         return [mapping&&artwork?captureButton(owner):capture(owner)];
-      }),...(captureChildren?.(layer,key)??[]).flatMap(({placement,token,parentSymbolId,childKey}):GraphicOwner[]=>{
+      }),...((tweened?undefined:captureChildren)?.(layer,key)??[]).flatMap(({placement,token,parentSymbolId,childKey}):GraphicOwner[]=>{
         const mapping=definitions.get(placement.symbolId)?.buttonStates;
         if(!mapping)return [];
         // The flattened id is a renderer address. The original parent and
@@ -360,10 +365,10 @@ export async function prepareNestedGraphics(
         const identity=JSON.stringify([layer.id,'child-button',placement.id,placement.symbolId,parentSymbolId,childKey]);
         return [captureButton({key:identity,layerId:layer.id,shapeId:placement.id,symbolId:placement.symbolId,start:key.frame,
           button:{frames:{...mapping},token,visibilityKey:placement.visibilityKey}})];
-      }),...(captureFixedChildren?.(layer,key)??[]).flatMap(({id,symbolId,identity,token})=>
+      }),...((tweened?undefined:captureFixedChildren)?.(layer,key)??[]).flatMap(({id,symbolId,identity,token})=>
         buttonTokens.has(token)?[]:[captureButton({key:JSON.stringify(['deep-fixed-button',identity]),layerId:layer.id,shapeId:id,symbolId,
           start:key.frame,button:{frames:{...library.get(symbolId)!.buttonStates!},token}})])],
-    }))).filter(track=>track.some(key=>key.items.length||key.children.length||key.movieButtons.length));
+    }));}).filter(track=>track.some(key=>key.items.length||key.children.length||key.movieButtons.length));
   function captureRoutedMovies(){
     const rows:{frame:number;scopes:MovieButtonScope[]}[]=[];
     if(!animation||!captureChildren||hasInstanceBlur(project)||

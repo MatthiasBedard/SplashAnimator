@@ -1,4 +1,4 @@
-import { clone, validateProject, type Asset, type Project, type SymbolDefinition } from '../../../packages/document/src';
+import { clone, validateProject, type Asset, type FrameScript, type Project, type SymbolDefinition } from '../../../packages/document/src';
 import { prepareLibraryDeletion } from '../../../packages/document/src/delete-library-items';
 import type { LibraryItemKind } from '../../../packages/document/src/library';
 import { setSymbolRegistration } from '../../../packages/geometry/src/symbols';
@@ -49,16 +49,30 @@ export function recordLibraryOp(draft: Project, op: LibraryOp): Project {
   return result;
 }
 
+/** What the Library and the Actions panel may change in any symbol: its Library
+ * entry and, as in Flash's script navigator, its frame scripts. */
+export type SymbolLibraryEntry = Pick<SymbolDefinition, typeof symbolLibraryFields[number]> & { frameScripts?: FrameScript[] };
+
 export type ScopedLibraryChanges = {
   ops: LibraryOp[];
   organization: Pick<Project, typeof libraryOrganizationFields[number]>;
-  symbols: Record<string, Pick<SymbolDefinition, typeof symbolLibraryFields[number]>>;
+  symbols: Record<string, SymbolLibraryEntry>;
   assets: Asset[];
 };
 
-function libraryEntry(definition: SymbolDefinition) {
-  return Object.fromEntries(symbolLibraryFields.flatMap(field =>
-    definition[field] === undefined ? [] : [[field, definition[field]]])) as ScopedLibraryChanges['symbols'][string];
+function libraryEntry(definition: SymbolDefinition): SymbolLibraryEntry {
+  const entry = Object.fromEntries(symbolLibraryFields.flatMap(field =>
+    definition[field] === undefined ? [] : [[field, definition[field]]])) as unknown as SymbolLibraryEntry;
+  if (definition.timeline?.frameScripts) entry.frameScripts = clone(definition.timeline.frameScripts);
+  return entry;
+}
+
+/** A symbol without its Library entry and frame scripts: what only its own timeline changes. */
+export function withoutLibraryEntry(definition: SymbolDefinition): Partial<SymbolDefinition> {
+  const rest: Partial<SymbolDefinition> = clone(definition);
+  for (const field of symbolLibraryFields) delete rest[field];
+  if (rest.timeline) delete rest.timeline.frameScripts;
+  return rest;
 }
 
 /** An asset may change only its Library name or, for a sound, its replaced recording. */
@@ -75,11 +89,7 @@ export function scopedLibraryChanges(original: Project, edited: Project): Scoped
   const base = replayLibraryOps(original, ops);
   const symbols: ScopedLibraryChanges['symbols'] = {};
   const owned = new Set((edited as { symbolSceneNestedIds?: string[] }).symbolSceneNestedIds ?? []);
-  const withoutEntry = (definition: SymbolDefinition) => {
-    const rest: Partial<SymbolDefinition> = clone(definition);
-    for (const field of symbolLibraryFields) delete rest[field];
-    return JSON.stringify(rest);
-  };
+  const withoutEntry = (definition: SymbolDefinition) => JSON.stringify(withoutLibraryEntry(definition));
   const ids = (p: Project) => (p.symbols ?? []).map(definition => definition.id).filter(id => !owned.has(id));
   if (JSON.stringify(ids(base)) !== JSON.stringify(ids(edited))) throw Error('This edit changes unowned library data.');
   for (const definition of base.symbols ?? []) {
@@ -119,6 +129,10 @@ export function applyScopedLibraryChanges(target: Project, changes: ScopedLibrar
       if (value === undefined) delete definition[field];
       else (definition as Record<string, unknown>)[field] = value;
     }
+    if (entry.frameScripts) {
+      if (!definition.timeline) throw Error('The symbol for these frame scripts has no timeline.');
+      definition.timeline.frameScripts = clone(entry.frameScripts);
+    } else if (definition.timeline) delete definition.timeline.frameScripts;
   }
   for (const asset of changes.assets) {
     const index = result.assets.findIndex(item => item.id === asset.id);

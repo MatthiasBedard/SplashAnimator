@@ -1,6 +1,6 @@
 import type { Project } from '../../document/src';
 import type { StagePlacement } from './stage-placements';
-import { applyStageVisibility } from './stage-visibility';
+import { applyStageVisibility, bakeScriptedTweens, hiddenPlacementKeys, hiddenPlacementsKey } from './stage-visibility';
 import { applyStageSpawns, type SpawnPose } from './stage-spawn';
 import type { ScriptState } from './timeline';
 import { graphicTransformOwner, readPlacementTransforms, type PlacementTransform, type PlacementBasis, type TransformEntry } from '../../animation/src/placement-transform';
@@ -72,8 +72,12 @@ export function applyStagePresentation(project: Project, state?: ScriptState, bu
   const transforms = new Map(readPlacementTransforms(state?.[placementTransformsKey])
     .map(([key, x, y, rotation, basis]) => [key, { x, y, rotation, ...(basis ? {transform:basis} : {}) }]));
   if (!transforms.size) return applyStageVisibility(applyStageSpawns(project,state,pose), state, buttons);
-  const owner = graphicTransformOwner(project);
-  const layers = project.layers.map(layer => ({
+  // As in Flash, a script transform takes over a tweened instance for the rest of its tween.
+  const {project: source, baked} = bakeScriptedTweens(project,
+    new Set([...transforms.keys(), ...hiddenPlacementKeys(state?.[hiddenPlacementsKey])]));
+  const owner = graphicTransformOwner(source, baked);
+  const matched = new Set<string>();
+  const layers = source.layers.map(layer => ({
     ...layer,
     keys: layer.keys.map(key => ({
       ...key,
@@ -82,11 +86,11 @@ export function applyStagePresentation(project: Project, state?: ScriptState, bu
         if (!token) return shape;
         const transform = transforms.get(token);
         if (!transform) return shape;
-        transforms.delete(token);
+        matched.add(token);
         return { ...shape, ...transform };
       }),
     })),
   }));
-  if (transforms.size) throw Error('Unknown script placement transform target.');
-  return applyStageVisibility(applyStageSpawns({...project,layers},state,pose), state, buttons);
+  if (matched.size !== transforms.size) throw Error('Unknown script placement transform target.');
+  return applyStageVisibility(applyStageSpawns({...source,layers},state,pose), state, buttons, baked);
 }

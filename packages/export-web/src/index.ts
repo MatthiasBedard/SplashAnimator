@@ -48,6 +48,7 @@ import { captureDynamicTextValues } from '../../document/src/dynamic-text';
 import { captureDynamicTextOwners } from './dynamic-text';
 import { captureReplayTextChanges, type ReplayTextChange } from './replay-text';
 import { graphicVisibilityOwner } from '../../animation/src/placement-visibility';
+import { liveTweenRanges } from '../../animation/src/placement-exposure';
 import { graphicTransformOwner, captureReplayTransforms, replayTransformByteLimit, replayTransformSize, type TransformEntry } from '../../animation/src/placement-transform';
 import { captureSpawnArtwork, replaySpawnByteLimit, replaySpawnField, replaySpawnSize, scriptGraphicsLayer, type SpawnedGraphic } from '../../animation/src/spawn-artwork';
 import { encodeReplayWave } from './replay-wave';
@@ -131,9 +132,12 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
   const snapshot = movieLayerView(authored);
   const hasLiveMotion = project.layers.some(layer => layer.liveMotionSpans?.length);
   if (hasLiveMotion) validateLiveGraphicData(project);
-  if (hasLiveMotion && captureFrame !== undefined)
+  // Script presentations replay frames, so their live tweens are baked like playback.
+  if (hasLiveMotion && captureFrame !== undefined && presentation === undefined)
     throw new Error('Live motion capture requires an evaluated single-frame PNG capture. Live ranges require separate raster export preparation.');
   const valid = hasLiveMotion ? prepareLiveHTMLTimeline(snapshot) : snapshot;
+  // Script placements keep the identity of the key that starts their tween.
+  const bakedTweens = hasLiveMotion ? liveTweenRanges(snapshot.layers) : undefined;
   const textKeys = new Set<string>();
   for(const change of replayText??[])for(const key of Object.keys(change.values??{}))textKeys.add(key);
   const resolveTextOwner = captureDynamicTextOwners(valid, textValues,textKeys);
@@ -247,7 +251,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
   const visibilityTags=new Map<string,number>(),visibilityOwners=new WeakMap<object,number>();
   const visibilityExposures=new Set<string>();
   if(replayGraphicIds.size){
-    const owner=graphicVisibilityOwner(valid);
+    const owner=graphicVisibilityOwner(valid,false,bakedTweens);
     const matched=new Set<string>();
     for(const layer of valid.layers)for(const key of layer.keys)for(const shape of key.shapes){
       const identity=owner(layer,key.frame,shape);
@@ -264,13 +268,17 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
   const transformTargets=new Map<string,{index:number;layer:string;start:number;end:number;shape:Vector;duration:number}>();
   const transformExposures=new Set<string>();
   if(transformKeys.size){
-    const owner=graphicTransformOwner(valid);
+    const owner=graphicTransformOwner(valid,bakedTweens);
     const durations=new Map(valid.symbols?.map(symbol=>[symbol.id,symbol.timeline?.duration??1]));
     for(const layer of valid.layers)for(const [i,key] of layer.keys.entries())for(const shape of key.shapes){
       const id=owner(layer,key.frame,shape);
       if(id===undefined||!transformKeys.has(id))continue;
-      const index=transformTargets.size;
-      transformTargets.set(id,{index,layer:layer.id,start:key.frame,end:layer.keys[i+1]?.frame??valid.duration,
+      const end=layer.keys[i+1]?.frame??valid.duration;
+      // A tween's in-between frames continue the exposure that starts it.
+      const existing=transformTargets.get(id);
+      if(existing)existing.end=Math.max(existing.end,end);
+      const index=existing?.index??transformTargets.size;
+      if(!existing)transformTargets.set(id,{index,layer:layer.id,start:key.frame,end,
         shape,duration:durations.get(shape.symbolId!)!});
       transformTags.set(tagKey(layer.id,key.frame,shape.id),index);
       transformExposures.add(JSON.stringify([layer.id,key.frame]));

@@ -132,3 +132,21 @@ it('passes a nested draft\'s Library changes through its parent draft', () => {
   expect(result.layers[0].keys[0].shapes.map(shape => shape.id)).toEqual(['outer-here']);
   validateProject(result);
 });
+
+it('edits another symbol’s frame scripts from inside a symbol, as Flash’s script navigator does', () => {
+  const project = scene();
+  const other = project.symbols!.find(symbol => symbol.id === 'other')!;
+  other.timeline = { duration: 4, keys: [], frameScripts: [{ frame: 1, source: 'stop();' }] };
+  validateProject(project);
+  const result = save(project, draft => {
+    const timeline = draft.symbols!.find(symbol => symbol.id === 'other')!.timeline!;
+    timeline.frameScripts = [{ frame: 1, source: 'play();' }, { frame: 3, source: 'stop();' }];
+  });
+  expect(result.symbols!.find(symbol => symbol.id === 'other')!.timeline!.frameScripts)
+    .toEqual([{ frame: 1, source: 'play();' }, { frame: 3, source: 'stop();' }]);
+  const removed = save(project, draft => { delete draft.symbols!.find(symbol => symbol.id === 'other')!.timeline!.frameScripts; });
+  expect(removed.symbols!.find(symbol => symbol.id === 'other')!.timeline!.frameScripts).toBeUndefined();
+  // Its artwork still belongs to its own timeline.
+  expect(() => save(project, draft => { draft.symbols!.find(symbol => symbol.id === 'other')!.timeline!.duration = 5; }))
+    .toThrow(/unowned library data/);
+});
