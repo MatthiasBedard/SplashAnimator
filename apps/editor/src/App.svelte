@@ -22891,11 +22891,13 @@
             </optgroup>
             <optgroup label="Interactive">
               <option value="html">HTML animation</option>
-              {#if !desktop}
-                <option value="windows-app">Windows desktop app</option>
-                <option value="android-app">Android app</option>
-                <option value="ios-app">iPhone and iPad app</option>
-              {/if}
+            </optgroup>
+            <optgroup label="Native apps">
+              <option value="windows-app" disabled>Windows (Coming soon)</option>
+              <option value="linux-app" disabled>Linux (Coming soon)</option>
+              <option value="macos-app" disabled>macOS (Coming soon)</option>
+              <option value="ios-app" disabled>iOS (Coming soon)</option>
+              <option value="android-app" disabled>Android (Coming soon)</option>
             </optgroup>
             <optgroup label="Video">
               <option value="webm">WebM video / audio</option>

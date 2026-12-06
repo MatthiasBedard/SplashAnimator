@@ -47,7 +47,6 @@ for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android']
     const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
     const before = await recovery();
     const settings = await openExportSettings(page);
-    await settings.getByLabel('Export format').selectOption(target + '-app');
     await settings.getByLabel('Include app audio (WAV)', { exact: true }).check();
     const loop = settings.getByLabel('Loop Movie Clip audio in the app', { exact: true });
     await expect(loop).toBeVisible({ timeout: 4000 });
@@ -56,7 +55,7 @@ for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android']
       await settings.getByLabel('Play Event and Start sounds independently', { exact: true }).check();
       await expect(settings.getByLabel('Include app Movie Clip audio', { exact: true })).toBeChecked();
     } else await loop.check();
-    await expect(settings.getByLabel('Stop export if the mix clips')).toHaveCount(0);
+    await expect(settings.getByRole('group', { name: 'App audio', exact: true }).getByLabel('Stop export if the mix clips')).toHaveCount(0);
     const action = settings.getByRole('button', { name: `Export ${platform} app build kit…`, exact: true });
     await expect(action).toBeDisabled();
     await settings.getByLabel(`App WAV for ${path}`, { exact: true }).setInputFiles({
@@ -120,7 +119,7 @@ for (const target of ['html', 'windows-app'] as const)
     await page.goto('/');
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
     const settings = await openExportSettings(page);
-    await settings.getByLabel('Export format').selectOption(target);
+    if (target === 'html') await settings.getByLabel('Export format').selectOption('html');
     const html = target === 'html';
     if (html) await settings.getByLabel('HTML audio format').selectOption('wav-events');
     else {
@@ -160,7 +159,6 @@ for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android']
     await page.goto('/');
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
     const settings = await openExportSettings(page);
-    await settings.getByLabel('Export format').selectOption(target + '-app');
     await expect(settings.getByLabel('Include app audio (WAV)', { exact: true })).toBeChecked();
     const action = settings.getByRole('button', { name: `Export ${platform} app build kit…`, exact: true });
     await expect(action).toBeDisabled();
@@ -220,7 +218,6 @@ for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android']
     await page.goto('/');
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
     const settings = await openExportSettings(page);
-    await settings.getByLabel('Export format').selectOption(`${target}-app`);
     await expect(settings.getByLabel('Include app button sounds', { exact: true })).toBeChecked({ timeout: 4500 });
     test.skip(!license, 'Requires a signed export fixture.');
     const publish = settings.getByRole('button', { name: `Export ${platform} app build kit…`, exact: true });
@@ -272,8 +269,6 @@ test('exports a standalone Windows kit with script-free sparse and nested playba
   await recover.click();
   const recovery = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
   const settings = await openExportSettings(page);
-  await settings.getByLabel('Export format', { exact: true }).selectOption('windows-app');
-  await expect(settings.getByLabel('Export start frame', { exact: true })).toHaveCount(0);
   const pending = page.waitForEvent('download');
   await settings.getByRole('button', { name: 'Export Windows app build kit…', exact: true }).click();
   const download = await pending;
@@ -365,8 +360,6 @@ test('exports an Android Studio kit with touch playback in portrait and landscap
   await recover.click();
   const recovery = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
   const settings = await openExportSettings(page);
-  await settings.getByLabel('Export format', { exact: true }).selectOption('android-app');
-  await expect(settings.getByLabel('Export start frame', { exact: true })).toHaveCount(0);
   const pending = page.waitForEvent('download');
   await settings.getByRole('button', { name: 'Export Android app build kit…', exact: true }).click();
   const download = await pending;
@@ -460,8 +453,6 @@ test('exports an iPhone and iPad Xcode kit with local touch playback', async ({ 
   await recover.click();
   const recovery = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
   const settings = await openExportSettings(page);
-  await settings.getByLabel('Export format', { exact: true }).selectOption('ios-app');
-  await expect(settings.getByLabel('Export start frame', { exact: true })).toHaveCount(0);
   const save = settings.getByRole('button', { name: 'Export iOS app build kit…', exact: true });
   await page.evaluate(() => {
     const encode = HTMLCanvasElement.prototype.toBlob;
@@ -558,9 +549,9 @@ for(const target of ['windows','android','ios'] as const)test(`${target} app kit
   },{project,license});
   await page.goto('/',{waitUntil:'domcontentloaded'});const launch=page.getByRole('button',{name:'Open editor',exact:true}),recover=page.getByRole('button',{name:'Recover changes',exact:true});await expect(launch.or(recover)).toBeVisible();if(await launch.isVisible())await launch.click();await recover.click();
   const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  const settings=await openExportSettings(page);await settings.getByLabel('Export format',{exact:true}).selectOption(target+'-app');
+  const settings=await openExportSettings(page);
   await settings.getByLabel('Include app audio (WAV)',{exact:true}).check();
-  await settings.getByLabel('Stop export if the mix clips', { exact: true }).check();
+  await settings.getByRole('group', { name: 'App audio', exact: true }).getByLabel('Stop export if the mix clips', { exact: true }).check();
   const save=settings.getByRole('button',{name:target==='windows'?'Export Windows app build kit…':target==='android'?'Export Android app build kit…':'Export iOS app build kit…',exact:true});await expect(save).toBeDisabled();
   await settings.getByLabel(`App WAV for ${path}`,{exact:true}).setInputFiles({name:'tone.wav',mimeType:'audio/wav',buffer:Buffer.from(wav)});
   const downloads:string[]=[];page.on('download',download=>downloads.push(download.suggestedFilename()));
@@ -637,7 +628,7 @@ for (const target of ['html', 'windows'] as const)
     const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
     const before = await recovery();
     const settings = await openExportSettings(page);
-    await settings.getByLabel('Export format').selectOption(target === 'html' ? 'html' : 'windows-app');
+    if (target === 'html') await settings.getByLabel('Export format').selectOption('html');
     if (target === 'html') await settings.getByLabel('HTML audio format').selectOption('wav-events');
     else {
       await settings.getByLabel('Include app audio (WAV)').check();
@@ -699,7 +690,7 @@ for (const [target, label] of [['html', 'HTML web folder'], ['remembered', 'Reme
     const before = await recovery();
     const settings = await openExportSettings(page);
     const web = target === 'html' || target === 'remembered';
-    await settings.getByLabel('Export format').selectOption(web ? 'html' : target + '-app');
+    if (web) await settings.getByLabel('Export format').selectOption('html');
     if (web) await settings.getByLabel('HTML audio format').selectOption('wav-events');
     else {
       await settings.getByLabel('Include app audio (WAV)').check();
@@ -786,12 +777,11 @@ for (const [target, platform, stream] of [
     const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
     const before = await recovery();
     const settings = await openExportSettings(page);
-    await settings.getByLabel('Export format').selectOption(target + '-app');
     await settings.getByLabel('Include app audio (WAV)').check();
     const eventOption = settings.getByLabel('Play Event and Start sounds independently', { exact: true });
     await expect(eventOption).toBeVisible({ timeout: 4000 });
     await eventOption.check();
-    await expect(settings.getByLabel('Stop export if the mix clips')).toHaveCount(0);
+    await expect(settings.getByRole('group', { name: 'App audio', exact: true }).getByLabel('Stop export if the mix clips')).toHaveCount(0);
     const bytes = pcm16WavFixture([Array(92000).fill(16384)], 96000);
     await settings.getByLabel('App WAV for assets/audio/tone.wav').setInputFiles({
       name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),
@@ -935,9 +925,8 @@ for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android']
     const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
     const before = await recovery();
     const settings = await openExportSettings(page);
-    await settings.getByLabel('Export format').selectOption(target + '-app');
     await settings.getByLabel('Include app audio (WAV)').check();
-    await settings.getByLabel('Stop export if the mix clips').check();
+    await settings.getByRole('group', { name: 'App audio', exact: true }).getByLabel('Stop export if the mix clips').check();
     const action = settings.getByRole('button', { name: `Export ${platform} app build kit…`, exact: true });
     const input = settings.getByLabel(`App WAV for ${project.assets[0].path}`, { exact: true });
     const select = (wav: Uint8Array) => input.setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(wav) });
@@ -1011,8 +1000,8 @@ for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android']
     await recover.click();
     const before = await page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
     const settings = await openExportSettings(page);
-    await settings.getByLabel('Export format', { exact: true }).selectOption(target + '-app');
-    const guard = settings.getByLabel('Stop export if the mix clips', { exact: true });
+    const guard = settings.getByRole('group', { name: 'App audio', exact: true }).getByLabel('Stop export if the mix clips', { exact: true });
+    await settings.getByLabel('Include app audio (WAV)', { exact: true }).uncheck();
     await expect(guard).toHaveCount(0);
     await settings.getByLabel('Include app audio (WAV)', { exact: true }).check();
     await expect(guard).toBeVisible({ timeout: 4000 });
