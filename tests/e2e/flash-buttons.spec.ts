@@ -1,0 +1,125 @@
+import { test, expect, type Page } from '@playwright/test';
+import { newProject, type Project, type Vector } from '../../packages/document/src';
+import { symbolInstance } from '../../packages/geometry/src/symbols';
+
+const square: Vector = { id: 'a', kind: 'rectangle', x: 0, y: 0, width: 100, height: 100, rotation: 0,
+  fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [] };
+
+/** A Flash-style button (Up red, Over green, Down blue), still or moving slowly on a live tween. */
+function tweenedButton(kind: 'live' | 'still' = 'live') {
+  const p = newProject();
+  p.fps = 12;
+  p.duration = 48;
+  p.symbols = [{ id: 'b', name: 'Button', width: 100, height: 100, shapes: [square],
+    buttonStates: { up: 0, over: 1, down: 2, hit: 3 },
+    timeline: { duration: 4, keys: [
+      { frame: 1, shapes: [{ ...square, fill: '#00ff00' }] },
+      { frame: 2, shapes: [{ ...square, fill: '#0000ff' }] },
+      { frame: 3, shapes: [{ ...square }] },
+    ] } }];
+  const instance = { ...symbolInstance(p.symbols[0], 100, 100), id: 'button', instanceName: 'Go' };
+  p.layers[0].drawingMode = 'object';
+  if (kind === 'live') {
+    p.layers[0].keys = [{ frame: 0, shapes: [instance] }, { frame: 47, shapes: [{ ...instance, x: 140 }] }];
+    p.layers[0].liveMotionSpans = [{ id: 'move', start: 0, end: 47, ease: 'linear', symbolContinuity: 'graphics' }];
+  } else p.layers[0].keys = [{ frame: 0, shapes: [instance] }];
+  return p;
+}
+
+async function testMovie(page: Page, p: Project) {
+  await page.addInitScript(p => localStorage.setItem('splash-recovery-v1', JSON.stringify({ project: p, folder: null, manifest: null })), p);
+  await page.goto('/');
+  const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+  await expect(recover).toBeVisible({ timeout: 30_000 });
+  await recover.click();
+  await page.getByLabel('Drawing stage').focus();
+  await page.keyboard.press('Control+Enter');
+  const dialog = page.getByRole('dialog', { name: 'Test movie', exact: true });
+  await expect(page.getByText('WebGL · PixiJS', { exact: true })).toBeVisible();
+  const canvas = dialog.locator('canvas');
+  const b = (await canvas.boundingBox())!;
+  const at = (x: number, y: number) => ({ x: b.x + (x * b.width) / p.width, y: b.y + (y * b.height) / p.height });
+  const pixel = async (x: number, y: number) => {
+    const png = (await canvas.screenshot()).toString('base64');
+    return page.evaluate(async ({ encoded, x, y, w, h }) => {
+      const image = new Image();
+      image.src = 'data:image/png;base64,' + encoded;
+      await image.decode();
+      const c = document.createElement('canvas');
+      c.width = image.width; c.height = image.height;
+      const ctx = c.getContext('2d')!;
+      ctx.drawImage(image, 0, 0);
+      return Array.from(ctx.getImageData((x * c.width) / w, (y * c.height) / h, 1, 1).data);
+    }, { encoded: png, x, y, w: p.width, h: p.height });
+  };
+  return { dialog, at, pixel };
+}
+
+for (const kind of ['still', 'live'] as const)
+  test(`a ${kind} button keeps its Over and Down states and clicks once in Test Movie`, async ({ page }) => {
+    // Buttons placed directly on a motion tween aren't supported yet: tween creation and
+    // every player require a containing movie clip. This is the target behaviour (Flash).
+    test.fixme(kind === 'live', 'Direct button tweens need a shared exposure identity in every player.');
+    const { dialog, at, pixel } = await testMovie(page, tweenedButton(kind));
+    // The button moves at most 40 px; its middle (150..190, 150) stays inside it.
+    const inside = at(170, 150);
+    await page.mouse.move(inside.x, inside.y);
+    await expect.poll(() => pixel(175, 150)).toEqual([0, 255, 0, 255]);
+    await page.mouse.down();
+    await expect.poll(() => pixel(175, 150)).toEqual([0, 0, 255, 255]);
+    // Several frames pass while the button is held.
+    await page.waitForTimeout(600);
+    expect(await pixel(175, 150)).toEqual([0, 0, 255, 255]);
+    await page.mouse.up();
+    await expect(dialog.getByText(/Activations:\s*1/)).toBeVisible();
+    await expect.poll(() => pixel(175, 150)).toEqual([0, 255, 0, 255]);
+  });
+
+test('new buttons get Flash’s Up, Over, Down and Hit frames, from the Library and from a selection', async ({ page }) => {
+  const p = newProject();
+  p.layers[0].drawingMode = 'object';
+  p.layers[0].keys = [{ frame: 0, shapes: [{ ...square, x: 40, y: 40 }] }];
+  await page.addInitScript(p => {
+    if (sessionStorage.getItem('buttons-seeded')) return;
+    sessionStorage.setItem('buttons-seeded', '1');
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project: p, folder: null, manifest: null }));
+  }, p);
+  await page.goto('/');
+  const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+  await expect(recover).toBeVisible({ timeout: 30_000 });
+  await recover.click();
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+  const flash = { buttonStates: { up: 0, over: 1, down: 2, hit: 3 }, timeline: { duration: 4,
+    frameLabels: [{ frame: 0, name: 'Up' }, { frame: 1, name: 'Over' }, { frame: 2, name: 'Down' }, { frame: 3, name: 'Hit' }] } };
+  // Convert to symbol (F8) with the Button type: the selection becomes the Up frame.
+  await page.getByLabel('Drawing stage').focus();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('F8');
+  const dialog = page.getByRole('dialog', { name: 'Convert selection to symbol', exact: true });
+  await dialog.getByLabel('Symbol name', { exact: true }).fill('Play button');
+  await dialog.getByLabel('Symbol type', { exact: true }).selectOption('button');
+  await dialog.getByRole('button', { name: 'Convert selection', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const converted = (await read()).symbols![0];
+  expect(converted).toMatchObject({ name: 'Play button', ...flash });
+  expect(converted.shapes).toHaveLength(1);
+  expect(converted.timeline!.keys).toEqual([]);
+  // Library ＋ New → New button opens a four-frame button at its Up frame.
+  const library = page.locator('#dock-body-library');
+  await library.getByLabel('New library item', { exact: true }).click();
+  await library.getByLabel('New symbol name', { exact: true }).fill('Stop button');
+  await library.getByRole('button', { name: 'New button', exact: true }).click();
+  const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
+  await expect(workspace).toBeVisible();
+  await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
+  const stage = (await page.getByLabel('Drawing stage').boundingBox())!;
+  await page.mouse.move(stage.x + stage.width / 2 - 30, stage.y + stage.height / 2 - 30);
+  await page.mouse.down();
+  await page.mouse.move(stage.x + stage.width / 2 + 30, stage.y + stage.height / 2 + 30, { steps: 4 });
+  await page.mouse.up();
+  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+  await expect(workspace).toHaveCount(0);
+  const created = (await read()).symbols!.find(symbol => symbol.name === 'Stop button')!;
+  expect(created).toMatchObject(flash);
+  expect(created.shapes.length + created.timeline!.keys.flatMap(key => key.shapes).length).toBeGreaterThan(0);
+});

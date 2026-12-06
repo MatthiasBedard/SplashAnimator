@@ -626,7 +626,8 @@ for (const type of ['movie', 'button'] as const)
       name: 'New_' + type,
     });
     if (type === 'movie') expect(definition.defaultPlayback).toBe('movie');
-    else expect(definition.buttonStates).toEqual({ up: 0, over: 0, down: 0, hit: 0 });
+    // As in Flash, a new button has Up, Over, Down and Hit frames.
+    else expect(definition.buttonStates).toEqual({ up: 0, over: 1, down: 2, hit: 3 });
     const group = await f.item('Symbol New ' + type);
     await expect(
       group.getByRole('img', { name: type === 'movie' ? 'Movie clip' : 'Button', exact: true }),

@@ -7,11 +7,11 @@
     apply,
     cancel,
   }: {
-    kind: 'graphic' | 'movie';
+    kind: 'graphic' | 'movie' | 'button';
     name: string;
     apply: (
       name: string,
-      mode: 'graphic' | 'movie',
+      mode: 'graphic' | 'movie' | 'button',
       createLayer: boolean,
       registration: number,
       scriptClass: string,
@@ -85,14 +85,15 @@
       value={mode}
       onchange={(e) => {
         revision++;
-        mode = e.currentTarget.value as 'graphic' | 'movie';
+        mode = e.currentTarget.value as 'graphic' | 'movie' | 'button';
       }}
       ><option value="graphic">Graphic symbol</option><option value="movie">Movie clip</option
-      ></select
+      ><option value="button">Button</option></select
     ></label
   >
   </div>
-  <p class="symbol-help">{mode === 'movie' ? 'Movie clips play independently in Test Movie and exports.' : 'Graphic symbols follow the parent timeline.'}</p>
+  <p class="symbol-help">{mode === 'movie' ? 'Movie clips play independently in Test Movie and exports.' : mode === 'button'
+    ? 'Buttons get Up, Over, Down and Hit frames. The selection becomes the Up frame.' : 'Graphic symbols follow the parent timeline.'}</p>
   <div class="symbol-section">
     <RegistrationPicker value={registration} change={index => {registration = index; revision++;}} disabled={pending}/>
   </div>

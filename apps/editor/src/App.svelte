@@ -1067,7 +1067,7 @@
     rangeHandlePose,
     rangePivotDrag,
   } from '../../../packages/geometry/src/range-handles';
-  import { expandSymbols, hasInstanceBlur, symbolLocalPivot } from '../../../packages/geometry/src/symbols';
+  import { expandSymbols, flashButtonStates, hasInstanceBlur, symbolLocalPivot } from '../../../packages/geometry/src/symbols';
   import { hitSymbolArtwork, symbolArtworkCorners, symbolArtworkEnclosed } from '../../../packages/geometry/src/symbol-selection';
   import {
     multiFrameKeys as legacyMultiFrameKeys,
@@ -1646,7 +1646,7 @@
     playing = false; menu = '';
     symbolEditing = { newDefinition: true, sourceStamp: selectionTrajectoryStamp(project),
       id: symbolId, projectId: project.id, revision: historyTick, newLibraryFolder: libraryFolder || undefined,
-      definition: { id: symbolId, name, width: 100, height: 100, shapes: [], ...(kind==='movie'?{defaultPlayback:'movie' as const}:{}), ...(kind!=='graphic'?{timeline:{duration:kind==='button'?1:project.duration,keys:[]}}:{}), ...(kind==='button'?{buttonStates:{up:0,over:0,down:0,hit:0}}:{}) } };
+      definition: { id: symbolId, name, width: 100, height: 100, shapes: [], ...(kind==='movie'?{defaultPlayback:'movie' as const}:{}), ...(kind==='movie'?{timeline:{duration:project.duration,keys:[]}}:{}), ...(kind==='button'?flashButtonStates():{}) } };
     openSharedSymbolScene();
   }
   function canEditSymbolInstance(instance: Vector) {
@@ -1857,9 +1857,9 @@
       true,
     );
   }
-  let symbolConversion=$state.raw<{kind:'graphic'|'movie';name:string;cancel:()=>void;apply:(name:string,mode:'graphic'|'movie',createLayer:boolean,registration:number,scriptClass:string,instanceName:string,validate:()=>void)=>Promise<void>}>();
+  let symbolConversion=$state.raw<{kind:'graphic'|'movie'|'button';name:string;cancel:()=>void;apply:(name:string,mode:'graphic'|'movie'|'button',createLayer:boolean,registration:number,scriptClass:string,instanceName:string,validate:()=>void)=>Promise<void>}>();
   $effect(()=>{if(modal!=='convertSymbol')symbolConversion=undefined;});
-  function openSymbolConversion(kind:'graphic'|'movie'){
+  function openSymbolConversion(kind:'graphic'|'movie'|'button'){
     if(symbolConversionBlocked||modal)return;
     // Visible unlocked layers mode converts a selection that lies on one layer.
     // The active-layer selection holds it while the dialog is open; the mode
@@ -1887,7 +1887,7 @@
         if(publishing){poisoned=true;throw Error('Symbol conversion is already running.');}publishing=true;poisoned=false;
         const admit=()=>{validateInput();current();validateLiveGraphicData(source);if(poisoned)throw Error('Symbol conversion cannot reenter.');};
         try{
-          admit();if(typeof name!=='string'||!name.trim()||name.trim().length>200||!['graphic','movie'].includes(mode)||typeof createLayer!=='boolean')throw Error('Enter a symbol name, type and layer placement.');
+          admit();if(typeof name!=='string'||!name.trim()||name.trim().length>200||!['graphic','movie','button'].includes(mode)||typeof createLayer!=='boolean')throw Error('Enter a symbol name, type and layer placement.');
           busy=true;
           const candidate=structuredClone(before),layer=candidate.layers.find(l=>l.id===track)!,key=keyAt(layer,at);
           let chosen=ids,target=track;
@@ -1920,6 +1920,8 @@
           if (instanceName) instance.instanceName = instanceName;
           if (scriptClass) candidate.symbols!.find(s=>s.id===instance.symbolId)!.scriptClass=scriptClass;
           if(mode==='movie'){instance.symbolPlayback={mode:'movie',firstFrame:0};candidate.symbols!.find(s=>s.id===instance.symbolId)!.defaultPlayback='movie';}
+          // As in Flash, the selection becomes the button's Up frame.
+          if(mode==='button')Object.assign(candidate.symbols!.find(s=>s.id===instance.symbolId)!,flashButtonStates());
           if (scopedDraft) ownScopedSymbolCreation(scopedDraft.scope.initial, before, candidate, instance.symbolId!);
           else setLibraryLink(candidate,'symbol',instance.symbolId!,suggestLibraryLink(candidate,name));
           refreshEndpointEdits(before,candidate);
@@ -1928,9 +1930,9 @@
             composeScopedSymbolProject(root.source.project, [...finishSymbolDraftStack(drafts).values()], symbolDraftAssets(drafts), symbolDraftLibrary(drafts));
           }
           validateProject(candidate);validateLiveGraphicData(candidate);admit();
-          const output=selectionTrajectoryStamp(candidate),commit=sourceHistory.prepareRecord(before,mode==='movie'?'Convert selection to movie clip':'Convert selection to symbol'),recovery=JSON.stringify({project:candidate,folder:projectFolder,manifest});
+          const output=selectionTrajectoryStamp(candidate),commit=sourceHistory.prepareRecord(before,mode==='movie'?'Convert selection to movie clip':mode==='button'?'Convert selection to button':'Convert selection to symbol'),recovery=JSON.stringify({project:candidate,folder:projectFolder,manifest});
           validateProject(candidate);validateLiveGraphicData(candidate);if(selectionTrajectoryStamp(candidate)!==output)throw Error('Symbol candidate changed.');admit();
-          commit();project=candidate;layerId=target;paintRegion=[];groupScope=[];nodeSelection=null;nodeIndices=[];tool='select';symbolName=name.trim();modal=null;historyTick++;selectConvertedArtwork(target,[instance.id]);dirty=true;error='';status=mode==='movie'?'Converted selection to movie clip':'Converted selection to symbol';
+          commit();project=candidate;layerId=target;paintRegion=[];groupScope=[];nodeSelection=null;nodeIndices=[];tool='select';symbolName=name.trim();modal=null;historyTick++;selectConvertedArtwork(target,[instance.id]);dirty=true;error='';status=mode==='movie'?'Converted selection to movie clip':mode==='button'?'Converted selection to button':'Converted selection to symbol';
           void restoreFileCommandFocus(canvas);
           try{writeProjectRecovery(recovery);}catch{status='Recovery cache is full; save the project folder.';}
         }finally{busy=false;publishing=false;}

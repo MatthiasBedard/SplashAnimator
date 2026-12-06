@@ -20,6 +20,15 @@ import { symbolEffectVisible, visibleSymbolEffects } from '../../document/src/sy
 import { copyVectors } from '../../document/src/groups';
 import { matrix, multiply } from './affine';
 
+/** A new button gets Flash's four labelled state frames: Up, Over, Down and Hit.
+ * Only Up starts with artwork; the other states show it until they get a keyframe. */
+export function flashButtonStates(): Pick<SymbolDefinition, 'buttonStates'> & { timeline: NonNullable<SymbolDefinition['timeline']> } {
+  return {
+    buttonStates: { up: 0, over: 1, down: 2, hit: 3 },
+    timeline: { duration: 4, keys: [], frameLabels: ['Up', 'Over', 'Down', 'Hit'].map((name, frame) => ({ frame, name })) },
+  };
+}
+
 export function symbolInstance(definition: SymbolDefinition, x: number, y: number): Vector {
   if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Invalid symbol placement.');
   return {
