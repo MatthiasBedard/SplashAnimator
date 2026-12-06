@@ -39,7 +39,8 @@
   import {prepareTimelineFrameMove} from './timeline-frame-move';
   import {captureAnimatedFrameClipboard,prepareAnimatedFramePaste,type AnimatedFrameClipboard} from '../../../packages/animation/src/animated-frame-clipboard';
   import LibraryIcon from './LibraryIcon.svelte';
-  import { addScopedAssets, scopedAssets, buttonStateRoles, composeScopedSymbolProject, ownScopedSymbolCreation, prepareSymbolScene, finishSymbolScene, scopedNestedDefinitions, setSymbolSceneButtonFrame, stageScopedNestedDefinitions, symbolSceneButtonStates, symbolSceneButtonSounds, setSymbolSceneButtonSound } from './symbol-scene-scope';
+  import { hasLibraryChanges, recordLibraryOp, scopedLibraryChanges, type ScopedLibraryChanges } from './symbol-library-draft';
+  import { addScopedAssets, ownScopedLibraryAdditions, scopedAssets, buttonStateRoles, composeScopedSymbolProject, ownScopedSymbolCreation, prepareSymbolScene, finishSymbolScene, scopedNestedDefinitions, setSymbolSceneButtonFrame, stageScopedNestedDefinitions, symbolSceneButtonStates, symbolSceneButtonSounds, setSymbolSceneButtonSound } from './symbol-scene-scope';
 
 
   import DockPanel from './DockPanel.svelte';
@@ -388,7 +389,7 @@
       destination === 'library' ? 'library' : { frame, layerId });
   }
   function openLibrarySoundReplacement(asset: Asset) {
-    if (!canImportAudioFromFile('library') || scopedSymbol) return;
+    if (!canImportAudioFromFile('library')) return;
     openAudioImport(undefined, contextReturn ?? undefined, 'library');
     audioImportReplacement = asset.id;
   }
@@ -415,7 +416,7 @@
     const next = [draft, ...drafts.slice(1)];
     const root = next.at(-1)!.scope;
     const definitions = finishSymbolDraftStack(next);
-    composeScopedSymbolProject(root.source.project, [...definitions.values()], symbolDraftAssets(next));
+    composeScopedSymbolProject(root.source.project, [...definitions.values()], symbolDraftAssets(next), symbolDraftLibrary(next));
     const commit = draft.state.history.prepareRecord(before, label);
     return () => {
       commit();
@@ -490,7 +491,7 @@
     license.assertOutputAllowed();
     const scope = scopedSymbol, target = audioImportPlacement, placement = placeOnTimeline ? target : undefined;
     const replacement = audioImportReplacement;
-    if (replacement && (scope || placeOnTimeline)) throw Error('Replace Library sounds from the main project.');
+    if (replacement && placeOnTimeline) throw Error('Replace a Library sound without placing it on the timeline.');
     if (placeOnTimeline && (!placement || !canPlaceAudioAt(project.layers.find(layer =>
       layer.id === placement.layerId), placement.frame)))
       throw Error('Choose a keyframe on an unlocked layer before importing audio onto the timeline.');
@@ -518,7 +519,8 @@
       current();
       const commitReplacement = replacement ? owner.prepareRecord(before, label) : undefined;
       const asset = prepared.nextProject.assets.find(asset => asset.id === prepared.assetId)!;
-      const publishScoped = scope && prepareScopedAudioImport(drafts, before, [asset], clip && prepared.nextProject, label);
+      // Inside a symbol a replaced sound is a draft edit, published with the symbol.
+      const publishScoped = scope && !replacement && prepareScopedAudioImport(drafts, before, [asset], clip && prepared.nextProject, label);
       const saved = await persistAudioImport(prepared, audioDirectory(folder), current, signal);
       try {
         signal.throwIfAborted();
@@ -1145,6 +1147,11 @@
       modal || symbolEditing || (!allowScopedSymbol && scopedSymbol) || libraryProperties || libraryMoving ||
       liveArtworkBlocked || sampledStageMode);
   }
+  /** Library management works the same on the main timeline and inside a symbol. */
+  function libraryManagementBlocked(fromProperties = false) {
+    return !!(busy || pendingDrawingJobs || gesture || penDraft || modal || symbolEditing ||
+      (!fromProperties && libraryProperties) || libraryMoving || liveInputBlocked() || sampledStageMode);
+  }
   function timelineSoundPlacementBlocked() {
     return scopedSymbol ? scopedLibraryPlacementBlocked() : libraryImportBlocked(true, false, false);
   }
@@ -1168,7 +1175,7 @@
   }
   function renameLibrary(key:string,name:string){
     if(libraryRenaming!==key)return;
-    if(libraryImportBlocked()||playing)return;
+    if(libraryImportBlocked(true,true)||playing)return;
     const item=libraryItems.find(item=>libraryKey(item)===key),value=name.trim();
     if(!item)return;
     if(!value||value.length>200){error='Enter a library item name from 1 to 200 characters.';return;}
@@ -1184,7 +1191,7 @@
   function confirmLibraryDeletion() {
     const pending=libraryDeletion;
     if (!pending) return;
-    if (project===pending.source && historyTick===pending.revision && !libraryImportBlocked(true,false,false))
+    if (project===pending.source && historyTick===pending.revision && !libraryImportBlocked(true,true,false))
       edit('Delete library items',()=>{project=pending.result;},true);
     dismissLibraryDeletion();
   }
@@ -1199,14 +1206,24 @@
   }
   function deleteLibrary(keys=librarySelection.selected){
     if(libraryImportBlocked(true,true,false) || playing || libraryDeletion || !keys.length)return;
-    if (scopedSymbol) {
-      if (canLeaveSymbolScene()) scopedDeletion={scope:scopedSymbol,keys:[...keys]};
-      return;
-    }
     const picked=allLibraryItems.filter(item=>keys.includes(libraryKey(item)));
     if(!picked.length || picked.length!==keys.length)return;
     try {
       const plan=prepareLibraryDeletion(project,picked);
+      const open=openSymbolIds();
+      if (scopedSymbol) {
+        // Deleting a symbol that is open, or emptying one, closes it first, as in Flash.
+        const names=new Set(plan.emptied);
+        if (picked.some(item=>item.kind==='symbol'&&open.has(item.id)) ||
+            project.symbols?.some(symbol=>open.has(symbol.id)&&names.has(symbol.name))) {
+          if (canLeaveSymbolScene()) scopedDeletion={scope:scopedSymbol,keys:[...keys]};
+          return;
+        }
+        // Elsewhere the deletion applies to the draft now and to the whole project on Save.
+        const items=picked.map(item=>({kind:item.kind,id:item.id}));
+        libraryDeletion={source:project, revision:historyTick, result:recordLibraryOp(project,{kind:'delete',items}), names:picked.map(item=>item.name), emptied:plan.emptied};
+        return;
+      }
       libraryDeletion={source:project, revision:historyTick, result:plan.project, names:picked.map(item=>item.name), emptied:plan.emptied};
       if (!picked.some(libraryUsed)) confirmLibraryDeletion();
     } catch (cause) { error=String(cause); }
@@ -1215,16 +1232,28 @@
     libraryProperties='';
     deleteLibrary([key]);
   }
-  function duplicateLibrary(keys=librarySelection.selected){
-    const picked=libraryPicked(keys);if(libraryImportBlocked()||picked.length!==keys.length||!picked.length||picked.some(i=>i.kind!=='symbol'))return;
+  function duplicateLibrary(keys=librarySelection.selected,fromProperties=false){
+    const picked=libraryPicked(keys);if(libraryManagementBlocked(fromProperties)||picked.length!==keys.length||!picked.length||picked.some(i=>i.kind!=='symbol'))return;
     const copies:string[]=[];let complete=false;
+    const scope=scopedSymbol,before=scope?clone(project):undefined;
+    let current:SymbolDefinition|undefined;
+    // The open symbol is copied with its current, unsaved artwork.
+    try{current=scope&&picked.some(item=>item.id===scope.session.id)?finishSymbolScene(scope.session.definition,scope.initial,before!):undefined;}
+    catch(cause){error=String(cause);return;}
     edit('Duplicate library symbols',()=>{
-      for(const item of picked){const copy=duplicateSymbol(project,item.id);setLibraryLink(project,'symbol',copy.id,suggestLibraryLink(project,copy.name));const folder=libraryItemFolder(project,'symbol',item.id);if(folder)moveLibraryItem(project,'symbol',copy.id,folder);copies.push('symbol:'+copy.id);}validateProject(project);complete=true;
+      for(const item of picked){
+        if(scope&&openSymbolIds().has(item.id)&&item.id!==scope.session.id)throw Error('Return to that symbol to duplicate it.');
+        if(current&&item.id===current.id)project.symbols![project.symbols!.findIndex(symbol=>symbol.id===item.id)]=clone(current);
+        const copy=duplicateSymbol(project,item.id);setLibraryLink(project,'symbol',copy.id,suggestLibraryLink(project,copy.name));const folder=libraryItemFolder(project,'symbol',item.id);if(folder)moveLibraryItem(project,'symbol',copy.id,folder);copies.push('symbol:'+copy.id);
+        if(current&&item.id===current.id)project.symbols![project.symbols!.findIndex(symbol=>symbol.id===item.id)]=clone(before!.symbols!.find(symbol=>symbol.id===item.id)!);
+      }
+      if(scope)ownScopedLibraryAdditions(scope.initial,before!,project);
+      validateProject(project);complete=true;
     },true);
     if(complete&&copies.length){librarySelection={selected:copies,focus:copies[0],anchor:copies[0]};restoreLibraryFocus(copies[0]);}
   }
   function moveLibrarySelection(keys: string[], destination: string) {
-    if (libraryImportBlocked()) return false;
+    if (libraryImportBlocked(true, true)) return false;
     const picked = libraryPicked(keys);
     if (picked.length !== keys.length || !picked.length || picked.every(item => item.folder === destination)) return false;
     edit('Move library items', () => {
@@ -1236,8 +1265,38 @@
   function editLibraryItem(key:string){
     const item=libraryItems.find(i=>libraryKey(i)===key);if(!item)return;
     if(item.kind==='symbol'){
-      if(!libraryImportBlocked(true,false,false)) editSymbolContents(item.id);
-    }else if(!libraryImportBlocked()) libraryProperties=key;
+      if(scopedSymbol) editLibrarySymbolFromDraft(item.id);
+      else if(!libraryImportBlocked(true,false,false)) editSymbolContents(item.id);
+    }else if(!libraryImportBlocked(true,true)) libraryProperties=key;
+  }
+  /** As in Flash, editing another Library symbol saves the open symbol and opens that one. */
+  function editLibrarySymbolFromDraft(id: string) {
+    const scope = scopedSymbol;
+    if (!scope || id === scope.session.id || !canLeaveSymbolScene() || libraryImportBlocked(true,true,false)) return;
+    if (finishPaintSelectionBefore(() => { if (scopedSymbol === scope) editLibrarySymbolFromDraft(id); })) return;
+    leaveSymbolScene(true);
+    if (!scopedSymbol) editSymbolContents(id);
+  }
+  function changeSymbolRegistration(symbolId: string, index: number) {
+    if (scopedSymbol) {
+      // Inside a symbol the change applies to the draft now and to the whole project on Save.
+      if (openSymbolIds().has(symbolId)) {
+        error = 'Change the registration of an open symbol from the timeline that places it.';
+        return;
+      }
+      edit('Change symbol registration', () => { project = recordLibraryOp(project, { kind: 'registration', symbolId, index }); }, true, true);
+      return;
+    }
+    edit('Change symbol registration', () => {
+      setSymbolRegistration(project, project.symbols!.find(symbol => symbol.id === symbolId)!, index);
+      validateProject(project);
+    }, true, true);
+  }
+  /** Symbols open in the editor right now, innermost first. */
+  function openSymbolIds() {
+    const ids: string[] = [];
+    for (let scope = scopedSymbol; scope; scope = scope.suspendedParent?.scope ?? null) ids.push(scope.session.id);
+    return new Set(ids);
   }
   async function revealLibraryAudio(assetId: string) {
     if (project.assets.some(asset => asset.id === assetId && asset.audio)) await revealLibraryItem('audio',assetId);
@@ -1425,7 +1484,7 @@
     const scope = scopedSymbol;
     const definitionOnly = !scope && liveInputBlocked();
     e.preventDefault();e.stopPropagation();
-    if(playing || (scope ? !key || scopedLibraryPlacementBlocked() : libraryImportBlocked(true,false,false)))return;
+    if(playing || (scope ? libraryManagementBlocked() : libraryImportBlocked(true,false,false)))return;
     if(definitionOnly && !key)return;
     closeContext();menu='';
     if(key)librarySelection=pickLibraryItem(libraryItems.map(libraryKey),librarySelection,key,{context:true});
@@ -1435,21 +1494,27 @@
     const source=project,revision=historyTick,view=JSON.stringify(libraryItems.map(libraryKey));
     const target = { frame, layerId };
     const selection = scope ? selectionTrajectoryStamp([selected, paintRegion]) : undefined;
-    const run=(fn:()=>void)=>()=>{if(scopedSymbol===scope&&project===source&&historyTick===revision&&view===JSON.stringify(libraryItems.map(libraryKey))&&
+    const current=()=>scopedSymbol===scope&&project===source&&historyTick===revision&&view===JSON.stringify(libraryItems.map(libraryKey));
+    const run=(fn:()=>void)=>()=>{if(current()&&
       (!scope || (frame===target.frame&&layerId===target.layerId&&!scopedLibraryPlacementBlocked()&&selectionTrajectoryStamp([selected,paintRegion])===selection)))fn();};
+    // Library management inside a symbol does not depend on the stage selection or layer.
+    const manage=(fn:()=>void)=>()=>{if(current())fn();};
     const actions:ContextAction[]=[];
-    if (!scope && item?.kind === 'symbol') {
-      const edit = run(() => editLibraryItem(libraryKey(item)));
+    if (item?.kind === 'symbol' && (!scope || item.id !== scope.session.id)) {
+      const edit = manage(() => editLibraryItem(libraryKey(item)));
       actions.push({label:'Edit',shortcut:'Enter',run:edit}, {label:'Edit timeline',run:edit});
     }
-    if (picked.length) actions.push({label:'Delete',shortcut:'Delete / Backspace',run:run(()=>deleteLibrary(keys))});
+    if (picked.length) actions.push({label:'Delete',shortcut:'Delete / Backspace',run:manage(()=>deleteLibrary(keys))});
     if (scope) {
-      if (item?.kind === 'symbol') actions.push({ label: 'Place symbol', run: run(() => placeSymbol(item.id)) });
+      const blocked = scopedLibraryPlacementBlocked();
+      if (item?.kind === 'symbol') actions.push({ label: 'Place symbol', disabled: blocked, run: run(() => placeSymbol(item.id)) });
       else if (item?.kind === 'bitmap') actions.push(
-        { label: 'Place bitmap on stage', disabled: !item.asset.bitmap?.dataUrl, run: run(() => useBitmap(item.id, true)) },
-        { label: 'Apply bitmap fill', disabled: !item.asset.bitmap?.dataUrl || !canFillScopedLibraryBitmap(), run: run(() => useBitmap(item.id, false)) },
+        { label: 'Place bitmap on stage', disabled: blocked || !item.asset.bitmap?.dataUrl, run: run(() => useBitmap(item.id, true)) },
+        { label: 'Apply bitmap fill', disabled: blocked || !item.asset.bitmap?.dataUrl || !canFillScopedLibraryBitmap(), run: run(() => useBitmap(item.id, false)) },
       );
-      else if (!audioIds.length && !picked.length) return;
+      if (item) actions.push({label:'Rename',shortcut:'F2',run:manage(()=>libraryRenaming=libraryKey(item))},{label:'Properties…',run:manage(()=>libraryProperties=libraryKey(item))});
+      if (picked.length) actions.push({label:'Duplicate',disabled:picked.some(i=>i.kind!=='symbol'),run:manage(()=>duplicateLibrary(keys))},{label:'Move to folder…',run:manage(()=>{libraryMoveTarget=libraryFolder;libraryMoving={keys,source,revision};})});
+      actions.push({label:'Select all',shortcut:shortcutText('Primary+a',macShortcuts),disabled:!libraryItems.length,run:()=>librarySelection={selected:libraryItems.map(libraryKey),anchor:libraryItems[0]?libraryKey(libraryItems[0]):undefined}});
     } else if (!definitionOnly) {
     if(item){
       if(item.kind==='symbol')actions.push({label:'Place symbol',disabled:activeLayer.locked||!activeLayer.visible||!!groupScope.length,run:run(()=>placeSymbol(item.id))});
@@ -1486,7 +1551,7 @@
       disabled: !timelineAudioFolder || !license.savingAllowed,
       run: run(() => openLibraryOpus(item.asset)),
     });
-    if (!scope && item?.kind === 'audio') actions.unshift({
+    if (item?.kind === 'audio') actions.unshift({
       label: 'Replace Library sound…',
       disabled: !canImportAudioFromFile('library'),
       run: run(() => openLibrarySoundReplacement(item.asset)),
@@ -1505,7 +1570,7 @@
       e.preventDefault();const next=view[e.key==='Home'?0:e.key==='End'?view.length-1:Math.max(0,Math.min(view.length-1,(e.target===e.currentTarget&&!librarySelection.focus?(e.key==='ArrowDown'?-1:view.length):view.indexOf(key))+(e.key==='ArrowDown'?1:-1)))];
       librarySelection=(e.ctrlKey||e.metaKey)&&!e.shiftKey?{...librarySelection,focus:next}:pickLibraryItem(view,librarySelection,next,{toggle:e.ctrlKey||e.metaKey,range:e.shiftKey});
       const target=[...document.querySelectorAll<HTMLElement>('[data-library-key]')].find(n=>n.dataset.libraryKey===next);target?.focus();
-    }else if(e.key==='F2'){e.preventDefault();if(!libraryImportBlocked()&&librarySelection.selected.length===1)libraryRenaming=librarySelection.selected[0];}
+    }else if(e.key==='F2'){e.preventDefault();if(!libraryImportBlocked(true,true)&&librarySelection.selected.length===1)libraryRenaming=librarySelection.selected[0];}
     else if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();deleteLibrary();}
     else if(e.key==='Enter'){e.preventDefault();editLibraryItem(key);}
     else if(e.key===' '){e.preventDefault();librarySelection=pickLibraryItem(view,librarySelection,key,{toggle:e.ctrlKey||e.metaKey,range:e.shiftKey});}
@@ -1540,7 +1605,7 @@
   function libraryFolderDragOver(e: DragEvent) {
     if (!e.dataTransfer?.types.includes(libraryDragType)) return;
     e.preventDefault();
-    e.dataTransfer.dropEffect = scopedSymbol || !libraryDragOwner ? 'none' : 'move';
+    e.dataTransfer.dropEffect = !libraryDragOwner ? 'none' : 'move';
   }
   function dropLibrary(e: DragEvent, folder: string) {
     const data = e.dataTransfer;
@@ -1549,7 +1614,7 @@
       e.preventDefault();
       e.stopPropagation();
       const owner = takeLibraryDrag(data);
-      if (owner && !scopedSymbol && moveLibrarySelection(owner.keys, folder)) restoreLibraryFocus();
+      if (owner && moveLibrarySelection(owner.keys, folder)) restoreLibraryFocus();
       return;
     }
     const files = Array.from(data.files);
@@ -1557,7 +1622,7 @@
     e.preventDefault();
     e.stopPropagation();
     libraryDragging = false;
-    if (scopedSymbol || !canImportAudioFromFile('library')) {
+    if (!canImportAudioFromFile('library')) {
       error = 'Finish pending edits before importing audio into this Library folder.';
       return;
     }
@@ -1570,6 +1635,14 @@
     const name = symbolName.trim(), symbolId = id();
     if (busy || gesture || penDraft || modal || symbolEditing || liveInputBlocked() || sampledStageMode) return;
     if (!name || name.length > 200) { error = 'Enter a symbol name from 1 to 200 characters.'; return; }
+    if (scopedSymbol) {
+      // As in Flash, a new symbol opens for editing; the open symbol is saved first.
+      const scope = scopedSymbol;
+      if (!canLeaveSymbolScene()) return;
+      if (finishPaintSelectionBefore(() => { if (scopedSymbol === scope) newLibrarySymbol(kind); })) return;
+      leaveSymbolScene(true);
+      if (scopedSymbol) return;
+    }
     playing = false; menu = '';
     symbolEditing = { newDefinition: true, sourceStamp: selectionTrajectoryStamp(project),
       id: symbolId, projectId: project.id, revision: historyTick, newLibraryFolder: libraryFolder || undefined,
@@ -1852,7 +1925,7 @@
           refreshEndpointEdits(before,candidate);
           if (scopedDraft && root) {
             const drafts = [{ ...scopedDraft, state: { ...scopedDraft.state, project: candidate, dirty: true } }, ...stack.slice(1)];
-            composeScopedSymbolProject(root.source.project, [...finishSymbolDraftStack(drafts).values()], symbolDraftAssets(drafts));
+            composeScopedSymbolProject(root.source.project, [...finishSymbolDraftStack(drafts).values()], symbolDraftAssets(drafts), symbolDraftLibrary(drafts));
           }
           validateProject(candidate);validateLiveGraphicData(candidate);admit();
           const output=selectionTrajectoryStamp(candidate),commit=sourceHistory.prepareRecord(before,mode==='movie'?'Convert selection to movie clip':'Convert selection to symbol'),recovery=JSON.stringify({project:candidate,folder:projectFolder,manifest});
@@ -1914,7 +1987,7 @@
       catch (cause) { warning = `Endpoint edit kept; automatic motion refresh failed: ${String(cause)}`; }
       const draft = { ...current, state: { ...current.state, project: candidate, dirty: true } };
       const definitions = finishSymbolDraftStack([draft, ...stack.slice(1)]);
-      composeScopedSymbolProject(scene, [...definitions.values()], symbolDraftAssets([draft, ...stack.slice(1)]));
+      composeScopedSymbolProject(scene, [...definitions.values()], symbolDraftAssets([draft, ...stack.slice(1)]), symbolDraftLibrary([draft, ...stack.slice(1)]));
       const stamp = selectionTrajectoryStamp(candidate);
       if (JSON.stringify(candidate) === JSON.stringify(source)) { admit(); return; }
       const commit = owner.prepareRecord(source, label);
@@ -4255,6 +4328,13 @@
   function symbolDraftAssets(drafts: readonly SuspendedSymbolDraft[]) {
     return [...drafts].reverse().flatMap(draft => scopedAssets(draft.scope.initial, draft.state.project));
   }
+  /** Library management in open symbol drafts, outermost draft first. */
+  function symbolDraftLibrary(drafts: readonly SuspendedSymbolDraft[]) {
+    return [...drafts].reverse().flatMap(draft => {
+      const changes = scopedLibraryChanges(draft.scope.initial, draft.state.project);
+      return hasLibraryChanges(draft.scope.initial, changes) ? [changes] : [];
+    });
+  }
   function finishSymbolDraftStack(drafts: readonly SuspendedSymbolDraft[]) {
     const definitions = new SvelteMap<string, SymbolDefinition>();
     for (const draft of [...drafts].reverse()) {
@@ -4286,11 +4366,12 @@
       const definition = finishSymbolScene(scope.session.definition, scope.initial, project);
       const edits = [...scopedNestedDefinitions(scope.initial, project), definition];
       const previous = parent.state.project;
-      const candidate = stageScopedNestedDefinitions(parent.scope.initial, previous, edits, scopedAssets(scope.initial, project));
+      const candidate = stageScopedNestedDefinitions(parent.scope.initial, previous, edits, scopedAssets(scope.initial, project),
+        scopedLibraryChanges(scope.initial, project));
       const nextParent = { ...parent, state: { ...parent.state, project: candidate, dirty: true } };
       const enclosing = symbolDraftStack(nextParent);
       const definitions = finishSymbolDraftStack(enclosing);
-      composeScopedSymbolProject(source, [...definitions.values()], symbolDraftAssets(enclosing));
+      composeScopedSymbolProject(source, [...definitions.values()], symbolDraftAssets(enclosing), symbolDraftLibrary(enclosing));
       const unchanged = previous.assets.length === candidate.assets.length && JSON.stringify(previous.symbols) === JSON.stringify(candidate.symbols);
       const commit = unchanged ? undefined : parent.state.history.prepareRecord(previous, 'Apply child symbol edits');
       admit();
@@ -4317,7 +4398,7 @@
     scopedSymbol = null;
     restoreSceneEditor(root.scope.source);
     symbolEditing = root.scope.session;
-    const failure = applySymbolTimelineDraft(definition, admit, [...definitions.values()], symbolDraftAssets(drafts));
+    const failure = applySymbolTimelineDraft(definition, admit, [...definitions.values()], symbolDraftAssets(drafts), symbolDraftLibrary(drafts));
     if (failure) {
       symbolEditing = null;
       scopedSymbol = current.scope;
@@ -4341,6 +4422,7 @@
       const result = apply && (dirty || scope.session.newDefinition) ? finishSymbolScene(scope.session.definition, scope.initial, project) : undefined;
       const children = result ? scopedNestedDefinitions(scope.initial, project) : [];
       const assets = result ? scopedAssets(scope.initial, project) : [];
+      const library = result ? [scopedLibraryChanges(scope.initial, project)] : [];
       if (scopedSymbol !== scope || project !== edited.project || historyTick !== edited.historyTick)
         throw Error('The symbol draft changed before saving.');
       scopedSymbol = null;
@@ -4348,7 +4430,7 @@
       if (keepSession) { symbolEditing = scope.session; return; }
       if (result) {
         symbolEditing = scope.session;
-        const failure = applySymbolTimelineDraft(result, undefined, children, assets);
+        const failure = applySymbolTimelineDraft(result, undefined, children, assets, library);
         if (failure) {
           symbolEditing = null;
           scopedSymbol = scope;
@@ -4516,7 +4598,7 @@
   }
   let autoRefreshRemembered = $state(false);
   let publishingSymbolTimeline=false,publishingSymbolTimelinePoisoned=false;
-  function applySymbolTimelineDraft(definition:SymbolDefinition,admit?:()=>void,related:readonly SymbolDefinition[]=[],assets:Project['assets']=[]):string|null {
+  function applySymbolTimelineDraft(definition:SymbolDefinition,admit?:()=>void,related:readonly SymbolDefinition[]=[],assets:Project['assets']=[],library:readonly ScopedLibraryChanges[]=[]):string|null {
     if(publishingSymbolTimeline){publishingSymbolTimelinePoisoned=true;return 'Symbol timeline publication cannot reenter.';}
     publishingSymbolTimeline=true;publishingSymbolTimelinePoisoned=false;
     try{
@@ -4538,15 +4620,18 @@
       if (exists === !!session.newDefinition) throw Error('The symbol identity changed before saving.');
       if (session.newDefinition && !symbolLayers(definition).some(layer => layer.keys.some(key => key.shapes.length)))
         throw Error('Draw the initial symbol artwork before saving.');
-      const before=clone(original),candidate=composeScopedSymbolProject(original,definitions,assets);active();
+      const before=clone(original),candidate=composeScopedSymbolProject(original,definitions,assets,library);active();
+      // A link name set in the symbol's Library is kept; new items otherwise get one.
+      const linked = (kind: LibraryItemKind, itemId: string) => candidate.libraryLinks?.some(link => link.kind === kind && link.id === itemId);
       for (const asset of assets) {
+        if (asset.font) continue;
         const kind = asset.audio ? 'audio' : 'bitmap';
         const name = asset.audio?.name ?? asset.bitmap!.name;
-        setLibraryLink(candidate, kind, asset.id, suggestLibraryLink(candidate, name));
+        if (!linked(kind, asset.id)) setLibraryLink(candidate, kind, asset.id, suggestLibraryLink(candidate, name));
       }
       const originalIds = new Set(original.symbols?.map(item => item.id));
       for (const added of definitions.filter(item => !originalIds.has(item.id)))
-        setLibraryLink(candidate, 'symbol', added.id, suggestLibraryLink(candidate, added.name));
+        if (!linked('symbol', added.id)) setLibraryLink(candidate, 'symbol', added.id, suggestLibraryLink(candidate, added.name));
       if (session.newDefinition && session.newLibraryFolder)
         moveLibraryItem(candidate, 'symbol', definition.id, session.newLibraryFolder);
       let warning='';
@@ -6820,7 +6905,7 @@
         const draft = captureSymbolDraft(symbolScope);
         const drafts = symbolDraftStack({ ...draft, state: { ...draft.state, project: candidate, dirty: true } });
         composeScopedSymbolProject(drafts.at(-1)!.scope.source.project,
-          [...finishSymbolDraftStack(drafts).values()], symbolDraftAssets(drafts));
+          [...finishSymbolDraftStack(drafts).values()], symbolDraftAssets(drafts), symbolDraftLibrary(drafts));
       }
       if(selectionTrajectoryStamp(candidate)!==output||JSON.stringify(candidate)!==serialized||selectionTrajectoryStamp(before)!==stamp)throw Error('Tween conversion candidate changed.');
       admitEnclosing();admit();
@@ -6874,7 +6959,7 @@
             const draft = captureSymbolDraft(symbolScope);
             const drafts = symbolDraftStack({ ...draft, state: { ...draft.state, project: candidate, dirty: true } });
             composeScopedSymbolProject(drafts.at(-1)!.scope.source.project,
-              [...finishSymbolDraftStack(drafts).values()], symbolDraftAssets(drafts));
+              [...finishSymbolDraftStack(drafts).values()], symbolDraftAssets(drafts), symbolDraftLibrary(drafts));
           }
           admit();validateProject(candidate);validateLiveGraphicData(candidate);if(selectionTrajectoryStamp(candidate)!==output||JSON.stringify(candidate)!==serialized||selectionTrajectoryStamp(before)!==stamp)throw Error('Tween conversion candidate changed.');admitScope();
           commit();project=candidate;
@@ -11200,8 +11285,8 @@
       openAudioImport(files,canvas,files.length>1?'library':undefined);
       return;
     }
-    if(libraryImportBlocked()){error='Finish the current edit before importing into the Library.';return;}
-    const before=clone(project),source=project,revision=historyTick,destination=libraryFolder;
+    if(libraryImportBlocked(true,true)){error='Finish the current edit before importing into the Library.';return;}
+    const before=clone(project),source=project,revision=historyTick,destination=libraryFolder,scope=scopedSymbol;
     busy=true;error='';
     try{
       const candidate=clone(before);
@@ -11213,6 +11298,8 @@
         validateProject(candidate);
         bitmapOnly &&= imported.kind === 'bitmap';
       }
+      // Inside a symbol, imported items join the project Library when the symbol is saved.
+      if(scope){if(scopedSymbol!==scope)throw Error('Library changed before image import completed.');ownScopedLibraryAdditions(scope.initial,before,candidate);}
       validateLiveGraphicData(candidate);
       project=candidate;changed(before,files.length===1 && bitmapOnly?'Add bitmap asset':'Import library images');
     }catch(cause){error=String(cause);}finally{busy=false;}
@@ -21440,7 +21527,7 @@
               /></label>
             {/if}
             {#if definition && !scopedSymbol}
-              <button disabled={libraryImportBlocked()} onclick={() => revealLibraryItem('symbol',definition.id,true)}>Symbol definition properties</button>
+              <button disabled={libraryImportBlocked(true, true)} onclick={() => revealLibraryItem('symbol',definition.id,true)}>Symbol definition properties</button>
             {/if}
             {@render artworkDimensions(instance, disabled)}
             {@render symbolRotationPoint(instance)}
@@ -22435,7 +22522,7 @@
           ondragleave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))libraryDragging=false;}}
           ondrop={e=>{if(e.dataTransfer?.files.length){e.preventDefault();e.stopPropagation();libraryDragging=false;void importBitmap([...e.dataTransfer.files]);}}}>
           <LibraryHeader bind:search={librarySearch} bind:kind={libraryKind} bind:sort={librarySort} bind:descending={libraryDescending} bind:name={symbolName}
-            blocked={libraryImportBlocked(false)} audioAvailable={!!timelineAudioImportLocation&&license.savingAllowed}
+            blocked={libraryImportBlocked(false, true)} audioAvailable={!!timelineAudioImportLocation&&license.savingAllowed}
             create={kind=>newLibrarySymbol(kind)} folder={name=>{newLibraryFolderName=name;addLibraryFolder();}}
             files={files=>void importBitmap(files)} audio={()=>openAudioImport(undefined,document.querySelector<HTMLElement>('summary[aria-label="New library item"]')??undefined)} convert={createSymbol} canConvert={!!selected.length&&!activeLayer.locked&&activeLayer.drawingMode!=='merge'&&!groupScope.length}/>
           <label>Folder<select aria-label="Library folder" bind:value={libraryFolder}><option value="">Library root</option>{#each libraryFolders as folder}<option value={folder.id}>{folder.path}</option>{/each}</select></label>
@@ -22486,7 +22573,7 @@
               selected={librarySelection.selected.includes(rowKey)} active={librarySelection.focus===rowKey}
               error={error} properties={libraryProperties===rowKey} renaming={libraryRenaming===rowKey}
               pick={e=>pickLibrary(e,rowKey)} context={e=>openLibraryContext(e,rowKey)} edit={()=>editLibraryItem(rowKey)}
-              rename={()=>{if(!libraryImportBlocked())libraryRenaming=rowKey;}} commitName={name=>renameLibrary(rowKey,name)} cancelRename={()=>{libraryRenaming='';restoreLibraryFocus(rowKey);}} closeProperties={()=>{libraryProperties='';restoreLibraryFocus(rowKey);}} drag={e=>dragLibrary(e,rowKey)}>
+              rename={()=>{if(!libraryImportBlocked(true,true))libraryRenaming=rowKey;}} commitName={name=>renameLibrary(rowKey,name)} cancelRename={()=>{libraryRenaming='';restoreLibraryFocus(rowKey);}} closeProperties={()=>{libraryProperties='';restoreLibraryFocus(rowKey);}} drag={e=>dragLibrary(e,rowKey)}>
 
             <div class="symbol-settings">
               <div class="symbol-fields">
@@ -22503,10 +22590,7 @@
                 <RegistrationPicker value={Array.from({length:9}, (_,i)=>i).find(i =>
                   symbol.width*(i%3)/2 === (symbol.registrationOffset?.x ?? 0) &&
                   symbol.height*Math.floor(i/3)/2 === (symbol.registrationOffset?.y ?? 0)) ?? -1}
-                  change={index => edit('Change symbol registration', () => {
-                    setSymbolRegistration(project,symbol,index);
-                    validateProject(project);
-                  },true,true)} />
+                  change={index => changeSymbolRegistration(symbol.id, index)} />
               </div>
               <details class="symbol-section" open><summary>Library and linkage</summary>
                 <div class="symbol-fields">
@@ -22534,17 +22618,7 @@
             <button
               disabled={!!penDraft}
               onclick={() => {
-                if (!penDraft)
-                  edit(
-                    'Duplicate symbol definition',
-                    () => {
-                      const copy = duplicateSymbol(project, symbol.id);
-                      setLibraryLink(project,'symbol',copy.id,suggestLibraryLink(project,copy.name));
-                      const folder = libraryItemFolder(project, 'symbol', symbol.id);
-                      if (folder) moveLibraryItem(project, 'symbol', copy.id, folder);
-                    },
-                    true,
-                  );
+                if (!penDraft) duplicateLibrary(['symbol:' + symbol.id], true);
               }}>Duplicate symbol</button
             >
             <button
@@ -22595,7 +22669,7 @@
               selected={librarySelection.selected.includes(rowKey)} active={librarySelection.focus===rowKey}
               error={error} properties={libraryProperties===rowKey} renaming={libraryRenaming===rowKey}
               pick={e=>pickLibrary(e,rowKey)} context={e=>openLibraryContext(e,rowKey)} edit={()=>editLibraryItem(rowKey)}
-              rename={()=>{if(!libraryImportBlocked())libraryRenaming=rowKey;}} commitName={name=>renameLibrary(rowKey,name)} cancelRename={()=>{libraryRenaming='';restoreLibraryFocus(rowKey);}} closeProperties={()=>{libraryProperties='';restoreLibraryFocus(rowKey);}} drag={e=>dragLibrary(e,rowKey)}>
+              rename={()=>{if(!libraryImportBlocked(true,true))libraryRenaming=rowKey;}} commitName={name=>renameLibrary(rowKey,name)} cancelRename={()=>{libraryRenaming='';restoreLibraryFocus(rowKey);}} closeProperties={()=>{libraryProperties='';restoreLibraryFocus(rowKey);}} drag={e=>dragLibrary(e,rowKey)}>
 
             <label>Link name<input aria-label={'Link name '+bitmap.name} placeholder="e.g. textures.Paper" value={libraryLinkName(project,'bitmap',asset.id)} maxlength="200" onchange={e=>{changeLibraryLink('bitmap',asset.id,e.currentTarget.value);e.currentTarget.value=libraryLinkName(project,'bitmap',asset.id);}}/></label>
             <label>Folder<select aria-label="Bitmap library folder" value={libraryItemFolder(project, 'bitmap', asset.id)} onchange={(e) => moveLibrary('bitmap', asset.id, e.currentTarget.value)}><option value="">Library root</option>{#each libraryFolders as folder}<option value={folder.id}>{folder.path}</option>{/each}</select></label>
@@ -22653,7 +22727,7 @@
               selected={librarySelection.selected.includes(rowKey)} active={librarySelection.focus===rowKey}
               error={error} properties={libraryProperties===rowKey} renaming={libraryRenaming===rowKey}
               pick={e=>pickLibrary(e,rowKey)} context={e=>openLibraryContext(e,rowKey)} edit={()=>editLibraryItem(rowKey)}
-              rename={()=>{if(!libraryImportBlocked())libraryRenaming=rowKey;}} commitName={name=>renameLibrary(rowKey,name)} cancelRename={()=>{libraryRenaming='';restoreLibraryFocus(rowKey);}} closeProperties={()=>{libraryProperties='';restoreLibraryFocus(rowKey);}} drag={e=>dragLibrary(e,rowKey)}>
+              rename={()=>{if(!libraryImportBlocked(true,true))libraryRenaming=rowKey;}} commitName={name=>renameLibrary(rowKey,name)} cancelRename={()=>{libraryRenaming='';restoreLibraryFocus(rowKey);}} closeProperties={()=>{libraryProperties='';restoreLibraryFocus(rowKey);}} drag={e=>dragLibrary(e,rowKey)}>
 
                 <label>Link name<input aria-label={'Link name '+item.name} value={libraryLinkName(project,'audio',item.id)} maxlength="200" onchange={e=>{changeLibraryLink('audio',item.id,e.currentTarget.value);e.currentTarget.value=libraryLinkName(project,'audio',item.id);}}/></label>
                 <label>Folder<select aria-label="Audio library folder" value={item.folder} onchange={e=>moveLibrary('audio',item.id,e.currentTarget.value)}><option value="">Library root</option>{#each libraryFolders as folder}<option value={folder.id}>{folder.path}</option>{/each}</select></label>

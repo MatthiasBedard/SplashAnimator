@@ -367,3 +367,82 @@ test('Trace bitmap, Embed project font and PNG copy are available inside a symbo
   expect((await read()).symbols![0].shapes.every(shape => shape.kind === 'polygon')).toBe(true);
   expect(issues).toEqual([]);
 });
+
+test('Library management works inside a symbol and is saved to the project, as in Flash', async ({ page }) => {
+  const issues: string[] = [];
+  page.on('pageerror', error => issues.push(String(error)));
+  const p = newProject();
+  p.width = 500;
+  p.height = 300;
+  const clip: SymbolDefinition = { id: 'clip', name: 'Parity clip', width: 100, height: 80, shapes: [structuredClone(art)] };
+  const other: SymbolDefinition = { id: 'other', name: 'Other', width: 60, height: 40, shapes: [{ ...structuredClone(art), id: 'o', fill: '#0000ff' }] };
+  p.symbols = [clip, other];
+  p.layers[0].drawingMode = 'object';
+  p.layers[0].keys = [{ frame: 0, shapes: [symbolInstance(clip, 100, 100), { ...symbolInstance(other, 300, 100), id: 'other-scene' }] }];
+  await page.addInitScript(project => {
+    if (sessionStorage.getItem('parity-seeded')) return;
+    sessionStorage.setItem('parity-seeded', '1');
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+  }, p);
+  await page.goto('/');
+  const splash = page.getByRole('button', { name: 'Open editor', exact: true });
+  const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+  await expect(splash.or(recover)).toBeVisible({ timeout: 30_000 });
+  if (await splash.isVisible()) await splash.click();
+  await recover.click();
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+  const library = page.locator('#dock-body-library');
+  const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
+  const open = async () => {
+    if (await library.getByLabel('Library folder', { exact: true }).inputValue()) await library.getByLabel('Library folder', { exact: true }).selectOption('');
+    await library.getByRole('option', { name: 'Library item Parity clip', exact: true }).dblclick();
+    await expect(workspace).toBeVisible();
+  };
+  const save = async () => {
+    await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+    await expect(workspace).toHaveCount(0);
+  };
+  const context = async (name: string, action: string) => {
+    await library.getByRole('option', { name: 'Library item ' + name, exact: true }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: action, exact: true }).click();
+  };
+  await open();
+  // Folders, properties and duplication, all from inside the symbol.
+  await library.getByLabel('New folder', { exact: true }).click();
+  await library.getByLabel('New library folder name', { exact: true }).fill('Characters');
+  await library.getByRole('button', { name: 'New library folder', exact: true }).click();
+  await library.getByLabel('Library folder', { exact: true }).selectOption('');
+  await context('Other', 'Properties…');
+  const name = library.getByLabel('Symbol name', { exact: true });
+  await name.fill('Hero');
+  await name.press('Tab');
+  await library.getByLabel('Symbol type', { exact: true }).selectOption('movie');
+  await library.getByLabel('Symbol library folder', { exact: true }).selectOption({ label: 'Characters' });
+  await expect(page.getByText(/^Error:/).first()).not.toBeVisible();
+  const close = page.getByRole('button', { name: 'Close library properties', exact: true });
+  if (await close.isVisible()) await close.click();
+  await library.getByLabel('Library folder', { exact: true }).selectOption({ label: 'Characters' });
+  await context('Hero', 'Duplicate');
+  await expect(page.getByText(/^Error:/).first()).not.toBeVisible();
+  await save();
+  const saved = await read();
+  const folder = saved.libraryFolders!.find(item => item.name === 'Characters')!;
+  const hero = saved.symbols!.find(symbol => symbol.id === 'other')!;
+  expect(hero).toMatchObject({ name: 'Hero', defaultPlayback: 'movie' });
+  expect(saved.libraryItems).toContainEqual(expect.objectContaining({ kind: 'symbol', id: 'other', folderId: folder.id }));
+  expect(saved.symbols).toHaveLength(3);
+  const copy = saved.symbols![2];
+  expect(copy.shapes).toEqual(hero.shapes);
+  // Deleting a symbol from inside another removes it from the whole project on Save.
+  await open();
+  await library.getByLabel('Library folder', { exact: true }).selectOption({ label: 'Characters' });
+  await context('Hero', 'Delete');
+  const confirm = page.getByRole('dialog', { name: 'Delete Library items?', exact: true });
+  await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+  await save();
+  const deleted = await read();
+  expect(deleted.symbols!.map(symbol => symbol.id)).toEqual(['clip', copy.id]);
+  expect(deleted.layers[0].keys[0].shapes.map(shape => shape.kind === 'symbol' && shape.symbolId)).toEqual(['clip']);
+  expect(issues).toEqual([]);
+});

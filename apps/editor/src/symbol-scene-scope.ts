@@ -9,9 +9,10 @@ import { createLiveMotionSpanSampler, prepareCreateLiveMotionSpans } from '../..
 import { requireOwnedMotionInterior, sameMotionArtwork } from '../../../packages/animation/src/motion-ownership';
 import type { LiveMotionSpan } from '../../../packages/document/src/live-motion';
 import { authoringLayerMasks } from './layer-outline';
+import { applyScopedLibraryChanges, assetLibraryHeader, hasLibraryChanges, libraryOps, libraryOrganizationFields, replayLibraryOps, scopedLibraryChanges, symbolLibraryFields, type ScopedLibraryChanges } from './symbol-library-draft';
 import { extractEditedSymbolMask, prepareSymbolReferencePass } from './symbol-reference-masks';
 
-type SymbolSceneProject = Project & { symbolSceneButtonStates?: ButtonStates; symbolSceneButtonSounds?: ButtonSounds; symbolSceneNestedIds?: string[]; symbolSceneAssetIds?: string[] };
+type SymbolSceneProject = Project & { symbolSceneButtonStates?: ButtonStates; symbolSceneButtonSounds?: ButtonSounds; symbolSceneNestedIds?: string[]; symbolSceneAssetIds?: string[]; symbolSceneLibraryOps?: unknown[] };
 export const buttonStateRoles = ['up', 'over', 'down', 'hit'] as const;
 
 export function symbolSceneButtonStates(project: Project) {
@@ -43,9 +44,11 @@ export function setSymbolSceneButtonSound(project: SymbolSceneProject, role: But
 export function scopedAssets(original: Project, edited: SymbolSceneProject): Project['assets'] {
   const ids = edited.symbolSceneAssetIds;
   if (ids === undefined) return [];
-  const added = edited.assets.slice(original.assets.length);
+  // Library commands in the draft may delete, rename or replace original assets.
+  const base = libraryOps(edited).length ? replayLibraryOps(original, libraryOps(edited)).assets : original.assets;
+  const added = edited.assets.slice(base.length);
   if (!Array.isArray(ids) || !added.length || ids.length !== added.length ||
-      stamp(edited.assets.slice(0, original.assets.length)) !== stamp(original.assets) ||
+      stamp(edited.assets.slice(0, base.length).map(assetLibraryHeader)) !== stamp(base.map(assetLibraryHeader)) ||
       added.some((asset, i) => asset.id !== ids[i] ||
         (asset.font ? asset.bitmap !== undefined || asset.audio !== undefined
           : asset.audio ? asset.bitmap !== undefined : !asset.bitmap?.dataUrl)))
@@ -71,21 +74,27 @@ export function scopedNestedDefinitions(original: Project, edited: Project): Sym
   if (owned.size !== ids.length ||
       ids.some(id => typeof id !== 'string' || !edited.symbols?.some(definition => definition.id === id)))
     throw Error('Invalid nested symbol draft ownership.');
-  const originalIds = new Set(original.symbols?.map(definition => definition.id));
+  // Library commands in the draft may delete symbols or move their artwork.
+  const base = libraryOps(edited).length ? replayLibraryOps(original, libraryOps(edited)) : original;
+  const originalIds = new Set(base.symbols?.map(definition => definition.id));
   const artworkFields = new Set(['shapes', 'timeline', 'buttonStates', 'buttonSounds', 'baseLayer', 'multiFramePivot', 'openMotionTween']);
-  const libraryHeader = (p: Project) => (p.symbols ?? []).filter(definition => originalIds.has(definition.id) || !owned.has(definition.id)).map(definition => {
-    if (!owned.has(definition.id)) return definition;
-    return Object.fromEntries(Object.entries(definition).filter(([key]) => !artworkFields.has(key)));
-  });
-  if (stamp(libraryHeader(original)) !== stamp(libraryHeader(edited)))
+  // Renaming or retyping any symbol in the Library is allowed, as on the main timeline.
+  const libraryFields = new Set<string>(symbolLibraryFields);
+  const libraryHeader = (p: Project) => (p.symbols ?? []).filter(definition => originalIds.has(definition.id) || !owned.has(definition.id)).map(definition =>
+    Object.fromEntries(Object.entries(definition).filter(([key]) => !libraryFields.has(key) &&
+      (!owned.has(definition.id) || !artworkFields.has(key)))));
+  if (stamp(libraryHeader(base)) !== stamp(libraryHeader(edited)))
     throw Error('This edit changes unowned library data.');
   return edited.symbols!.filter(definition => owned.has(definition.id));
 }
 
-export function stageScopedNestedDefinitions(original: Project, edited: Project, definitions: readonly SymbolDefinition[], assets: Project['assets'] = []): Project {
+export function stageScopedNestedDefinitions(original: Project, edited: Project, definitions: readonly SymbolDefinition[], assets: Project['assets'] = [],
+    library?: ScopedLibraryChanges): Project {
   validateLiveGraphicData(edited);
   const previous = scopedNestedDefinitions(original, edited);
-  const candidate: SymbolSceneProject = composeScopedSymbolProject(edited, definitions, assets);
+  const candidate: SymbolSceneProject = composeScopedSymbolProject(edited, definitions, assets, library ? [library] : []);
+  // The enclosing draft publishes the child's Library commands after its own.
+  if (library?.ops.length) candidate.symbolSceneLibraryOps = [...libraryOps(edited), ...library.ops];
   ownScopedAssets(candidate, assets);
   candidate.symbolSceneNestedIds = [...new Set([...previous, ...definitions].map(definition => definition.id))];
   scopedNestedDefinitions(original, candidate);
@@ -100,9 +109,31 @@ export function ownScopedSymbolCreation(original: Project, before: Project, cand
   scopedNestedDefinitions(original, candidate);
 }
 
+/** Symbols and assets a Library command added to a symbol draft belong to that draft
+ * until the symbol is saved, like artwork placed or converted inside it. */
+export function ownScopedLibraryAdditions(original: Project, before: Project, candidate: SymbolSceneProject) {
+  const symbolIds = new Set(before.symbols?.map(definition => definition.id));
+  const added = (candidate.symbols ?? []).filter(definition => !symbolIds.has(definition.id)).map(definition => definition.id);
+  if (added.length)
+    candidate.symbolSceneNestedIds = [...scopedNestedDefinitions(original, before).map(definition => definition.id), ...added];
+  const assetIds = new Set(before.assets.map(asset => asset.id));
+  const assets = candidate.assets.filter(asset => !assetIds.has(asset.id));
+  if (assets.length) {
+    // New assets follow the draft's own assets, where publication expects them.
+    candidate.assets = [...candidate.assets.filter(asset => assetIds.has(asset.id)), ...assets];
+    ownScopedAssets(candidate, assets);
+  }
+  scopedNestedDefinitions(original, candidate);
+  scopedAssets(original, candidate);
+}
+
 /** Compose the full graph before replacing any definition or publishing new library entries. */
-export function composeScopedSymbolProject(source: Project, definitions: readonly SymbolDefinition[], assets: Project['assets'] = []): Project {
-  validateLiveGraphicData(source);
+export function composeScopedSymbolProject(enclosing: Project, definitions: readonly SymbolDefinition[], assets: Project['assets'] = [],
+    library: readonly ScopedLibraryChanges[] = []): Project {
+  validateLiveGraphicData(enclosing);
+  // Library commands from the drafts run first, outermost draft first, then their artwork replaces the definitions.
+  let source = enclosing;
+  for (const changes of library) source = applyScopedLibraryChanges(source, changes);
   validateLiveGraphicData(assets);
   validateLiveGraphicData(definitions);
   const replacements = new Map(definitions.map(definition => [definition.id, definition]));
@@ -287,6 +318,12 @@ export function finishSymbolScene(definition: SymbolDefinition, original: Projec
     localFields.add('symbolSceneAssetIds');
   }
   localFields.add('symbolSceneButtonStates');
+  // Library management in the draft is published with the symbol, as on the main timeline.
+  const library = scopedLibraryChanges(original, edited);
+  if (hasLibraryChanges(original, library)) {
+    for (const field of [...libraryOrganizationFields, 'symbols', 'assets', 'symbolSceneLibraryOps', 'symbolSceneNestedIds', 'symbolSceneAssetIds'])
+      localFields.add(field);
+  }
   const header = (p: Project) => Object.fromEntries(Object.entries(p).filter(([key]) => !localFields.has(key)));
   if (stamp(header(edited)) !== stamp(header(original)))
     throw Error('This edit changes scene-level data. Undo it before saving the symbol.');
@@ -299,6 +336,12 @@ export function finishSymbolScene(definition: SymbolDefinition, original: Projec
   const [base, ...additional] = sampled.layers.map(layer => layer.liveMotionSpans?.length
     ? { ...layer, keys: bakeLiveTweenFrames(sampled, layer) } : layer);
   const next = clone(definition);
+  // The edited symbol keeps any Library rename or type change made while it was open.
+  const entry = edited.symbols?.find(symbol => symbol.id === definition.id);
+  if (entry) for (const field of symbolLibraryFields) {
+    if (entry[field] === undefined) delete next[field];
+    else (next as Record<string, unknown>)[field] = entry[field];
+  }
   if (buttonStates) next.buttonStates = clone(buttonStates);
   else delete next.buttonStates;
   if (buttonSounds) next.buttonSounds = clone(buttonSounds);

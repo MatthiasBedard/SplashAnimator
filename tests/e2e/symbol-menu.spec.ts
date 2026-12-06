@@ -216,7 +216,12 @@ test('Delete an unused Library item while editing a symbol', async ({page}) => {
   const other=page.getByRole('option',{name:'Library item Other',exact:true});
   await other.click();
   await other.press('Delete');
-  await page.getByRole('button',{name:'Save and continue'}).click();
+  // As in Flash, the symbol stays open; the deletion is saved with it.
+  const confirm=page.getByRole('dialog',{name:'Delete Library items?'});
+  if(await confirm.isVisible())await confirm.getByRole('button',{name:'Delete',exact:true}).click();
+  await expect(other).toHaveCount(0);
+  await expect(workspace).toBeVisible();
+  await page.getByRole('button',{name:'Save and return to scene',exact:true}).click();
   await expect(workspace).toHaveCount(0);
   await expect(other).toHaveCount(0);
   await expect(page.getByRole('option',{name:'Library item Actor',exact:true})).toBeVisible();

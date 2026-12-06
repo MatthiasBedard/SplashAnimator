@@ -103,7 +103,11 @@ describe('shared symbol scene scope', () => {
     expect(result.assets.map(item => item.id)).toEqual(['existing', 'parent', 'child']);
     expect(source.assets).toHaveLength(1);
     expect(parent.project.assets).toHaveLength(2);
-    staged.assets[0].bitmap!.name = 'unowned edit';
+    // Renaming an existing Library bitmap is Library management and is published with the symbol.
+    staged.assets[0].bitmap!.name = 'renamed';
+    expect(() => finishSymbolScene(definition, parent.original, staged)).not.toThrow();
+    // Changing its image is not.
+    staged.assets[0].path = 'assets/bitmaps/other.json';
     expect(() => finishSymbolScene(definition, parent.original, staged)).toThrow(/unowned library assets/);
   });
 
@@ -141,7 +145,7 @@ describe('shared symbol scene scope', () => {
     edited.symbols!.push(child);
     edited.layers[0].drawingMode = 'object';
     edited.layers[0].keys[0].shapes = [symbolInstance(child, art.x, art.y)];
-    expect(() => finishSymbolScene(definition, scope.original, edited)).toThrow(/scene-level data/);
+    expect(() => finishSymbolScene(definition, scope.original, edited)).toThrow(/scene-level data|unowned library data/);
     ownScopedSymbolCreation(scope.original, scope.project, edited, child.id);
     const parent = finishSymbolScene(definition, scope.original, edited);
     const staged = scopedNestedDefinitions(scope.original, edited);
@@ -163,8 +167,11 @@ describe('shared symbol scene scope', () => {
     expect(scopedNestedDefinitions(scope.original, staged).map(item => [item.id, item.shapes[0].fill])).toEqual([['child', '#0000ff']]);
     expect(finishSymbolScene(definition, scope.original, staged)).toEqual(definition);
     expect(scope.project.symbols![1].shapes[0].fill).toBe('#ff0000');
-    staged.symbols![1].name = 'Unowned rename';
-    expect(() => finishSymbolScene(definition, scope.original, staged)).toThrow(/unowned library/);
+    // Library renames are allowed; artwork edits to a symbol the draft does not own are not.
+    staged.symbols![1].name = 'Library rename';
+    expect(() => finishSymbolScene(definition, scope.original, staged)).not.toThrow();
+    staged.symbols!.find(symbol => symbol.id === definition.id)!.width++;
+    expect(() => finishSymbolScene(definition, scope.original, staged)).toThrow(/unowned library|scene-level/);
   });
 
   it('preserves Button mappings and rejects a duration that would drop a mapped frame', () => {
@@ -210,11 +217,13 @@ describe('shared symbol scene scope', () => {
     expect(definition.timeline?.layers?.[0].outline).toBeUndefined();
   });
 
-  it('rejects edits to enclosing library metadata and reserved base ownership', () => {
+  it('publishes Library renames, rejects other enclosing library data and keeps base ownership', () => {
     const { definition, source } = fixture();
     const scope = prepareSymbolScene(source, definition)!;
     scope.project.symbols![0].name = 'Changed library item';
-    expect(() => finishSymbolScene(definition, scope.original, scope.project)).toThrow(/scene-level data/);
+    expect(finishSymbolScene(definition, scope.original, scope.project).name).toBe('Changed library item');
+    scope.project.symbols![0].width = 999;
+    expect(() => finishSymbolScene(definition, scope.original, scope.project)).toThrow(/unowned library|scene-level/);
     const fresh = prepareSymbolScene(source, definition)!;
     fresh.project.layers.reverse();
     expect(() => finishSymbolScene(definition, fresh.original, fresh.project)).toThrow(/base layer/);
