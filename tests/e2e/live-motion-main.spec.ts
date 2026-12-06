@@ -795,7 +795,7 @@ test('main original snapshot corruption rejects forged display and actual source
   expect(f.errors).toEqual([]);
 });
 
-test('live roots never use stale stored poses as onion ghosts at authored or sampled frames', async ({
+test('live tweens show their sampled in-between poses as onion ghosts', async ({
   page,
 }) => {
   const f = await setup(page, 'onion'),
@@ -803,11 +803,16 @@ test('live roots never use stale stored poses as onion ghosts at authored or sam
   expect(before[0]).toBe(255);
   expect(before[1]).toBeGreaterThan(0);
   expect(before[1]).toBeLessThan(200);
-  await page.getByTitle('Toggle onion skin', { exact: true }).click();
-  expect(await pixel(page, f.p, 15, 17)).toEqual(before);
   await go(page, 4);
   await ready(page);
-  expect(await pixel(page, f.p, 55, 17)).toEqual(before);
+  const white = [255, 255, 255, 255];
+  // Frame 4 draws the rectangle from x 48; frame 3's pose starts at x 38.
+  expect(await pixel(page, f.p, 42, 17)).toEqual(white);
+  await page.getByTitle('Toggle onion skin', { exact: true }).click();
+  expect(await pixel(page, f.p, 64, 17)).toEqual(before);
+  await expect.poll(async () => (await pixel(page, f.p, 42, 17))[1]).toBeLessThan(255);
+  // No ghost of the stored start key at x 8.
+  expect(await pixel(page, f.p, 15, 17)).toEqual(white);
   expect(await f.read()).toEqual(f.p);
   expect(f.errors).toEqual([]);
 });

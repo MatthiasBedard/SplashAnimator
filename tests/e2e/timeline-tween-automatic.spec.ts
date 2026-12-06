@@ -1092,3 +1092,28 @@ test('a source edit after detached symbol/span creation rejects the entire autom
   expect(await f.read()).toEqual(expected);
   await expect(page.getByRole('alert')).toBeVisible();
 });
+
+for (const layers of ['active', 'visible'] as const)
+  test(`a selection converted to a motion tween in ${layers} layers can be transformed at once`, async ({ page }) => {
+    const f = await setup(page, 'object');
+    await page.getByLabel('Selection layers', { exact: true }).selectOption(layers);
+    const box = (await f.canvas.boundingBox())!;
+    const at = (x: number, y: number) => ({ x: box.x + box.width / 2 + x - 150, y: box.y + box.height / 2 + y - 100 });
+    const art = at(40, 50);
+    await page.mouse.click(art.x, art.y);
+    await f.convert('motion');
+    // The new tween symbol replaces the old selection, so its handles respond.
+    await expect(page.getByText(layers === 'visible' ? '1 cross-layer members selected' : '1 selected on layer', { exact: true })).toBeVisible();
+    const corner = at(60, 70);
+    await page.mouse.move(corner.x, corner.y);
+    await page.mouse.down();
+    await page.mouse.move(corner.x + 20, corner.y + 20, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes[0]).toMatchObject({ kind: 'symbol', transform: [1.5, 0, 0, 1.5] });
+    // Effects apply to the new symbol straight away, Opacity included.
+    await page.getByLabel('Add effect', { exact: true }).selectOption('opacity');
+    const opacity = page.getByLabel('Object opacity', { exact: true });
+    await opacity.fill('40');
+    await opacity.press('Enter');
+    await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes[0].opacity).toBe(0.4);
+  });

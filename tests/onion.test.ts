@@ -56,3 +56,12 @@ it('bounds onion lookup work on a ten-thousand-key timeline', () => {
   ]);
   expect(reads).toBeLessThan(keys.length * 3);
 });
+it('uses a live tween’s sampled pose for in-between onion frames', () => {
+  const p = newProject();
+  p.duration = 6;
+  const shape = { id: 'a', kind: 'rectangle' as const, x: 0, y: 0, width: 10, height: 10, rotation: 0, fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [] };
+  p.layers[0].keys = [{ frame: 0, shapes: [shape] }, { frame: 4, shapes: [{ ...shape, x: 40 }] }];
+  const samples = onionSamples(p, 3, { ...options, live: (layer, frame) =>
+    frame > 0 && frame < 4 ? [{ ...layer.keys[0].shapes[0], x: frame * 10 }] : undefined });
+  expect(samples.map(sample => [sample.frame, sample.shapes[0].x])).toEqual([[1, 10], [2, 20], [5, 40], [4, 40]]);
+});

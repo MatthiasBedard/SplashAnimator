@@ -68,7 +68,10 @@ export function copyCurrentLayers(
   return result;
 }
 
-/** Append copies to current exposures of the explicit original layers. Complete
+/** Append copies to current exposures. With `target`, every copied track is pasted
+ * onto that one layer, in stacking order, as Flash pastes onto the selected layer;
+ * Merge Drawing paint there stays a floating selection (`held`) and merges once it
+ * is deselected. Without it, each copy returns to its original layer. Complete
  * detached track reconstruction precedes a single caller-owned publication. */
 export async function pasteCurrentLayers(
   project: Project,
@@ -76,7 +79,8 @@ export async function pasteCurrentLayers(
   clipboard: CrossLayerClipboard,
   inPlace: boolean,
   options: { rebuild: CrossLayerRebuilder; signal?: AbortSignal; admit?: () => void },
-): Promise<{ project: Project; selected: string[] }> {
+  target?: string,
+): Promise<{ project: Project; selected: string[]; held?: { layerId: string; ids: string[]; original: Vector[] }[] }> {
   validateLiveGraphicData([project, clipboard]);
   validateProject(project);
   if (typeof inPlace !== 'boolean') throw Error('Choose a paste placement.');
@@ -118,10 +122,15 @@ export async function pasteCurrentLayers(
     throw Error('Paste cross-layer artwork into its original document and layers.');
   currentLayerKeys(candidate, frame);
   const protectedTracks = crossLayerMaskTracks(candidate), owners = clipboardMaskOwners(candidate);
-  const plans = clip.tracks.map((track) => {
+  // Pasting onto one layer keeps each source layer's groups apart.
+  const tracks = target === undefined ? clip.tracks.map(track => ({ ...track, sources: [track.shapes] }))
+    : [{ layer: target, maskLayer: owners.get(target), shapes: clip.tracks.flatMap(track => track.shapes),
+      sources: clip.tracks.map(track => track.shapes) }];
+  const plans = tracks.map((track) => {
     const layer = candidate.layers.find((l) => l.id === track.layer);
     if (!layer || !layer.visible || layer.locked)
-      throw Error('Every original clipboard layer must still be visible and unlocked.');
+      throw Error(target === undefined ? 'Every original clipboard layer must still be visible and unlocked.'
+        : 'Select a visible, unlocked layer to paste onto.');
     const maskLayer = owners.get(layer.id);
     if (track.maskLayer !== maskLayer)
       throw Error('Paste into the original mask groups.');
@@ -135,19 +144,22 @@ export async function pasteCurrentLayers(
       )
     )
       throw Error('Paste outside owned tween artwork using its keyframe controls.');
+    // Identities are unique per source layer; copies get fresh ones.
     if (
-      !Array.isArray(track.shapes) ||
       !track.shapes.length ||
-      track.shapes.some((s) => typeof s.id !== 'string' || !s.id) ||
-      new Set(track.shapes.map((s) => s.id)).size !== track.shapes.length
+      track.sources.some(shapes => !Array.isArray(shapes) || !shapes.length ||
+        shapes.some((s) => typeof s.id !== 'string' || !s.id) ||
+        new Set(shapes.map((s) => s.id)).size !== shapes.length)
     )
       throw Error('Invalid clipboard artwork identity.');
-    const copies = copyVectors(track.shapes, 0, [], inPlace ? { x: 0, y: 0 } : { x: 16, y: 16 });
+    const copies = track.sources.flatMap(shapes =>
+      copyVectors(shapes, 0, [], inPlace ? { x: 0, y: 0 } : { x: 16, y: 16 }));
     if (
       layer.drawingMode === 'merge' &&
       copies.some((s) => s.kind === 'symbol' || s.groups?.length)
     )
-      throw Error('Paste symbols and groups into their original object layers.');
+      throw Error(target === undefined ? 'Paste symbols and groups into their original object layers.'
+        : 'Paste symbols and groups onto an object drawing layer.');
     return {
       layer: layer.id,
       maskLayer,
@@ -185,10 +197,14 @@ export async function pasteCurrentLayers(
   }
   current();
   const selected: string[] = [];
+  const held: { layerId: string; ids: string[]; original: Vector[] }[] = [];
   for (const plan of plans) {
     current();
     let ids: string[] = plan.ids;
-    if (plan.merge) {
+    if (plan.merge && target !== undefined && !components.has(plan.layer)) {
+      // Like a single-layer paste, the copies float above the drawing until deselected.
+      held.push({ layerId: plan.layer, ids: [...ids], original: [] });
+    } else if (plan.merge) {
       const component = components.get(plan.layer);
       const shapes = structuredClone(component?.input ?? plan.artwork),
         chosen = [...ids],
@@ -231,5 +247,5 @@ export async function pasteCurrentLayers(
   current();
   if (stamp(candidate) !== output || stamp(detached) !== output)
     throw Error('Clipboard candidate changed during preparation.');
-  return { project: detached, selected };
+  return { project: detached, selected, ...(held.length ? { held } : {}) };
 }

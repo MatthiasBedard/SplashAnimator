@@ -27,6 +27,8 @@ export type OnionOptions = {
   fade: boolean;
   keysOnly: boolean;
   layerId?: string;
+  /** The pose a live tween draws on an in-between frame, when the layer has one there. */
+  live?: (layer: Layer, frame: number) => Vector[] | undefined;
 };
 /** Editor-only samples. Never modifies the document or participates in export. */
 export function onionSamples(
@@ -64,6 +66,9 @@ export function onionSamples(
         frame: f,
         opacity: opacity / (options.fade ? i + 1 : 1),
         shapes: layers.flatMap((l) => {
+          // A live tween's in-between pose already carries its symbol clock.
+          const sampled = options.live?.(l, f);
+          if (sampled) return expandSymbols(project, sampled, 0);
           const key = keyAt(l, f);
           return expandSymbols(project, key.shapes, f - key.frame);
         }),

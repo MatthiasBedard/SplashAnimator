@@ -130,9 +130,9 @@ test('compact editor keeps keyboard controls in view and important labels legibl
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
-  const keyframe = timeline.getByRole('button', { name: 'Keyframe', exact: true });
-  await expect(keyframe).toBeFocused();
-  await expect(keyframe).toBeInViewport({ ratio: 0.95 });
+  const onionFrames = timeline.getByRole('spinbutton', { name: 'Onion skin frames before', exact: true });
+  await expect(onionFrames).toBeFocused();
+  await expect(onionFrames).toBeInViewport({ ratio: 0.95 });
 
   expect.soft(await contrast(page.locator('.document-tab.current .file-type'))).toBeGreaterThanOrEqual(4.5);
   expect.soft(await contrast(page.locator('.frame-readout span'))).toBeGreaterThanOrEqual(4.5);

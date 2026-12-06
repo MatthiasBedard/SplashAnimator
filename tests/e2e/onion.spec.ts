@@ -289,3 +289,20 @@ test('timeline keyboard and direct navigation clamp frames, extend ranges and re
   await t.press('Home');
   await expect(page.locator('.frame-readout')).toContainText('Frame 1');
 });
+
+test('the onion skin frame counts sit beside the onion skin button', async ({ page }) => {
+  const project = newProject();
+  project.duration = 6;
+  await page.addInitScript(p => localStorage.setItem('splash-recovery-v1', JSON.stringify({ project: p, folder: null, manifest: null })), project);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const timeline = page.getByRole('region', { name: 'Timeline', exact: true });
+  const before = timeline.getByRole('spinbutton', { name: 'Onion skin frames before', exact: true });
+  const after = timeline.getByRole('spinbutton', { name: 'Onion skin frames after', exact: true });
+  await expect(before).toHaveValue('1');
+  await expect(after).toHaveValue('0');
+  await before.fill('3');
+  await after.fill('2');
+  for (const name of ['Keyframe', 'Blank', 'Remove keyframe'])
+    await expect(timeline.getByRole('button', { name, exact: true })).toHaveCount(0);
+});

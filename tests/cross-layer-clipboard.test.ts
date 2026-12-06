@@ -277,3 +277,19 @@ it('admits the full inserted shape budget before starting a reconstruction worke
   expect(worker).not.toHaveBeenCalled();
   expect(p.layers[0].keys[0].shapes).toHaveLength(100000);
 });
+it('pastes every copied layer onto a target layer and leaves Merge Drawing copies floating', async () => {
+  for (const merge of [false, true]) {
+    const p = fixture(merge), clip = copyCurrentLayers(p, 0, ids);
+    const out = await pasteCurrentLayers(p, 0, clip, false, { rebuild: vi.fn(rebuild) }, 'l1');
+    expect(out.project.layers[0]).toEqual(p.layers[0]);
+    const shapes = out.project.layers[1].keys[0].shapes;
+    // The original shape, then the copies, lowest source layer first.
+    expect(shapes.map(shape => shape.x)).toEqual([80, 36, 96]);
+    expect(new Set(shapes.map(shape => shape.id)).size).toBe(3);
+    expect(out.selected).toEqual(shapes.slice(1).map(shape => multiFrameId('l1', 0, shape.id)));
+    expect(out.held).toEqual(merge ? [{ layerId: 'l1', ids: shapes.slice(1).map(shape => shape.id), original: [] }] : undefined);
+  }
+  const locked = fixture();
+  await expect(pasteCurrentLayers(locked, 0, copyCurrentLayers(locked, 0, ids), false, { rebuild }, 'l3'))
+    .rejects.toThrow(/visible, unlocked layer/);
+});

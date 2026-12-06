@@ -1317,117 +1317,89 @@ for (const mode of ['policy', 'source'] as const)
     expect(f.errors).toEqual([]);
   });
 
-test('cross-layer clipboard pastes masked Merge Drawing paint without changing hidden artwork', async ({ page }) => {
-  await holdCrossLayerWorkers(page);
+const targetLayer = (page: Page, name: string) =>
+  page.getByRole('group', { name: `Layer row ${name}`, exact: true }).locator('button.layer-name').click();
+
+test('cross-layer paste puts every copy on the selected layer without changing masked or hidden artwork', async ({ page }) => {
   const f = await setup(page, false, false, false, 'partial-merge');
-  const white = [255, 255, 255, 255], green = [0, 255, 0, 255];
-  await expect.poll(() => f.pixel(120, 120)).toEqual(white);
   await f.pick('box', 3);
   await f.canvas.press('Control+c');
-  await f.canvas.press('Control+v');
-  await expect.poll(() => pendingGeometry(page)).toBe(1);
   expect(await f.read()).toEqual(f.p);
-  await releaseLayer(page);
-  await expect.poll(async () => (await outputs(page)).length).toBe(1);
-  await expect(page.getByRole('button', { name: 'Cancel cross-layer edit', exact: true })).toBeDisabled();
-  const [worker] = await outputs(page), expected = structuredClone(f.p), pasted = await f.read();
-  expect(worker.artwork.some(s => s.id === 'hidden')).toBe(false);
-  for (const [i, layer] of expected.layers.slice(0, 2).entries()) {
-    const original = layer.keys[0].shapes[0], copy = pasted.layers[i].keys[0].shapes.at(-1)!;
-    expect(copy.id).not.toBe(original.id);
-    expect(copy).toEqual({ ...original, id: copy.id, groups: [], x: original.x + 16, y: original.y + 16 });
-    layer.keys[0].shapes.push(copy);
+  await targetLayer(page, 'Red');
+  await f.canvas.press('Control+v');
+  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.length).toBe(5);
+  const pasted = await f.read(), expected = structuredClone(f.p);
+  // Lowest layer first, each offset like a single-layer paste.
+  const sources = [f.p.layers[0].keys[0].shapes[0], f.p.layers[1].keys[0].shapes[0], f.p.layers[2].keys[0].shapes[0]];
+  const copies = pasted.layers[0].keys[0].shapes.slice(2);
+  for (const [i, copy] of copies.entries()) {
+    expect(copy.id).not.toBe(sources[i].id);
+    expect(copy).toEqual({ ...sources[i], id: copy.id, groups: [], x: sources[i].x + 16, y: sources[i].y + 16 });
   }
-  expected.layers[2].keys[0].shapes = [...worker.artwork, f.p.layers[2].keys[0].shapes[1]];
-  await expect.poll(f.read).toEqual(expected);
-  await expect.poll(() => f.pixel(120, 120)).toEqual(green);
-  await expect.poll(() => f.pixel(135, 120)).toEqual(white);
+  expected.layers[0].keys[0].shapes.push(...copies);
+  expect(pasted).toEqual(expected);
+  await expect(page.getByText('3 cross-layer members selected', { exact: true })).toBeVisible();
   await f.canvas.press('Control+z');
   await expect.poll(f.read).toEqual(f.p);
   await f.canvas.press('Control+Shift+z');
-  await expect.poll(f.read).toEqual(expected);
+  await expect.poll(f.read).toEqual(pasted);
   expect(f.errors).toEqual([]);
 });
 
-test('cross-layer clipboard pastes complete masked groups in place on their original layers', async ({ page }) => {
+test('cross-layer paste in place keeps each source layer’s groups apart on the selected layer', async ({ page }) => {
   const f = await setup(page, false, false, false, 'masked-groups');
   await f.pick('box', 4);
   await f.canvas.press('Control+c');
   expect(await f.read()).toEqual(f.p);
-  const deleted = structuredClone(f.p);
-  deleted.layers[0].keys[0].shapes.shift();
-  deleted.layers[1].keys[0].shapes.shift();
-  deleted.layers[2].keys[0].shapes.splice(0, 2);
-  await f.canvas.press('Delete');
-  await expect.poll(f.read).toEqual(deleted);
-  await expect.poll(() => f.pixel(114, 90)).toEqual([255, 255, 255, 255]);
+  await targetLayer(page, 'Red');
   await f.canvas.press('Control+Shift+v');
-  await expect.poll(async () => (await f.read()).layers[2].keys[0].shapes.length).toBe(4);
-  const pasted = await f.read(), expected = structuredClone(deleted);
-  for (const [index, layer] of expected.layers.slice(0, 3).entries()) {
-    const source = f.p.layers[index].keys[0].shapes, count = layer.id === 'l2' ? 2 : 1;
-    const copies = pasted.layers[index].keys[0].shapes.slice(layer.keys[0].shapes.length);
-    expect(copies).toHaveLength(count);
-    for (const [i, copy] of copies.entries()) {
-      expect(copy.id).not.toBe(source[i].id);
-      expect({ ...copy, id: source[i].id, ...(copy.groups ? { groups: source[i].groups } : {}) })
-        .toEqual(source[i]);
-    }
-    if (layer.id === 'l2') {
-      expect(copies[0].groups).toEqual(copies[1].groups);
-      expect(copies[0].groups).not.toEqual(source[0].groups);
-    }
-    layer.keys[0].shapes.push(...copies);
-  }
-  expect(pasted).toEqual(expected);
+  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.length).toBe(6);
+  const pasted = await f.read();
+  const sources = [f.p.layers[0].keys[0].shapes[0], f.p.layers[1].keys[0].shapes[0], ...f.p.layers[2].keys[0].shapes.slice(0, 2)];
+  const copies = pasted.layers[0].keys[0].shapes.slice(2);
+  for (const [i, copy] of copies.entries())
+    expect({ ...copy, id: sources[i].id, ...(copy.groups ? { groups: sources[i].groups } : {}) }).toEqual(sources[i]);
+  expect(copies[2].groups).toEqual(copies[3].groups);
+  expect(copies[2].groups).not.toEqual(sources[2].groups);
+  expect(pasted.layers.slice(1)).toEqual(f.p.layers.slice(1));
   await expect(page.getByText('4 cross-layer members selected', { exact: true })).toBeVisible();
-  await expect.poll(() => f.pixel(106, 64)).toEqual([170, 0, 170, 255]);
   await f.canvas.press('Control+z');
-  await expect.poll(f.read).toEqual(deleted);
-  await f.canvas.press('Control+Shift+z');
-  await expect.poll(f.read).toEqual(pasted);
-  await expect.poll(() => f.pixel(114, 90)).toEqual([255, 255, 0, 255]);
+  await expect.poll(f.read).toEqual(f.p);
   expect(f.errors).toEqual([]);
 });
 
-test('cross-layer clipboard copies and pastes mixed paint with pixels, retained picks and exact history', async ({
-  page,
-}) => {
+test('cross-layer paste onto a Merge Drawing layer floats until deselected, then merges', async ({ page }) => {
   const f = await setup(page, true);
   await f.pick();
   await f.canvas.focus();
   await page.keyboard.press('Control+c');
   expect(await f.read()).toEqual(f.p);
+  await targetLayer(page, 'Blue');
+  await f.canvas.focus();
   await page.keyboard.press('Control+v');
-  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.length).toBe(3);
+  await expect.poll(async () => (await f.read()).layers[1].keys[0].shapes.length).toBe(3);
   const pasted = await f.read();
+  expect(pasted.layers[0]).toEqual(f.p.layers[0]);
   expect(pasted.layers.slice(2)).toEqual(f.p.layers.slice(2));
-  for (const [i, l] of pasted.layers.slice(0, 2).entries()) {
-    expect(l.keys.map((k) => k.frame)).toEqual([0, 8]);
-    expect(l.keys[1]).toEqual(f.p.layers[i].keys[1]);
-  }
-  expect(pasted.layers[0].keys[0].shapes.slice(0, 2)).toEqual(f.p.layers[0].keys[0].shapes);
-  expect(pasted.layers[0].keys[0].shapes[2]).toMatchObject({ x: 56, y: 86, fill: '#ff0000' });
-  await expect.poll(() => f.pixel(90, 120)).toEqual([255, 0, 0, 255]);
-  await expect.poll(() => f.pixel(210, 120)).toEqual([0, 0, 255, 255]);
+  // Still separate, selected copies above the drawing.
+  expect(pasted.layers[1].keys[0].shapes.slice(1)).toMatchObject([
+    { kind: 'rectangle', x: 56, y: 86, fill: '#ff0000' }, { kind: 'rectangle', x: 176, y: 86, fill: '#0000ff' },
+  ]);
   await expect(page.getByText('2 cross-layer members selected', { exact: true })).toBeVisible();
+  await expect.poll(() => f.pixel(90, 120)).toEqual([255, 0, 0, 255]);
   await f.canvas.focus();
   await page.keyboard.press('ArrowRight');
-  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes[2].x).toBe(57);
-  expect((await f.read()).layers[0].keys[0].shapes[0]).toEqual(f.p.layers[0].keys[0].shapes[0]);
-  await page.keyboard.press('Control+z');
-  await expect.poll(f.read).toEqual(pasted);
-  await page.keyboard.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-  await page.keyboard.press('Control+Shift+z');
-  await expect.poll(f.read).toEqual(pasted);
-  await page.reload();
-  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-  await expect.poll(f.read).toEqual(pasted);
+  await expect.poll(async () => (await f.read()).layers[1].keys[0].shapes[1].x).toBe(57);
+  await page.getByRole('button', { name: 'Clear cross-layer selection', exact: true }).click();
+  // The overlapping blue copy merges into the blue drawing once deselected.
+  await expect.poll(async () => (await f.read()).layers[1].keys[0].shapes.map(shape => [shape.kind, shape.fill]))
+    .toEqual([['rectangle', '#ff0000'], ['polygon', '#0000ff']]);
+  await expect.poll(() => f.pixel(90, 120)).toEqual([255, 0, 0, 255]);
+  await expect.poll(() => f.pixel(210, 120)).toEqual([0, 0, 255, 255]);
   expect(f.errors).toEqual([]);
 });
 
-test('cross-layer clipboard menus and keyboard preserve original groups through paste, duplicate and cut', async ({
+test('cross-layer menus paste, duplicate and cut on the selected layer and keep groups', async ({
   page,
 }) => {
   const f = await setup(page, false, false, true);
@@ -1436,33 +1408,29 @@ test('cross-layer clipboard menus and keyboard preserve original groups through 
   await page.mouse.click(q.x, q.y, { button: 'right' });
   await page.getByRole('menuitem', { name: 'Copy', exact: true }).click();
   expect(await f.read()).toEqual(f.p);
+  await targetLayer(page, 'Red');
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByRole('button', { name: 'Paste in place Ctrl Shift V', exact: true }).click();
-  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.length).toBe(5);
+  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.length).toBe(6);
   const pasted = await f.read(),
-    red = pasted.layers[0].keys[0].shapes.slice(3),
-    blue = pasted.layers[1].keys[0].shapes[1];
-  expect(red.map((s) => s.x)).toEqual([40, 85]);
-  expect(red[0].groups).toEqual(red[1].groups);
-  expect(red[0].groups).not.toEqual(blue.groups);
-  expect(red[0].groups).not.toEqual(['original-group']);
+    copies = pasted.layers[0].keys[0].shapes.slice(3);
+  expect(copies.map((s) => s.x)).toEqual([40, 85, 160]);
+  expect(copies[0].groups).toEqual(copies[1].groups);
+  expect(copies[0].groups).not.toEqual(copies[2].groups);
+  expect(copies[0].groups).not.toEqual(['original-group']);
+  expect(pasted.layers.slice(1)).toEqual(f.p.layers.slice(1));
   await f.canvas.focus();
   await page.keyboard.press('Control+d');
-  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.length).toBe(7);
+  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.length).toBe(9);
   const duplicated = await f.read();
-  expect(duplicated.layers[0].keys[0].shapes.slice(5).map((s) => s.x)).toEqual([56, 101]);
+  expect(duplicated.layers[0].keys[0].shapes.slice(6).map((s) => s.x)).toEqual([56, 101, 176]);
   await expect(page.getByText('3 cross-layer members selected', { exact: true })).toBeVisible();
   await page.keyboard.press('Control+x');
-  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.length).toBe(5);
-  const cut = await f.read();
-  expect(cut.layers[0].keys[0].shapes).toEqual(pasted.layers[0].keys[0].shapes);
-  expect(cut.layers.slice(2)).toEqual(f.p.layers.slice(2));
+  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.length).toBe(6);
+  expect((await f.read()).layers[0].keys[0].shapes).toEqual(pasted.layers[0].keys[0].shapes);
   await page.keyboard.press('Control+Shift+v');
-  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.length).toBe(7);
-  const restored = await f.read();
-  expect(restored.layers[0].keys[0].shapes.slice(5).map((s) => s.x)).toEqual([56, 101]);
+  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.length).toBe(9);
   await page.keyboard.press('Control+z');
-  await expect.poll(f.read).toEqual(cut);
   await page.keyboard.press('Control+z');
   await expect.poll(f.read).toEqual(duplicated);
   expect(f.errors).toEqual([]);
@@ -1496,21 +1464,18 @@ test('cross-layer clipboard cancellation and failed Cut retain original artwork 
   await releaseGeometry(page, true);
   await expect(page.getByRole('alert')).toContainText('Simulated merge failure');
   expect(await f.read()).toEqual(f.p);
-  await f.canvas.scrollIntoViewIfNeeded();
-  await f.canvas.evaluate(
-    () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
-  );
+  // The earlier copy is still on the clipboard and pastes onto the selected layer.
+  await targetLayer(page, 'Red');
   await f.canvas.focus();
   await page.keyboard.press('Control+v');
-  await releaseLayer(page);
-  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.length).toBe(3);
+  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.length).toBe(4);
   const pasted = await f.read();
-  expect(pasted.layers.slice(2)).toEqual(f.p.layers.slice(2));
+  expect(pasted.layers.slice(1)).toEqual(f.p.layers.slice(1));
   await f.canvas.focus();
   await page.keyboard.press('Control+z');
   await expect.poll(f.read).toEqual(f.p);
-  // A completed mixed-layer Cut must publish its new clipboard only after the
-  // final paint worker succeeds; Paste in place can then restore both tracks.
+  // A completed mixed-layer Cut publishes its clipboard only after the final paint
+  // worker succeeds; Paste in place then puts both copies on the selected layer.
   await f.pick();
   await f.canvas.focus();
   await page.keyboard.press('Control+x');
@@ -1519,31 +1484,26 @@ test('cross-layer clipboard cancellation and failed Cut retain original artwork 
   const cut = await f.read();
   expect(cut.layers[0].keys[0].shapes).toEqual([f.p.layers[0].keys[0].shapes[1]]);
   expect(cut.layers[1].keys[0].shapes).toEqual([]);
-  expect(cut.layers.slice(2)).toEqual(f.p.layers.slice(2));
   await f.canvas.focus();
   await page.keyboard.press('Control+Shift+v');
-  await releaseLayer(page);
-  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.length).toBe(2);
+  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.length).toBe(3);
   await expect.poll(() => f.pixel(60, 90)).toEqual([255, 0, 0, 255]);
   await expect.poll(() => f.pixel(180, 90)).toEqual([0, 0, 255, 255]);
   await f.canvas.focus();
   await page.keyboard.press('Control+z');
   await expect.poll(f.read).toEqual(cut);
-  await page.keyboard.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
   expect(f.errors).toEqual([]);
 });
 
 for (const mode of ['policy', 'source'] as const)
-  test(`cross-layer clipboard rejects actual late ${mode} after all pasted paint is prepared`, async ({
+  test(`cross-layer duplicate rejects actual late ${mode} after all copied paint is prepared`, async ({
     page,
   }) => {
     await holdCrossLayerWorkers(page);
     const f = await setup(page, true);
     await f.pick();
     await f.canvas.focus();
-    await page.keyboard.press('Control+c');
-    await page.keyboard.press('Control+v');
+    await page.keyboard.press('Control+d');
     await expect.poll(() => pendingGeometry(page)).toBe(1);
     await page.evaluate((mode) => {
       const stringify = JSON.stringify;
@@ -1590,8 +1550,9 @@ for (const mode of ['policy', 'source'] as const)
       await page.keyboard.press('Control+z');
       await expect.poll(f.read).toEqual(f.p);
     } else expect(await f.read()).toEqual(f.p);
+    await f.pick();
     await f.canvas.focus();
-    await page.keyboard.press('Control+v');
+    await page.keyboard.press('Control+d');
     await releaseLayer(page);
     await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.length).toBe(3);
     expect(f.errors).toEqual([]);

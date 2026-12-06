@@ -6,6 +6,8 @@
   import LayerOptionIcon from './LayerOptionIcon.svelte';
   import { timelineFrameMax, zoomTimeline } from './timeline-zoom';
   import { revealToolbarFocus } from './toolbar-focus';
+  // keyframe, removeKey, blankDisabled, keyLabel and blankLabel feed the hidden keyframe buttons.
+  /* eslint-disable @typescript-eslint/no-unused-vars */
   let {
     id = 'timeline-panel',
     inert = false,
@@ -25,6 +27,8 @@
     fps,
     playing = false,
     onion = false,
+    onionBefore = $bindable(1),
+    onionAfter = $bindable(0),
     height,
     frameStart,
     layerStart,
@@ -91,6 +95,8 @@
     fps: number;
     playing?: boolean;
     onion?: boolean;
+    onionBefore?: number;
+    onionAfter?: number;
     height: number;
     frameStart: number;
     layerStart: number;
@@ -139,6 +145,7 @@
     blankLabel?: string;
     addLabel?: string;
   } = $props();
+  /* eslint-enable @typescript-eslint/no-unused-vars */
   const navigationHints = [['previousFrame','Previous frame'],['nextFrame','Next frame'],['firstFrame','First frame'],['lastFrame','Last frame'],['previousLayer','Layer above'],['nextLayer','Layer below']] as const;
   let panelWidth = $state(0);
   let resizingWidth = $state<number | null>(null);
@@ -223,12 +230,17 @@
         aria-pressed={onion}
         title={shortcutTitle('Toggle onion skin','onion')}
         onclick={toggleOnion}>▧</button
-      >{/if}<span>{(frame / fps).toFixed(2)} s</span>
+      ><input class="onion-frames" type="number" min="0" max="12" aria-label="Onion skin frames before"
+        title="Onion skin frames before the playhead" bind:value={onionBefore} /><input class="onion-frames"
+        type="number" min="0" max="12" aria-label="Onion skin frames after"
+        title="Onion skin frames after the playhead" bind:value={onionAfter} />{/if}<span>{(frame / fps).toFixed(2)} s</span>
+    <!-- Keyframe, Blank and − Key are hidden for now; F6, F7, Shift+F6 and the timeline menu still do this.
     <button aria-label={keyLabel} title={shortcutTitle('Insert keyframe','keyframe')} onclick={() => keyframe()}>Keyframe</button><button
       aria-label={blankLabel} title={shortcutTitle('Insert blank keyframe','blank')}
       disabled={blankDisabled}
       onclick={() => keyframe(true)}>Blank</button
     ><button disabled={!frame} onclick={removeKey} aria-label="Remove keyframe" title={shortcutTitle('Remove keyframe','removeKeys')}>− Key</button>
+    -->
     {#if extras}{@render extras()}{/if}
   </div>
   <span class="timeline-accessible-text" id={`${id}-keyboard`}>
@@ -342,5 +354,9 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .onion-frames {
+    width: 3.2em;
+    margin-left: 4px;
   }
 </style>

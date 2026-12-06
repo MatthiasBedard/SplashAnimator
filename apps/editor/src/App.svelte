@@ -171,7 +171,7 @@
   import type {LiveCubicPick} from './live-cubic-drag';
   import {captureLiveCubicControls,prepareLiveCubicControlPositions,type LiveCubicControlOwner} from '../../../packages/animation/src/live-cubic-controls';
   import type {LiveCreationInput} from './live-creation';
-  import {prepareCreateLiveMotionSpans,prepareRemoveLiveMotionSpans,prepareUpdateLiveMotionSpans,type RemoveLiveMotionRequest,type UpdateLiveMotionRequest} from '../../../packages/animation/src/live-motion';
+  import {createLiveMotionSpanSampler,prepareCreateLiveMotionSpans,prepareRemoveLiveMotionSpans,prepareUpdateLiveMotionSpans,type RemoveLiveMotionRequest,type UpdateLiveMotionRequest} from '../../../packages/animation/src/live-motion';
   import {validateLiveMotionData,validateLiveGraphicData} from '../../../packages/document/src/live-motion';
   import {createLatestFrameTask} from './latest-frame-task';
   import type {EditorAudioPreviewConfig,EditorPenSource,EditorRecovery,EditorHierarchyDrag,EditorScriptProgramSnapshot,EditorRememberedPreview,EditorContextMenu,EditorTimelineDrag,SymbolEditingSession,EditorGesture,PNGSavePicker} from './editor-state-types';
@@ -1930,7 +1930,7 @@
           validateProject(candidate);validateLiveGraphicData(candidate);admit();
           const output=selectionTrajectoryStamp(candidate),commit=sourceHistory.prepareRecord(before,mode==='movie'?'Convert selection to movie clip':'Convert selection to symbol'),recovery=JSON.stringify({project:candidate,folder:projectFolder,manifest});
           validateProject(candidate);validateLiveGraphicData(candidate);if(selectionTrajectoryStamp(candidate)!==output)throw Error('Symbol candidate changed.');admit();
-          commit();project=candidate;layerId=target;selected=[instance.id];paintRegion=[];groupScope=[];nodeSelection=null;nodeIndices=[];tool='select';symbolName=name.trim();modal=null;historyTick++;dirty=true;error='';status=mode==='movie'?'Converted selection to movie clip':'Converted selection to symbol';
+          commit();project=candidate;layerId=target;paintRegion=[];groupScope=[];nodeSelection=null;nodeIndices=[];tool='select';symbolName=name.trim();modal=null;historyTick++;selectConvertedArtwork(target,[instance.id]);dirty=true;error='';status=mode==='movie'?'Converted selection to movie clip':'Converted selection to symbol';
           void restoreFileCommandFocus(canvas);
           try{writeProjectRecovery(recovery);}catch{status='Recovery cache is full; save the project folder.';}
         }finally{busy=false;publishing=false;}
@@ -6933,7 +6933,8 @@
       }
       if(selectionTrajectoryStamp(candidate)!==output||JSON.stringify(candidate)!==serialized||selectionTrajectoryStamp(before)!==stamp)throw Error('Tween conversion candidate changed.');
       admitEnclosing();admit();
-      commit();project=candidate;selected=chosen;paintRegion=[];groupScope=[];nodeSelection=null;nodeIndices=[];tool='select';historyTick++;dirty=true;error='';status=label;
+      commit();project=candidate;paintRegion=[];groupScope=[];nodeSelection=null;nodeIndices=[];tool='select';historyTick++;dirty=true;error='';status=label;
+      selectConvertedArtwork(track,chosen);
       if(recovery!==undefined)try{writeProjectRecovery(recovery);}catch{status='Recovery cache is full; save the project folder.';}
     }catch(cause){error=String(cause);}finally{automaticTweenPreparing=false;}
   }
@@ -6987,9 +6988,10 @@
           }
           admit();validateProject(candidate);validateLiveGraphicData(candidate);if(selectionTrajectoryStamp(candidate)!==output||JSON.stringify(candidate)!==serialized||selectionTrajectoryStamp(before)!==stamp)throw Error('Tween conversion candidate changed.');admitScope();
           commit();project=candidate;
-          if(!timingOnly){frame=input.start;frameAnchor=input.start;frameAnchorLayer=track;selected=chosen;groupScope=[];nodeSelection=null;nodeIndices=[];tool='select';}
+          if(!timingOnly){frame=input.start;frameAnchor=input.start;frameAnchorLayer=track;groupScope=[];nodeSelection=null;nodeIndices=[];tool='select';}
           if(timingOnly||hintId)dismissTimelineTween();else modal=null;
           historyTick++;dirty=true;error='';status=label;
+          if(!timingOnly)selectConvertedArtwork(track,chosen);
           if(recovery!==undefined)try{writeProjectRecovery(recovery);}catch{status='Recovery cache is full; save the project folder.';}
           if(!timingOnly&&!hintId)void restoreFileCommandFocus();
         }finally{publishing=false;}
@@ -7237,7 +7239,7 @@
         },
         {
           label: 'Paste', shortcut:shortcutLabel('paste'),
-          disabled: crossLayerMode?!crossClipboard:locked || !clipboard.length,
+          disabled: crossLayerMode?!crossClipboard:locked || (!clipboard.length && !crossClipboard),
           run: () => {
             paintRegion = [];
             duplicateSelection(true);
@@ -7250,7 +7252,7 @@
         },
         {
           label: 'Paste in place', shortcut:shortcutLabel('pasteInPlace'),
-          disabled: crossLayerMode?!crossClipboard:locked || !clipboard.length,
+          disabled: crossLayerMode?!crossClipboard:locked || (!clipboard.length && !crossClipboard),
           run: () => {
             paintRegion = [];
             duplicateSelection(true, true);
@@ -9763,19 +9765,25 @@
     if(crossLayerMode){void publishCrossLayerChange({kind:paste?'paste':'duplicate',inPlace});return;}
     if(liveInputBlocked()){error='Live sampled artwork is read-only.';return;}
     if (activeLayer.locked || !activeLayer.visible) return;
+    // Artwork copied across layers pastes onto this layer, lowest layer first.
+    // Each source layer keeps its own groups.
+    const pastedTracks = paste && !clipboard.length && crossClipboard?.projectId === project.id
+      ? crossClipboard.tracks.map(track => track.shapes) : [clipboard];
+    const pasted = pastedTracks.flat();
+    const pastedDepth = pastedTracks[0] === clipboard ? clipboardDepth : 0;
     const floatingPaste = paste && activeLayer.drawingMode === 'merge';
     if (floatingPaste) {
-      if (!clipboard.length || busy || gesture || pendingDrawingJobs) return;
+      if (!pasted.length || busy || gesture || pendingDrawingJobs) return;
       if (finishPaintSelectionBefore(() => duplicateSelection(true, inPlace))) return;
     }
     const revision = historyTick;
     edit(paste ? (inPlace ? 'Paste in place' : 'Paste shapes') : 'Duplicate shapes', () => {
-      const copies = copyVectors(
-        paste ? clipboard : shapes.filter((s) => selected.includes(s.id)),
-        paste ? clipboardDepth : groupScope.length,
+      const copies = (paste ? pastedTracks : [shapes.filter((s) => selected.includes(s.id))]).flatMap(source => copyVectors(
+        source,
+        paste ? pastedDepth : groupScope.length,
         groupScope,
         inPlace ? { x: 0, y: 0 } : { x: 16, y: 16 },
-      );
+      ));
       if (
         copies.some(
           (s) =>
@@ -12016,21 +12024,23 @@
         editSelection = selection.map(id => remap.get(id) ?? id);
       }
       const requested=new Set(editSelection),merges=currentLayerKeys(editSource,at).some(({layer,keys:[key]})=>crossEditMergesPaint(layer,at,request.kind)&&key.shapes.some(s=>requested.has(multiFrameId(layer.id,key.frame,s.id))));
-      let candidate:Project,retained:string[],deferred:ReturnType<typeof prepareDeferredCurrentLayerChange>=null;
+      let candidate:Project,retained:string[],deferred:ReturnType<typeof prepareDeferredCurrentLayerChange>=null,heldPaste:{layerId:string;ids:string[];original:Vector[]}[]|undefined;
       if(request.kind==='group'||request.kind==='ungroup'){
         const result=prepareCurrentLayerGroup(snapshot,at,selection,request,current);current();candidate=result.project;retained=result.selected;
       }else if(request.kind==='copy'){
         const captured=copyCurrentLayers(snapshot,at,selection),encoded=selectionTrajectoryStamp(captured),detached=structuredClone(captured);current();
         if(selectionTrajectoryStamp(captured)!==encoded||selectionTrajectoryStamp(detached)!==encoded)throw Error('Cross-layer clipboard changed while copying.');
-        crossClipboard=detached;crossClipboardRevision++;clipboard=[];error='';status='Copied cross-layer artwork. Paste keeps its original layers.';return;
+        crossClipboard=detached;crossClipboardRevision++;clipboard=[];error='';status='Copied cross-layer artwork. Paste places it on the selected layer.';return;
       }else if(request.kind==='cut'||request.kind==='paste'||request.kind==='duplicate'){
         const captured=request.kind==='paste'?(clipOwner?structuredClone($state.snapshot(clipOwner)):null):copyCurrentLayers(snapshot,at,selection);current();
         if(!captured)throw Error('Copy cross-layer artwork before pasting.');
         if(request.kind==='cut'){copied=captured;copiedSignature=selectionTrajectoryStamp(copied);current();}
         job={controller:new AbortController(),display:snapshot,valid:()=>valid()&&projectRenderSignature===renderSignature};crossLayerJob=job;busy=true;status='Preparing cross-layer clipboard edit…';
         const options={rebuild:rebuildCurrentLayerInWorker,signal:job.controller.signal,admit:current};
-        const result=request.kind==='cut'?await prepareMergedCurrentLayerChange(snapshot,at,selection,{kind:'delete'},options):await pasteCurrentLayers(snapshot,at,captured,!!request.inPlace,options);
-        current();candidate=result.project;retained=result.selected;
+        // Paste goes onto the selected layer, as in Flash; Duplicate keeps each copy on its own layer.
+        const result=request.kind==='cut'?await prepareMergedCurrentLayerChange(snapshot,at,selection,{kind:'delete'},options):
+          await pasteCurrentLayers(snapshot,at,captured,!!request.inPlace,options,request.kind==='paste'?track:undefined);
+        current();candidate=result.project;retained=result.selected;heldPaste=(result as {held?:typeof heldPaste}).held;
       }else if(merges&&(request.kind==='move'||request.kind==='transform')&&(deferred=prepareDeferredCurrentLayerChange(editSource,at,editSelection,request))){
         // Like the active layer, place the artwork now and cut once the selection is released.
         current();candidate=deferred.project;retained=editSelection;
@@ -12056,6 +12066,7 @@
       if(output===signature){status='Selection unchanged.';return;}
       commit();if(change.kind==='group')dismissCrossLayerGroup();if(copied){crossClipboard=copied;crossClipboardRevision++;clipboard=[];}if(job&&crossLayerJob===job){crossLayerJob=null;busy=false;}project=admitted;historyTick++;dirty=true;multiSelection=retained;multiSelectionScope=JSON.stringify([project.id,multiLayers,rangeStart,rangeEnd,historyTick]);centerMultiPivot();error='';status=label;
       if(deferred)holdCrossPaintDrops(deferred.held,source);
+      if(heldPaste)holdCrossPaintDrops(heldPaste,source);
       try{writeProjectRecovery(recovery);}catch{status='Recovery cache is full; save the project folder.';}
     }catch(cause){if(!job||crossLayerJob===job)error=String(cause);if(admitInput)throw cause;}
     finally{if(job&&crossLayerJob===job){crossLayerJob=null;busy=false;}}
@@ -12178,6 +12189,17 @@
     if (historyTick === revision + 1) multiSelectionScope = currentMultiSelectionScope();
   }
   let multiSelectionScope = '';
+  /** Replaces the selection with artwork a command just created, in whichever
+   * selection mode is on, so its transform handles work at once. */
+  function selectConvertedArtwork(layer: string, ids: string[]) {
+    paintRegion = []; nodeSelection = null; nodeIndices = []; groupScope = [];
+    if (crossLayerMode) {
+      selected = [];
+      multiSelection = ids.map(id => multiFrameId(layer, frame, id));
+      multiSelectionScope = currentMultiSelectionScope();
+      centerMultiPivot();
+    } else selected = ids;
+  }
   function currentMultiSelectionScope() {
     return JSON.stringify([project.id, multiLayers, rangeStart, rangeEnd, historyTick]);
   }
@@ -17492,7 +17514,8 @@
     }
     if (onion && !playing) {
       const paintOnion = createOnionPainter(ctx, project.assets, bitmapReady);
-      for (const sample of onionSamples(project.layers.some(layer=>layer.liveMotionSpans?.length)?{...project,layers:project.layers.filter(layer=>!layer.liveMotionSpans?.length)}:project, frame, {
+      for (const sample of onionSamples(project, frame, {
+        live: onionLivePose,
         before: onionBefore,
         after: onionAfter,
         opacity: onionOpacity / 100,
@@ -17508,6 +17531,27 @@
         );
       }
     }
+  }
+  // Onion skins show a live tween's in-between poses, sampled once per document version.
+  let onionLiveCache: { signature: string; snapshot?: Project; poses: Map<string, Vector[] | null> } | undefined;
+  function onionLivePose(layer: Project['layers'][number], at: number): Vector[] | undefined {
+    const span = layer.liveMotionSpans?.find(item => item.start < at && at < item.end);
+    if (!span) return undefined;
+    if (onionLiveCache?.signature !== projectRenderSignature)
+      onionLiveCache = { signature: projectRenderSignature, poses: new Map() };
+    const id = JSON.stringify([layer.id, at]);
+    let pose = onionLiveCache.poses.get(id);
+    if (pose === undefined) {
+      try {
+        const snapshot = onionLiveCache.snapshot ??= structuredClone($state.snapshot(project)) as Project;
+        const owner = snapshot.layers.find(item => item.id === layer.id)?.liveMotionSpans?.find(item => item.id === span.id);
+        if (!owner) throw Error('Live tween changed.');
+        const sampler = createLiveMotionSpanSampler(snapshot, layer.id, owner);
+        try { pose = sampler.sample(at); } finally { sampler.dispose(); }
+      } catch { pose = null; }
+      onionLiveCache.poses.set(id, pose);
+    }
+    return pose ?? undefined;
   }
   function paintStageScene(ctx: CanvasRenderingContext2D, alphaOnly = false) {
     ctx.shadowColor = '#0005';
@@ -19876,7 +19920,7 @@
         canZoom={()=>!timelineScrub.active&&!timelineDrag&&!timelineEdit.active&&!gesture&&!hierarchyDrag&&!modal&&!contextMenu&&!busy}
         changeZoom={view=>{cellWidth=view.cellWidth;frameStart=view.frameStart;}}
         layerMax={Math.max(0,expandedLayers.length-timelineArtworkRows)}
-        first={()=>transportTimeline(0)} last={()=>transportTimeline(project.duration-1)} play={toggleTimelinePlayback} toggleOnion={()=>onion=!onion}
+        first={()=>transportTimeline(0)} last={()=>transportTimeline(project.duration-1)} play={toggleTimelinePlayback} toggleOnion={()=>onion=!onion} bind:onionBefore bind:onionAfter
         keyframe={keyframe} removeKey={() => removeTimelineSelection('keys')} addLayer={addLayer}
         addFolder={() => openFolderDialog()} layerWidth={panelLayout.timelineLayerWidth}
         resizeLayers={width=>panelLayout={...panelLayout,timelineLayerWidth:width}} canResizeLayers={()=>canResizeWorkspace('timeline')} deleteLayer={deleteLayer} shiftLayer={shiftLayer} deleteDisabled={activeLayer.locked||project.layers.length<2||!!scopedSymbol&&layerId==='@base'}
