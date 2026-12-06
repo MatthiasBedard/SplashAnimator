@@ -39,7 +39,7 @@
   import {prepareTimelineFrameMove} from './timeline-frame-move';
   import {captureAnimatedFrameClipboard,prepareAnimatedFramePaste,type AnimatedFrameClipboard} from '../../../packages/animation/src/animated-frame-clipboard';
   import LibraryIcon from './LibraryIcon.svelte';
-  import { hasLibraryChanges, recordLibraryOp, scopedLibraryChanges, type ScopedLibraryChanges } from './symbol-library-draft';
+  import { draftSceneScripts, hasLibraryChanges, recordLibraryOp, sceneScriptsField, scopedLibraryChanges, type SceneScriptsDraft, type ScopedLibraryChanges } from './symbol-library-draft';
   import { addScopedAssets, ownScopedLibraryAdditions, scopedAssets, buttonStateRoles, composeScopedSymbolProject, ownScopedSymbolCreation, prepareSymbolScene, finishSymbolScene, scopedNestedDefinitions, setSymbolSceneButtonFrame, stageScopedNestedDefinitions, symbolSceneButtonStates, symbolSceneButtonSounds, setSymbolSceneButtonSound } from './symbol-scene-scope';
 
 
@@ -1020,7 +1020,7 @@
   import { defaultMp4AudioBitrate, mp4AudioBitrates } from '../../../packages/export-video/src/aac-presets';
   import { bakeRememberedTimeline,prepareRememberedTimelineCapture } from "../../../packages/animation/src/motion-capture";
   import ScriptProgramCheck from "./ScriptProgramCheck.svelte";
-  import {emptyWorkspace, frameScriptPath, frameScriptStarter, type ScriptWorkspace, type FileOperation, type FrameScriptFile} from './script-workspace';
+  import {emptyWorkspace, frameScriptPath, frameScriptStarter, sceneFrameScriptPath, type ScriptWorkspace, type FileOperation, type FrameScriptFile} from './script-workspace';
   import { captureSymbolFrameSources } from '../../../packages/document/src/symbol-frame-sources';
   import {isScriptPath} from '../../../packages/document/src/script-path';
   import ScriptPanel from './ScriptPanel.svelte';
@@ -4039,7 +4039,7 @@
     return !!(busy || gesture || pendingDrawingJobs || penDraft || timelineDrag || workspacePreview ||
       hierarchyDrag || stageText || playing || preview || timelineAudio || (modal && !(inScenes && modal === 'scenes')) ||
       (helpDialog && !(inUpdate && helpDialog === 'update')) || workspaceManagerOpen ||
-      scopedSymbol || symbolEditing || panelOpen || sampledStageMode || liveCurveConfig ||
+      scopedSymbol || exportScope || symbolEditing || panelOpen || sampledStageMode || liveCurveConfig ||
       libraryProperties || libraryMoving || systemCopyPending || systemPastePending);
   }
   function updateBlocked() {
@@ -4528,7 +4528,7 @@
     status = 'Editing ' + scope.session.definition.name;
   }
   function writeProjectRecovery(value: string) {
-    if (!scopedSymbol) cacheDocumentRecovery(packDocumentRecovery(value, parkedRecovery()), reportRecoveryWriteFailure);
+    if (!scopedSymbol && !exportScope) cacheDocumentRecovery(packDocumentRecovery(value, parkedRecovery()), reportRecoveryWriteFailure);
   }
   function reportRecoveryWriteFailure() {
     status = 'Recovery cache is full; save the project folder.';
@@ -4541,7 +4541,7 @@
     ];
   }
   function refreshDocumentRecovery() {
-    if (scopedSymbol) return;
+    if (scopedSymbol || exportScope) return;
     try {
       const snapshot = dirty ? JSON.stringify({ project, folder: projectFolder, manifest }) : null;
       cacheDocumentRecovery(packDocumentRecovery(snapshot, parkedRecovery()), reportRecoveryWriteFailure);
@@ -4806,10 +4806,25 @@
   let scriptSessionView=$derived.by(()=>{void project.id;void historyTick;return scriptSession(history);});
   // As in Flash's script navigator, every symbol's frame scripts are listed wherever
   // you edit. Inside a symbol, its own scripts are this timeline's frames.
+  /** Inside a symbol, the scene's frame scripts as the open drafts last edited them. */
+  function sceneScriptsInScope() {
+    const scope = scopedSymbol;
+    if (!scope) return undefined;
+    let draft = draftSceneScripts(project), level = scope;
+    while (!draft && level.suspendedParent) {
+      draft = draftSceneScripts(level.suspendedParent.state.project);
+      level = level.suspendedParent.scope;
+    }
+    let root = scope;
+    while (root.suspendedParent) root = root.suspendedParent.scope;
+    const scene = root.source.project;
+    return { scene, scripts: draft ? draft.frameScripts ?? [] : scene.frameScripts ?? [] };
+  }
   const frameScriptFiles = $derived.by((): FrameScriptFile[] => {
     const open = scopedSymbol ? openSymbolIds() : new Set<string>();
     return [
       ...(project.frameScripts ?? []).map(({frame}) => ({path:frameScriptPath(frame)})),
+      ...(sceneScriptsInScope()?.scripts ?? []).map(({frame}) => ({path:sceneFrameScriptPath(frame),symbolName:'Scene'})),
       ...(project.symbols ?? []).filter(symbol => !open.has(symbol.id)).flatMap(symbol =>
         (symbol.timeline?.frameScripts ?? []).map(({frame}) => ({
           path:frameScriptPath(frame, symbol.id),symbolName:symbol.name,
@@ -4837,6 +4852,24 @@
         current();return null;
       }
       const framePath=/^Frames\/(?:(?<symbol>[^/]+)\/)?Frame (?<frame>[1-9]\d*)$/.exec(path)?.groups;
+      const scenePath=scopedSymbol?/^Frames\/Scene\/Frame (?<frame>[1-9]\d*)$/.exec(path)?.groups:undefined;
+      if(scenePath){
+        // The scene's scripts, edited from inside a symbol, are saved with the symbol.
+        const at=Number(scenePath.frame)-1,inScope=sceneScriptsInScope()!;
+        if(!Number.isSafeInteger(at)||at>=inScope.scene.duration||gesture||busy)throw Error('Frame unavailable.');
+        const original=inScope.scripts.find(f=>f.frame===at)?.source??null;
+        if(command.op==='read')return original??'';
+        if(command.expected!==original)throw Error('Frame source changed. Reopen this tab before applying.');
+        const source=command.op==='remove'?null:command.text;
+        if(source===original)return null;
+        const before=clone(project);
+        const scene:Project={...inScope.scene,frameScripts:clone(inScope.scripts)};
+        if(!inScope.scripts.length)delete scene.frameScripts;
+        setFrameScript(scene,at,source);
+        (project as Project&{[sceneScriptsField]?:SceneScriptsDraft})[sceneScriptsField]=scene.frameScripts?{frameScripts:scene.frameScripts}:{};
+        changed(before,source===null?'Remove scene frame source':'Apply scene frame source');
+        return null;
+      }
       if(framePath){
         const at=Number(framePath.frame)-1;
         const symbol=framePath.symbol===undefined ? undefined :
@@ -11825,7 +11858,7 @@
     else{layerId=kept.layer.id;selected=kept.ids;}
   }
   $effect(()=>{
-    if(selectionLayers!=='visible'||scopedSymbol||crossLayerMode||multiFrame||tool!=='select'||groupScope.length||crossLayerModeBlocked()||gesture)return;
+    if(selectionLayers!=='visible'||crossLayerMode||multiFrame||tool!=='select'||groupScope.length||crossLayerModeBlocked()||gesture)return;
     untrack(()=>changeCrossLayerMode(true,true));
   });
   function crossLayerIds(source=project){return currentLayerKeys(source,frame).flatMap(t=>t.keys[0].shapes.map(s=>multiFrameId(t.layer.id,t.keys[0].frame,s.id)));}
@@ -13731,9 +13764,41 @@
     exportWindowOpen=false;
     void restoreFileCommandFocus(origin);
   });
-  const exportSettingsBlocked = $derived(!!scopedSymbol || busy || preview || !!penDraft || !!modal);
+  const exportSettingsBlocked = $derived(busy || preview || !!penDraft || !!modal);
+  // As in Flash, Export always publishes the whole movie. Inside a symbol the export
+  // window looks at the scene with the open symbols' unsaved edits composed in, and
+  // the symbol comes back, unchanged and still open, when the window closes.
+  let exportScope = $state.raw<{ scope: SymbolEditScope; draft: ReturnType<typeof sceneEditorState> }>();
+  function enterExportView() {
+    const scope = scopedSymbol;
+    if (!scope) return true;
+    if (!canLeaveSymbolScene()) return false;
+    try {
+      const draft = sceneEditorState();
+      const movie = scriptPlaybackProject();
+      let root = scope;
+      while (root.suspendedParent) root = root.suspendedParent.scope;
+      scopedSymbol = null;
+      restoreSceneEditor({ ...root.source, project: movie, selected: [], groupScope: [], frameAnchor: null,
+        dirty: root.source.dirty || movie !== root.source.project });
+      exportScope = { scope, draft };
+      return true;
+    } catch (cause) { error = String(cause); return false; }
+  }
+  function leaveExportView() {
+    const view = exportScope;
+    if (!view) return;
+    exportScope = undefined;
+    scopedSymbol = view.scope;
+    restoreSceneEditor(view.draft);
+    status = 'Editing ' + view.scope.session.definition.name;
+  }
+  $effect(() => {
+    if (!exportScope || modal === 'export' || busy) return;
+    untrack(leaveExportView);
+  });
   function openExport(preselect?: 'html' | 'still', imageType?: StillFormat) {
-    if (exportSettingsBlocked || gesture) return;
+    if (exportSettingsBlocked || gesture || !enterExportView()) return;
     exportDialogOrigin = fileCommandOrigin();
     menu = '';
     error = '';
@@ -19342,7 +19407,7 @@
         onclick={() => openUpdate(true)}>Update Available</button>
     {/if}
     {#if license.claims}
-      <button class="publish" disabled={!license.savingAllowed || foregroundBusy || preview || !!penDraft || !!scopedSymbol} aria-disabled={pendingDrawingJobs || undefined} onclick={()=>openExport('html')}><span aria-hidden="true">↗</span> Export</button>
+      <button class="publish" disabled={!license.savingAllowed || foregroundBusy || preview || !!penDraft} aria-disabled={pendingDrawingJobs || undefined} onclick={()=>openExport('html')}><span aria-hidden="true">↗</span> Export</button>
     {:else}
       <button class="publish register-prompt" onclick={() => { menu = ''; registerFromToolbar = true; helpDialog = 'register'; }}>Register Splash Animator</button>
     {/if}

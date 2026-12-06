@@ -446,3 +446,56 @@ test('Library management works inside a symbol and is saved to the project, as i
   expect(deleted.layers[0].keys[0].shapes.map(shape => shape.kind === 'symbol' && shape.symbolId)).toEqual(['clip']);
   expect(issues).toEqual([]);
 });
+
+test('Export and Visible layers selection work inside a symbol, as on the scene', async ({ page }) => {
+  const issues: string[] = [];
+  page.on('pageerror', error => issues.push(String(error)));
+  const p = newProject();
+  p.width = 500;
+  p.height = 300;
+  p.duration = 12;
+  const clip: SymbolDefinition = { id: 'clip', name: 'Parity clip', width: 100, height: 80, shapes: [structuredClone(art)],
+    timeline: { duration: 4, keys: [], layers: [{ id: 'top', name: 'Top', visible: true, locked: false,
+      keys: [{ frame: 0, shapes: [{ ...structuredClone(art), id: 'top-art', x: 50 }] }] }] } };
+  p.symbols = [clip];
+  p.layers[0].drawingMode = 'object';
+  p.layers[0].keys = [{ frame: 0, shapes: [symbolInstance(clip, 100, 100)] }];
+  await page.addInitScript(project => {
+    if (sessionStorage.getItem('parity-seeded')) return;
+    sessionStorage.setItem('parity-seeded', '1');
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+  }, p);
+  await page.goto('/');
+  const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+  await expect(recover).toBeVisible({ timeout: 30_000 });
+  await recover.click();
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+  const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
+  await page.locator('#dock-body-library').getByRole('option', { name: 'Library item Parity clip', exact: true }).dblclick();
+  await expect(workspace).toBeVisible();
+  // Visible unlocked layers selects across the symbol's layers straight away.
+  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  await expect(page.getByText('0 cross-layer members selected', { exact: true })).toBeVisible();
+  await page.getByLabel('Drawing stage', { exact: true }).focus();
+  await page.keyboard.press('Control+a');
+  await expect(page.getByText('2 cross-layer members selected', { exact: true })).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByText(/^Error:/).first()).not.toBeVisible();
+  // Export publishes the whole movie, then the symbol comes back with its unsaved edit.
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('button', { name: 'Export…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
+  await expect(dialog).toBeVisible();
+  await expect(workspace).toHaveCount(0);
+  await expect(dialog.getByLabel('Export end frame', { exact: true })).toHaveValue('12');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(workspace).toBeVisible();
+  expect((await read()).symbols![0]).toEqual(clip);
+  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+  await expect(workspace).toHaveCount(0);
+  const saved = (await read()).symbols![0];
+  expect(saved.shapes[0].x).toBe(art.x + 1);
+  expect(saved.timeline!.layers![0].keys[0].shapes[0].x).toBe(51);
+  expect(issues).toEqual([]);
+});

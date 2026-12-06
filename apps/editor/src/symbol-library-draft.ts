@@ -53,12 +53,22 @@ export function recordLibraryOp(draft: Project, op: LibraryOp): Project {
  * entry and, as in Flash's script navigator, its frame scripts. */
 export type SymbolLibraryEntry = Pick<SymbolDefinition, typeof symbolLibraryFields[number]> & { frameScripts?: FrameScript[] };
 
+/** The scene's frame scripts as edited from inside a symbol, as Flash's script
+ * navigator allows; absent until edited. An empty object removes them all. */
+export type SceneScriptsDraft = { frameScripts?: FrameScript[] };
+
 export type ScopedLibraryChanges = {
   ops: LibraryOp[];
   organization: Pick<Project, typeof libraryOrganizationFields[number]>;
   symbols: Record<string, SymbolLibraryEntry>;
   assets: Asset[];
+  scene?: SceneScriptsDraft;
 };
+
+export const sceneScriptsField = 'symbolSceneRootScripts';
+export function draftSceneScripts(project: Project): SceneScriptsDraft | undefined {
+  return (project as { symbolSceneRootScripts?: SceneScriptsDraft }).symbolSceneRootScripts;
+}
 
 function libraryEntry(definition: SymbolDefinition): SymbolLibraryEntry {
   const entry = Object.fromEntries(symbolLibraryFields.flatMap(field =>
@@ -110,11 +120,13 @@ export function scopedLibraryChanges(original: Project, edited: Project): Scoped
       edited[field] === undefined ? [] : [[field, clone(edited[field])]])) as ScopedLibraryChanges['organization'],
     symbols,
     assets: assets.filter((asset, i) => JSON.stringify(asset) !== JSON.stringify(base.assets[i])).map(asset => clone(asset)),
+    ...(draftSceneScripts(edited) ? { scene: clone(draftSceneScripts(edited)!) } : {}),
   };
 }
 
-/** Publishes a symbol draft's Library changes to the project or an enclosing draft. */
-export function applyScopedLibraryChanges(target: Project, changes: ScopedLibraryChanges): Project {
+/** Publishes a symbol draft's Library changes to the project or, with `draft`, an
+ * enclosing symbol draft, which then carries any scene script edits to the scene. */
+export function applyScopedLibraryChanges(target: Project, changes: ScopedLibraryChanges, draft = false): Project {
   const result = replayLibraryOps(target, changes.ops);
   for (const field of libraryOrganizationFields) {
     const value = changes.organization[field];
@@ -139,11 +151,16 @@ export function applyScopedLibraryChanges(target: Project, changes: ScopedLibrar
     if (index < 0) throw Error('A changed Library asset is missing.');
     result.assets[index] = clone(asset);
   }
+  if (changes.scene) {
+    if (draft) (result as { symbolSceneRootScripts?: SceneScriptsDraft }).symbolSceneRootScripts = clone(changes.scene);
+    else if (changes.scene.frameScripts?.length) result.frameScripts = clone(changes.scene.frameScripts);
+    else delete result.frameScripts;
+  }
   return result;
 }
 
 /** True when the draft changed anything in the Library outside its own artwork. */
 export function hasLibraryChanges(original: Project, changes: ScopedLibraryChanges) {
-  return changes.ops.length > 0 || Object.keys(changes.symbols).length > 0 || changes.assets.length > 0 ||
+  return changes.ops.length > 0 || changes.scene !== undefined || Object.keys(changes.symbols).length > 0 || changes.assets.length > 0 ||
     libraryOrganizationFields.some(field => JSON.stringify(changes.organization[field]) !== JSON.stringify(original[field]));
 }

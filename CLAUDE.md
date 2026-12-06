@@ -21,7 +21,7 @@ AGENTS.md above is the working agreement and wins over anything here. This file 
 - Browser, iterating: `pnpm test:iterate tests/e2e/<file>.spec.ts -g '<case>'`. First page load can take >10 s; tests use `toBeVisible({ timeout: 30_000 })` on the first button.
 - Before committing changes to App.svelte or shared packages: `pnpm check:types`, `pnpm test`, `pnpm test:regression` (AGENTS.md).
 
-## Known failing browser tests (as of ec19f11)
+## Known failing browser tests (as of the symbol export commit)
 These failed before the latest changes too (checked in a Linux cloud copy with the iteration config; re-check once on Windows). Compare against them instead of re-running the previous commit:
 - `script-editor.spec.ts`: 12 Monaco/heap tests.
 - `script-order-stops.spec.ts`: 2 numeric-run tests (need the `createScriptSession` test hook).
@@ -31,6 +31,8 @@ These failed before the latest changes too (checked in a Linux cloud copy with t
 - `timeline-range.spec.ts`: "Insert frame and Remove keyframe ... publish valid changes once" and "root frame clipboard retains editable remembered motion".
 - `editor-accessibility.spec.ts`: "application menus scroll long lists..." (two "Play" buttons in the Control menu).
 - `timeline-tween-automatic.spec.ts`: "mixed merged paint and Pencil curves..." and one audio-commands test.
+- `export-window.spec.ts`: 11 export tests (single-frame formats, configured PNG/GIF/HTML downloads, HTML sizing, live tween HTML, frame range). Probably because the cloud run had no export licence; not confirmed.
+- `symbol-frame-sources.spec.ts`: "timeline Script attaches a starter and saves on blur, tab switch and window exit" and "root source Apply Undo and recovery preserve complete inactive symbol-local bodies".
 
 ## Where things live (symbol parity work, Dec 2026)
 - `apps/editor/src/App.svelte` is ~23,500 lines. Search for a function by name; don't read it whole.
@@ -38,6 +40,7 @@ These failed before the latest changes too (checked in a Linux cloud copy with t
 - Library edits inside a symbol: `apps/editor/src/symbol-library-draft.ts` (entries, organization, frame scripts of other symbols; delete/registration replayed as `symbolSceneLibraryOps`).
 - Symbol live tweens (schema 81): `timeline.liveMotionSpans` / `layer.liveMotionSpans`, with baked in-between keys. `symbolLayers()` = frame view, `symbolAuthoredLayers()` = editing view. Baking: `packages/animation/src/symbol-live-motion.ts`.
 - Script placements: a tween keeps its instance (`packages/animation/src/placement-exposure.ts`); presentation bakes live tweens (`bakeScriptedTweens` in `packages/scripting/src/stage-visibility.ts`).
+- Inside a symbol, Export swaps in the whole movie (`enterExportView`/`leaveExportView` in App.svelte) and restores the symbol when the window closes. The scene's frame scripts are edited from a symbol as `Frames/Scene/Frame N`, kept in the draft as `symbolSceneRootScripts` and published on Save.
 - Cross-layer clipboard: `apps/editor/src/cross-layer-clipboard.ts` (paste goes onto the selected layer; Merge Drawing copies float until deselected).
 - Onion skins: `packages/animation/src/onion.ts` (`live` hook for live tween poses).
 - Full history and rationale: the claude.ai project doc `claude/symbol-timeline-parity.md`.

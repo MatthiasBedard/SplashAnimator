@@ -9,7 +9,7 @@ import { createLiveMotionSpanSampler, prepareCreateLiveMotionSpans } from '../..
 import { requireOwnedMotionInterior, sameMotionArtwork } from '../../../packages/animation/src/motion-ownership';
 import type { LiveMotionSpan } from '../../../packages/document/src/live-motion';
 import { authoringLayerMasks } from './layer-outline';
-import { applyScopedLibraryChanges, assetLibraryHeader, hasLibraryChanges, libraryOps, libraryOrganizationFields, replayLibraryOps, scopedLibraryChanges, symbolLibraryFields, withoutLibraryEntry, type ScopedLibraryChanges } from './symbol-library-draft';
+import { applyScopedLibraryChanges, assetLibraryHeader, hasLibraryChanges, libraryOps, libraryOrganizationFields, replayLibraryOps, scopedLibraryChanges, sceneScriptsField, symbolLibraryFields, withoutLibraryEntry, type ScopedLibraryChanges } from './symbol-library-draft';
 import { extractEditedSymbolMask, prepareSymbolReferencePass } from './symbol-reference-masks';
 
 type SymbolSceneProject = Project & { symbolSceneButtonStates?: ButtonStates; symbolSceneButtonSounds?: ButtonSounds; symbolSceneNestedIds?: string[]; symbolSceneAssetIds?: string[]; symbolSceneLibraryOps?: unknown[] };
@@ -91,7 +91,7 @@ export function stageScopedNestedDefinitions(original: Project, edited: Project,
     library?: ScopedLibraryChanges): Project {
   validateLiveGraphicData(edited);
   const previous = scopedNestedDefinitions(original, edited);
-  const candidate: SymbolSceneProject = composeScopedSymbolProject(edited, definitions, assets, library ? [library] : []);
+  const candidate: SymbolSceneProject = composeScopedSymbolProject(edited, definitions, assets, library ? [library] : [], true);
   // The enclosing draft publishes the child's Library commands after its own.
   if (library?.ops.length) candidate.symbolSceneLibraryOps = [...libraryOps(edited), ...library.ops];
   ownScopedAssets(candidate, assets);
@@ -128,11 +128,11 @@ export function ownScopedLibraryAdditions(original: Project, before: Project, ca
 
 /** Compose the full graph before replacing any definition or publishing new library entries. */
 export function composeScopedSymbolProject(enclosing: Project, definitions: readonly SymbolDefinition[], assets: Project['assets'] = [],
-    library: readonly ScopedLibraryChanges[] = []): Project {
+    library: readonly ScopedLibraryChanges[] = [], enclosingDraft = false): Project {
   validateLiveGraphicData(enclosing);
   // Library commands from the drafts run first, outermost draft first, then their artwork replaces the definitions.
   let source = enclosing;
-  for (const changes of library) source = applyScopedLibraryChanges(source, changes);
+  for (const changes of library) source = applyScopedLibraryChanges(source, changes, enclosingDraft);
   validateLiveGraphicData(assets);
   validateLiveGraphicData(definitions);
   const replacements = new Map(definitions.map(definition => [definition.id, definition]));
@@ -320,7 +320,7 @@ export function finishSymbolScene(definition: SymbolDefinition, original: Projec
   // Library management in the draft is published with the symbol, as on the main timeline.
   const library = scopedLibraryChanges(original, edited);
   if (hasLibraryChanges(original, library)) {
-    for (const field of [...libraryOrganizationFields, 'symbols', 'assets', 'symbolSceneLibraryOps', 'symbolSceneNestedIds', 'symbolSceneAssetIds'])
+    for (const field of [...libraryOrganizationFields, 'symbols', 'assets', 'symbolSceneLibraryOps', 'symbolSceneNestedIds', 'symbolSceneAssetIds', sceneScriptsField])
       localFields.add(field);
   }
   const header = (p: Project) => Object.fromEntries(Object.entries(p).filter(([key]) => !localFields.has(key)));

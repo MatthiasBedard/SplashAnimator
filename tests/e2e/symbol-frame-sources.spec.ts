@@ -190,3 +190,37 @@ test('root source Apply Undo and recovery preserve complete inactive symbol-loca
   expect((await read()).symbols).toEqual(p.symbols);
   expect(errors).toEqual([]);
 });
+
+test('the scene’s frame scripts are listed and edited from inside a symbol, then saved with it', async ({ page }) => {
+  const project = fixture();
+  project.frameScripts = [{ frame: 0, source: 'timeline.stop();' }];
+  await page.addInitScript(project => {
+    if (sessionStorage.getItem('scene-scripts-seeded')) return;
+    sessionStorage.setItem('scene-scripts-seeded', '1');
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+  }, project);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+  await page.locator('#dock-body-library').getByRole('option', { name: 'Library item Local sources', exact: true }).dblclick();
+  const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
+  await expect(workspace).toBeVisible();
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  await timeline.click({ button: 'right', position: { x: 9, y: 38 } });
+  await page.getByRole('menuitem', { name: 'Script…', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit frame source', exact: true });
+  const explorer = editor.getByRole('region', { name: 'Frame scripts', exact: true });
+  const sceneFrame = explorer.locator('[data-path="Frames/Scene/Frame 1"]');
+  await expect(sceneFrame).toBeVisible();
+  await sceneFrame.click();
+  await expectSource(sourceEditor(editor), 'timeline.stop();');
+  await fillSource(sourceEditor(editor), 'timeline.play();');
+  await editor.getByRole('button', { name: 'Check TypeScript', exact: true }).focus();
+  // Still a draft: the scene changes when the symbol is saved.
+  await page.waitForTimeout(300);
+  expect((await read()).frameScripts).toEqual([{ frame: 0, source: 'timeline.stop();' }]);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+  await expect(workspace).toHaveCount(0);
+  await expect.poll(async () => (await read()).frameScripts).toEqual([{ frame: 0, source: 'timeline.play();' }]);
+});

@@ -150,3 +150,31 @@ it('edits another symbol’s frame scripts from inside a symbol, as Flash’s sc
   expect(() => save(project, draft => { draft.symbols!.find(symbol => symbol.id === 'other')!.timeline!.duration = 5; }))
     .toThrow(/unowned library data/);
 });
+
+it('edits the scene’s frame scripts from inside a symbol and through a nested draft, as Flash’s script navigator does', () => {
+  const project = scene();
+  project.frameScripts = [{ frame: 0, source: 'stop();' }];
+  validateProject(project);
+  const scripts = (draft: Project, frameScripts?: { frame: number; source: string }[]) =>
+    Object.assign(draft, { symbolSceneRootScripts: frameScripts ? { frameScripts } : {} });
+  expect(save(project, draft => { scripts(draft, [{ frame: 0, source: 'play();' }]); }).frameScripts)
+    .toEqual([{ frame: 0, source: 'play();' }]);
+  expect(save(project, draft => { scripts(draft); }).frameScripts).toBeUndefined();
+  // Untouched, the scene keeps its scripts.
+  expect(save(project, () => {}).frameScripts).toEqual([{ frame: 0, source: 'stop();' }]);
+  // A nested draft hands its edit to the enclosing draft, which publishes it on Save.
+  const outer = project.symbols!.find(symbol => symbol.id === 'outer')!;
+  const parent = prepareSymbolScene(project, outer)!;
+  const inner = parent.project.symbols!.find(symbol => symbol.id === 'inner')!;
+  const child = prepareSymbolScene(parent.project, inner)!;
+  const childDraft = scripts(structuredClone(child.project), [{ frame: 0, source: 'gotoAndPlay(1);' }]);
+  const innerSaved = finishSymbolScene(inner, child.original, childDraft);
+  const parentDraft = stageScopedNestedDefinitions(parent.original, parent.project, [innerSaved], [],
+    scopedLibraryChanges(child.original, childDraft));
+  expect(parentDraft.frameScripts).toEqual(parent.project.frameScripts);
+  const outerSaved = finishSymbolScene(outer, parent.original, parentDraft);
+  const result = composeScopedSymbolProject(project, [outerSaved, ...scopedNestedDefinitions(parent.original, parentDraft)],
+    scopedAssets(parent.original, parentDraft), [scopedLibraryChanges(parent.original, parentDraft)]);
+  expect(result.frameScripts).toEqual([{ frame: 0, source: 'gotoAndPlay(1);' }]);
+  expect(result).not.toHaveProperty('symbolSceneRootScripts');
+});

@@ -9,6 +9,11 @@ export function frameScriptPath(frame: number, symbolId?: string) {
   const folder = symbolId === undefined ? 'Frames' : 'Frames/' + encodeURIComponent(JSON.stringify(symbolId));
   return folder + '/Frame ' + (frame + 1);
 }
+/** The scene's frame scripts, listed from inside a symbol. Symbol folders are encoded
+ * JSON strings, so this name never collides with one. */
+export function sceneFrameScriptPath(frame: number) {
+  return 'Frames/Scene/Frame ' + (frame + 1);
+}
 export type ScriptWorkspace = {
   active: string;
   tabs: ScriptTab[];
