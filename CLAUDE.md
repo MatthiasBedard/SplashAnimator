@@ -1,0 +1,46 @@
+# Claude Code notes for Splash Animator
+
+@AGENTS.md
+
+AGENTS.md above is the working agreement and wins over anything here. This file adds what earlier Claude sessions learned in this repo.
+
+## Environment
+- Windows checkout, pnpm 9 (`packageManager` in package.json), Svelte 5 + TypeScript monorepo: `apps/editor` (the app), `packages/*` (document, geometry, animation, scripting, stage, export-web, audio...).
+- Git uses `core.autocrlf=true`; the working tree is CRLF, the repo is LF. Don't convert line endings by hand.
+- Use this folder (`ClaudeWorkspace\ClientApp`), never the user's own checkout. Keep the user's dev server (port 1420) running; iteration browser tests use 1423, production tests 1422.
+
+## Git
+- Local commits only. Never push or touch remotes unless the user explicitly asks.
+- Commit on the branch that is checked out (currently `drawing-fixes`) unless the user names another. Don't switch branches with uncommitted work.
+- One user outcome per commit; say in the message when a test changed because behavior changed on purpose.
+
+## Commands that work well
+- Types: `pnpm check:types` (incremental). Full: `pnpm check` (svelte-check + tsc, a few minutes).
+- Lint: `pnpm lint:changed <paths>`. Linting `App.svelte` directly needs a big stack: `node --stack-size=16000 node_modules/eslint/bin/eslint.js apps/editor/src/App.svelte`.
+- Unit: `pnpm vitest run tests/<file>.test.ts`. The full suite (`pnpm test`) is ~470 files / ~15,250 tests; run it once on final code, not per edit.
+- Browser, iterating: `pnpm test:iterate tests/e2e/<file>.spec.ts -g '<case>'`. First page load can take >10 s; tests use `toBeVisible({ timeout: 30_000 })` on the first button.
+- Before committing changes to App.svelte or shared packages: `pnpm check:types`, `pnpm test`, `pnpm test:regression` (AGENTS.md).
+
+## Known failing browser tests (as of ec19f11)
+These failed before the latest changes too (checked in a Linux cloud copy with the iteration config; re-check once on Windows). Compare against them instead of re-running the previous commit:
+- `script-editor.spec.ts`: 12 Monaco/heap tests.
+- `script-order-stops.spec.ts`: 2 numeric-run tests (need the `createScriptSession` test hook).
+- `symbol-menu.spec.ts`: 2 detached paint-extraction worker tests ("Cancel during detached paint extraction cannot publish a symbol" and its sibling).
+- `cross-layer-group.spec.ts`: 4 (keyboard groups; same-layer Group/Ungroup movie clock; movie/graphic with movie playback grouped onto another layer).
+- `cross-layer-selection.spec.ts`: "merged publication rejects actual late policy/source after all detached worker results exist" (2).
+- `timeline-range.spec.ts`: "Insert frame and Remove keyframe ... publish valid changes once" and "root frame clipboard retains editable remembered motion".
+- `editor-accessibility.spec.ts`: "application menus scroll long lists..." (two "Play" buttons in the Control menu).
+- `timeline-tween-automatic.spec.ts`: "mixed merged paint and Pencil curves..." and one audio-commands test.
+
+## Where things live (symbol parity work, Dec 2026)
+- `apps/editor/src/App.svelte` is ~23,500 lines. Search for a function by name; don't read it whole.
+- Editing inside a symbol: a draft project (`scopedSymbol`), built by `prepareSymbolScene` and saved by `finishSymbolScene` / `composeScopedSymbolProject` in `apps/editor/src/symbol-scene-scope.ts`. Nested drafts stack through `suspendedParent`.
+- Library edits inside a symbol: `apps/editor/src/symbol-library-draft.ts` (entries, organization, frame scripts of other symbols; delete/registration replayed as `symbolSceneLibraryOps`).
+- Symbol live tweens (schema 81): `timeline.liveMotionSpans` / `layer.liveMotionSpans`, with baked in-between keys. `symbolLayers()` = frame view, `symbolAuthoredLayers()` = editing view. Baking: `packages/animation/src/symbol-live-motion.ts`.
+- Script placements: a tween keeps its instance (`packages/animation/src/placement-exposure.ts`); presentation bakes live tweens (`bakeScriptedTweens` in `packages/scripting/src/stage-visibility.ts`).
+- Cross-layer clipboard: `apps/editor/src/cross-layer-clipboard.ts` (paste goes onto the selected layer; Merge Drawing copies float until deselected).
+- Onion skins: `packages/animation/src/onion.ts` (`live` hook for live tween poses).
+- Full history and rationale: the claude.ai project doc `claude/symbol-timeline-parity.md`.
+
+## Reproducing user reports
+Ask for, or try both values of, the settings that change behavior: Selection layers mode (Active layer / Visible), drawing mode (Merge / Object), inside a symbol or on the scene, and whether the frame is a key or inside a tween.
