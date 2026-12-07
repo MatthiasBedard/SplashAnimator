@@ -15,6 +15,7 @@ export default defineConfig({
     'toolbar-icons.spec.ts',
     'panel-workspace.spec.ts',
     'workspace-resize.spec.ts',
+    'web-themes.spec.ts',
     'rulers.spec.ts',
     // Drawing, selection and editing paths
     'strokes.spec.ts',

@@ -86,7 +86,7 @@ body :is(.menubar, .document-tabs, .stage-toolbar, .timeline, .timeline-bottom,
 
 /* Section headers and secondary surfaces use a slightly deeper shade. */
 body :is(.panel-heading, .layer-header, .stage-caption, .script-tabs,
-         .library-record-properties, .dock-header, .document-tab-item .document-close,
+         .library-record-properties, .dock-header, .dock-strip, .document-tab-item .document-close,
          .document-tab-list .document-tab:not(.current), .statusbar) {
   color: var(--accent-muted);
   background: var(--surface-dark);
