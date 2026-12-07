@@ -13,10 +13,13 @@ test('the browser uses bundled themes and restores the saved appearance', async 
   const root = page.locator('html');
   let preferences = await openThemes(page);
   let theme = preferences.getByRole('combobox', { name: 'Theme' });
+  const timelineHeader = page.locator('.bottom-dock .dock-strip');
   await expect(theme.getByRole('option')).toHaveText(['Dark', 'Light']);
   await expect(preferences.getByRole('button', { name: 'Choose folder…' })).toHaveCount(0);
   await expect(theme).toHaveValue('');
   await expect(root).toHaveCSS('color-scheme', 'dark');
+  await expect(timelineHeader).toHaveCSS('background-color', 'rgb(44, 47, 56)');
+  await expect(timelineHeader).toHaveCSS('border-top-color', 'rgb(30, 33, 40)');
   const codeEditorTab = preferences.getByRole('tab', { name: 'Code Editor', exact: true });
   const selectedTab = preferences.getByRole('tab', { selected: true });
   async function expectCategoryStyles() {
@@ -28,6 +31,8 @@ test('the browser uses bundled themes and restores the saved appearance', async 
   await expectCategoryStyles();
   await theme.selectOption('Light');
   await expect(root).toHaveCSS('color-scheme', 'light');
+  await expect(timelineHeader).toHaveCSS('background-color', 'rgb(230, 236, 244)');
+  await expect(timelineHeader).toHaveCSS('border-top-color', 'rgb(184, 199, 216)');
   await expect(page.locator('.drawing-options')).toHaveCSS('background-color', 'rgb(247, 249, 252)');
   await expect(page.locator('.inspector-tabs')).toHaveCSS('background-color', 'rgb(247, 249, 252)');
   await expect(page.locator('.inspector .property-grid label').filter({ hasText: /^Width$/ }))
