@@ -101,7 +101,11 @@ export function symbolExposures(
   playback?: Vector['symbolPlayback'],
 ) {
   if (!definition.timeline) return definition.baseLayer?.visible===false ? [] : [{ shapes: definition.shapes, age: 0, layerId: '@base' }];
-  const f = symbolLocalFrame(definition.timeline.duration, frame, playback);
+  // A button doesn't play through its frames: unless a player asks for a state's frame,
+  // it shows its Up frame, as in Flash.
+  const shown = definition.buttonStates && playback?.mode !== 'single'
+    ? { mode: 'single' as const, firstFrame: definition.buttonStates.up } : playback;
+  const f = symbolLocalFrame(definition.timeline.duration, frame, shown);
   return symbolLayers(definition)
     // Guide layers only steer motion; like on the main timeline they never draw in output.
     .filter((l) => l.visible && !l.collisionLayer && !l.guideLayer)

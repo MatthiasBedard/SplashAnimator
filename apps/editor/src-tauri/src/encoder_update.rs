@@ -333,7 +333,7 @@ mod tests {
 
     #[test]
     fn verified_package_activates_and_failed_update_preserves_it() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_tempdir().unwrap();
         let mut archive = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
         archive
             .start_file(
@@ -366,7 +366,7 @@ mod tests {
     #[test]
     #[ignore = "downloads the current release and runs the published encoder"]
     fn upstream_package_encodes_video() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_tempdir().unwrap();
         let (release, bytes) = tauri::async_runtime::block_on(async {
             let client = client().unwrap();
             let (release, url) = latest(&client, "https://pypi.org/pypi/imageio-ffmpeg/json")

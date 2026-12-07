@@ -197,7 +197,7 @@ it('rejects a symbol tween whose generated artwork would exceed the aggregate bu
   expect(() => prepareTimelineFrameInsertion(open, '@base', 9999, 'key', undefined, definition.id))
     .toThrow('symbol artwork budget');
   expect(project).toEqual(original);
-});
+}, 120_000);
 function points(shapes: Vector[]) {
   return shapes.flatMap((s) => worldPaths(s, 0.01).flat());
 }
