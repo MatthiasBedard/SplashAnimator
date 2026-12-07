@@ -135,7 +135,6 @@ it.each([
   'definition',
   'button',
   'nestedMovie',
-  'nestedButton',
   'missing',
   'cycle',
   'plain',
@@ -150,7 +149,7 @@ it.each([
   if (kind === 'id') end.id = 'other';
   if (kind === 'definition') end.symbolId = 'other';
   if (kind === 'button') definition.buttonStates = { up: 0, over: 0, down: 0, hit: 0 };
-  if (['nestedMovie', 'nestedButton', 'cycle'].includes(kind)) {
+  if (['nestedMovie', 'cycle'].includes(kind)) {
     const child = { ...structuredClone(definition), id: 'nested' };
     p.symbols!.push(child);
     definition.shapes = [
@@ -159,7 +158,6 @@ it.each([
         symbolPlayback: { mode: kind === 'nestedMovie' ? 'movie' : 'loop', firstFrame: 0 },
       },
     ];
-    if (kind === 'nestedButton') child.buttonStates = { up: 0, over: 0, down: 0, hit: 0 };
     if (kind === 'cycle') child.shapes = [symbolInstance(definition, 0, 0)];
   }
   if (kind === 'missing') start.symbolId = end.symbolId = 'missing';

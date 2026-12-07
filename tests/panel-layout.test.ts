@@ -10,20 +10,16 @@ import {
 } from '../apps/editor/src/panel-layout';
 
 describe('workspace panel preferences', () => {
-  it('coalesces old symbol/bitmap tabs and preferences into one Library without losing other panels', () => {
-    const layout = readPanelLayout(
-      JSON.stringify({
-        version: 1,
-        sidebarVisible: true,
-        hidden: ['bitmaps'],
-        collapsed: ['symbols', 'bitmaps'],
-        groups: [{ id: 'g1', panels: ['symbols', 'bitmaps', 'paint'], active: 'bitmaps' }],
-      }),
-    );
-    expect(layout.hidden).toEqual([]);
-    expect(layout.collapsed).toEqual(['library']);
-    expect(layout.groups).toEqual([{ id: 'g1', panels: ['library', 'paint'], active: 'library' }]);
-    expect(readPanelLayout(JSON.stringify(layout))).toEqual(layout);
+  it('reads a saved layout unchanged and resets one with an unknown panel', () => {
+    const saved = { ...defaultPanelLayout(), sidebarDock: 'left' as const, hidden: ['library'], collapsed: ['paint'],
+      groups: [{ id: 'g1', panels: ['layer', 'paint'], active: 'layer' }] };
+    expect(readPanelLayout(JSON.stringify(saved), true)).toEqual(saved);
+    // Panels that no longer exist are not mapped: the saved layout is replaced by the default.
+    for (const retired of ['symbols', 'opacity', 'junction']) {
+      const stale = JSON.stringify({ ...saved, collapsed: [retired] });
+      expect(readPanelLayout(stale)).toEqual(defaultPanelLayout());
+      expect(() => readPanelLayout(stale, true)).toThrow();
+    }
   });
   it('starts expanded and visible without project state', () => {
     expect(defaultPanelLayout()).toEqual({
@@ -32,28 +28,6 @@ describe('workspace panel preferences', () => {
       hidden: [],
       collapsed: [],
       groups: [],
-    });
-  });
-  it('drops the retired Opacity panel while keeping the existing Effects and unrelated layout', () => {
-    const layout = readPanelLayout(JSON.stringify({
-      ...defaultPanelLayout(),
-      sidebarDock: 'left',
-      hidden: ['opacity', 'library'],
-      collapsed: ['opacity', 'paint'],
-      groups: [
-        { id: 'g1', panels: ['opacity', 'layer', 'paint'], active: 'opacity' },
-        { id: 'g2', panels: ['effects', 'library'], active: 'effects' },
-      ],
-    }), true);
-    expect(layout).toEqual({
-      ...defaultPanelLayout(),
-      sidebarDock: 'left',
-      hidden: ['library'],
-      collapsed: ['paint'],
-      groups: [
-        { id: 'g1', panels: ['layer', 'paint'], active: 'layer' },
-        { id: 'g2', panels: ['effects', 'library'], active: 'effects' },
-      ],
     });
   });
   it('groups panels, selects the moved panel and preserves independent hidden/collapse choices', () => {

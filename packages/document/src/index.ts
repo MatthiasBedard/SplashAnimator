@@ -1,5 +1,4 @@
 import { MAX_AUDIO_FILE_BYTES, MAX_AUDIO_PCM_BYTES } from './audio-limits';
-import { preserveGraphicTweenBoundaries } from './graphic-clock';
 import { appendHistory, HISTORY_BYTE_LIMIT, HistoryCapture, HistoryEntry, historyBytes, moveHistory } from './history-storage';
 import {validateSavedLayerMasks} from './layer-masks';
 import { validateBoneAttachment, validateBoneBinding, type BoneAttachment, type BoneBinding } from './bone-binding';
@@ -502,11 +501,6 @@ function validateMultiFramePivot(pivot: Project['multiFramePivot']) {
     pivot === undefined || (!!pivot && finite(pivot.x) && finite(pivot.y)),
     'multi-frame pivot',
   );
-}
-/** Validates a saved or recovered project for opening. Graphic tweens saved before
- * keyframe cuts existed (no schema change marks them) get their one-frame clock back. */
-export function openProject(input: unknown): Project {
-  return preserveGraphicTweenBoundaries(validateProject(input));
 }
 export function validateProject(input: unknown): Project {
   assert(input && typeof input === 'object', 'expected an object');

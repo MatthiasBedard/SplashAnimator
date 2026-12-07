@@ -17,7 +17,6 @@ for (const field of [
   'graphic',
   'button',
   'nestedMovie',
-  'nestedButton',
   'group',
   'identity',
   'locked',
@@ -31,16 +30,15 @@ for (const field of [
     if (field === 'clock') end.symbolPlayback!.firstFrame = 2;
     if (field === 'graphic') end.symbolPlayback!.mode = 'loop';
     if (field === 'button') definition.buttonStates = { up: 0, over: 0, down: 0, hit: 0 };
-    if (field === 'nestedMovie' || field === 'nestedButton') {
+    if (field === 'nestedMovie') {
       const leaf = { ...structuredClone(definition), id: 'leaf' };
       p.symbols!.push(leaf);
       definition.shapes = [
         {
           ...symbolInstance(leaf, 0, 0),
-          symbolPlayback: { mode: field === 'nestedMovie' ? 'movie' : 'loop', firstFrame: 0 },
+          symbolPlayback: { mode: 'movie', firstFrame: 0 },
         },
       ];
-      if (field === 'nestedButton') leaf.buttonStates = { up: 0, over: 0, down: 0, hit: 0 };
     }
     if (field === 'group') end.groups = ['outer'];
     if (field === 'identity') end.id = 'different';

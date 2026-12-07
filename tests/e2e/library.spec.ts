@@ -378,28 +378,6 @@ test('new symbol uses the main editor and requires drawing before it is saved', 
   await f.history(before, out);
 });
 
-test('old separate library panel preferences migrate to one accessible Library tab', async ({
-  page,
-}) => {
-  await page.addInitScript(() =>
-    localStorage.setItem(
-      'splash-panel-layout-v1',
-      JSON.stringify({
-        version: 1,
-        sidebarVisible: true,
-        hidden: ['bitmaps'],
-        collapsed: [],
-        groups: [{ id: 'g1', panels: ['symbols', 'bitmaps', 'layer'], active: 'symbols' }],
-      }),
-    ),
-  );
-  const f = await setup(page);
-  await expect(page.getByRole('tab', { name: 'Library', exact: true })).toBeVisible();
-  await expect(page.getByRole('tab', { name: /^(Symbol|Bitmap) library$/ })).toHaveCount(0);
-  expect(await f.items()).toHaveLength(3);
-  expect(await f.read()).toEqual(f.p);
-});
-
 test('organized symbols open the shared timeline, duplicate into their folder and clean up on removal', async ({
   page,
 }) => {

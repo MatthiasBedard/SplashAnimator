@@ -11,8 +11,8 @@ import { liveGraphicFixture, createLiveGraphics } from './live-graphics-fixture'
 const square: Vector = { id: 'a', kind: 'rectangle', x: 0, y: 0, width: 100, height: 100, rotation: 0,
   fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [] };
 
-/** A Flash-style button whose instance moves on a live tween from frame 0 to 47. */
-function tweenedButton(): Project {
+/** A Flash-style button moving on a live tween from frame 0 to 47, directly or inside a movie clip. */
+function tweenedButton(inMovie = false): Project {
   const p = newProject();
   p.fps = 12;
   p.duration = 48;
@@ -21,8 +21,15 @@ function tweenedButton(): Project {
     timeline: { duration: 4, keys: [1, 2, 3].map(frame => ({ frame, shapes: [{ ...square }] })) } }];
   const instance = { ...symbolInstance(p.symbols[0], 100, 100), id: 'button', instanceName: 'Go' };
   p.layers[0].drawingMode = 'object';
-  p.layers[0].keys = [{ frame: 0, shapes: [instance] }, { frame: 47, shapes: [{ ...instance, x: 140 }] }];
-  p.layers[0].liveMotionSpans = [{ id: 'move', start: 0, end: 47, ease: 'linear', symbolContinuity: 'graphics' }];
+  if (inMovie) {
+    p.symbols.push({ id: 'm', name: 'Clip', width: 100, height: 100, defaultPlayback: 'movie', shapes: [instance] });
+    const clip = { ...symbolInstance(p.symbols[1], 100, 100), id: 'clip', symbolPlayback: { mode: 'movie' as const, firstFrame: 0 } };
+    p.layers[0].keys = [{ frame: 0, shapes: [clip] }, { frame: 47, shapes: [{ ...clip, x: 140 }] }];
+    p.layers[0].liveMotionSpans = [{ id: 'move', start: 0, end: 47, ease: 'linear', symbolContinuity: 'movies' }];
+  } else {
+    p.layers[0].keys = [{ frame: 0, shapes: [instance] }, { frame: 47, shapes: [{ ...instance, x: 140 }] }];
+    p.layers[0].liveMotionSpans = [{ id: 'move', start: 0, end: 47, ease: 'linear', symbolContinuity: 'graphics' }];
+  }
   return validateProject(p);
 }
 
@@ -65,4 +72,19 @@ it('exports one button token and exposure for the whole tween, with a Hit pose p
   expect(buttons.filter(button => button.token !== tween[0].token)).toHaveLength(1);
   // Each frame keeps the Hit geometry of its own pose.
   expect(tween[0].poses.hit[0].x).not.toBe(tween.at(-1)!.poses.hit[0].x);
+});
+
+it('admits a button inside a tweened movie clip and exports it under one token', () => {
+  const source = tweenedButton(true);
+  delete source.layers[0].liveMotionSpans;
+  const tweened = prepareTimelineTween(source, source.layers[0].id,
+    { start: 0, end: 47, kind: 'motion', affine: false, createEndpoints: false, ease: 'linear' });
+  expect(tweened.layers[0].liveMotionSpans).toMatchObject([{ start: 0, end: 47 }]);
+  const html = exportHTML(tweenedButton(true));
+  const data = JSON.parse(html.slice(html.indexOf('const p=') + 8, html.indexOf(',c=document.querySelector')));
+  const buttons = data.buttons as { token: string; poses: { hit: { x: number }[] } }[];
+  // One button for the clip's whole tween, with the Hit geometry of each pose.
+  expect(new Set(buttons.map(button => button.token)).size).toBe(1);
+  expect(buttons.length).toBeGreaterThan(1);
+  expect(buttons[0].poses.hit[0].x).not.toBe(buttons.at(-1)!.poses.hit[0].x);
 });

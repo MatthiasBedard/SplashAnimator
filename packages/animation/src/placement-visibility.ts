@@ -5,7 +5,7 @@ type VisibilitySource = Pick<Project, 'symbols' | 'layerMasks'>;
 
 /** A named Graphic keeps one identity for its whole exposure. As in Flash, a tween
  * continues the exposure of the key that starts it. `baked` names live tweens whose
- * in-between frames were saved as keys. Buttons on tweened layers stay ineligible. */
+ * in-between frames were saved as keys. A tweened button is one target for its whole tween. */
 export function graphicVisibilityOwner(project: VisibilitySource, allowDirectButtons = false, baked?: BakedTweens) {
   const definitions = new Set(project.symbols?.filter(definition =>
     (!definition.buttonStates || allowDirectButtons) && symbolArtworks(definition).every(artwork =>
@@ -17,7 +17,6 @@ export function graphicVisibilityOwner(project: VisibilitySource, allowDirectBut
   return (layer: Layer, frame: number, shape: Vector) => {
     if (shape.kind !== 'symbol' || !shape.instanceName || !definitions.has(shape.symbolId!) ||
         (['movie','button'].includes(shape.symbolPlayback?.mode ?? '') && !buttons.has(shape.symbolId!)) || layer.guideLayer ||
-        (buttons.has(shape.symbolId!) && (layer.liveMotionSpans?.length || baked?.has(layer.id))) ||
         maskLayers.has(layer.id)) return undefined;
     return JSON.stringify([layer.id,exposureFrame(layer,frame,baked),shape.id,shape.symbolId,shape.instanceName]);
   };

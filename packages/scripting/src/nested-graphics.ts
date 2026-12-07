@@ -1,7 +1,7 @@
 import {symbolLayers,type ButtonStates,type Project,type Vector} from '../../document/src';
 import {compileGraphicButtonPlan,sampleGraphicButtonPlan} from '../../animation/src/graphic-button-plan';
 import {buttonChildToken} from '../../animation/src/button-child-view';
-import {movieButtonExportToken,nestedSceneMovieButtonSignature,stateMovieButtonSignature,type MoviePlacementRoute} from '../../animation/src/movie-button-view';
+import {movieButtonExportToken,nestedSceneMovieButtonSignature,stateMovieButtonSignature,tweenMovieButtonSignature,type MoviePlacementRoute} from '../../animation/src/movie-button-view';
 import {compilePlacedMovieClockPlan,compileSymbolPreviewClockPlan} from '../../animation/src/symbol-preview-clock';
 import {createMovieTreeRuntime} from '../../animation/src/movie-tree-clock';
 import {createMovieClock} from '../../animation/src/movie-clock';
@@ -272,8 +272,10 @@ export async function prepareNestedGraphics(
     state?:{parent:string;frame:number;depth:number;rootId:string},movieAncestors:MoviePlacementRoute=[]):MovieButtonScope|undefined{
     if(instance.symbolPlayback?.mode!=='movie'||!instance.symbolId)return undefined;
     const nestedScene=!state&&movieAncestors.length>0,rootId=state?.rootId??movieAncestors[0]?.[0]??instance.id;
+    const tweened=!state&&!nestedScene&&!!project.layers.find(layer=>layer.id===layerId)?.liveMotionSpans?.length;
     const signature=state?stateMovieButtonSignature(state.parent,state.frame,instance.id,instance.symbolId):
-      nestedScene?nestedSceneMovieButtonSignature(layerId,movieAncestors,instance.id,instance.symbolId):JSON.stringify([layerId,instance,undefined]);
+      nestedScene?nestedSceneMovieButtonSignature(layerId,movieAncestors,instance.id,instance.symbolId):
+        tweened?tweenMovieButtonSignature(layerId,instance):JSON.stringify([layerId,instance,undefined]);
     const definition=library.get(instance.symbolId);
     if(!definition||definition.buttonStates||definition.timeline?.layerMasks?.length||!hasMovieButton(definition,true))return undefined;
     const duration=definition.timeline?.duration??1;
@@ -328,18 +330,17 @@ export async function prepareNestedGraphics(
       return scope?[scope]:[];
     });
   }
-  // As in Flash, a tween keeps its instances and their scripts: its in-between
-  // frames continue the exposure that starts it. Buttons still need a still layer.
+  // As in Flash, a tween keeps its instances and their scripts, buttons included:
+  // its in-between frames continue the exposure that starts it.
   const tracks=project.layers.filter(layer=>layer.visible&&!layer.guideLayer&&!excluded.has(layer.id)).map(layer=>{
     const tweened=!!layer.liveMotionSpans?.length;
     return exposureKeys(layer).map(key=>({
       frame:key.frame,
       children:captureChildGraphics(layer,key),
-      movieButtons:tweened?[]:captureMovieButtons(layer,key),
+      movieButtons:captureMovieButtons(layer,key),
       items:[...key.shapes.flatMap((shape):GraphicOwner[]=>{
         if(shape.kind!=='symbol'||!shape.symbolId)return [];
         const mapping=options.allowDirectButtons===true?library.get(shape.symbolId)?.buttonStates:undefined;
-        if(mapping&&tweened)return [];
         const movie=!mapping&&shape.symbolPlayback?.mode==='movie';
         // The renderer holds Movie and Button lifetimes across keys that retain
         // layer, placement and definition; Graphic clocks belong to each key.

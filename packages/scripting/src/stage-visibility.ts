@@ -2,7 +2,7 @@ import { symbolLayers, type Project, type Layer, type Vector } from '../../docum
 import { visibleSymbolEffects } from '../../document/src/symbol-effects';
 import { graphicVisibilityOwner,captureGraphicVisibilityKeys } from '../../animation/src/placement-visibility';
 import { MAX_HTML_COMPILED_SHAPES, prepareLiveHTMLTimeline } from '../../export-web/src/live-timeline';
-import { liveTweenRanges, type BakedTweens } from '../../animation/src/placement-exposure';
+import { exposureFrame, liveTweenRanges, type BakedTweens } from '../../animation/src/placement-exposure';
 import { compileGraphicButtonPlan, compileGraphicButtonLifetimes } from '../../animation/src/graphic-button-plan';
 import { hasInstanceBlur, symbolExposures, symbolLocalFrame } from '../../geometry/src/symbols';
 import type { ScriptState } from './timeline';
@@ -270,22 +270,24 @@ export function deepGraphicButtonSpans(project:VisibilitySource,layers:readonly 
 export function captureButtonVisibility(project: Project) {
   const owner = graphicVisibilityOwner(project, true);
   const definitions = new Set(project.symbols?.filter(definition => definition.buttonStates).map(definition => definition.id));
-  const tokens = new Map<string, string>();
+  const tokens = new Map<string, string[]>();
   const nested = nestedButtonOwners(project, project.layers, true);
   for (const layer of project.layers) for (const key of layer.keys) {
     for (const shape of key.shapes) {
       if (!definitions.has(shape.symbolId!)) continue;
       const identity = owner(layer, key.frame, shape);
-      if (identity) tokens.set(identity, buttonExposureToken(layer.id,key.frame,shape.id,shape.symbolId!));
+      if (!identity) continue;
+      // A tweened button is one target. Its tween may be played as one exposure, or with
+      // the in-between frames baked into keys, so both kinds of token are listed.
+      const tween = layer.liveMotionSpans?.find(span => span.start === key.frame);
+      const frames = tween ? Array.from({ length: tween.end - tween.start }, (_, i) => tween.start + i) : [key.frame];
+      tokens.set(identity, frames.map(frame => buttonExposureToken(layer.id,frame,shape.id,shape.symbolId!)));
     }
-    for (const child of nested(layer,key)) tokens.set(child.placement.visibilityKey!, child.token);
+    for (const child of nested(layer,key)) tokens.set(child.placement.visibilityKey!, [child.token]);
   }
   for (const child of animatedButtonOwners(project,project.layers,project.duration))
-    tokens.set(child.placement.visibilityKey!,child.token);
-  return (hidden: readonly string[]) => hidden.flatMap(key => {
-    const token = tokens.get(key);
-    return token === undefined ? [] : [token];
-  }).sort();
+    tokens.set(child.placement.visibilityKey!,[child.token]);
+  return (hidden: readonly string[]) => [...new Set(hidden.flatMap(key => tokens.get(key) ?? []))].sort();
 }
 
 export function captureArtworkVisibility(project: Project) {
@@ -294,7 +296,7 @@ export function captureArtworkVisibility(project: Project) {
   return (hidden: readonly string[]) => {
     const buttons = buttonVisibility(hidden);
     const graphics = hidden.filter(key=>graphicKeys.has(key)).sort();
-    if (buttons.length + graphics.length !== hidden.length)
+    if (hidden.some(key=>!graphicKeys.has(key)&&!buttonVisibility([key]).length))
       throw Error('Unknown script placement visibility target.');
     return { buttons, graphics };
   };
@@ -339,6 +341,8 @@ export function applyStageVisibility(project:Project, state?:ScriptState, direct
     if (!token || !hidden.has(token)) return shape;
     matched.add(token);
     if (directButtonTokens && buttons.has(shape.symbolId!)) {
+      // A tweened button is keyed by its tween start, or by each frame once the tween is baked.
+      directButtonTokens.add(buttonExposureToken(layer.id,exposureFrame(layer,key.frame,baked),shape.id,shape.symbolId!));
       directButtonTokens.add(buttonExposureToken(layer.id,key.frame,shape.id,shape.symbolId!));
       return shape;
     }

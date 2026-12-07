@@ -8,7 +8,7 @@ import {MASK_WORKING_PIXELS} from '../../stage/src/mask-budget';
 import { createHeldKeySampler } from './held-key';
 import { createButtonChildViewBank } from '../../animation/src/button-child-view';
 import type { RootButton } from '../../animation/src/button-preview';
-import { createMovieButtonViewBank, movieButtonExportToken, nestedSceneMovieButtonSignature, stateMovieButtonSignature, type MoviePlacementRoute } from '../../animation/src/movie-button-view';
+import { createMovieButtonViewBank, movieButtonExportToken, nestedSceneMovieButtonSignature, stateMovieButtonSignature, tweenMovieButtonSignature, type MoviePlacementRoute } from '../../animation/src/movie-button-view';
 import {
   compileGraphicButtonPlan,
   compileGraphicButtonLifetimes,
@@ -683,11 +683,16 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
       pivotX:s.pivot?.x??s.width/2,pivotY:s.pivot?.y??s.height/2,labels:definition.timeline?.frameLabels} : undefined;
     const signature = JSON.stringify([layer, s, owner]);
     const cacheKey = movieAncestors ? JSON.stringify([movieAncestors,signature]) : signature;
+    // A movie clip moving on a baked live tween is one clip for the whole tween, so its
+    // buttons keep one token while each pose keeps its own Hit geometry.
+    const tweenMovie = !owner && !movieAncestors && layer !== undefined && !!bakedTweens?.get(layer)?.length;
     const tokenSignature = owner && trajectory
       ? stateMovieButtonSignature(buttons[owner.index].token, owner.frame, s.id, s.symbolId!)
       : movieAncestors && layer !== undefined
         ? nestedSceneMovieButtonSignature(layer,movieAncestors,s.id,s.symbolId!)
-        : signature;
+        : tweenMovie
+          ? tweenMovieButtonSignature(layer, s)
+          : signature;
     let movie = movieCache.get(cacheKey);
     if (movie === undefined) {
       movie = movieFrames.length;
@@ -710,6 +715,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
             view.buttons.map((button) => {
               const lifetime = view.lifetimes.get(button.token)!;
               const token = movieButtonExportToken(tokenSignature,lifetime);
+              if (tweenMovie) tweenTokens.add(token);
               const shape = placed ? placed.get(button.shape.id) : button.shape;
               if (!shape || shape.symbolId !== button.shape.symbolId) throw Error('Missing original movie-local button placement.');
               rootSources.set(shape, token);

@@ -9,8 +9,8 @@ import { validateLiveGraphicData } from '../../document/src/live-motion';
 import type { MotionFrameRecipe } from './motion-frames';
 
 /** A movie boundary keeps its independent clock. This explicit sparse subset
- * admits only stable direct movies containing pure graphics, never buttons or
- * independent descendants. Baked motion's broader endpoint rules stay separate. */
+ * admits only stable direct movies containing graphics and buttons, never
+ * independent movie descendants. Baked motion's broader endpoint rules stay separate. */
 export function qualifyLiveMovieMotion(
   project: Pick<Project, 'layers' | 'duration' | 'symbols'>,
   layerId: string,
@@ -58,7 +58,8 @@ export function qualifyLiveMovieMotion(
       return cached;
     }
     const definition = definitions.get(id);
-    if (!definition || definition.buttonStates)
+    // Buttons inside the movie clip move with it, as in Flash; the tweened root is the movie.
+    if (!definition || (definition.buttonStates && !ancestry.length))
       throw Error('Live movies exclude button/missing definitions.');
     const duration = definition.timeline?.duration ?? 1;
     if (!Number.isSafeInteger(duration) || duration < 1 || duration > 10000)

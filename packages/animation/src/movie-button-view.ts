@@ -27,6 +27,12 @@ export function stateMovieButtonSignature(parent:string,frame:number,instanceId:
   return JSON.stringify(['state-movie',parent,frame,instanceId,symbolId]);
 }
 
+/** A movie clip on a live-tweened layer is one clip for the whole tween: its buttons are keyed by
+ * the instance, not by each sampled placement. Export and script routes share this signature. */
+export function tweenMovieButtonSignature(layer:string,instance:Pick<Vector,'id'|'symbolId'|'symbolPlayback'>){
+  return JSON.stringify(['tween-movie',layer,instance.id,instance.symbolId,instance.symbolPlayback?.firstFrame??0]);
+}
+
 export type MoviePlacementRoute=readonly (readonly [string,string])[];
 export function nestedSceneMovieButtonSignature(layer:string,ancestors:MoviePlacementRoute,instanceId:string,symbolId:string){
   return JSON.stringify(['nested-scene-movie',layer,ancestors,instanceId,symbolId]);

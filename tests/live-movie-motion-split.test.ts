@@ -324,7 +324,6 @@ for (const phase of [2, 3])
 
 for (const kind of [
   'nestedMovie',
-  'nestedButton',
   'missingPlayback',
   'missingOffset',
   'unequalClampedOffsets',
@@ -342,16 +341,15 @@ for (const kind of [
       end.symbolPlayback!.firstFrame = 9999;
     }
     if (kind === 'group') root.groups = end.groups = ['outer'];
-    if (kind === 'nestedMovie' || kind === 'nestedButton') {
+    if (kind === 'nestedMovie') {
       const leaf = { ...structuredClone(p.symbols![0]), id: 'leaf' };
       p.symbols!.push(leaf);
       p.symbols![0].shapes = [
         {
           ...symbolInstance(leaf, 0, 0),
-          symbolPlayback: { mode: kind === 'nestedMovie' ? 'movie' : 'loop', firstFrame: 0 },
+          symbolPlayback: { mode: 'movie', firstFrame: 0 },
         },
       ];
-      if (kind === 'nestedButton') leaf.buttonStates = { up: 0, over: 0, down: 0, hit: 0 };
     }
     const before = structuredClone(p);
     expect(() => operation(p)).toThrow();

@@ -2537,7 +2537,6 @@
     insertKey,
     symbolLayers,
     History,
-    openProject,
     validateProject,
     type Project,
     type SymbolDefinition,
@@ -13126,7 +13125,7 @@
         r.folder && (await directory(r.folder).exists('.splash/autosaves/latest.json'))
           ? await directory(r.folder).read('.splash/autosaves/latest.json')
           : null;
-      const restored = openProject(r.project);
+      const restored = validateProject(r.project);
       if (!r.folder) {
         const draft = draftAudioLocation(restored.id);
         if (await hasTemporaryAudio(draft)) draftAudioProjects.add(draft);

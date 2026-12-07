@@ -1,4 +1,4 @@
-import { id, openProject, safePath, type Project, type Layer, type Vector } from './index';
+import { id, validateProject, safePath, type Project, type Layer, type Vector } from './index';
 import { EMBEDDED_FONT_PAYLOAD_LIMIT } from './embedded-font';
 import { MAX_BITMAP_DATA_URL_LENGTH } from './bitmap-limits';
 import { projectScenes } from './scenes';
@@ -79,7 +79,7 @@ export async function saveProjectWithReceipt(
   expected: string | null,
   autosave = false,
 ): Promise<{ manifest: string; warning: string | null }> {
-  const valid = openProject(project);
+  const valid = validateProject(project);
   const revision = id();
   await writeVisualAssets(store, valid.assets);
 
@@ -167,7 +167,7 @@ export async function loadProject(store: DirectoryStore, autosave = false): Prom
       : {
           scenes: JSON.parse(await store.read(safePath(m.sceneCatalog))),
         };
-  const project = openProject({ ...m.document, layers, ...sceneCatalog });
+  const project = validateProject({ ...m.document, layers, ...sceneCatalog });
   if (
     project.scenes &&
     (project.scenes.activeId !== scene.id ||
@@ -190,5 +190,5 @@ export async function loadProject(store: DirectoryStore, autosave = false): Prom
       visual.dataUrl = payload.dataUrl;
     }
   }
-  return { project: openProject(project), manifest: raw, missingAssets };
+  return { project: validateProject(project), manifest: raw, missingAssets };
 }

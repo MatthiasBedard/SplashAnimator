@@ -26,10 +26,9 @@ export function needsGraphicBoundaryCut(from: Vector, to: Vector | undefined,
 /**
  * A library edit can change the phase at which a tween reaches its destination.
  * Keep the authored playback on that key and let the outgoing key drive the gap.
- * During load, only infer the former one-frame clock for zero-offset endpoints.
  */
-export function preserveGraphicTweenBoundaries(project: Project, previousDurations?: ReadonlyMap<string, number>): Project {
-  if (previousDurations?.size === 0) return project;
+export function preserveGraphicTweenBoundaries(project: Project, previousDurations: ReadonlyMap<string, number>): Project {
+  if (previousDurations.size === 0) return project;
   const durations = new Map(project.symbols?.map(symbol => [symbol.id, symbol.timeline?.duration ?? 1]));
   function repairLayers(layers: Layer[]): Layer[] {
     let repaired: Layer[] | undefined;
@@ -45,8 +44,7 @@ export function preserveGraphicTweenBoundaries(project: Project, previousDuratio
           const to = end.shapes[i];
           if (!from.symbolId) continue;
           const duration = durations.get(from.symbolId);
-          const previous = previousDurations ? previousDurations.get(from.symbolId) :
-            !(from.symbolPlayback?.firstFrame || to?.symbolPlayback?.firstFrame) ? 1 : undefined;
+          const previous = previousDurations.get(from.symbolId);
           const age = span.end - span.start;
           if (duration === undefined || previous === undefined || previous === duration ||
               !needsGraphicBoundaryCut(from, to, previous, age, duration, age)) continue;

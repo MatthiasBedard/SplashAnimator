@@ -23,7 +23,7 @@ function tweenedButton(kind: 'live' | 'still' | 'movie' = 'live') {
   p.layers[0].drawingMode = 'object';
   if (kind === 'movie') {
     p.symbols.push({ id: 'm', name: 'Clip', width: 100, height: 100, defaultPlayback: 'movie',
-      shapes: [{ ...symbolInstance(p.symbols[0], 50, 50), id: 'inner', instanceName: 'Go' }] });
+      shapes: [{ ...symbolInstance(p.symbols[0], 0, 0), id: 'inner', instanceName: 'Go' }] });
     const clip = { ...symbolInstance(p.symbols[1], 100, 100), id: 'clip', instanceName: 'Clip',
       symbolPlayback: { mode: 'movie' as const, firstFrame: 0 } };
     p.layers[0].keys = [{ frame: 0, shapes: [clip] }, { frame: 47, shapes: [{ ...clip, x: 140 }] }];
@@ -70,7 +70,6 @@ async function testMovie(page: Page, p: Project) {
 for (const kind of ['still', 'live', 'movie'] as const)
   test(`a ${kind} button keeps its Over and Down states and clicks once in Test Movie`, async ({ page }) => {
     // As in Flash, a button moving on a motion tween stays one button for the whole tween.
-    test.fixme(kind === 'movie', 'Buttons inside a tweened movie clip need one identity in the movie clip view.');
 
     const { dialog, at, pixel } = await testMovie(page, tweenedButton(kind));
     // The button moves at most 40 px; its middle (150..190, 150) stays inside it.
@@ -89,7 +88,6 @@ for (const kind of ['still', 'live', 'movie'] as const)
 
 for (const kind of ['live', 'movie'] as const)
 test(`a ${kind} button on a live tween keeps its Over and Down states and clicks once in exported HTML`, async ({ page }) => {
-  test.fixme(kind === 'movie', 'Buttons inside a tweened movie clip need one identity in the movie clip view.');
   const p = tweenedButton(kind);
   await page.setContent(exportHTML(p));
   const canvas = page.locator('canvas');

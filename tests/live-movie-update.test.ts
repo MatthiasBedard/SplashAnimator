@@ -50,9 +50,7 @@ for (const failure of ['clock', 'button', 'later'])
     expect(source).toEqual(before);
   });
 
-it.each(['movie', 'button'] as const)(
-  'rejects an unsupported nested %s on explicit movie updates',
-  (kind) => {
+it('rejects an unsupported nested movie on explicit movie updates', () => {
     const { p, span } = liveMovieFixture(),
       source = createLiveMovies(p, span),
       leaf = { ...structuredClone(source.symbols![0]), id: 'leaf' };
@@ -60,10 +58,9 @@ it.each(['movie', 'button'] as const)(
     source.symbols![0].shapes = [
       {
         ...symbolInstance(leaf, 0, 0),
-        symbolPlayback: { mode: kind === 'movie' ? 'movie' : 'loop', firstFrame: 0 },
+        symbolPlayback: { mode: 'movie', firstFrame: 0 },
       },
     ];
-    if (kind === 'button') leaf.buttonStates = { up: 0, over: 0, down: 0, hit: 0 };
     const before = structuredClone(source);
     expect(() =>
       prepareUpdateLiveMotionSpans(source, [
@@ -71,8 +68,7 @@ it.each(['movie', 'button'] as const)(
       ]),
     ).toThrow();
     expect(source).toEqual(before);
-  },
-);
+});
 
 it('does not allow an update to replace the persisted movie marker or authored clock settings', () => {
   const { p, span } = liveMovieFixture(),
