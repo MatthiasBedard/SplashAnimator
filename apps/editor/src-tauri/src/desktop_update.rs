@@ -203,7 +203,7 @@ pub async fn desktop_update_check(
     };
     if !matches!(
         bundle_type(),
-        Some(BundleType::Nsis | BundleType::Msi | BundleType::AppImage)
+        Some(BundleType::Nsis | BundleType::Msi | BundleType::AppImage | BundleType::App)
     ) {
         result.unavailable =
             Some("Install a packaged Splash Animator release to use automatic updates.");

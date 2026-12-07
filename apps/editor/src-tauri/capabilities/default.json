@@ -1,6 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-window",
+  "platforms": ["linux", "macOS", "windows"],
   "description": "Trusted editor only; no filesystem, shell, or remote-content plugin permissions.",
   "windows": ["main"],
   "permissions": [

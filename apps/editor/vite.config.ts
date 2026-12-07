@@ -23,6 +23,7 @@ function movieClipDevelopmentWorker():Plugin {
 }
 export default defineConfig(({ command }) => ({
   root: 'apps/editor',
+  envPrefix: ['VITE_', 'TAURI_ENV_PLATFORM'],
   // Keep development styles in the compiled component so a stale virtual CSS
   // request cannot fall back to serving raw, unscoped component source.
   plugins: [svelte({ emitCss: command === 'build' }), projectServer(), movieClipDevelopmentWorker()],

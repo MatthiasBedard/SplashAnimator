@@ -2,9 +2,11 @@ import { MAX_AUDIO_FILE_BYTES } from '../../../packages/document/src/audio-limit
 import type { DirectoryStore, AudioAssetStore, CommitReceipt } from '../../../packages/document/src/storage';
 import { isDraftAudioLocation, temporaryAudioDirectory } from './draft-audio-storage';
 import {chunkedReadRequired,INLINE_WAV_BYTES,readNativeAudioChunks,writeNativeAudioChunks} from './native-audio-chunks';
-export const desktop = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+const native = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+export const android = native && import.meta.env.TAURI_ENV_PLATFORM === 'android';
+export const desktop = native && !android;
 export async function request<T>(op: string, args: Record<string, unknown> = {}): Promise<T> {
-  if (desktop) {
+  if (native) {
     const { invoke } = await import('@tauri-apps/api/core');
     return invoke<T>('project_operation', { request: { op, ...args } });
   }
@@ -24,7 +26,7 @@ export function directory(project: string): DirectoryStore {
     writeNew: (path, content) => request('write', { project, path, content }),
     async commit(path, content, expected) {
       const args = { project, path, content, expected };
-      if (desktop) return request<CommitReceipt>('commit', args);
+      if (native) return request<CommitReceipt>('commit', args);
       await request('commit', args);
     },
   };
@@ -129,7 +131,7 @@ function nativeAudioDirectory(project: string): AudioAssetStore {
 
 export function audioDirectory(project:string):AudioAssetStore{
  if(isDraftAudioLocation(project))return temporaryAudioDirectory(project);
- if(desktop)return nativeAudioDirectory(project);
+ if(native)return nativeAudioDirectory(project);
  return {async readAudio(path,signal){
   signal?.throwIfAborted();
   const response=await fetch('/api/audio-assets',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Splash-Project':project,'X-Splash-Path':path,'X-Splash-Operation':'read'},body:'',signal});

@@ -2606,7 +2606,7 @@
   import { exportWebFolder } from '../../../packages/export-web/src';
   import { stillFormats, type StillFormat } from './still-formats';
   import type { WebCanvasSizing } from '../../../packages/export-web/src/web-folder';
-  import { desktop, directory, request, audioDirectory, saveNativeAudioFile } from './storage';
+  import { android, desktop, directory, request, audioDirectory, saveNativeAudioFile } from './storage';
   import { discardTemporaryAudio, draftAudioAvailable, draftAudioLocation, hasTemporaryAudio,
     isDraftAudioLocation, publishTemporaryAudio } from './draft-audio-storage';
   import { editorCoalescedEvents, editorPointer, isPenEraser, sampleEditorPointer } from './editor-pointer';
@@ -4029,7 +4029,7 @@
     pendingFirstSaves.delete(documentId);
   }
   function releaseNativeFolder(folder?: string | null) {
-    if (!desktop || !folder) return;
+    if (!(desktop || android) || !folder) return;
     nativeFolderReleases = nativeFolderReleases
       .then(() => request('release', { project: folder }))
       .then(() => undefined, () => undefined);
@@ -12950,6 +12950,10 @@
     if (scopedSymbol || (busy && !fromPicker)) return false;
     busy = true;
     try {
+      if (android) {
+        await nativeFolderReleases;
+        folder = await request<string>('select', { project: folder });
+      }
       const existing = tabForFolder(folder);
       if (existing) {
         if (existing.id !== activeDocument) switchDocument(existing.id);
@@ -12987,6 +12991,7 @@
       error = String(e);
       return false;
     } finally {
+      if (android && !tabForFolder(folder)) releaseNativeFolder(folder);
       busy = false;
     }
   }
@@ -13112,9 +13117,9 @@
       const existing = r.folder ? tabForFolder(r.folder) : undefined;
       if (existing && (existing.id === activeDocument ? dirty : existing.state?.dirty))
         throw Error('Save or close this folder’s open tab before recovering an older copy.');
-      if (desktop && r.folder && !existing) {
+      if ((desktop || android) && r.folder && !existing) {
         await nativeFolderReleases;
-        const selectedFolder = await request<string | null>('select');
+        const selectedFolder = await request<string | null>('select', android ? { project: r.folder.split('/').at(-1) } : undefined);
         if (!selectedFolder) return;
         if (selectedFolder !== r.folder) {
           if (!tabForFolder(selectedFolder)) releaseNativeFolder(selectedFolder);
