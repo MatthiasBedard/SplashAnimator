@@ -2775,7 +2775,7 @@
     cancelFrame:handle=>cancelAnimationFrame(handle),
   });
   function beginOrdinaryNodePreview(){
-    const g=gesture;if(!g||(g.kind!=='node'&&g.kind!=='edge')||multiFrame||project.layers.some(l=>l.liveMotionSpans?.length))return;
+    const g=gesture;if(!g||(g.kind!=='node'&&g.kind!=='edge')||multiFrame||liveVisibleInterior||g.before.layers.find(l=>l.id===layerId)?.liveMotionSpans?.length)return;
     const ids=new Set([...Object.keys(g.nodeSets??activeAnchorSets()),...(g.attachedFill?.targetIds??[])]);
     const originals=keyAt(g.before.layers.find(l=>l.id===layerId)!,frame).shapes;
     ordinaryNodePreview={gesture:g,source:project,signature:projectRenderSignature,revision:historyTick,context:ordinaryTransformKey(),pick:nodeChoiceStamp,edits:new Map(originals.filter(s=>ids.has(s.id)).map(s=>[s.id,clone(s)]))};
@@ -2828,7 +2828,7 @@
     const chosen = new Set(selected), originals = key.shapes.filter(shape => chosen.has(shape.id));
     const cage = g.transform?.free?.frame ?? selectionTransformFrame(originals,
       displayedSymbolArtwork(g.before, originals, [{ layer, keys: [key] }], frame));
-    if (project.layers.some(l=>l.liveMotionSpans?.length) &&
+    if (layer.liveMotionSpans?.length &&
         !(g.kind === 'move' && keepsTweenPaintContours()) &&
         !originals.some(shape => shape.kind === 'symbol')) return;
     if(cage)ordinaryPreview={snap:{selected:chosen},gesture:g,source:project,signature:projectRenderSignature,revision:historyTick,context:ordinaryTransformKey(),originals,frame:cage,pivot:{...selectionPivot},operation:[1,0,0,1,0,0]};
@@ -15046,12 +15046,24 @@
   const inspectorPropertyScope=$derived({source:projectRenderSignature,revision:historyTick,layer:inspectorLayer.id,frame,tool,
     scope:JSON.stringify(groupScope),selection:JSON.stringify(crossLayerMode ? multiSelection : selected)});
   let liveStagePainter=$state.raw<ReturnType<typeof createLiveStagePainter>>(),liveStageReady=$state(false),liveStageMessage=$state(''),liveStageRevision=$state(0),liveStageSerial=0,liveStagePaintSerial=0,liveStageResourceRevision=$state(0);
+  // The painter only draws in-between frames. Building it snapshots and stamps
+  // the whole project, so build it only when an in-between frame needs it, and
+  // keep it across frame changes while its source is unchanged. Edits on key
+  // frames (such as every pointer move of a drag) then drop it once instead of
+  // rebuilding it per move.
+  let liveStageSource:{project:Project;signature:string;revision:number}|undefined;
+  function disposeLiveStagePainter(){const painter=untrack(()=>liveStagePainter);liveStageSource=undefined;if(painter){liveStagePainter=undefined;painter.dispose();}}
+  onDestroy(disposeLiveStagePainter);
   $effect(()=>{
-    const signature=projectRenderSignature,revision=historyTick,source=project;
-    if(!project.layers.some(layer=>layer.liveMotionSpans?.length)){liveStagePainter=undefined;return;}
+    const signature=projectRenderSignature,revision=historyTick,source=project,needed=liveVisibleInterior;
+    if(!project.layers.some(layer=>layer.liveMotionSpans?.length)){disposeLiveStagePainter();return;}
+    const built=liveStageSource;
+    if(untrack(()=>liveStagePainter)&&built?.project===source&&built.signature===signature&&built.revision===revision)return;
+    disposeLiveStagePainter();
+    if(!needed)return;
     try{const actual=liveStageSourceStamp;
     const validate=()=>{if(project!==source||historyTick!==revision||projectRenderSignature!==signature||liveStageSourceStamp!==actual)throw Error('Live stage source changed.');};
-    validate();const snapshot=structuredClone($state.snapshot(source));validate();if(selectionTrajectoryStamp(snapshot)!==actual)throw Error('Live stage snapshot changed.');freezeSnapshot(snapshot);const painter=createLiveStagePainter(snapshot,validate,()=>{liveStageResourceRevision++;});liveStagePainter=painter;return()=>painter.dispose();}catch(cause){liveStagePainter=undefined;liveStageMessage=String(cause);}
+    validate();const snapshot=structuredClone($state.snapshot(source));validate();if(selectionTrajectoryStamp(snapshot)!==actual)throw Error('Live stage snapshot changed.');freezeSnapshot(snapshot);const painter=createLiveStagePainter(snapshot,validate,()=>{liveStageResourceRevision++;});liveStageSource={project:source,signature,revision};liveStagePainter=painter;}catch(cause){liveStagePainter=undefined;liveStageMessage=String(cause);}
   });
   $effect(()=>{
     void liveStageResourceRevision;const painter=liveStagePainter,at=frame,needed=liveVisibleInterior;liveStageReady=false;liveStageRevision=++liveStagePaintSerial;const owned=++liveStageSerial;
