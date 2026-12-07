@@ -260,7 +260,8 @@ for (const mode of [
       signal: controller.signal,
     };
     if (mode === 'timeout') {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      // Fake the deadline clock too, so slow admission under load cannot time out before spawn.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
       options.timeoutMs = 20;
     }
     const pending = runStagedFFmpeg(f.stage, options, f.spawn),

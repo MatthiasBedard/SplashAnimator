@@ -132,7 +132,8 @@ it('replaces destination audio on a key-range move and rejects copy overflow ato
   const full=fixture(),owner=full.layers[0].id;
   // Fill the 10,000-clip limit with one layer cue and scene-level sounds, which have
   // no keyframe, so copying the cue must fail on the count alone.
-  const {layerId:_unused,...sceneSound}=full.audioClips![0];
+  const sceneSound={...full.audioClips![0]};
+  delete sceneSound.layerId;
   setAudioClips(full,[full.audioClips![0],...Array.from({length:9999},(_,i)=>({...sceneSound,id:`sound-${i}`}))]);
   const before=clone(full);
   expect(()=>relocateFrameKeys(full,[{sourceId:owner,targetId:full.layers[1].id}],2,2,10,true)).toThrow(/count/);
